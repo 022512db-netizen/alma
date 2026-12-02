@@ -249,6 +249,13 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  older desktop can't: no picker then). */
     var windowsSupported by mutableStateOf(DevFlags.screenWindows.isNotEmpty())
         private set
+    /** The computer takes the window orb's asks: an icons-only list and
+     *  "back to the previous window" (Alma 0.4.1468 on). */
+    var windowOrbSupported by mutableStateOf(DevFlags.screenWindows.isNotEmpty())
+        private set
+    /** The window wall (the orb's upper half) is open. */
+    var windowWallOn by mutableStateOf(false)
+        private set
     /** The window the picture shows, or the one chosen while the lock
      *  screen hides it; null for the whole display. */
     var window: ScreenWindowTarget? by mutableStateOf(null)
@@ -680,6 +687,24 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     }
 
     private fun receiveWindows(json: JsonValue) {
+        if (json["light"]?.bool == true) {
+            // The orb's list: the order and the front window, with the
+            // snapshots and icons already here kept; the picker's own ask
+            // goes on waiting.
+            if (json["error"]?.string != null) return
+            app.scope.launch {
+                val list = withContext(Dispatchers.Default) {
+                    json["windows"]?.array.orEmpty().mapNotNull(ScreenWindowChoice::decode)
+                }
+                val old = windowChoices.associateBy { it.id }
+                val merged = list.map { c ->
+                    c.copy(icon = c.icon ?: old[c.id]?.icon ?: appIcons[iconKey(c.bundleId, c.app)], thumb = old[c.id]?.thumb)
+                }
+                for (w in merged) w.icon?.let { appIcons[iconKey(w.bundleId, w.app)] = it }
+                if (merged != windowChoices) windowChoices = merged
+            }
+            return
+        }
         windowsRequest?.cancel()
         windowsRequest = app.scope.launch {
             val list = withContext(Dispatchers.Default) {
@@ -933,6 +958,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  lock screen, or before the picture binds) not said at all. */
     private fun applyWindowStatus(json: JsonValue) {
         windowsSupported = (json["windows"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
+        windowOrbSupported = (json["windowOrb"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
         if (windowsPending && windowsSupported && socket != null && connected) {
             windowsPending = false
             sendOnSocket(JsonValue.of("type" to "windows"))
@@ -1596,6 +1622,43 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     }
 
     /** Show another of the monitor's workspaces (Hyprland, Sway). */
+    /** The window orb's list: icons only, quick to make; asked again while
+     *  the orb is up, so its two apps follow the computer. Icons come only
+     *  while an app is missing one. */
+    fun requestOrbWindows() {
+        if (!windowOrbSupported || window != null) return
+        if (DevFlags.screenWindows.isNotEmpty()) {
+            if (windowChoices.isEmpty() && !windowsLoading) requestWindows()
+            return
+        }
+        if (socket == null || !connected) return
+        val icons = windowChoices.isEmpty() || windowChoices.any { it.icon == null && appIcons[iconKey(it.bundleId, it.app)] == null }
+        sendOnSocket(JsonValue.of("type" to "windows", "light" to true, "icons" to icons))
+    }
+
+    /** The orb's lower half: the app the focus was in before comes back. */
+    fun focusPrevious() {
+        val prev = ScreenWindowOrb.previous(windowChoices) ?: return
+        android.util.Log.i("Alma", "screen: back to the previous window (${prev.app})")
+        if (DevFlags.screenWindows.isEmpty()) sendOnSocket(JsonValue.of("type" to "focus_previous"))
+        // Shown at once; the computer's list after it says how it really is.
+        windowChoices = ScreenWindowOrb.forward(windowChoices, prev.id)
+    }
+
+    /** One of the wall's windows comes forward, the whole desktop still shown. */
+    fun bringForward(windowId: Long) {
+        windowChoices = ScreenWindowOrb.forward(windowChoices, windowId)
+        if (DevFlags.screenWindows.isNotEmpty()) return
+        focus(windowId)
+        app.scope.launch {
+            delay(450)
+            requestOrbWindows()
+        }
+    }
+
+    fun openWindowWall() { windowWallOn = true }
+    fun closeWindowWall() { windowWallOn = false }
+
     /** Bring one of the computer's windows (and its app) to the front:
      *  the laptop deck's dock. */
     fun focus(windowId: Long) {

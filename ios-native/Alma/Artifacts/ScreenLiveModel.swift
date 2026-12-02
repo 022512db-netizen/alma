@@ -87,9 +87,9 @@ struct ScreenWindowChoice: Identifiable, Equatable, Sendable {
     let width: Int
     let height: Int
     let displayId: Int?
-    let focused: Bool
-    let icon: UIImage?
-    let thumb: UIImage?
+    private(set) var focused: Bool
+    private(set) var icon: UIImage?
+    private(set) var thumb: UIImage?
 
     /// Parses and decodes: call it away from the main actor.
     nonisolated init?(decoding json: JSONValue) {
@@ -121,6 +121,24 @@ struct ScreenWindowChoice: Identifiable, Equatable, Sendable {
         self.icon = icon
         self.thumb = thumb
     }
+
+    /// This window with another icon and snapshot (an icons-only list keeps
+    /// the snapshots and icons the last full one had).
+    func with(icon: UIImage?, thumb: UIImage?) -> ScreenWindowChoice {
+        var c = self
+        c.icon = icon
+        c.thumb = thumb
+        return c
+    }
+
+    func with(focused: Bool) -> ScreenWindowChoice {
+        var c = self
+        c.focused = focused
+        return c
+    }
+
+    /// Which app it is: windows of one app share it.
+    var appKey: String { bundleId ?? app }
 
     private nonisolated static func image(_ b64: String?) -> UIImage? {
         guard let b64, !b64.isEmpty, let data = Data(base64Encoded: b64), let img = UIImage(data: data) else { return nil }
@@ -345,6 +363,11 @@ final class ScreenLiveModel: Identifiable {
 
     /// The Mac can stream a single window (older desktops can't: no picker).
     private(set) var windowsSupported = false
+    /// The Mac takes the window orb's asks: an icons-only list and "back to
+    /// the previous window" (Alma 0.4.1468 on).
+    private(set) var windowOrbSupported = DevFlags.screenWindows != ""
+    /// The window wall (the orb's upper half) is open.
+    private(set) var windowWallOn = false
     /// The window the phone asked for; nil is the whole desktop. Kept while
     /// the Mac is locked (its status names no window then) and dropped only
     /// when the Mac says the window closed.
@@ -853,7 +876,7 @@ final class ScreenLiveModel: Identifiable {
 
     /// Ask the Mac for its windows; the answer arrives as `windows`.
     func requestWindows() {
-        guard windowsSupported else { return }
+        guard windowsSupported || DevFlags.screenWindows != "" else { return }
         #if DEBUG
         if DevFlags.screenWindows != "" || (DevFlags.screenMouse != "" && socket == nil) { debugDeliverWindows(); return }
         #endif
@@ -882,6 +905,68 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
+    /// The window orb's list: icons only, quick to make; asked again while
+    /// the orb is up, so its two apps follow what happens on the Mac. Icons
+    /// come only while an app is missing one.
+    func requestOrbWindows() {
+        guard windowOrbSupported, windowTarget == nil else { return }
+        #if DEBUG
+        if DevFlags.screenWindows != "" { if windowChoices.isEmpty { debugDeliverWindows() }; return }
+        #endif
+        guard socket != nil, connected else { return }
+        let icons = windowChoices.isEmpty || windowChoices.contains { $0.icon == nil && appIcons[$0.appKey] == nil }
+        sendOnSocket(["type": "windows", "light": .bool(true), "icons": .bool(icons)])
+    }
+
+    /// The orb's lower half: the app the focus was in before comes back.
+    func focusPrevious() {
+        guard let prev = ScreenWindowOrb.previous(windowChoices) else { return }
+        Log.view.info("screen: back to the previous window (\(prev.app))")
+        #if DEBUG
+        if DevFlags.screenWindows != "" { debugBringForward(prev.id); return }
+        #endif
+        sendOnSocket(["type": "focus_previous"])
+        // Shown at once; the Mac's list after it says how it really is.
+        bringForward(prev.id)
+    }
+
+    /// One of the wall's windows comes forward.
+    func bringForward(window id: Int) {
+        #if DEBUG
+        if DevFlags.screenWindows != "" { debugBringForward(id); return }
+        #endif
+        focus(window: id)
+        bringForward(id)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            self?.requestOrbWindows()
+        }
+    }
+
+    /// The list as it will be once `id` is in front: it first, focused.
+    private func bringForward(_ id: Int) {
+        guard let i = windowChoices.firstIndex(where: { $0.id == id }) else { return }
+        windowChoices = ScreenWindowOrb.forward(windowChoices, at: i)
+    }
+
+    #if DEBUG
+    private func debugBringForward(_ id: Int) { bringForward(id) }
+    #endif
+
+    func openWindowWall() {
+        guard !windowWallOn else { return }
+        Log.view.info("screen: window wall shown")
+        windowWallOn = true
+        keyboardShown = false
+        requestWindows()
+    }
+
+    func closeWindowWall() {
+        guard windowWallOn else { return }
+        Log.view.info("screen: window wall gone")
+        windowWallOn = false
+    }
+
     /// Pull to refresh: ask, and wait for the answer (or give up).
     func refreshWindows() async {
         requestWindows()
@@ -893,11 +978,24 @@ final class ScreenLiveModel: Identifiable {
     private func receiveWindows(_ json: JSONValue) {
         let list = json["windows"]?.array ?? []
         let error = json["error"]?.string
+        let light = json["light"]?.bool == true
         Task { @MainActor [weak self] in
             let choices = await Task.detached(priority: .userInitiated) {
                 list.compactMap(ScreenWindowChoice.init(decoding:))
             }.value
             guard let self else { return }
+            if light {
+                // The orb's list: the order and the front window, with the
+                // snapshots and icons already here kept.
+                guard error == nil else { return }
+                let old = Dictionary(windowChoices.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                let merged = choices.map { c in
+                    c.with(icon: c.icon ?? old[c.id]?.icon ?? appIcons[c.appKey], thumb: old[c.id]?.thumb)
+                }
+                for c in merged { if let icon = c.icon { appIcons[c.appKey] = icon } }
+                if merged != windowChoices { windowChoices = merged }
+                return
+            }
             windowsTimeout?.cancel()
             windowChoices = choices
             for c in choices { if let icon = c.icon { appIcons[c.bundleId ?? c.app] = icon } }
@@ -1363,6 +1461,7 @@ final class ScreenLiveModel: Identifiable {
             if let m = json["mode"]?.string { mode = m }
             setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
             windowsSupported = json["windows"]?.bool ?? false
+            windowOrbSupported = json["windowOrb"]?.bool ?? (DevFlags.screenWindows != "")
             if windowsPending, windowsSupported, socket != nil, connected {
                 windowsPending = false
                 sendOnSocket(["type": "windows"])

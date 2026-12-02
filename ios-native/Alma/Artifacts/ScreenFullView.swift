@@ -76,6 +76,13 @@ struct ScreenFullView: View {
     @State private var progress: Double = 0
     @State private var shownLaptop = false
     @State private var deckShown = false
+
+    /// The window orb is up: on the whole desktop of a Mac that takes its
+    /// asks, the picture flat and unlocked.
+    private var orbShown: Bool {
+        live.windowOrbSupported && live.windowTarget == nil && live.hasPicture && !live.locked
+            && !shownLaptop && !deckShown
+    }
     /// The hinge says how far it is folded: the keys are built ahead.
     @State private var deckReady = false
     @State private var lit = false
@@ -227,6 +234,7 @@ struct ScreenFullView: View {
         // The Control picker, drawn over the page (see ScreenTargetPanel),
         // above both bars.
         .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
+        .overlay { ScreenWindowWallPanel(live: live) }
         .statusBarHidden(landscape)
         .modifier(DarkPage(inPlace: inPlace))
         .onAppear {
@@ -954,7 +962,12 @@ struct ScreenFullView: View {
                             .offset(x: pad.minX, y: pad.minY)
                             .transition(.opacity)
                     }
+                    if orbShown {
+                        ScreenWindowOrb(live: live, room: area.picture)
+                            .transition(.opacity)
+                    }
                 }
+                .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.25), value: orbShown)
                 .animation(Motion.snappy, value: split)
                 // The proxy read in the body: in an action it can be gone.
                 .onChange(of: split ?? fitted, initial: true) { [size = g.size] _, now in

@@ -140,7 +140,7 @@ fun ScreenTargetPill(
 
 /** The picker: the entire screen (each display), then the windows. */
 @Composable
-fun ScreenTargetSheet(live: ScreenLiveModel, onDismiss: () -> Unit) {
+fun ScreenTargetSheet(live: ScreenLiveModel, wall: Boolean = false, onDismiss: () -> Unit) {
     // The picker holds the session too: the view under the sheet can go
     // while it is up, and the socket must stay open for the list and the choice.
     DisposableEffect(live) {
@@ -157,7 +157,7 @@ fun ScreenTargetSheet(live: ScreenLiveModel, onDismiss: () -> Unit) {
 
     IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped) {
         NavBar(
-            title = { NavTitle("Control") },
+            title = { NavTitle(if (wall) "Windows" else "Control") },
             leading = { NavCircleButton("xmark", contentDescription = "Close") { onDismiss() } },
             trailing = {
                 NavCircleButton("arrow.clockwise", contentDescription = "Refresh windows", enabled = !live.windowsLoading) {
@@ -183,7 +183,7 @@ fun ScreenTargetSheet(live: ScreenLiveModel, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "h-screen", span = full) { PickerHeader("Entire Screen") }
+                if (!wall) item(key = "h-screen", span = full) { PickerHeader("Entire Screen") }
                 // One monitor and no list: the screen there is, sized when
                 // the picture is of it (a window's size would misname it).
                 val desk = if (live.window == null) live.displaySize else androidx.compose.ui.geometry.Size.Zero
@@ -192,16 +192,18 @@ fun ScreenTargetSheet(live: ScreenLiveModel, onDismiss: () -> Unit) {
                 }
                 val single = live.displays.isEmpty()
                 val selectedDisplay = live.displayId ?: displays.firstOrNull { it.primary }?.id
-                items(displays, key = { "d${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { d ->
+                if (!wall) items(displays, key = { "d${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { d ->
                     val selected = live.window == null && (single || d.id == selectedDisplay)
                     DisplayCard(live, d, selected, current = single || d.id == live.displayId) {
                         pick { live.chooseDesktop(if (single) null else d.id) }
                     }
                 }
-                item(key = "h-windows", span = full) { PickerHeader("Windows", Modifier.padding(top = 10.dp)) }
+                if (!wall) item(key = "h-windows", span = full) { PickerHeader("Windows", Modifier.padding(top = 10.dp)) }
+                val front = ScreenWindowOrb.front(choices)?.id
                 when {
                     choices.isNotEmpty() -> items(choices, key = { "w${it.id}" }) { w ->
-                        WindowCard(w, selected = live.window?.id == w.id) { pick { live.choose(w) } }
+                        if (wall) WindowCard(w, selected = front == w.id) { pick { live.bringForward(w.id) } }
+                        else WindowCard(w, selected = live.window?.id == w.id) { pick { live.choose(w) } }
                     }
                     live.windowsLoading || !live.windowsLoaded && live.windowsError == null ->
                         items(columns * 3, key = { "s$it" }) { WindowSkeleton() }

@@ -119,14 +119,17 @@ struct ScreenLiveView: View {
             live.retain()
             #if DEBUG
             if DevFlags.screenWindows != "" {
+                // "desktop": the stand-in Mac's whole desktop, its windows
+                // listed (the window orb's).
                 let mode = DevFlags.screenWindows
                 live.debugSeedWindows(targeting: mode == "window" || mode == "closed" || mode == "settings")
+                if mode == "desktop", DevFlags.screenFull { live.fullPage.shown = true }
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(900))
                     if mode == "closed" {
                         live.debugReceive(["type": "status", "bound": true, "width": 1512, "height": 982,
                                            "windows": true, "windowClosed": true])
-                    } else if mode != "window" {
+                    } else if mode != "window" && mode != "desktop" {
                         live.openTargetPicker(on: .page)
                     }
                 }

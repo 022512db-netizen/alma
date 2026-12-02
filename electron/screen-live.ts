@@ -58,7 +58,11 @@
  *                  {type:'scroll_to', x, y, value}     // the scroll area there to value (0 top … 1 bottom), macOS
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
- *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
+ *                  {type:'windows', light?, icons?}   // the window picker's list (icons + snapshots;
+ *                  light: no snapshots, for the window orb — the reply says light: true; icons: false
+ *                  leaves the icons out too, once the phone has them)
+ *                  {type:'focus_previous'}            // the window orb: the previous app's front window
+ *                  comes forward (status windowOrb: true says this Mac takes it)
  *                  {type:'phone_display', size?:{w, h}}   // "Fit to phone screen": show a display made at
  *                  the phone's shape, for a picture shown in w×h points (sent again as that changes:
  *                  the keyboard, a fold); size absent goes back to the Mac's own. The display goes
@@ -86,6 +90,7 @@ import { parsePhoneSize, PhoneDisplays } from './screen-phone-display';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
+import { previousWindow } from './screen-previous-window';
 import { screenCursorPlan } from './screen-cursor';
 import { FrameFlow, LoopLagMonitor, type FlowSnapshot } from './screen-frame-flow';
 import { foldScroll, parseScrollInfo, ScrollInfoWatch, type PendingScroll } from './screen-scroll';
@@ -521,6 +526,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let windowId = process.platform === 'darwin' || process.platform === 'win32' ? options.windowId : undefined;
     let windowInfo: { app: string; title: string; bundleId?: string; width: number; height: number; displayId: number } | null = null;
     let windowsListing = false;
+    let lightListing = false; // the orb's list, apart: it never holds back the picker's
     // "Fit to phone screen": the display made at the phone's shape while it
     // is shown, why the last ask failed, and what showed before it.
     let phoneShown: VirtualDisplayInfo | null = null;
@@ -569,7 +575,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             mode: mode(),
             locked,
             ...(displays && displays.length > 0 ? { displays } : {}),
-            ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true } : {}),
+            ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true, windowOrb: true } : {}),
             ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
             ...(process.platform === 'darwin' && !ownGrabs ? { phoneDisplay: phoneShown !== null } : {}),
             // The helper sends the top row's sound, brightness and media keys.
@@ -627,25 +633,53 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (phoneWant && !phoneShown) void setPhoneDisplay(phoneWant);
     };
 
-    const listWindows = async () => {
-        if (windowsListing) return;
+    /** The windows, front to back: with icons and snapshots of `thumbWidth` (0: none). */
+    const windowRows = async (icons: boolean, thumbWidth: number): Promise<(ScreenWindowRow | ScreenWindowListing)[] | null> => {
         const own = ownScreen?.windows ? ownScreen : null;
-        if (!own && (ownGrabs || process.platform !== 'darwin' || !helper)) {
-            send({ type: 'windows', windows: [], error: 'Choosing a window is only available on macOS and Windows' });
-            return;
-        }
-        windowsListing = true;
+        if (own?.windows) return own.windows({ icons, thumbWidth });
+        if (ownGrabs || process.platform !== 'darwin' || !helper) return null;
+        return (await computerUseManager.screenWindows({ icons, thumb_width: thumbWidth })).windows;
+    };
+    const focusOne = (wid: number) =>
+        ownScreen?.focusWindow
+            ? ownScreen.focusWindow(wid)
+            : !ownGrabs && process.platform === 'darwin' && helper
+              ? computerUseManager.focusWindow(wid)
+              : undefined;
+
+    const listWindows = async (light = false, icons = true) => {
+        if (light ? lightListing : windowsListing) return;
+        if (light) lightListing = true;
+        else windowsListing = true;
         try {
-            const rows: (ScreenWindowRow | ScreenWindowListing)[] = own?.windows
-                ? await own.windows({ icons: true, thumbWidth: WINDOW_THUMB_WIDTH })
-                : (await computerUseManager.screenWindows({ icons: true, thumb_width: WINDOW_THUMB_WIDTH })).windows;
+            const rows = await windowRows(icons || !light, light ? 0 : WINDOW_THUMB_WIDTH);
+            if (!rows) {
+                send({ type: 'windows', windows: [], error: 'Choosing a window is only available on macOS and Windows', ...(light ? { light: true } : {}) });
+                return;
+            }
             const windows = rows.map(w => ({ ...w, width: Math.round(w.width), height: Math.round(w.height) }));
-            send({ type: 'windows', windows });
+            send({ type: 'windows', windows, ...(light ? { light: true } : {}) });
         } catch (e) {
-            send({ type: 'windows', windows: [], error: e instanceof Error ? e.message : String(e) });
+            send({ type: 'windows', windows: [], error: e instanceof Error ? e.message : String(e), ...(light ? { light: true } : {}) });
         } finally {
-            windowsListing = false;
+            if (light) lightListing = false;
+            else windowsListing = false;
         }
+    };
+
+    /** The window orb's lower half: back to the app the focus was in before. */
+    const focusPrevious = async () => {
+        try {
+            const rows = await windowRows(false, 0);
+            const prev = rows ? previousWindow(rows) : undefined;
+            if (!prev) return;
+            await focusOne(prev.id);
+            followFocus('key');
+        } catch (e) {
+            sendError(isWindowClosed(e) ? 'The window was closed' : e instanceof Error ? e.message : String(e));
+        }
+        // What the orb shows: the two apps the other way round now.
+        void listWindows(true, false);
     };
 
     const announceViewport = (frame: IabFrame) => {
@@ -1170,7 +1204,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         const window_id = win;
         switch (msg.type) {
             case 'windows':
-                void listWindows();
+                void listWindows(msg.light === true, msg.icons !== false);
+                break;
+            case 'focus_previous':
+                if (windowMode() || INPUT_DRY_RUN) break;
+                void focusPrevious();
                 break;
             case 'workspace':
                 if (typeof msg.id === 'string' && msg.id) switchWorkspace(msg.id);
@@ -1181,12 +1219,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 // click on its Dock icon would bring it.
                 const wid = typeof msg.id === 'number' && Number.isInteger(msg.id) ? msg.id : undefined;
                 if (wid === undefined || windowMode() || INPUT_DRY_RUN) break;
-                const focus = ownScreen?.focusWindow
-                    ? ownScreen.focusWindow(wid)
-                    : !ownGrabs && process.platform === 'darwin' && helper
-                      ? computerUseManager.focusWindow(wid)
-                      : undefined;
-                void focus
+                void focusOne(wid)
                     ?.then(() => followFocus('key'))
                     .catch(e => sendError(isWindowClosed(e) ? 'The window was closed' : e instanceof Error ? e.message : String(e)));
                 break;

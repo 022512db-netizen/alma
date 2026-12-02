@@ -330,6 +330,13 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 // The page's room, the keyboard down: the shape the Mac is
                 // asked for (a split's picture is its own room).
                 ScreenContent(live, zoom, restHeight = if (split == null) steadyHeight else null) { zoom = it }
+                // The window orb: on the whole desktop of a computer that
+                // takes its asks, the picture flat and unlocked.
+                androidx.compose.animation.AnimatedVisibility(
+                    live.windowOrbSupported && live.window == null && live.hasPicture && !live.locked && tabletop == null,
+                    enter = fadeIn(androidx.compose.animation.core.tween(250, easing = Motion.enter)),
+                    exit = fadeOut(androidx.compose.animation.core.tween(200, easing = Motion.enter)),
+                ) { ScreenWindowOrbLayer(live) }
             }
             androidx.compose.animation.AnimatedVisibility(split?.padHeight != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 val s = split?.takeIf { it.padHeight != null } ?: lastSplit
@@ -413,6 +420,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     }
     }
     if (picking) ScreenTargetSheet(live) { picking = false }
+    if (live.windowWallOn) ScreenTargetSheet(live, wall = true) { live.closeWindowWall() }
 }
 
 /** [content] at its own width if that fits, else nothing (`ViewThatFits`

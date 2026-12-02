@@ -128,6 +128,13 @@ struct ScreenTargetPanel: View {
 struct ScreenTargetPicker: View {
     let live: ScreenLiveModel
     let height: CGFloat
+    /// The window orb's wall: the Mac's windows alone, and a tap brings one
+    /// forward on the desktop rather than showing it alone.
+    var wall = false
+
+    private func close() {
+        if wall { live.closeWindowWall() } else { live.closeTargetPicker() }
+    }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The panel pulled down by its top, this far.
@@ -138,8 +145,12 @@ struct ScreenTargetPicker: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    section("Entire Screen") { screens }
-                    section("Windows", busy: live.windowsLoading && !live.windowChoices.isEmpty) { windows }
+                    if wall {
+                        windows
+                    } else {
+                        section("Entire Screen") { screens }
+                        section("Windows", busy: live.windowsLoading && !live.windowChoices.isEmpty) { windows }
+                    }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.top, 6)
@@ -160,8 +171,8 @@ struct ScreenTargetPicker: View {
         .offset(y: pull)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape) { live.closeTargetPicker() }
-        .accessibilityIdentifier("screen.control.picker")
+        .accessibilityAction(.escape) { close() }
+        .accessibilityIdentifier(wall ? "screen.windowWall" : "screen.control.picker")
     }
 
     /// The grabber, the title and Done; pulled down, the panel follows the
@@ -173,13 +184,13 @@ struct ScreenTargetPicker: View {
                 .frame(width: 36, height: 5)
                 .padding(.top, 6)
             ZStack {
-                Text("Control")
+                Text(wall ? "Windows" : "Control")
                     .font(.headline)
                     .foregroundStyle(Theme.Text.primary)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
                     Spacer()
-                    Button("Done") { live.closeTargetPicker() }
+                    Button("Done") { close() }
                         .font(.body.weight(.semibold))
                         .buttonStyle(.pressable)
                         .foregroundStyle(Theme.Text.primary)
@@ -197,7 +208,7 @@ struct ScreenTargetPicker: View {
                 .onChanged { pull = max(0, $0.translation.height) }
                 .onEnded { v in
                     if v.translation.height > 110 || v.predictedEndTranslation.height > 260 {
-                        live.closeTargetPicker()
+                        close()
                         // Gone with the panel's own exit from where it was let go.
                         Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(250))
@@ -298,17 +309,22 @@ struct ScreenTargetPicker: View {
             .frame(maxWidth: .infinity, minHeight: 200)
         } else {
             LazyVGrid(columns: columns, spacing: 18) {
+                let front = ScreenWindowOrb.front(live.windowChoices)?.id
                 ForEach(live.windowChoices) { w in
-                    let selected = live.windowTarget == w.id
+                    let selected = wall ? front == w.id : live.windowTarget == w.id
                     Button {
-                        pick { live.choose(window: w) }
+                        if wall {
+                            pick { live.bringForward(window: w.id) }
+                        } else {
+                            pick { live.choose(window: w) }
+                        }
                     } label: {
                         ScreenWindowCard(window: w, selected: selected)
                     }
                     .buttonStyle(PressableStyle(scale: 0.97, dim: 0.9))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(w.title.isEmpty ? w.app : "\(w.app), \(w.title)")
-                    .accessibilityHint("Controls this window only")
+                    .accessibilityHint(wall ? "Brings this window to the front" : "Controls this window only")
                     .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 }
             }
@@ -321,7 +337,7 @@ struct ScreenTargetPicker: View {
     private func pick(_ choose: () -> Void) {
         Haptics.selection()
         choose()
-        live.closeTargetPicker()
+        close()
     }
 }
 
