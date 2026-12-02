@@ -434,19 +434,52 @@ struct CodeBlockView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             Theme.Surface.codeEdge.frame(height: 0.5)
-            ScrollView(.horizontal, showsIndicators: false) {
-                // Its full height: in a horizontal ScrollView the text was
-                // proposed too little and lost its last line to "…".
+            if Self.wraps(p.code, language: p.lang) {
                 HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // Its full height: in a horizontal ScrollView the text was
+                    // proposed too little and lost its last line to "…".
+                    HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(12)
+                }
+                .holdsPlatformView()
             }
-            .holdsPlatformView()
         }
         .background(Theme.Surface.codeBlock)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.codeEdge, lineWidth: 1))
     }
+}
+
+extension CodeBlockView {
+    /// Text blocks (```text, ```markdown) wrap to the box, as prose does,
+    /// and so does any block with a line too long to scroll to. Unwrapped,
+    /// a paragraph is one line, and a Text wider than a GPU texture (16384
+    /// px, ~5400 pt at 3x; a 350-character CJK paragraph in the code font)
+    /// draws nothing: the box kept its height and showed blank (Discord:
+    /// Been).
+    static func wraps(_ code: String, language: String) -> Bool {
+        switch language.lowercased() {
+        case "text", "txt", "plain", "plaintext", "markdown", "md", "mdx": return true
+        default: break
+        }
+        var columns = 0
+        for u in code.unicodeScalars {
+            if u == "\n" { columns = 0; continue }
+            // East Asian characters take two columns of a monospaced font.
+            columns += u.value >= 0x1100 ? 2 : 1
+            if columns > maxColumns { return true }
+        }
+        return false
+    }
+
+    /// ~2300 pt in the code font, well short of a texture's side.
+    static let maxColumns = 240
 }
 
 struct HighlightedCode: View {
@@ -460,7 +493,7 @@ struct HighlightedCode: View {
 
     var body: some View {
         if streaming || code.utf8.count > 20_000 {
-            Text(code).font(.code)
+            Self.stack(Self.pieces(code).map { AttributedString($0) })
         } else {
             let dark = scheme == .dark
             let key = Highlighter.key(code, language: language, dark: dark)
@@ -471,14 +504,73 @@ struct HighlightedCode: View {
             // queue; the glyphs are the same monospaced font either way, so
             // nothing moves when they land.
             let ready = done?.key == key ? done?.text : Highlighter.shared.cached(key)
-            Text(ready ?? AttributedString(code))
-                .font(.code)
+            Self.stack(Self.pieces(ready ?? AttributedString(code), of: code))
                 .task(id: ready == nil ? key : 0) {
                     guard ready == nil else { return }
                     let text = await Highlighter.shared.highlight(code, language: language, dark: dark)
                     if !Task.isCancelled { done = (key, text) }
                 }
         }
+    }
+
+    /// A long block in several Texts, each well under a GPU texture's
+    /// height (16384 px, ~5400 pt at 3x): as one Text, everything past
+    /// that drew blank.
+    private static func stack(_ pieces: [AttributedString]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(pieces.indices, id: \.self) { i in Text(pieces[i]).font(.code) }
+        }
+    }
+
+    static let linesPerPiece = 80
+    static let charactersPerPiece = 3000
+
+    /// Where `code` breaks into pieces: after every `linesPerPiece`th line,
+    /// or the first line end past `charactersPerPiece` (wrapped lines are
+    /// tall). UTF-16 offsets of the newlines that end a piece.
+    static func cuts(_ code: String) -> [Int] {
+        var cuts: [Int] = []
+        var lines = 0, since = 0, at = 0
+        for u in code.utf16 {
+            at += 1; since += 1
+            guard u == 10 else { continue }
+            lines += 1
+            if lines >= linesPerPiece || since >= charactersPerPiece {
+                cuts.append(at - 1)
+                lines = 0; since = 0
+            }
+        }
+        if let last = cuts.last, last == code.utf16.count - 1 { cuts.removeLast() }
+        return cuts
+    }
+
+    static func pieces(_ code: String) -> [String] {
+        let cuts = cuts(code)
+        guard !cuts.isEmpty else { return [code] }
+        let ns = code as NSString
+        var out: [String] = [], from = 0
+        for c in cuts { out.append(ns.substring(with: NSRange(location: from, length: c - from))); from = c + 1 }
+        out.append(ns.substring(from: from))
+        return out
+    }
+
+    /// `text` (the colours for `code`) cut where `code` is.
+    static func pieces(_ text: AttributedString, of code: String) -> [AttributedString] {
+        let cuts = cuts(code)
+        guard !cuts.isEmpty, text.characters.count == code.count else { return [text] }
+        let ns = code as NSString
+        var out: [AttributedString] = []
+        var from = text.startIndex, prev = 0
+        for c in cuts {
+            // Characters, not UTF-16: the two can differ (emoji, CJK ext).
+            let n = (ns.substring(with: NSRange(location: prev, length: c - prev)) as String).count
+            let end = text.characters.index(from, offsetBy: n)
+            out.append(AttributedString(text[from..<end]))
+            from = text.characters.index(after: end)
+            prev = c + 1
+        }
+        out.append(AttributedString(text[from...]))
+        return out
     }
 }
 
@@ -590,8 +682,10 @@ final class Highlighter: @unchecked Sendable {
         // grammar it ships, the heaviest JSC load we create, and it reliably
         // crashed JavaScriptCore on the simulator (rope resolution in
         // regExpCreate, then the DFG JIT thread) with a one-line `ls -la`.
+        // Plain text has nothing to colour: it stays plain too, without
+        // starting the engine for it.
         let lang = language.trimmingCharacters(in: .whitespaces)
-        guard !lang.isEmpty, let hl = engine(dark: isDark) else {
+        guard !lang.isEmpty, !Self.isPlain(lang), let hl = engine(dark: isDark) else {
             var plain = AttributedString(code)
             plain.font = .code
             cache.setObject(Entry(plain), forKey: NSNumber(value: key))
@@ -603,6 +697,10 @@ final class Highlighter: @unchecked Sendable {
         result.font = .code
         cache.setObject(Entry(result), forKey: NSNumber(value: key))
         return result
+    }
+
+    private static func isPlain(_ lang: String) -> Bool {
+        ["text", "txt", "plain", "plaintext"].contains(lang.lowercased())
     }
 
     private static func isMarkdown(_ lang: String?) -> Bool {

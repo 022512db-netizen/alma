@@ -104,7 +104,12 @@ struct DevThreadsSurface: View {
     }
 
     /// ALMA_DEV_THREADS_OPEN's conversation: eight exchanges.
+    /// ALMA_DEV_THREADS_CODE=text: the last reply ends in a ```text block of
+    /// long Chinese paragraphs (a report to paste on), not a shell command.
     private static func conversation(_ threadId: String) -> [ChatMessage] {
+        let textFence = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_CODE"] == "text"
+        let report = (1...6).map { n in "第\(n)段：" + String(repeating: "这次运行脚本时，工具参数在流式接收阶段持续了将近十五分钟，参数里反复出现同一个词，最后连接被中断并由收尾流程标记为错误。", count: n == 3 ? 9 : 2) }
+            .joined(separator: "\n\n")
         let rows: [JSONValue] = (0..<8).flatMap { i -> [JSONValue] in
             let at = iso(Double(8 - i) * 5)
             return [
@@ -113,7 +118,8 @@ struct DevThreadsSurface: View {
                 ]]],
                 ["id": .string("a\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "assistant", "parts": [
                     ["type": "text", "text": .string(String(repeating: "The vendored SQLite framework had no slice for the new deployment target, so the linker skipped it and the archive step stopped there. ", count: 1 + i % 3)
-                        + (i == 7 ? "\n\nRebuild it for both slices, with `xcodebuild`:\n\n```sh\nxcodebuild -create-xcframework \\\n  -framework build/ios/SQLite.framework \\\n  -framework build/sim/SQLite.framework \\\n  -output Vendor/SQLite.xcframework\n```\n" : ""))],
+                        + (i == 7 && textFence ? "\n\n下面这段可以直接发给作者：\n\n```text\n\(report)\n```\n" : "")
+                        + (i == 7 && !textFence ? "\n\nRebuild it for both slices, with `xcodebuild`:\n\n```sh\nxcodebuild -create-xcframework \\\n  -framework build/ios/SQLite.framework \\\n  -framework build/sim/SQLite.framework \\\n  -output Vendor/SQLite.xcframework\n```\n" : ""))],
                 ]]],
             ]
         }
