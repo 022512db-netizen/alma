@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"strings"
+	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
 
@@ -53,7 +55,7 @@ func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, str
 		return
 	}
 	// In a row, so the chip is as wide as its label, not the column.
-	ui.Row(c.Key("d6-routine-row-"+m.ID)).FillWidth().Margin(3.25, 0, 0, 0).Children(func() {
+	ui.Row(c.Key("d6-routine-row-"+m.ID)).FillWidth().Margin(3.25, 0, 0, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c.Key("d6-routine-"+m.ID)).Padding(3.25, 8.125).Gap(4.875).Radius(radiusMd).
 			Border(1, p.Border.Alpha(0.7)).AlignItems(ui.Center).Label(label)
 		fg := p.MutedForeground
@@ -68,7 +70,60 @@ func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, str
 		if b.Clicked() {
 			a.navigate(meta.ThreadID)
 		}
+		if d6ClippedReport(messageText(m)) {
+			l := ui.Text(c.Key("d6-full-"+m.ID), i18n.T("chat.openFullText", "Open full text")).FontSize(textXs).LineHeight(lhXs).
+				FontWeight(500).TextColor(p.Primary).Underline().Cursor(ui.CursorPointer)
+			if l.Hovered() {
+				l.TextColor(p.Primary.Alpha(.8))
+			}
+			if l.Clicked() {
+				a.d6OpenRunText(meta.ThreadID, m.ID)
+			}
+		}
 	})
+}
+
+// d6ClippedReport: a run's report as servers before 0.4.1476 posted it,
+// cut to 1500 UTF-16 units and ended with "…" (personal.ReportOf keeps at
+// least half of them). The run's own thread still has all of it, so such a
+// report gets Open full text beside its chip, read from there: hundreds of
+// old routine reports read whole again without touching the database
+// (Discord: Taichi94).
+func d6ClippedReport(text string) bool {
+	t := strings.TrimRight(text, " \n")
+	if !strings.HasSuffix(t, "…") {
+		return false
+	}
+	n := len(utf16.Encode([]rune(t)))
+	return n >= 600 && n <= 1500
+}
+
+// d6OpenRunText shows the last reply of a run's thread in the full-text
+// dialog (msg_huge.go); with none to read, it opens the thread.
+func (a *App) d6OpenRunText(threadID, key string) {
+	cl := a.client
+	if cl == nil {
+		a.navigate(threadID)
+		return
+	}
+	go func() {
+		th, err := cl.ThreadWindow(a.ctx, threadID, 8, "", 0)
+		text := ""
+		if err == nil && th != nil {
+			for i := len(th.Messages) - 1; i >= 0 && text == ""; i-- {
+				if th.Messages[i].Role() == "assistant" {
+					text = strings.TrimSpace(messageText(&th.Messages[i]))
+				}
+			}
+		}
+		a.update(func() {
+			if text == "" {
+				a.navigate(threadID)
+				return
+			}
+			a.msgOpenFull("run-"+key, text)
+		})
+	}()
 }
 
 // d6RunChipLabel is the chip a notice wears under its text, if any: a

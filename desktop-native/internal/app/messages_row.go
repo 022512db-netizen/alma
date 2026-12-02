@@ -53,6 +53,7 @@ type msgUIState struct {
 	media    msgMedia // images: fetched pictures and the lightbox
 	trace    msgTraceUI
 	rollback msgRollbackUI
+	full     msgFullUI // msg_huge.go
 }
 
 func (a *App) msgState() *msgUIState {

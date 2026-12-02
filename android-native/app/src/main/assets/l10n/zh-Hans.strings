@@ -1260,3 +1260,6 @@
 "More Ways to Ship" = "更多交付方式";
 "Open in built-in browser" = "在内置浏览器中打开";
 "Couldn't open in the browser" = "无法在浏览器中打开";
+"Open full text" = "打开全文";
+"Full text" = "全文";
+"This message is long; showing the first %@ of %@." = "消息过长，仅显示前 %1$@（共 %2$@）。";

@@ -121,7 +121,8 @@ func msgPick(p *theme.Palette, light, dark string) ui.Color {
 func (a *App) msgDialogs(c *ui.Context, p *theme.Palette) {
 	a.msgTraceDialog(c, p)
 	a.msgRollbackDialog(c, p)
-	a.ux35Dialog(c, p) // ux35_actions.go
+	a.msgFullDialog(c, p) // msg_huge.go
+	a.ux35Dialog(c, p)    // ux35_actions.go
 }
 
 // msgTraceDialog is the turn's Execution Trace: a heading with the turn in

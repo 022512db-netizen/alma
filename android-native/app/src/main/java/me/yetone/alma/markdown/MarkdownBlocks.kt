@@ -362,6 +362,18 @@ val LocalMarkdownSelectable = androidx.compose.runtime.staticCompositionLocalOf 
 
 @Composable
 fun MarkdownText(text: String, streaming: Boolean = false) {
+    // A reply of tens of thousands of characters shows its head here and
+    // the rest in a sheet (LongText.kt).
+    if (!streaming) {
+        val head = remember(text) { LongText.head(text) }
+        if (head != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MarkdownText(head)
+                LongTextNote(text, head)
+            }
+            return
+        }
+    }
     val selectable = LocalMarkdownSelectable.current
     // A finished reply's split and parses outlive its row (a long chat's rows
     // are dropped and rebuilt as they scroll); a streaming one changes on

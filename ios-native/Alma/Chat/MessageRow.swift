@@ -328,7 +328,18 @@ private struct UserRow: View {
                     .padding(.vertical, 8)
                     .personalGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), .light, shadow: false)
                 } else if !parsed.plain.isEmpty || cite != nil, parsed.imageEdit == nil {
-                    MentionText(segments: parsed.segments)
+                    Group {
+                        // A paste of tens of thousands of characters: its
+                        // head, and the rest in a sheet (LongText.swift).
+                        if let head = LongText.head(parsed.plain) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(verbatim: head)
+                                LongTextNote(full: parsed.plain, shown: head)
+                            }
+                        } else {
+                            MentionText(segments: parsed.segments)
+                        }
+                    }
                         .font(.message)
                         .foregroundStyle(Theme.Personal.ink)
                         .citeInset(cite, hasText: !parsed.plain.isEmpty)

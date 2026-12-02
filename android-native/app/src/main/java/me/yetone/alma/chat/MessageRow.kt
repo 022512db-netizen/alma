@@ -466,15 +466,30 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                     }
                 }
             } else if (parsed.plain.isNotEmpty() && parsed.imageEdit == null) {
-                T(
-                    mentionText(parsed.segments),
-                    IosFont.message,
-                    Theme.Personal.ink,
-                    Modifier
-                        .clip(RoundedCornerShape(20.dp)).background(Theme.Personal.glassLight)
-                        .padding(horizontal = 15.dp, vertical = 10.dp),
-                    skillIcon(Theme.Personal.ink),
-                )
+                // A paste of tens of thousands of characters: its head, and
+                // the rest in a sheet (markdown/LongText.kt).
+                val head = remember(parsed.plain) { me.yetone.alma.markdown.LongText.head(parsed.plain) }
+                if (head != null) {
+                    Column(
+                        Modifier
+                            .clip(RoundedCornerShape(20.dp)).background(Theme.Personal.glassLight)
+                            .padding(horizontal = 15.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.Text(head, style = IosFont.message, color = Theme.Personal.ink)
+                        me.yetone.alma.markdown.LongTextNote(parsed.plain, head)
+                    }
+                } else {
+                    T(
+                        mentionText(parsed.segments),
+                        IosFont.message,
+                        Theme.Personal.ink,
+                        Modifier
+                            .clip(RoundedCornerShape(20.dp)).background(Theme.Personal.glassLight)
+                            .padding(horizontal = 15.dp, vertical = 10.dp),
+                        skillIcon(Theme.Personal.ink),
+                    )
+                }
             }
             ReactionChips(message)
             if ((message.metadata.versionCount ?: 1) > 1) {

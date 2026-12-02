@@ -290,8 +290,21 @@ struct MarkdownText: View, Equatable {
     var tail: Double = 0
 
     var body: some View {
+        // A reply of tens of thousands of characters shows its head here and
+        // the rest in a sheet (LongText.swift).
+        if !streaming, let head = LongText.head(text) {
+            VStack(alignment: .leading, spacing: 10) {
+                MarkdownText(text: head)
+                LongTextNote(full: text, shown: head)
+            }
+        } else {
+            blocksView
+        }
+    }
+
+    private var blocksView: some View {
         let blocks = MarkdownCache.blocks(text, streaming: streaming)
-        VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { block in
                 let live = streaming && block.id == blocks.count - 1
                 switch block.kind {
