@@ -35,6 +35,9 @@ func (a *App) artPanelW() float32 { return a.apPanelW() }
 // toolRail.
 func (a *App) artRail(c *ui.Context, p *theme.Palette) {
 	s := a.artS()
+	if !s.hd && a.tbStripOn() {
+		return // a conversation's title strip holds the tools (tb_strip.go)
+	}
 	artBadgeSeen(s)
 	now := c.Now()
 	winW, _ := c.Size()
@@ -171,12 +174,22 @@ func (a *App) artPeekHover(c *ui.Context, s *artState, hovered bool, who string)
 
 // artRailButton is one tab's rail button, with its badge.
 func (a *App) artRailButton(c *ui.Context, p *theme.Palette, s *artState, t artTab) {
+	a.artRailButtonIn(c, p, s, t, false)
+}
+
+// artRailButtonIn is artRailButton on the rail, or in the title strip
+// (strip: tbToolW buttons, the tip below).
+func (a *App) artRailButtonIn(c *ui.Context, p *theme.Palette, s *artState, t artTab, strip bool) ui.Element {
 	n := artTabCount(s, t.id)
 	label := t.title()
 	if n > 0 {
 		label += " (" + itoa(n) + ")"
 	}
-	b := a.artRailIcon(c.Key("art-rail-"+t.id), p, t.icon, 13, p.MutedForeground, label, func() {
+	size := float32(13)
+	if strip {
+		size = tbToolIcon
+	}
+	b := a.artRailIconIn(c.Key("art-rail-"+t.id), p, t.icon, size, p.MutedForeground, label, strip, func() {
 		running := t.id == artTabPreview && s.preview != nil && s.preview.Status == "running"
 		if running {
 			ui.Box(c).Absolute().Top(3.25).Right(3.25).Size(6.5, 6.5).Radius(3.25).
@@ -198,14 +211,28 @@ func (a *App) artRailButton(c *ui.Context, p *theme.Palette, s *artState, t artT
 		a.artUnfoldOnFiles(s, t.id)
 		a.artSetOpen(true)
 	}
+	return b
 }
 
 // artRailIcon is the rail's p-1.5 rounded-md button: transition-all
 // duration-200, hover text-foreground bg-muted/70, active:scale-95.
 func (a *App) artRailIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, fg ui.Color, label string, extra func()) ui.Element {
+	return a.artRailIconIn(c, p, icon, size, fg, label, false, extra)
+}
+
+// artRailIconIn is artRailIcon, or (strip) the title strip's tbToolW
+// button with its tip below.
+func (a *App) artRailIconIn(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, fg ui.Color, label string, strip bool, extra func()) ui.Element {
 	w := size + 9.75
-	b := ui.ButtonBase(c).Size(w, w).Radius(radiusMd).Label(label).Description(label).Justify(ui.Center).AlignItems(ui.Center)
-	artTip(c.Key("tip"), p, b, label)
+	if strip {
+		w = tbToolW
+	}
+	b := ui.ButtonBase(c).Size(w, w).Radius(radiusMd).Label(label).Description(label).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	if strip {
+		tbTip(c.Key("tip"), p, b, label)
+	} else {
+		artTip(c.Key("tip"), p, b, label)
+	}
 	d := 200 * time.Millisecond
 	if b.Hovered() {
 		fg = p.Foreground

@@ -95,7 +95,8 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	p = w3BandP(p) // w3_retro.go: on the title band
 	ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(chromeTop, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow().Children(func() {
 		a.cvTitleShadow(c, p)
-		if !sbNavInCluster() { // else they are in the cluster (sidebar_layer.go)
+		nav := !sbNavInCluster()
+		if nav { // else they are in the cluster (sidebar_layer.go)
 			if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
 				a.goBack()
 			}
@@ -103,6 +104,7 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 				a.goForward()
 			}
 		}
+		a.tbStrip(c, p, nav) // tb_strip.go: the breadcrumb, the meta, the dock's tools
 		a.cvTitleCenter(c, p)
 		a.cvCrewPill(c, p) // chatview_crew.go: AgentCrewPanel
 		// src_resources.go: ThreadResourcesButton

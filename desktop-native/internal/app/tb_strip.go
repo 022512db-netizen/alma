@@ -1,0 +1,277 @@
+package app
+
+// The title strip of a conversation says where it is and holds its tools:
+// a breadcrumb (project / title) at its start, and at its end the
+// conversation's facts (ThreadMetaSummary, muted) and the dock's tools as a
+// row of icon buttons. The tools used to float in a rail over the messages'
+// right edge; in the strip they cover nothing, so the message list no
+// longer keeps a gutter for them (t2_listpad.go). The herdr page keeps its
+// rail (artifacts_rail.go). Retro themes keep their centred title band.
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const (
+	cvCrumbFs   = 13  // the breadcrumb's size, as a message's text
+	cvCrumbLH   = 1.4 // its line height
+	cvCrumbProj = 220 // the project part's max width
+	cvCrumbMinW = 120 // what the title keeps before tools fold into "…"
+	tbToolW     = 24  // a tool button's box
+	tbToolIcon  = 14  // its icon
+	tbToolGap   = 2
+)
+
+type tbStripOpKey struct{}
+
+// tbStripRects is where the strip's tool buttons were last laid out, in
+// order, the "…" button last: the e2e harness clicks them
+// (artRailButtonAt).
+var tbStripRects []ui.Rect
+
+// tbStripOn tells whether the conversation's strip (breadcrumb, meta,
+// tools) is built: a thread open, outside retro themes and Quick Chat.
+func (a *App) tbStripOn() bool {
+	return a.current != "" && !w3On() && !a.qwQuickChat()
+}
+
+// tbStrip is the breadcrumb, the meta and the tools, in the title row
+// after the back/forward buttons. It fills the row up to what the crew
+// pill and the Outputs & Sources button take at its end.
+func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
+	if !a.tbStripOn() {
+		tbStripRects = nil
+		return
+	}
+	t := a.threadByID(a.current)
+	ts := a.states[a.current]
+	row := ui.Row(c.Key("tb-strip")).Grow(1).MinWidth(0).Height(iconBtn).AlignItems(ui.Center).Gap(8).
+		MarginEnd(a.tbStripEnd())
+	if navShown {
+		row.MarginStart(6.5)
+	}
+	rowW := row.Bounds().W
+	row.Children(func() {
+		a.cvCrumb(c, p, t)
+		ui.Box(c).Grow(1).MinWidth(0)
+		if a.tdPersonal() {
+			return // Alma's conversation has Chat | Today in the middle instead (cvTitleCenter)
+		}
+		meta := ui.Row(c.Key("tb-meta")).Shrink(0).AlignItems(ui.Center)
+		meta.Children(func() { a.cvMeta(c, p, t != nil && t.IsIncognito, ts) })
+		// What the meta and the title's least leave for the tools; past
+		// that they fold into "…".
+		room := rowW - cvCrumbMinW - meta.Bounds().W - 3*8
+		a.tbTools(c, p, room)
+	})
+}
+
+// tbStripEnd is the room the row's end leaves for the window buttons
+// (Windows, Linux), the crew pill and the Outputs & Sources button, all
+// placed absolutely in the row.
+func (a *App) tbStripEnd() float32 {
+	end := float32(116) // the window buttons
+	if gwmBareCorner() || a.artS().open {
+		end = 16
+	}
+	if r := a.cvCrewReserve(); r > 0 {
+		end = max(end, r)
+	}
+	if rr, ok := a.srcResRight(); ok {
+		end = max(end, rr+22.75+8)
+	}
+	return end
+}
+
+// cvCrumb is the breadcrumb: the project (muted, a link to it in the
+// Projects sidebar) and the thread's title, which truncates first.
+func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread) {
+	if t == nil {
+		return
+	}
+	pers := a.persThread(t.ID)
+	row := ui.Row(c.Key("cv-crumb")).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6)
+	row.Children(func() {
+		if ws := a.threadProjectWS(t.ID); ws != nil && !pers {
+			name := sbWsName(ws)
+			label := sbShowInProjectLabel()
+			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(0).MaxWidth(cvCrumbProj).Label(name).Description(label).
+				Padding(1, 4).Margin(0, -4, 0, -4).Radius(radiusSm).AlignItems(ui.Center)
+			fg := p.MutedForeground
+			if b.Hovered() {
+				fg = p.Foreground
+				b.Background(rowHover(p))
+			}
+			b.Transition(colorFade(hoverDuration))
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Children(func() {
+				a.gwcRedact(ui.Text(c, name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(fg).MaxLines(1).Ellipsis("…"), fg, gwcBar)
+			})
+			mrTipBase(c, b, "cv-crumb-proj", .5, 0, 0, -slide, func(tip ui.Element) {
+				tbTipLook(c, p, tip, b, label)
+			})
+			if b.Clicked() {
+				a.sbReveal(t.ID, true) // sb_reveal.go
+			}
+			ui.Text(c, "/").FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+		}
+		if pers {
+			ui.Text(c, persName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
+				MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+			return
+		}
+		title := t.Title
+		if title == "New Chat" || title == "" {
+			title = i18n.T("chat.newChat", "New Chat")
+		}
+		tt := ui.Text(c.Key("cv-crumb-title"), m1TitleText(c, t.ID, title)).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
+			TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		m1TitleDecorate(c, p, tt, t.ID, title, true, false) // m1_title.go: the pulse while it thinks, the caret
+		a.gwcRedact(tt, p.Foreground, gwcBar)
+	})
+}
+
+// tbTools is the dock's tools while it is closed: one icon button a tab,
+// with its badge, and "…" holding the ones there is no room for and the
+// auto-hide choice. Unpinned (auto-hide), the buttons show while the
+// pointer is over them, "…" always.
+func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
+	s := a.artS()
+	if s.open {
+		tbStripRects = nil
+		s.stripMenuOpen = false
+		return
+	}
+	artBadgeSeen(s)
+	tabs := s.tabs()
+	fit := len(tabs)
+	if room > 0 {
+		// the divider, then each button; "…" is always there
+		n := int((room - 13 - tbToolW) / (tbToolW + tbToolGap))
+		fit = max(0, min(fit, n))
+	}
+	shown, folded := tabs[:fit], tabs[fit:]
+	now := c.Now()
+	if !s.railPeekOff.IsZero() {
+		if now.Before(s.railPeekOff) {
+			c.After(s.railPeekOff.Sub(now))
+		} else {
+			s.railPeek, s.railPeekOff = false, time.Time{}
+		}
+	}
+	grp := ui.Row(c.Key("tb-tools")).Shrink(0).AlignItems(ui.Center).Gap(tbToolGap)
+	if !s.railPinned {
+		a.artPeekHover(c, s, grp.Hovered() || s.stripMenuOpen, "strip")
+	}
+	var rects []ui.Rect
+	grp.Children(func() {
+		if len(shown) > 0 {
+			ui.Box(c).Size(1, 13).Margin(0, 6, 0, 0).Background(p.Border.Alpha(.7)).Shrink(0)
+		}
+		icons := ui.Row(c.Key("tb-tools-icons")).AlignItems(ui.Center).Gap(tbToolGap)
+		op := float32(1)
+		if !s.railPinned && !s.railPeek {
+			op = 0
+		}
+		if op = icons.AnimateWith(tbStripOpKey{}, op, 150*time.Millisecond, twEaseOut); op < 1 {
+			icons.Opacity(op)
+		}
+		icons.Children(func() {
+			for _, t := range shown {
+				b := a.artRailButtonIn(c, p, s, t, true)
+				rects = append(rects, b.Bounds())
+			}
+		})
+		m := a.tbMore(c, p, s, folded)
+		rects = append(rects, m.Bounds())
+	})
+	tbStripRects = rects
+}
+
+// tbMore is the strip's "…": the tools that did not fit, and whether the
+// tools hide until pointed at.
+func (a *App) tbMore(c *ui.Context, p *theme.Palette, s *artState, folded []artTab) ui.Element {
+	label := i18n.T("artifactsUi.moreTabs", "More tabs")
+	b := a.artRailIconIn(c.Key("tb-more"), p, artIEllipsis, tbToolIcon, p.MutedForeground, label, true, nil)
+	if s.stripMenuOpen {
+		b.Background(p.Muted.Alpha(0.7))
+	}
+	if b.Clicked() {
+		s.stripMenuOpen = !s.stripMenuOpen
+	}
+	open := s.stripMenuOpen
+	if !s.stripMenuPres.shown(open) {
+		return b
+	}
+	shown := true
+	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
+		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0)
+		s.stripMenuPres.radix(panel, open, 0, -slide, 1, 0)
+		panel.MinWidth(160).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		item := func(key string, label string, body func(fg ui.Color)) bool {
+			row := ui.ButtonBase(c.Key(key)).FillWidth().Padding(4.875, 6.5).Gap(6.5).
+				Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Start).Label(label)
+			fg := p.MutedForeground
+			if row.Hovered() {
+				fg = p.Foreground
+				row.Background(rowHover(p))
+			}
+			row.Transition(colorFade(hoverDuration))
+			fg = fadeColor(row, fgKey{}, fg, hoverDuration)
+			row.Children(func() { body(fg) })
+			return row.Clicked() && open
+		}
+		panel.Children(func() {
+			for _, t := range folded {
+				if item("tb-fold-"+t.id, t.title(), func(fg ui.Color) { a.artTabBody(c, p, s, t, false, fg) }) {
+					a.artSetTab(t.id)
+					a.artUnfoldOnFiles(s, t.id)
+					a.artSetOpen(true)
+					s.stripMenuOpen = false
+				}
+			}
+			if len(folded) > 0 {
+				ui.Box(c).FillWidth().Height(1).Margin(3.25, 0).Background(p.Border.Alpha(.7))
+			}
+			icon, pl := artIPin, i18n.T("artifactsUi.railPin", "Pin the panel bar")
+			if s.railPinned {
+				icon, pl = artIPinOff, i18n.T("artifactsUi.railUnpin", "Auto-hide the panel bar")
+			}
+			if item("tb-pin", pl, func(fg ui.Color) {
+				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(fg)
+				ui.Text(c, pl).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
+			}) {
+				s.railPinned = !s.railPinned
+				artPrefSet("alma:artifact-rail-pinned", s.railPinned)
+				s.stripMenuOpen = false
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			s.stripMenuOpen = false
+		}
+	})
+	return b
+}
+
+// tbTip is a strip button's tooltip: below it, Radix's enter and exit.
+func tbTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
+	mrTipBase(c, anchor, "tb:"+label, .5, 0, 0, -slide, func(tip ui.Element) {
+		tbTipLook(c, p, tip, anchor, label)
+	})
+}
+
+func tbTipLook(c *ui.Context, p *theme.Palette, tip, anchor ui.Element, label string) {
+	tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6.2, 0, 0, 0).
+		Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border).
+		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+	tip.Children(func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
+	})
+}

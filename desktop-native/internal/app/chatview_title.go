@@ -170,6 +170,14 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 		})
 		return
 	}
+	if a.tbStripOn() {
+		// The title strip (tb_strip.go) has the breadcrumb and the meta at
+		// its ends; only Alma's Chat | Today stays in the middle.
+		if a.tdPersonal() {
+			col.Children(func() { a.tdSwitch(c, p) }) // td_today.go
+		}
+		return
+	}
 	t := a.threadByID(a.current)
 	ts := a.states[a.current]
 	col.Children(func() {
@@ -224,7 +232,18 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 		}
 	}
 	ws := a.cvThreadWorkspace()
-	row := ui.Row(c.Key("cv-meta")).Width(cvMetaW).Height(cvMetaH).Clip().Justify(ui.Center).AlignItems(ui.Center).Gap(4.875)
+	row := ui.Row(c.Key("cv-meta")).Height(cvMetaH).AlignItems(ui.Center).Gap(4.875)
+	if !a.tbStripOn() {
+		row.Width(cvMetaW).Clip().Justify(ui.Center) // centred in the title band
+	}
+	// The breadcrumb names the project already: the workspace button keeps
+	// its icon, its path tip and its click, without saying the name twice.
+	crumbed := false
+	if a.tbStripOn() && ws != nil {
+		if pw := a.threadProjectWS(a.current); pw != nil && pw.Path == ws.Path {
+			crumbed = true
+		}
+	}
 	n, incognito, ws = a.mrMetaDip(c, row, n, incognito, ws) // mr_title.go: the identity settle, with its blur
 	row.Children(func() {
 		if incognito {
@@ -271,7 +290,9 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 				} else {
 					ui.Icon(c, cviFolderOpen).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0)
 				}
-				ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+				if !crumbed {
+					ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+				}
 			})
 			if b.Clicked() && ws.Path != "" && mygo.App.IsReady() {
 				a.rcReveal(ws.Path) // rc_files.go

@@ -229,8 +229,14 @@ func artScheme(dark bool) string {
 	return "light"
 }
 
-// artRailButtonAt is the center of the rail's i-th button.
+// artRailButtonAt is the center of the dock tools' i-th button: in a
+// conversation's title strip (tb_strip.go), as last laid out; else on the
+// floating rail (herdr).
 func artRailButtonAt(i int) (float32, float32) {
+	if i < len(tbStripRects)-1 { // the last is "…"
+		r := tbStripRects[i]
+		return r.X + r.W/2, r.Y + r.H/2
+	}
 	// Rail: right 12, top 45.5, border 1, padding 4.875/3.25; buttons 22.75
 	// with a 1.625 gap.
 	x := float32(1280 - 12 - 1 - 3.25 - 22.75/2)

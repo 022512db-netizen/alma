@@ -459,6 +459,21 @@ func (a *App) srcResourcesButton(c *ui.Context, p *theme.Palette) {
 		a.srcS().res.open = false
 		return
 	}
+	rr, _ := a.srcResRight()
+	box := ui.Box(c.Key("src-res-corner")).Absolute().Top(chromeTop - .725)
+	box.Right(box.AnimateWith(srcResRightKey{}, rr, 300*time.Millisecond, twEaseOut))
+	box.Children(func() { a.srcResourcesTrigger(c, p, outs, srcs) })
+}
+
+// srcResRight is the Outputs & Sources button's right offset in the title
+// row, and whether the button shows there.
+func (a *App) srcResRight() (float32, bool) {
+	if a.current == "" || a.artS().open {
+		return 0, false
+	}
+	if outs, srcs := a.srcResources(); len(outs)+len(srcs) == 0 {
+		return 0, false
+	}
 	// right = (isMac || windowControlsHidden ? 4 : 116), the box's pr-2 on
 	// top; clear of the crew pill with an 8px gap when the two would meet.
 	right := float32(116)
@@ -472,9 +487,7 @@ func (a *App) srcResourcesButton(c *ui.Context, p *theme.Palette) {
 			rr = pl + 8 + 8
 		}
 	}
-	box := ui.Box(c.Key("src-res-corner")).Absolute().Top(chromeTop - .725)
-	box.Right(box.AnimateWith(srcResRightKey{}, rr, 300*time.Millisecond, twEaseOut))
-	box.Children(func() { a.srcResourcesTrigger(c, p, outs, srcs) })
+	return rr, true
 }
 
 // srcResourcesDockSlot is the button in the dock header's slot

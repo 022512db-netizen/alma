@@ -117,6 +117,10 @@ type artState struct {
 	railInit      bool
 	railHover     map[string]bool // hover edges of the rail and the handle
 
+	// the title strip's "…" (tb_strip.go)
+	stripMenuOpen bool
+	stripMenuPres presence
+
 	// mentions: whether the composer has attachments (mentionPageVisibleAtom).
 	mentionsVisible bool
 

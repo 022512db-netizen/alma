@@ -12,9 +12,9 @@ type t2ListPadRKey struct{}
 var t2CSSEaseOut = ui.CubicBezier(0, 0, .58, 1)
 
 // t2ListPadR is the message list's right padding (Chat.tsx's messages
-// container): 51px clears the floating artifact rail, but with the artifact
-// dock open the rail is hidden and only the rows' own pr-[39px] gutter
-// remains — unless the conversation timeline ruler (more than five
+// container): 51px cleared the floating artifact rail. The dock's tools are
+// in the title strip now (tb_strip.go), so only the rows' own pr-[39px]
+// gutter remains — unless the conversation timeline ruler (more than five
 // user/assistant messages) docks at the pane's edge. padding-right moves
 // with a 300ms CSS ease-out, like the dock's width.
 func (a *App) t2ListPadR(list ui.Element, ts *threadState, def float32) float32 {
@@ -22,7 +22,7 @@ func (a *App) t2ListPadR(list ui.Element, ts *threadState, def float32) float32 
 		return def
 	}
 	target := def
-	if s := a.artS(); s.open && a.current != "" && !t2TimelineShown(ts) {
+	if a.current != "" && (a.artS().open || a.tbStripOn()) && !t2TimelineShown(ts) {
 		target = 0
 	}
 	return list.AnimateWith(t2ListPadRKey{}, target, 300*time.Millisecond, t2CSSEaseOut)
