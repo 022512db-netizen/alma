@@ -13,6 +13,8 @@ enum TurnFold {
         let id: String
         /// A call waits on the reader's OK: the segment stays open.
         let waitsOnApproval: Bool
+        /// Its tool calls and thinking blocks.
+        var units: Int = 1
     }
 
     struct Control {
@@ -24,8 +26,13 @@ enum TurnFold {
     /// A segment's fold key: the reply's id and its group's.
     static func key(_ message: String, _ group: String) -> String { message + "/" + group }
 
-    /// Two or more segments: one segment's own header already folds it all.
-    static func shows(_ segments: [Segment]) -> Bool { segments.count >= 2 }
+    /// Two or more tool calls or thinking blocks, in one segment or several
+    /// (Discord: lxcontract — a turn's calls usually run as one segment, and
+    /// waiting for a second segment hid the button). A lone call's header
+    /// already folds it.
+    static func shows(_ segments: [Segment]) -> Bool {
+        segments.count >= 2 || segments.reduce(0) { $0 + $1.units } >= 2
+    }
 
     /// What ActivitySegment shows: the reader's choice, else its default
     /// (open while the turn streams), always open while it waits on approval.
@@ -58,16 +65,21 @@ struct TurnFoldButton: View {
             Haptics.selection()
             control.toggle()
         } label: {
-            VStack(spacing: -1.5) {
-                Image(systemName: control.anyOpen ? "chevron.down" : "chevron.up")
-                Image(systemName: control.anyOpen ? "chevron.up" : "chevron.down")
+            // The chevrons and their words: the bare chevrons went unnoticed.
+            HStack(spacing: 4) {
+                VStack(spacing: -1.5) {
+                    Image(systemName: control.anyOpen ? "chevron.down" : "chevron.up")
+                    Image(systemName: control.anyOpen ? "chevron.up" : "chevron.down")
+                }
+                .font(.system(size: 8.5, weight: .semibold))
+                Text(control.anyOpen ? "Collapse all" : "Expand all")
+                    .font(.caption)
             }
-            .font(.system(size: 8.5, weight: .semibold))
-            .foregroundStyle(.tertiary)
-            .frame(width: 32, height: 32)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 32)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(control.anyOpen ? Text("Collapse all") : Text("Expand all"))
     }
 }

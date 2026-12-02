@@ -919,7 +919,7 @@ fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String
                     return@forEachIndexed
                 }
                 for (g in foldedActivity(groupedParts(m))) {
-                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }))
+                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size))
                 }
             }
             MessageRole.System -> {}

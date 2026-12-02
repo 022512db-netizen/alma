@@ -193,8 +193,22 @@ func (a *App) turnFoldButton(c *ui.Context, p *theme.Palette, ts *threadState, m
 	if open {
 		icon, label = tfChevronsDownUp, i18n.T("activity.collapseAll", "Collapse all")
 	}
-	if btn.build(c, p, icon, label).Clicked() {
+	if turnFoldPill(c, p, btn, icon, label).Clicked() {
 		a.w5ActAnchorStart(c, turnFoldKey(&msgs[i])) // keep the toolbar where it is
 		a.turnFoldSet(fs, !open, c.Now())
 	}
+}
+
+// turnFoldPill is the button: the chevrons and their words, since the bare
+// icon at the toolbar's end went unnoticed (Discord: lxcontract).
+func turnFoldPill(c *ui.Context, p *theme.Palette, g ghostIcon, icon *ui.SVG, label string) ui.Element {
+	b := ui.ButtonBase(c).Height(g.w).Radius(g.radius).Label(label).Padding(0, 7).Gap(4).AlignItems(ui.Center)
+	if b.Hovered() {
+		b.Background(g.hoverBg)
+	}
+	b.Transition(colorFade(hoverDuration))
+	return b.Children(func() {
+		ui.Icon(c, icon).Size(g.icon, g.icon).TextColor(g.fg)
+		ui.Text(c, label).FontSize(11).LineHeight(1.4).TextColor(g.fg).Unselectable()
+	})
 }

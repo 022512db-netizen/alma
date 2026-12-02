@@ -6,10 +6,12 @@ final class TurnFoldTests: XCTestCase {
     private let a = TurnFold.Segment(id: "a0", waitsOnApproval: false)
     private let b = TurnFold.Segment(id: "a4", waitsOnApproval: false)
 
-    func testOnlyATurnOfTwoOrMoreSegmentsHasTheButton() {
+    func testOnlyATurnOfTwoOrMoreBlocksHasTheButton() {
         XCTAssertFalse(TurnFold.shows([]))
         XCTAssertFalse(TurnFold.shows([a]))
         XCTAssertTrue(TurnFold.shows([a, b]))
+        // One segment of several calls: the usual turn (Discord: lxcontract).
+        XCTAssertTrue(TurnFold.shows([TurnFold.Segment(id: "a0", waitsOnApproval: false, units: 3)]))
     }
 
     func testAFinishedTurnOpensFoldedAndTheTapOpensItAll() {
@@ -63,6 +65,16 @@ final class TurnFoldTests: XCTestCase {
         XCTAssertEqual(turns["u2"]?.map(\.id), ["a3/a0"])
         XCTAssertTrue(TurnFold.shows(turns["u1"] ?? []))
         XCTAssertFalse(TurnFold.shows(turns["u2"] ?? []))
+    }
+
+    /// One reply whose calls run as a single segment still has the button.
+    func testOneSegmentOfSeveralCallsHasTheButton() {
+        let ls: JSONValue = ["type": "tool-Bash", "toolCallId": "c", "state": "output-available", "input": ["command": "pwd"], "output": "/"]
+        let ms = [msg("u1", "user", [say]), msg("a1", "assistant", [think, bash, ls, say])]
+        let turn = TurnFold.turns(ms, generating: false)["u1"] ?? []
+        XCTAssertEqual(turn.count, 1)
+        XCTAssertEqual(turn.first?.units, 3)
+        XCTAssertTrue(TurnFold.shows(turn))
     }
 
     /// The turn still streaming has no button: its rails hold themselves.

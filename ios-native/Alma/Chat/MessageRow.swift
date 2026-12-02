@@ -2152,7 +2152,7 @@ extension TurnFold {
                 }
                 for g in AssistantRow.foldedActivity(AssistantRow.groupedParts(m.parts)) {
                     guard case .activity(let ps) = g else { continue }
-                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }))
+                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }, units: ps.count))
                 }
             case .system:
                 continue

@@ -1,7 +1,9 @@
 package me.yetone.alma.chat
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -15,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
@@ -31,7 +34,7 @@ import me.yetone.alma.support.L10n
  */
 object TurnFold {
     /** [waitsOnApproval]: a call waits on the reader's OK, so the segment stays open. */
-    data class Segment(val id: String, val waitsOnApproval: Boolean)
+    data class Segment(val id: String, val waitsOnApproval: Boolean, val units: Int = 1)
 
     /** [anyOpen]: something of the turn shows open, so the tap folds it all. */
     class Control(val anyOpen: Boolean, val toggle: () -> Unit)
@@ -39,8 +42,13 @@ object TurnFold {
     /** A segment's fold key: the reply's id and its group's. */
     fun key(message: String, group: String): String = "$message/$group"
 
-    /** Two or more segments: one segment's own header already folds it all. */
-    fun shows(segments: List<Segment>): Boolean = segments.size >= 2
+    /**
+     * Two or more tool calls or thinking blocks, in one segment or several
+     * (Discord: lxcontract — a turn's calls usually run as one segment, and
+     * waiting for a second segment hid the button). A lone call's header
+     * already folds it.
+     */
+    fun shows(segments: List<Segment>): Boolean = segments.size >= 2 || segments.sumOf { it.units } >= 2
 
     /** What ActivitySegment shows: the reader's choice, else its default (open while the turn streams). */
     fun isOpen(s: Segment, choices: Map<String, Boolean>, defaultOpen: Boolean): Boolean =
@@ -71,7 +79,7 @@ class TurnFoldState {
         choices[id] = open
     }
 
-    /** The turn's button, under its user message; null under two segments. */
+    /** The turn's button, under its user message; null under two blocks. */
     fun control(segments: List<TurnFold.Segment>, defaultOpen: Boolean): TurnFold.Control? {
         if (!TurnFold.shows(segments)) return null
         return TurnFold.Control(TurnFold.anyOpen(segments, choices, defaultOpen)) {
@@ -81,19 +89,25 @@ class TurnFoldState {
     }
 }
 
-/** The fold-all / open-all button: chevrons that point together to fold, apart to open. */
+/**
+ * The fold-all / open-all button: chevrons that point together to fold,
+ * apart to open, and their words — the bare chevrons went unnoticed.
+ */
 @Composable
 fun TurnFoldButton(control: TurnFold.Control, modifier: Modifier = Modifier) {
     val label = L10n.tr(if (control.anyOpen) "Collapse all" else "Expand all")
-    Box(
-        modifier.size(32.dp)
+    Row(
+        modifier.heightIn(min = 32.dp)
             .pressable(scale = 1f, dim = 0.6f) {
                 Haptics.selection()
                 control.toggle()
             }
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Sym(if (control.anyOpen) "chevron.down.chevron.up" else "chevron.up.chevron.down", IosFont.caption.semibold, Sys.tertiaryLabel)
+        Sym(if (control.anyOpen) "chevron.down.chevron.up" else "chevron.up.chevron.down", IosFont.caption.semibold, Sys.secondaryLabel)
+        T(label, IosFont.caption, Sys.secondaryLabel, maxLines = 1)
     }
 }

@@ -17,6 +17,13 @@ class TurnFoldTest {
         assertNull(TurnFoldState().control(listOf(a), defaultOpen = false))
     }
 
+    /** One segment of several calls: the usual turn (Discord: lxcontract). */
+    @Test fun oneSegmentOfSeveralCallsHasTheButton() {
+        val one = TurnFold.Segment("a0", waitsOnApproval = false, units = 3)
+        assertTrue(TurnFold.shows(listOf(one)))
+        assertNotNull(TurnFoldState().control(listOf(one), defaultOpen = false))
+    }
+
     @Test fun aFinishedTurnOpensFoldedAndTheTapOpensItAll() {
         assertFalse(TurnFold.anyOpen(listOf(a, b), emptyMap(), defaultOpen = false))
         val open = TurnFold.toggled(listOf(a, b), emptyMap(), defaultOpen = false)
