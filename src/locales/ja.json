@@ -5948,7 +5948,8 @@
             "searchChats": "チャットを検索",
             "noMatches": "一致するチャットはありません",
             "queuePill": "{{blocked}} 件が対応待ち、{{done}} 件が完了",
-            "mutedMark": "ミュート中"
+            "mutedMark": "ミュート中",
+            "asleep": "スリープ中"
         },
         "scrub": {
             "label": "時間とプロジェクトで移動",

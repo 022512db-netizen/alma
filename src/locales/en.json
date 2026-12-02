@@ -6012,7 +6012,8 @@
             "searchChats": "Search chats",
             "noMatches": "No matching chats",
             "queuePill": "{{blocked}} waiting on you, {{done}} finished",
-            "mutedMark": "Muted"
+            "mutedMark": "Muted",
+            "asleep": "Asleep"
         },
         "scrub": {
             "label": "Jump by time and project",

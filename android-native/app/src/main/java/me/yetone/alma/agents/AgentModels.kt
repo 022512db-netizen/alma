@@ -96,6 +96,9 @@ data class HerdrPane(
     /** When the chat last moved: someone used it, or its agent wrote to its
      *  session, to the minute. An older Mac doesn't say. */
     val lastActive: java.time.Instant? = null,
+    /** Asleep: the Mac quit its idle agent and kept the tab (herdr/sleep.ts);
+     *  the first message wakes it on the same session. */
+    val sleeping: Boolean = false,
 ) {
     /** Its agent quit mid-turn and nothing runs there now: someone should look. */
     val exited: Boolean get() = agent == null && exitedAgent != null
@@ -186,6 +189,7 @@ data class HerdrPane(
                 exitedAgent = j["agent_exited"]?.get("agent")?.string,
                 exitedAt = j["agent_exited"]?.get("at")?.double,
                 lastActive = j["last_active"]?.double?.let { java.time.Instant.ofEpochMilli(it.toLong()) },
+                sleeping = j["sleeping"]?.bool == true,
             )
         }
     }

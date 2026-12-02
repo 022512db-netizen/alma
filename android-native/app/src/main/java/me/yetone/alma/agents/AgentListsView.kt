@@ -40,6 +40,8 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.R
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
+import me.yetone.alma.support.L10n
+import androidx.compose.material.icons.filled.Eco
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import kotlin.math.roundToInt
@@ -194,7 +196,10 @@ fun AllAgentsView() {
 private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane, fleet: AgentFleet?) {
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            T(snapshot.name(pane), IosFont.body, Theme.Text.primary, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                T(snapshot.name(pane), IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                if (pane.sleeping) SleepLeaf()
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(pane.agent, Sys.secondaryLabel)
                 T(
@@ -205,6 +210,20 @@ private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane, fleet: A
         }
         StatusTransition(fleet?.shownStatus(pane) ?: pane.agentStatus)
     }
+}
+
+/** The small green leaf after an asleep chat's title: the Mac quit its idle
+ *  agent and kept the tab, and the first message wakes it (iOS SleepLeaf,
+ *  the desktop sidebar's leaf). */
+private val sleepLeafColor = Dyn(Color(0xFF5F9A6C), Color(0xFF87AE8D))
+
+@Composable
+internal fun SleepLeaf() {
+    androidx.compose.material3.Icon(
+        androidx.compose.material.icons.Icons.Filled.Eco, L10n.tr("Asleep"),
+        Modifier.size(with(androidx.compose.ui.platform.LocalDensity.current) { IosFont.caption2.fontSize.toDp() }),
+        tint = sleepLeafColor.value,
+    )
 }
 
 /** `StatusAccessory(...).id(status).transition(.blurReplace)`. */

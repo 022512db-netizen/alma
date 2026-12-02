@@ -103,6 +103,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// When the chat last moved: someone used it, or its agent wrote to its
     /// session, to the minute. An older Mac doesn't say.
     var lastActive: Date?
+    /// Asleep: the Mac quit its idle agent and kept the tab (herdr/sleep.ts);
+    /// the first message wakes it on the same session.
+    var sleeping = false
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -121,6 +124,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         exitedAgent = j["agent_exited"]?["agent"]?.string
         exitedAt = j["agent_exited"]?["at"]?.double
         lastActive = j["last_active"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
+        sleeping = j["sleeping"]?.bool ?? false
     }
 
     /// Its agent quit mid-turn and nothing runs there now: someone should look.

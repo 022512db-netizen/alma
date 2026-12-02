@@ -1555,6 +1555,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	if showProject && space != "" {
 		tip = append(tip, space)
 	}
+	if cv.Pane.Sleeping {
+		tip = append([]string{hdsAsleepLabel()}, tip...)
+	}
 	if sc := herdr.ShortCwd(cv.Pane.Cwd); sc != "" {
 		tip = append(tip, sc)
 	}
@@ -1653,6 +1656,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			case string(herdr.StatusDone):
 				hdsStatusDot(c, p, herdr.StatusDone)
 			default:
+				if cv.Pane.Sleeping {
+					hdsLeaf(c, p)
+				}
 				if cv.Time != 0 {
 					// .nav-sub em: 11px --muted, tabular.
 					ui.Text(c, hdsShortTime(cv.Time, now)).FontSize(hdsSubFs()).LineHeight(1.5).FontFeatures("tnum").TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.28))).NoWrap()
@@ -1695,14 +1701,36 @@ func hdsAccWidth(c *ui.Context, rows []herdr.Conversation, now int64) float32 {
 		case herdr.StatusWorking, herdr.StatusDone:
 			w = max(w, 12)
 		default:
+			tw := float32(0)
 			if cv.Time != 0 {
-				tw, _ := c.MeasureText(0, ui.Span{Text: hdsShortTime(cv.Time, now), Size: hdsSubFs()})
+				tw, _ = c.MeasureText(0, ui.Span{Text: hdsShortTime(cv.Time, now), Size: hdsSubFs()})
 				// Tabular digits run a little wider than the measured ones.
-				w = max(w, tw+1)
+				tw++
 			}
+			if cv.Pane.Sleeping {
+				tw += hdsLeafW
+			}
+			w = max(w, tw)
 		}
 	}
 	return float32(int(w + .999))
+}
+
+// The leaf before an asleep chat's time, as a browser tab's (bp_sleep.go):
+// Alma quit its idle agent and kept the tab; the first message wakes it.
+const (
+	hdsLeafSize = 10
+	hdsLeafGap  = 4
+	hdsLeafW    = hdsLeafSize + hdsLeafGap
+)
+
+func hdsAsleepLabel() string { return i18n.T("herdr.sidebar.asleep", "Asleep") }
+
+// hdsLeaf grows in from .9 when the chat falls asleep, as anything new in
+// a row does (hdsPop), and goes when it wakes.
+func hdsLeaf(c *ui.Context, p *theme.Palette) {
+	ui.Icon(c.Key("leaf"), bpILeaf).Size(hdsLeafSize, hdsLeafSize).Shrink(0).Margin(0, hdsLeafGap, 0, 0).
+		TextColor(bpLeafColor(p)).Label(hdsAsleepLabel()).Transition(hdsPop(.9))
 }
 
 // ---- context menus ----

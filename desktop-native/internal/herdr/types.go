@@ -98,6 +98,9 @@ type Pane struct {
 	// LastActive is when the pane last did something, in ms since the
 	// epoch (floored to the minute); 0 from a server that doesn't say.
 	LastActive int64
+	// Sleeping: Alma quit the idle agent and keeps the tab (the server's
+	// herdr/sleep.ts); the first message wakes it on the same session.
+	Sleeping bool
 }
 
 // Snapshot is herdr's whole view of a computer. A Snapshot is never mutated
@@ -193,7 +196,7 @@ func ParseSnapshot(v any) Snapshot {
 			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: jstr(p, "terminal_title_stripped"),
 			TurnTitle: jstr(p, "turn_title"), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
-			Scrollback: sb, LastActive: jms(p, "last_active"),
+			Scrollback: sb, LastActive: jms(p, "last_active"), Sleeping: p["sleeping"] == true,
 		})
 	}
 	return s

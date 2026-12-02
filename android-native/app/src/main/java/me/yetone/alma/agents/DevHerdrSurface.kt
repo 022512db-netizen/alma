@@ -65,7 +65,7 @@ internal object DevHerdrFixture {
         override suspend fun shutdown() {}
     }
 
-    private class Chat(val ws: String, val agent: String, val status: String, val title: String, val kind: String? = null)
+    private class Chat(val ws: String, val agent: String, val status: String, val title: String, val kind: String? = null, val asleep: Boolean = false)
 
     private fun snapshot(spaces: List<Pair<String, String>>, chats: List<Chat>, minutesFrom: Int, session: String): HerdrSnapshot {
         val now = System.currentTimeMillis()
@@ -82,6 +82,7 @@ internal object DevHerdrFixture {
                 "last_active" to (now - (n * 7 + 3 + minutesFrom) * 60_000L).toDouble(),
             )
             if (c.kind != null) pane += "blocked_kind" to c.kind
+            if (c.asleep) pane += "sleeping" to true
             panes += JsonValue.of(*pane.toTypedArray())
         }
         return HerdrSnapshot.from(
@@ -101,7 +102,7 @@ internal object DevHerdrFixture {
             Chat("w1", "claude", "blocked", "Ship the multi-computer list", "approve"),
             Chat("w1", "codex", "working", "Port the fleet to Android"),
             Chat("w2", "claude", "done", "Relay reconnect metrics"),
-            Chat("w2", "claude", "idle", "Tidy the settings page"),
+            Chat("w2", "claude", "idle", "Tidy the settings page", asleep = true),
         ),
         minutesFrom = 0, session = "here",
     )
@@ -121,7 +122,7 @@ internal object DevHerdrFixture {
             listOf("w1" to "photos"),
             listOf(
                 Chat("w1", "claude", "done", "Dedupe the 2019 library"),
-                Chat("w1", "codex", "idle", "Tag the trip albums"),
+                Chat("w1", "codex", "idle", "Tag the trip albums", asleep = true),
             ),
             minutesFrom = i * 40, session = "s$i",
         )

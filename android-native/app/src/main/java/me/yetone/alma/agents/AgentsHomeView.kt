@@ -1260,6 +1260,9 @@ internal fun RowScope.TabRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary, contentDescription = "Muted")
+                    AnimatedVisibility(lead?.sleeping == true, enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f), exit = fadeOut(Motion.snappy())) {
+                        SleepLeaf()
+                    }
                     AnimatedVisibility(pr != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                         var last by remember { mutableStateOf(pr) }
                         if (pr != null) last = pr
@@ -1629,7 +1632,10 @@ fun AgentTabView(tabID: String) {
                             IosRow(onClick = { nav?.push(AgentRoute.pane(HerdrScope.scoped(pane.id, computer))) }, separator = i < panes.lastIndex) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(Modifier.weight(1f)) {
-                                        T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                                            if (pane.sleeping) SleepLeaf()
+                                        }
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             AgentGlyph(pane.agent, Theme.Text.secondary, 10.dp)
                                             me.yetone.alma.design.PathLine(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary)

@@ -304,6 +304,7 @@
 "Mute %@" = "静音 %@";
 "Mute Tab" = "静音标签页";
 "Muted" = "已静音";
+"Asleep" = "已休眠";
 "Name" = "名称";
 "Native" = "原画";
 "Needs Input" = "需要输入";

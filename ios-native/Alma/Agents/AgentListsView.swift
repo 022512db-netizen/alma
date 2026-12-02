@@ -150,9 +150,12 @@ private struct AgentRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(snapshot.name(of: pane))
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(snapshot.name(of: pane))
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                    if pane.sleeping { SleepLeaf() }
+                }
                 HStack(spacing: 4) {
                     AgentGlyph(agent: pane.agent)
                     Text([fleet?.computer(of: pane.id), snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
@@ -166,6 +169,20 @@ private struct AgentRow: View {
                 .id(status)
                 .transition(.blurReplace)
         }
+    }
+}
+
+/// The small green leaf after an asleep chat's title: the Mac quit its idle
+/// agent and kept the tab, and the first message wakes it (as the desktop
+/// sidebar's leaf, and a browser's sleeping tab).
+struct SleepLeaf: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Image(systemName: "leaf.fill")
+            .font(.caption2)
+            .foregroundStyle(scheme == .dark ? Color(red: 0x87 / 255, green: 0xAE / 255, blue: 0x8D / 255) : Color(red: 0x5F / 255, green: 0x9A / 255, blue: 0x6C / 255))
+            .accessibilityLabel("Asleep")
     }
 }
 

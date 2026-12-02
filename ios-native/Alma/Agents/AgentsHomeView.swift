@@ -1651,6 +1651,7 @@ private struct TabRow: View {
                             .foregroundStyle(Theme.Text.secondary)
                             .accessibilityLabel("Muted")
                     }
+                    if lead?.sleeping == true { SleepLeaf().transition(.scale(scale: 0.9).combined(with: .opacity)) }
                     if let pr { PRBadge(pr: pr).transition(.opacity) }
                     if let time {
                         Spacer(minLength: 6)
@@ -1662,6 +1663,7 @@ private struct TabRow: View {
                     }
                 }
                 .animation(Motion.snappy, value: pr)
+                .animation(Motion.snappy, value: lead?.sleeping)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: lead?.agent)
                     if let computer {
@@ -1743,9 +1745,12 @@ private struct AgentPaneRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(title)
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                    if pane.sleeping { SleepLeaf() }
+                }
                 HStack(spacing: 4) {
                     AgentGlyph(agent: pane.agent)
                     if let cwd = pane.shortCwd { Text(cwd).lineLimit(1) }

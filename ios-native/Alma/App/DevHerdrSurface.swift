@@ -111,11 +111,12 @@ enum DevHerdrFixture {
         func tab(_ id: String, _ ws: String, _ n: Int, _ label: String, _ status: String) -> JSONValue {
             ["tab_id": .string(id), "workspace_id": .string(ws), "number": .number(Double(n)), "label": .string(label), "agent_status": .string(status)]
         }
-        func pane(_ id: String, _ tab: String, _ ws: String, _ agent: String, _ status: String, _ cwd: String, _ turn: String, kind: String? = nil, minutesAgo: Double? = nil) -> JSONValue {
+        func pane(_ id: String, _ tab: String, _ ws: String, _ agent: String, _ status: String, _ cwd: String, _ turn: String, kind: String? = nil, minutesAgo: Double? = nil, asleep: Bool = false) -> JSONValue {
             var p: [String: JSONValue] = ["pane_id": .string(id), "tab_id": .string(tab), "workspace_id": .string(ws), "agent": .string(agent),
                                           "agent_status": .string(status), "cwd": .string(cwd), "turn_title": .string(turn),
                                           "agent_session": ["agent": .string(agent), "kind": "id", "value": .string("s-" + id)]]
             if let kind { p["blocked_kind"] = .string(kind) }
+            if asleep { p["sleeping"] = true }
             if let minutesAgo { p["last_active"] = .number((Date.now.timeIntervalSince1970 - minutesAgo * 60) * 1000) }
             return .object(p)
         }
@@ -139,13 +140,14 @@ enum DevHerdrFixture {
                   : pane("p1", "t1", "w1", "claude", "blocked", "/Users/me/alma", "Rebuild the vendored SQLite", kind: "approve"),
             pane("p3", "t3", "w1", "claude", "done", "/Users/me/alma", "Group the settings by use"),
             pane("p4", "t4", "w1", "claude", "working", "/Users/me/alma", "Find why the menu test flakes"),
-            pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670"),
+            // Idle a while: the Mac quit its agent and kept the tab (asleep).
+            pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670", asleep: true),
             // Codex quit mid-turn: the pane is a shell again.
             ["pane_id": "p7", "tab_id": "t7", "workspace_id": "w1", "agent_status": "unknown", "cwd": "/Users/me/alma",
              "terminal_title_stripped": "zsh", "agent_exited": ["agent": "codex", "at": 1_700_000_000_000]],
             pane("p2", "t2", "w2", "codex", "blocked", "/Users/me/magpie", "Pick the rollout region", kind: "ask"),
             pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
-            pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero"),
+            pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero", asleep: true),
         ]
         // ALMA_DEV_HERDR_MANY=1: a Mac with dozens of chats, unnamed tabs
         // (herdr's numbers), each saying when it last moved, over two months.

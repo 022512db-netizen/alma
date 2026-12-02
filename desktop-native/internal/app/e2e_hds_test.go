@@ -23,15 +23,23 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
+// hdsFixtureAsleep, set by a test, says which panes of the snapshot sent
+// with p4's status are asleep.
+var hdsFixtureAsleep func(p4, pane string) bool
+
 func hdsFixture(p4 string) map[string]any {
 	pane := func(id, tab, ws, agent, status, title, turn string) map[string]any {
 		cwd := "/Users/me/code/herdr"
 		if ws == "w1" {
 			cwd = "/Users/me/code/alma"
 		}
-		return map[string]any{"pane_id": id, "tab_id": tab, "workspace_id": ws, "cwd": cwd, "agent": agent,
+		m := map[string]any{"pane_id": id, "tab_id": tab, "workspace_id": ws, "cwd": cwd, "agent": agent,
 			"agent_status": status, "terminal_title_stripped": title, "turn_title": turn,
 			"agent_session": map[string]any{"agent": agent, "kind": "session", "value": "s-" + id}}
+		if hdsFixtureAsleep != nil && hdsFixtureAsleep(p4, id) {
+			m["sleeping"] = true // the server's herdr/sleep.ts overlay
+		}
+		return m
 	}
 	tab := func(id, ws string, n int) map[string]any {
 		return map[string]any{"tab_id": id, "workspace_id": ws, "number": n, "label": ""}
