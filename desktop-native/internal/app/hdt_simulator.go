@@ -631,9 +631,13 @@ func (a *App) hdtSimPicker(c *ui.Context, p *theme.Palette, b *herdr.Backend, tr
 	}
 	wasOpen := *open
 	hdtPopover(c, p, trig, open, pres, 208, 3.25, end, func(panel ui.Element) {
-		panel.MaxHeight(420)
+		// The list runs to the panel's right edge and its rows stop short
+		// of the scroll bar's track (the thumb and 6 DIPs), so a running
+		// device's Shut Down is not on the track: the pointer on it does
+		// not bring the bar up over it, and a click on it is the button's.
+		panel.MaxHeight(420).Padding(3.25, 0, 3.25, 3.25)
 		ui.Scroll(c).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Padding(0, 11, 0, 0).Children(func() {
 				switch {
 				case pk.loading:
 					ui.Row(c).FillWidth().Justify(ui.Center).Padding(13, 0).Children(func() { pjSpinner(c, 13, p.MutedForeground) })

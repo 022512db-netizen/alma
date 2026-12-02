@@ -233,8 +233,8 @@ func hdsThumbSpan(rects *[hdsSides]ui.Rect, at float32) (x, w float32) {
 
 // hdsSegment is one side's tab; glyph is an icon drawn in the text color
 // (Remote Desktop's monitor) where a side has no picture of its own. A
-// segment too narrow for its label keeps the picture alone, the label as
-// its tooltip.
+// segment too narrow for its label keeps the picture and any count, the
+// label as its tooltip.
 func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, label string, icon ui.ImageSource, glyph *ui.SVG, badge int, w float32, hug bool) ui.Element {
 	on := cur == side
 	b := ui.ButtonBase(c.Key(key)).Height(22.75).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(6).
@@ -248,7 +248,12 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 	if glyph != nil {
 		iw = 14
 	}
-	bare := w > 0 && w < hdsSegRoom(label, iw)
+	room := hdsSegRoom(label, iw)
+	if badge > 0 { // the count, a 4.875 gap and 3.25 either side of its figures
+		room += 4.875 + 6.5 + 6.5*float32(len(strconv.Itoa(badge)))
+	}
+	// Too narrow, the label goes (a count stays beside the picture).
+	bare := w > 0 && w < room
 	if bare {
 		szTitleTip(c, p, b, label) // z6: title=, the system tooltip
 	}
@@ -305,44 +310,37 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 				ic.Opacity(io)
 			}
 		}
-		if bare {
+		if !bare {
+			ui.Text(c, label).FontSize(12.5).FontWeight(500).LetterSpacing(-0.0625).LineHeight(1.4).TextColor(fg).NoWrap().
+				MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
+		}
+		// The count follows the label in the row, so the tab centres (or
+		// hugs) the two together and the count stays inside its own tab,
+		// not on the next one's picture.
+		bd := ui.Row(c.Key("badge"))
+		shown := ui.Local(bd, hdsBadgeKey{}, func() int { return 0 })
+		if badge > 0 {
+			*shown = badge
+		}
+		v := float32(0)
+		if badge > 0 {
+			v = 1
+		}
+		v = bd.AnimateWith(hdsBadgeKey{}, v, 200*time.Millisecond, twDefault)
+		if v <= 0 || *shown == 0 {
 			return
 		}
-		lbl := ui.Box(c.Key("label")).MinWidth(0).Shrink(1)
-		lw, lh := lbl.LayoutBounds().W, lbl.LayoutBounds().H
-		lbl.Children(func() {
-			ui.Text(c, label).FontSize(12.5).FontWeight(500).LetterSpacing(-0.0625).LineHeight(1.4).TextColor(fg).NoWrap().
-				MaxLines(1).Ellipsis("…")
-			// The count hangs off the label, outside the layout.
-			shown := ui.Local(lbl, hdsBadgeKey{}, func() int { return 0 })
-			if badge > 0 {
-				*shown = badge
-			}
-			v := float32(0)
-			if badge > 0 {
-				v = 1
-			}
-			bd := ui.Row(c.Key("badge"))
-			v = bd.AnimateWith(hdsBadgeKey{}, v, 200*time.Millisecond, twDefault)
-			if v <= 0 || *shown == 0 {
-				return
-			}
-			if hug { // the count hangs past the words: the tab makes room for it
-				bw := max(bd.LayoutBounds().W, 13)
-				b.Padding(0, 6+(4.875+bw)*v, 0, 6)
-			}
-			bd.Absolute().Left(lw+4.875).Top((lh-13)/2).MinWidth(13).Height(13).Padding(0, 3.25).Radius(6.5).
-				Justify(ui.Center).AlignItems(ui.Center).
-				TransformOrigin(.5, .5).Scale(.75+.25*v, .75+.25*v).Opacity(v)
-			nc := p.MutedForeground // a count is bare --muted figures (Magpie has no count chips)
-			if w3On() {
-				bd.Background(p.Foreground.Alpha(0.08))
-				nc = p.Foreground.Alpha(0.8)
-			}
-			bd.Children(func() {
-				ui.Text(c, strconv.Itoa(*shown)).FontSize(10).FontWeight(600).LineHeight(1.3).
-					TextColor(nc).FontFeatures("tnum").NoWrap()
-			})
+		bd.Shrink(0).Margin(0, 0, 0, -1.125).MinWidth(13).Height(13).Padding(0, 3.25).Radius(6.5).
+			Justify(ui.Center).AlignItems(ui.Center).
+			TransformOrigin(.5, .5).Scale(.75+.25*v, .75+.25*v).Opacity(v)
+		nc := p.MutedForeground // a count is bare --muted figures (Magpie has no count chips)
+		if w3On() {
+			bd.Background(p.Foreground.Alpha(0.08))
+			nc = p.Foreground.Alpha(0.8)
+		}
+		bd.Children(func() {
+			ui.Text(c, strconv.Itoa(*shown)).FontSize(10).FontWeight(600).LineHeight(1.3).
+				TextColor(nc).FontFeatures("tnum").NoWrap()
 		})
 	})
 	return b

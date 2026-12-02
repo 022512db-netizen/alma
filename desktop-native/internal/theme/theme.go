@@ -127,7 +127,9 @@ func (p *Palette) UI() *ui.Theme {
 	t.SelectionText = s1SelectionText(p)
 	t.Focus = p.Ring
 	t.Scrollbar = p.Scrollbar
-	t.ScrollbarWidth = 8
+	// --scrollbar-size is 8px, but its thumb has a 2px transparent border
+	// (background-clip: padding-box): what shows is 4px wide.
+	t.ScrollbarWidth = 4
 	t.Radius = 6
 	t.Spacing = 4
 	t.FontSize = p.FontSize
