@@ -48,6 +48,12 @@ export interface SleepOverlay {
     terminal_title_stripped?: string;
 }
 
+/** How long a woken chat may show what it showed asleep (HerdrSleep.carry). */
+export const WOKEN_CARRY_MS = 60_000;
+
+/** A terminal title that names only the agent, the shell or a path (desktop herdr genericTitle). */
+const AGENT_ONLY_TITLE = /^(claude( code)?|codex|pi|omp|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|\/.*|[a-z]:\\.*|.*\.exe( .*)?)$/i;
+
 export class HerdrSleep {
     private panes = new Map<string, SleepingPane>();
     /** The file as last read or written: another process's write changes it. */
@@ -116,6 +122,49 @@ export class HerdrSleep {
         if (!this.panes.delete(paneId)) return false;
         this.save();
         return true;
+    }
+
+    /** Chats just woken, by pane: what they showed asleep, kept a while (carry). */
+    private woken = new Map<string, { agent: string; agent_session: SleepingPane['agent_session']; terminal_title: string | null; at: number }>();
+
+    /**
+     * The pane's agent runs again: it is no longer asleep, but what it showed
+     * asleep is carried until the agent reports its own (carry).
+     */
+    wake(paneId: string, now = Date.now()): void {
+        const p = this.get(paneId);
+        if (p) this.woken.set(paneId, { agent: p.agent, agent_session: { ...p.agent_session }, terminal_title: p.terminal_title, at: now });
+        this.remove(paneId);
+    }
+
+    /**
+     * What a just-woken pane still shows of its sleep. A woken agent takes a
+     * few seconds to report its session (pi's is only found by the file it
+     * holds open) and its title: until then the chat read as empty and was
+     * called "Tab 1", then came back ("消息全部清空，标题恢复原标题，过了几秒
+     * 钟之后才会恢复"). The session it slept with stands in while the live one
+     * is missing or not to be trusted yet (`trustLive`); its title while the
+     * live title is missing or only names the agent or shell. Ends after
+     * WOKEN_CARRY_MS, or when the pane's agent is gone or another.
+     */
+    carry(
+        paneId: string,
+        pane: { agent?: string | null; agent_session?: { value?: string } | null; terminal_title_stripped?: string | null },
+        trustLive: boolean,
+        now = Date.now()
+    ): { agent_session?: SleepingPane['agent_session']; terminal_title_stripped?: string } | null {
+        const w = this.woken.get(paneId);
+        if (!w) return null;
+        if (!pane.agent || pane.agent !== w.agent || now - w.at > WOKEN_CARRY_MS) {
+            this.woken.delete(paneId);
+            return null;
+        }
+        const out: { agent_session?: SleepingPane['agent_session']; terminal_title_stripped?: string } = {};
+        const live = pane.agent_session?.value;
+        if (w.agent_session.value && (!live || (!trustLive && live !== w.agent_session.value))) out.agent_session = { ...w.agent_session };
+        const title = (pane.terminal_title_stripped ?? '').trim();
+        if (w.terminal_title && (!title || AGENT_ONLY_TITLE.test(title))) out.terminal_title_stripped = w.terminal_title;
+        return out.agent_session || out.terminal_title_stripped ? out : null;
     }
 
     /** Forgets panes the snapshot no longer has (closed tabs). */

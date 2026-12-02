@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { AgentExits, backgroundWork, EXIT_GRACE_MS, claimSweep, FOLLOWED_AWAKE_MS, followKeepsAwake, herdrSharedDir, HerdrSleep, SWEEP_HOLD_MS, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget, type SleepingPane } from './sleep';
+import { AgentExits, backgroundWork, EXIT_GRACE_MS, claimSweep, WOKEN_CARRY_MS, FOLLOWED_AWAKE_MS, followKeepsAwake, herdrSharedDir, HerdrSleep, SWEEP_HOLD_MS, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget, type SleepingPane } from './sleep';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-sleep-')), 'sleeping.json');
 
@@ -430,5 +430,48 @@ describe('AgentExits', () => {
         expect(x.observe([pane({ agent_session: { agent: 'claude', kind: 'id', value: 's2' } })], 1_000, no).needLaunch).toEqual([{ pane_id: 'p1', session: 's2' }]);
         x.setLaunch('p1', 's1', { flags: ['--stale'], cwd: null });
         expect(x.get('p1')?.args).toBeNull();
+    });
+});
+
+describe('HerdrSleep.carry', () => {
+    it('keeps a woken chat on its session and title until its agent reports them', () => {
+        const s = new HerdrSleep(null);
+        s.add(entry({ agent: 'pi', agent_session: { agent: 'pi', kind: 'path', value: '/s/pi-1.jsonl' }, terminal_title: '中国大陆的备案进度' }));
+        s.wake('p1', 1_000);
+        expect(s.has('p1')).toBe(false);
+        // pi is up but has said nothing yet: the chat stays as it was.
+        expect(s.carry('p1', { agent: 'pi', agent_session: null, terminal_title_stripped: 'π - airpods' }, false, 2_000)).toEqual({
+            agent_session: { agent: 'pi', kind: 'path', value: '/s/pi-1.jsonl' },
+            terminal_title_stripped: '中国大陆的备案进度',
+        });
+        // herdr's word for a pi isn't trusted until the file it holds is found.
+        expect(s.carry('p1', { agent: 'pi', agent_session: { value: '/s/old.jsonl' } }, false, 3_000)?.agent_session?.value).toBe('/s/pi-1.jsonl');
+        // Its own session and title, once there, win.
+        expect(s.carry('p1', { agent: 'pi', agent_session: { value: '/s/pi-1.jsonl' }, terminal_title_stripped: 'A new topic' }, true, 4_000)).toBeNull();
+        expect(s.carry('p1', { agent: 'pi', agent_session: { value: '/s/pi-2.jsonl' } }, true, 5_000)).toEqual({ terminal_title_stripped: '中国大陆的备案进度' });
+        // Not for ever.
+        expect(s.carry('p1', { agent: 'pi', agent_session: null }, false, 1_000 + WOKEN_CARRY_MS + 1)).toBeNull();
+        expect(s.carry('p1', { agent: 'pi', agent_session: null }, false, 2_000)).toBeNull();
+    });
+
+    it('ends when the agent goes or another starts, and is nothing for a pane never asleep', () => {
+        const s = new HerdrSleep(null);
+        expect(s.carry('p1', { agent: 'claude' }, true)).toBeNull();
+        s.add(entry());
+        s.wake('p1', 0);
+        expect(s.carry('p1', { agent: 'codex', agent_session: null }, true, 10)).toBeNull();
+        expect(s.carry('p1', { agent: 'claude', agent_session: null }, true, 20)).toBeNull();
+    });
+
+    it('wakes from the snapshot too: the overlay says woke, and the chat is carried', () => {
+        const s = new HerdrSleep(null);
+        s.add(entry());
+        const zz = s.overlay('p1', { agent: 'claude' });
+        expect(zz).toEqual({ overlay: null, woke: true });
+        s.wake('p1');
+        expect(s.carry('p1', { agent: 'claude', agent_session: null, terminal_title_stripped: 'claude' }, true)).toEqual({
+            agent_session: { agent: 'claude', kind: 'id', value: 's1' },
+            terminal_title_stripped: 'Fix the bug',
+        });
     });
 });

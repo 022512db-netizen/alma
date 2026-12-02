@@ -631,13 +631,16 @@ export class HerdrService {
         this.hub.setPaneExtras((id, rawPane) => {
             // A sleeping chat shows its agent and session as they were.
             const zz = this.sleep.overlay(id, rawPane as { agent?: string | null });
-            if (zz.woke) this.sleep.remove(id);
+            if (zz.woke) this.sleep.wake(id);
             let pane: Record<string, unknown> & { agent?: string | null } = zz.overlay ? { ...rawPane, ...zz.overlay } : rawPane;
             // The session a pi or omp holds open, where herdr was told another (heldPiSession).
             const held = isPiAgent(pane.agent) ? this.heldPi.get(id) : undefined;
             const heldSession =
                 held && held.id !== (pane as unknown as PaneSession).agent_session?.value ? { source: 'alma:held', agent: pane.agent!, kind: 'id', value: held.id } : null;
             if (heldSession) pane = { ...pane, agent_session: heldSession };
+            // A chat just woken keeps its session and title until its agent reports them.
+            const carried = this.sleep.carry(id, pane as Parameters<HerdrSleep['carry']>[1], !isPiAgent(pane.agent) || !!held);
+            if (carried) pane = { ...pane, ...carried };
             const p = pane as unknown as PaneSession & { agent_status?: string | null };
             const claudeAsks = this.asksPerson(p);
             // pi says it is working while its approval ("→ Yes / No") is up.
@@ -2141,7 +2144,7 @@ export class HerdrService {
                         if (p?.agent && !p.sleeping && (p.agent_status === 'idle' || p.agent_status === 'done')) break;
                     }
                 }
-                this.sleep.remove(paneId);
+                this.sleep.wake(paneId);
                 this.lastUsed.set(paneId, Date.now());
             })().finally(() => {
                 this.waking.delete(paneId);
