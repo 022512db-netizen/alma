@@ -939,19 +939,22 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 	}
 	id := "tool:" + t.ID
 	open := hdcOpenAs(ps, id, func() bool { return !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name) })
-	edge := p.Border.Alpha(.7)
-	if t.IsError {
-		edge = p.Destructive.Alpha(.35)
-	}
-	ui.Column(c.Key("tool:"+t.ID)).FillWidth().Radius(10).Border(1, edge).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
-		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).Transition(colorFade(hoverDuration))
+	// A line, not a card ("你不要用卡片，设计的精致一点"): glyph, name, the
+	// call's gist in mono, the status at the end; a soft wash on hover, and
+	// the detail opens indented under the name, with no box around it.
+	ui.Column(c.Key("tool:" + t.ID)).FillWidth().Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Height(26).Gap(6.5).AlignItems(ui.Center).Padding(0, 6.5).Radius(radiusMd).Transition(colorFade(hoverDuration))
 		if b.Hovered() {
 			b.Background(rowHover(p))
 		}
+		name := p.Foreground.Alpha(.8)
+		if t.IsError {
+			name = p.Destructive
+		}
 		b.Children(func() {
-			ui.Icon(c, hdcToolIcon(t.Name)).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
-			ui.Text(c, t.Name).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, t.Summary).FontSize(12.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
+			ui.Icon(c, hdcToolIcon(t.Name)).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.8)).Shrink(0)
+			ui.Text(c, t.Name).FontSize(12.5).LineHeight(1.4).FontWeight(500).TextColor(name).Shrink(0)
+			ui.Text(c, t.Summary).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
 			hdcToolStatus(c, p, t)
 		})
 		if b.Clicked() {
@@ -962,7 +965,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 			}
 		}
 		if open {
-			ui.Column(c.Key("detail")).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.7)).Padding(9.75).Children(func() {
+			ui.Column(c.Key("detail")).FillWidth().Padding(3, 6.5, 6, hdcToolIndent).Children(func() {
 				a.hdcToolDetail(c, p, t)
 			})
 		}
@@ -970,7 +973,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 			strip := ui.ScrollHorizontal(c.Key("imgs")).FillWidth()
 			vp := strip.Bounds()
 			strip.Children(func() {
-				ui.Row(c).Gap(6.5).Padding(0, 9.75, 9.75, 9.75).Children(func() {
+				ui.Row(c).Gap(6.5).Padding(3, 6.5, 6, hdcToolIndent).Children(func() {
 					for _, im := range t.ResultImages {
 						a.hdcImage(c, p, ps, im.URL, 200, vp)
 					}
@@ -979,6 +982,10 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 		}
 	})
 }
+
+// hdcToolIndent puts a tool's detail under its name: the row's inset, the
+// glyph and the gap after it.
+const hdcToolIndent = 6.5 + 11.375 + 6.5
 
 // ---- step runs ----
 
@@ -1142,10 +1149,14 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			hdcToggle(ps, id)
 		}
 		hdcReveal(c, "items", open, func() {
-			ui.Column(c).FillWidth().Gap(6.5).Padding(6.5, 0, 3.25, 0).Children(func() {
-				for i := range items {
-					ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })
-				}
+			// The run hangs off the header on a hairline under its glyph, the
+			// rows flat beside it.
+			ui.Column(c).FillWidth().Padding(6.5, 0, 3.25, 5).Children(func() {
+				ui.Column(c).FillWidth().Gap(6.5).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
+					for i := range items {
+						ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })
+					}
+				})
 			})
 		})
 		hdcReveal(c, "images", !open && len(images) > 0, func() {

@@ -60,8 +60,8 @@ func TestE2EHdcToolExpand(t *testing.T) {
 			if got := tt.HasText("fetched-config-body"); got != c.fetch {
 				t.Fatalf("Fetch open = %v, want %v", got, c.fetch)
 			}
+			shot(t, tt, "hdc-toolexpand-"+c.mode)
 			if c.mode == "auto" {
-				shot(t, tt, "hdc-toolexpand-auto")
 				// A click on the card still folds it.
 				tt.Click("Bash")
 				e.idle(400 * 1e6)
