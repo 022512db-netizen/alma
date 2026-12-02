@@ -272,7 +272,8 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			} else {
 				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(fg)
-				m1TitleDecorate(c, p, tt, id, title, false, false) // m1_title.go: thinking shimmer, typewriter caret
+				m1TitleDecorate(c, p, tt, id, title, false, false)  // m1_title.go: thinking shimmer, typewriter caret
+				a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
 				a.gwcRedact(tt, fg, gwcBar)
 				if !menuOpen && !(a.sb.sz.rowOpen && a.sb.sz.rowMenu == id) { // a menu over the row: no card beside it
 					a.ux29Card(c, p, row, t, title) // ux29_hovercard.go: T3Code's ThreadHoverCard

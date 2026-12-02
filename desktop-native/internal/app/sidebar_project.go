@@ -851,14 +851,16 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	}
 	row.Transition(colorFade(rowDuration))
 	fg := mgCtlFg(p)
-	if active || hovered {
+	if active || hovered && !a.sbLampOn(c) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
 	row.Children(func() {
 		ui.Icon(c, sbIPin).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0)
-		a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
-			FontWeight(sbRowWeight(active)).TextColor(fg), fg, gwcBar)
+		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
+			FontWeight(sbRowWeight(active)).TextColor(fg)
+		a.sbLamp(c, p, row, tt, id, fg, active) // sidebar_lamp.go
+		a.gwcRedact(tt, fg, gwcBar)
 		a.sbDraftPen(c, p, id, 12)
 		if a.generating[id] {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
@@ -1305,7 +1307,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	fg := p.SidebarForeground
 	if !w3On() { // .nav-sub > button: --ctl-fg, --fg under the pointer
 		fg = mgCtlFg(p)
-		if hovered || menuOpen {
+		if hovered && !a.sbLampOn(c) || menuOpen {
 			fg = p.Foreground
 		}
 	}
@@ -1335,8 +1337,10 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
 				} else {
-					a.gwcRedact(ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25/sbProjTitleFs).
-						FontWeight(sbRowWeight(active)).TextColor(fg), fg, gwcBar)
+					tt := ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
+						FontWeight(sbRowWeight(active)).TextColor(fg)
+					a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
+					a.gwcRedact(tt, fg, gwcBar)
 					a.sbDraftPen(c, p, id, 12)
 				}
 				if it.merged {

@@ -640,8 +640,10 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			if renaming {
 				a.sbRenameInput(c, p, id, title, p.Foreground)
 			} else {
-				a.gwcRedact(ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(tfg), tfg, gwcBar)
+				tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(tfg)
+				a.sbLamp(c, p, row, tt, id, tfg, active || on || menuOpen) // sidebar_lamp.go
+				a.gwcRedact(tt, tfg, gwcBar)
 				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.generating[id] || a.unread[id]) {
 					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
 				}
