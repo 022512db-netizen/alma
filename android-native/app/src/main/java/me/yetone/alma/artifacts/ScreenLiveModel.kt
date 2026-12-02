@@ -263,7 +263,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     var windowCloseKind: String? by mutableStateOf(if (DevFlags.screenWindows.isNotEmpty()) "mac" else null)
         private set
     /** The computer brings a dock app's window forward, onto the phone's
-     *  own display when that is the picture (Alma 0.4.1492 on). */
+     *  own display when that is the picture (Alma 0.4.1494 on). */
     var windowFocusSupported by mutableStateOf(DevFlags.screenWindows.isNotEmpty())
         private set
     /** Why the app last chosen in the dock didn't come where the phone
@@ -1698,7 +1698,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** An app chosen in the laptop's dock. Then the computer's list says
      *  whether its window really came to the front where the phone looks:
      *  a Mac on an Alma from before the dock ignores the ask, and one before
-     *  0.4.1492 raised the window on its own display, out of the phone's
+     *  0.4.1491 raised the window on its own display, out of the phone's
      *  picture ("我滑动并点击了…它并没有切换到对应的应用啊", 2026-12-03). */
     fun openDockApp(c: ScreenWindowChoice) {
         android.util.Log.i("Alma", "screen: dock opens ${c.app}")
