@@ -186,6 +186,8 @@ export interface PersonalNoticeMeta {
     type: 'report' | 'approval' | 'inbound' | 'progress' | 'message';
     runId?: string;
     kind?: RunKind;
+    /** The routine a `routine` run's report came from. */
+    jobId?: string;
     status?: string;
     threadId?: string;
     title?: string;
@@ -335,6 +337,8 @@ export function personalStateDir(devDataDir?: string | null): string {
 }
 
 const MAX_RUNS = 500;
+/** A report posted to the main conversation: whole, short of a runaway reply. */
+const REPORT_IN_CHAT_MAX = 200_000;
 const SELF_APPROVAL_RE = /\balma\s+personal\s+(approve|deny|settings|main)\b|\/api\/personal\/(approvals|settings|main)\b/;
 const GRANT_TTL_MS = 30 * 60_000;
 const APPROVAL_TTL_MS = 24 * 3600_000;
@@ -761,7 +765,8 @@ export class PersonalAgent implements PersonalAgentApi {
             failed ? undefined : nothing ? 'Nothing to report' : reportOf(result),
             failed ? error! : undefined,
             // A failure always speaks (no words is not "nothing to report" when it broke).
-            !inMain && (failed || !nothing)
+            !inMain && (failed || !nothing),
+            failed || nothing ? undefined : reportOf(result, REPORT_IN_CHAT_MAX)
         );
     }
 
@@ -1519,7 +1524,7 @@ export class PersonalAgent implements PersonalAgentApi {
             return;
         }
         const loud = run.kind !== 'inbound' || !!run.inbound?.interrupt;
-        this.finishRun(run, 'done', reportOf(text), undefined, loud);
+        this.finishRun(run, 'done', reportOf(text), undefined, loud, reportOf(text, REPORT_IN_CHAT_MAX));
     }
 
     /**
@@ -1647,7 +1652,13 @@ export class PersonalAgent implements PersonalAgentApi {
         return (runId && this.getRun(runId)?.title) || 'A background run';
     }
 
-    private finishRun(run: BackgroundRun, status: RunStatus, summary: string | undefined, error: string | undefined, report: boolean): void {
+    /**
+     * `said` is what the main conversation is told, when it is more than the
+     * run's stored summary: a report goes in whole, so a long one is cut where
+     * it is drawn and the client's Open full text has the rest to show. Cut
+     * here to 1500 it read as complete (Discord: Taichi94).
+     */
+    private finishRun(run: BackgroundRun, status: RunStatus, summary: string | undefined, error: string | undefined, report: boolean, full?: string): void {
         run.status = status;
         run.completedAt = new Date().toISOString();
         run.summary = summary;
@@ -1670,11 +1681,21 @@ export class PersonalAgent implements PersonalAgentApi {
                 ? zh
                     ? `「${run.title}」没弄成：${clip(error ?? '不知道哪里出了错', 300)}`
                     : `I couldn't finish “${run.title}”: ${clip(error ?? 'something went wrong', 300)}`
-                : summary!;
+                : full || summary!;
         this.notify(
             said,
             // threadId lets a client offer the run as a quiet link (the phone's session chip); still no buttons.
-            { type: 'message', runId: run.id, kind: run.kind, status, title: run.title, threadId: run.threadId, ...herdrMeta(run.herdr) },
+            // jobId marks a routine's report, so it wears the routine's Cron chip as its in-conversation reply does.
+            {
+                type: 'message',
+                runId: run.id,
+                kind: run.kind,
+                ...(run.jobId ? { jobId: run.jobId } : {}),
+                status,
+                title: run.title,
+                threadId: run.threadId,
+                ...herdrMeta(run.herdr),
+            },
             { title: 'Alma', body: clip(said, 140) },
             `run:${run.id}`,
             run.replyTo

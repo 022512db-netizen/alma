@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -230,6 +231,33 @@ func TestCronObserver(t *testing.T) {
 	a.OnRoutineEnd(ctx, job, "cr2", nil, sp("[Skipped] Busy"), "")
 	if sv(a.runForCronLocked("cr2"), "status") != "skipped" || sv(a.runForCronLocked("cr2"), "summary") != "Busy" {
 		t.Fatal(jsonx.MarshalString(a.runForCronLocked("cr2")))
+	}
+}
+
+// TestRoutineReportWhole: a routine's report reaches the main conversation
+// whole and marked with its routine; the run keeps the short summary
+// (Discord: Taichi94).
+func TestRoutineReportWhole(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true}}`)
+	ctx := context.Background()
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString("第 " + strconv.Itoa(i+1) + " 段：" + strings.Repeat("今天的进展记录。", 8))
+	}
+	long := b.String()
+	a.OnRoutineStart("j1", "Daily", "cr1", "t1")
+	a.OnRoutineEnd(ctx, obj("id", "j1", "name", "Daily"), "cr1", sp(long), nil, "t1")
+	if len(h.notices) != 1 || !strings.HasPrefix(h.notices[0], "main|"+long+"|") {
+		t.Fatalf("%d notices, first %.200q", len(h.notices), h.notices)
+	}
+	if !strings.Contains(h.notices[0], `"kind":"routine","jobId":"j1"`) {
+		t.Fatal(h.notices[0][len(long):])
+	}
+	if s := sv(a.runForCronLocked("cr1"), "summary"); len([]rune(s)) > 1500 || !strings.HasSuffix(s, "…") {
+		t.Fatal(len([]rune(s)))
 	}
 }
 

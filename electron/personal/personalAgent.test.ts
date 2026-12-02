@@ -1101,6 +1101,26 @@ describe('PersonalAgent', () => {
         expect(agent.listRuns(10).map(r => r.status)).toEqual(['done', 'done', 'done']);
     });
 
+    it('posts a long report whole, marked with its routine, and keeps only the short summary on the run (Discord: Taichi94)', async () => {
+        const long = Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 段：${'今天的进展记录。'.repeat(8)}`).join('\n\n');
+        expect(long.length).toBeGreaterThan(1500);
+        const { agent, posted } = setup({ messageText: () => long });
+        const obs = agent.cronObserver();
+        obs.onRunStart({ id: 'j', name: 'Daily' }, 'r1', 'c1');
+        obs.onRunEnd({ id: 'j', name: 'Daily' }, 'r1', long, null, 'c1');
+        expect(posted).toHaveLength(1);
+        expect(posted[0].text).toBe(long);
+        expect(posted[0].meta).toMatchObject({ type: 'message', kind: 'routine', jobId: 'j', title: 'Daily', threadId: 'c1' });
+        expect(agent.listRuns(1)[0].summary!.length).toBeLessThanOrEqual(1500);
+
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(posted).toHaveLength(2);
+        expect(posted[1].text).toBe(long);
+        expect(posted[1].meta.jobId).toBeUndefined();
+        expect(agent.getRun(run.id)!.summary!.length).toBeLessThanOrEqual(1500);
+    });
+
     it.each([null, '', '   \n ', '（无输出）', '(无输出)', '"(no output)"', 'Checked the PR, nothing new.\n\n(无输出)'])(
         'posts nothing when a dispatch run ends with no words: %j',
         async text => {

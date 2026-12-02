@@ -136,6 +136,9 @@ func capitalize(s string) string {
 	return first + string(utf16.Decode(u[1:]))
 }
 
+// reportInChatMax: a report posted to the main conversation, whole short of a runaway reply.
+const reportInChatMax = 200_000
+
 func obj(kv ...any) *jsonx.Object {
 	o := jsonx.NewObject()
 	for i := 0; i+1 < len(kv); i += 2 {
@@ -536,8 +539,11 @@ func (a *Agent) scheduleFlushLocked() {
 	})
 }
 
-// finishRunLocked is finishRun.
-func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status string, summary, errText *string, report bool) {
+// finishRunLocked is finishRun. full, when given, is what the main
+// conversation is told in place of the stored summary: a report goes in
+// whole, so the client cuts a long one where it draws it and its Open full
+// text has the rest (Discord: Taichi94).
+func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status string, summary, errText *string, report bool, full ...string) {
 	run.Set("status", status)
 	run.Set("completedAt", a.iso())
 	setOrDelete(run, "summary", summary)
@@ -568,6 +574,9 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 	}
 	title := jsonx.ToString(run.Val("title"))
 	said := sum
+	if len(full) > 0 && full[0] != "" {
+		said = full[0]
+	}
 	if status == "failed" {
 		zh := a.speaksCJKLocked(ctx, title)
 		e := ""
@@ -586,7 +595,7 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 			said = "I couldn't finish “" + title + "”: " + Clip(e, 300)
 		}
 	}
-	meta := herdrMeta(obj("type", "message", "runId", rid, "kind", run.Val("kind"), "status", status, "title", run.Val("title"), "threadId", run.Val("threadId")), run.Val("herdr"))
+	meta := herdrMeta(obj("type", "message", "runId", rid, "kind", run.Val("kind"), "jobId?", jsonx.ToString(run.Val("jobId")), "status", status, "title", run.Val("title"), "threadId", run.Val("threadId")), run.Val("herdr"))
 	a.notifyLocked(ctx, said, meta, obj("title", "Alma", "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
 }
 
@@ -1591,7 +1600,7 @@ func (a *Agent) onCompletedLocked(ctx context.Context, data *jsonx.Object) {
 	if in, ok := jsonx.AsObject(run.Val("inbound")); ok && jsonx.Truthy(in.Val("interrupt")) {
 		loud = true
 	}
-	a.finishRunLocked(ctx, run, "done", sp(ReportOf(text, 1500)), nil, loud)
+	a.finishRunLocked(ctx, run, "done", sp(ReportOf(text, 1500)), nil, loud, ReportOf(text, reportInChatMax))
 }
 
 // RepeatOf is repeatOf: the earlier main-conversation reply messageID repeats.
@@ -1797,7 +1806,7 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 	case nothing:
 		a.finishRunLocked(ctx, run, "done", sp("Nothing to report"), nil, false)
 	default:
-		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, !inMain)
+		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, !inMain, ReportOf(res, reportInChatMax))
 	}
 }
 

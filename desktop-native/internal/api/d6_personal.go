@@ -102,6 +102,7 @@ type D6NoticeMeta struct {
 	Type       string `json:"type"` // report | approval | inbound | progress | message | routine
 	RunID      string `json:"runId,omitempty"`
 	Kind       string `json:"kind,omitempty"`
+	JobID      string `json:"jobId,omitempty"` // a routine's report (a type message notice)
 	Status     string `json:"status,omitempty"`
 	ThreadID   string `json:"threadId,omitempty"`
 	Title      string `json:"title,omitempty"`

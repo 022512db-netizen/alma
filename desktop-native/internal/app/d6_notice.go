@@ -34,17 +34,23 @@ const (
 // reads — the side thread is hidden from the sidebar, so without it the
 // run could only be found by search (Discord: Taichi94). The phone shows
 // the same as PersonalRoutineReply.
+//
+// A routine run on its own reports through the personal agent instead, as a
+// type "message" notice of kind routine (and a jobId); that is the everyday
+// routine report, and it wears the same chip. Other runs' reports (a
+// dispatched job, an inbound message) get it too, by their title, as the
+// phone's session chip does.
 func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, streaming bool) {
 	if streaming || m == nil {
 		return
 	}
 	var meta api.D6NoticeMeta
-	if !m.Metadata.Get("personal", &meta) || meta.Type != "routine" || meta.ThreadID == "" || meta.ThreadID == m.ThreadID {
+	if !m.Metadata.Get("personal", &meta) || meta.ThreadID == "" || meta.ThreadID == m.ThreadID {
 		return
 	}
-	label := "Cron: " + meta.Title
-	if meta.Title == "" {
-		label = i18n.T("settings.personal.kind.routine", "Routine")
+	label, icon, ok := d6RunChipLabel(meta)
+	if !ok {
+		return
 	}
 	// In a row, so the chip is as wide as its label, not the column.
 	ui.Row(c.Key("d6-routine-row-"+m.ID)).FillWidth().Margin(3.25, 0, 0, 0).Children(func() {
@@ -56,13 +62,33 @@ func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, str
 			fg = p.Foreground
 		}
 		b.Children(func() {
-			ui.Icon(c, pjiAlarmClock).Size(11.375, 11.375).TextColor(p.MutedForeground)
+			ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.MutedForeground)
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
 		})
 		if b.Clicked() {
 			a.navigate(meta.ThreadID)
 		}
 	})
+}
+
+// d6RunChipLabel is the chip a notice wears under its text, if any: a
+// routine's reply or report reads "Cron: <name>"; another run's report its
+// title.
+func d6RunChipLabel(meta api.D6NoticeMeta) (string, *ui.SVG, bool) {
+	routine := meta.Type == "routine" || (meta.Type == "message" && (meta.Kind == "routine" || meta.JobID != ""))
+	switch {
+	case routine && meta.Title != "":
+		return "Cron: " + meta.Title, pjiAlarmClock, true
+	case routine:
+		return i18n.T("settings.personal.kind.routine", "Routine"), pjiAlarmClock, true
+	case meta.Type == "message" && meta.RunID != "" && meta.Kind != "":
+		label := meta.Title
+		if label == "" {
+			label = i18n.T("settings.personal.kind."+meta.Kind, meta.Kind)
+		}
+		return label, pjiMessagesSquare, true
+	}
+	return "", nil, false
 }
 
 // d6NoticeActions renders under an assistant message whose

@@ -765,7 +765,7 @@ Usage:
   alma herdr computers                 The user's other computers whose herdr can take work (add --computer <name> to any herdr command)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it)
+  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--model M] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it); --model starts the agent on that model
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
@@ -5710,6 +5710,8 @@ Environment:
                 pane: flag('--pane') ?? flag('-p'),
                 agent: flag('--agent'),
                 title: flag('--title'),
+                // The model the new chat's agent starts on: its own --model flag (claude, codex and pi all take it).
+                args: (m => (m ? ['--model', m] : undefined))(flag('--model')),
                 // The conversation handing it over: the personal agent's tasks are followed until they're over.
                 thread_id: process.env.ALMA_THREAD_ID || undefined,
                 // The turn handing it over: the files the user sent with it go into the task.
@@ -5721,7 +5723,11 @@ Environment:
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi] [--model M] [--title T] ["<task>"]');
+                process.exit(1);
+            }
+            if (sub === 'send' && body.args) {
+                console.error('--model is for alma herdr new: a chat that is already open keeps its model (switch it there with /model).');
                 process.exit(1);
             }
             // `new` with no task just opens the workspace/chat, its agent waiting.

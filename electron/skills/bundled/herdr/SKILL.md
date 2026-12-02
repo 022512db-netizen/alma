@@ -39,6 +39,7 @@ alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xm
 
 - When the user only asks to open a workspace or a chat for a project, with no task yet, leave the task out: `alma herdr new --cwd ~/code/LightHub --title LightHub` opens it with the agent waiting for the user. Find the folder first if they named only the project (`alma herdr workspaces`, then `ls ~`, `ls ~/code`…, or ask).
 - Leave `--agent` out: a new chat opens the coding agent the user picked in Alma's settings (Claude Code when none is picked). Add `--agent claude|codex|pi` only when the user asked for a specific agent for this task.
+- Leave `--model` out too: the agent starts on its own default. Add `--model <name>` (passed to the agent as its `--model`, e.g. `opus`, `gpt-5.5`) only when the user named a model for this chat. A chat that is already open keeps its model; `send` takes no `--model`.
 - Write the task so it stands on its own. The agent there does not see this conversation. Say what to change, where if you know, the constraints the user gave, and what "done" looks like (tests pass, committed, a PR opened…). Keep the user's own words where they are precise.
 - Send one task per chat. Don't send the same task twice.
 - Several tasks at once, or work the user wants to track as cards: use a board instead (the `board` skill, `alma board`). Each card gets its own chat and moves by itself as the chat works and stops.
