@@ -162,6 +162,37 @@ final class ScreenLaptopTests: XCTestCase {
         XCTAssertEqual(ScreenLaptopDeck.apps(all, count: 9).map(\.id), [1, 3, 4])
     }
 
+    func testDockMagnifiesUnderTheFingerAndSpreadsWithoutOverlap() {
+        typealias D = ScreenDockApps
+        let icon: CGFloat = 28
+        // No finger, or not magnified: all at their size.
+        XCTAssertEqual(D.scales(count: 4, icon: icon, finger: nil, magnify: 1), [1, 1, 1, 1])
+        XCTAssertEqual(D.scales(count: 4, icon: icon, finger: D.center(1, icon: icon), magnify: 0), [1, 1, 1, 1])
+        // On the second icon: it is the biggest, its neighbours less, falling off.
+        let s = D.scales(count: 5, icon: icon, finger: D.center(1, icon: icon), magnify: 1)
+        XCTAssertEqual(s[1], D.peak, accuracy: 0.001)
+        XCTAssertEqual(s[0], s[2], accuracy: 0.001)
+        XCTAssertGreaterThan(s[2], s[3])
+        XCTAssertGreaterThanOrEqual(s[3], s[4])
+        XCTAssertEqual(s[4], 1, accuracy: 0.001)
+        // Past the end, the end icon stays the big one.
+        XCTAssertEqual(D.scales(count: 3, icon: icon, finger: -40, magnify: 1)[0], D.peak, accuracy: 0.001)
+        // Spread: grown, neighbouring icons only touch, never overlap.
+        let dx = D.shifts(s, icon: icon)
+        for i in 1..<s.count {
+            let rightOfLast = D.center(i - 1, icon: icon) + dx[i - 1] + icon * s[i - 1] / 2
+            let leftOfThis = D.center(i, icon: icon) + dx[i] - icon * s[i] / 2
+            XCTAssertGreaterThanOrEqual(leftOfThis - rightOfLast, D.gap - 0.001, "icons \(i - 1) and \(i) overlap")
+        }
+        // The leading end stays put (the zoom button is beside it).
+        let first = D.shifts(D.scales(count: 3, icon: icon, finger: 0, magnify: 1), icon: icon)
+        XCTAssertEqual(D.center(0, icon: icon) + first[0] - icon * D.peak / 2, D.pad, accuracy: 0.001)
+        // The nearest icon is picked; past the ends, the end ones.
+        XCTAssertEqual(D.pick(count: 5, icon: icon, x: D.center(3, icon: icon) + 10), 3)
+        XCTAssertEqual(D.pick(count: 5, icon: icon, x: -100), 0)
+        XCTAssertEqual(D.pick(count: 5, icon: icon, x: 900), 4)
+    }
+
     func testWideHalfCapsTheKeyboard() {
         let m = ScreenLaptopMetrics(size: CGSize(width: 1366, height: 500))
         XCTAssertLessThanOrEqual(m.keyboardWidth, ScreenLaptopKeys.rowUnits * 72)

@@ -189,6 +189,7 @@ func (b *slBridge) in(raw json.RawMessage) {
 		Data      string  `json:"data"`
 		Width     float64 `json:"width"`
 		Height    float64 `json:"height"`
+		Window    float64 `json:"window"`
 	}
 	if json.Unmarshal(raw, &m) != nil || m.ID == "" {
 		return
@@ -198,6 +199,12 @@ func (b *slBridge) in(raw json.RawMessage) {
 		if b.vd != nil {
 			id, w, h := m.ID, m.Width, m.Height
 			b.vdDo(func() { b.send(b.vd.request(id, w, h)) })
+		}
+		return
+	case "vdwindow":
+		if b.vd != nil && m.Window > 0 && m.Window < 1<<32 {
+			id, wid := m.ID, uint32(m.Window)
+			b.vdDo(func() { b.vd.window(id, wid) })
 		}
 		return
 	case "create":

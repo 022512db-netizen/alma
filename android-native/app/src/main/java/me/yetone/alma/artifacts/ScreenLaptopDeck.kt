@@ -15,6 +15,17 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -570,7 +581,8 @@ private fun DeckDock(
     // The apps keep left of the centred pill.
     val count = ScreenDeckZoom.appCount(m.keyboardWidth, side, icon, pillWidth)
     Box(modifier, contentAlignment = Alignment.Center) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Magnified, the apps rise over the pill.
+        Row(Modifier.fillMaxSize().zIndex(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.testTag("laptop.zoom").deckLabel("Zoom").pressable(onClick = onZoomMode),
             ) { DeckRound("plus.magnifyingglass", side, on = mode == ScreenDeckMode.Zoom) }
@@ -593,41 +605,217 @@ private fun DeckDock(
     }
 }
 
-/** The Mac's apps with a window, front first: a tap brings one forward. */
+/**
+ * The Mac's apps with a window, as the Mac's Dock: a finger on them
+ * magnifies the icons under it, sliding runs along them (a tick and the
+ * app's name at each), and letting go brings the one under it forward. A
+ * tap did nothing to look at, and the row was there to be run along
+ * (photo, 2026-12-03 02:44; iOS's ScreenDockApps).
+ */
 @Composable
 private fun DeckApps(live: ScreenLiveModel, count: Int, icon: Float, height: Float) {
-    val shown = ScreenDeckZoom.apps(live.windowChoices, count)
-    if (shown.isEmpty()) return
-    Row(
-        Modifier.height(height.dp).testTag("laptop.apps").clip(CircleShape).background(Theme.Deck.control.value)
-            .border(0.5.dp, Theme.Deck.padEdge.value, CircleShape).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        for (c in shown) {
-            Box(
-                Modifier.size(icon.dp).semantics { contentDescription = c.app }
-                    .pressable {
-                        Haptics.selection()
-                        live.focus(c.id)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                val image = c.icon
-                if (image != null) {
-                    Image(image, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
-                } else {
-                    val shape = RoundedCornerShape((icon * 0.22f).dp)
-                    Box(Modifier.fillMaxSize().clip(shape).background(Theme.Deck.key.value, shape), contentAlignment = Alignment.Center) {
-                        androidx.compose.foundation.text.BasicText(
-                            c.app.take(1),
-                            style = TextStyle(color = Theme.Deck.legend.value, fontSize = (icon * 0.5f).sp, fontWeight = FontWeight.SemiBold),
-                        )
+    val front = ScreenDeckZoom.apps(live.windowChoices, count)
+    if (front.isEmpty()) return
+    // The icons keep their places as the Mac's windows change order.
+    var order by remember { mutableStateOf(listOf<String>()) }
+    val keys = front.map(ScreenDock::key)
+    LaunchedEffect(keys) { order = order.filter { it in keys } + keys.filter { it !in order } }
+    val shown = ScreenDock.steady(front, order)
+    val still = LocalReduceMotion.current
+    var finger by remember { mutableStateOf<Float?>(null) }
+    var picked by remember { mutableStateOf<Int?>(null) }
+    var touching by remember { mutableStateOf(false) }
+    val magnify = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(shown)
+    val s = ScreenDock.scales(shown.size, icon, if (still) null else finger, magnify.value)
+    val dx = ScreenDock.shifts(s, icon)
+    val fill = Theme.Deck.control.value
+    val edge = Theme.Deck.padEdge.value
+
+    fun choose(c: ScreenWindowChoice) {
+        Haptics.impact(Haptics.Impact.Light)
+        live.focus(c.id)
+    }
+
+    Box(Modifier.zIndex(1f)) {
+        Row(
+            Modifier.height(height.dp).testTag("laptop.apps")
+                // Grows with the icons, toward the pill, as the Mac's Dock does.
+                .drawBehind {
+                    val w = (ScreenDock.width(shown.size, icon) + s.sumOf { (icon * (it - 1f)).toDouble() }.toFloat()).dp.toPx()
+                    val r = CornerRadius(size.height / 2)
+                    drawRoundRect(fill, size = Size(w, size.height), cornerRadius = r)
+                    val line = 0.5.dp.toPx()
+                    drawRoundRect(
+                        edge, topLeft = Offset(line / 2, line / 2), size = Size(w - line, size.height - line),
+                        cornerRadius = CornerRadius(size.height / 2 - line / 2), style = Stroke(line),
+                    )
+                }
+                .pointerInput(icon, height) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val px = density
+                        fun move(x: Float) {
+                            // Followed as it is, unanimated: the finger moves the swell.
+                            finger = x / px
+                            val i = ScreenDock.pick(latest.size, icon, x / px)
+                            if (picked != i) {
+                                picked = i
+                                Haptics.selection()
+                            }
+                        }
+                        touching = true
+                        scope.launch { magnify.animateTo(1f, tween(200, easing = Motion.enter)) }
+                        move(down.position.x)
+                        down.consume()
+                        var last = down.position
+                        var done = false
+                        try {
+                            while (true) {
+                                val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                last = ch.position
+                                if (!ch.pressed) {
+                                    done = true
+                                    break
+                                }
+                                move(last.x)
+                                ch.consume()
+                            }
+                        } finally {
+                            touching = false
+                            // Slid down off the dock: nothing opens.
+                            if (done && last.y / px < height + 28) {
+                                latest.getOrNull(ScreenDock.pick(latest.size, icon, last.x / px))?.let { choose(it) }
+                            }
+                            scope.launch {
+                                magnify.animateTo(0f, tween(180, easing = Motion.enter))
+                                if (!touching) {
+                                    finger = null
+                                    picked = null
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(horizontal = ScreenDock.PAD.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ScreenDock.GAP.dp),
+        ) {
+            shown.forEachIndexed { i, c ->
+                Box(
+                    Modifier.size(icon.dp).zIndex(s[i])
+                        .graphicsLayer {
+                            scaleX = s[i]
+                            scaleY = s[i]
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                            translationX = dx[i] * density
+                            translationY = -(s[i] - 1) * ScreenDock.LIFT * density
+                            // Reduce Motion: nothing grows; the one under the finger stays bright.
+                            alpha = if (still && touching && picked != i) 0.45f else 1f
+                        }
+                        .semantics {
+                            contentDescription = c.app
+                            role = Role.Button
+                            onClick { choose(c); true }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val image = c.icon
+                    if (image != null) {
+                        Image(image, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
+                    } else {
+                        val shape = RoundedCornerShape((icon * 0.22f).dp)
+                        Box(Modifier.fillMaxSize().clip(shape).background(Theme.Deck.key.value, shape), contentAlignment = Alignment.Center) {
+                            androidx.compose.foundation.text.BasicText(
+                                c.app.take(1),
+                                style = TextStyle(color = Theme.Deck.legend.value, fontSize = (icon * 0.5f).sp, fontWeight = FontWeight.SemiBold),
+                            )
+                        }
                     }
                 }
             }
         }
+        // The app under the finger, named above it.
+        val i = picked
+        if (i != null && i in shown.indices) {
+            val top = height / 2 + icon / 2 - icon * s[i] - (s[i] - 1) * ScreenDock.LIFT
+            val x = ScreenDock.center(i, icon) + dx[i]
+            Box(
+                Modifier.zIndex(2f)
+                    .layout { measurable, _ ->
+                        val p = measurable.measure(Constraints())
+                        layout(0, 0) { p.place((x.dp.roundToPx() - p.width / 2), ((top - 16).dp.roundToPx() - p.height / 2)) }
+                    }
+                    .graphicsLayer { alpha = magnify.value }
+                    .clip(CircleShape).background(Theme.Deck.control.value, CircleShape)
+                    .border(0.5.dp, Theme.Deck.padEdge.value, CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clearAndSetSemantics {},
+            ) {
+                T(shown[i].app, IosFont.caption.medium, Theme.Deck.legend.value, maxLines = 1)
+            }
+        }
     }
+}
+
+/** The dock's magnification, as the Mac's Dock's (iOS's ScreenDockApps). */
+object ScreenDock {
+    const val GAP = 6f
+    const val PAD = 6f
+    /** The icon under the finger, this many times its size. */
+    const val PEAK = 1.85f
+    /** How far the swell reaches, in icons either side. */
+    const val REACH = 2.3f
+    /** A magnified icon rises this far per size it grew. */
+    const val LIFT = 6f
+
+    fun key(c: ScreenWindowChoice): String = c.bundleId ?: c.app
+
+    /** The apps in the order they first came, new ones after. */
+    fun steady(apps: List<ScreenWindowChoice>, order: List<String>): List<ScreenWindowChoice> {
+        val byKey = LinkedHashMap<String, ScreenWindowChoice>()
+        for (c in apps) byKey.putIfAbsent(key(c), c)
+        return order.mapNotNull { byKey[it] } + apps.filter { key(it) !in order }
+    }
+
+    /** Where icon `i`'s middle is, unmagnified, from the row's leading edge. */
+    fun center(i: Int, icon: Float): Float = PAD + icon / 2 + i * (icon + GAP)
+
+    /** The icon nearest `x`, the end ones past the ends. */
+    fun pick(count: Int, icon: Float, x: Float): Int {
+        if (count <= 0) return 0
+        val i = Math.round((x - center(0, icon)) / (icon + GAP))
+        return i.coerceIn(0, count - 1)
+    }
+
+    /** Each icon's size: a bell under the finger, held to the row. */
+    fun scales(count: Int, icon: Float, finger: Float?, magnify: Float): List<Float> {
+        if (count <= 0 || finger == null || magnify <= 0f) return List(count) { 1f }
+        val at = finger.coerceIn(center(0, icon), center(count - 1, icon))
+        return List(count) { i ->
+            val d = kotlin.math.abs(at - center(i, icon)) / (icon + GAP)
+            if (d >= REACH) 1f else 1f + (PEAK - 1f) * magnify * (1f + kotlin.math.cos(Math.PI.toFloat() * d / REACH)) / 2f
+        }
+    }
+
+    /**
+     * How far each icon moves aside so the grown ones do not overlap: the
+     * row keeps its leading end (the zoom button beside it) and spreads
+     * toward the pill.
+     */
+    fun shifts(scales: List<Float>, icon: Float): List<Float> {
+        var before = 0f
+        return scales.map { s ->
+            val e = icon * (s - 1f)
+            val out = before + e / 2f
+            before += e
+            out
+        }
+    }
+
+    /** The row's width as it rests, padding included. */
+    fun width(count: Int, icon: Float): Float = 2 * PAD + count * icon + max(count - 1, 0) * GAP
 }
 
 @Composable

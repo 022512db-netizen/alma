@@ -6,6 +6,7 @@ package app
 //	server -> bridge : {t:'vdisplay', id, width, height}   (the phone's points; 0×0: take it away)
 //	bridge -> server : {t:'vdisplay', id, displayId, x, y, width, height, scale}
 //	                 | {t:'vdisplay', id, removed:true} | {t:'vdisplay', id, error}
+//	server -> bridge : {t:'vdwindow', id, window}           (a window the phone's dock chose, onto the display)
 //
 // and it lives in a helper process (herdr.SlVDHelperMain, why there:
 // sl_vdisplay_darwin.go), one at a time but for a moment at a new shape
@@ -64,6 +65,8 @@ type slVDMgr struct {
 	// bringFront moves the frontmost window onto a new display, run
 	// off the lock (it waits for the display to come online).
 	bringFront func(info herdr.SlVirtualDisplayInfo)
+	// moveOnto moves one window onto the display (off the lock).
+	moveOnto func(info herdr.SlVirtualDisplayInfo, wid uint32)
 	// later runs f after the server has moved its video (the old
 	// display's going).
 	later func(f func())
@@ -95,6 +98,7 @@ func newSlVDMgr() *slVDMgr {
 		snapshot:   herdr.SlVDSnapshot,
 		restore:    herdr.SlVDRestore,
 		bringFront: func(info herdr.SlVirtualDisplayInfo) { go herdr.SlVDBringFront(info) },
+		moveOnto:   func(info herdr.SlVirtualDisplayInfo, wid uint32) { go herdr.SlVDMoveOnto(info, wid) },
 		later:      func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
 	}
 }
@@ -155,6 +159,17 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 	m.owner, m.proc, m.info, m.slot = id, proc, info, 0
 	m.bringFront(info)
 	return m.answer(reply, info)
+}
+
+// window moves window wid onto id's display, when id has it: a window
+// the phone's dock brought forward, which may lie on another display.
+func (m *slVDMgr) window(id string, wid uint32) {
+	m.mu.Lock()
+	info, mine := m.info, m.proc != nil && m.owner == id
+	m.mu.Unlock()
+	if mine && wid != 0 && m.moveOnto != nil {
+		m.moveOnto(info, wid)
+	}
 }
 
 func (m *slVDMgr) answer(reply map[string]any, i herdr.SlVirtualDisplayInfo) map[string]any {

@@ -31,6 +31,7 @@
  *                    width×height points (0×0 takes it away), answered
  *                    {t:'vdisplay', id, displayId, x, y, width, height, scale} | {t:'vdisplay', id, removed} | {.., error}
  *                    (desktop-native app/sl_vdisplay.go)
+ *                    {t:'vdwindow', id: key, window}   moves a window the phone's dock chose onto key's display
  *   bridge -> main : {t:'ready', codecs, motion?, virtualDisplay?}   // motion: opens the negotiated 'motion' channel (id 100)
  *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?, hidesCursor?, display?, lost?}
  *                    hidesCursor: the capture honours `cursor` (the native bridge; Chromium's always draws it)
@@ -816,6 +817,12 @@ class IabRtcBridgeHost {
      * Answers where it is (null once taken away). One at a time: another
      * key's request takes the display over.
      */
+    /** Moves window `windowId` onto `key`'s display (unanswered: nothing if it is there already). */
+    moveWindowOnto(key: string, windowId: number): void {
+        const ws = this.native;
+        if (ws && this.virtualDisplays) this.postNative(ws, { t: 'vdwindow', id: key, window: windowId });
+    }
+
     virtualDisplay(key: string, width: number, height: number): Promise<VirtualDisplayInfo | null> {
         const ws = this.native;
         if (!ws || !this.virtualDisplays) return Promise.reject(new Error('unsupported: this Mac can\'t make a virtual display'));

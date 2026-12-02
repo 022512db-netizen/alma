@@ -1232,7 +1232,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 const wid = typeof msg.id === 'number' && Number.isInteger(msg.id) ? msg.id : undefined;
                 if (wid === undefined || windowMode() || INPUT_DRY_RUN) break;
                 void focusOne(wid)
-                    ?.then(() => followFocus('key'))
+                    ?.then(() => {
+                        // On the phone's own display: the window comes onto it.
+                        if (phoneShown) phoneDisplays.bringWindow(phoneKey, wid);
+                        followFocus('key');
+                    })
                     .catch(e => sendError(isWindowClosed(e) ? 'The window was closed' : e instanceof Error ? e.message : String(e)));
                 break;
             }

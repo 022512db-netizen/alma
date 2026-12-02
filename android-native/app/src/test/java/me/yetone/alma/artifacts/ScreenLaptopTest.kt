@@ -94,4 +94,36 @@ class ScreenLaptopTest {
         assertEquals(listOf(1L, 3L), ScreenDeckZoom.apps(all, 2).map { it.id })
         assertEquals(listOf(1L, 3L, 4L), ScreenDeckZoom.apps(all, 9).map { it.id })
     }
+
+    @Test fun dockMagnifiesUnderTheFingerAndSpreadsWithoutOverlap() {
+        val icon = 28f
+        assertEquals(List(4) { 1f }, ScreenDock.scales(4, icon, null, 1f))
+        assertEquals(List(4) { 1f }, ScreenDock.scales(4, icon, ScreenDock.center(1, icon), 0f))
+        val s = ScreenDock.scales(5, icon, ScreenDock.center(1, icon), 1f)
+        assertEquals(ScreenDock.PEAK, s[1], 0.001f)
+        assertEquals(s[0], s[2], 0.001f)
+        assertTrue(s[2] > s[3])
+        assertTrue(s[3] >= s[4])
+        assertEquals(1f, s[4], 0.001f)
+        assertEquals(ScreenDock.PEAK, ScreenDock.scales(3, icon, -40f, 1f)[0], 0.001f)
+        val dx = ScreenDock.shifts(s, icon)
+        for (i in 1 until s.size) {
+            val rightOfLast = ScreenDock.center(i - 1, icon) + dx[i - 1] + icon * s[i - 1] / 2
+            val leftOfThis = ScreenDock.center(i, icon) + dx[i] - icon * s[i] / 2
+            assertTrue("icons ${i - 1} and $i overlap", leftOfThis - rightOfLast >= ScreenDock.GAP - 0.001f)
+        }
+        val first = ScreenDock.shifts(ScreenDock.scales(3, icon, 0f, 1f), icon)
+        assertEquals(ScreenDock.PAD, ScreenDock.center(0, icon) + first[0] - icon * ScreenDock.PEAK / 2, 0.001f)
+        assertEquals(3, ScreenDock.pick(5, icon, ScreenDock.center(3, icon) + 10))
+        assertEquals(0, ScreenDock.pick(5, icon, -100f))
+        assertEquals(4, ScreenDock.pick(5, icon, 900f))
+    }
+
+    @Test fun dockKeepsItsIconsInPlace() {
+        val a = listOf(choice(1, "Safari"), choice(3, "Mail"), choice(4, "Notes"))
+        // Mail came forward on the Mac: the dock keeps the order it had.
+        val now = listOf(choice(3, "Mail"), choice(1, "Safari"), choice(5, "Xcode"))
+        val order = a.map(ScreenDock::key)
+        assertEquals(listOf(1L, 3L, 5L), ScreenDock.steady(now, order).map { it.id })
+    }
 }

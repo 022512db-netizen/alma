@@ -37,6 +37,7 @@ type fakeVD struct {
 	pending  []func()
 	failed   error
 	fronted  []uint32
+	onto     [][2]uint32
 }
 
 func newFakeVD() *fakeVD {
@@ -56,6 +57,7 @@ func newFakeVD() *fakeVD {
 		restore:    func(herdr.SlVDWindows) { f.restored++ },
 		bringFront: func(info herdr.SlVirtualDisplayInfo) { f.fronted = append(f.fronted, info.ID) },
 		later:      func(fn func()) { f.pending = append(f.pending, fn) },
+		moveOnto:   func(info herdr.SlVirtualDisplayInfo, wid uint32) { f.onto = append(f.onto, [2]uint32{info.ID, wid}) },
 	}
 	return f
 }
@@ -238,5 +240,29 @@ func TestSlVDNewDisplayGetsTheFrontWindow(t *testing.T) {
 	f.runLater()
 	if len(f.fronted) != 2 || f.fronted[1] != f.procs[1].id {
 		t.Fatalf("fronted %v after the hand-over, want [%d %d]", f.fronted, f.procs[0].id, f.procs[1].id)
+	}
+}
+
+// A window the phone's dock chose goes onto the display of the phone that
+// chose it, and only that phone's, only while it has one.
+func TestSlVDWindowGoesOntoTheAskersDisplay(t *testing.T) {
+	f := newFakeVD()
+	f.m.window("s1", 42)
+	if len(f.onto) != 0 {
+		t.Fatalf("moved a window with no display: %v", f.onto)
+	}
+	f.m.request("s1", 393, 852)
+	f.m.window("s2", 42)
+	if len(f.onto) != 0 {
+		t.Fatalf("another session moved a window onto s1's display: %v", f.onto)
+	}
+	f.m.window("s1", 42)
+	if len(f.onto) != 1 || f.onto[0] != [2]uint32{7, 42} {
+		t.Fatalf("onto: %v, want window 42 onto display 7", f.onto)
+	}
+	f.m.request("s1", 0, 0)
+	f.m.window("s1", 43)
+	if len(f.onto) != 1 {
+		t.Fatalf("moved a window after the display went: %v", f.onto)
 	}
 }

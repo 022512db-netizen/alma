@@ -287,6 +287,8 @@ struct ScreenLaptopDeck: View {
                 Spacer(minLength: 0)
                 mic(side: side)
             }
+            // Magnified, the apps rise over the pill and the keys.
+            .zIndex(1)
             Button { setMode(mode == .keys ? .trackpad : .keys) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: mode == .keys ? "rectangle.and.hand.point.up.left" : "keyboard")
@@ -306,40 +308,14 @@ struct ScreenLaptopDeck: View {
         }
     }
 
-    /// The Mac's apps with a window, front first: a tap brings one forward.
+    /// The Mac's apps with a window: a finger on them magnifies them, as
+    /// the Mac's Dock does, and letting go brings the one under it forward.
     @ViewBuilder private func apps(count: Int, icon: CGFloat, height: CGFloat) -> some View {
         let shown = Self.apps(live.windowChoices, count: count)
         if !shown.isEmpty {
-            HStack(spacing: 6) {
-                ForEach(shown) { c in
-                    Button {
-                        Haptics.selection()
-                        live.focus(window: c.id)
-                    } label: {
-                        Group {
-                            if let image = c.icon {
-                                Image(uiImage: image).resizable().interpolation(.high)
-                            } else {
-                                RoundedRectangle(cornerRadius: icon * 0.22, style: .continuous)
-                                    .fill(Theme.Deck.key)
-                                    .overlay {
-                                        Text(String(c.app.prefix(1)))
-                                            .font(.system(size: icon * 0.5, weight: .semibold))
-                                            .foregroundStyle(Theme.Deck.legend)
-                                    }
-                            }
-                        }
-                        .frame(width: icon, height: icon)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel(c.app)
-                }
+            ScreenDockApps(apps: shown, icon: icon, height: height) { c in
+                live.focus(window: c.id)
             }
-            .padding(.horizontal, 6)
-            .frame(height: height)
-            .background(Theme.Deck.control, in: Capsule())
-            .overlay { Capsule().strokeBorder(Theme.Deck.padEdge, lineWidth: 0.5) }
-            .accessibilityIdentifier("laptop.apps")
         }
     }
 
@@ -382,6 +358,219 @@ struct ScreenLaptopDeck: View {
         .disabled(!live.bound || live.dictation.isActive)
         .accessibilityLabel("Dictate")
         .accessibilityIdentifier("laptop.mic")
+    }
+}
+
+// MARK: - Dock apps
+
+/// The dock's apps, as the Mac's Dock: a finger on them magnifies the icons
+/// under it, sliding runs along them (a tick and the app's name at each),
+/// and letting go opens the one under it. A tap did nothing to look at,
+/// and the row was there to be run along (photo, 2026-12-03 02:44).
+struct ScreenDockApps: View {
+    let apps: [ScreenWindowChoice]
+    let icon: CGFloat
+    let height: CGFloat
+    let open: (ScreenWindowChoice) -> Void
+
+    /// The apps in the order they first came: the icons keep their places
+    /// as the Mac's windows change order, as a Dock's do.
+    @State private var order: [String] = []
+    @State private var touching = false
+    @State private var finger: CGFloat?
+    @State private var magnify: CGFloat = 0
+    @State private var picked: Int?
+    #if DEBUG
+    @State private var opened = ""
+    #endif
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private typealias M = ScreenLaptopMotion
+
+    nonisolated static let gap: CGFloat = 6
+    nonisolated static let pad: CGFloat = 6
+    /// The icon under the finger, this many times its size.
+    nonisolated static let peak: CGFloat = 1.85
+    /// How far the swell reaches, in icons either side.
+    nonisolated static let reach: CGFloat = 2.3
+    /// A magnified icon rises this far per size it grew.
+    nonisolated static let lift: CGFloat = 6
+
+    private var shown: [ScreenWindowChoice] {
+        var byKey: [String: ScreenWindowChoice] = [:]
+        for c in apps where byKey[Self.key(c)] == nil { byKey[Self.key(c)] = c }
+        let kept = order.compactMap { byKey[$0] }
+        return kept + apps.filter { !order.contains(Self.key($0)) }
+    }
+
+    var body: some View {
+        let list = shown
+        let s = Self.scales(count: list.count, icon: icon, finger: still ? nil : finger, magnify: magnify)
+        let dx = Self.shifts(s, icon: icon)
+        HStack(spacing: Self.gap) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, c in
+                tile(c)
+                    .frame(width: icon, height: icon)
+                    .scaleEffect(s[i], anchor: .bottom)
+                    .offset(x: dx[i], y: -(s[i] - 1) * Self.lift)
+                    // Reduce Motion: nothing grows; the one under the finger stays bright.
+                    .opacity(still && touching && picked != i ? 0.45 : 1)
+                    .zIndex(Double(s[i]))
+                    .accessibilityElement()
+                    .accessibilityLabel(c.app)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { choose(c) }
+            }
+        }
+        .padding(.horizontal, Self.pad)
+        .frame(height: height)
+        .background(alignment: .leading) {
+            // Grows with the icons, toward the pill, as the Mac's Dock does.
+            Capsule()
+                .fill(Theme.Deck.control)
+                .overlay { Capsule().strokeBorder(Theme.Deck.padEdge, lineWidth: 0.5) }
+                .frame(width: Self.width(count: list.count, icon: icon) + s.reduce(0) { $0 + icon * ($1 - 1) })
+        }
+        .overlay { name(list, s, dx) }
+        .contentShape(Capsule())
+        .gesture(drag(list))
+        .onChange(of: apps.map(Self.key), initial: true) { _, keys in
+            order = order.filter(keys.contains) + keys.filter { !order.contains($0) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("laptop.apps")
+        #if DEBUG
+        .accessibilityValue(opened)
+        .task(id: list.count) {
+            // ALMA_DEV_DOCK_HOLD=i: a finger held on the i-th icon, for a shot.
+            if let v = ProcessInfo.processInfo.environment["ALMA_DEV_DOCK_HOLD"], let i = Int(v), list.indices.contains(i) {
+                try? await Task.sleep(for: .seconds(1))
+                touching = true
+                finger = Self.center(i, icon: icon)
+                picked = i
+                withAnimation(M.enter.animation(0.2)) { magnify = 1 }
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder private func tile(_ c: ScreenWindowChoice) -> some View {
+        if let image = c.icon {
+            Image(uiImage: image).resizable().interpolation(.high)
+        } else {
+            RoundedRectangle(cornerRadius: icon * 0.22, style: .continuous)
+                .fill(Theme.Deck.key)
+                .overlay {
+                    Text(String(c.app.prefix(1)))
+                        .font(.system(size: icon * 0.5, weight: .semibold))
+                        .foregroundStyle(Theme.Deck.legend)
+                }
+        }
+    }
+
+    /// The app under the finger, named above it.
+    @ViewBuilder private func name(_ list: [ScreenWindowChoice], _ s: [CGFloat], _ dx: [CGFloat]) -> some View {
+        if let i = picked, list.indices.contains(i) {
+            let top = height / 2 + icon / 2 - icon * s[i] - (s[i] - 1) * Self.lift
+            Text(list[i].app)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.Deck.legend)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Theme.Deck.control, in: Capsule())
+                .overlay { Capsule().strokeBorder(Theme.Deck.padEdge, lineWidth: 0.5) }
+                .position(x: Self.center(i, icon: icon) + dx[i], y: top - 16)
+                .opacity(magnify)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func drag(_ list: [ScreenWindowChoice]) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { v in
+                if !touching {
+                    touching = true
+                    withAnimation(M.enter.animation(0.2)) { magnify = 1 }
+                }
+                // Followed as it is, unanimated: the finger moves the swell.
+                finger = v.location.x
+                let i = Self.pick(count: list.count, icon: icon, x: v.location.x)
+                if picked != i {
+                    picked = i
+                    Haptics.selection()
+                }
+            }
+            .onEnded { v in
+                touching = false
+                // Slid down off the dock: nothing opens.
+                if v.location.y < height + 28 {
+                    let i = Self.pick(count: list.count, icon: icon, x: v.location.x)
+                    if list.indices.contains(i) { choose(list[i]) }
+                }
+                withAnimation(M.enter.animation(0.18)) {
+                    magnify = 0
+                } completion: {
+                    if !touching {
+                        finger = nil
+                        picked = nil
+                    }
+                }
+            }
+    }
+
+    private func choose(_ c: ScreenWindowChoice) {
+        Haptics.impact(.light)
+        #if DEBUG
+        opened = c.app
+        #endif
+        open(c)
+    }
+
+    nonisolated static func key(_ c: ScreenWindowChoice) -> String { c.bundleId ?? c.app }
+
+    /// Where icon `i`'s middle is, unmagnified, from the row's leading edge.
+    nonisolated static func center(_ i: Int, icon: CGFloat) -> CGFloat {
+        pad + icon / 2 + CGFloat(i) * (icon + gap)
+    }
+
+    /// The icon nearest `x`, the end ones past the ends.
+    nonisolated static func pick(count: Int, icon: CGFloat, x: CGFloat) -> Int {
+        guard count > 0 else { return 0 }
+        let i = Int(((x - center(0, icon: icon)) / (icon + gap)).rounded())
+        return min(max(i, 0), count - 1)
+    }
+
+    /// Each icon's size: a bell under the finger, held to the row so the
+    /// end icon stays the big one past the end.
+    nonisolated static func scales(count: Int, icon: CGFloat, finger: CGFloat?, magnify: CGFloat) -> [CGFloat] {
+        guard count > 0, let x = finger, magnify > 0 else { return Array(repeating: 1, count: count) }
+        let at = min(max(x, center(0, icon: icon)), center(count - 1, icon: icon))
+        return (0..<count).map { i in
+            let d = abs(at - center(i, icon: icon)) / (icon + gap)
+            guard d < reach else { return 1 }
+            return 1 + (peak - 1) * magnify * (1 + cos(.pi * d / reach)) / 2
+        }
+    }
+
+    /// How far each icon moves aside so the grown ones do not overlap: the
+    /// row keeps its leading end (the zoom button beside it) and spreads
+    /// toward the pill, each icon going right by what grew before it and
+    /// half of its own growth.
+    nonisolated static func shifts(_ scales: [CGFloat], icon: CGFloat) -> [CGFloat] {
+        let extra = scales.map { icon * ($0 - 1) }
+        var before: CGFloat = 0
+        return extra.map { e in
+            defer { before += e }
+            return before + e / 2
+        }
+    }
+
+    /// The row's width as it rests, padding included.
+    nonisolated static func width(count: Int, icon: CGFloat) -> CGFloat {
+        2 * pad + CGFloat(count) * icon + CGFloat(max(count - 1, 0)) * gap
     }
 }
 

@@ -118,4 +118,61 @@ final class ScreenLaptopShotsUITests: XCTestCase {
                 .write(to: URL(fileURLWithPath: dir).appendingPathComponent("laptop-4-from-tab\(env["DESIGN_SHOTS_SUFFIX"] ?? "").png"))
         }
     }
+
+    /// The dock's apps: a finger slid along them and let go opens the app
+    /// it ended on; a tap opens the one tapped. Held, they are magnified
+    /// (the shot).
+    func testDockSlidesToAnApp() throws {
+        let env = ProcessInfo.processInfo.environment
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "desktop",
+            "ALMA_DEV_SCREEN_LAPTOP": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let dock = app.otherElements["laptop.apps"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 30), "no apps in the dock")
+        sleep(2)
+        let icons = dock.buttons.allElementsBoundByIndex
+        let names = icons.map(\.label)
+        XCTAssertGreaterThanOrEqual(names.count, 2, "the dock shows \(names)")
+        guard names.count >= 2 else { return }
+        let last = names.count - 1
+        // Pressed on the first, slid to the last, let go.
+        let row = dock.frame
+        let from = dock.coordinate(withNormalizedOffset: CGVector(dx: (icons[0].frame.midX - row.minX) / row.width, dy: 0.5))
+        let to = dock.coordinate(withNormalizedOffset: CGVector(dx: (icons[last].frame.midX - row.minX) / row.width, dy: 0.5))
+        from.press(forDuration: 0.3, thenDragTo: to, withVelocity: 120, thenHoldForDuration: 0.3)
+        XCTAssertEqual(dock.value as? String, names[last], "slid to \(names[last]), opened \(dock.value ?? "nothing")")
+        // A tap on the first.
+        icons[0].tap()
+        XCTAssertEqual(dock.value as? String, names[0], "tapped \(names[0]), opened \(dock.value ?? "nothing")")
+        // Laid out as before: nothing moved for the touches.
+        XCTAssertEqual(dock.frame, row)
+        if let dir = env["DESIGN_SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("dock-1-rest.png"))
+        }
+    }
+
+    /// A finger held on the dock's second app: the shot of it magnified.
+    func testDockHeldShot() throws {
+        let env = ProcessInfo.processInfo.environment
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "desktop",
+            "ALMA_DEV_SCREEN_LAPTOP": "1", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_DOCK_HOLD": "1",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.otherElements["laptop.apps"].waitForExistence(timeout: 30), "no apps in the dock")
+        sleep(3)
+        if let dir = env["DESIGN_SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("dock-2-held.png"))
+        }
+    }
 }

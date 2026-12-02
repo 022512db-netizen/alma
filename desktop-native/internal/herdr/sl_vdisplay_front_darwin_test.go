@@ -27,6 +27,29 @@ func TestSlVDFrontToMove(t *testing.T) {
 	}
 }
 
+func TestSlVDPlaceOnto(t *testing.T) {
+	vd := slCGRect{-1740, 0, 1740, 1072}
+	big := slVDWindow{pid: 9, id: 2, bounds: slCGRect{100, 100, 2400, 1400}}
+	small := slVDWindow{pid: 9, id: 3, bounds: slCGRect{200, 200, 600, 400}}
+	on := slVDWindow{pid: 4, id: 5, bounds: slCGRect{-1500, 100, 600, 800}}
+	wins := []slVDWindow{on, big, small}
+	// Bigger than the display: cut to it, under the menu bar.
+	if w, f, ok := slVDPlaceOnto(wins, 2, vd); !ok || w.pid != 9 || f != (slCGRect{-1740, 25, 1740, 1047}) {
+		t.Fatalf("big: %v %v %v", w, f, ok)
+	}
+	// Smaller: its own size, centred.
+	if _, f, ok := slVDPlaceOnto(wins, 3, vd); !ok || f != (slCGRect{-1740 + 570, 25 + 323.5, 600, 400}) {
+		t.Fatalf("small: %v %v", f, ok)
+	}
+	// On it already, or gone: nothing moves.
+	if _, _, ok := slVDPlaceOnto(wins, 5, vd); ok {
+		t.Fatal("moved a window already on the display")
+	}
+	if _, _, ok := slVDPlaceOnto(wins, 77, vd); ok {
+		t.Fatal("moved a window not on screen")
+	}
+}
+
 // fakeFront is a Mac for slVDBringFrontWith on a clock of its own.
 type fakeFront struct {
 	t        time.Time

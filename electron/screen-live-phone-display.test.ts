@@ -22,6 +22,7 @@ const h = vi.hoisted(() => {
         focus: null as null | Promise<unknown>,
         closed: [] as number[],
         closeError: null as null | Error,
+        movedOnto: [] as string[],
     };
     return { mac, state };
 });
@@ -43,6 +44,9 @@ vi.mock('./iab-rtc-bridge', () => ({
             h.state.vdGone = gone;
             h.state.vdBack = back;
             return () => undefined;
+        },
+        moveWindowOnto(key: string, wid: number) {
+            h.state.movedOnto.push(`${key.replace(/\d+/, 'N')} ${wid}`);
         },
         async virtualDisplay(key: string, w: number, hh: number) {
             h.state.vdCalls.push(`${key.replace(/\d+/, 'N')} ${w}x${hh}`);
@@ -146,6 +150,7 @@ beforeEach(() => {
     h.state.focus = null;
     h.state.closed = [];
     h.state.closeError = null;
+    h.state.movedOnto = [];
 });
 
 afterAll(() => {
@@ -183,6 +188,22 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(h.state.sessions).toHaveLength(1);
         expect(phoneDisplays.current).toBeNull();
         ws.emit('close');
+    });
+
+    it('brings an app chosen in the dock onto the phone display, and leaves it be on the Mac display', async () => {
+        const { ws } = await connected();
+        // The Mac's own display: the window comes forward where it is.
+        ws.phone({ type: 'focus_window', id: 41 });
+        await settle();
+        expect(h.state.movedOnto).toEqual([]);
+
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        ws.phone({ type: 'focus_window', id: 42 });
+        await settle();
+        expect(h.state.movedOnto).toEqual(['screen-N 42']);
+        ws.emit('close');
+        await settle();
     });
 
     it('follows the phone turning onto the display the bridge made for it', async () => {

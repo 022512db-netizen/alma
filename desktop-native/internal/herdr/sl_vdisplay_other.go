@@ -40,4 +40,6 @@ func SlVDHandOver(_, _ uint32) {}
 
 func SlVDBringFront(SlVirtualDisplayInfo) {}
 
+func SlVDMoveOnto(SlVirtualDisplayInfo, uint32) {}
+
 var SlVDAskAccessibility func()

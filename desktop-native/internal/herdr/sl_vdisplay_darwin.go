@@ -1040,6 +1040,44 @@ func slVDFrontToMove(wins []slVDWindow, to slCGRect) (slVDWindow, bool) {
 	return slVDWindow{}, false
 }
 
+// SlVDMoveOnto moves window wid onto display d, unless it is there
+// already: the phone's dock brought it forward wherever it lay, and one on
+// another of the Mac's displays came forward out of the phone's picture,
+// so the tap looked like it did nothing (photo, 2026-12-03 02:44).
+// SlVDRestore puts it back once the display goes.
+func SlVDMoveOnto(d SlVirtualDisplayInfo, wid uint32) {
+	if slLoadVD() != nil || !SlVDOnline(d.ID) || !slVD.axTrusted() {
+		return
+	}
+	to := slVD.bounds(d.ID)
+	w, f, ok := slVDPlaceOnto(slVDWindows(), wid, to)
+	if !ok {
+		return
+	}
+	slVDMoveWindowsOf(w.pid, map[uint32]slCGRect{w.id: f})
+	log.Printf("[screen-live] phone display %d: moved window %d of pid %d onto it from the dock", d.ID, w.id, w.pid)
+}
+
+// slVDPlaceOnto says where window wid goes on the display at to: at its
+// own size when that fits under the menu bar, else cut to it, centred;
+// false when it is on the display already, or not on screen.
+func slVDPlaceOnto(wins []slVDWindow, wid uint32, to slCGRect) (slVDWindow, slCGRect, bool) {
+	for _, w := range wins {
+		if w.id != wid {
+			continue
+		}
+		if slInside(w.bounds, to) {
+			return w, slCGRect{}, false
+		}
+		f := w.bounds
+		f.W, f.H = min(f.W, to.W), min(f.H, to.H-25)
+		f.X = to.X + (to.W-f.W)/2
+		f.Y = to.Y + 25 + (to.H-25-f.H)/2
+		return w, f, true
+	}
+	return slVDWindow{}, slCGRect{}, false
+}
+
 // SlVDWindows is where the Mac's windows were (SlVDSnapshot).
 type SlVDWindows []slVDWindow
 
