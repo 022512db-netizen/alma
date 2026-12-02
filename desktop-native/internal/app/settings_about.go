@@ -344,14 +344,19 @@ func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 			mono(i18n.T("updater.downloading", "Downloading..."), 1, 0)
 			return
 		}
-		ui.Row(c).Wrap().Children(func() {
-			mono(fmt.Sprintf("%.1f%% ", percent), 1, 0)
-			mono(fmt.Sprintf("(%s / %s)", aboutBytes(u.transferred), aboutBytes(u.total)), 0.8, 3.25)
+		// One paragraph, not a row of texts: its runs share a baseline and
+		// the spaces between them, where separate texts each took their own
+		// line box from the font fallback and the percentage rode higher
+		// than the sizes, almost touching them (Discord: tangcuyu, Linux).
+		muted := p.MutedForeground
+		ui.RichText(c).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(muted).Children(func() {
+			ui.Text(c, fmt.Sprintf("%.1f%% ", percent))
+			ui.Text(c, fmt.Sprintf("(%s / %s)", aboutBytes(u.transferred), aboutBytes(u.total))).TextColor(muted.Alpha(0.8))
 			if sp := aboutSpeed(u.bps); sp != "" {
-				mono("· "+sp, 1, 6.5)
+				ui.Text(c, " · "+sp)
 			}
 			if eta := aboutEta(u.total-u.transferred, u.bps); eta != "" {
-				mono("· ETA "+eta, 1, 6.5)
+				ui.Text(c, " · ETA "+eta)
 			}
 		})
 	})
