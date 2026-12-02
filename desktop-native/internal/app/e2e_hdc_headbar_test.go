@@ -36,6 +36,11 @@ func TestE2EHdcHeadInTopBar(t *testing.T) {
 		t.Fatalf("the title is at y %.1f–%.1f, under the top strip", tr.Y, tr.Y+tr.H)
 	}
 	mid := tr.Y + tr.H/2
+	// …and on the traffic lights' line, with the sidebar cluster's
+	// buttons ("这里竟然没有对齐，而且上下竟然不是垂直居中的").
+	if math.Abs(float64(mid-chromeMid)) > 1 {
+		t.Fatalf("the title's middle is at %.1f, the traffic lights' at %.1f", mid, chromeMid)
+	}
 	var tabs []float32
 	for _, r := range tt.FindAll("Changes") {
 		if r.X > tr.X+tr.W && math.Abs(float64(r.Y+r.H/2-mid)) <= 1.5 {

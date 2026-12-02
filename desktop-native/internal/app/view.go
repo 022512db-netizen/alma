@@ -32,6 +32,14 @@ const (
 	sidebarW      = 256
 	sidebarMargin = 8.125 // m-2.5
 	topBarH       = 47
+	// chromeMid is the title strip's one line: the traffic lights'
+	// middle (tlStripTop + tlStripH/2), which the sidebar cluster, the
+	// chat's title and its buttons, and Herdr's chat header all centre on.
+	// The cluster and Alma's title sat 2.35 under the lights and Herdr's
+	// header 3.25 over them ("这里竟然没有对齐，而且上下竟然不是垂直居中的").
+	chromeMid = tlStripTop + tlStripH/2
+	// chromeTop is a 26-high button's top on that line.
+	chromeTop = chromeMid - iconBtn/2
 )
 
 var (

@@ -186,7 +186,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	if s.width > 0 {
 		rot = 180 * (1 - min(max(s.fv.layerW/s.width, 0), 1))
 	}
-	a.cgRevealFade(c, ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(12.1, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center), cgRevButtons).Children(func() { // cg_reveal.go
+	a.cgRevealFade(c, ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(chromeTop, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center), cgRevButtons).Children(func() { // cg_reveal.go
 		tog := a.sbIconButton(c, p, luPanelLeftDashed, "Toggle sidebar", rot)
 		if !a.sidebarShown && len(a.unread) > 0 {
 			tog.Children(func() {

@@ -143,8 +143,9 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		// Up in the window's top strip, past back and forward, on the line
 		// of the dock's tabs (art-tabbar: 39 high from the window's top),
 		// rather than on a row of its own under the strip: the
-		// conversation gets that height back.
-		head.Margin(-topBarH, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).DragWindow()
+		// conversation gets that height back. Its middle is the strip's
+		// line (chromeMid), level with the traffic lights and the cluster.
+		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).DragWindow()
 	}
 	head.Children(func() {
 		onBoard := a.hdcBoardCrumb(c, p, sel, ps) // a card's chat: its board, in the workspace's place
