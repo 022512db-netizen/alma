@@ -156,3 +156,7 @@ func steerParticipation(parts []any, meta *jsonx.Object) bool {
 	}
 	return true
 }
+
+// NormalizeReplyTo is normalizeReplyTo for a send's entry: nil when the
+// replyTo is dropped; why != "" when the excerpt is Node's.
+func NormalizeReplyTo(v any) (*jsonx.Object, string) { return normalizeReplyTo(v) }

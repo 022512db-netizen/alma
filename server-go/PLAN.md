@@ -19484,6 +19484,20 @@ the goldens are byte-identical in go, go-proxy and claim).
       a Node that never comes up leaves the flag to startup's reset.
       Contract TestCtG7dIdleTurn: the session turn's thread_generating
       (true, its model) comes before thread_workspace_set.
+    - (n) Reply targets and citations in Go's entry (2026-12-02, Node base
+      0.4.1435: server.ts generate_response's withNormalizedReplyTo,
+      src/lib/messageReply.ts normalizeReplyTo, src/lib/conversationTime.ts
+      messageOriginMetadata). A send whose userMessageMetadata carries a
+      replyTo or iOS's cite is entered in Go (threads/entry.go): the
+      replyTo is normalized by threadshttp.NormalizeReplyTo (the steering
+      row's port) and moved last, or dropped; cite is stored as sent; an
+      excerpt replyExcerpt would change stays Node's. The voice note
+      stays Node's (its normalizer, the personal voice reply). This is
+      the entry of every claimed send, so a forwarded send's row is
+      Go's too. Contract TestCtG7dIdleTurn: turn 2 replies to turn 1, its
+      row keeps the replyTo and its request carries replyContextText.
+      Tests: TestEntryFallback (reply, dropped, excerpt), TestEntryUserSave
+      (reply order, cite, dropped, voice).
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

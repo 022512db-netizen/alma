@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/tzcanon"
 )
 
@@ -220,8 +221,10 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 // for what the desktop, iOS and Android composers send on a plain message:
 // an object with sentAtTimeZone (a zone Intl resolves to itself, or one
 // validMessageTimeZone drops: not a string, over 100 units) and a string
-// optimisticId. A reply target, a voice note, a citation or any other key
-// is Node's (its normalizers, the turn's reads of them).
+// optimisticId; a reply target (withNormalizedReplyTo, Go's port; an
+// excerpt replyExcerpt would change is Node's) and iOS's cite (stored as
+// sent). A voice note (its normalizer, the personal voice reply) or any
+// other key is Node's.
 func entryMetadataWhy(raw json.RawMessage) string {
 	if entrySurrogate.Match(raw) {
 		return "an escaped surrogate"
@@ -241,6 +244,13 @@ func entryMetadataWhy(raw json.RawMessage) string {
 			if z, ok := md.Val(k).(string); ok && utf16Len(z) <= 100 && !tzcanon.Canonical(z) {
 				return "time zone Intl renames or rejects"
 			}
+		case "replyTo":
+			// withNormalizedReplyTo: kept normalized or dropped.
+			if _, why := threadshttp.NormalizeReplyTo(md.Val(k)); why != "" {
+				return why
+			}
+		case "cite":
+			// The passage a Quote picked: stored as sent, read by clients.
 		default:
 			return k
 		}
@@ -300,6 +310,15 @@ func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string)
 			return nil, "metadata"
 		}
 		meta = md.Clone()
+		// withNormalizedReplyTo: {...rest, replyTo: normalized}, the
+		// replyTo last, or rest alone.
+		if meta.Has("replyTo") {
+			norm, _ := threadshttp.NormalizeReplyTo(meta.Val("replyTo"))
+			meta.Delete("replyTo")
+			if norm != nil {
+				meta.Set("replyTo", norm)
+			}
+		}
 	} else if jsonx.Truthy(d.Val("userMessageMetadata")) {
 		return nil, "metadata"
 	}
