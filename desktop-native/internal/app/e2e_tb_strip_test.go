@@ -9,6 +9,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
 	"testing"
@@ -50,8 +51,12 @@ func TestE2ETbStrip(t *testing.T) {
 	}
 	// Nothing of the dock floats over the messages' right edge any more.
 	for _, r := range tbStripRects {
-		if r.Y > 47 {
+		if r.Y > topBarH {
 			t.Errorf("a strip tool at y %v, below the title row", r.Y)
+		}
+		// As far from the hairline under the strip as from the window's top.
+		if above, below := r.Y, cvTitleH-(r.Y+r.H); math.Abs(float64(above-below)) > 1 {
+			t.Errorf("a strip tool %v above and %v below: not centred between the window's top and the hairline", above, below)
 		}
 	}
 

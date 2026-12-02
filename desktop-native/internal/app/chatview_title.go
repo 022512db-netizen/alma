@@ -18,11 +18,11 @@ import (
 // ThreadMetaSummary.
 
 const (
-	cvTitleH      = 39        // TitleBar's h-12
-	cvMetaW       = 240       // ThreadMetaSummary's w-[240px]
-	cvMetaH       = 18        // h-[18px]
-	cvTitleMaxW   = 200       // the collapsed title's max-w-[200px]
-	cvNavMid      = chromeMid // the middle of topBar's buttons, from its top
+	cvTitleH      = 2 * chromeMid // the hairline under the strip: as far below its line as the window's top is above it
+	cvMetaW       = 240           // ThreadMetaSummary's w-[240px]
+	cvMetaH       = 18            // h-[18px]
+	cvTitleMaxW   = 200           // the collapsed title's max-w-[200px]
+	cvNavMid      = chromeMid     // the middle of topBar's buttons, from its top
 	cvTitleSlide  = 3.25
 	cvTitleDur    = 500 * time.Millisecond // transition-all duration-500 ease-out
 	cvShadowDur   = 200 * time.Millisecond // transition-shadow duration-200
