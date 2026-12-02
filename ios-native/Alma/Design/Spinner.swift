@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// The system's spoked activity indicator, drawn by SwiftUI. A chat row is a
-/// layer effect while a sent message's ripple passes (SendRipple.swift), and
-/// a layer effect can't draw a UIKit view: a ProgressView in a row showed as
+/// The system's spoked activity indicator, drawn by SwiftUI. A layer effect
+/// can't draw a UIKit view: a ProgressView under the send ripple showed as
 /// a yellow "no entry" sign (the user: "这个好诡异啊，这到底是什么东西？").
-/// This one ripples with the row's text.
 struct Spinner: View {
     enum Size { case mini, small }
 

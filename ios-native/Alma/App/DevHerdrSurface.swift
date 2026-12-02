@@ -862,6 +862,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/rewind") {
             if method == "POST" { try await Task.sleep(for: .seconds(1.5)) }
             json = rewindRoute(method, path, body: body.flatMap { JSONValue.parse($0) }, edit: edit)
+        } else if path.hasPrefix("/api/herdr/chat"), let file = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CHAT_FILE"],
+                  let data = FileManager.default.contents(atPath: file) {
+            // A real Mac's /api/herdr/chat answer, saved to a file: that chat
+            // as it is, for whichever agent opens.
+            return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
             var out: [String: JSONValue] = ["page": Self.page(pane, edit: edit), "session_id": .string("s-" + pane)]

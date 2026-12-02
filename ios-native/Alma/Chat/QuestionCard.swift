@@ -143,10 +143,9 @@ private struct QuestionBlock: View {
                             .frame(width: 18)
                         Group {
                             if question.isSecret {
-                                // UIKit fields: the send ripple leaves their row still.
-                                SecureField("Something else…", text: $answer.custom).holdsPlatformView()
+                                SecureField("Something else…", text: $answer.custom)
                             } else {
-                                TextField("Something else…", text: $answer.custom, axis: .vertical).lineLimit(1...4).holdsPlatformView()
+                                TextField("Something else…", text: $answer.custom, axis: .vertical).lineLimit(1...4)
                             }
                         }
                         .font(.subheadline)

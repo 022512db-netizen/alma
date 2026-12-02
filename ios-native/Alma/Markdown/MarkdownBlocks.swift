@@ -344,11 +344,11 @@ extension MarkdownUI.Theme {
             CodeLinkLook()
         }
         // A cite that jumped here marks its passage in the paragraph.
-        .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3).citeMarkable { cfg.content.renderPlainText() } }
-        .heading1 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4) }
-        .heading2 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2) }
-        .heading3 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) } }
-        .heading4 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold) } }
+        .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3).citeMarkable { cfg.content.renderPlainText() }.sendRippleLeaf() }
+        .heading1 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4).sendRippleLeaf() }
+        .heading2 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2).sendRippleLeaf() }
+        .heading3 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) }.sendRippleLeaf() }
+        .heading4 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
         .link { ForegroundColor(Theme.accent) }
         .blockquote { cfg in
             cfg.label
@@ -367,7 +367,6 @@ extension MarkdownUI.Theme {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 1))
             }
-            .holdsPlatformView()
         }
         .tableCell { cfg in
             cfg.label
@@ -447,7 +446,6 @@ struct CodeBlockView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(12)
                 }
-                .holdsPlatformView()
             }
         }
         .background(Theme.Surface.codeBlock)

@@ -258,7 +258,6 @@ struct MathBlockView: View {
                     .foregroundStyle(Theme.Text.primary)
                     .padding(.vertical, 4)
             }
-            .holdsPlatformView()
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .frame(maxWidth: .infinity)
             .accessibilityLabel(latex)

@@ -61,7 +61,6 @@ struct WidgetView: View {
                 placeholder
             }
         }
-        .holdsPlatformView()
         .task(id: key) { await load() }
     }
 

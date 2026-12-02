@@ -336,6 +336,7 @@ private struct UserRow: View {
                         .padding(.vertical, 10)
                         .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .light, shadow: false)
                         .textSelection(.enabled)
+                        .sendRippleLeaf()
                 }
                 ReactionChips(message: message, alignment: .trailing)
                 if (message.metadata.versionCount ?? 1) > 1 {
@@ -2057,7 +2058,6 @@ struct ToolDetailSheet: View {
                     .textSelection(.enabled)
                     .padding(12)
                 }
-                .holdsPlatformView()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
             }

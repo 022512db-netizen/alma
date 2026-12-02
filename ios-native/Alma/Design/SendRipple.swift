@@ -33,22 +33,24 @@ extension View {
         modifier(SendRippleHost(ripple: ripple))
     }
 
-    /// One row the wave passes through. A row holding a UIKit view (a
-    /// widget's web view, marked `holdsPlatformView()`) is left still: a
-    /// layer effect draws one as a "no entry" sign.
+    /// One row the wave passes through: its text lines (`sendRippleLeaf()`)
+    /// swell as the ring crosses them.
     func sendRippleRow() -> some View {
-        modifier(SendRippleRow())
+        environment(\.sendRippleLeaves, true)
     }
 
-    /// Says a UIKit view is in here, so no layer effect is put over it.
-    func holdsPlatformView() -> some View {
-        preference(key: HoldsPlatformView.self, value: true)
+    /// Text the wave swells, inside a `sendRippleRow()`. Only text: a layer
+    /// effect draws a UIKit view (a scroller, a web view, a field) blank or
+    /// as a "no entry" sign even while it is off, so the effect sits on the
+    /// paragraphs and bubbles, never on a row that holds a table or code.
+    func sendRippleLeaf() -> some View {
+        modifier(SendRippleLeaf())
     }
 }
 
-struct HoldsPlatformView: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+extension EnvironmentValues {
+    /// In a row the wave passes; nowhere else does text carry its effect.
+    @Entry var sendRippleLeaves = false
 }
 
 private struct SendRippleHost: ViewModifier {
@@ -112,45 +114,45 @@ private struct SendRippleHost: ViewModifier {
     }
 }
 
-private struct SendRippleRow: ViewModifier {
+private struct SendRippleLeaf: ViewModifier {
     @Environment(\.sendRipple) private var ripple
+    @Environment(\.sendRippleLeaves) private var leaves
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var platformView = false
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        // One shape whatever the state: a branch would give the row a new
-        // identity (and lose its folds) the first time a message is sent.
-        let still = reduceMotion || platformView || ripple.id == 0
-        let origin = ripple.origin
-        content
-            .keyframeAnimator(initialValue: SendRipple.duration, trigger: ripple.id) { row, time in
-                row.visualEffect { row, proxy in
-                    let frame = proxy.frame(in: .global)
-                    let reach = CGFloat(SendRipple.speed) * time + 40
-                    let gap = hypot(max(0, abs(origin.x - frame.midX) - frame.width / 2),
-                                    max(0, abs(origin.y - frame.midY) - frame.height / 2))
-                    // Past a GPU texture's side a row would draw blank.
-                    let on = !still && time > 0 && time < SendRipple.duration && frame.height < 4000 && gap < reach
-                    return row.layerEffect(
-                        ShaderLibrary.sendRipple(.float2(origin.x - frame.minX, origin.y - frame.minY), .float(time),
-                                                 .float(SendRipple.amplitude), .float(SendRipple.frequency),
-                                                 .float(SendRipple.decay), .float(SendRipple.speed)),
-                        maxSampleOffset: CGSize(width: CGFloat(SendRipple.amplitude), height: CGFloat(SendRipple.amplitude)),
-                        isEnabled: on)
+        // Whether it ripples is the row's for good (never a branch taken on
+        // a send, which would rebuild the text): off is no effect at all.
+        if leaves && !reduceMotion {
+            let origin = ripple.origin
+            let idle = ripple.id == 0
+            content
+                .keyframeAnimator(initialValue: SendRipple.duration, trigger: ripple.id) { line, time in
+                    line.visualEffect { line, proxy in
+                        let frame = proxy.frame(in: .global)
+                        let reach = CGFloat(SendRipple.speed) * time + 40
+                        let gap = hypot(max(0, abs(origin.x - frame.midX) - frame.width / 2),
+                                        max(0, abs(origin.y - frame.midY) - frame.height / 2))
+                        // Past a GPU texture's side the text would draw blank.
+                        let on = !idle && time > 0 && time < SendRipple.duration && frame.height < 4000 && gap < reach
+                        return line.layerEffect(
+                            ShaderLibrary.sendRipple(.float2(origin.x - frame.minX, origin.y - frame.minY), .float(time),
+                                                     .float(SendRipple.amplitude), .float(SendRipple.frequency),
+                                                     .float(SendRipple.decay), .float(SendRipple.speed)),
+                            maxSampleOffset: CGSize(width: CGFloat(SendRipple.amplitude), height: CGFloat(SendRipple.amplitude)),
+                            isEnabled: on)
+                    }
+                } keyframes: { _ in
+                    MoveKeyframe(0)
+                    LinearKeyframe(SendRipple.duration, duration: SendRipple.duration)
+                    // Rest well clear of the wave: an animation may settle a
+                    // hair under its last value, and `time < duration` then
+                    // held the effect on for good.
+                    MoveKeyframe(-1)
                 }
-            } keyframes: { _ in
-                MoveKeyframe(0)
-                LinearKeyframe(SendRipple.duration, duration: SendRipple.duration)
-                // Rest well clear of the wave: an animation may settle a hair
-                // under its last value, and `time < duration` then held the
-                // effect on for good — every spinner a "no entry" sign, every
-                // code block blank, long after the send (the user: "这个好诡
-                // 异啊" / "为什么这些都是空白的？").
-                MoveKeyframe(-1)
-            }
-            .onPreferenceChange(HoldsPlatformView.self) { holds in
-                MainActor.assumeIsolated { platformView = holds }
-            }
+        } else {
+            content
+        }
     }
 }
 

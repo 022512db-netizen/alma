@@ -279,6 +279,7 @@ private struct UserBubble: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .sendRippleLeaf()
                         .contextMenu {
                             MessageMenu(text: text) { selecting = true }
                             // Not one still on its way: the Mac has no id for it yet.
@@ -1060,7 +1061,6 @@ struct EditDiff: View {
             }
             .padding(.vertical, 6)
         }
-        .holdsPlatformView()
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -1360,7 +1360,6 @@ struct ToolResultImages: View {
                     ForEach(urls, id: \.self) { RemoteImage(url: $0, maxHeight: 200) }
                 }
             }
-            .holdsPlatformView()
         }
     }
 }
