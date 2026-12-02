@@ -145,6 +145,9 @@ func (a *App) cmpPickModel(key, model string) {
 // cmpModelMenu is PromptInputModelCombobox's PopoverContent: w-[300px],
 // the search row, then the list (min(n*45, 300) high, p-1).
 func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, key, cur string) {
+	if a.cmp.modelFor != key { // another pane's composer has it
+		return
+	}
 	open := a.cmp.modelOpen
 	shown := a.cmp.modelPres.shown(open)
 	if !shown {

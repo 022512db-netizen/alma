@@ -95,6 +95,10 @@ type cvSplitPane struct {
 	modelFilter   string
 	modelMenuH    float32
 	modelPres     presence
+	// the composer's last entered thread (cmpEnter): shared, each pane's
+	// build entered its own thread every frame, closing the model menu
+	// and dropping a queued message's edit (Discord: wembyfmvp)
+	cmpLastKey string
 }
 
 // cvSplitBranchKey keys a child slot holding a nested branch by its first
@@ -1116,6 +1120,7 @@ func (a *App) cvSplitSwap(pc *cvSplitPane, current string) {
 	a.modelFilter, pc.modelFilter = pc.modelFilter, a.modelFilter
 	a.modelMenuH, pc.modelMenuH = pc.modelMenuH, a.modelMenuH
 	a.modelPres, pc.modelPres = pc.modelPres, a.modelPres
+	a.cmp.lastKey, pc.cmpLastKey = pc.cmpLastKey, a.cmp.lastKey
 }
 
 // ---- the pane drop zone (Chat.tsx, useThreadSplitDropZone.ts) ----

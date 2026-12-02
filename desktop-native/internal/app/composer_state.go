@@ -83,6 +83,10 @@ type cmpState struct {
 
 	// popovers
 	modelOpen bool
+	// modelFor is the composer (its thread key) the model menu opened in:
+	// split panes build one composer each over this state, and the menu
+	// shows in that one alone (Discord: wembyfmvp).
+	modelFor  string
 	modelQ    string
 	modelHi   int
 	modelPres presence

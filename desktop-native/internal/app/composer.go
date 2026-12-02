@@ -576,7 +576,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 	// truncates) when the toolbar is narrow.
 	b := ui.ButtonBase(c).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).Label("Model: " + label).MinWidth(0).Shrink(1)
 	fg := p.Foreground.Alpha(0.8)
-	if b.Hovered() || a.cmp.modelOpen {
+	if b.Hovered() || (a.cmp.modelOpen && a.cmp.modelFor == key) {
 		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
@@ -598,7 +598,8 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		}
 	})
 	if b.Clicked() {
-		a.cmp.modelOpen = !a.cmp.modelOpen
+		a.cmp.modelOpen = !a.cmp.modelOpen || a.cmp.modelFor != key
+		a.cmp.modelFor = key
 		if a.cmp.modelOpen {
 			a.cmp.modelQ, a.cmp.modelHi = "", 0
 		}

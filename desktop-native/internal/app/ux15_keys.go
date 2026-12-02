@@ -69,6 +69,7 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "modelPicker") {
 		a.cmp.modelOpen = !a.cmp.modelOpen
+		a.cmp.modelFor = a.current
 		if a.cmp.modelOpen {
 			a.cmp.modelQ, a.cmp.modelHi = "", 0
 		}
