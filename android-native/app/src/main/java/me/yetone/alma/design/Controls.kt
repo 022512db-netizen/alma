@@ -44,7 +44,14 @@ import kotlin.math.roundToInt
 
 /** `Picker(...).pickerStyle(.segmented)` on iOS 26: a capsule track, the selection a raised pill. */
 @Composable
-fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> SegmentedPicker(
+    options: List<T>, selection: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier,
+    /** Drawn at the picked segment's end, for an option that has one (the
+     *  chat list's projects menu in Projects, Discord: Been); a tap on the
+     *  picked segment then goes to [onReselect]. */
+    accessory: (@Composable (T) -> Unit)? = null,
+    onReselect: ((T) -> Unit)? = null,
+) {
     // A selection outside the options (the thread's "medium" against a
     // model offering low/high/max) shows no segment selected, as on iOS.
     val index = options.indexOf(selection)
@@ -66,7 +73,7 @@ fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, on
             options.forEachIndexed { i, o ->
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
-                        .clickable(remember { MutableInteractionSource() }, null) { if (i != index) onSelect(o) },
+                        .clickable(remember { MutableInteractionSource() }, null) { if (i != index) onSelect(o) else onReselect?.invoke(o) },
                     contentAlignment = Alignment.Center,
                 ) {
                     // UISegmentedControl insets each title ~4.5pt and truncates past it:
@@ -77,6 +84,7 @@ fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, on
                         label(o), IosFont.footnote.copy(fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Medium), Sys.label,
                         Modifier.padding(horizontal = 3.dp), maxLines = 1,
                     )
+                    if (i == index && accessory != null) Box(Modifier.align(Alignment.CenterEnd)) { accessory(o) }
                 }
             }
         }

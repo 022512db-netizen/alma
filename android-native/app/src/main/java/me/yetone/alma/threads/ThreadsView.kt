@@ -159,6 +159,10 @@ fun ThreadsView(app: AppModel) {
     var projectFilters by remember { mutableStateOf(ProjectChatFilter.decode(Defaults.string(ProjectChatFilter.KEY))) }
     // The projects the Projects layout keeps to, as the desktop sidebar's
     // footer filter (Discord: EC); empty shows them all.
+    /** Where Projects was scrolled to (first item, its offset), and the
+     *  layout the list was last placed for (Discord: Been). */
+    var projectsPlace by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var placedLayout by remember { mutableStateOf(layout) }
     var projectScope by remember { mutableStateOf(Defaults.string("threads.projectScope").orEmpty().split(',').filter { it.isNotEmpty() }.toSet()) }
     var scopeMenu by remember { mutableStateOf(false) }
     // Cards unfolded past the recent five, for this look at the list only.
@@ -392,6 +396,7 @@ fun ThreadsView(app: AppModel) {
             val sidebar = LocalInSidebar.current
             Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(if (personalHome) Theme.Personal.page else Theme.Surface.background))) {
                 val pull = rememberPullToRefreshState()
+                val listState = rememberLazyListState()
                 Column(Modifier.fillMaxSize()) {
                     Spacer(Modifier.statusBarsPadding().height(54.dp))
                     // Chrome above the list: the layout switch and, while refreshing,
@@ -399,20 +404,24 @@ fun ThreadsView(app: AppModel) {
                     Spacer(Modifier.height(5.5.dp))
                     if (sidebar) ComputerRow(app, Modifier.padding(horizontal = gutter))
                     if (app.threads.isNotEmpty()) {
+                        val scoping = projects.size > 1
                         Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp), verticalAlignment = Alignment.CenterVertically) {
                             SegmentedPicker(
                                 ThreadsLayout.entries, layout, { it.label },
-                                { layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key) },
+                                {
+                                    // Projects is put back where it was left; the others start at the top (Discord: Been).
+                                    if (layout == ThreadsLayout.Projects) projectsPlace = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                                    layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key)
+                                },
                                 Modifier.weight(1f),
-                            )
-                            if (layout == ThreadsLayout.Projects && projects.size > 1) {
-                                Box {
-                                    Box(Modifier.padding(start = 8.dp).size(32.dp).clip(CircleShape).clickable { scopeMenu = true },
-                                        contentAlignment = Alignment.Center) {
-                                        Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease.circle" else "line.3.horizontal.decrease.circle.fill",
-                                            size = 20.dp, tint = if (projectScope.isEmpty()) Theme.Text.secondary else Theme.accent,
-                                            contentDescription = "Show Projects")
-                                    }
+                                // The projects menu sits in the Projects segment while it is picked (Discord: Been).
+                                accessory = { o ->
+                                    if (o == ThreadsLayout.Projects && scoping) Box {
+                                        Box(Modifier.padding(end = 9.dp).size(16.dp), contentAlignment = Alignment.Center) {
+                                            Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease" else "line.3.horizontal.decrease.circle.fill",
+                                                size = 13.dp, tint = if (projectScope.isEmpty()) Theme.Text.secondary else Theme.accent,
+                                                contentDescription = "Show Projects")
+                                        }
                                     val known = projects.map { it.id }.toSet() + ThreadGrouping.UNCATEGORIZED
                                     val toggle = { id: String ->
                                         Haptics.selection()
@@ -427,9 +436,11 @@ fun ThreadsView(app: AppModel) {
                                         }, MenuItem.Divider) +
                                             projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope) { toggle(ws.id) } } +
                                             MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope) { toggle(ThreadGrouping.UNCATEGORIZED) },
-                                        offset = DpOffset(0.dp, 34.dp), alignment = Alignment.TopEnd)
-                                }
-                            }
+                                        offset = DpOffset(0.dp, 24.dp), alignment = Alignment.TopEnd)
+                                    }
+                                },
+                                onReselect = { if (it == ThreadsLayout.Projects && scoping) scopeMenu = true },
+                            )
                         }
                     }
                     AnimatedVisibility(refreshing, enter = fadeIn(), exit = fadeOut()) {
@@ -460,7 +471,13 @@ fun ThreadsView(app: AppModel) {
                         indicator = {},
                         modifier = Modifier.weight(1f),
                     ) {
-                        val listState = rememberLazyListState()
+                        LaunchedEffect(layout) {
+                            if (placedLayout != layout) {
+                                placedLayout = layout
+                                val p = if (layout == ThreadsLayout.Projects) projectsPlace else null
+                                listState.scrollToItem(p?.first ?: 0, p?.second ?: 0)
+                            }
+                        }
                         // Scrolling the list lets go of the search field's keyboard.
                         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
                         LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress && searchFocused) focusManager.clearFocus() }

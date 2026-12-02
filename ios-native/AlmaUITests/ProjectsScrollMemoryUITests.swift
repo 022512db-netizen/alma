@@ -1,0 +1,86 @@
+import XCTest
+
+/// Projects keeps where it was scrolled to across a switch to Recents and
+/// back, and its projects menu sits in the Projects segment (Discord: Been).
+/// Shots go to DESIGN_SHOTS_DIR when set.
+final class ProjectsScrollMemoryUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private var dir: String? { ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] }
+
+    private func shot(_ name: String) {
+        guard let dir else { return }
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+    }
+
+    private func launch(_ lang: String, _ locale: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\(lang))", "-AppleLocale", locale]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_THREADS_LAYOUT": "projects", "ALMA_DEV_THREADS_MANY": "1"]
+        app.launch()
+        return app
+    }
+
+    func testProjectsKeepsItsPlace() throws {
+        let app = launch("en", "en_US")
+        let first = app.staticTexts["alma"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 30))
+        sleep(1)
+        shot("projects-top-en")
+
+        // The menu is in the Projects segment.
+        let seg = app.buttons["Projects"].firstMatch
+        let menu = app.buttons["threadsProjectScope"].firstMatch
+        XCTAssertTrue(menu.exists, "projects menu")
+        print("SEGMENT \(seg.frame) MENU \(menu.frame)")
+        XCTAssertTrue(seg.frame.insetBy(dx: -2, dy: -4).contains(menu.frame), "menu \(menu.frame) inside the Projects segment \(seg.frame)")
+
+        // Scroll down a few screens' worth.
+        let list = app.collectionViews.firstMatch
+        list.swipeUp(velocity: .slow)
+        list.swipeUp(velocity: .slow)
+        sleep(2)
+        // A project header now on screen, under the switch.
+        let switchBottom = seg.frame.maxY
+        guard let name = (0..<8).map({ "project-\($0)" }).first(where: {
+            let e = app.staticTexts[$0].firstMatch
+            return e.exists && e.isHittable && e.frame.minY > switchBottom + 20
+        }) else { return XCTFail("no project header on screen after scrolling") }
+        let marker = app.staticTexts[name].firstMatch
+        print("MARKER \(name) at \(marker.frame.minY)")
+        let before = marker.frame.minY
+        shot("projects-scrolled-en")
+
+        app.buttons["Recents"].firstMatch.tap()
+        sleep(1)
+        app.buttons["Projects"].firstMatch.tap()
+        sleep(2)
+        shot("projects-back-en")
+        XCTAssertTrue(marker.waitForExistence(timeout: 5), "\(name) back on screen")
+        let after = marker.frame.minY
+        print("PLACE before=\(before) after=\(after)")
+        XCTAssertEqual(after, before, accuracy: 4, "Projects came back where it was")
+
+        // GTD and back keeps it too.
+        app.buttons["GTD"].firstMatch.tap()
+        sleep(1)
+        app.buttons["Projects"].firstMatch.tap()
+        sleep(2)
+        XCTAssertEqual(marker.frame.minY, before, accuracy: 4, "after GTD")
+
+        // Tapping the picked segment opens the projects menu.
+        menu.tap()
+        XCTAssertTrue(app.buttons["All Projects"].firstMatch.waitForExistence(timeout: 5), "the menu opened")
+        shot("projects-menu-en")
+        app.terminate()
+
+        let zh = launch("zh-Hans", "zh_CN")
+        XCTAssertTrue(zh.staticTexts["alma"].firstMatch.waitForExistence(timeout: 30))
+        sleep(1)
+        shot("projects-top-zh")
+        zh.terminate()
+    }
+}

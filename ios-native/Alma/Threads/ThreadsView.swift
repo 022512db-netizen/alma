@@ -145,6 +145,12 @@ struct ThreadsView: View {
     /// desktop sidebar's footer filter, Discord: EC); empty shows them all.
     @AppStorage(MacScope.active("threads.projectScope")) private var projectScopeRaw = ""
     private var projectScope: Set<String> { Set(projectScopeRaw.split(separator: ",").map(String.init)) }
+    /// Where Projects was scrolled to: its cards are a list of their own,
+    /// built anew on each switch, and came back at the top (Discord: Been).
+    @State private var projectsScroll = ListScrollMemory()
+    /// The layout switch's width, for whether the projects menu fits in
+    /// its Projects segment.
+    @State private var layoutBarWidth: CGFloat = 0
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
     /// Folded projects, per paired computer (MacScope): workspace ids are each computer's own.
@@ -825,7 +831,11 @@ struct ThreadsView: View {
             else if Self.folds { Theme.Surface.grouped.ignoresSafeArea() }
         }
         .animation(Motion.snappy, value: layout)
-        .onChange(of: layout) { _, _ in Haptics.selection() }
+        .onChange(of: layout) { _, new in
+            Haptics.selection()
+            projectsScroll.armed = new == .projects
+            projectsScroll.active = new == .projects
+        }
         .task {
             #if DEBUG
             // Headless screenshot runs: open a thread straight away.
@@ -1015,15 +1025,28 @@ struct ThreadsView: View {
             VStack(spacing: 0) {
                 if headerInPage { listHeader }
                 if !app.threads.isEmpty {
+                    let scoping = layout == .projects && projects.count > 1
+                    let inSegment = scoping && scopeFitsInSegment
                     HStack(spacing: 8) {
                         Picker("Layout", selection: $layout) {
                             ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented)
-                        if layout == .projects && projects.count > 1 {
-                            projectScopeMenu
+                        // The projects menu sits in the Projects segment,
+                        // shown only while it is picked: the whole segment
+                        // opens it, the glyph at its end (Discord: Been).
+                        .overlay(alignment: .leading) {
+                            if inSegment {
+                                projectScopeMenu(segment: layoutBarWidth / 3)
+                                    .offset(x: layoutBarWidth / 3)
+                                    .transition(.opacity)
+                            }
+                        }
+                        if scoping && !inSegment {
+                            projectScopeMenu(segment: nil)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { layoutBarWidth = $0 }
                     // Beside a page the band is see-through: the switch is
                     // glass of its own, like the search field over it.
                     .padding(split ? 3 : 0)
@@ -1123,6 +1146,7 @@ struct ThreadsView: View {
                 Section {
                     GroupHeader(title: String(localized: "Pinned"), symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
                         .pullProbe(!personalOnTop && replies.isEmpty) { pulled(to: $0) }
+                        .background { ScrollViewFinder { projectsScroll.found($0) } }
                         .listRowInsets(Self.rowInsets)
                         .listRowBackground(Theme.Surface.card)
                     ForEach(pinned) { t in row(t, showProject: true, inCard: true) }
@@ -1166,6 +1190,7 @@ struct ThreadsView: View {
                         }
                     }
                     .pullProbe(!personalOnTop && replies.isEmpty && pinned.isEmpty && i == 0) { pulled(to: $0) }
+                    .background { ScrollViewFinder { projectsScroll.found($0) } }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
                     if !isCollapsed {
@@ -1603,7 +1628,7 @@ extension ThreadsView {
     /// Under a group's chats: unfold the rest, or fold back to the recent five.
     /// Which projects the Projects layout shows: a tick per project, as
     /// the desktop sidebar's footer filter (Discord: EC).
-    private var projectScopeMenu: some View {
+    private func projectScopeMenu(segment: CGFloat?) -> some View {
         let scope = projectScope
         return Menu {
             Button { projectScopeRaw = "" } label: {
@@ -1619,14 +1644,36 @@ extension ThreadsView {
                 Text("No project")
             }
         } label: {
-            Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                .font(.title3)
-                .foregroundStyle(scope.isEmpty ? Theme.Text.secondary : Theme.accent)
-                .frame(width: 32, height: 32)
-                .contentShape(Rectangle())
+            if let segment {
+                Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(scope.isEmpty ? Theme.Text.secondary : Theme.accent)
+                    .padding(.trailing, Self.segmentGlyphInset)
+                    .frame(width: segment, height: 30, alignment: .trailing)
+                    .contentShape(Rectangle())
+            } else {
+                Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(scope.isEmpty ? Theme.Text.secondary : Theme.accent)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
         }
         .accessibilityLabel(Text("Show Projects"))
         .accessibilityIdentifier("threadsProjectScope")
+    }
+
+    /// The glyph's gap to the Projects segment's end.
+    private static let segmentGlyphInset: CGFloat = 9
+
+    /// Whether the Projects segment has room for the glyph beside its
+    /// title, at this text size; else the menu stays beside the switch.
+    private var scopeFitsInSegment: Bool {
+        guard layoutBarWidth > 0 else { return false }
+        let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 14, weight: .semibold))
+        let title = (ThreadsLayout.projects.label as NSString).size(withAttributes: [.font: font]).width
+        let glyph = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 16)
+        return (layoutBarWidth / 3 - title) / 2 >= Self.segmentGlyphInset + glyph + 4
     }
 
     private func toggleProjectScope(_ id: String) {
@@ -2421,5 +2468,72 @@ struct EdgeSwipeBack: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             !(other is UIPanGestureRecognizer && other.view is UIScrollView)
         }
+    }
+}
+
+/// Keeps where a list was scrolled to across its rebuilds: the offset
+/// the user scrolled to (a drag or its fling, not a rebuild's reset), put
+/// back on the next scroll view once `armed` (Discord: Been).
+@MainActor
+final class ListScrollMemory {
+    var armed = false
+    private weak var scrollView: UIScrollView?
+    private var watch: NSKeyValueObservation?
+    private(set) var saved: CGFloat?
+    /// The top visible row and how far above the viewport's top it sits. The
+    /// rebuilt list sizes rows it hasn't drawn yet with estimates, so a raw
+    /// offset lands on different rows; the anchor doesn't.
+    private var anchor: (IndexPath, CGFloat)?
+
+    /// Projects is on screen; another layout's scrolling in a reused list
+    /// mustn't overwrite its place.
+    var active = true
+
+    func found(_ s: UIScrollView) {
+        if s !== scrollView {
+            scrollView = s
+            watch = s.observe(\.contentOffset, options: [.new]) { [weak self] s, _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.active, s === self.scrollView, s.window != nil, s.isDragging || s.isDecelerating else { return }
+                    self.saved = s.contentOffset.y
+                    self.anchor = Self.topRow(s)
+                }
+            }
+        }
+        // GTD shares Projects' list style, so coming back from it reuses the
+        // same scroll view; restore then too.
+        guard armed, let y = saved else { return }
+        armed = false
+        let anchor = anchor
+        // After the new list's first layout, or its offset is reset.
+        DispatchQueue.main.async { [weak s] in
+            guard let s else { return }
+            s.layoutIfNeeded()
+            Self.restore(s, y: y, anchor: anchor)
+            // Rows drawn by the first pass replace their estimates; settle again.
+            s.layoutIfNeeded()
+            Self.restore(s, y: y, anchor: anchor)
+        }
+    }
+
+    private static func topRow(_ s: UIScrollView) -> (IndexPath, CGFloat)? {
+        guard let cv = s as? UICollectionView else { return nil }
+        let top = s.contentOffset.y + s.adjustedContentInset.top
+        let rows = cv.indexPathsForVisibleItems.compactMap { ip in cv.layoutAttributesForItem(at: ip).map { (ip, $0.frame) } }
+        guard let (ip, f) = rows.filter({ $0.1.maxY > top }).min(by: { $0.1.minY < $1.1.minY }) else { return nil }
+        return (ip, f.minY - s.contentOffset.y)
+    }
+
+    private static func restore(_ s: UIScrollView, y: CGFloat, anchor: (IndexPath, CGFloat)?) {
+        var target = y
+        if let (ip, delta) = anchor, let cv = s as? UICollectionView,
+           ip.section < cv.numberOfSections, ip.item < cv.numberOfItems(inSection: ip.section) {
+            cv.scrollToItem(at: ip, at: .top, animated: false)
+            cv.layoutIfNeeded()
+            if let a = cv.layoutAttributesForItem(at: ip) { target = a.frame.minY - delta }
+        }
+        let top = -s.adjustedContentInset.top
+        let bottom = max(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
+        s.setContentOffset(CGPoint(x: s.contentOffset.x, y: min(max(target, top), bottom)), animated: false)
     }
 }

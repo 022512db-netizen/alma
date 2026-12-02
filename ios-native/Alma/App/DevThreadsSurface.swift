@@ -35,7 +35,19 @@ struct DevThreadsSurface: View {
             let longMeta = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_LONG_META"] == "1"
             var workspaces = Self.workspaces
             if longMeta { workspaces[0] = ["id": "w1", "name": "WoW-Macros-Forever", "path": "/Users/me/code/wow", "threadCount": 5] }
-            app.devSeedThreads(Self.threads.compactMap(ChatThread.init), workspaces: workspaces.compactMap(Workspace.init),
+            // ALMA_DEV_THREADS_MANY=1: eight more projects of four chats
+            // each, a Projects page several screens long.
+            var threads = Self.threads
+            if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_MANY"] == "1" {
+                for p in 0..<8 {
+                    workspaces.append(["id": .string("m\(p)"), "name": .string("project-\(p)"), "path": .string("/Users/me/code/p\(p)"), "threadCount": 4])
+                    for i in 0..<4 {
+                        threads.append(["id": .string("m\(p)-\(i)"), "title": .string("Chat \(i) in project \(p)"), "workspaceId": .string("m\(p)"),
+                                        "updatedAt": Self.iso(Double(400 + p * 10 + i)), "createdAt": Self.iso(Double(430 + p * 10 + i))])
+                    }
+                }
+            }
+            app.devSeedThreads(threads.compactMap(ChatThread.init), workspaces: workspaces.compactMap(Workspace.init),
                                labels: Self.labels.compactMap(ThreadLabel.init))
             if longMeta {
                 let m: JSONValue = ["providerId": "openai", "providerName": "OpenAI", "id": "gpt-6.2-astra", "name": "GPT-6.2-Astra · Codex",
