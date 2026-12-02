@@ -43,6 +43,12 @@ type lexer struct {
 	regexps bool
 	// variables makes $name a variable, as in shells and PHP.
 	variables bool
+	// commands lexes a shell's words: a command's name (the first word of
+	// a line, or after | ; & ( or then/do/else…) is a function and every
+	// other bare word is plain text — arguments, flags and paths are not
+	// identifiers, and colouring each as a variable (and a path's parts
+	// after a dot as properties) made a command line a patchwork.
+	commands  bool
 	operators string
 }
 
@@ -94,26 +100,45 @@ type lexState struct {
 	stack   uint64
 	prevDot bool // the last token was a dot
 	regexOK bool // an expression may start
+	cmd     bool // commands: the next word is a command's name
+	keepCmd bool // commands: the token just lexed leaves cmd as it set it
 }
+
+// lexContinued is a state bit: the line ended with a backslash, so the
+// next one goes on with the same command (commands only).
+const lexContinued = 1 << 40
 
 func (lx *lexer) Tokenize(line string, state uint64, tokens []Token) ([]Token, uint64) {
 	st := lexState{line: line, out: lexOut{toks: tokens}, mode: int(state & 0xff), depth: int(state >> 8 & 0xff),
 		stack: state >> 16 & 0xffffff, regexOK: true}
+	st.cmd = lx.commands && state&lexContinued == 0
 	for i := 0; i < len(line); {
 		switch {
 		case st.mode >= lexModeString:
 			i = lx.inString(&st, i)
+			st.cmd = false
 		case st.mode >= lexModeComment:
 			i = lx.inComment(&st, i)
 		default:
-			i = lx.code(&st, i)
+			j := lx.code(&st, i)
+			if lx.commands {
+				if !st.keepCmd && strings.TrimSpace(line[i:j]) != "" {
+					st.cmd = false
+				}
+				st.keepCmd = false
+			}
+			i = j
 		}
 	}
 	if st.mode >= lexModeString && !lx.strings[st.mode-lexModeString].multiline {
 		st.mode = 0
 		st.stack = 0
 	}
-	return st.out.toks, uint64(st.mode) | uint64(st.depth&0xff)<<8 | st.stack<<16
+	next := uint64(st.mode) | uint64(st.depth&0xff)<<8 | st.stack<<16
+	if lx.commands && st.mode == 0 && strings.HasSuffix(strings.TrimRight(line, " \t\r"), "\\") {
+		next |= lexContinued
+	}
+	return st.out.toks, next
 }
 
 func (lx *lexer) inComment(st *lexState, i int) int {
@@ -343,6 +368,21 @@ func (lx *lexer) code(st *lexState, i int) int {
 		if lx.foldCase {
 			key = strings.ToLower(word)
 		}
+		if lx.commands {
+			kind = TokenText
+			if k, ok := lx.words[key]; ok {
+				kind = k
+			} else if st.cmd {
+				kind = TokenFunction
+			}
+			if kind == TokenKeyword && shellCmdAfter[word] {
+				st.cmd, st.keepCmd = true, true
+			}
+			out.add(j, kind)
+			st.prevDot = false
+			st.regexOK = kind == TokenKeyword
+			return j
+		}
 		if k, ok := lx.words[key]; ok && !st.prevDot {
 			kind = k
 		} else {
@@ -399,6 +439,9 @@ func (lx *lexer) code(st *lexState, i int) int {
 		}
 	}
 	if strings.IndexByte("()[]{},;", c) >= 0 {
+		if lx.commands && (c == '(' || c == ';' || c == '{') {
+			st.cmd, st.keepCmd = true, true
+		}
 		out.add(i+1, TokenPunctuation)
 		st.prevDot = false
 		st.regexOK = c != ')' && c != ']' && c != '}'
@@ -416,6 +459,9 @@ func (lx *lexer) code(st *lexState, i int) int {
 		}
 		out.add(j, TokenOperator)
 		st.prevDot, st.regexOK = false, true
+		if lx.commands && strings.ContainsAny(line[i:j], "|&;") {
+			st.cmd, st.keepCmd = true, true
+		}
 		return j
 	}
 	_, k := utf8.DecodeRuneInString(line[i:])
@@ -467,6 +513,9 @@ func (lx *lexer) stringStart(st *lexState, i int, prefix string) (int, bool) {
 func isIdentByte(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
+
+// shellCmdAfter are the shell keywords a command's name follows.
+var shellCmdAfter = map[string]bool{"if": true, "then": true, "else": true, "elif": true, "do": true, "while": true, "until": true, "time": true, "exec": true, "eval": true, "coproc": true}
 
 func identStart(s string, extra string) bool {
 	c := s[0]

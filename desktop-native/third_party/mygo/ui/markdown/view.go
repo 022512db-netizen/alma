@@ -125,6 +125,11 @@ type Options struct {
 	// Block, when set, is asked first for each block, and builds it in
 	// its place when it returns true.
 	Block func(c *ui.Context, d *parser.Document, i int) bool
+	// Overlay, when set, is called after each block the view builds
+	// itself (Block did not), inside the column holding it, box: what it
+	// adds Absolute floats over the block and takes no room of its own —
+	// a table's toolbar shown on hover (alma patch).
+	Overlay func(c *ui.Context, d *parser.Document, i int, box ui.Element)
 	// Around, when set, builds each top-level block of a View or Stream
 	// (not of a nested one) in a column of its own: it calls build to
 	// make the block as the view would, and may add before or after it,
@@ -413,7 +418,7 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 	th := &st.th
 	first := true
 	prevHeading := 0
-	prevRule := false
+	prevRule, prevFigure := false, false
 	// The alignments of the HTML containers open, which blocks between
 	// an HTML block opening one and one closing it take (alma patch).
 	var aligns []ui.Align
@@ -454,6 +459,9 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 			}
 			if th.RuleSpacing > 0 && (prevRule || b.Kind == parser.ThematicBreak) {
 				top = th.em(th.RuleSpacing)
+			}
+			if th.FigureSpacing > 0 && !tight && prevHeading == 0 && (prevFigure || isFigure(b.Kind)) {
+				top = max(top, th.em(th.FigureSpacing))
 			}
 		}
 		var el ui.Element
@@ -505,11 +513,17 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 			prevHeading = b.Level
 		}
 		prevRule = b.Kind == parser.ThematicBreak
+		prevFigure = isFigure(b.Kind)
 		first = false
 		if last >= 0 {
 			j = last
 		}
 	}
+}
+
+// isFigure tells the blocks FigureSpacing sets apart.
+func isFigure(k parser.Kind) bool {
+	return k == parser.CodeBlock || k == parser.Table || k == parser.MathBlock
 }
 
 // block builds block i.
@@ -518,14 +532,21 @@ func (st *viewState) block(c *ui.Context, i int, tight bool, base spanStyle) ui.
 	o := st.o
 	th := &st.th
 	b := d.Block(i)
-	if o.Block != nil {
+	if o.Block != nil || o.Overlay != nil {
 		box := ui.Column(c)
 		done := false
-		box.Children(func() { done = o.Block(c, d, i) })
+		if o.Block != nil {
+			box.Children(func() { done = o.Block(c, d, i) })
+		}
 		if done {
 			return box
 		}
-		return box.Children(func() { st.defaultBlock(c, i, tight, base) })
+		return box.Children(func() {
+			st.defaultBlock(c, i, tight, base)
+			if o.Overlay != nil {
+				o.Overlay(c, d, i, box)
+			}
+		})
 	}
 	_ = b
 	_ = th

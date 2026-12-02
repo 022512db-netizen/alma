@@ -102,7 +102,8 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	pth := *a.md.Theme
 	msgProseTheme(&pth, p)
 	s.prose.Theme = &pth
-	s.prose.Block = msgBlocks(a.msgImageBlock(p), a.msgTableBlock(p))
+	s.prose.Block = a.msgImageBlock(p)
+	s.prose.Overlay = a.msgTableOverlay(p)
 	// chat.singleDollarTextMath: $x$ is math too (remark-math's
 	// singleDollarTextMath), in the reply and its thinking.
 	if dollar {
@@ -129,7 +130,7 @@ func msgCopyOptions(dst, src *markdown.Options) {
 	dst.Theme, dst.Extensions, dst.OnLink = src.Theme, src.Extensions, src.OnLink
 	dst.OnLinkClick = src.OnLinkClick
 	dst.LoadImage, dst.CodeBlock, dst.Code, dst.WrapCode = src.LoadImage, src.CodeBlock, src.Code, src.WrapCode
-	dst.Math, dst.InlineMath, dst.HTML, dst.Block = src.Math, src.InlineMath, src.HTML, src.Block
+	dst.Math, dst.InlineMath, dst.HTML, dst.Block, dst.Overlay = src.Math, src.InlineMath, src.HTML, src.Block, src.Overlay
 	dst.Reveal, dst.ShareSelection = src.Reveal, src.ShareSelection
 }
 

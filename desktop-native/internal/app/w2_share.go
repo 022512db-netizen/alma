@@ -71,7 +71,7 @@ func (a *App) w2ShareUserOptions(p *theme.Palette, md *markdown.Options) *markdo
 		return &u.o
 	}
 	msgCopyOptions(&u.o, md)
-	u.o.Reveal, u.o.Block = nil, nil
+	u.o.Reveal, u.o.Block, u.o.Overlay = nil, nil, nil
 	if md.Theme != nil {
 		u.th = *md.Theme
 		u.th.Text, u.th.Strong = p.ChatUserFg, p.ChatUserFg

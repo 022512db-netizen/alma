@@ -330,7 +330,7 @@ func makeLanguages() {
 			strings: []lexString{{open: "\"", close: "\"", escape: '\\', multiline: true, dollar: true, kind: TokenString}, {open: "'", close: "'", multiline: true, kind: TokenString}, {open: "`", close: "`", escape: '\\', kind: TokenString}},
 			words: words(TokenKeyword, "if then else elif fi case esac for select while until do done in function time coproc return exit break continue local export declare readonly unset shift source alias eval exec set trap",
 				TokenFunction, "echo printf cd pwd test read mkdir rm cp mv ls cat grep sed awk find xargs sudo chmod chown curl git go bun npm"),
-			identChars: "-", variables: true, operators: "|&;<>=!*?"},
+			identChars: "-", variables: true, commands: true, operators: "|&;<>=!*?"},
 	}
 	yaml := &Language{
 		Name: "YAML", Extensions: []string{".yaml", ".yml"}, Filenames: []string{".clang-format"}, LineComment: "#",

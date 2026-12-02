@@ -82,6 +82,10 @@ type Theme struct {
 	// break in ems, which replaces BlockSpacing around it where larger
 	// (as CSS's margins collapse).
 	RuleSpacing float32
+	// FigureSpacing, when set, is the room above and below a code block,
+	// table or math block in ems, which replaces BlockSpacing around it
+	// where larger; a heading keeps its own Bottom above one (alma patch).
+	FigureSpacing float32
 
 	// DiscBullets draws the markers of bullet lists, at every depth, as
 	// the filled disc CSS's list-style-type: disc draws, sized and placed

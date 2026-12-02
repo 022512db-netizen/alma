@@ -1,11 +1,12 @@
 package app
 
-// async-code-block.tsx's frame around a code block:
-//   - with a language, a header (language icon and name, copy button) over
-//     a hairline;
-//   - without one, no header: the copy button sits in the corner on the
-//     code background (p-2 rounded-bl), hidden until the block is hovered
-//     (transition-opacity, 150ms), and the code keeps pr-10 clear of it;
+// A code block is one quiet surface: the code background, a hairline
+// edge and rounded corners, with no header strip.
+//   - with a language, its name sits small and muted in the top-left
+//     corner above the code;
+//   - the copy button floats in the top-right corner, hidden until the
+//     block is hovered or the button has focus (opacity, 150ms ease); the
+//     code keeps clear of it;
 //   - useStickyButton: on a block taller than the message list, the copy
 //     button pins 12px below the list's top while the block scrolls past,
 //     bare (no background) and always shown;
@@ -47,31 +48,33 @@ func (a *App) w5CodeBlock(c *ui.Context, b *markdown.CodeBlockView) bool {
 	lang := b.Language != ""
 	col.Children(func() {
 		if lang {
-			ui.Row(c).Height(27).PaddingStart(6.5).PaddingEnd(3.25).Gap(4.875).AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.CodeBlockEdge).Children(func() {
-				if ic := langIcon(b.Language); ic != nil {
-					ui.Image(c, ic).Size(12, 12)
-				}
-				ui.Text(c, b.Language).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
-				ui.Spacer(c)
-				ui.Box(c).Size(19.5, 19.5) // the button's place: it draws above
+			// The language: 11px muted, 9px from the top, on the code's
+			// left edge; the code follows 3px below it.
+			ui.Row(c).Padding(9, 13, 0, 13).Children(func() {
+				ui.Text(c, b.Language).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.85)).Unselectable()
 			})
 		}
-		// pre p-4 (pr-10 without a header): Body pads em(0.25) on top.
-		body := ui.Column(c).Padding(13-3.25, 0, 0, 0)
+		// p-[13px] all round, clear of the copy button on the right while
+		// no language line lifts the code below it: Body pads em(0.25) on
+		// top.
+		top := float32(13 - 3.25)
+		if lang {
+			top = 0
+		}
+		body := ui.Column(c).Padding(top, 0, 0, 0)
 		if !lang {
 			body.PaddingEnd(32.5 - 13)
 		}
 		ui.MarkBlock(body, false) // z6: the <pre> (a capture candidate) holds that padding too
 		body.Children(func() { b.Body(c).FontSize(textSm) })
-		a.w5CodeCopy(c, p, b, key, copied, lang, tall, hov, col)
+		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col)
 	})
 	return true
 }
 
 // w5CodeCopy is the copy button, in an overlay down the block's right
 // edge, so that it can pin (Sticky) while the block scrolls past.
-func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockView, key string, copied, lang, tall, hov bool, col ui.Element) {
+func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockView, key string, copied, tall, hov bool, col ui.Element) {
 	label := i18n.T("codeBlock.copyCode", "Copy code")
 	icon := luCopy
 	if copied {
@@ -79,35 +82,26 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 	}
 	lane := ui.Column(c.Key("w5copy")).Absolute().Top(0).Bottom(0).Right(0).PassThrough()
 	lane.Children(func() {
-		// The header's pr-1 py-1, or the corner's p-2.
-		pad := float32(3.25)
-		if !lang {
-			pad = 0
-		}
-		wrap := ui.Box(c).Margin(pad, pad, 0, 0)
+		// 4px in from the corner, the button's own 2px around it over
+		// the code's background, which hides any code running under it.
+		wrap := ui.Box(c).Margin(4, 4, 0, 0).Padding(2)
 		if tall {
-			wrap.Sticky(12 - 6.5*b2f(!lang))
+			wrap.Sticky(6)
 		}
-		stuck := tall && wrap.Bounds().Y > col.Bounds().Y+pad+.5
-		g := ghostIcon{w: 19.5, radius: 3.25, icon: 11.375, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.MutedForeground.Alpha(.1)}
+		stuck := tall && wrap.Bounds().Y > col.Bounds().Y+4.5
+		g := ghostIcon{w: 22, radius: radiusSm, icon: 12.5, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.MutedForeground.Alpha(.1)}
 		if stuck {
 			g.hoverBg = p.CodeBlockBg.Alpha(0)
+		} else {
+			wrap.Background(p.CodeBlockBg).Radius(radiusMd)
 		}
-		if !lang {
-			wrap.Padding(6.5)
-			if !stuck {
-				wrap.Background(p.CodeBlockBg).Radius(0, 0, 0, 3.25)
-			}
-			op := float32(0)
-			if hov || stuck {
-				op = 1
-			}
-			op = wrap.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.4, 0, .2, 1))
-			wrap.Opacity(op)
-			if op == 0 {
-				wrap.PassThrough()
-			}
+		op := float32(0)
+		if hov || stuck || copied || wrap.FocusWithin() {
+			op = 1
 		}
+		// Fades in and out with the pointer (ease, 150ms).
+		op = wrap.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.25, .1, .25, 1))
+		wrap.Opacity(op)
 		wrap.Children(func() {
 			btn := g.build(c, p, icon, label)
 			if btn.Clicked() && !b.Open {

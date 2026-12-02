@@ -411,18 +411,6 @@ func (a *App) msgImageBlock(p *theme.Palette) func(c *ui.Context, d *parser.Docu
 	}
 }
 
-// msgBlocks asks each hook in turn for a block.
-func msgBlocks(hooks ...func(c *ui.Context, d *parser.Document, i int) bool) func(c *ui.Context, d *parser.Document, i int) bool {
-	return func(c *ui.Context, d *parser.Document, i int) bool {
-		for _, h := range hooks {
-			if h(c, d, i) {
-				return true
-			}
-		}
-		return false
-	}
-}
-
 // msgFilePart is a message's file part, as ChatMessageContent shows it:
 // an image (my-2, at most 60vh, rounded-lg, bordered), a text file's
 // first 500 characters, or a file card.

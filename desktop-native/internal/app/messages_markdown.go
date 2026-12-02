@@ -1,9 +1,8 @@
 package app
 
-// The assistant's prose as `.alma-prose` + Streamdown render it: 1.3em
-// headings at 600 with 1.5rem/0.5rem around them, inline code as plain
-// monospace (no pill), and full-width tables with the copy/download
-// toolbar above them.
+// The assistant's prose: 1.3em headings at 600 with 1.5em/0.5em around
+// them, inline code as a quiet pill, and tables with their copy/download
+// toolbar floating over the corner on hover.
 
 import (
 	"encoding/csv"
@@ -22,23 +21,37 @@ import (
 
 var msgIcDownload = lucide(`<path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path>`)
 
-// msgProseTheme turns th (a copy of a.md's) into the .alma-prose look.
+// Spacing on one scale, in ems of the 13px body: blocks 0.8em apart; a
+// heading 1.5em below what comes before it and 0.5em above its text; a
+// code block, table or card 1em clear above and below.
+const (
+	msgProseBlockGap   = .8
+	msgProseHeadTop    = 1.5
+	msgProseHeadBottom = .5
+	msgProseFigureGap  = 1
+)
+
+// msgProseTheme turns th (a copy of a.md's) into the chat prose look.
 func msgProseTheme(th *markdown.Theme, p *theme.Palette) {
 	sizes := [6]float32{1.5, 1.3, 1.15, 1, 1, 1}
 	for i := range th.Headings {
-		th.Headings[i] = markdown.HeadingStyle{Size: sizes[i], Weight: 600, Color: p.Foreground, Top: 1.5, Bottom: .5, LineHeight: 1.3}
+		th.Headings[i] = markdown.HeadingStyle{Size: sizes[i], Weight: 600, Color: p.Foreground, Top: msgProseHeadTop, Bottom: msgProseHeadBottom, LineHeight: 1.3}
 	}
-	// AsyncCode: font-mono 0.9em text-foreground/85, no background.
-	th.Code = p.Foreground.Alpha(.85)
-	th.CodeBackground = ui.Color{R: 1} // transparent, but set
-	th.CodeSize = .9
-	// Streamdown's table: w-full border, thead bg-muted/80, tbody
-	// bg-muted/40 divide-y, cells px-4 py-2 text-sm, no column lines.
+	th.BlockSpacing = msgProseBlockGap
+	th.FigureSpacing = msgProseFigureGap
+	// Inline code is a quiet pill: 11.5px mono (0.88em) at 90% over a 7%
+	// wash of the text colour (not bg-muted, which a herdr chat's grey page
+	// swallows), 4.5px across, 4px corners, so `paths` and `flags` in
+	// prose read as code without shouting.
+	fb1CodePill(th, p.Foreground.Alpha(.07), p.Foreground.Alpha(.9), 11.5, 4.5, 1.25, 4)
+	// The table: its header a shade off the page, a hairline frame and row
+	// lines, no fill under the body, cells 12px across and 6px down at
+	// 12.5px, filling the column as Streamdown's w-full table.
 	th.TableFill, th.TableNoColumnLines = true, true
 	th.TableBorder = p.Border
-	th.TableHeader = p.Muted.Alpha(.8)
-	th.TableBody = p.Muted.Alpha(.4)
-	th.TableCellPadding = [2]float32{1, .5}
+	th.TableHeader = p.Muted.Alpha(.6)
+	th.TableBody = ui.Color{}
+	th.TableCellPadding = [2]float32{12 / textBody, 6 / textBody}
 	th.TableFontSize = textSm / textBody
 	th.TableLineHeight = lhSm
 	th.TableMaxColumn = 1e4
@@ -50,20 +63,34 @@ func msgProseTheme(th *markdown.Theme, p *theme.Palette) {
 	th.Link, th.LinkWeight = p.Primary, 500
 }
 
-// msgTableBlock is Streamdown's table controls: copy and download,
-// right-aligned above the table, which the default block builds below.
-func (a *App) msgTableBlock(p *theme.Palette) func(c *ui.Context, d *parser.Document, i int) bool {
-	return func(c *ui.Context, d *parser.Document, i int) bool {
+// msgTableOverlay is the table's copy and download: a small toolbar
+// floating at its top-right corner, shown while the table is hovered or
+// the toolbar has focus, taking no room of its own.
+func (a *App) msgTableOverlay(p *theme.Palette) func(c *ui.Context, d *parser.Document, i int, box ui.Element) {
+	return func(c *ui.Context, d *parser.Document, i int, box ui.Element) {
 		b := d.Block(i)
 		if b.Kind != parser.Table || b.Open {
-			return false
+			return
 		}
 		src := d.Source()
 		key := "table:" + itoa(b.Start) + ":" + itoa(len(src))
-		btn := ghostIcon{w: 20.5, radius: radiusSm, icon: 14, fg: p.MutedForeground, hoverBg: ui.Color{R: 1}, hoverFg: p.Foreground}
-		ui.Row(c.Key(key)).Justify(ui.End).Gap(3.25).Margin(0, 0, 9, 0).Children(func() {
+		btn := ghostIcon{w: 22, radius: radiusSm, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
+		bar := ui.Row(c.Key(key)).Absolute().Top(5).Right(5).Gap(1).Padding(1).
+			Background(p.Background).Border(1, p.Border).Radius(radiusMd)
+		copied := false
+		if t := a.copiedAt[key]; !t.IsZero() && c.Now().Sub(t) < 2*time.Second {
+			copied = true
+		}
+		op := float32(0)
+		if box.Hovered() || bar.FocusWithin() || copied {
+			op = 1
+		}
+		// Fades in and out as the pointer comes and goes (ease, 150ms).
+		op = bar.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.25, .1, .25, 1))
+		bar.Opacity(op)
+		bar.Children(func() {
 			icon := luCopy
-			if t := a.copiedAt[key]; !t.IsZero() && c.Now().Sub(t) < 2*time.Second {
+			if copied {
 				icon = luCheck
 			}
 			if btn.build(c.Key("copy"), p, icon, i18n.T("streamdown.copyTable", "Copy table")).Clicked() {
@@ -75,7 +102,6 @@ func (a *App) msgTableBlock(p *theme.Palette) func(c *ui.Context, d *parser.Docu
 				a.msgSaveTable(msgTableCSV(d, i))
 			}
 		})
-		return false
 	}
 }
 
