@@ -28,6 +28,43 @@ const (
 	d6NoticeStatusMT  = 0.3
 )
 
+// d6RoutineChip is the line under a routine's reply in the conversation
+// it was posted to: the routine's name, a click away from the run's own
+// "⏰ Cron" thread, where the whole run (its tool calls, its full output)
+// reads — the side thread is hidden from the sidebar, so without it the
+// run could only be found by search (Discord: Taichi94). The phone shows
+// the same as PersonalRoutineReply.
+func (a *App) d6RoutineChip(c *ui.Context, p *theme.Palette, m *api.Message, streaming bool) {
+	if streaming || m == nil {
+		return
+	}
+	var meta api.D6NoticeMeta
+	if !m.Metadata.Get("personal", &meta) || meta.Type != "routine" || meta.ThreadID == "" || meta.ThreadID == m.ThreadID {
+		return
+	}
+	label := "Cron: " + meta.Title
+	if meta.Title == "" {
+		label = i18n.T("settings.personal.kind.routine", "Routine")
+	}
+	// In a row, so the chip is as wide as its label, not the column.
+	ui.Row(c.Key("d6-routine-row-"+m.ID)).FillWidth().Margin(3.25, 0, 0, 0).Children(func() {
+		b := ui.ButtonBase(c.Key("d6-routine-"+m.ID)).Padding(3.25, 8.125).Gap(4.875).Radius(radiusMd).
+			Border(1, p.Border.Alpha(0.7)).AlignItems(ui.Center).Label(label)
+		fg := p.MutedForeground
+		if b.Hovered() {
+			b.Background(p.Muted)
+			fg = p.Foreground
+		}
+		b.Children(func() {
+			ui.Icon(c, pjiAlarmClock).Size(11.375, 11.375).TextColor(p.MutedForeground)
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+		})
+		if b.Clicked() {
+			a.navigate(meta.ThreadID)
+		}
+	})
+}
+
 // d6NoticeActions renders under an assistant message whose
 // metadata.personal is an approval, when it is not streaming.
 func (a *App) d6NoticeActions(c *ui.Context, p *theme.Palette, m *api.Message, streaming bool) {

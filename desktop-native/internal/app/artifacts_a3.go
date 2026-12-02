@@ -24,6 +24,10 @@ func init() {
 			}
 		case "route":
 			if r := str("route"); r != "" {
+				if th, msg, ok := artA3ChatRoute(r); ok {
+					a.srcJumpTo(th, msg) // src_overlays.go: open it, then scroll to the message
+					return
+				}
 				a.navigate(artA3Route(r))
 			}
 		}
@@ -37,6 +41,36 @@ func artA3Route(r string) string {
 		return id
 	}
 	return r
+}
+
+// artA3ChatRoute splits a /chat/<id> route into the thread and the
+// message it points at: goToMessage's /chat/<id>#msg-<mid> (or
+// ?message=<mid>). Handed whole to navigate, "<id>#msg-<mid>" was taken
+// for a thread id and the button did nothing (Discord: Taichi94).
+func artA3ChatRoute(r string) (thread, msg string, ok bool) {
+	rest, ok := strings.CutPrefix(r, "/chat/")
+	if !ok || rest == "" {
+		return "", "", false
+	}
+	if i := strings.IndexByte(rest, '#'); i >= 0 {
+		if m, found := strings.CutPrefix(rest[i+1:], "msg-"); found {
+			msg = m
+		}
+		rest = rest[:i]
+	}
+	if i := strings.IndexByte(rest, '?'); i >= 0 {
+		if q, err := url.ParseQuery(rest[i+1:]); err == nil && msg == "" {
+			msg = q.Get("message")
+		}
+		rest = rest[:i]
+	}
+	if rest == "" {
+		return "", "", false
+	}
+	if u, err := url.PathUnescape(rest); err == nil {
+		rest = u
+	}
+	return rest, msg, true
 }
 
 // artA3TermSSH is useSurfaceAction's terminal-ssh: open the dock on the

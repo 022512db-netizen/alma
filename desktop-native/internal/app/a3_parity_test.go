@@ -63,6 +63,20 @@ func TestA3SurfaceRoute(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}
+	for in, want := range map[string][2]string{
+		"/chat/t1":            {"t1", ""},
+		"/chat/t1#msg-m2":     {"t1", "m2"},
+		"/chat/t1?message=m3": {"t1", "m3"},
+		"/chat/t%201#msg-m4":  {"t 1", "m4"},
+	} {
+		th, msg, ok := artA3ChatRoute(in)
+		if !ok || th != want[0] || msg != want[1] {
+			t.Errorf("%q: got %q %q %v, want %q %q", in, th, msg, ok, want[0], want[1])
+		}
+	}
+	if _, _, ok := artA3ChatRoute("/team"); ok {
+		t.Error("/team is not a chat route")
+	}
 	if artMentionSurfaceHook == nil {
 		t.Fatal("artMentionSurfaceHook is not registered")
 	}

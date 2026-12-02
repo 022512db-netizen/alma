@@ -406,6 +406,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			// n3a_herdrcards.go: 43f548c6
 			a.n3aHerdrCards(c, p, m)
 			a.d6NoticeActions(c, p, m, streaming) // d6_notice.go: personal-agent approval
+			a.d6RoutineChip(c, p, m, streaming)   // d6_notice.go: a routine's reply opens its run
 		})
 		a.n3aReactionChips(c, p, m, false) // n3a_reactions.go: 9954ba5b
 		if !streaming {

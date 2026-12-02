@@ -50,9 +50,11 @@ func (a *App) msgHugeNote(c *ui.Context, p *theme.Palette, fg ui.Color, key, sho
 			"shown", w1FormatBytes(int64(len(shown))), "total", w1FormatBytes(int64(len(full))))).
 			FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 		b := ui.Text(c, i18n.T("chat.openFullText", "Open full text")).FontSize(textXs).LineHeight(lhXs).
-			FontWeight(500).TextColor(fg).Cursor(ui.CursorPointer)
+			FontWeight(500).TextColor(p.Primary).Underline().Cursor(ui.CursorPointer)
+		// In the link colour, underlined: muted like the note beside it,
+		// it read as more of the note and went unfound (Discord: Taichi94).
 		if b.Hovered() {
-			b.Underline()
+			b.TextColor(p.Primary.Alpha(.8))
 		}
 		if b.Clicked() {
 			go func() {
