@@ -3749,6 +3749,10 @@
             "delete": "削除",
             "showInProject": "プロジェクトで表示"
         },
+        "status": {
+            "running": "実行中",
+            "needsYou": "対応待ち"
+        },
         "pinned": {
             "title": "ピン留め",
             "empty": "スレッドを右クリックしてサイドバーにピン留め",

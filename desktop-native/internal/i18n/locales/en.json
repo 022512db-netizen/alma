@@ -1693,6 +1693,11 @@
             "large": "Large",
             "layoutSettings": "Layout Settings",
             "interfaceDensity": "Interface Density",
+            "chatWidth": "Chat Width",
+            "chatWidthFull": "Full",
+            "chatWidthWide": "Wide",
+            "chatWidthStandard": "Standard",
+            "chatWidthNarrow": "Narrow",
             "compact": "Compact",
             "comfortable": "Comfortable",
             "spacious": "Spacious",
@@ -1710,6 +1715,7 @@
             "useSystemCaret": "Use System Caret",
             "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "sidebarSwitcherTrack": "Sidebar Switcher Background",
+            "projectRecentLimit": "Recent Chats per Project",
             "largeWindowCorners": "Large Window Corners (26px)",
             "showEditDiffPreview": "Show Edit Diff Preview",
             "showEditDiffPreviewDesc": "Render Edit/Write tool calls as full syntax-highlighted diffs. Disable on low-end hardware to reduce lag — a lightweight summary is shown instead.",
@@ -3780,6 +3786,10 @@
             "selectMode": "Select Mode",
             "delete": "Delete",
             "showInProject": "Show in Project"
+        },
+        "status": {
+            "running": "Running",
+            "needsYou": "Needs you"
         },
         "pinned": {
             "title": "Pinned",
@@ -5907,7 +5917,8 @@
         },
         "toggle": {
             "label": "Sidebar",
-            "shortcut": "Switch sidebar (⌘⇧A)"
+            "shortcut": "Switch sidebar (⌘⇧A)",
+            "desktop": "Desktop"
         },
         "add": {
             "title": "Add a computer",
@@ -6165,7 +6176,11 @@
             "forceQuit": "Force Quit (⌥⌘Esc)",
             "lockScreen": "Lock Screen (⌃⌘Q)",
             "stats": "Show Stats",
-            "substitutes": "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space"
+            "substitutes": "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space",
+            "offline": "Away",
+            "disconnect": "Disconnect",
+            "disconnected": "Disconnected",
+            "connect": "Connect"
         },
         "simulator": {
             "title": "Simulator",
@@ -6479,6 +6494,8 @@
         "placeFolders": "Folders",
         "agent": "Agent",
         "agentDefault": "Default",
+        "model": "Model",
+        "modelPh": "Default · e.g. opus",
         "name": "Name",
         "namePlaceholder": "Release 0.5",
         "autoRun": "Auto-run To do",

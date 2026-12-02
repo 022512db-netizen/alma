@@ -3791,6 +3791,10 @@
             "delete": "Delete",
             "showInProject": "Show in Project"
         },
+        "status": {
+            "running": "Running",
+            "needsYou": "Needs you"
+        },
         "pinned": {
             "title": "Pinned",
             "empty": "Right-click a thread and choose Pin to sidebar",

@@ -1653,6 +1653,11 @@
             "large": "大",
             "layoutSettings": "レイアウト設定",
             "interfaceDensity": "インターフェース密度",
+            "chatWidth": "チャットの幅",
+            "chatWidthFull": "全幅",
+            "chatWidthWide": "広め",
+            "chatWidthStandard": "標準",
+            "chatWidthNarrow": "狭め",
             "compact": "コンパクト",
             "comfortable": "快適",
             "spacious": "ゆったり",
@@ -1670,6 +1675,7 @@
             "useSystemCaret": "システムカーソルを使用",
             "useSystemCaretDesc": "入力エリアでカスタムアニメーションカーソルの代わりにネイティブのシステムカーソルを使用",
             "sidebarSwitcherTrack": "サイドバー切り替えの背景",
+            "projectRecentLimit": "プロジェクトごとの最近のチャット数",
             "largeWindowCorners": "大きな角丸ウィンドウ（26px）",
             "showEditDiffPreview": "編集Diffプレビューを表示",
             "showEditDiffPreviewDesc": "Edit/Writeツール呼び出しを構文ハイライト付きの完全なdiffとして表示します。低スペック環境ではオフにすると軽量なサマリー表示になります。",
@@ -3738,6 +3744,10 @@
             "selectMode": "選択モード",
             "delete": "削除",
             "showInProject": "プロジェクトで表示"
+        },
+        "status": {
+            "running": "実行中",
+            "needsYou": "対応待ち"
         },
         "pinned": {
             "title": "ピン留め",
@@ -5844,7 +5854,8 @@
         },
         "toggle": {
             "label": "サイドバー",
-            "shortcut": "サイドバーを切り替え (⌘⇧A)"
+            "shortcut": "サイドバーを切り替え (⌘⇧A)",
+            "desktop": "画面"
         },
         "add": {
             "title": "コンピュータを追加",
@@ -6101,7 +6112,11 @@
             "forceQuit": "強制終了 (⌥⌘Esc)",
             "lockScreen": "画面をロック (⌃⌘Q)",
             "stats": "統計を表示",
-            "substitutes": "⌥Tab で ⌘Tab、⌃⌘Space で ⌘Space を送信"
+            "substitutes": "⌥Tab で ⌘Tab、⌃⌘Space で ⌘Space を送信",
+            "offline": "未接続",
+            "disconnect": "切断",
+            "disconnected": "切断しました",
+            "connect": "接続"
         },
         "simulator": {
             "title": "シミュレータ",
@@ -6406,6 +6421,8 @@
         "placeFolders": "フォルダ",
         "agent": "エージェント",
         "agentDefault": "デフォルト",
+        "model": "モデル",
+        "modelPh": "デフォルト · 例: opus",
         "name": "名前",
         "namePlaceholder": "リリース 0.5",
         "autoRun": "ToDo を自動実行",

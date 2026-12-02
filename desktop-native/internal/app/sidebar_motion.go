@@ -459,6 +459,9 @@ func (a *App) sbSaveCollapsed() {
 func (a *App) sbProjMotion(c *ui.Context, e ui.Element, it *sbProjItem, gid string) {
 	mo := &a.sb.mo
 	now := c.Now()
+	if t := a.sbThread(it.ti); it.kind == sbPKRow && t != nil && a.current != "" && t.ID == a.current {
+		return // the open chat stays under its shut project (sbProjBuild)
+	}
 	switch {
 	case mo.closeID != "" && mo.closeID == gid:
 		var d time.Duration

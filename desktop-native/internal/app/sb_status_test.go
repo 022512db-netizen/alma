@@ -1,0 +1,181 @@
+package app
+
+import (
+	"fmt"
+	"image/png"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+// sbStatusApp is a project sidebar with two projects of four chats each.
+func sbStatusApp(t *testing.T) (*App, *ui.Tester) {
+	t.Helper()
+	s := func(v string) *string { return &v }
+	a, _ := liveApp()
+	a.settingsTree = map[string]any{}
+	a.sidebarMode = "project"
+	a.sb.projFilter = map[string]uint8{} // not the host's saved filters
+	a.sb.workspaces = []api.Workspace{{ID: "p1", Name: "Website"}, {ID: "p2", Name: "Backend"}}
+	now := time.Now().UTC()
+	a.threads = nil
+	for i := 0; i < 8; i++ {
+		ws := "p1"
+		if i >= 4 {
+			ws = "p2"
+		}
+		a.threads = append(a.threads, api.Thread{ID: fmt.Sprintf("c%d", i), Title: fmt.Sprintf("Chat %d", i), WorkspaceID: s(ws),
+			UpdatedAt: now.Add(-time.Duration(i) * time.Minute).Format(time.RFC3339)})
+	}
+	a.current = "c0"
+	a.sidebarShown = true
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1100, 760)
+	tt.SetScale(2)
+	sbStatusFrames(tt)
+	return a, tt
+}
+
+func sbStatusFrames(tt *ui.Tester) {
+	for i := 0; i < 30; i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+}
+
+// Other chats that run or wait on you are listed over the projects; the
+// open chat is not, and the group goes when nothing is left.
+func TestSbStatusGroup(t *testing.T) {
+	a, tt := sbStatusApp(t)
+	if _, ok := tt.Find("Running"); ok {
+		t.Fatal("a Running group with nothing running")
+	}
+	base := map[string]int{}
+	for _, k := range []string{"Chat 0", "Chat 6", "Chat 5"} {
+		base[k] = len(tt.FindAll(k))
+		if base[k] == 0 {
+			t.Fatalf("no %s in its project; texts: %q", k, tt.Texts())
+		}
+	}
+	a.generating = map[string]bool{"c0": true, "c5": true}
+	a.msgPend = &msgPendState{approvals: []api.ApprovalRequest{{RequestID: "r1", ThreadID: "c6"}}}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	run, ok := tt.Find("Running")
+	if !ok {
+		t.Fatalf("no Running group; texts: %q", tt.Texts())
+	}
+	needs, ok := tt.Find("Needs you")
+	if !ok || needs.Y > run.Y {
+		t.Fatalf("Needs you %v (found %v) should lead Running %v", needs, ok, run)
+	}
+	// A row is found once per project row; each listed chat doubles it,
+	// and the open chat is not listed.
+	for k, want := range map[string]int{"Chat 0": base["Chat 0"], "Chat 6": 2 * base["Chat 6"], "Chat 5": 2 * base["Chat 5"]} {
+		if n := len(tt.FindAll(k)); n != want {
+			t.Fatalf("%s found %d times, want %d", k, n, want)
+		}
+	}
+	a.generating = map[string]bool{}
+	a.msgPend = nil
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if _, ok := tt.Find("Running"); ok {
+		t.Fatal("the Running group stayed after the runs ended")
+	}
+}
+
+// The open chat stays in sight under its project when the project is
+// shut, and only it.
+func TestSbCollapsedKeepsOpenChat(t *testing.T) {
+	a, tt := sbStatusApp(t)
+	a.current = "c6"
+	if a.sb.projCollapsed == nil {
+		a.sb.projCollapsed = map[string]bool{}
+	}
+	a.sb.projCollapsed["p2"] = true
+	a.sb.proj.rev++
+	sbStatusFrames(tt)
+	if _, ok := tt.Find("Chat 6"); !ok {
+		t.Fatalf("the open chat is hidden under its shut project; texts: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Chat 5"); ok {
+		t.Fatal("a shut project shows more than the open chat")
+	}
+}
+
+// TestSbStatusShots draws the project sidebar in a full window, light and
+// dark: projects shut and open, the open chat under a shut one, a chat
+// running and one waiting on you (ALMA_SBP_SHOTS saves them).
+func TestSbStatusShots(t *testing.T) {
+	dir := os.Getenv("ALMA_SBP_SHOTS")
+	if dir == "" {
+		t.Skip("ALMA_SBP_SHOTS not set")
+	}
+	now := time.Now().UTC()
+	s := func(v string) *string { return &v }
+	projects := []struct {
+		id, name string
+		chats    []string
+	}{
+		{"p1", "alma", []string{"Sidebar polish", "Release 0.4.1483", "Reading column width", "Herdr chat header", "Fix relay reconnect", "Old idea"}},
+		{"p2", "confirmo", []string{"Pricing page"}},
+		{"p3", "kimi-cli", []string{"Streaming bug", "Docs"}},
+		{"p4", "openai-translator", []string{"Gemini cancel", "WebDAV sync", "Settings redesign"}},
+		{"p5", "screenpipe", []string{"Capture perf"}},
+	}
+	for _, dark := range []bool{false, true} {
+		a, _ := liveApp()
+		a.settingsTree = map[string]any{}
+		a.sidebarMode = "project"
+		a.sbInit()
+		a.sb.projFilter = map[string]uint8{} // not the host's saved filters
+		a.threads = nil
+		a.sb.workspaces = nil
+		k := 0
+		for _, pr := range projects {
+			a.sb.workspaces = append(a.sb.workspaces, api.Workspace{ID: pr.id, Name: pr.name, Path: "/src/" + pr.name, ShowInList: true, CreatedAt: now.Format(time.RFC3339)})
+			for _, c := range pr.chats {
+				a.threads = append(a.threads, api.Thread{ID: fmt.Sprintf("t%d", k), Title: c, WorkspaceID: s(pr.id),
+					UpdatedAt: now.Add(-time.Duration(k*37) * time.Minute).Format(time.RFC3339)})
+				k++
+			}
+		}
+		for i := 0; i < 3; i++ {
+			a.threads = append(a.threads, api.Thread{ID: fmt.Sprintf("u%d", i), Title: fmt.Sprintf("Loose chat %d", i+1),
+				UpdatedAt: now.Add(-time.Duration(i*900) * time.Minute).Format(time.RFC3339)})
+		}
+		a.current = "t9" // WebDAV sync, under a shut project
+		a.state("t9").data = &api.ThreadWithMessages{Thread: a.threads[9]}
+		a.sb.projCollapsed["p3"] = true
+		a.sb.projCollapsed["p4"] = true
+		a.generating = map[string]bool{"t1": true}
+		a.msgPend = &msgPendState{approvals: []api.ApprovalRequest{{RequestID: "r1", ThreadID: "t6"}}}
+		a.sidebarShown = true
+		a.sbTouch()
+		tt := ui.NewTester(a.View, 1800, 900)
+		tt.SetScale(2)
+		tt.SetDark(dark)
+		sbStatusFrames(tt)
+		sbStatusFrames(tt)
+		name := "sbs-project"
+		if dark {
+			name += "-dark"
+		}
+		f, _ := os.Create(dir + "/" + name + ".png")
+		png.Encode(f, tt.Image())
+		f.Close()
+		// hovered header: the counts come up
+		if r, ok := tt.Find("Projects"); ok {
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			sbStatusFrames(tt)
+			f, _ := os.Create(dir + "/" + name + "-hover.png")
+			png.Encode(f, tt.Image())
+			f.Close()
+		}
+	}
+}

@@ -108,6 +108,8 @@ type sbProjState struct {
 	pinMenuPres presence
 	pluginN     int
 	pluginAsked bool
+	statusH     float32       // sb_status.go: the status group's measured height
+	statusLast  []sbStatusRow // and its rows, kept while it glides shut
 }
 
 func sbParseTime(s string) time.Time {
@@ -456,6 +458,14 @@ func (a *App) sbProjBuild() {
 		items = append(items, sbProjItem{key: sbProjItemKey{sbPKHeader, g.id}, kind: sbPKHeader, g: gi})
 		g.shown, g.filtered = a.sbFilterApply(g)
 		if s.projCollapsed[g.id] {
+			// The open chat stays in sight under its shut project, so the
+			// sidebar always shows where you are.
+			for k, ti := range g.threads {
+				if a.sbThread(ti).ID == a.current {
+					items = append(items, row(gi, ti, k))
+					break
+				}
+			}
 			continue
 		}
 		if g.filtered { // sb_filter.go: every match, unfolded
@@ -632,7 +642,8 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				if a.selectMode {
 					a.sbProjSelectBand(c, p)
 				} else {
-					a.sbPersonalCard(c, p) // sidebar_personal.go
+					a.sbPersonalCard(c, p)  // sidebar_personal.go
+					a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
 					a.sbPinnedSection(c, p)
 					a.sbProjHeader(c, p)
 				}
@@ -931,8 +942,16 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 		ui.Spacer(c)
 		// The projects / chats counts came back (Discord: Lifesign): the
 		// Magpie side-nav had dropped them, and people read their totals
-		// here. win98.css still hides .project-top-counts.
-		ui.Row(c.Key("sbProjCounts")).Gap(3.25).AlignItems(ui.Center).Hidden(w3On()).Children(func() {
+		// here. They wait under the pointer, as Add Project does, so the
+		// header reads as one quiet word at a glance. win98.css still
+		// hides .project-top-counts.
+		cnt := ui.Row(c.Key("sbProjCounts")).Gap(3.25).AlignItems(ui.Center).Hidden(w3On())
+		co := float32(0)
+		if hov {
+			co = 1
+		}
+		cnt.Opacity(fadeValue(cnt, sbHoverKey{}, co, 200*time.Millisecond))
+		cnt.Children(func() {
 			sbCountBadge(c, p, strconv.Itoa(s.proj.projects), p.MutedForeground)
 			ui.Text(c, "/").FontSize(10).LineHeight(1.43).TextColor(p.MutedForeground)
 			sbCountBadge(c, p, strconv.Itoa(s.proj.total), p.MutedForeground)
@@ -1057,13 +1076,14 @@ func sbProjHeaderFg(p *theme.Palette) ui.Color {
 	return p.Foreground
 }
 
-// sbProjHeaderWeight is a project name's weight: semibold over its chats'
-// regular, 500 under a retro theme.
+// sbProjHeaderWeight is a project name's weight: regular, as its chats';
+// the folder glyph, the ink a step above --ctl-fg and the chats' indent
+// set it apart, not a heavier face (500 under a retro theme).
 func sbProjHeaderWeight() int {
 	if w3On() {
 		return 500
 	}
-	return 600
+	return 400
 }
 
 // sbLastGap is .nav-sub's margin under a project's last item.
@@ -1123,18 +1143,21 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				w3TreeGlyphs(c, ch, tile, closed) // w3_tree.go: [+] box and Folder98
 				tfg := p.MutedForeground
 				img := a.ux55Image(g.ws) // ux55_project_favicon.go: a picture goes without the tile
-				if img == nil {
+				if img == nil && w3On() {
 					tile.Radius(4.5).Background(p.Muted) // --pill: a quiet chip, no edge
 				}
 				tile.Children(func() {
-					if img != nil {
+					switch {
+					case img != nil:
 						ui.Image(c, img).Size(16, 16).Fit(ui.Contain).Radius(3.25)
-						return
-					}
-					if g.emoji {
+					case g.emoji:
 						ui.Text(c, g.glyph).FontSize(11).LineHeight(1)
-					} else {
+					case w3On():
 						ui.Text(c, g.glyph).FontSize(9).FontWeight(600).LineHeight(1).TextColor(tfg)
+					default:
+						// A plain folder, not the name's first letter again:
+						// the letter said nothing the name beside it didn't.
+						ui.Icon(c.Key("fold"), luFolder).Size(13, 13).TextColor(tfg.Alpha(0.75))
 					}
 				})
 				ui.Text(c, g.name).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
@@ -1182,7 +1205,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			}
 			ho = fadeValue(slot, sbHoverKey{}, ho, 200*time.Millisecond)
 			slot.Children(func() {
-				if ho < 1 {
+				if ho < 1 && (g.filtered || w3On()) { // the bare total is noise; a filter's matches are not
 					n := len(g.threads)
 					if g.filtered { // sb_filter.go: what the filter keeps, marked
 						n = len(g.shown)

@@ -3790,6 +3790,10 @@
             "delete": "删除",
             "showInProject": "在项目中显示"
         },
+        "status": {
+            "running": "进行中",
+            "needsYou": "等你处理"
+        },
         "pinned": {
             "title": "置顶",
             "empty": "右键对话并选择固定到侧边栏",

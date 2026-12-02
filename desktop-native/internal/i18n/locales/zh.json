@@ -1692,6 +1692,11 @@
             "large": "大",
             "layoutSettings": "布局设置",
             "interfaceDensity": "界面密度",
+            "chatWidth": "聊天宽度",
+            "chatWidthFull": "铺满",
+            "chatWidthWide": "宽",
+            "chatWidthStandard": "标准",
+            "chatWidthNarrow": "窄",
             "compact": "紧凑",
             "comfortable": "舒适",
             "spacious": "宽松",
@@ -1709,6 +1714,7 @@
             "useSystemCaret": "使用系统光标",
             "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
             "sidebarSwitcherTrack": "侧边栏切换胶囊背景",
+            "projectRecentLimit": "每个项目显示的最近对话数",
             "largeWindowCorners": "大圆角窗口（26px）",
             "showEditDiffPreview": "显示编辑 Diff 预览",
             "showEditDiffPreviewDesc": "将 Edit/Write 工具调用渲染为完整语法高亮 diff。低配设备可关闭以减少卡顿，将改为显示轻量摘要。",
@@ -3779,6 +3785,10 @@
             "selectMode": "选择模式",
             "delete": "删除",
             "showInProject": "在项目中显示"
+        },
+        "status": {
+            "running": "进行中",
+            "needsYou": "等你处理"
         },
         "pinned": {
             "title": "置顶",
@@ -5894,7 +5904,8 @@
         },
         "toggle": {
             "label": "侧边栏",
-            "shortcut": "切换侧边栏 (⌘⇧A)"
+            "shortcut": "切换侧边栏 (⌘⇧A)",
+            "desktop": "远程桌面"
         },
         "add": {
             "title": "添加电脑",
@@ -6151,7 +6162,11 @@
             "forceQuit": "强制退出 (⌥⌘Esc)",
             "lockScreen": "锁定屏幕 (⌃⌘Q)",
             "stats": "显示统计",
-            "substitutes": "⌥Tab 发送 ⌘Tab，⌃⌘空格发送 ⌘空格"
+            "substitutes": "⌥Tab 发送 ⌘Tab，⌃⌘空格发送 ⌘空格",
+            "offline": "未连接",
+            "disconnect": "断开",
+            "disconnected": "已断开",
+            "connect": "连接"
         },
         "simulator": {
             "title": "模拟器",
@@ -6456,6 +6471,8 @@
         "placeFolders": "文件夹",
         "agent": "智能体",
         "agentDefault": "默认",
+        "model": "模型",
+        "modelPh": "默认 · 例如 opus",
         "name": "名称",
         "namePlaceholder": "0.5 版本",
         "autoRun": "自动运行待办",

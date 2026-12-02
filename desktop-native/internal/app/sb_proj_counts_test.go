@@ -11,7 +11,8 @@ import (
 )
 
 // The PROJECTS header shows how many projects and chats there are, as it
-// did before the Magpie side-nav dropped them (Discord: Lifesign).
+// did before the Magpie side-nav dropped them (Discord: Lifesign); they
+// come up under the pointer.
 func TestSbProjectHeaderCounts(t *testing.T) {
 	s := func(v string) *string { return &v }
 	a, _ := liveApp()
@@ -38,6 +39,15 @@ func TestSbProjectHeaderCounts(t *testing.T) {
 	}
 	if a.sb.proj.projects != 2 || a.sb.proj.total != 7 {
 		t.Fatalf("counts %d / %d, want 2 / 7", a.sb.proj.projects, a.sb.proj.total)
+	}
+	hdr, ok := tt.Find("Projects")
+	if !ok {
+		t.Fatalf("no Projects header; texts: %q", tt.Texts())
+	}
+	tt.Move(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
+	for i := 0; i < 20; i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
 	}
 	slash, ok := tt.Find("/")
 	if !ok {
