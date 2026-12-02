@@ -876,12 +876,54 @@ final class ScreenLiveModel: Identifiable {
     /// along the chain of presentations under it took the page's state,
     /// and the page with it. Where the Computer page fills the screen, the
     /// full page is drawn in its tree too (ComputerSheet), not presented.
-    var fullPage = ScreenFullPage()
+    var fullPage = ScreenFullPage() {
+        // Each opening counts its own re-showings (fullPageHosted).
+        didSet {
+            if fullPage.shown != oldValue.shown {
+                fullPageHost = nil
+                fullPageReshows = []
+            }
+        }
+    }
     /// Whether the hand folding the phone may bring the full page up (see
     /// HandGate). Here for the same reason: the Computer page's @State
     /// goes with a rebuild, and a gate that re-arms with it holds nothing.
     /// Read on every hinge reading, so not observed.
     @ObservationIgnored var handGate = ScreenLaptopPosture.HandGate()
+
+    /// The controller the open full page was last put up in, and when it
+    /// has been put up in a new one since it opened.
+    @ObservationIgnored private var fullPageHost: ObjectIdentifier?
+    @ObservationIgnored private var fullPageReshows: [Date] = []
+
+    /// The full page is on screen, put up by this controller. A new one
+    /// while the page stayed open means something other than its close took
+    /// it down (the presentation under it rebuilt, dismissing it) and
+    /// `shown` put it straight back up. Once is a rebuild; again and again
+    /// is a loop: on a folded iPhone Duo's outer display one tap on Full
+    /// screen had the page slide up and down forever, nothing short of a
+    /// force quit stopping it (screen recording, 2026-12-02 19:05). The
+    /// third time within a few seconds closes the page, so no cause can
+    /// keep it going. Its content built again in the same controller (a
+    /// remount) is not counted.
+    func fullPageHosted(by host: ObjectIdentifier) {
+        guard fullPage.shown else { return }
+        defer { fullPageHost = host }
+        guard let was = fullPageHost, was != host else { return }
+        let now = Date()
+        fullPageReshows = fullPageReshows.filter { now.timeIntervalSince($0) < Self.fullPageReshowWindow } + [now]
+        guard fullPageReshows.count >= Self.fullPageReshowLimit else {
+            Log.view.error("full page: taken down while open and put up again (\(fullPageReshows.count) in \(Int(Self.fullPageReshowWindow))s)")
+            return
+        }
+        Log.view.error("full page: taken down while open \(fullPageReshows.count) times in \(Int(Self.fullPageReshowWindow))s, closed so it stops")
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { fullPage.close() }
+    }
+
+    static let fullPageReshowLimit = 3
+    static let fullPageReshowWindow: TimeInterval = 5
 
     /// Ask the Mac for its windows; the answer arrives as `windows`.
     func requestWindows() {

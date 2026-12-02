@@ -116,6 +116,85 @@ final class ScreenFullStaysUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A folded iPhone Duo, on its outer display with the bar standing
+    /// along the right edge: one tap on Full screen and the page slid up
+    /// and down forever, nothing stopped it short of a force quit (screen
+    /// recording, 2026-12-02 19:05). Run on a Duo simulator whose inner
+    /// display is off; elsewhere it is the upright check.
+    func testOuterDisplayFullPageHolds() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1",
+                                 "ALMA_DEV_SCREEN_PAGED": "1", "ALMA_DEV_SCREEN_MOUSE": "cursor",
+                                 "ALMA_DEV_ORIENTATION": "landscape-left"]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.fitPhone", "YES",
+                                "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        app.launch()
+        XCUIDevice.shared.orientation = .portrait
+        let full = app.buttons["Full screen"]
+        XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
+        sleep(2)
+        save("outer-page")
+        full.tap()
+        let bar = app.otherElements["screen.topBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
+        save("outer-opened")
+        var gone = 0
+        var was = true
+        for i in 0..<24 {
+            usleep(250_000)
+            let now = bar.exists
+            if !now, was { gone += 1; save("outer-gone-\(gone)") }
+            was = now
+            print("fullstays: outer \(Double(i + 1) * 0.25)s bar=\(now)")
+        }
+        save("outer-held")
+        XCTAssertEqual(gone, 0, "the full page went away by itself \(gone) times")
+        XCTAssertTrue(bar.exists, "the full page is not up")
+        app.terminate()
+    }
+
+    /// Whatever takes the full page down while it is open, it must not
+    /// come back up forever: on a folded Duo's outer display one tap on
+    /// Full screen had it slide up and down without end (screen recording,
+    /// 2026-12-02 19:05). Here the page under it is built again every
+    /// 0.9s while it is up, each time taking the cover with it.
+    func testAFullPageTakenDownAgainAndAgainStops() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        let env = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1",
+                   "ALMA_DEV_SCREEN_PAGED": "1", "ALMA_DEV_SCREEN_MOUSE": "cursor",
+                   "ALMA_DEV_SCREEN_DROP_LOOP": "1"]
+        app.launchEnvironment = env
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.fitPhone", "YES",
+                                "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        app.launch()
+        let full = app.buttons["Full screen"]
+        XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
+        sleep(1)
+        full.tap()
+        let bar = app.otherElements["screen.topBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
+        var ups = 1
+        var was = true
+        var lastUp = 0.0
+        for i in 0..<48 {
+            usleep(250_000)
+            let now = bar.exists
+            if now, !was { ups += 1; lastUp = Double(i + 1) * 0.25 }
+            was = now
+            print("fullstays: drop loop \(Double(i + 1) * 0.25)s bar=\(now)")
+        }
+        save("droploop-end")
+        // Up, then put back up twice; the third time it closes (it may
+        // just show as it goes).
+        XCTAssertLessThanOrEqual(ups, 4, "the full page came up \(ups) times")
+        XCTAssertLessThan(lastUp, 8, "the full page was still coming back up at \(lastUp)s")
+        XCTAssertFalse(bar.exists, "the full page is still going up and down")
+        XCTAssertTrue(full.exists, "the Computer page is not usable after")
+        app.terminate()
+    }
+
     func testSidewaysMouseStays() { check(sideways: true, mouse: true) }
     func testSidewaysTouchStays() { check(sideways: true, mouse: false) }
     func testUprightMouseStays() { check(sideways: false, mouse: true) }

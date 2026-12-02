@@ -99,8 +99,10 @@ struct ScreenLiveView: View {
             let next = ScreenLaptopPosture.fullPage(
                 folded: now || DevFlags.screenLaptop, shown: fullScreen, byFold: fullByFold)
             if next.shown, !fullScreen {
+                Log.view.info("hinge: folded, the full page opens")
                 openByFold(hand: nil)
             } else if next.shown != fullScreen || next.byFold != fullByFold {
+                Log.view.info("hinge: folded \(now), the full page \(next.shown ? "stays" : "goes")")
                 if next.shown { live.fullPage.byFold = next.byFold } else { live.fullPage.close() }
             }
         } hand: { p in
@@ -588,6 +590,42 @@ struct ScreenFullPageCover: View {
             t.disablesAnimations = true
             withTransaction(t) { live.fullPage.close() }
         }
+        .background(FullPageHostProbe(live: live).allowsHitTesting(false))
+    }
+}
+
+/// Tells the model which controller put the full page up (see
+/// ScreenLiveModel.fullPageHosted): the presented one it sits in, or,
+/// drawn in place, the page's own.
+private struct FullPageHostProbe: UIViewRepresentable {
+    let live: ScreenLiveModel
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.live = live
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) { view.live = live }
+
+    final class Probe: UIView {
+        weak var live: ScreenLiveModel?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard let window else { return }
+            var host: AnyObject = window
+            var next: UIResponder? = self.next
+            while let r = next {
+                if let vc = r as? UIViewController {
+                    host = vc
+                    if let presenting = vc.presentingViewController, presenting.presentedViewController === vc { break }
+                }
+                next = r.next
+            }
+            live?.fullPageHosted(by: ObjectIdentifier(host))
+        }
     }
 }
 
@@ -609,9 +647,26 @@ struct ComputerSheet: View {
     @Environment(\.pageSheetFillsScreen) private var fillsScreen
 
     private var fullInPlace: Bool { fillsScreen && live.fullPage.shown }
+    /// Dev only (ALMA_DEV_SCREEN_DROP_LOOP): bumped to build the page again
+    /// while the full page is up, taking down the cover it presented.
+    @State private var devPresenter = 0
 
     var body: some View {
         page
+            .id(devPresenter)
+            #if DEBUG
+            // The page under the full page built again and again while it
+            // is up, as whatever looped on the Duo's outer display did: each
+            // rebuild takes the cover down, and `shown` puts it back up.
+            .task(id: live.fullPage.shown) {
+                guard live.fullPage.shown, ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_DROP_LOOP"] == "1" else { return }
+                while !Task.isCancelled, live.fullPage.shown {
+                    try? await Task.sleep(for: .milliseconds(900))
+                    guard !Task.isCancelled, live.fullPage.shown else { return }
+                    devPresenter += 1
+                }
+            }
+            #endif
             .accessibilityHidden(fullInPlace)
             .environment(\.screenFullInPlace, fillsScreen)
             .overlay {
