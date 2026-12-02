@@ -126,6 +126,8 @@ type bdState struct {
 	// the dock's own switcher (bd_dock.go)
 	dockSwitcher     bool
 	dockSwitcherPres presence
+	dockScope        string // the chat the dock last followed (bdDockFollow)
+	dockFollowN      int    // how many boards there were then
 
 	newBoard     bool
 	newPres      presence

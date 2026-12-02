@@ -95,6 +95,7 @@ func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {
 		a.bdRefreshListOf(st)
 		a.bdFetchBoardOf(st)
 	}
+	a.bdDockFollow(st, s)
 	root.Children(func() {
 		switch {
 		case !st.probed:
@@ -108,6 +109,9 @@ func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {
 				if g4Btn(c.Key("bd-dock-new"), p, g4B{v: g4Primary, icon: bdIPlus, label: i18n.T("board.new", "New board")}).Clicked() {
 					a.bdDockOpenPage("")
 					a.bdOpenNewBoard()
+					if !s.hd {
+						st.form.place = a.bdDockHere(s).place()
+					}
 				}
 			})
 		default:
@@ -124,6 +128,71 @@ func (a *App) bdDockOpenPage(id string) {
 	a.navigate(bdRoute)
 	if id != "" && st.card(id) != nil {
 		a.bdOpenCard(id)
+	}
+}
+
+// bdDockHere is where the dock's chat is: a herdr chat's pane, as the
+// Boards entry takes it; an Alma chat's own project — never the herdr
+// conversation last shown, which made every Alma chat show the board of
+// whatever herdr pane was open last (Discord: Sloan).
+func (a *App) bdDockHere(s *artState) bdHereAt {
+	if s.hd {
+		return a.bdHere(a.bdDockSt())
+	}
+	if ws := a.threadProjectWS(a.current); ws != nil && ws.RemoteHostID == nil {
+		return bdHereAt{ws: ws.Name, cwd: ws.Path}
+	}
+	return bdHereAt{}
+}
+
+// bdDockScope keys the board the dock remembers: one per Alma project,
+// one per herdr workspace, Alma's and herdr's apart.
+func bdDockScope(hd bool, h bdHereAt) string {
+	k := "alma:"
+	if hd {
+		k = "herdr:"
+	}
+	if h.ws != "" {
+		return k + "ws:" + h.ws
+	}
+	if d := bdCleanDir(h.cwd); d != "" {
+		return k + "dir:" + d
+	}
+	return k
+}
+
+func bdDockPrefKey(scope string) string { return "alma.board.dock." + scope }
+
+// bdDockPick is the board the dock shows for a chat: the one last picked
+// there, else the one whose place is that project, else "" (stay).
+func bdDockPick(boards []bdBoard, remembered string, h bdHereAt) string {
+	if remembered != "" {
+		for _, bd := range boards {
+			if bd.ID == remembered {
+				return remembered
+			}
+		}
+	}
+	return bdBoardHere(boards, h)
+}
+
+// bdDockFollow puts the dock on the board of the chat it is beside, each
+// time it moves to another project or between Alma and herdr, or the
+// boards first arrive.
+func (a *App) bdDockFollow(st *bdState, s *artState) {
+	if !st.probed || len(st.boards) == 0 {
+		return
+	}
+	h := a.bdDockHere(s)
+	scope := bdDockScope(s.hd, h)
+	if scope == st.dockScope && st.dockFollowN == len(st.boards) {
+		return
+	}
+	st.dockScope, st.dockFollowN = scope, len(st.boards)
+	var remembered string
+	artPrefGet(bdDockPrefKey(scope), &remembered)
+	if id := bdDockPick(st.boards, remembered, h); id != "" && id != st.boardID {
+		a.bdSelectOf(st, id)
 	}
 }
 
@@ -167,6 +236,9 @@ func (a *App) bdDockHeader(c *ui.Context, p *theme.Palette, st *bdState) {
 				if it.Clicked() {
 					st.dockSwitcher = false
 					a.bdSelectOf(st, b.ID)
+					if st.dockScope != "" {
+						artPrefSet(bdDockPrefKey(st.dockScope), b.ID)
+					}
 				}
 			}
 		})
