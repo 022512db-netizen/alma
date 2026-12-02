@@ -487,6 +487,19 @@ func (t *turn) presendPersist(ctx context.Context, threadID string, res *UICompa
 	call.Set("originalTokens", orig)
 	call.Set("compactedTokens", comp)
 	clues, err := t.r.persistCompaction(ctx, jsonx.Marshal(body))
+	if t.nodeLess() {
+		// Node holds no side of the turn to take the call: the post-commit
+		// indexing and the broadcasts are Go's (the idle driver's turns).
+		if err != nil {
+			return errors.New("presend persist (Node-less turn): " + err.Error())
+		}
+		if t.r.PresendPersisted != nil {
+			t.r.PresendPersisted(ctx, threadID, rowID, dbIDs, clues)
+		} else {
+			log.Printf("[turns] go turn %s: gap: no broadcasts for the Node-less turn's compaction", t.p.TurnID)
+		}
+		return nil
+	}
 	if err == nil {
 		cl := make([]any, len(clues))
 		for i, id := range clues {

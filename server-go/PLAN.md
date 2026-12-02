@@ -19408,6 +19408,44 @@ the goldens are byte-identical in go, go-proxy and claim).
       mismatch 0; 246 turns Go could drive, 70 stay (151/169 before).
       Tests: TestEnteredSendRetake (server), TestG7dCompose's retry cases
       (turnprep), TestRunRetrySteps/retry attempt told (turns).
+    - (k) Steps 6–7, the idle driver: a turn without Node (2026-12-02,
+      Node base 0.4.1431: server.ts generate_response, its user row and
+      userOrigin, prepareTurn's workspace step; src/lib/conversationTime.ts
+      validMessageTimeZone). Step 6 (0.4.1432): a user stop of a Node-less
+      turn is Go's alone (abort, registry delete, isGenerating false,
+      thread_generating, generation_stopped). Step 7, behind
+      ALMA_GO_IDLE_TURN=1: a plain generate_response on Go's local hub
+      while Node never came up (threads/idleturn.go: plainSendThread →
+      ClaimIdle → reserveGen → idleTurn) passes the plugin gate, is
+      entered in Go (the user row via UserSave) and handed to
+      Server.idleBuild (server/idledrive.go): gates, idleFrameWhy (retry,
+      source, noTools, quick chat… stay Node's), idleWorkspaceWhy (no
+      workspace path, a remote workspace, an auto worktree for the first
+      message stay Node's), the entered send, pickerless tool selection,
+      the one-time activePath migration of a new chat
+      (threadshttp.MigratePathForTurn, getThreadWithMessages' repair),
+      the send title and revive, then the analyses, turn_prompt and
+      turn_tools frames built in Go, turnprep.Compose with IdleGaps,
+      NodeLess, the pre-generation snapshot, and Runner.Run. Anything
+      the builder gives back goes to Node once, with the claim, the
+      generation and the user row Go wrote. The user row's metadata is
+      Node's userOrigin: the client's object with source 'app' and
+      sentAtTimeZone (validMessageTimeZone: a ≤100-unit string Intl keeps
+      as is, else 'unknown'); metadata other than optimisticId and
+      sentAtTimeZone (replyTo, voice, cite), a zone Intl renames, or an
+      escaped surrogate stays Node's (threads/entry.go entryMetadataWhy).
+      TurnMessages keeps the read's own reason. Contract
+      TestCtG7dIdleTurn (mac1): two turns on a fresh lazy server, the
+      second with the composer's metadata and the first turn in its
+      request, Node never starts; g19 still wakes Node for a thread with
+      no workspace. Tests: TestIdleTurnRunsWithoutNode,
+      TestIdleTurnFallsBackToNode (threads), TestIdleFrameWhy,
+      TestIdleWorkspaceWhy (server), TestEntryFallback/TestEntryUserSave
+      metadata cases, TestPickerlessSend, TestResolveClientToolSelection,
+      TestIdleGaps (turnprep). Still Node's: session workspace
+      provisioning (next), auto worktrees, remote workspaces, the early
+      isGenerating mark, reply/voice metadata, a second send during a
+      Node-less turn.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

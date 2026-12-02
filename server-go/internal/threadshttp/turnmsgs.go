@@ -64,12 +64,15 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 		return nil, notBuilt("quick chat (the screen snippet is Node's)")
 	}
 	var t *jsonx.Object
+	var inner error
 	err := readTx(ctx, db, func(tx dbtx) error {
-		var err error
-		t, err = readThread(tx, threadID, true)
-		return err
+		t, inner = readThread(tx, threadID, true)
+		return inner
 	})
 	if err != nil {
+		if inner != nil {
+			err = inner // readTx's errDefer says only that it failed
+		}
 		return nil, notBuilt("read: " + err.Error())
 	}
 	if t == nil {

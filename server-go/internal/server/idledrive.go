@@ -1,0 +1,393 @@
+package server
+
+// G7 (d) step 7, the idle driver's builder (threads/idleturn.go takes the
+// send): a plain send that reaches Go's hub while Node never came up is
+// prepared in Go with no frame of Node's. The frames Node would have sent
+// with a prepareId (turn_analyses, turn_prompt, turn_tools) are built from
+// Go's own bodies (the dry driver's, turnbody.go) and answered by the same
+// hooks; the turn_run is composed in Go (turnprep.Compose) and run by the
+// runner as a Node-less turn. ALMA_GO_IDLE_TURN=1 turns it on.
+//
+// What prepareTurn does that this does not, a send that needs it goes to
+// Node: a retry, an edit or a regenerate; a send with a source; noTools,
+// an ephemeral model or context, Quick Chat, hummingbird; a model not
+// named provider:model; a thread with no workspace path (Node provisions a
+// session workspace), a remote one, or an auto worktree to make; and any
+// turn_run key Go could not compose (turnprep.IdleGaps).
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+	"sync/atomic"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
+	"github.com/yetone/alma/server-go/internal/snapshots"
+	"github.com/yetone/alma/server-go/internal/threads"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/turnkeys"
+	"github.com/yetone/alma/server-go/internal/turnprep"
+	"github.com/yetone/alma/server-go/internal/turns"
+)
+
+// idleTurnEnabled is ALMA_GO_IDLE_TURN=1.
+func idleTurnEnabled() bool { return os.Getenv("ALMA_GO_IDLE_TURN") == "1" }
+
+var idleSeq atomic.Uint64
+
+// idleNodeFields are the send's fields whose turns stay in Node.
+var idleNodeFields = []string{"replaceMessageId", "retryOfMessageId", "regenerate", "source", "noTools", "ephemeralModel",
+	"ephemeralContext", "fromQuickChat", "hummingbirdContext", "goalContinue", "goalStart", "goSettle"}
+
+// idleFrameWhy is why the send's frame is not one the idle driver takes.
+func idleFrameWhy(frame []byte) string {
+	v, err := jsonx.Parse(frame)
+	if err != nil {
+		return "frame: " + err.Error()
+	}
+	o, _ := jsonx.AsObject(v)
+	if o == nil {
+		return "frame not an object"
+	}
+	d, _ := jsonx.AsObject(o.Val("data"))
+	if d == nil {
+		return "no data"
+	}
+	for _, k := range idleNodeFields {
+		if jsonx.Truthy(d.Val(k)) {
+			return k
+		}
+	}
+	return ""
+}
+
+// idleBuild is threads.IdleBuildFunc.
+func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID string, run, drop func(), why string) {
+	tr, _ := s.Threads.Turns.(*turns.Runner)
+	switch {
+	case !idleTurnEnabled():
+		return "", nil, nil, "off (ALMA_GO_IDLE_TURN)"
+	case !turnprep.Enabled() || !turnprep.BodyPromptInGo() || !turnprep.BodyToolsInGo():
+		return "", nil, nil, "request build off"
+	case !turnkeys.FrameEnabled() || s.turnTools == nil:
+		return "", nil, nil, "no turn_tools frame in Go"
+	case s.Threads.Analyses == nil:
+		return "", nil, nil, "no analyses in Go"
+	case !turns.LocalBridgeEnabled():
+		return "", nil, nil, "no local bridge"
+	case s.titles == nil || tr == nil:
+		return "", nil, nil, "no threads service or turn runner"
+	}
+	if why := idleFrameWhy(in.Frame); why != "" {
+		return "", nil, nil, "the send has " + why
+	}
+	s.openDB()
+	db := s.DB()
+	if db == nil {
+		return "", nil, nil, "no database"
+	}
+	if why := s.idleWorkspaceWhy(ctx, db, in.ThreadID); why != "" {
+		return "", nil, nil, why
+	}
+	e, ok := s.entered.take(in.ThreadID)
+	if !ok {
+		return "", nil, nil, "no entered send"
+	}
+	if _, _, ok := turnprep.SplitModel(e.Model); !ok {
+		return "", nil, nil, "model " + fmt.Sprintf("%q", e.Model) + " not provider:model"
+	}
+	if turnprep.PickerlessSend(e.ToolKeys, e.EnabledMCP) {
+		var res string
+		if e.ToolKeys, e.EnabledMCP, res, why = s.idleToolSelection(ctx, db, in.ThreadID, e.ToolKeys, e.EnabledMCP); why != "" {
+			return "", nil, nil, why
+		}
+		log.Printf("[GoIdle] thread %s: pickerless send read as %s", in.ThreadID, res)
+	}
+
+	// generateChatResponse's getThreadWithMessages after the user row: a
+	// thread without _activePathRebuilt (every new chat) takes the one-time
+	// activePath migration there, before anything reads its messages.
+	if err := threadshttp.MigratePathForTurn(ctx, db, in.ThreadID); err != nil {
+		log.Printf("[GoIdle] thread %s: activePath migration: %v", in.ThreadID, err)
+	}
+
+	// generateChatResponse after the user row, before prepareTurn: the
+	// title from the user message alone, then the archived chat's revive
+	// and thread_updated. Both are no-ops when done again (a send handed
+	// to Node below: the title is in flight or set; the chat is revived).
+	var msg any
+	var raw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "message" FROM "chat_messages" WHERE "id" = ?`, in.RowID).Scan(&raw); err == nil && raw.Valid {
+		msg, _ = jsonx.Parse([]byte(raw.String))
+	}
+	s.titles.ScheduleSendTitle(ctx, in.ThreadID, msg)
+	s.titles.ReviveOnSend(ctx, in.ThreadID)
+
+	id := fmt.Sprintf("%s:gi%d", in.ThreadID, idleSeq.Add(1))
+	drop = func() {
+		s.prepReqs.Take(id)
+		s.prepHeads.Take(id)
+	}
+	fail := func(w string) (string, func(), func(), string) { return "", nil, drop, w }
+	s.noteEntered(id, e)
+
+	// turn_analyses (Node's runPreTurnAnalyses frame), its progress broadcast.
+	a, why := s.analysesInputs(ctx, db, in.ThreadID, e, jsonx.NewObject())
+	if why != "" {
+		return fail("analyses: " + why)
+	}
+	sec, why := turnprep.AnalysesSections(a)
+	if why != "" {
+		return fail("analyses: " + why)
+	}
+	if !sec.Has("tools") && !sec.Has("memory") && !sec.Has("skills") {
+		return fail("no analyses sections")
+	}
+	sec.Set("prepareId", id)
+	sec.Set("threadId", in.ThreadID)
+	s.turnAnalysesDone(id, in.ThreadID, s.Threads.RunAnalyses(in.ThreadID, sec))
+
+	// turn_prompt.
+	pb := s.buildPromptBodies(ctx, db, in.ThreadID, id, e, nil)
+	pf := jsonx.NewObject()
+	pf.Set("prepareId", id)
+	pf.Set("threadId", in.ThreadID)
+	for _, k := range promptBodyKeys {
+		b := pb.bodies[k]
+		if b.Why != "" {
+			return fail("prompt " + k + ": " + b.Why)
+		}
+		if !b.Absent {
+			pf.Set(k, b.Value)
+		}
+	}
+	ans := s.turnPromptAnswer(ctx, in.ThreadID, pf)
+	for _, k := range threads.TurnPromptSections {
+		if pf.Has(k) {
+			if o, _ := jsonx.AsObject(ans.Val(k)); o == nil || !o.Has("result") {
+				return fail("prompt " + k + " not answered in Go")
+			}
+		}
+	}
+
+	// turn_tools.
+	bodies, why := s.toolsFrameBodies(ctx, in.ThreadID, id)
+	if why != "" {
+		return fail("tools: " + why)
+	}
+	tf := jsonx.NewObject()
+	tf.Set("prepareId", id)
+	tf.Set("threadId", in.ThreadID)
+	for _, k := range toolsBodyKeys {
+		b := bodies[k]
+		if b.Why != "" {
+			return fail("tools " + k + ": " + b.Why)
+		}
+		if !b.Absent {
+			tf.Set(k, b.Value)
+		}
+	}
+	for _, k := range []string{"catalog", "keys", "guide"} {
+		if !tf.Has(k) {
+			return fail("tools " + k + " absent")
+		}
+	}
+	out := s.turnTools.Frame(ctx, in.ThreadID, tf)
+	s.turnToolsGuide(ctx, tf, out)
+	s.turnToolsHead(tf, out)
+	for _, k := range []string{"catalog", "keys", "guide"} {
+		if o, _ := jsonx.AsObject(out.Val(k)); o == nil || !o.Has("result") {
+			return fail("tools " + k + " not answered in Go")
+		}
+	}
+
+	// turn_run (the Prepare hook's take, server.go).
+	q := s.prepReqs.Take(id)
+	s.prepHeads.Take(id)
+	if q == nil {
+		return "", nil, nil, "no request build"
+	}
+	if q.HeadWhy != "" {
+		return "", nil, nil, "head: " + q.HeadWhy
+	}
+	if q.Compact != nil {
+		q.Insert, q.InsertWhy = s.turnInsertOptions(in.ThreadID, q.RetryOf)
+	}
+	if q.RetryKnown {
+		q.Workspace = turnWorkspace(ctx, db, in.ThreadID)
+	}
+	c := turnprep.Compose(q)
+	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
+		return "", nil, nil, "turn_run: " + strings.Join(gaps, "; ")
+	}
+	p := c.P
+	p.GoEntered = q.Entered
+	p.GoPrepare.ID = id
+	p.NodeLess = true
+	if p.TurnID == "" || p.ThreadID != in.ThreadID {
+		return "", nil, nil, "turn_run: no turn id"
+	}
+	if p.WorkspaceHostID != nil {
+		return "", nil, nil, "turn_run: a remote workspace"
+	}
+
+	// prepareTurn's snapshot: the workspace before the reply, on the user
+	// row (Node's snapshotPromise, awaited before the stream starts).
+	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" {
+		s.idleSnapshot(ctx, *p.WorkspacePath, in.RowID)
+	}
+	return p.TurnID, func() { tr.RunPrepared(p) }, nil, ""
+}
+
+// idleSnapshot is prepareTurn's pre-generation snapshot, its id stamped
+// on the user row (message_updated). A failure is logged, as Node's.
+func (s *Server) idleSnapshot(ctx context.Context, path, rowID string) {
+	snap, err := snapshots.Get(path).Create("before response to user message: " + rowID)
+	if err != nil {
+		log.Printf("[Snapshot] Failed to create pre-generation snapshot: %v", err)
+		return
+	}
+	log.Printf("[Snapshot] Created pre-generation snapshot %s for user message %s", snap.ID, rowID)
+	patch := jsonx.NewObject()
+	patch.Set("snapshotId", snap.ID)
+	if _, err := s.titles.UpdateMessageMetadata(ctx, rowID, patch); err != nil {
+		log.Printf("[Snapshot] user message %s: snapshotId: %v", rowID, err)
+	}
+}
+
+// idleWorkspaceWhy is why prepareTurn's workspace step needs Node for the
+// thread: no workspace path (Node provisions a session workspace), a
+// remote workspace, or an auto worktree for the thread's first message.
+func (s *Server) idleWorkspaceWhy(ctx context.Context, db *sql.DB, threadID string) string {
+	var wsID, artID, meta sql.NullString
+	var arts sql.NullInt64 // boolean columns: SQLite integers
+	err := db.QueryRowContext(ctx, `SELECT "workspace_id", "enable_artifacts", "artifact_workspace_id", "metadata" FROM "chat_threads" WHERE "id" = ?`, threadID).
+		Scan(&wsID, &arts, &artID, &meta)
+	if err != nil {
+		return "thread row: " + err.Error()
+	}
+	type wsRow struct {
+		path, host       sql.NullString
+		auto, isWorktree sql.NullInt64
+	}
+	read := func(id string) (*wsRow, string) {
+		var w wsRow
+		err := db.QueryRowContext(ctx, `SELECT "path", "remote_host_id", "auto_worktree", "is_worktree" FROM "workspaces" WHERE "id" = ?`, id).
+			Scan(&w.path, &w.host, &w.auto, &w.isWorktree)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ""
+		}
+		if err != nil {
+			return nil, "workspace row: " + err.Error()
+		}
+		return &w, ""
+	}
+	const provision = "no workspace path (Node provisions a session workspace)"
+	if arts.Int64 != 0 && artID.Valid && artID.String != "" {
+		w, why := read(artID.String)
+		switch {
+		case why != "":
+			return why
+		case w == nil || !w.path.Valid || w.path.String == "":
+			return provision
+		}
+		return ""
+	}
+	if !wsID.Valid || wsID.String == "" {
+		return provision
+	}
+	w, why := read(wsID.String)
+	switch {
+	case why != "":
+		return why
+	case w == nil || !w.path.Valid || w.path.String == "":
+		return provision
+	case w.host.Valid && w.host.String != "":
+		return "a remote workspace"
+	case w.isWorktree.Int64 != 0:
+		return ""
+	}
+	// threadUseWorktree ?? (workspace.autoWorktree || autoWorktreeAll)
+	var use any
+	if meta.Valid {
+		if v, err := jsonx.Parse([]byte(meta.String)); err == nil {
+			if md, _ := jsonx.AsObject(v); md != nil {
+				use = md.Val("useWorktree")
+			}
+		}
+	}
+	if use == nil {
+		use = w.auto.Int64 != 0
+		if use == false && s.Settings != nil {
+			st, err := s.Settings.Stored(ctx)
+			if err != nil {
+				return "settings: " + err.Error()
+			}
+			if st != nil {
+				if g, _ := jsonx.AsObject(st.Val("general")); g != nil {
+					use = jsonx.Truthy(g.Val("autoWorktreeAll"))
+				}
+			}
+		}
+	}
+	if !jsonx.Truthy(use) {
+		return ""
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM "chat_messages" WHERE "thread_id" = ?`, threadID).Scan(&n); err != nil {
+		return "messages: " + err.Error()
+	}
+	if n <= 1 {
+		return "an auto worktree for the first message"
+	}
+	return ""
+}
+
+// idleToolSelection reads a pickerless send as the desktop composer would
+// send it for the thread (turnprep.ResolveClientToolSelection).
+func (s *Server) idleToolSelection(ctx context.Context, db *sql.DB, threadID string, tools, enabledMCP any) (outTools, outMCP any, resolved, why string) {
+	var raw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "tools" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&raw); err != nil {
+		return nil, nil, "", "thread tools: " + err.Error()
+	}
+	var threadTools any
+	if raw.Valid && raw.String != "" {
+		v, err := jsonx.Parse([]byte(raw.String))
+		if err != nil {
+			return nil, nil, "", "thread tools: bad JSON"
+		}
+		threadTools = v
+	}
+	var def any
+	if s.Settings != nil {
+		st, err := s.Settings.Stored(ctx)
+		if err != nil {
+			return nil, nil, "", "settings: " + err.Error()
+		}
+		if st != nil {
+			if chat, _ := jsonx.AsObject(st.Val("chat")); chat != nil {
+				def = chat.Val("defaultToolSelection")
+			}
+		}
+	}
+	if s.MCP == nil {
+		return nil, nil, "", "Node owns the MCP connections"
+	}
+	var mcp []turnprep.ClientMCPTool
+	for _, sv := range s.MCP.View().Servers {
+		if !sv.Initialized {
+			continue
+		}
+		for _, t := range sv.Tools {
+			name, _ := t.Val("name").(string)
+			mcp = append(mcp, turnprep.ClientMCPTool{ID: mcpclient.ToolID(sv.Name, name), ServerName: sv.Name})
+		}
+	}
+	outTools, outMCP, resolved = turnprep.ResolveClientToolSelection(tools, enabledMCP, threadTools, def, mcp)
+	return outTools, outMCP, resolved, ""
+}

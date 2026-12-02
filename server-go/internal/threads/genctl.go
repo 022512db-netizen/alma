@@ -520,8 +520,14 @@ func (s *Service) forward(c *wshub.Client, id string, msg []byte, cl claimRef) {
 			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", cl.ID, cl.ThreadID, waited.Round(time.Millisecond))
 		}
 	}
-	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid, Plugins: s.pluginGate(msg, cl)}
-	env.Entered = s.entryClaim(msg, cl, env.Plugins)
+	plugins := s.pluginGate(msg, cl)
+	s.forwardWith(c, id, msg, cl, plugins, s.entryClaim(msg, cl, plugins))
+}
+
+// forwardWith is forward once the plugin gate answered and the entry was
+// decided (the idle driver's send it gave back: idleturn.go).
+func (s *Service) forwardWith(c *wshub.Client, id string, msg []byte, cl claimRef, plugins *bool, entered *enteredRow) {
+	env := envelope{Op: "message", ClientID: id, Payload: string(msg), ClaimID: cl.ID, Decision: cl.Decision, Gid: cl.Gid, Plugins: plugins, Entered: entered}
 	if s.OnEntry != nil && cl.ThreadID != "" {
 		s.OnEntry(cl.ThreadID, msg, env.Entered != nil)
 	}

@@ -918,6 +918,7 @@ func New(cfg Config) *Server {
 	if s.Threads != nil {
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.RememberOverhead = ths.RememberFixedOverhead // G4c: a step's remembered overhead
+			tr.PresendPersisted = ths.PresendPersisted      // G7 (d) step 7: a Node-less turn's compaction
 			tr.FinishFacts = s.finishFacts                  // G7 (c)
 			tr.RetryAttempt = s.entered.retake              // G7 (d) step 5
 			if turnprep.Enabled() { // G7c
@@ -1735,6 +1736,9 @@ func New(cfg Config) *Server {
 	if s.Threads != nil && s.goTurns && threads.TurnPromptEnabled() { // request build R7b3
 		s.Threads.Prompt = s.turnPrompt
 		s.Threads.OnEntry = s.entered.note // G7 part 6c(b)
+		if idleTurnEnabled() {
+			s.Threads.IdleBuild = s.idleBuild // G7 (d) step 7 (idledrive.go)
+		}
 	}
 	if s.Threads != nil && s.goTurns && threads.GoCallEnabled() { // request build R7b4
 		s.Threads.Calls = s.goCall

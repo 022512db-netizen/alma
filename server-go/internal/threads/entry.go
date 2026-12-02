@@ -25,6 +25,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/tzcanon"
 )
 
 // EntryClaimEnabled: the claim decision runs (4.3 step 1; on unless
@@ -55,9 +57,10 @@ type entryFrame struct {
 		NoTools            json.RawMessage `json:"noTools"`
 		EphemeralModel     json.RawMessage `json:"ephemeralModel"`
 		EphemeralContext   json.RawMessage `json:"ephemeralContext"`
-		// Step 2: Node normalizes a reply target and a voice note in the
-		// metadata (withNormalizedReplyTo / withNormalizedVoice) and reads
-		// its time zone through Intl; Go writes no row that carries one.
+		// Node normalizes a reply target and a voice note in the metadata
+		// (withNormalizedReplyTo / withNormalizedVoice) and reads its time
+		// zone through Intl; Go enters only what the composers send on a
+		// plain message (entryMetadataWhy).
 		UserMessageMetadata json.RawMessage `json:"userMessageMetadata"`
 	} `json:"data"`
 }
@@ -96,8 +99,8 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "QuickChat"
 	case truthy(d.NoTools) || truthy(d.EphemeralModel) || truthy(d.EphemeralContext):
 		return "ephemeral turn"
-	case truthy(d.UserMessageMetadata):
-		return "message metadata"
+	case truthy(d.UserMessageMetadata) && entryMetadataWhy(d.UserMessageMetadata) != "":
+		return "message metadata: " + entryMetadataWhy(d.UserMessageMetadata)
 	case d.Model == "":
 		return "no model"
 	case in.plugins == nil:
@@ -173,8 +176,11 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 		return nil
 	}
 	in := entryInputs{decision: cl.Decision, plugins: plugins}
+	// Node's held threads (G6a) are unknown until it reports them; with
+	// Node never up (the idle driver, localhub.go) it holds none.
+	local := s.local()
 	s.holdMu.Lock()
-	in.held = !s.holdsKnown || s.holds[cl.ThreadID]
+	in.held = !local && (!s.holdsKnown || s.holds[cl.ThreadID])
 	s.holdMu.Unlock()
 	if tl, ok := s.Turns.(threadLiveness); ok && tl != nil {
 		in.live = tl.ThreadLive(cl.ThreadID)
@@ -210,9 +216,58 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 	return row
 }
 
+// entryMetadataWhy is why a send's userMessageMetadata stays in Node; ""
+// for what the desktop, iOS and Android composers send on a plain message:
+// an object with sentAtTimeZone (a zone Intl resolves to itself, or one
+// validMessageTimeZone drops: not a string, over 100 units) and a string
+// optimisticId. A reply target, a voice note, a citation or any other key
+// is Node's (its normalizers, the turn's reads of them).
+func entryMetadataWhy(raw json.RawMessage) string {
+	if entrySurrogate.Match(raw) {
+		return "an escaped surrogate"
+	}
+	v, err := jsonx.Parse(raw)
+	md, ok := jsonx.AsObject(v)
+	if err != nil || !ok || md == nil {
+		return "not an object"
+	}
+	for _, k := range md.Keys() {
+		switch k {
+		case "optimisticId":
+			if _, ok := md.Val(k).(string); !ok {
+				return "optimisticId not a string"
+			}
+		case "sentAtTimeZone":
+			if z, ok := md.Val(k).(string); ok && utf16Len(z) <= 100 && !tzcanon.Canonical(z) {
+				return "time zone Intl renames or rejects"
+			}
+		default:
+			return k
+		}
+	}
+	return ""
+}
+
+// entrySurrogate matches a JSON surrogate escape: Go's decoding replaces a
+// lone one, where Node keeps it.
+var entrySurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+
+// utf16Len is a string's JS length.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
 // entryUserSave builds the user_save frame prepareTurn would send for msg:
 // rawUserMessage {id: `user-${Date.now()}`, role, parts}, the origin
-// metadata of a send with none (messageOriginMetadata(undefined, 'app')),
+// metadata (messageOriginMetadata(userMessageMetadata, 'app')),
 // and isUserParticipation of the row. nil: the frame cannot be built.
 func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string) {
 	v, err := jsonx.Parse(msg)
@@ -237,9 +292,23 @@ func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string)
 	m.Set("id", "user-"+strconv.FormatInt(nowMs, 10))
 	m.Set("role", role)
 	m.Set("parts", parts)
+	// messageOriginMetadata(userMessageMetadata, 'app'): {...metadata,
+	// source, sentAtTimeZone}, the client's keys first in its order.
 	meta := jsonx.NewObject()
+	if md, ok := jsonx.AsObject(d.Val("userMessageMetadata")); ok && md != nil {
+		if entryMetadataWhy(jsonx.Marshal(md)) != "" {
+			return nil, "metadata"
+		}
+		meta = md.Clone()
+	} else if jsonx.Truthy(d.Val("userMessageMetadata")) {
+		return nil, "metadata"
+	}
+	zone := "unknown"
+	if z, ok := meta.Val("sentAtTimeZone").(string); ok && utf16Len(z) <= 100 {
+		zone = z // entryMetadataWhy: Intl resolves it to itself
+	}
 	meta.Set("source", "app")
-	meta.Set("sentAtTimeZone", "unknown")
+	meta.Set("sentAtTimeZone", zone)
 	// isUserParticipation: a user row with no automated source counts
 	// unless its first text part is a cron job's envelope.
 	participation := true

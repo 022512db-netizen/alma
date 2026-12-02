@@ -112,6 +112,9 @@ type Service struct {
 	// Calls serves a go_call's path (R7b4, gocall.go); nil = every path is
 	// a 404, Node posts it over HTTP.
 	Calls GoCallFunc
+	// IdleBuild prepares a send's Node-less turn while Node is idle (G7 (d)
+	// step 7, idleturn.go); nil = Node prepares every send.
+	IdleBuild IdleBuildFunc
 
 	nextID atomic.Uint64
 	mu     sync.Mutex
@@ -205,6 +208,8 @@ type clientState struct {
 	nodeKnows atomic.Bool
 	nodeSnap  atomic.Bool
 	nodeReady chan struct{}
+	// pre: an idle send the driver gave back, for attach to forward first.
+	pre *preClaim
 }
 
 // openTimeout bounds the wait for Node to take a new client.

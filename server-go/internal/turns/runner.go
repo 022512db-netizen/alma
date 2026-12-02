@@ -163,6 +163,10 @@ type Runner struct {
 	// compaction's marks and indicator in one transaction
 	// (threadshttp.PersistCompactionBody); it answers the time clues Node indexes.
 	PersistCompaction func(ctx context.Context, db *sql.DB, body []byte) ([]string, error)
+	// PresendPersisted (G7 (d) step 7) is presendPersistCall's op persisted
+	// for a Node-less turn: the indexing and the rows' broadcasts
+	// (threadshttp.Service.PresendPersisted).
+	PresendPersisted func(ctx context.Context, threadID, indicatorID string, compacted, clues []string)
 	// ClaudeSub, when it returns non-nil, is the Go owner of the Claude
 	// subscription tokens: claude-subscription turns run in Go.
 	ClaudeSub func() ClaudeSubAuth

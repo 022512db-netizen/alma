@@ -222,7 +222,9 @@ type localFrame struct {
 }
 
 // onLocalMessage handles a frame of a client Go opened, until Node has it;
-// false = Node has it now (the caller goes on as for any client).
+// false = Node has it now (the caller goes on as for any client). A frame
+// that arrives while another goroutine owns the client's frames (attaching:
+// its handover to Node, or the idle driver preparing a send) waits in aq.
 func (s *Service) onLocalMessage(st *clientState, id string, msg []byte) bool {
 	st.amu.Lock()
 	if st.attached {
@@ -234,41 +236,57 @@ func (s *Service) onLocalMessage(st *clientState, id string, msg []byte) bool {
 		st.amu.Unlock()
 		return true
 	}
+	// The read goroutine owns the frames while it handles this one (only
+	// it appends to aq, so the queue is empty when it lets go).
+	st.attaching = true
+	st.amu.Unlock()
+	if !s.onLocalFrame(st, id, msg) {
+		st.amu.Lock()
+		st.attaching = false
+		st.amu.Unlock()
+	}
+	return true
+}
+
+// onLocalFrame handles one frame of a Go-opened client while Node is not
+// attached, from the goroutine that owns its frames; true = the frames are
+// another goroutine's now (attach, or the idle driver's turn), with msg at
+// the head of the queue when it is attach's.
+func (s *Service) onLocalFrame(st *clientState, id string, msg []byte) bool {
 	var f localFrame
 	// A frame Node's handler throws on (not JSON, null, a data that is
 	// not an object, a stop with no data: JSON.parse or the destructuring
 	// throws) gets Node's error reply, to its sender: Node answers it.
 	throws := json.Unmarshal(msg, &f) != nil || string(bytes.TrimSpace(msg)) == "null"
 	if !throws && f.Type != "generate_response" && f.Type != "steer_generation" && f.Type != "stop_generation" {
-		st.amu.Unlock()
-		return true // Node's handler does nothing with it
+		return false // Node's handler does nothing with it
 	}
 	if !throws && f.Type == "stop_generation" && f.Data != nil && s.local() {
 		if jsonx.Truthy(f.Data.ExpectedCronGeneration) {
-			st.amu.Unlock()
-			return true // matchesCronGenerationStop(expected, undefined): no generation to stop
+			return false // matchesCronGenerationStop(expected, undefined): no generation to stop
 		}
 		if tid, ok := f.Data.ThreadID.(string); ok && s.ctl != nil && s.nodeLessTurn(s.goTurnOf(tid)) {
-			st.amu.Unlock()
 			s.localStopTurn(tid) // G7 (d) step 6 (localstop.go): Node holds nothing of it
-			return true
+			return false
 		}
 		if tid, ok := f.Data.ThreadID.(string); ok && TurnEntryInGo() && !s.ctl.Gen.Busy(tid) {
-			st.amu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 			defer cancel()
 			if !s.resetStop(ctx, tid) {
 				log.Printf("[threads] thread %s: local stop not served", tid)
 			}
-			return true
+			return false
 		}
+	}
+	if !throws && f.Type == "generate_response" && s.idleSend(st, id, msg) {
+		return true // G7 (d) step 7 (idleturn.go): a Node-less turn
 	}
 	why := f.Type
 	if throws {
 		why = "error reply"
 	}
-	st.attaching = true
-	st.aq = append(st.aq, msg)
+	st.amu.Lock()
+	st.aq = append([][]byte{msg}, st.aq...)
 	st.amu.Unlock()
 	go s.attach(st, id, why)
 	return true
@@ -279,8 +297,21 @@ func (s *Service) attach(st *clientState, id, why string) {
 	if s.Demand != nil {
 		s.Demand("ws /ws/threads " + why)
 	}
+	// An idle send the driver gave back (idleturn.go) goes first, as it
+	// was claimed and entered.
+	st.amu.Lock()
+	pre := st.pre
+	st.pre = nil
+	st.amu.Unlock()
 	fail := func(what string, err error) {
 		log.Printf("[threads] client %s: handover to Node: %s: %v — closing it to reconnect", id, what, err)
+		if pre != nil {
+			s.sends.claimEnded(pre.cl.ID, "not sent")
+			s.ctl.Gen.Release(pre.cl.ID, "not sent")
+			if pre.row != nil {
+				log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", pre.cl.ID, pre.cl.ThreadID, pre.row.ID)
+			}
+		}
 		st.c.Close(websocket.StatusGoingAway, "")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -303,6 +334,9 @@ func (s *Service) attach(st *clientState, id, why string) {
 	case <-t.C:
 		fail("open", errOpenTimeout)
 		return
+	}
+	if pre != nil {
+		s.forwardWith(st.c, id, pre.msg, pre.cl, pre.plugins, pre.row)
 	}
 	for {
 		st.amu.Lock()
