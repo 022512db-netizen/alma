@@ -63,7 +63,6 @@ var btnGuardAllow = map[string]bool{
 	"hds_dialogs.go:hdsSessionTitles":                 true,
 	"hds_folder_browse.go:hdsBrowseBody":              true,
 	"hds_folder_browse.go:hdsPathBar":                 true,
-	"messages_activity.go:msgActivity":                true,
 	"messages_row.go:msgCompaction":                   true,
 	"messages_tool_text.go:msgArtifactIndicator":      true,
 	"n1_team.go:n1TeamModelCombo":                     true,
