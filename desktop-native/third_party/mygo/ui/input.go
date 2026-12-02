@@ -170,6 +170,45 @@ func (rt *engine) appendHitChain(chain []uint64, x, y float32) []uint64 {
 	return chain
 }
 
+// barOnTop drops from chain what lies under the overlay scroll bar the
+// pointer is on: the bar shows over the content and takes its presses
+// (scrollbarPress), so a row's × under it neither lights up nor shows its
+// tooltip, as if a click there would press it. (alma patch)
+func (rt *engine) barOnTop(chain []uint64) []uint64 {
+	for i, id := range chain {
+		s := rt.states[id]
+		if s == nil || s.flags&(flagScrollX|flagScrollY) == 0 || s.hideScrollbars || s.barGutter != 0 {
+			continue
+		}
+		x, y := s.local(rt.pointerX, rt.pointerY)
+		x += s.x
+		y += s.y
+		g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barGutter)
+		if onBarLane(g, s.rtl, x, y) {
+			return chain[:copy(chain, chain[i:])]
+		}
+	}
+	return chain
+}
+
+// onBarLane reports whether (x, y), on an overlay bar's track, is on the
+// bar as it shows, or past it to the box's edge, a DIP of slop around it:
+// the bar takes a click there off its thumb, while the rest of its track
+// (12 DIPs, twice the bar) goes to what is under it — a row's × half under
+// the bar is pressed where it shows (Discord: Been). (alma patch)
+func onBarLane(g scrollGeometry, rtl bool, x, y float32) bool {
+	switch {
+	case g.vertical && g.vTrack.Contains(x, y):
+		if rtl {
+			return x < g.v.X+g.v.W+1
+		}
+		return x >= g.v.X-1
+	case g.horizontal && g.hTrack.Contains(x, y):
+		return y >= g.h.Y-1
+	}
+	return false
+}
+
 // setHover makes chain the elements under the pointer, and reports
 // whether it took chain, which then must not change.
 func (rt *engine) setHover(chain []uint64) bool {
@@ -226,7 +265,7 @@ func (rt *engine) rehover() {
 	}
 	chain := rt.chain[:0]
 	if rt.pointerIn {
-		chain = rt.appendHitChain(chain, rt.pointerX, rt.pointerY)
+		chain = rt.barOnTop(rt.appendHitChain(chain, rt.pointerX, rt.pointerY))
 	}
 	old := rt.hover
 	if !rt.setHover(chain) {
@@ -285,7 +324,7 @@ func (rt *engine) pointerMove(x, y float32) {
 	if rt.pressed == nil {
 		// The chain goes in a buffer, which the hover's last chain
 		// becomes when the hover takes it.
-		old, chain := rt.hover, rt.appendHitChain(rt.chain[:0], x, y)
+		old, chain := rt.hover, rt.barOnTop(rt.appendHitChain(rt.chain[:0], x, y))
 		if rt.setHover(chain) {
 			rt.chain = old[:0]
 		} else {
@@ -1791,12 +1830,26 @@ func (rt *engine) scrollbarPress(chain []uint64, x, y float32) bool {
 				}
 				d.contentW, d.contentH = s.contentW, s.contentH
 			default:
-				// alma patch: an overlay bar's track off its thumb takes no
-				// press, as AppKit's overlay scrollers: the content runs
-				// under the bar, and a row's trailing button half under it
-				// (the sidebar's ×) paged the list away instead of
-				// pressing (Discord: Been).
-				continue
+				// alma patch: a click on an overlay bar brings the thumb
+				// there, its middle under the pointer, and drags it on from
+				// there ("桌面端这地方的交互不应该是长按，而是点击" — the
+				// thumb had to be pressed and dragged). It never pages, and
+				// off the bar as it shows the track takes no press: a row's
+				// × half under it is pressed there (onBarLane).
+				if !onBarLane(g, s.rtl, lx, ly) {
+					continue
+				}
+				d.st, d.horizontal = s, false
+				if s.track != nil {
+					s.track.glide = nil
+				}
+				d.contentW, d.contentH = s.contentW, s.contentH
+				if reach := s.contentH - float64(s.h); g.vTravel > 0 && reach > 0 {
+					at := max(0, min(ly-g.v.H/2-(g.vTrack.Y+2), g.vTravel))
+					s.scrollTo(s.scrollX, float64(at/g.vTravel)*reach)
+					s.userScrolled = true
+				}
+				d.start, d.from = ly, s.scrollY
 			}
 		case g.horizontal && g.hTrack.Contains(lx, ly):
 			switch {
@@ -1807,7 +1860,26 @@ func (rt *engine) scrollbarPress(chain []uint64, x, y float32) bool {
 				}
 				d.contentW, d.contentH = s.contentW, s.contentH
 			default:
-				continue // as the vertical track (alma patch)
+				// As the vertical track (alma patch).
+				if !onBarLane(g, s.rtl, lx, ly) {
+					continue
+				}
+				d.st, d.horizontal = s, true
+				if s.track != nil {
+					s.track.glide = nil
+				}
+				d.contentW, d.contentH = s.contentW, s.contentH
+				if reach := s.contentW - float64(s.w); g.hTravel > 0 && reach > 0 {
+					at := lx - g.h.W/2 - (g.hTrack.X + 2)
+					if s.rtl {
+						// The offset counts from the right.
+						at = g.hTrack.X + g.hTrack.W - 2 - (lx + g.h.W/2)
+					}
+					at = max(0, min(at, g.hTravel))
+					s.scrollTo(float64(at/g.hTravel)*reach, s.scrollY)
+					s.userScrolled = true
+				}
+				d.start, d.from = lx, s.scrollX
 			}
 		default:
 			continue
