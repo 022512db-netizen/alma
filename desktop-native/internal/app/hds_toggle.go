@@ -111,22 +111,49 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		almaUnread = r.rcUnread(r.rc.sel)
 	}
 	thumbAt := r.hdsThumbAt(c, side)
-	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8.125, 4.875, 8.125).Children(func() {
+	// 8 + the group's 2 + a tab's 6 puts the first picture on the 16pt
+	// line the header's name, Boards and the group labels start on.
+	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8, 4.875, 8).Children(func() {
 		group := ui.Row(c.Key("group")).Padding(2).Radius(10).Label(i18n.T("herdr.toggle.label", "Sidebar"))
-		if a.hdsTrackOn() {
+		track := a.hdsTrackOn()
+		if track {
 			group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
 		}
 		szTitleTip(c, p, group, offMacKeys(i18n.T("herdr.toggle.shortcut", "Switch sidebar (⌘⇧A)"))) // z6: title=, the system tooltip
 		gw := group.LayoutBounds().W
+		segs := []hdsSegDef{
+			{hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread},
+			{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
+			{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
+		}
+		// Without the capsule, the tabs hug their words from the left
+		// edge, as the rows under them; the capsule (or a sidebar too
+		// narrow for every word) shares the width out in thirds.
+		hug := !track && gw > 0
+		if hug {
+			need := float32(hdsSegGap * (hdsSides - 1))
+			for _, d := range segs {
+				need += hdsSegRoom(d.label, d.iconW()) + 4 // 6 a side, not hdsSegRoom's 8 in all
+				if d.badge > 0 {
+					need += 18
+				}
+			}
+			hug = need <= gw-4
+		}
+		rects := ui.Local(group, hdsSegRectsKey{}, func() [hdsSides]ui.Rect { return [hdsSides]ui.Rect{} })
 		group.Children(func() {
 			// The segments sit over the thumb: absolute children paint
 			// above the ones in flow, so they are a layer of their own
 			// over a spacer that gives the group its height.
 			ui.Box(c.Key("room")).FillWidth().Height(22.75)
 			tw := max((gw-4)/hdsSides, 0)
-			thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tw).Radius(8)
+			tx, tW := thumbAt*tw, tw
+			if hug {
+				tx, tW = hdsThumbSpan(rects, thumbAt)
+			}
+			thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
 			switch {
-			case !a.hdsTrackOn(): // a soft fill, flat
+			case !track: // a soft fill, flat
 				if p.Dark {
 					thumb.Background(ui.RGBA(255, 255, 255, 0.075))
 				} else {
@@ -139,24 +166,84 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 				thumb.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08)).
 					Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.06))
 			}
-			thumb.Translate(thumbAt*tw, 0)
-			ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2).Children(func() {
-				a.hdsSegment(c, p, side, hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread, tw)
-				a.hdsSegment(c, p, side, hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting, tw)
-				a.hdsSegment(c, p, side, hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0, tw)
+			if hug && tW <= 0 { // the first frame, before the tabs are measured
+				thumb.Opacity(0)
+			}
+			thumb.Translate(tx, 0)
+			row := ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2)
+			if hug {
+				row.Gap(hdsSegGap)
+			}
+			ox := row.LayoutBounds().X
+			row.Children(func() {
+				for _, d := range segs {
+					w := tw
+					if hug {
+						w = 0
+					}
+					b := a.hdsSegment(c, p, side, d.side, d.key, d.label, d.icon, d.glyph, d.badge, w, hug)
+					lb := b.LayoutBounds()
+					lb.X -= ox
+					if rects[d.side] != lb {
+						rects[d.side] = lb
+						c.Invalidate()
+					}
+				}
 			})
 		})
 	})
+}
+
+// hdsSegGap is the room between hugging tabs.
+const hdsSegGap = 2
+
+type hdsSegRectsKey struct{}
+
+// hdsSegDef is one tab of the toggle.
+type hdsSegDef struct {
+	side       int
+	key, label string
+	icon       ui.ImageSource
+	glyph      *ui.SVG
+	badge      int
+}
+
+func (d hdsSegDef) iconW() float32 {
+	if d.glyph != nil {
+		return 14
+	}
+	return 18
+}
+
+// hdsThumbSpan is the thumb's x and width at at (0 on the first tab to
+// hdsSides-1 on the last), between the measured tabs on either side.
+func hdsThumbSpan(rects *[hdsSides]ui.Rect, at float32) (x, w float32) {
+	at = min(max(at, 0), hdsSides-1)
+	i := int(at)
+	if i >= hdsSides-1 {
+		i = hdsSides - 2
+	}
+	t := at - float32(i)
+	a, b := rects[i], rects[i+1]
+	if a.W <= 0 || b.W <= 0 {
+		return 0, 0
+	}
+	return a.X + (b.X-a.X)*t, a.W + (b.W-a.W)*t
 }
 
 // hdsSegment is one side's tab; glyph is an icon drawn in the text color
 // (Remote Desktop's monitor) where a side has no picture of its own. A
 // segment too narrow for its label keeps the picture alone, the label as
 // its tooltip.
-func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, label string, icon ui.ImageSource, glyph *ui.SVG, badge int, w float32) {
+func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, label string, icon ui.ImageSource, glyph *ui.SVG, badge int, w float32, hug bool) ui.Element {
 	on := cur == side
-	b := ui.ButtonBase(c.Key(key)).Height(22.75).Grow(1).Basis(0).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(6).
+	b := ui.ButtonBase(c.Key(key)).Height(22.75).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(6).
 		Radius(8).Label(label)
+	if hug {
+		b.Shrink(0).Padding(0, 6)
+	} else {
+		b.Grow(1).Basis(0)
+	}
 	iw := float32(18)
 	if glyph != nil {
 		iw = 14
@@ -197,7 +284,14 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 	io = b.AnimateWith(hdsSegIconKey{}, io, 200*time.Millisecond, twDefault)
 	b.Children(func() {
 		if icon != nil {
-			img := ui.Image(c, icon).Size(18, 18).Fit(ui.Contain).Shrink(0).Margin(-3.25, 0, -3.25, 0)
+			// An app icon's art stops ~1.75pt inside its box: hugging, the
+			// box steps back by that much so the art is on the 16pt line
+			// and the pill's room either side looks even.
+			ml := float32(0)
+			if hug {
+				ml = -1.5
+			}
+			img := ui.Image(c, icon).Size(18, 18).Fit(ui.Contain).Shrink(0).Margin(-3.25, 0, -3.25, ml)
 			if io < 1 {
 				img.Opacity(io)
 			}
@@ -233,6 +327,10 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 			if v <= 0 || *shown == 0 {
 				return
 			}
+			if hug { // the count hangs past the words: the tab makes room for it
+				bw := max(bd.LayoutBounds().W, 13)
+				b.Padding(0, 6+(4.875+bw)*v, 0, 6)
+			}
 			bd.Absolute().Left(lw+4.875).Top((lh-13)/2).MinWidth(13).Height(13).Padding(0, 3.25).Radius(6.5).
 				Justify(ui.Center).AlignItems(ui.Center).
 				TransformOrigin(.5, .5).Scale(.75+.25*v, .75+.25*v).Opacity(v)
@@ -247,6 +345,7 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 			})
 		})
 	})
+	return b
 }
 
 // hdsSegRoom is about the width a segment needs for its picture and label:

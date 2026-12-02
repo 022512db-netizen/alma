@@ -65,3 +65,50 @@ func TestHdsSwitcherTrack(t *testing.T) {
 		}
 	}
 }
+
+// Without the capsule the tabs hug their words from the left, so the first
+// tab's box starts 16pt in — on the line the computer's name, Boards and
+// the group labels start on (8 + the header button's 8) — and the thumb
+// covers the tab shown, not a third of the width. With the capsule they
+// keep sharing the width in thirds.
+func TestHdsSwitcherHugsLeft(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+		a := New()
+		a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+		a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": on}}
+		tt := ui.NewTester(func(c *ui.Context) {
+			pl := a.palette(c)
+			ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+		}, 280, 60)
+		for range 4 {
+			tt.Frame()
+		}
+		alma, ok1 := tt.Find("Alma")
+		herd, ok2 := tt.Find("Herdr")
+		desk, ok3 := tt.Find("Desktop")
+		if !ok1 || !ok2 || !ok3 {
+			t.Fatalf("track %v: missing tabs; texts %v", on, tt.Texts())
+		}
+		if on {
+			if d := herd.W - alma.W; d > 1 || d < -1 {
+				t.Errorf("track on: tabs not even thirds: Alma %v, Herdr %v", alma, herd)
+			}
+			a.Close()
+			continue
+		}
+		if alma.X+6 != 16 {
+			t.Errorf("track off: Alma's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
+		}
+		if got := herd.X - (alma.X + alma.W); got != hdsSegGap {
+			t.Errorf("track off: gap Alma→Herdr = %v, want %v", got, hdsSegGap)
+		}
+		if desk.X+desk.W > 280-10+0.5 {
+			t.Errorf("track off: Desktop overflows: %v", desk)
+		}
+		if alma.W >= (280-20)/3 {
+			t.Errorf("track off: Alma tab %v still a third of the width", alma)
+		}
+		a.Close()
+	}
+}
