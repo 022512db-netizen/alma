@@ -21,6 +21,9 @@ import (
 const (
 	// hdcBottomSlack: within this of the end, the view follows new items.
 	hdcBottomSlack = 60
+	// hdcInPlaceHold is how long a card the reader opened or closed moves,
+	// while the view does not follow the end for it (p2).
+	hdcInPlaceHold = 800 * time.Millisecond
 	// hdcEchoAfter: how long a slash command has to show up in the
 	// transcript before the chat shows it itself.
 	hdcEchoAfter = 2500 * time.Millisecond
@@ -213,6 +216,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	sc := &ps.scroll
 	// The end of what is built is not the end while the window stops short.
 	near := sc.MaxY-sc.Y <= hdcBottomSlack && wEnd == len(all)
+	// A jump (the timeline, a cite, find) lets go of the end before its
+	// glide starts; this frame's near would take it back.
+	wasFollowing := ps.following
 	if !sc.Scrolling() {
 		ps.following = near
 	}
@@ -243,7 +249,16 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// does not pull the view to the end; only new items (m2Sig) and the
 	// viewport resizing (the composer growing) do.
 	viewH := sc.Bounds(c).H
-	if ps.following && ps.anchor == nil && (viewH != ps.d2PinMaxY || !ps.d2Pinned || sig != ps.m2Sig) {
+	// A view the last frame left at the very end stays there, whatever
+	// changed height above it: a reply far up reflowing, an image loading,
+	// a turn's footer. Left alone, the offset held while the content above
+	// grew, and the whole conversation stood that much lower for a frame,
+	// a twitch at the bottom, every time the working bar's animations
+	// rebuilt the pane (X: @Orz_C). A scroll by the reader, even a point,
+	// leaves the end, and a card they open in place still opens in place.
+	// A jump on its way (wasFollowing, Scrolling) is left to move.
+	atEnd := wasFollowing && !sc.Scrolling() && sc.MaxY > 0 && sc.Y >= sc.MaxY-0.5 && time.Since(ps.openedAt) > hdcInPlaceHold
+	if ps.following && ps.anchor == nil && (viewH != ps.d2PinMaxY || !ps.d2Pinned || sig != ps.m2Sig || atEnd) {
 		sc.Y = math.MaxFloat32
 	}
 	ps.d2PinMaxY, ps.d2Pinned = viewH, ps.following && ps.anchor == nil // p2: the viewport height

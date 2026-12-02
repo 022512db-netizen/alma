@@ -461,7 +461,10 @@ func hdcChevron(c *ui.Context, key string, open bool, size float32, col ui.Color
 }
 
 // hdcToggle flips ps.open[id].
-func hdcToggle(ps *hdcPaneSt, id string) { ps.open[id] = !ps.open[id] }
+func hdcToggle(ps *hdcPaneSt, id string) {
+	ps.open[id] = !ps.open[id]
+	ps.openedAt = time.Now()
+}
 
 // hdcItemIndex is where item id is in items, searched from the end; -1
 // when it is not there.

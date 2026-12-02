@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log"
 	"runtime"
 	"strings"
 	"time"
@@ -25,13 +26,26 @@ import (
 // a2BgDownload marks a download the background check started.
 var a2BgDownload bool
 
-// a2AutoDownload is the background check's download.
+// a2AutoDownload is the background check's download. On a metered or
+// low-data network (nm1_metered.go) the update waits, shown as available,
+// for the next check on another network or the user's own Download.
 func (a *App) a2AutoDownload() {
 	if aboutUpd.pending == nil || aboutUpd.downloading {
 		return
 	}
-	a2BgDownload = true
-	a.aboutDownload()
+	go func() {
+		if nm1Metered() {
+			log.Printf("updater: metered or low-data network, the update waits")
+			return
+		}
+		a.update(func() {
+			if aboutUpd.pending == nil || aboutUpd.downloading || aboutUpd.status == "update-downloaded" {
+				return
+			}
+			a2BgDownload = true
+			a.aboutDownload()
+		})
+	}()
 }
 
 // a2OnSettings runs whenever a new settings tree applies.

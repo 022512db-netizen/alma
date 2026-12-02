@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -210,6 +211,7 @@ func (a *App) hdcChangedStat(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 			a.hdcChangedShown = map[string]bool{}
 		}
 		a.hdcChangedShown[key] = !shown
+		ps.openedAt = time.Now() // opens in place (hdcInPlaceHold)
 	}
 	if bd := chgSummarize(files); bd.mixed() {
 		a.mrTooltip(c, p, b, key, mrTop, 0, true, func() { chgBreakdownGrid(c, p, bd, add, del) })

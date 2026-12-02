@@ -96,7 +96,10 @@ type hdcPaneSt struct {
 	// (the app setting the offset) stopped a mouse wheel's glide up.
 	d2PinMaxY float32
 	d2Pinned  bool
-	m2Sig     m2HdcSig // m2: the items' sig when last pinned (m2_hdc_pin.go)
+	// openedAt: when the reader last unfolded or folded something in place
+	// (hdcToggle); the view at the end holds where it is while that moves.
+	openedAt time.Time
+	m2Sig    m2HdcSig // m2: the items' sig when last pinned (m2_hdc_pin.go)
 	// hdc_newline.go: the New line, above newID; newSince is the last look
 	// before this one, in Unix ms.
 	newSince int64
