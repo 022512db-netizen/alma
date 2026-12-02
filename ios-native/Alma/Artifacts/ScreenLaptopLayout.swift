@@ -69,6 +69,10 @@ enum ScreenLaptopPosture {
     /// fixed mark, every jitter brought the page up and every stillness took
     /// it down again, several times a second.
     static let handRise = 0.08
+    /// And never before the hinge is truly bent (about 166°): a phone put
+    /// down flat (180°) settles a few degrees short of it, which from flat
+    /// read as a 5° fold and brought the page up all the same.
+    static let handOpenAt = 0.15
 
     /// Whether this reading of the hand (`p`, 0 flat … 1 a lid) opens the
     /// page. `floor` is where the hinge has lain since it was last re-armed
@@ -76,7 +80,7 @@ enum ScreenLaptopPosture {
     static func handOpens(_ p: Double, floor: inout Double?) -> Bool {
         let rest = min(floor ?? p, p)
         floor = rest
-        return p - rest > handRise
+        return p >= handOpenAt && p - rest > handRise
     }
 
     /// The hinge's division regions in the proxy's space (empty before iOS 27.1).

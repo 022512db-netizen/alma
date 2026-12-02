@@ -200,11 +200,15 @@ final class ScreenLaptopTests: XCTestCase {
         // A hand folding it: up it comes, a few degrees on.
         XCTAssertFalse(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 168), floor: &floor))
         XCTAssertTrue(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 165), floor: &floor))
-        // From flat, the same few degrees.
+        // Put down flat, it settles a few degrees short and jitters there:
+        // nothing, however far that is from flat.
         var flat: Double?
         XCTAssertFalse(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 180), floor: &flat))
-        XCTAssertFalse(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 171), floor: &flat))
-        XCTAssertTrue(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 169), floor: &flat))
+        for angle in [171.0, 169.1, 171.9, 169.3, 170.5] {
+            XCTAssertFalse(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: angle), floor: &flat), "\(angle)°")
+        }
+        // Truly bent: up it comes.
+        XCTAssertTrue(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 165), floor: &flat))
     }
 
     func testTheHingeAngleSaysHowFarIntoTheLaptop() {
