@@ -24,34 +24,48 @@ type (
 	hdsBadgeKey    struct{}
 )
 
-// hdsThumbAt is where the thumb is now, 0 on Alma to 1 on Herdr. Kept on
-// the app, not the element: each sidebar builds its own toggle, and the
-// one a switch mounts slides on from where the last one was.
-func (a *App) hdsThumbAt(c *ui.Context, agents bool) float32 {
-	s := &a.hds
-	target := float32(0)
-	if agents {
-		target = 1
+// Sides of the toggle: Alma's chats, Herdr's agents, and Remote Desktop,
+// a side of its own rather than a page inside Herdr's (Discord: Alex).
+const (
+	hdsSideAlma = iota
+	hdsSideHerdr
+	hdsSideScreen
+	hdsSides
+)
+
+// hdsSideOf is the side a route shows.
+func hdsSideOf(route string) int {
+	if !herdr.IsAgentsPath(route) {
+		return hdsSideAlma
 	}
+	if _, _, screen := hdsRouteOf(route); screen {
+		return hdsSideScreen
+	}
+	return hdsSideHerdr
+}
+
+// hdsThumbAt is where the thumb is now, 0 on Alma to 2 on Remote Desktop.
+// Kept on the app, not the element: each sidebar builds its own toggle,
+// and the one a switch mounts slides on from where the last one was.
+func (a *App) hdsThumbAt(c *ui.Context, side int) float32 {
+	s := &a.hds
+	target := float32(side)
 	now := c.Now()
 	if !s.thumbInit {
-		s.thumbInit, s.thumbSide, s.thumbFrom = true, agents, target
+		s.thumbInit, s.thumbSide, s.thumbFrom = true, side, target
 		return target
 	}
 	cur := func() float32 {
-		end := float32(0)
-		if s.thumbSide {
-			end = 1
-		}
+		end := float32(s.thumbSide)
 		t := float32(now.Sub(s.thumbStart)) / float32(hdsThumbDur)
 		if t >= 1 {
 			return end
 		}
 		return s.thumbFrom + (end-s.thumbFrom)*hdsThumbEase(max(t, 0))
 	}
-	if agents != s.thumbSide {
+	if side != s.thumbSide {
 		s.thumbFrom = cur()
-		s.thumbSide = agents
+		s.thumbSide = side
 		s.thumbStart = now
 	}
 	v := cur()
@@ -84,19 +98,19 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		return
 	}
 	hdsBitmaps()
-	agents := herdr.IsAgentsPath(r.cvRoute())
+	side := hdsSideOf(r.cvRoute())
 	waiting := 0
-	if !agents {
+	if side != hdsSideHerdr {
 		if sel := r.hdsSelected(); sel.Store != nil {
 			act := sel.Activity.State()
 			waiting = herdr.AttentionCount(sel.State.Snapshot, &act)
 		}
 	}
 	almaUnread := 0
-	if agents {
+	if side != hdsSideAlma {
 		almaUnread = r.rcUnread(r.rc.sel)
 	}
-	thumbAt := r.hdsThumbAt(c, agents)
+	thumbAt := r.hdsThumbAt(c, side)
 	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8.125, 4.875, 8.125).Children(func() {
 		group := ui.Row(c.Key("group")).Padding(2).Radius(10).Label(i18n.T("herdr.toggle.label", "Sidebar"))
 		if a.hdsTrackOn() {
@@ -109,7 +123,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			// above the ones in flow, so they are a layer of their own
 			// over a spacer that gives the group its height.
 			ui.Box(c.Key("room")).FillWidth().Height(22.75)
-			tw := max(gw/2-2, 0)
+			tw := max((gw-4)/hdsSides, 0)
 			thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tw).Radius(8)
 			switch {
 			case !a.hdsTrackOn(): // a soft fill, flat
@@ -127,21 +141,39 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			}
 			thumb.Translate(thumbAt*tw, 0)
 			ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2).Children(func() {
-				a.hdsSegment(c, p, agents, false, "Alma", hdsAlmaIcon(), almaUnread)
-				a.hdsSegment(c, p, agents, true, "Herdr", hdsBitmapSource(hdsHerdrBM), waiting)
+				a.hdsSegment(c, p, side, hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread, tw)
+				a.hdsSegment(c, p, side, hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting, tw)
+				a.hdsSegment(c, p, side, hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0, tw)
 			})
 		})
 	})
 }
 
-func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, agents, side bool, label string, icon ui.ImageSource, badge int) {
-	on := agents == side
-	b := ui.ButtonBase(c.Key(label)).Height(22.75).Grow(1).Basis(0).Justify(ui.Center).AlignItems(ui.Center).Gap(7).
+// hdsSegment is one side's tab; glyph is an icon drawn in the text color
+// (Remote Desktop's monitor) where a side has no picture of its own. A
+// segment too narrow for its label keeps the picture alone, the label as
+// its tooltip.
+func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, label string, icon ui.ImageSource, glyph *ui.SVG, badge int, w float32) {
+	on := cur == side
+	b := ui.ButtonBase(c.Key(key)).Height(22.75).Grow(1).Basis(0).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(6).
 		Radius(8).Label(label)
+	iw := float32(18)
+	if glyph != nil {
+		iw = 14
+	}
+	bare := w > 0 && w < hdsSegRoom(label, iw)
+	if bare {
+		szTitleTip(c, p, b, label) // z6: title=, the system tooltip
+	}
 	hovered := b.Hovered()
 	if b.Clicked() && !on {
 		r := a.rcRoot()
-		r.navigate(r.hdsSidePath(side))
+		switch side {
+		case hdsSideScreen:
+			r.navigate(r.hdsScreenPath())
+		default:
+			r.navigate(r.hdsSidePath(side == hdsSideHerdr))
+		}
 	}
 	sc := float32(1)
 	if b.Pressed() {
@@ -173,10 +205,20 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, agents, side bool, lab
 				img.Grayscale()
 			}
 		}
-		lbl := ui.Box(c.Key("label"))
+		if glyph != nil {
+			ic := ui.Icon(c, glyph).Size(14, 14).Shrink(0).TextColor(fg)
+			if io < 1 {
+				ic.Opacity(io)
+			}
+		}
+		if bare {
+			return
+		}
+		lbl := ui.Box(c.Key("label")).MinWidth(0).Shrink(1)
 		lw, lh := lbl.LayoutBounds().W, lbl.LayoutBounds().H
 		lbl.Children(func() {
-			ui.Text(c, label).FontSize(12.5).FontWeight(500).LetterSpacing(-0.0625).LineHeight(1.4).TextColor(fg).NoWrap()
+			ui.Text(c, label).FontSize(12.5).FontWeight(500).LetterSpacing(-0.0625).LineHeight(1.4).TextColor(fg).NoWrap().
+				MaxLines(1).Ellipsis("…")
 			// The count hangs off the label, outside the layout.
 			shown := ui.Local(lbl, hdsBadgeKey{}, func() int { return 0 })
 			if badge > 0 {
@@ -205,4 +247,18 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, agents, side bool, lab
 			})
 		})
 	})
+}
+
+// hdsSegRoom is about the width a segment needs for its picture and label:
+// wide characters (CJK) count double.
+func hdsSegRoom(label string, iconW float32) float32 {
+	n := float32(0)
+	for _, r := range label {
+		if r > 0x2e80 {
+			n += 12.5
+		} else {
+			n += 7
+		}
+	}
+	return iconW + 6 + n + 8
 }

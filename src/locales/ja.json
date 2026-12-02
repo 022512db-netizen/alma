@@ -5844,7 +5844,8 @@
         },
         "toggle": {
             "label": "サイドバー",
-            "shortcut": "サイドバーを切り替え (⌘⇧A)"
+            "shortcut": "サイドバーを切り替え (⌘⇧A)",
+            "desktop": "画面"
         },
         "add": {
             "title": "コンピュータを追加",
@@ -6099,7 +6100,11 @@
             "forceQuit": "強制終了 (⌥⌘Esc)",
             "lockScreen": "画面をロック (⌃⌘Q)",
             "stats": "統計を表示",
-            "substitutes": "⌥Tab で ⌘Tab、⌃⌘Space で ⌘Space を送信"
+            "substitutes": "⌥Tab で ⌘Tab、⌃⌘Space で ⌘Space を送信",
+            "offline": "未接続",
+            "disconnect": "切断",
+            "disconnected": "切断しました",
+            "connect": "接続"
         },
         "simulator": {
             "title": "シミュレータ",

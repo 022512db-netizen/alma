@@ -137,6 +137,32 @@ func (a *App) hdtCloseRemote(hostID string) {
 	}
 }
 
+// hdtScreenOpen says whether host's screen is streaming now.
+func (a *App) hdtScreenOpen(hostID string) bool {
+	return a.hdt().remotes[hostID] != nil
+}
+
+// hdtLabelButton is a quiet header button with an icon and its words, for
+// an action that should read at a glance (Disconnect, Connect).
+func hdtLabelButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, onClick func()) ui.Element {
+	b := ui.ButtonBase(c).Height(26).Shrink(0).Gap(5).Radius(radiusMd).Padding(0, 9, 0, 8).AlignItems(ui.Center).Label(label)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		b.Background(p.Muted)
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(fg)
+		ui.Text(c, label).FontSize(12.5).TextColor(fg).NoWrap()
+	})
+	if b.Clicked() && onClick != nil {
+		onClick()
+	}
+	return b
+}
+
 // hdtStill is the latest still, decoded once per frame from the wire.
 func hdtStill(img *ui.ImageSource, seq *uint64, w, h *float32, still []byte, stillSeq uint64) {
 	if stillSeq == *seq || len(still) == 0 {
@@ -319,6 +345,9 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 			}
 			if ready {
 				a.hdtRemoteMenuButton(c, p, pane, st, ls)
+			}
+			if pane.Disconnect != nil {
+				hdtLabelButton(c.Key("disconnect"), p, hdtIconPower, i18n.T("herdr.remoteScreen.disconnect", "Disconnect"), pane.Disconnect)
 			}
 		})
 		// The screen.

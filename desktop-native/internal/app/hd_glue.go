@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -150,6 +151,34 @@ func (a *App) hdtOpenRemoteScreen(sel *hdcSel) {
 	a.navigate(herdr.ScreenRoute(sel.HostID))
 }
 
+// hdsScreenOff is a computer's screen page after Disconnect: nothing is
+// captured or sent until Connect.
+func (a *App) hdsScreenOff(c *ui.Context, p *theme.Palette, name string, connect func()) {
+	ui.Column(c).Fill().MinHeight(0).Children(func() {
+		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+			ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+			ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
+			ui.Text(c, i18n.T("herdr.remoteScreen.title", "Remote Screen")).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).
+				TextColor(p.Foreground).MaxLines(1).MinWidth(0)
+		})
+		ui.Column(c).Grow(1).FillWidth().MinHeight(0).Justify(ui.Center).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Icon(c, hdsIMonitor).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
+			ui.Text(c, i18n.T("herdr.remoteScreen.disconnected", "Disconnected")).FontSize(14).FontWeight(500).TextColor(p.Foreground)
+			b := ui.ButtonBase(c.Key("connect")).Height(28).Padding(0, 14).Radius(radiusMd).AlignItems(ui.Center).
+				Background(p.Primary).Label(i18n.T("herdr.remoteScreen.connect", "Connect"))
+			if b.Pressed() {
+				b.TransformOrigin(.5, .5).Scale(.97, .97)
+			}
+			b.Children(func() {
+				ui.Text(c, i18n.T("herdr.remoteScreen.connect", "Connect")).FontSize(12.5).FontWeight(500).TextColor(p.PrimaryForeground)
+			})
+			if b.Clicked() {
+				connect()
+			}
+		})
+	})
+}
+
 // hdsRemoteScreen is the /agents/<host>/screen page of a computer, this
 // one included (RemoteScreen); back returns to where it was opened from.
 func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
@@ -162,6 +191,14 @@ func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	tp.HostID, tp.HostName, tp.Remote, tp.Backend = sel.Host.ID, hdsHostName(sel.Host), sel.Host.Remote, sel.Store.Backend
 	hostID := sel.Host.ID
+	tp.Disconnect = func() {
+		a.hdtCloseRemote(hostID)
+		a.hds.screenOff = hostID
+	}
+	if a.hds.screenOff == hostID {
+		a.hdsScreenOff(c.Key("hds-remote-off-"+hostID), p, tp.HostName, func() { a.hds.screenOff = "" })
+		return
+	}
 	a.hdtRemoteScreen(c.Key("hds-remote-"+hostID), p, tp, func() {
 		a.hdtCloseRemote(hostID)
 		if a.canGoBack() {

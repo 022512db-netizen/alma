@@ -5907,7 +5907,8 @@
         },
         "toggle": {
             "label": "Sidebar",
-            "shortcut": "Switch sidebar (⌘⇧A)"
+            "shortcut": "Switch sidebar (⌘⇧A)",
+            "desktop": "Desktop"
         },
         "add": {
             "title": "Add a computer",
@@ -6163,7 +6164,11 @@
             "forceQuit": "Force Quit (⌥⌘Esc)",
             "lockScreen": "Lock Screen (⌃⌘Q)",
             "stats": "Show Stats",
-            "substitutes": "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space"
+            "substitutes": "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space",
+            "offline": "Away",
+            "disconnect": "Disconnect",
+            "disconnected": "Disconnected",
+            "connect": "Connect"
         },
         "simulator": {
             "title": "Simulator",

@@ -76,10 +76,15 @@ type hdsState struct {
 	herdrBadge, shownBadge int
 
 	// The side paths (useRememberSidePaths): the route last shown on each.
-	lastAgents, lastAlma string
+	// lastScreen is Remote Desktop's, a side of its own (Discord: Alex).
+	lastAgents, lastAlma, lastScreen string
+
+	// screenOff is the computer whose screen was disconnected on its page
+	// (Disconnect): the page stays, quiet, until Connect or another route.
+	screenOff string
 
 	// The toggle's thumb: it slides from the side it showed last.
-	thumbSide  bool
+	thumbSide  int
 	thumbFrom  float32
 	thumbStart time.Time
 	thumbInit  bool
@@ -410,15 +415,35 @@ func (a *App) hdsSidePath(agents bool) string {
 	return a.hds.lastAlma
 }
 
+// hdsScreenPath is Remote Desktop's side: the screen last shown, else the
+// selected computer's (this one's before any is chosen).
+func (a *App) hdsScreenPath() string {
+	if a.hds.lastScreen != "" {
+		return a.hds.lastScreen
+	}
+	id := herdr.LocalHostID
+	if a.hds.reg != nil {
+		if sel := a.hds.reg.State().Selected; sel != "" {
+			id = sel
+		}
+	}
+	return herdr.ScreenRoute(id)
+}
+
 // hdsShortcuts remembers each side's route and handles ⌘⇧A, which goes to
 // the other side.
 func (a *App) hdsShortcuts(c *ui.Context) {
 	route := a.cvRoute()
 	agents := herdr.IsAgentsPath(route)
-	if agents {
+	if _, _, screen := hdsRouteOf(route); screen {
+		a.hds.lastScreen = route
+	} else if agents {
 		a.hds.lastAgents = route
 	} else if a.routeAlive(route) {
 		a.hds.lastAlma = route
+	}
+	if off := a.hds.screenOff; off != "" && route != herdr.ScreenRoute(off) {
+		a.hds.screenOff = "" // left the page: the next visit connects
 	}
 	r := a.rcRoot() // a remote chat's ⌘⇧A goes to this computer's herdr
 	if r.hds.reg == nil {

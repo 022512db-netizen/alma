@@ -17,10 +17,13 @@ import (
 // selection adapts to it (hdcSel → hdtPane).
 type hdtPane struct {
 	HostID, HostName string
-	ID               string
-	Agent            string
-	AgentStatus      string
-	Remote           bool
+	// Disconnect, on a computer's screen page, ends the stream and keeps
+	// the page (its own button, apart from Back: Discord: Alex).
+	Disconnect  func()
+	ID          string
+	Agent       string
+	AgentStatus string
+	Remote      bool
 	// Scrollback is the lines herdr keeps above the screen (nil unknown).
 	Scrollback *int
 	Backend    *herdr.Backend

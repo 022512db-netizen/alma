@@ -154,13 +154,16 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	card.Children(func() {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
-		if sel.Reg != nil {
+		screenSide := hdsSideOf(a.cvRoute()) == hdsSideScreen
+		if sel.Reg != nil && !screenSide {
 			a.hdsHeader(c, p, sel) // the computer over the toggle, as Alma's side (rcHostBar)
 		}
 		if !collapsed {
 			a.hdsToggle(c, p, 0)
 		}
-		if sel.Reg != nil {
+		if sel.Reg != nil && screenSide {
+			a.hdsScreenNav(c, p, sel) // Remote Desktop's own side: the computers
+		} else if sel.Reg != nil {
 			a.hdsSearchField(c, p) // hds_search.go
 			a.hdsNav(c, p, sel)
 		}
@@ -484,6 +487,55 @@ func (a *App) remoteDesktopButton(c *ui.Context, p *theme.Palette, key string, h
 		return true
 	}
 	return false
+}
+
+// hdsScreenNav is the sidebar on Remote Desktop's side: every computer,
+// this one first, each opening its own screen. Herdr's agents and
+// workspaces are not on it: the screen is not Herdr's page (Discord:
+// Alex).
+func (a *App) hdsScreenNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	route := a.cvRoute()
+	ui.Column(c.Key("hds-screens")).Grow(1).MinHeight(0).Padding(4, 8.125, 8, 8.125).Gap(1).Children(func() {
+		for i := range sel.Hosts.Hosts {
+			h := sel.Hosts.Hosts[i]
+			on := route == herdr.ScreenRoute(h.ID)
+			online := true
+			if h.Remote {
+				online = false
+				if st := sel.Reg.Running(h.ID); st != nil {
+					s := st.State()
+					online = s.Connected && s.Live
+				}
+			}
+			b := ui.ButtonBase(c.Key("hds-screen-"+h.ID)).Height(30).Gap(8).Radius(8).Padding(0, 8).AlignItems(ui.Center).
+				Label(hdsHostName(&h))
+			if on {
+				b.Background(p.Foreground.Alpha(0.06))
+			} else if b.Hovered() {
+				b.Background(hdsPick(sbHoverFill(p), p.Foreground.Alpha(0.04)))
+			}
+			b.Transition(colorFade(hoverDuration))
+			fg := p.Foreground
+			if !on && !online {
+				fg = p.MutedForeground
+			}
+			b.Children(func() {
+				ui.Icon(c, hdsIMonitor).Size(15, 15).Shrink(0).TextColor(fg.Alpha(0.75))
+				ui.Text(c, hdsHostName(&h)).FontSize(13).LineHeight(18 / 13).TextColor(fg).
+					MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
+				ui.Box(c).Grow(1)
+				if a.hds.screenOff != h.ID && a.hdtScreenOpen(h.ID) {
+					ui.Box(c).Size(6, 6).Radius(999).Shrink(0).Background(p.Foreground.Alpha(0.5))
+				} else if h.Remote && !online {
+					ui.Text(c, i18n.T("herdr.remoteScreen.offline", "Away")).FontSize(11.5).TextColor(p.MutedForeground).Shrink(0)
+				}
+			})
+			if b.Clicked() && !on {
+				a.hds.screenOff = ""
+				a.navigate(herdr.ScreenRoute(h.ID))
+			}
+		}
+	})
 }
 
 // hdsRemoteDesktopTip is Remote Desktop's tooltip (and label): its name

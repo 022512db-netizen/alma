@@ -226,7 +226,68 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, "remotedesk-screen-dark")
 
-	// The chip still opens its menu.
+	// Remote Desktop is a side of its own (Discord: Alex): the toggle's
+	// third segment is lit, the sidebar lists the computers, not Herdr's
+	// agents, and Disconnect ends the stream while the page stays.
+	if hdsSideOf(a.cvRoute()) != hdsSideScreen {
+		t.Fatalf("the screen isn't Remote Desktop's side: %s", a.cvRoute())
+	}
+	if !tt.HasText(hdsHostName(nil)) {
+		t.Fatal("Remote Desktop's sidebar isn't the computers")
+	}
+	if err := tt.Click(i18n.T("herdr.remoteScreen.disconnect", "Disconnect")); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "disconnected", func() bool {
+		return a.hdt().remotes[id] == nil && a.cvRoute() == herdr.ScreenRoute(id) && tt.HasText("Disconnected")
+	})
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		scheme := "light"
+		if dark {
+			scheme = "dark"
+		}
+		tt.Move(1270, 810)
+		e.idle(800 * time.Millisecond)
+		shot(t, tt, "remotedesk-off-"+scheme)
+	}
+	e.idle(1500 * time.Millisecond)
+	if a.hdt().remotes[id] != nil {
+		t.Fatal("a disconnected screen streams again")
+	}
+	if err := tt.Click("Connect"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "connected again", func() bool {
+		st := a.hdt().remotes[id]
+		return st != nil && st.live != nil && st.live.State().StillSeq > 0
+	})
+	// Herdr, then back to Desktop: the screen where it was left.
+	if err := tt.Click("Herdr"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "Herdr side", func() bool { return hdsSideOf(a.cvRoute()) == hdsSideHerdr })
+	if err := tt.Click("Desktop"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "Desktop side", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
+	// This computer from the list.
+	if err := tt.Click(hdsHostName(nil)); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "this computer from the list", func() bool { return a.cvRoute() == herdr.ScreenRoute(herdr.LocalHostID) })
+	tt.SetDark(false)
+	e.idle(1200 * time.Millisecond)
+	shot(t, tt, "remotedesk-side-light")
+	if err := tt.Click("hq"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "hq from the list", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
+
+	// Back in the chat, the chip still opens its menu.
+	a.navigate(herdr.PaneRoute(id, "p2"))
+	e.wait(t, "back in the chat", func() bool { return a.cvRoute() == herdr.PaneRoute(id, "p2") })
+	e.idle(500 * time.Millisecond)
 	if err := tt.Click("hq"); err != nil {
 		t.Fatal(err)
 	}
@@ -235,9 +296,6 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	e.idle(400 * time.Millisecond)
 
 	// ⌘⇧D goes there too.
-	a.navigate(herdr.PaneRoute(id, "p2"))
-	e.wait(t, "back in the chat", func() bool { return a.cvRoute() == herdr.PaneRoute(id, "p2") })
-	e.idle(500 * time.Millisecond)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyD)
 	e.wait(t, "shortcut", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
 	a.navigate(herdr.PaneRoute(id, "p2"))

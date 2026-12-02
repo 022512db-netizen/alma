@@ -5894,7 +5894,8 @@
         },
         "toggle": {
             "label": "侧边栏",
-            "shortcut": "切换侧边栏 (⌘⇧A)"
+            "shortcut": "切换侧边栏 (⌘⇧A)",
+            "desktop": "远程桌面"
         },
         "add": {
             "title": "添加电脑",
@@ -6149,7 +6150,11 @@
             "forceQuit": "强制退出 (⌥⌘Esc)",
             "lockScreen": "锁定屏幕 (⌃⌘Q)",
             "stats": "显示统计",
-            "substitutes": "⌥Tab 发送 ⌘Tab，⌃⌘空格发送 ⌘空格"
+            "substitutes": "⌥Tab 发送 ⌘Tab，⌃⌘空格发送 ⌘空格",
+            "offline": "未连接",
+            "disconnect": "断开",
+            "disconnected": "已断开",
+            "connect": "连接"
         },
         "simulator": {
             "title": "模拟器",
