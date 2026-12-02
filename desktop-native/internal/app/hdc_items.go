@@ -7,6 +7,7 @@ package app
 import (
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -910,9 +911,7 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 			todos, _ := in["todos"].([]any)
 			hdcTodoList(c, p, todos)
 		default:
-			if len(in) > 0 {
-				a.hdcCode(c, p, herdr.ChatJSONIndent(in), "json")
-			}
+			hdcToolFields(c, p, in, hdcToolGist(t))
 		}
 		if filePath != "" && t.Name != "Edit" && t.Name != "MultiEdit" {
 			ui.Text(c, filePath).Font(theme.FontMono).FontSize(11.5).TextColor(p.MutedForeground).Selectable()
@@ -954,7 +953,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 		b.Children(func() {
 			ui.Icon(c, hdcToolIcon(t.Name)).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.8)).Shrink(0)
 			ui.Text(c, t.Name).FontSize(12.5).LineHeight(1.4).FontWeight(500).TextColor(name).Shrink(0)
-			ui.Text(c, t.Summary).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
+			ui.Text(c, hdcToolGist(t)).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
 			hdcToolStatus(c, p, t)
 		})
 		if b.Clicked() {
@@ -981,6 +980,65 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 			})
 		}
 	})
+}
+
+// hdcToolGist is the row's line for t: the URL a fetch went to, else the
+// summary the server made.
+func hdcToolGist(t *herdr.ToolCall) string {
+	if u, _ := hdcStr(t.Input["url"]); u != "" && strings.Contains(strings.ToLower(t.Name), "fetch") {
+		return u
+	}
+	return t.Summary
+}
+
+// hdcToolFields is a call's input as name and value lines, not raw JSON
+// ("把这个裸JSON显示出来感觉很low"): what the row already shows is left
+// out, links open, and a nested value is one compact line.
+func hdcToolFields(c *ui.Context, p *theme.Palette, in map[string]any, shown string) {
+	// The agent's own order, which the decoder keeps under a hidden key.
+	order, _ := in[herdr.ChatKeyOrder].([]string)
+	if order == nil {
+		for k := range in {
+			order = append(order, k)
+		}
+		sort.Strings(order)
+	}
+	keys := make([]string, 0, len(order))
+	for _, k := range order {
+		v, ok := in[k]
+		if k == herdr.ChatKeyOrder || !ok || v == nil {
+			continue
+		}
+		if s, ok := v.(string); ok && (s == "" || s == shown) {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		return
+	}
+	ui.Column(c.Key("fields")).FillWidth().MinWidth(0).Gap(3.25).Children(func() {
+		for _, k := range keys {
+			v := in[k]
+			s, ok := v.(string)
+			if !ok {
+				s = herdr.ChatJSONIndent(v)
+			}
+			ui.Row(c.Key(k)).FillWidth().MinWidth(0).Gap(9.75).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, k).FontSize(12).LineHeight(1.625).TextColor(p.MutedForeground.Alpha(.8)).Shrink(0).MinWidth(65)
+				ui.Column(c).MinWidth(0).Grow(1).Shrink(1).Children(func() {
+					monoLinked(c, p, hdcClip(s, 2000), 12, 1.625, p.Foreground.Alpha(.85))
+				})
+			})
+		}
+	})
+}
+
+func hdcClip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 // hdcToolIndent puts a tool's detail under its name: the row's inset, the
@@ -1151,8 +1209,11 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		hdcReveal(c, "items", open, func() {
 			// The run hangs off the header on a hairline under its glyph, the
 			// rows flat beside it.
-			ui.Column(c).FillWidth().Padding(6.5, 0, 3.25, 5).Children(func() {
-				ui.Column(c).FillWidth().Gap(6.5).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
+			// Whole points: a run unfolding above a chat held at its end
+			// grows it by a whole number, which the scroll's whole-pixel
+			// end takes up exactly (at 6.5 the last line slid 0.4pt).
+			ui.Column(c).FillWidth().Padding(6, 0, 3, 5).Children(func() {
+				ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
 					for i := range items {
 						ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })
 					}

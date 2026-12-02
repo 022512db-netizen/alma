@@ -48,15 +48,9 @@ func hdcOpenAs(ps *hdcPaneSt, id string, def func() bool) bool {
 	return v
 }
 
-// hdcToolDefaultOpen is the setting for an agent's tool: Auto opens its
-// commands and edits, as Alma's Bash, Edit and Write.
+// hdcToolDefaultOpen is the setting for an agent's tool. Its row already
+// says what the call did (the command, the file, the URL), so Auto keeps
+// the details folded ("默认应该是折叠的"); only Always opens them.
 func hdcToolDefaultOpen(mode, name string) bool {
-	switch mode {
-	case "always":
-		return true
-	case "never":
-		return false
-	}
-	k := hdcStepKind(name)
-	return k == "command" || k == "edit"
+	return mode == "always"
 }
