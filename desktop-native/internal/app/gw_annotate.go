@@ -67,7 +67,7 @@ func gwNewAnno(u string, pic *gwPic) *gwAnno {
 	if s := float32(gwAnnoCanvasCap) / max(w, h, 1); s < 1 {
 		w, h = float32(math.Round(float64(w*s))), float32(math.Round(float64(h*s)))
 	}
-	return &gwAnno{url: u, cw: max(w, 1), ch: max(h, 1), tool: "rect", color: gwAnnoColors[0]}
+	return &gwAnno{url: u, cw: max(w, 1), ch: max(h, 1), tool: "brush", color: gwAnnoColors[0]}
 }
 
 // stroke and badge are lineWidth and the badge radius in canvas pixels.

@@ -257,7 +257,7 @@ struct ImageAnnotateView: View {
     @State private var regions: [ImageAnnotation.Region] = []
     @State private var undone: [ImageAnnotation.Region] = []
     @State private var draft: ImageAnnotation.Geometry?
-    @State private var tool: ImageAnnotation.Tool = .rect
+    @State private var tool: ImageAnnotation.Tool = .brush
     @State private var colorHex = ImageAnnotation.colors[0]
     @State private var note = ""
     @State private var editing: Editing?

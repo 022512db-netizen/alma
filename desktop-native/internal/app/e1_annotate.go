@@ -46,7 +46,7 @@ func (a *App) e1AnnoS() *e1Anno {
 func (a *App) e1AnnoOpen(ps *hdcPaneSt, src, replace string) {
 	s := a.e1AnnoS()
 	s.seq++
-	*s = e1Anno{open: true, pres: s.pres, key: ps.key, src: src, replace: replace, tool: "rect", color: gwAnnoColors[0], seq: s.seq}
+	*s = e1Anno{open: true, pres: s.pres, key: ps.key, src: src, replace: replace, tool: "brush", color: gwAnnoColors[0], seq: s.seq}
 }
 
 // e1AnnotateAtt opens the dialog on an attached image, handing the

@@ -364,7 +364,7 @@ fun ImageAnnotateView(
     val regions = remember { mutableStateListOf<ImageAnnotation.Region>() }
     val undone = remember { mutableStateListOf<ImageAnnotation.Region>() }
     var draft by remember { mutableStateOf<ImageAnnotation.Geometry?>(null) }
-    var tool by remember { mutableStateOf(ImageAnnotation.Tool.rect) }
+    var tool by remember { mutableStateOf(ImageAnnotation.Tool.brush) }
     var colorHex by remember { mutableStateOf(ImageAnnotation.colors[0]) }
     var note by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Editing?>(null) }
