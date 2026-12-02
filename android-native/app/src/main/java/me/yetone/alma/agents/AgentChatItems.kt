@@ -101,6 +101,19 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
          *  started grew and shrank the end of the chat every few seconds —
          *  with Codex, whose every call sits between two messages, the whole
          *  conversation bounced up and down while it worked. */
+        /** The items a turn is read from: the transcript, then each message
+         *  sent while the agent was idle that the transcript doesn't show
+         *  yet. Such a message starts the next turn, so the one before stays
+         *  finished while the agent picks it up. Read from the transcript
+         *  alone, the pane turning working a moment before the message
+         *  reached the transcript reopened the last turn — its footer went
+         *  and its steps unfolded — and closed it again once the message
+         *  landed, so everything above the message just sent was drawn twice. */
+        fun turn(items: List<HerdrChatItem>, sending: List<HerdrChatItem>, opening: Set<String>): List<HerdrChatItem> {
+            val opened = sending.filter { it.id in opening }
+            return if (opened.isEmpty()) items else items + opened
+        }
+
         fun held(items: List<HerdrChatItem>, working: Boolean): Set<String> {
             if (!working) return emptySet()
             val start = items.indexOfLast { it.kind == HerdrChatItem.Kind.User && !it.queued }

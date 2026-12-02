@@ -725,6 +725,9 @@ private struct AgentChatView: View {
     @State private var viewport: CGFloat = 0
     /// Bumped by the composer on each send.
     @State private var sentCount = 0
+    /// Messages sent while the agent was idle and not yet in the
+    /// transcript: each starts the next turn (`AgentChatGroup.turn`).
+    @State private var turnOpeners: Set<String> = []
     /// The wave the last send set off, from the composer's top (SendRipple).
     @State private var ripple = SendRipple()
     @State private var composerFrame: CGRect = .zero
@@ -1282,6 +1285,8 @@ private struct AgentChatView: View {
     }
 
     private var showsWorking: Bool { pane.agentStatus == .working || statusLine?.live == true }
+    /// The last turn is still going.
+    private var turnWorking: Bool { showsWorking || pane.agentStatus == .blocked }
 
     /// The agent's own counter when its spinner shows one: a message that is
     /// still being compacted isn't in the transcript yet, and the last one
@@ -1307,9 +1312,10 @@ private struct AgentChatView: View {
 
     private var transcript: some View {
         let split = min(model.olderCount, model.items.count)
-        let working = showsWorking || pane.agentStatus == .blocked
-        let ends = AgentTurnEnd.ends(Array(model.items), working: working)
-        let held = AgentChatGroup.held(Array(model.items), working: working)
+        let working = turnWorking
+        let turn = AgentChatGroup.turn(model.items, sending: model.sending, opening: turnOpeners)
+        let ends = AgentTurnEnd.ends(turn, working: working)
+        let held = AgentChatGroup.held(turn, working: working)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1343,7 +1349,14 @@ private struct AgentChatView: View {
                     }
                     if let failure { AgentFailureRow(failure: failure).transition(.opacity) }
                 }
-                .animation(Motion.snappy, value: model.sending)
+                // Only a send moves in. The real message takes the place of
+                // the one shown for it in the same frame: animating that swap
+                // faded one out and the other in and slid the chat about.
+                .animation(Motion.snappy, value: model.sendSeq)
+                .onChange(of: model.sending.map(\.id)) { old, new in
+                    turnOpeners.formIntersection(new)
+                    if !turnWorking { turnOpeners.formUnion(Set(new).subtracting(old)) }
+                }
                 .environment(\.commandRuns, CommandRuns(model.items))
                 .environment(\.herdrCites, HerdrQuote.cites(in: Array(model.items) + model.sending, paneID: model.paneID))
                 .environment(\.herdrQuote, { q in

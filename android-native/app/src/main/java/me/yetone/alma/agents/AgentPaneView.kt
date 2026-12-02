@@ -1051,8 +1051,20 @@ private fun AgentTranscript(
     val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
-    val ends = remember(model.items, working) { AgentTurnEnd.ends(model.items, working) }
-    val held = remember(model.items, working) { AgentChatGroup.held(model.items, working) }
+    // Messages sent while the agent was idle and not yet in the transcript:
+    // each starts the next turn (AgentChatGroup.turn).
+    var turnOpeners by remember { mutableStateOf(emptySet<String>()) }
+    var sendingSeen by remember { mutableStateOf(emptySet<String>()) }
+    val latestWorking by rememberUpdatedState(working)
+    val sendingIDs = model.sending.map { it.id }.toSet()
+    LaunchedEffect(sendingIDs) {
+        val fresh = sendingIDs - sendingSeen
+        turnOpeners = turnOpeners.intersect(sendingIDs) + (if (latestWorking) emptySet() else fresh)
+        sendingSeen = sendingIDs
+    }
+    val turn = remember(model.items, model.sending, turnOpeners) { AgentChatGroup.turn(model.items, model.sending, turnOpeners) }
+    val ends = remember(turn, working) { AgentTurnEnd.ends(turn, working) }
+    val held = remember(turn, working) { AgentChatGroup.held(turn, working) }
     val lastIndex = maxOf(0, groups.size + model.sending.size - 1 + (if (model.hasOlder) 1 else 0))
 
     /** Pins the end, then again without animation while rows that just
@@ -1361,9 +1373,11 @@ private fun AgentTranscript(
                     RestartLine(restart, group)
                 }
             }
-            // Sent from here and not in the transcript yet.
+            // Sent from here and not in the transcript yet. It moves in, but
+            // goes in the frame the real message takes its place: fading it
+            // out drew the message twice and slid the chat about.
             items(model.sending, key = { it.id }) { item ->
-                Box(Modifier.animateItem(fadeInSpec = Motion.snappy(), placementSpec = Motion.snappyOffset, fadeOutSpec = Motion.snappy())) {
+                Box(Modifier.animateItem(fadeInSpec = Motion.snappy(), placementSpec = Motion.snappyOffset, fadeOutSpec = null)) {
                     AgentChatItemView(item)
                 }
             }

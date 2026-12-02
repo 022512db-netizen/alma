@@ -1163,6 +1163,9 @@ final class AgentChatModel {
     /// Sent from the phone and shown at once, before the transcript or the
     /// queue has it: a slow tunnel must not make a sent message look lost.
     private(set) var sending: [HerdrChatItem] = []
+    /// Counts sends: what the chat animates on, so a sent message moves in
+    /// but its swap for the real one doesn't.
+    private(set) var sendSeq = 0
     /// How many items at the front came from "Load earlier". The view lays
     /// those out lazily; the boundary never moves as new items arrive.
     private(set) var olderCount = 0
@@ -1432,6 +1435,7 @@ final class AgentChatModel {
     func send(_ text: String) -> String {
         let item = HerdrChatItem(sending: text)
         sending.append(item)
+        sendSeq += 1
         appendCount += 1
         return item.id
     }

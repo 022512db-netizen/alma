@@ -47,6 +47,18 @@ struct AgentChatGroup: Identifiable {
     /// grew and shrank the end of the chat every few seconds — with Codex,
     /// whose every call sits between two messages, the whole conversation
     /// bounced up and down while it worked.
+    /// The items a turn is read from: the transcript, then each message
+    /// sent while the agent was idle that the transcript doesn't show yet.
+    /// Such a message starts the next turn, so the one before stays
+    /// finished while the agent picks it up. Read from the transcript
+    /// alone, the pane turning working a moment before the message reached
+    /// the transcript reopened the last turn — its footer went and its
+    /// steps unfolded — and closed it again once the message landed, so
+    /// everything above the message just sent was drawn twice.
+    static func turn(_ items: some Collection<HerdrChatItem>, sending: [HerdrChatItem], opening: Set<String>) -> [HerdrChatItem] {
+        Array(items) + sending.filter { opening.contains($0.id) }
+    }
+
     static func held(_ items: [HerdrChatItem], working: Bool) -> Set<String> {
         guard working else { return [] }
         let start = items.lastIndex { $0.kind == .user && !$0.queued } ?? -1

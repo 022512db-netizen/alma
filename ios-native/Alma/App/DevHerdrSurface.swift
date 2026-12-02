@@ -15,6 +15,9 @@ import SwiftUI
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
 /// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
+/// ALMA_DEV_HERDR_ECHO=1: a message sent goes as on a real Mac — the pane
+/// turns working 1.5s on, the transcript has the message 1.5s after that,
+/// a reply follows 2.5s later and the pane is done.
 /// Rewind's points, preview and rewind answer for every chat (rewindRoute).
 /// ALMA_DEV_TRANSLATE_URL=<alma-server>: live translation is asked of it;
 /// =fake: the stand-in answers "（译）" + the text itself.
@@ -731,7 +734,70 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private var gitStaged: Set<String> = ["ios-native/project.yml"]
     private var gitCommitted = false
     private var shells: [String] = ["Terminal 1"]
+    /// ALMA_DEV_HERDR_ECHO: what each pane's transcript gained since the
+    /// fixture, its status now, and its open chat stream.
+    private var echoed: [String: [JSONValue]] = [:]
+    private var echoStatus: [String: String] = [:]
+    private var chatStreams: [String: FakeSocket] = [:]
+    private var snapshotSeq: Double = 1
     private let lock = NSLock()
+    private static let echo = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "1"
+
+    /// The snapshot with the statuses the echo set.
+    private var liveSnapshot: JSONValue {
+        lock.withLock {
+            guard !echoStatus.isEmpty, case .object(var o) = snapshot else { return snapshot }
+            let tabOf = Dictionary((snapshot["panes"]?.array ?? []).compactMap { p in
+                p["pane_id"]?.string.flatMap { id in p["tab_id"]?.string.map { (id, $0) } }
+            }, uniquingKeysWith: { a, _ in a })
+            var tabStatus: [String: String] = [:]
+            for (pane, status) in echoStatus { if let t = tabOf[pane] { tabStatus[t] = status } }
+            o["panes"] = .array((snapshot["panes"]?.array ?? []).map { p in
+                guard case .object(var q) = p, let id = p["pane_id"]?.string, let st = echoStatus[id] else { return p }
+                q["agent_status"] = .string(st)
+                return .object(q)
+            })
+            o["tabs"] = .array((snapshot["tabs"]?.array ?? []).map { t in
+                guard case .object(var q) = t, let id = t["tab_id"]?.string, let st = tabStatus[id] else { return t }
+                q["agent_status"] = .string(st)
+                return .object(q)
+            })
+            return .object(o)
+        }
+    }
+
+    private func pushSnapshot() {
+        let snap = liveSnapshot
+        guard let events = lock.withLock({ events }) else { return }
+        let seq = lock.withLock { snapshotSeq += 1; return snapshotSeq }
+        events.push(String(decoding: (["type": "snapshot", "seq": .number(seq), "snapshot": snap] as JSONValue).encoded(), as: UTF8.self))
+    }
+
+    /// A message the phone sent, played out as a Mac's agent would.
+    private func echo(_ text: String, pane: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            lock.withLock { echoStatus[pane] = "working" }
+            pushSnapshot()
+            try? await Task.sleep(for: .seconds(1.5))
+            let n = lock.withLock { echoed[pane, default: []].count }
+            append(["id": .string("echo-u\(n)"), "kind": "user", "time": DevHerdrFixture.iso(0), "text": .string(text)], pane: pane)
+            try? await Task.sleep(for: .seconds(2.5))
+            append(["id": .string("echo-a\(n)"), "kind": "assistant", "time": DevHerdrFixture.iso(0), "text": "Done. The row keeps its place now."], pane: pane)
+            try? await Task.sleep(for: .seconds(0.4))
+            lock.withLock { echoStatus[pane] = "done" }
+            pushSnapshot()
+        }
+    }
+
+    private func append(_ item: JSONValue, pane: String) {
+        let (socket, end) = lock.withLock { () -> (FakeSocket?, Int) in
+            echoed[pane, default: []].append(item)
+            return (chatStreams[pane], 4000 + echoed[pane]!.count * 10)
+        }
+        let msg: JSONValue = ["type": "items", "end": .number(Double(end)), "items": [item]]
+        socket?.push(String(decoding: msg.encoded(), as: UTF8.self))
+    }
 
     var isEncrypted: Bool { true }
 
@@ -869,7 +935,13 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
-            var out: [String: JSONValue] = ["page": Self.page(pane, edit: edit), "session_id": .string("s-" + pane)]
+            var page = Self.page(pane, edit: edit)
+            if Self.echo, let more = lock.withLock({ echoed[pane] }), case .object(var o) = page {
+                o["items"] = .array((page["items"]?.array ?? []) + more)
+                o["end"] = .number(Double(4000 + more.count * 10))
+                page = .object(o)
+            }
+            var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }
@@ -917,6 +989,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
             }
             let paneID = params?["pane_id"]?.string ?? ""
+            if Self.echo, method == "agent.prompt", let pane = params?["target"]?.string, let text = params?["text"]?.string {
+                echo(text, pane: pane)
+            }
             let ask = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] ?? ""
             if paneID == "p1", ask == "ask" || ask == "ask-mac" {
                 let stage = lock.withLock { () -> Int in
@@ -999,6 +1074,12 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             try await Task.sleep(for: .seconds(30))
             throw URLError(.timedOut)
         }
+        if path.hasPrefix("/ws/herdr/chat"), Self.echo {
+            let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? ""
+            let socket = FakeSocket(first: nil)
+            lock.withLock { chatStreams[pane] = socket }
+            return socket
+        }
         if path.hasPrefix("/ws/herdr/chat") {
             guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_REPLY"] == "1" else { return FakeSocket(first: nil) }
             let text = "Found it. The list jumped because **every row** rebuilt its height on each tick, so the end slid under the composer.\n\n- Rows keep their measured height now\n- The tail follows only while you are at the bottom\n\nTests pass on both machines."
@@ -1011,7 +1092,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let out: JSONValue = ["type": "terminal_output", "data": .string(prompt)]
             return FakeSocket(first: String(decoding: out.encoded(), as: UTF8.self))
         }
-        let hello: JSONValue = ["type": "snapshot", "seq": 1, "snapshot": snapshot]
+        let hello: JSONValue = ["type": "snapshot", "seq": .number(lock.withLock { snapshotSeq }), "snapshot": liveSnapshot]
         let socket = FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
         lock.withLock { events = socket }
         socket.push(archivedEvent())

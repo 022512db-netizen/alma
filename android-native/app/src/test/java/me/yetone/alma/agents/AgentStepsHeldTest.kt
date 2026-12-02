@@ -39,6 +39,36 @@ class AgentStepsHeldTest {
         assertEquals(emptySet<String>(), AgentChatGroup.held(codexTurn, working = false))
     }
 
+    /** The pane turns working a moment before the message sent reaches the
+     *  transcript. The turn before stays finished all along: its footer and
+     *  its folded steps don't go and come back when the message lands. */
+    @Test
+    fun aMessageSentWhileIdleKeepsTheTurnBeforeFinished() {
+        val done = listOf(item("u0", HerdrChatItem.Kind.User), item("t0", HerdrChatItem.Kind.Tool),
+            item("a0", HerdrChatItem.Kind.Assistant), item("t1", HerdrChatItem.Kind.Tool))
+        val pending = item("sending-1", HerdrChatItem.Kind.User)
+        assertEquals(setOf("a0"), AgentTurnEnd.ends(done, working = false).keys)
+
+        val picking = AgentChatGroup.turn(done, listOf(pending), setOf(pending.id))
+        assertEquals(setOf("a0"), AgentTurnEnd.ends(picking, working = true).keys)
+        assertEquals(emptySet<String>(), AgentChatGroup.held(picking, working = true))
+
+        val after = AgentChatGroup.turn(done + item("u1", HerdrChatItem.Kind.User), emptyList(), setOf(pending.id))
+        assertEquals(setOf("a0"), AgentTurnEnd.ends(after, working = true).keys)
+        assertEquals(emptySet<String>(), AgentChatGroup.held(after, working = true))
+    }
+
+    /** Sent while the agent works, the message waits in its queue: the turn
+     *  going on stays open. */
+    @Test
+    fun aMessageSentMidTurnLeavesTheTurnOpen() {
+        val going = listOf(item("u0", HerdrChatItem.Kind.User), item("t0", HerdrChatItem.Kind.Tool),
+            item("a0", HerdrChatItem.Kind.Assistant), item("t1", HerdrChatItem.Kind.Tool))
+        val turn = AgentChatGroup.turn(going, listOf(item("sending-1", HerdrChatItem.Kind.User)), emptySet())
+        assertEquals(0, AgentTurnEnd.ends(turn, working = true).size)
+        assertEquals(setOf("t0", "t1"), AgentChatGroup.held(turn, working = true))
+    }
+
     @Test
     fun aTurnWithoutStepsHoldsNothing() {
         val items = listOf(item("u", HerdrChatItem.Kind.User), item("a", HerdrChatItem.Kind.Assistant))
