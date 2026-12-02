@@ -41,5 +41,24 @@ func hdcRcShots(t *testing.T, dark bool) {
 		tt.Move(900, 5)
 		e.idle(1200 * time.Millisecond)
 		shot(t, tt, "rc-idle-"+scheme)
+		// The dock's tools are at the header's end, not on a rail over
+		// the chat; the first opens the dock.
+		if len(tbStripRects) < 2 {
+			t.Fatalf("no dock tools in the header: %v", tbStripRects)
+		}
+		for _, r := range tbStripRects {
+			if r.Y+r.H > 39 {
+				t.Errorf("a dock tool at y %v–%v, under the top strip", r.Y, r.Y+r.H)
+			}
+		}
+		x, y := artRailButtonAt(0)
+		tt.Move(x, y)
+		e.idle(900 * time.Millisecond)
+		shot(t, tt, "rc-tip-"+scheme)
+		tt.ClickAt(x, y)
+		e.until(t, "the dock open", func() bool { return a.artS().open })
+		tt.Move(900, 5)
+		e.idle(1200 * time.Millisecond)
+		shot(t, tt, "rc-dock-open-"+scheme)
 	}
 }

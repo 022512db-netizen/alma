@@ -35,6 +35,24 @@ type tbStripOpKey struct{}
 // (artRailButtonAt).
 var tbStripRects []ui.Rect
 
+// hdcStripTools draws the dock's tools at the end of a herdr chat's
+// header, as a conversation's title strip has them: room is what the
+// header's spacer, the tools themselves and the title past cvCrumbMinW
+// had last frame. The floating rail steps aside for them (artRail), and
+// the pane keeps no gutter for it (hd_term.go).
+func (a *App) hdcStripTools(c *ui.Context, p *theme.Palette, spacer, title ui.Element) {
+	s := a.artS()
+	if !s.hd || a.artOwner() == "" {
+		return
+	}
+	s.stripAt = c.Now()
+	room := float32(-1)
+	if sw := spacer.Bounds().W; sw > 0 || s.stripW > 0 {
+		room = sw + s.stripW + max(0, title.Bounds().W-cvCrumbMinW)
+	}
+	a.tbTools(c, p, room)
+}
+
 // tbStripOn tells whether the conversation's strip (breadcrumb, meta,
 // tools) is built: a thread open, outside retro themes and Quick Chat.
 func (a *App) tbStripOn() bool {
@@ -146,6 +164,7 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 	if s.open {
 		tbStripRects = nil
 		s.stripMenuOpen = false
+		s.stripW = 0
 		return
 	}
 	artBadgeSeen(s)
@@ -192,6 +211,7 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 		rects = append(rects, m.Bounds())
 	})
 	tbStripRects = rects
+	s.stripW = grp.Bounds().W
 }
 
 // tbMore is the strip's "…": the tools that did not fit, and whether the

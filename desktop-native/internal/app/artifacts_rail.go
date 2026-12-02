@@ -35,8 +35,8 @@ func (a *App) artPanelW() float32 { return a.apPanelW() }
 // toolRail.
 func (a *App) artRail(c *ui.Context, p *theme.Palette) {
 	s := a.artS()
-	if !s.hd && a.tbStripOn() {
-		return // a conversation's title strip holds the tools (tb_strip.go)
+	if !s.hd && a.tbStripOn() || s.hd && s.stripAt.Equal(c.Now()) {
+		return // a conversation's title strip, or a herdr chat's header, holds the tools (tb_strip.go)
 	}
 	artBadgeSeen(s)
 	now := c.Now()

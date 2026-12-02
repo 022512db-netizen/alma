@@ -63,10 +63,9 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	}
 
 	tp := a.hdtPaneOf(sel)
+	// No gutter for the dock's rail: its tools are in the header
+	// (hdcStripTools), not floating over the pane.
 	root := ui.Row(c.Key("hdc-root")).Grow(1).FillWidth().FillHeight().MinHeight(0)
-	if r := a.hdcRailPad(root); r > 0 {
-		root.Padding(0, r, 0, 0)
-	}
 	root.Children(func() {
 		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).Children(func() {
 			var info *herdr.AgentSettings
@@ -155,6 +154,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 	}
 	head.Children(func() {
 		onBoard := a.hdcBoardCrumb(c, p, sel, ps) // a card's chat: its board, in the workspace's place
+		var titleEl ui.Element
 		title := func() {
 			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
 				if pane.WorkspaceLabel != "" && !onBoard {
@@ -182,11 +182,13 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				ps.menuOpen = !ps.menuOpen
 			}
 			a.hdcRestartMenu(c, p, b, sel, ps, restart)
+			titleEl = b
 		} else {
-			z6Title(c, p, ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1), hdcSubtitle(pane)).Children(title) // z6: title=, the system tooltip
+			titleEl = z6Title(c, p, ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1), hdcSubtitle(pane)) // z6: title=, the system tooltip
+			titleEl.Children(title)
 		}
 		hdcBranch(c, p, info, home) // hdc_sessioninfo.go: the branch, by the title
-		ui.Spacer(c).Grow(1)
+		spacer := ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
 		if len(sel.Siblings) > 1 {
 			on := 0
 			labels := make([]string, len(sel.Siblings))
@@ -203,7 +205,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		}
 		// Outputs and subtasks, Files, Changes, the shells and the agent's own
 		// terminal are the dock's (hd_art.go, hd_term.go), opened from its
-		// rail as a thread's: the header has no second way to them.
+		// tools at the header's end, as a thread's: no second way to them.
 		if chatCapable && pane.Cwd == "" {
 			on := 0
 			if current == "screen" {
@@ -223,6 +225,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				a.hdtOpenRemoteScreen(sel)
 			}
 		}
+		a.hdcStripTools(c, p, spacer, titleEl) // tb_strip.go: the dock's tools, as a conversation's strip has them
 	})
 }
 

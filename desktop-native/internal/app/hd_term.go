@@ -11,8 +11,6 @@ package app
 // still, and its dock has only the shells.
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -168,17 +166,3 @@ func (a *App) hdcFillFrame() {
 	a.hdcSeen(sel)
 }
 
-type hdcRailPadKey struct{}
-
-// hdcRailPad is the herdr chat's right clearance for the dock's pinned
-// rail, as Alma Chat's message list has (t2_listpad.go): the header's
-// buttons and the composer sit under the rail's top otherwise. The open
-// dock hides the rail and gives the width back, with the dock's ease.
-func (a *App) hdcRailPad(root ui.Element) float32 {
-	s := a.artS()
-	var target float32
-	if s.hd && a.artOwner() != "" && s.railPinned && !s.open {
-		target = cgListPadR
-	}
-	return root.AnimateWith(hdcRailPadKey{}, target, 300*time.Millisecond, t2CSSEaseOut)
-}

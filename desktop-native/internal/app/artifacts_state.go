@@ -120,6 +120,8 @@ type artState struct {
 	// the title strip's "…" (tb_strip.go)
 	stripMenuOpen bool
 	stripMenuPres presence
+	stripW        float32   // the tools' width last frame
+	stripAt       time.Time // the frame a herdr chat's header drew the tools (hdc_pane.go)
 
 	// mentions: whether the composer has attachments (mentionPageVisibleAtom).
 	mentionsVisible bool
