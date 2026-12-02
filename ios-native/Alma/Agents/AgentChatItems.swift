@@ -101,7 +101,7 @@ private struct AgentStepsGroup: View {
                     withAnimation(Motion.snappy) { open.toggle() }
                 } label: {
                     HStack(spacing: 5) {
-                        if running != nil { ProgressView().controlSize(.mini) }
+                        if running != nil { Spinner(size: .mini) }
                         Text(live ? (tools.contains(where: \.done) ? Self.summary(tools.filter(\.done)) : String(localized: "Working…")) : running.map { $0.summary ?? $0.name } ?? Self.summary(tools))
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -971,7 +971,7 @@ struct AgentToolCard: View {
 
     @ViewBuilder private var status: some View {
         if !tool.done {
-            ProgressView().controlSize(.mini)
+            Spinner(size: .mini)
         } else if tool.isError {
             Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive).font(.footnote)
         } else {
@@ -1060,6 +1060,7 @@ struct EditDiff: View {
             }
             .padding(.vertical, 6)
         }
+        .holdsPlatformView()
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -1359,6 +1360,7 @@ struct ToolResultImages: View {
                     ForEach(urls, id: \.self) { RemoteImage(url: $0, maxHeight: 200) }
                 }
             }
+            .holdsPlatformView()
         }
     }
 }

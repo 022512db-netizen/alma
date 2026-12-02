@@ -543,7 +543,7 @@ private struct LiveProseOnDemand<Original: View>: View {
                 } label: {
                     ZStack {
                         if busy {
-                            ProgressView().controlSize(.mini)
+                            Spinner(size: .mini)
                         } else {
                             Image(systemName: on && !got.isEmpty ? "character.bubble.fill" : "character.bubble")
                                 .font(.system(size: 13))

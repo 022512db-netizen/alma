@@ -704,7 +704,7 @@ struct FileChip: View {
                 .font(.body)
                 .foregroundStyle(Theme.accent)
                 .opacity(loading ? 0 : 1)
-                .overlay { if loading { ProgressView().controlSize(.small) } }
+                .overlay { if loading { Spinner(size: .small) } }
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 Text(detail ?? Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -1834,7 +1834,7 @@ struct ToolLine: View {
             if let s = status {
                 Image(systemName: s.0).font(.footnote).foregroundStyle(s.1)
             } else {
-                ProgressView().controlSize(.mini)
+                Spinner(size: .mini)
             }
         }
         .padding(.horizontal, 12)
@@ -2006,7 +2006,7 @@ struct ToolDetailSheet: View {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
                 Text("Waiting for approval")
             default:
-                ProgressView().controlSize(.small)
+                Spinner(size: .small)
                 Text("Running")
             }
             if let ms = sh?.durationMs {
@@ -2057,6 +2057,7 @@ struct ToolDetailSheet: View {
                     .textSelection(.enabled)
                     .padding(12)
                 }
+                .holdsPlatformView()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
             }

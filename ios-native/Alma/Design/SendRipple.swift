@@ -141,6 +141,12 @@ private struct SendRippleRow: ViewModifier {
             } keyframes: { _ in
                 MoveKeyframe(0)
                 LinearKeyframe(SendRipple.duration, duration: SendRipple.duration)
+                // Rest well clear of the wave: an animation may settle a hair
+                // under its last value, and `time < duration` then held the
+                // effect on for good — every spinner a "no entry" sign, every
+                // code block blank, long after the send (the user: "这个好诡
+                // 异啊" / "为什么这些都是空白的？").
+                MoveKeyframe(-1)
             }
             .onPreferenceChange(HoldsPlatformView.self) { holds in
                 MainActor.assumeIsolated { platformView = holds }

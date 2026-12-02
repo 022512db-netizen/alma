@@ -56,6 +56,7 @@ struct MermaidBlockView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HighlightedCode(code: code, language: "mermaid", streaming: false).padding(12)
                     }
+                    .holdsPlatformView()
                 } else {
                     diagram
                 }

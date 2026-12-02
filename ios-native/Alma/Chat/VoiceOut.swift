@@ -560,7 +560,7 @@ struct SpeakButton: View {
                 case .idle:
                     Image(systemName: "speaker.wave.2")
                 case .loading:
-                    ProgressView().controlSize(.mini)
+                    Spinner(size: .mini)
                 case .speaking:
                     Image(systemName: "stop.fill")
                 }

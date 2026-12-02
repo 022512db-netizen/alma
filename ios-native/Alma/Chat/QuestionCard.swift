@@ -51,7 +51,7 @@ struct PendingQuestionCard: View {
                 Spacer()
                 Button { submit(answers) } label: {
                     HStack(spacing: 6) {
-                        if sending { ProgressView().controlSize(.mini).tint(.white) }
+                        if sending { Spinner(size: .mini, tint: .white) }
                         Text("Submit").font(.subheadline.weight(.semibold))
                     }
                     .foregroundStyle(.white)
@@ -143,9 +143,10 @@ private struct QuestionBlock: View {
                             .frame(width: 18)
                         Group {
                             if question.isSecret {
-                                SecureField("Something else…", text: $answer.custom)
+                                // UIKit fields: the send ripple leaves their row still.
+                                SecureField("Something else…", text: $answer.custom).holdsPlatformView()
                             } else {
-                                TextField("Something else…", text: $answer.custom, axis: .vertical).lineLimit(1...4)
+                                TextField("Something else…", text: $answer.custom, axis: .vertical).lineLimit(1...4).holdsPlatformView()
                             }
                         }
                         .font(.subheadline)
@@ -310,7 +311,7 @@ struct AnsweredQuestionCard: View {
     @ViewBuilder private var statusTag: some View {
         if waiting {
             HStack(spacing: 5) {
-                ProgressView().controlSize(.mini)
+                Spinner(size: .mini)
                 Text("Waiting…").font(.caption2).foregroundStyle(.secondary)
             }
         } else if skipped {

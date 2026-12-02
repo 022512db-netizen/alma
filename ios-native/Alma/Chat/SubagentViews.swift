@@ -245,7 +245,7 @@ struct SubagentDetailView: View {
     private func statusLine(_ call: SubagentCall, running: Bool) -> some View {
         HStack(spacing: 6) {
             if running {
-                ProgressView().controlSize(.mini)
+                Spinner(size: .mini)
                 Text(model?.live == true ? "Working" : "Running")
             } else if call.interrupted {
                 Image(systemName: "pause.circle.fill")
@@ -290,7 +290,7 @@ struct SubagentDetailView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    if model?.resuming == true { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
+                    if model?.resuming == true { Spinner(size: .mini) } else { Image(systemName: "arrow.clockwise") }
                     Text(model?.resuming == true ? "Resuming…" : "Resume")
                 }
                 .font(.subheadline.weight(.semibold))
@@ -322,7 +322,7 @@ struct SubagentDetailView: View {
             }
         } else if model?.loaded != true || running {
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
+                Spinner(size: .small)
                 Text(model?.loaded == true ? "Starting…" : "Loading…").font(.callout).foregroundStyle(Theme.Text.secondary)
             }
             .padding(.vertical, 8)
@@ -433,7 +433,7 @@ private struct SubagentRow: View {
         HStack(spacing: 12) {
             Group {
                 switch state {
-                case .running: ProgressView().controlSize(.small)
+                case .running: Spinner(size: .small)
                 case .interrupted: Image(systemName: "pause.circle")
                 case .failed: Image(systemName: "xmark.circle").foregroundStyle(Theme.Text.destructive)
                 case .done: Image(systemName: "checkmark.circle")

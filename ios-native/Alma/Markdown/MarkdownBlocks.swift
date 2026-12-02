@@ -367,6 +367,7 @@ extension MarkdownUI.Theme {
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 1))
             }
+            .holdsPlatformView()
         }
         .tableCell { cfg in
             cfg.label
@@ -440,6 +441,7 @@ struct CodeBlockView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(12)
             }
+            .holdsPlatformView()
         }
         .background(Theme.Surface.codeBlock)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
