@@ -335,7 +335,10 @@ func (a *App) toastCards(c *ui.Context, p *theme.Palette) {
 	}
 	// On the home screen only, once a model is connected: there its top
 	// right is empty, where in a thread it would cover the newest message.
-	if a.cvRoute() == "" && !a.cv.provNone && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
+	// Only the chat on screen's: with another computer's chat shown, this
+	// computer's toasts are drawn over it too, and its card would sit on
+	// top of the other one under the same key.
+	if a.rcFront() == a && a.cvRoute() == "" && !a.cv.provNone && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
 		a.toolModelReminder(c, p)
 	} else {
 		a.reminderIn = false

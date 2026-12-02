@@ -3,6 +3,7 @@
 package app
 
 import (
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -51,7 +52,8 @@ func TestE2EPmwPopup(t *testing.T) {
 		t.Fatal("the main window drew the menu too")
 	}
 	r := f.places[len(f.places)-1]
-	if r.Y+r.Height != 782 || r.Height <= pmwPadTop+pmwPadBottom || r.Width != int(a.menus.w+0.99)+2*pmwPadX {
+	// On the button's top, wherever the footer puts it (it sat at 782).
+	if top := int(math.Round(float64(a.menus.pmw.trig.Y))); r.Y+r.Height != top || r.Height <= pmwPadTop+pmwPadBottom || r.Width != int(a.menus.w+0.99)+2*pmwPadX {
 		t.Fatalf("window %+v for bubble %vx%v", r, a.menus.w, a.menus.pmw.bubH)
 	}
 	// Close it, then shoot it opening, open, hovered and closing.

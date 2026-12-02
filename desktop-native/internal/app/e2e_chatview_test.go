@@ -192,6 +192,11 @@ func TestE2EChatview(t *testing.T) {
 		a.navigate(meta)
 		loaded(meta)
 		settle(1500 * time.Millisecond)
+		// settle runs on the wall clock: on a busy machine its 1.5s held
+		// two frames, 16ms of the window's clock, and the meta row was
+		// still dimmed on the old thread's count. Its swap and rise take
+		// 70+160ms of the window's time.
+		step(400 * time.Millisecond)
 		tt.Move(10, 400)
 		settle(400 * time.Millisecond)
 		shot(t, tt, name("cv-3-meta"))
