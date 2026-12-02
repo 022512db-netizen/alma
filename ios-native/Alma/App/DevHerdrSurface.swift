@@ -198,13 +198,24 @@ enum DevHerdrFixture {
             tabs.append(tab("t9", "w2", 3, "Try Antigravity", "done"))
             panes.append(pane("p9", "t9", "w2", "agy", "done", "/Users/me/magpie", "测试一下"))
         }
+        var spaces: [JSONValue] = [
+            ["workspace_id": "w1", "label": "alma", "tab_count": 5],
+            ["workspace_id": "w2", "label": "magpie", "tab_count": 2],
+            ["workspace_id": "w3", "label": "website", "tab_count": 1],
+        ]
+        // ALMA_DEV_HERDR_SPACES=1: a Mac with many workspaces, for the
+        // workspace styles (chips, cards, deck); one waits on you.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SPACES"] == "1" {
+            for (i, name) in ["nextai-translator", "x-rewind", "x-hands", "naive-ai", "glean", "airpods", "cumora"].enumerated() {
+                let ws = "w\(i + 4)", status = i == 4 ? "blocked" : i == 1 ? "working" : "idle"
+                spaces.append(["workspace_id": .string(ws), "label": .string(name), "tab_count": 1])
+                tabs.append(tab("ts\(i)", ws, 1, name, status))
+                panes.append(pane("ps\(i)", "ts\(i)", ws, "claude", status, "/Users/me/" + name, "Look around " + name))
+            }
+        }
         return [
             "version": "0.9.0",
-            "workspaces": [
-                ["workspace_id": "w1", "label": "alma", "tab_count": 5],
-                ["workspace_id": "w2", "label": "magpie", "tab_count": 2],
-                ["workspace_id": "w3", "label": "website", "tab_count": 1],
-            ],
+            "workspaces": .array(spaces),
             "tabs": .array(tabs),
             "panes": .array(panes),
         ]

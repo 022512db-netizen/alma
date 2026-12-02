@@ -242,3 +242,10 @@
 "Rewind the chat and its code to before a message" = "把对话和代码回退到某条消息之前";
 "Translate" = "翻译";
 "Hide translation" = "收起翻译";
+"Workspace Style" = "工作区样式";
+"Chips" = "标签";
+"Cards" = "卡片";
+"Deck" = "牌堆";
+"needs you" = "等你";
+"All Workspaces" = "全部工作区";
+"Selected" = "已选中";

@@ -118,6 +118,7 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     /// Every tab under its workspace instead of Working and Settled.
     @AppStorage("agents.groupByWorkspace") private var byWorkspace = false
+    @AppStorage("agents.workspaceStyle") private var workspaceStyle = WorkspaceStyle.chips
     /// The one paired computer whose agents are listed, or empty for all.
     @AppStorage("agents.computer") private var computerFilter = ""
     /// Every listed computer's agents as one; a space's page lists its
@@ -408,7 +409,7 @@ struct AgentsHomeView: View {
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
-                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter) { muteButton($0) }
+                        workspaces(snapshot)
                     }
                 }
                 .textCase(nil)
@@ -1306,6 +1307,13 @@ struct AgentsHomeView: View {
         Button(byWorkspace ? "Group by Status" : "Group by Workspace", systemImage: byWorkspace ? "circle.dotted" : "square.stack") {
             byWorkspace.toggle()
         }
+        if workspaceID == nil, snapshot.workspaces.count > 1 {
+            Menu(String(localized: "Workspace Style"), systemImage: workspaceStyle.icon) {
+                Picker(String(localized: "Workspace Style"), selection: $workspaceStyle.animation(Motion.snappy)) {
+                    ForEach(WorkspaceStyle.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+                }
+            }
+        }
         // Chats move within their workspace.
         Button("Reorder Chats", systemImage: "line.3.horizontal") {
             chatSort = .herdr
@@ -1419,6 +1427,20 @@ struct AgentsHomeView: View {
     private func current(_ snapshot: HerdrSnapshot) -> HerdrWorkspace? { snapshot.workspace(workspaceID ?? selected) }
 
     private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces(sortedBy: spaceSort) }
+
+    /// The workspaces above the list, as the user chose to see them
+    /// (More › Workspace Style).
+    @ViewBuilder
+    private func workspaces(_ snapshot: HerdrSnapshot) -> some View {
+        switch workspaceStyle {
+        case .chips:
+            WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter) { muteButton($0) }
+        case .cards:
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort), selected: $selected, inset: boxGutter) { muteButton($0) }
+        case .deck:
+            WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort), selected: $selected, inset: boxGutter) { muteButton($0) }
+        }
+    }
 
     private func sortMenu(_ title: String, selection: Binding<AgentSort>) -> some View {
         Menu(title, systemImage: "arrow.up.arrow.down") {

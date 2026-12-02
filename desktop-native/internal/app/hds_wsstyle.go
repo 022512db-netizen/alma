@@ -1,0 +1,479 @@
+package app
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The workspace filter above the herdr list comes in three looks, chosen
+// from the sidebar's More menu and kept in alma.herdr.workspaceStyle (iOS
+// and Android keep agents.workspaceStyle): the wrapped chips, a two-column
+// grid of cards, or a deck showing one card at a time. All three are
+// quiet: flat foreground tints, hairline borders, a serif letter; colour
+// only in the waiting dot.
+const (
+	hdsWsChips = "chips"
+	hdsWsCards = "cards"
+	hdsWsDeck  = "deck"
+
+	hdsWsStylePref = "alma.herdr.workspaceStyle"
+	// hdsWsCardsFolded is how many cards show before "N more".
+	hdsWsCardsFolded = 6
+)
+
+var hdsWsCurve = ui.CubicBezier(.23, 1, .32, 1)
+
+func hdsWsStyleOK(s string) bool { return s == hdsWsChips || s == hdsWsCards || s == hdsWsDeck }
+
+// hdsWsStat is what a card says of its space.
+type hdsWsStat struct {
+	tabs, working int
+	waiting       bool
+}
+
+// hdsWsStats counts each space's tabs and working agents and finds the
+// ones waiting on you; "" is every space together.
+func hdsWsStats(snap herdr.Snapshot) map[string]hdsWsStat {
+	out := map[string]hdsWsStat{}
+	all := hdsWsStat{}
+	for _, ws := range snap.Workspaces {
+		st := out[ws.ID]
+		st.tabs = len(snap.SpaceTabs(ws))
+		all.tabs += st.tabs
+		out[ws.ID] = st
+	}
+	for _, pn := range snap.Panes {
+		if pn.Agent == "" {
+			continue
+		}
+		w := snap.SpaceOf(pn.WorkspaceID)
+		if w == nil {
+			continue
+		}
+		st := out[w.ID]
+		switch pn.AgentStatus {
+		case herdr.StatusWorking:
+			st.working++
+			all.working++
+		case herdr.StatusBlocked:
+			st.waiting = true
+			all.waiting = true
+		}
+		out[w.ID] = st
+	}
+	all.waiting = false // All is never the one asking
+	out[""] = all
+	return out
+}
+
+func hdsWsTabs(n int) string {
+	if n == 1 {
+		return i18n.T("herdr.sidebar.wsTabs_one", "{{count}} tab", "count", "1")
+	}
+	return i18n.T("herdr.sidebar.wsTabs_other", "{{count}} tabs", "count", strconv.Itoa(n))
+}
+
+// hdsWsLetter is a space's mark: the first letter of its name, upper-cased.
+func hdsWsLetter(label string) string {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return "·"
+	}
+	r, _ := utf8.DecodeRuneInString(label)
+	return string(unicode.ToUpper(r))
+}
+
+// hdsWorkspaces is the filter in the chosen look.
+func (a *App) hdsWorkspaces(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
+	switch a.hds.wsStyle {
+	case hdsWsCards:
+		a.hdsWsCards(c, p, sel, selected)
+	case hdsWsDeck:
+		a.hdsWsDeck(c, p, sel, selected)
+	default:
+		a.hdsWorkspaceBar(c, p, sel, selected)
+	}
+}
+
+func (a *App) hdsSetWsStyle(v string) {
+	a.hds.wsStyle = v
+	artPrefSet(hdsWsStylePref, v)
+}
+
+// hdsWsStyleItems are the More menu's three looks, the chosen one ticked.
+func (a *App) hdsWsStyleItems(c *ui.Context, p *theme.Palette) {
+	s := &a.hds
+	hdsSection(c, p, i18n.T("herdr.sidebar.wsStyle", "Workspace style"), 3.25)
+	for _, o := range []struct{ v, label string }{
+		{hdsWsChips, i18n.T("herdr.sidebar.wsStyleChips", "Chips")},
+		{hdsWsCards, i18n.T("herdr.sidebar.wsStyleCards", "Cards")},
+		{hdsWsDeck, i18n.T("herdr.sidebar.wsStyleDeck", "Deck")},
+	} {
+		cur := s.wsStyle
+		if !hdsWsStyleOK(cur) {
+			cur = hdsWsChips
+		}
+		var icon *ui.SVG
+		if cur == o.v {
+			icon = hdsICheck
+		}
+		b := ui.ButtonBase(c.Key("wsstyle-"+o.v)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(o.label)
+		if b.Hovered() {
+			b.Background(p.Muted)
+		}
+		// The tick sits where the other items' icons do, so the words line up.
+		b.Children(func() {
+			ui.Box(c).Size(13, 13).Shrink(0).Children(func() {
+				if icon != nil {
+					ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground.Alpha(0.75))
+				}
+			})
+			ui.Text(c, o.label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+		})
+		if b.Clicked() && s.moreMenu {
+			s.moreMenu = false
+			a.hdsSetWsStyle(o.v)
+		}
+	}
+}
+
+// hdsWsSpaces is All, then every space, in the chips' order.
+func hdsWsSpaces(snap herdr.Snapshot) []*herdr.Workspace {
+	out := []*herdr.Workspace{nil}
+	for i := range snap.Workspaces {
+		out = append(out, &snap.Workspaces[i])
+	}
+	return out
+}
+
+func hdsWsID(ws *herdr.Workspace) string {
+	if ws == nil {
+		return ""
+	}
+	return ws.ID
+}
+
+// hdsWsMenu opens a space's context menu, as its chip's.
+func (a *App) hdsWsMenu(sel hdsSel, b ui.Element, ws *herdr.Workspace) {
+	if ws == nil || !b.RightClicked() {
+		return
+	}
+	bb := b.Bounds()
+	x, y, _ := b.PointerPosition()
+	w := *ws
+	muted := sel.State.Muted != nil && sel.State.Muted[ws.ID]
+	a.hdsOpenCtx(&hdsCtxMenu{ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil})
+}
+
+// hdsWsPress is a card's press: a little smaller while held.
+func hdsWsPress(b ui.Element) {
+	sc := float32(1)
+	if b.Pressed() {
+		sc = .97
+	}
+	if sc = fadeValue(b, scaleKey{}, sc, 140*time.Millisecond); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+}
+
+func hdsWsSpin(c *ui.Context, p *theme.Palette, size float32) {
+	ic := ui.Icon(c, siLoaderCircle).Size(size, size).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+	g4Spin(ic, ic)
+}
+
+func hdsWsWaitDot(c *ui.Context) ui.Element {
+	return ui.Box(c).Size(5, 5).Shrink(0).Radius(2.5).Background(hdsOrange500)
+}
+
+func hdsWsBell(c *ui.Context, p *theme.Palette) {
+	ui.Icon(c, hdsIBellOff).Size(10, 10).Shrink(0).TextColor(p.Foreground.Alpha(0.32))
+}
+
+// hdsWsRecordBottom keeps where the filter ends, as the chips' bar does,
+// for the header that looks at it.
+func (a *App) hdsWsRecordBottom(e ui.Element) {
+	if r := e.LayoutBounds(); r.H > 0 {
+		a.hds.barBottom, a.hds.barIn = r.Y+r.H, true
+	}
+}
+
+// ---- Cards ----
+
+func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	stats := hdsWsStats(snap)
+	spaces := hdsWsSpaces(snap)
+	shown := spaces
+	more := 0
+	if !s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
+		shown = append([]*herdr.Workspace{}, spaces[:hdsWsCardsFolded]...)
+		in := false
+		for _, w := range shown {
+			if hdsWsID(w) == selected {
+				in = true
+			}
+		}
+		if !in {
+			for _, w := range spaces {
+				if hdsWsID(w) == selected {
+					shown[hdsWsCardsFolded-1] = w
+				}
+			}
+		}
+		more = len(spaces) - hdsWsCardsFolded
+	}
+	col := ui.Column(c.Key("hds-chips")).Shrink(0).Gap(6).Padding(2, 0)
+	a.hdsWsRecordBottom(col)
+	col.Children(func() {
+		for i := 0; i < len(shown); i += 2 {
+			ui.Row(c.Key(fmt.Sprintf("wsrow-%d", i/2))).FillWidth().Gap(6).Children(func() {
+				a.hdsWsCard(c, p, sel, shown[i], selected, stats)
+				if i+1 < len(shown) {
+					a.hdsWsCard(c, p, sel, shown[i+1], selected, stats)
+				} else {
+					ui.Box(c).Grow(1).Shrink(1).Basis(0).MinWidth(0)
+				}
+			})
+		}
+		if more > 0 || s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
+			label := i18n.T("herdr.sidebar.wsLess", "Show less")
+			if !s.wsCardsOpen {
+				label = i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", strconv.Itoa(more))
+			}
+			b := ui.ButtonBase(c.Key("wsmore")).AlignSelf(ui.Center).Height(22).Padding(0, 8).Radius(radiusSm).Label(label)
+			fg := p.Foreground.Alpha(0.42)
+			if b.Hovered() {
+				fg = p.Foreground.Alpha(0.75)
+			}
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Children(func() {
+				ui.Text(c, label).FontSize(11.5).LineHeight(1.4).TextColor(fg).NoWrap()
+			})
+			if b.Clicked() {
+				s.wsCardsOpen = !s.wsCardsOpen
+			}
+		}
+	})
+}
+
+func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, selected string, stats map[string]hdsWsStat) {
+	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.all", "All")
+	if ws != nil {
+		label = ws.Label
+	}
+	on := id == selected
+	st := stats[id]
+	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
+
+	b := ui.ButtonBase(c.Key("wscard:"+id)).Grow(1).Shrink(1).Basis(0).MinWidth(0).Height(46).Radius(9).
+		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(label)
+	hov := b.Hovered()
+	bg, edge := p.Foreground.Alpha(0.03), p.Foreground.Alpha(0.07)
+	switch {
+	case on:
+		bg, edge = p.Foreground.Alpha(0.07), p.Foreground.Alpha(0.3)
+	case hov:
+		edge = p.Foreground.Alpha(0.14)
+	}
+	b.Background(bg).Border(1, edge).Transition(colorFade(200 * time.Millisecond))
+	hdsWsPress(b)
+	name, mark := p.Foreground.Alpha(0.78), p.Foreground.Alpha(0.6)
+	markEdge := p.Foreground.Alpha(0.1)
+	if on {
+		name, mark, markEdge = p.Foreground, p.Foreground.Alpha(0.95), p.Foreground.Alpha(0.25)
+	}
+	name = fadeColor(b, fgKey{}, name, 200*time.Millisecond)
+	b.Children(func() {
+		ui.Box(c).Size(24, 24).Shrink(0).Radius(6).Border(1, markEdge).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if ws == nil {
+				ui.Icon(c, hdsILayers).Size(12, 12).TextColor(mark)
+				return
+			}
+			ui.Text(c, hdsWsLetter(label)).Font(theme.FontSerif).FontSize(14).LineHeight(1).TextColor(mark).NoWrap()
+		})
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+			ui.Row(c).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(500).LineHeight(1.35).TextColor(name).MaxLines(1).Ellipsis("…")
+				if muted {
+					hdsWsBell(c, p)
+				}
+			})
+			ui.Row(c).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, hdsWsTabs(st.tabs)).Shrink(1).MinWidth(0).FontSize(10.5).LineHeight(1.35).TextColor(p.Foreground.Alpha(0.38)).MaxLines(1).Ellipsis("…")
+				if st.working > 0 {
+					hdsWsSpin(c, p, 9)
+					ui.Text(c, strconv.Itoa(st.working)).Shrink(0).FontSize(10.5).LineHeight(1.35).TextColor(p.Foreground.Alpha(0.38)).NoWrap()
+				}
+			})
+		})
+		if st.waiting {
+			hdsWsWaitDot(c).Absolute().Top(8).Right(8).PassThrough()
+		}
+	})
+	if b.Clicked() && sel.Host != nil {
+		a.hdsSetProject(sel.Host.ID, id)
+	}
+	a.hdsWsMenu(sel, b, ws)
+}
+
+// ---- Deck ----
+
+func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	stats := hdsWsStats(snap)
+	spaces := hdsWsSpaces(snap)
+	at := 0
+	for i, w := range spaces {
+		if hdsWsID(w) == selected {
+			at = i
+		}
+	}
+	step := func(d int) {
+		if sel.Host == nil || len(spaces) == 0 {
+			return
+		}
+		n := len(spaces)
+		a.hdsSetProject(sel.Host.ID, hdsWsID(spaces[((at+d)%n+n)%n]))
+	}
+	ws := spaces[at]
+	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.wsAll", "All workspaces")
+	if ws != nil {
+		label = ws.Label
+	}
+	st := stats[id]
+	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
+	const cardH = 80
+
+	col := ui.Column(c.Key("hds-chips")).Shrink(0).Gap(10).Padding(4, 0, 2, 0)
+	a.hdsWsRecordBottom(col)
+	col.Children(func() {
+		ui.Box(c.Key("deck")).FillWidth().Height(cardH + 10).Shrink(0).Children(func() {
+			// Two hairline edges under the card: the rest of the deck.
+			if len(spaces) > 2 {
+				ui.Box(c).Absolute().Left(16).Right(16).Top(10).Height(cardH).Radius(11).Border(1, p.Foreground.Alpha(0.07)).Background(p.Sidebar).PassThrough()
+			}
+			if len(spaces) > 1 {
+				ui.Box(c).Absolute().Left(8).Right(8).Top(5).Height(cardH).Radius(11).Border(1, p.Foreground.Alpha(0.08)).Background(p.Sidebar).PassThrough()
+			}
+			b := ui.ButtonBase(c.Key("deckcard")).Absolute().Left(0).Right(0).Top(0).Height(cardH).Radius(11).Label(label).
+				Background(hdsDeckFill(p)).Padding(12, 14, 11, 14).Justify(ui.SpaceBetween)
+			edge := p.Foreground.Alpha(0.12)
+			if b.Hovered() {
+				edge = p.Foreground.Alpha(0.2)
+			}
+			b.Border(1, edge).Transition(colorFade(200 * time.Millisecond))
+			hdsWsPress(b)
+			b.Children(func() {
+				// Keyed by the space, so a new card fades in, rising a little.
+				ui.Column(c.Key("face:" + id)).FillWidth().FillHeight().Justify(ui.SpaceBetween).
+					Transition(ui.ElementTransition{Enter: &ui.Motion{Y: 4, Animation: &ui.Animation{Duration: 220 * time.Millisecond, Ease: hdsWsCurve}}}).
+					Children(func() {
+						ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Baseline).Children(func() {
+							ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).Font(theme.FontSerif).FontSize(20).LineHeight(1.2).
+								TextColor(p.Foreground.Alpha(0.95)).MaxLines(1).Ellipsis("…")
+							ui.Text(c, fmt.Sprintf("%02d / %02d", at, len(spaces)-1)).Shrink(0).Font(theme.FontSerif).FontSize(11).
+								TextColor(p.Foreground.Alpha(0.32)).NoWrap()
+						})
+						ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+							meta := p.Foreground.Alpha(0.45)
+							ui.Text(c, hdsWsTabs(st.tabs)).Shrink(0).FontSize(11).LineHeight(1.3).TextColor(meta).NoWrap()
+							if st.working > 0 {
+								ui.Row(c).Shrink(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+									hdsWsSpin(c, p, 10)
+									ui.Text(c, i18n.T("herdr.sidebar.wsWorking", "{{count}} working", "count", strconv.Itoa(st.working))).Shrink(1).MinWidth(0).
+										FontSize(11).LineHeight(1.3).TextColor(meta).MaxLines(1).Ellipsis("…")
+								})
+							}
+							if st.waiting {
+								ui.Row(c).Shrink(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+									hdsWsWaitDot(c)
+									ui.Text(c, i18n.T("herdr.sidebar.needsYou", "Needs you")).Shrink(1).MinWidth(0).
+										FontSize(11).LineHeight(1.3).TextColor(meta).MaxLines(1).Ellipsis("…")
+								})
+							}
+							if muted {
+								hdsWsBell(c, p)
+							}
+						})
+					})
+			})
+			// A sideways swipe deals the next card, or the one before.
+			if dx, _, ok := b.Dragged(); ok {
+				s.deckDX += dx
+			}
+			if vx, _, ok := b.DragEnded(); ok {
+				switch {
+				case s.deckDX < -24 || vx < -400:
+					step(1)
+				case s.deckDX > 24 || vx > 400:
+					step(-1)
+				}
+				s.deckDX = 0
+			}
+			switch {
+			case b.Focused() && c.Shortcut(0, ui.KeyRight):
+				step(1)
+			case b.Focused() && c.Shortcut(0, ui.KeyLeft):
+				step(-1)
+			case b.Clicked():
+				step(1)
+			}
+			a.hdsWsMenu(sel, b, ws)
+		})
+		// The pips: one per space, the open one long, the waiting ones warm.
+		ui.Row(c.Key("pips")).AlignSelf(ui.Center).Gap(2).AlignItems(ui.Center).Children(func() {
+			for i, w := range spaces {
+				wid := hdsWsID(w)
+				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(10, 12).Justify(ui.Center).AlignItems(ui.Center).Label(hdsWsPipLabel(w))
+				col := p.Foreground.Alpha(0.16)
+				wdt := float32(4)
+				switch {
+				case i == at:
+					col, wdt = p.Foreground.Alpha(0.6), 12
+				case stats[wid].waiting:
+					col = hdsOrange500
+				case pb.Hovered():
+					col = p.Foreground.Alpha(0.35)
+				}
+				if i == at {
+					pb.Width(16)
+				}
+				wdt = pb.AnimateWith("w", wdt, 200*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1))
+				col = fadeColor(pb, fgKey{}, col, 200*time.Millisecond)
+				pb.Children(func() {
+					ui.Box(c).Height(4).Width(wdt).Radius(2).Background(col)
+				})
+				if pb.Clicked() && sel.Host != nil {
+					a.hdsSetProject(sel.Host.ID, wid)
+				}
+			}
+		})
+	})
+}
+
+func hdsWsPipLabel(ws *herdr.Workspace) string {
+	if ws == nil {
+		return i18n.T("herdr.sidebar.wsAll", "All workspaces")
+	}
+	return ws.Label
+}
+
+// hdsDeckFill is the top card's face: a step above the sidebar, flat and
+// opaque, so the cards under it do not show through.
+func hdsDeckFill(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Sidebar.Mix(p.Foreground, 0.05)
+	}
+	return p.Background
+}

@@ -1,0 +1,336 @@
+import SwiftUI
+
+/// How the Agents home shows its workspaces above the list: the chips it
+/// always had, a two-column grid of cards, or a deck of one card at a time.
+/// The same choice exists on desktop and Android ("agents.workspaceStyle").
+enum WorkspaceStyle: String, CaseIterable, Identifiable {
+    case chips, cards, deck
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .chips: String(localized: "Chips")
+        case .cards: String(localized: "Cards")
+        case .deck: String(localized: "Deck")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .chips: "capsule"
+        case .cards: "square.grid.2x2"
+        case .deck: "rectangle.stack"
+        }
+    }
+}
+
+/// What a card shows of a workspace, or of All (`ws == nil`).
+struct WorkspaceFace: Identifiable, Equatable {
+    var id: String
+    var label: String
+    var ws: HerdrWorkspace?
+    var tabs: Int
+    var working: Int
+    var waiting: Bool
+    var muted: Bool
+
+    /// The serif letter on the card.
+    var mono: String {
+        guard let first = label.first else { return "" }
+        return String(first).uppercased()
+    }
+
+    var tabsText: String {
+        tabs == 1 ? String(localized: "1 tab") : String(localized: "\(tabs) tabs")
+    }
+
+    /// All, then each workspace in the bar's order.
+    static func all(_ snapshot: HerdrSnapshot, muted: Set<String>, sort: AgentSort) -> [WorkspaceFace] {
+        let agents = snapshot.panes.filter { $0.agent != nil }
+        var faces = [WorkspaceFace(
+            id: "", label: String(localized: "All"), ws: nil, tabs: snapshot.tabs.count,
+            working: agents.filter { $0.agentStatus == .working }.count,
+            waiting: agents.contains { $0.agentStatus == .blocked }, muted: false
+        )]
+        for ws in snapshot.workspaces(sortedBy: sort) {
+            let ids = Set(ws.ids)
+            let mine = agents.filter { ids.contains($0.workspaceID) }
+            faces.append(WorkspaceFace(
+                id: ws.id, label: ws.label, ws: ws,
+                tabs: snapshot.tabs.filter { ids.contains($0.workspaceID) }.count,
+                working: mine.filter { $0.agentStatus == .working }.count,
+                waiting: mine.contains { $0.agentStatus == .blocked },
+                muted: ws.ids.contains(where: muted.contains)
+            ))
+        }
+        return faces
+    }
+}
+
+/// The cards' quiet ink: the text colour at low opacity, so the cards are
+/// flat and monochrome in both themes; only an agent waiting on you is in
+/// colour.
+private enum Ink {
+    static func fill(_ on: Bool) -> Color { Theme.Text.primary.opacity(on ? 0.07 : 0.03) }
+    static func edge(_ on: Bool) -> Color { Theme.Text.primary.opacity(on ? 0.30 : 0.07) }
+    static let hairline: CGFloat = 0.75
+    static let waiting = AgentStatus.blocked.color
+    /// Strong ease-out (UI motion rule), for the deck's card coming in.
+    static let swap = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
+}
+
+/// Two columns of flat cards: a serif letter, the name, its tabs and how
+/// many agents work there. Six show until asked for the rest; the chosen
+/// one is always among them.
+struct WorkspaceCards<Menu: View>: View {
+    let faces: [WorkspaceFace]
+    @Binding var selected: String
+    var inset: CGFloat = Theme.Spacing.gutter
+    @ViewBuilder var menu: (HerdrWorkspace) -> Menu
+    @State private var expanded = false
+
+    private static var folded: Int { 6 }
+
+    private var shown: [WorkspaceFace] {
+        guard !expanded, faces.count > Self.folded else { return faces }
+        var list = Array(faces.prefix(Self.folded))
+        if !list.contains(where: { $0.id == selected }), let chosen = faces.first(where: { $0.id == selected }) {
+            list[Self.folded - 1] = chosen
+        }
+        return list
+    }
+
+    var body: some View {
+        let shown = shown
+        VStack(spacing: 6) {
+            ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { i in
+                HStack(spacing: 6) {
+                    tile(shown[i])
+                    if i + 1 < shown.count {
+                        tile(shown[i + 1])
+                    } else {
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            if faces.count > Self.folded {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { expanded.toggle() }
+                } label: {
+                    Text(expanded ? String(localized: "Show Less") : String(localized: "\(faces.count - Self.folded) More"))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, inset)
+        .padding(.vertical, 2)
+    }
+
+    private func tile(_ f: WorkspaceFace) -> some View {
+        let on = selected == f.id
+        return Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { selected = f.id }
+        } label: {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Theme.Text.primary.opacity(on ? 0.25 : 0.10), lineWidth: Ink.hairline)
+                    .frame(width: 24, height: 24)
+                    .overlay {
+                        if f.ws == nil {
+                            Image(systemName: "square.stack").font(.system(size: 11, weight: .medium))
+                        } else {
+                            Text(f.mono).font(.system(size: 14, design: .serif))
+                        }
+                    }
+                    .foregroundStyle(on ? Theme.Text.primary : Theme.Text.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(f.label)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(on ? Theme.Text.primary : Theme.Text.primary.opacity(0.8))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if f.muted {
+                            Image(systemName: "bell.slash").font(.system(size: 9)).foregroundStyle(Theme.Text.tertiary)
+                        }
+                    }
+                    HStack(spacing: 4) {
+                        Text(f.tabsText)
+                        if f.working > 0 {
+                            AgentWorkingIndicator(size: 10)
+                            Text("\(f.working)").monospacedDigit()
+                        }
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, 10)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Ink.fill(on)))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Ink.edge(on), lineWidth: Ink.hairline))
+            .overlay(alignment: .topTrailing) {
+                if f.waiting {
+                    Circle().fill(Ink.waiting).frame(width: 5, height: 5).padding(9)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .animation(.easeOut(duration: 0.18), value: on)
+        }
+        .buttonStyle(PressableStyle(scale: 0.97, dim: 1))
+        .contextMenu { if let ws = f.ws { menu(ws) } }
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// One workspace at a time, the others stacked behind it as two hairline
+/// edges; a row of pips below says where in the deck it is. Swipe or tap
+/// the card for the next, tap a pip to jump.
+struct WorkspaceDeck<Menu: View>: View {
+    let faces: [WorkspaceFace]
+    @Binding var selected: String
+    var inset: CGFloat = Theme.Spacing.gutter
+    @ViewBuilder var menu: (HerdrWorkspace) -> Menu
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static var cardHeight: CGFloat { 80 }
+
+    private var index: Int { faces.firstIndex { $0.id == selected } ?? 0 }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ZStack(alignment: .top) {
+                edge(inset: 16, offset: 10)
+                edge(inset: 8, offset: 5)
+                if faces.indices.contains(index) {
+                    card(faces[index], at: index)
+                        .id(faces[index].id)
+                        .transition(.asymmetric(
+                            insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)),
+                            removal: .opacity
+                        ))
+                }
+            }
+            .frame(height: Self.cardHeight + 10, alignment: .top)
+            pips
+        }
+        .padding(.horizontal, inset)
+        .padding(.vertical, 2)
+    }
+
+    private func edge(inset: CGFloat, offset: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(Theme.Surface.background)
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.Text.primary.opacity(0.07), lineWidth: Ink.hairline))
+            .frame(height: Self.cardHeight)
+            .padding(.horizontal, inset)
+            .offset(y: offset)
+    }
+
+    private func card(_ f: WorkspaceFace, at i: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(f.ws == nil ? String(localized: "All Workspaces") : f.label)
+                    .font(.system(size: 20, design: .serif))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                Text(String(format: "%02d / %02d", i, max(faces.count - 1, 0)))
+                    .font(.system(size: 11, design: .serif))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .monospacedDigit()
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                Text(f.tabsText)
+                if f.working > 0 {
+                    HStack(spacing: 5) {
+                        AgentWorkingIndicator(size: 10)
+                        Text(String(localized: "\(f.working) working"))
+                    }
+                }
+                if f.waiting {
+                    HStack(spacing: 5) {
+                        Circle().fill(Ink.waiting).frame(width: 5, height: 5)
+                        Text(String(localized: "needs you"))
+                    }
+                }
+                if f.muted {
+                    Image(systemName: "bell.slash").font(.system(size: 10)).foregroundStyle(Theme.Text.tertiary)
+                }
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(Theme.Text.secondary)
+            .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.cardHeight)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.Personal.entryCard))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.Text.primary.opacity(0.12), lineWidth: Ink.hairline))
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .onTapGesture { step(1) }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { g in
+                let dx = g.translation.width
+                guard abs(dx) > 30, abs(dx) > abs(g.translation.height) else { return }
+                step(dx < 0 ? 1 : -1)
+            }
+        )
+        .contextMenu { if let ws = f.ws { menu(ws) } }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: step(1)
+            case .decrement: step(-1)
+            @unknown default: break
+            }
+        }
+    }
+
+    private var pips: some View {
+        HStack(spacing: 0) {
+            ForEach(faces) { f in
+                let on = f.id == selected
+                Capsule()
+                    .fill(on ? Theme.Text.primary.opacity(0.6) : f.waiting ? Ink.waiting : Theme.Text.primary.opacity(0.16))
+                    .frame(width: on ? 12 : 4, height: 4)
+                    .padding(.horizontal, 3)
+                    .frame(height: 16)
+                    .contentShape(Rectangle())
+                    .onTapGesture { go(to: f.id) }
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.timingCurve(0.77, 0, 0.175, 1, duration: 0.2), value: selected)
+    }
+
+    private func step(_ d: Int) {
+        guard faces.count > 1 else { return }
+        let n = faces.count
+        go(to: faces[((index + d) % n + n) % n].id)
+    }
+
+    private func go(to id: String) {
+        guard id != selected else { return }
+        Haptics.selection()
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Ink.swap) { selected = id }
+    }
+}

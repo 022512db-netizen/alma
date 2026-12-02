@@ -697,6 +697,11 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			s.byWorkspace = !s.byWorkspace
 			hdsPrefFlag("alma.herdr.groupByWorkspace", s.byWorkspace)
 		}
+		if len(sel.State.Snapshot.Workspaces) > 1 {
+			hdsPopSep(c, p)
+			a.hdsWsStyleItems(c, p)
+			hdsPopSep(c, p)
+		}
 		if hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.sidebar.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.moreMenu {
 			s.moreMenu = false
 			switch {
@@ -1026,7 +1031,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 
 	if len(snap.Workspaces) > 1 {
 		hdsWorkspaceBarHead(c, p)
-		a.hdsWorkspaceBar(c, p, sel, pid)
+		a.hdsWorkspaces(c, p, sel, pid)
 	}
 	s.trayBlocked, s.trayDone = len(hdsUnits(needs)), hdsDoneUnread(list)
 	s.trayDoneID, s.trayDoneTime = "", 0

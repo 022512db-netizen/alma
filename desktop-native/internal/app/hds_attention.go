@@ -43,6 +43,10 @@ func (a *App) hdsPrefs() {
 	s.workingFolded = flag("alma.herdr.workingFolded")
 	s.settledFolded = flag("alma.herdr.settledFolded")
 	s.byWorkspace = flag("alma.herdr.groupByWorkspace")
+	artPrefGet(hdsWsStylePref, &s.wsStyle)
+	if !hdsWsStyleOK(s.wsStyle) {
+		s.wsStyle = hdsWsChips
+	}
 	s.pinnedFolded = flag("alma.herdr.pinnedFolded")
 	s.yesterdayFolded = flag("alma.herdr.yesterdayFolded")
 	s.weekFolded = flag("alma.herdr.weekFolded")

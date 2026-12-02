@@ -1,0 +1,126 @@
+//go:build e2e
+
+package app
+
+// The workspace filter's three looks (hds_wsstyle.go), chosen from the
+// sidebar's More menu: chips, a grid of cards that folds after six, and a
+// deck that deals the next space on a click.
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+)
+
+func hdsWsStyleSnapshot(s string) string {
+	var snap map[string]any
+	if err := json.Unmarshal([]byte(s), &snap); err != nil {
+		panic(err)
+	}
+	wss, _ := snap["workspaces"].([]any)
+	tabs, _ := snap["tabs"].([]any)
+	panes, _ := snap["panes"].([]any)
+	for i, w := range []struct{ label, status string }{
+		{"herdr", "working"}, {"magpie", "blocked"}, {"mygo", "idle"}, {"website", "working"}, {"relay", "idle"}, {"tokenspeed", "idle"},
+	} {
+		ws, tab, pane := fmt.Sprintf("w%d", i+2), fmt.Sprintf("t%d", i+10), fmt.Sprintf("p%d", i+10)
+		wss = append(wss, map[string]any{"workspace_id": ws, "label": w.label, "tab_count": 1})
+		tabs = append(tabs, map[string]any{"tab_id": tab, "workspace_id": ws, "number": 1, "label": "claude", "agent_status": w.status})
+		panes = append(panes, map[string]any{"pane_id": pane, "workspace_id": ws, "tab_id": tab, "cwd": "/Users/me/code/" + w.label,
+			"agent": "claude", "agent_status": w.status, "terminal_title_stripped": "Work on " + w.label,
+			"agent_session": map[string]any{"agent": "claude", "kind": "session", "value": "s-" + pane}})
+	}
+	snap["workspaces"], snap["tabs"], snap["panes"] = wss, tabs, panes
+	b, _ := json.Marshal(snap)
+	return string(b)
+}
+
+func testE2EHdsWsStyle(t *testing.T, dark bool) {
+	scheme := map[bool]string{false: "light", true: "dark"}[dark]
+	hdcE2ESnapshot = hdsWsStyleSnapshot
+	t.Cleanup(func() { hdcE2ESnapshot = nil })
+	e := hdcE2ESetup(t, dark)
+	tt := e.tt
+	a := e.a
+	tt.Frame()
+	e.until(t, "the spaces", func() bool { return tt.HasText("tokenspeed") })
+	tt.Move(640, 5)
+	e.idle(600 * time.Millisecond)
+	if a.hds.wsStyle != hdsWsChips {
+		t.Fatalf("style %q, want chips by default", a.hds.wsStyle)
+	}
+	shot(t, tt, "hds-ws-chips-"+scheme)
+
+	pick := func(label, want string) {
+		t.Helper()
+		if err := tt.Click("More"); err != nil {
+			t.Fatal(err)
+		}
+		e.idle(400 * time.Millisecond)
+		if !tt.HasText("Workspace style") {
+			t.Fatalf("no style section in More: %q", tt.Texts())
+		}
+		shot(t, tt, "hds-ws-menu-"+want+"-"+scheme)
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		e.idle(600 * time.Millisecond)
+		if a.hds.wsStyle != want {
+			t.Fatalf("style %q, want %q", a.hds.wsStyle, want)
+		}
+		var saved string
+		artPrefGet(hdsWsStylePref, &saved)
+		if saved != want {
+			t.Fatalf("saved %q, want %q", saved, want)
+		}
+	}
+
+	// Cards: All and five spaces, then "2 more".
+	pick("Cards", hdsWsCards)
+	if !tt.HasText("2 more") {
+		t.Fatalf("no fold: %q", tt.Texts())
+	}
+	tt.Move(640, 5)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hds-ws-cards-"+scheme)
+	if err := tt.Click("2 more"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(500 * time.Millisecond)
+	if !tt.HasText("tokenspeed") || !tt.HasText("Show less") {
+		t.Fatalf("unfolded grid: %q", tt.Texts())
+	}
+	tt.Move(640, 5)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hds-ws-cards-open-"+scheme)
+	if err := tt.Click("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(500 * time.Millisecond)
+	shot(t, tt, "hds-ws-cards-magpie-"+scheme)
+
+	// Deck: the chosen space on top; a click deals the next one.
+	pick("Deck", hdsWsDeck)
+	r := e.find(t, "magpie")
+	if !tt.HasText("03 / 07") {
+		t.Fatalf("no index on the deck: %q", tt.Texts())
+	}
+	tt.Move(640, 5)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hds-ws-deck-"+scheme)
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	e.idle(500 * time.Millisecond)
+	if !tt.HasText("04 / 07") || !tt.HasText("mygo") {
+		t.Fatalf("the click dealt no next card: %q", tt.Texts())
+	}
+	tt.Move(640, 5)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hds-ws-deck-next-"+scheme)
+
+	// And back to the chips.
+	pick("Chips", hdsWsChips)
+}
+
+func TestE2EHdsWsStyleLight(t *testing.T) { testE2EHdsWsStyle(t, false) }
+func TestE2EHdsWsStyleDark(t *testing.T)  { testE2EHdsWsStyle(t, true) }

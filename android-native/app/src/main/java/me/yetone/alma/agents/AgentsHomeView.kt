@@ -24,6 +24,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -126,6 +131,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
     /** Every tab under its workspace instead of Working and Settled. */
     var byWorkspace by remember { mutableStateOf(Defaults.bool("agents.groupByWorkspace")) }
+    var workspaceStyle by remember { mutableStateOf(WorkspaceStyle.from(Defaults.string("agents.workspaceStyle"))) }
     /** The one paired computer whose agents are listed, or empty for all. */
     var computerFilter by remember { mutableStateOf(Defaults.string("agents.computer") ?: "") }
     var needsYouFolded by remember { mutableStateOf(Defaults.bool("agents.needsYouFolded")) }
@@ -641,6 +647,21 @@ fun AgentsHomeView(workspaceID: String? = null) {
                                     if (byWorkspace) "circle.dotted.circle" else "square.stack",
                                 ) { groupByWorkspace(!byWorkspace) },
                             )
+                            // How the workspaces above the list look: chips, a grid
+                            // of cards, or a deck showing one at a time.
+                            if (workspaceID == null) {
+                                add(
+                                    MenuItem(
+                                        "Workspace Style", "rectangle",
+                                        children = WorkspaceStyle.entries.map { style ->
+                                            MenuItem(style.title, style.icon, checked = workspaceStyle == style) {
+                                                workspaceStyle = style
+                                                Defaults.set("agents.workspaceStyle", style.raw)
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
                             // Chats move within their workspace.
                             add(
                                 MenuItem("Reorder Chats", "line.3.horizontal", enabled = snapshot.tabs.size >= 2) {
@@ -805,7 +826,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
         item("header") {
             if (workspaceID == null && snapshot.workspaces.size > 1) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    WorkspaceBar(snapshot, selected, spaceSort, agents?.muted ?: emptySet(), { ws -> muteItem(agents, ws, scope) }) { select(it) }
+                    val muted = agents?.muted ?: emptySet()
+                    val menu = { ws: HerdrWorkspace -> muteItem(agents, ws, scope) }
+                    when (workspaceStyle) {
+                        WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, menu) { select(it) }
+                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted), selected, menu) { select(it) }
+                        WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted), selected, menu) { select(it) }
+                    }
                 }
             }
         }
@@ -1408,6 +1435,264 @@ private fun WorkspaceBar(
         for (ws in snapshot.workspaces(spaceSort)) {
             key(ws.id) {
                 chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws), ws.ids.any { it in muted })
+            }
+        }
+    }
+}
+
+/** How the workspaces above the Agents list look ("agents.workspaceStyle"). */
+enum class WorkspaceStyle(val raw: String, val title: String, val icon: String) {
+    Chips("chips", "Chips", "tag"),
+    Cards("cards", "Cards", "square.stack"),
+    Deck("deck", "Deck", "rectangle");
+
+    companion object {
+        fun from(raw: String?) = entries.firstOrNull { it.raw == raw } ?: Chips
+    }
+}
+
+/** What a workspace card shows: All first, then each space in the bar's order. */
+private class SpaceFace(
+    val id: String,
+    val title: String,
+    val ws: HerdrWorkspace?,
+    val tabs: Int,
+    val working: Int,
+    val waiting: Boolean,
+    val muted: Boolean,
+)
+
+private fun spaceFaces(snapshot: HerdrSnapshot, sort: AgentSort, muted: Set<String>): List<SpaceFace> {
+    fun working(ids: Collection<String>?) = snapshot.panes.count { (ids == null || it.workspaceID in ids) && it.agent != null && it.agentStatus == AgentStatus.Working }
+    fun waiting(ids: Collection<String>?) = snapshot.panes.any { (ids == null || it.workspaceID in ids) && it.agentStatus == AgentStatus.Blocked }
+    val all = SpaceFace("", "All", null, snapshot.tabs.size, working(null), waiting(null), false)
+    return listOf(all) + snapshot.workspaces(sort).map { ws ->
+        val ids = ws.ids.toSet()
+        SpaceFace(ws.id, ws.label, ws, snapshot.tabs.count { it.workspaceID in ids }, working(ids), waiting(ids), ws.ids.any { it in muted })
+    }
+}
+
+private val SpaceSerif = FontFamily.Serif
+private val SpaceEase = androidx.compose.animation.core.CubicBezierEasing(.23f, 1f, .32f, 1f)
+
+private fun tabsText(n: Int) = if (n == 1) "1 tab" else "$n tabs"
+
+/** The serif first letter, in a hairline square; All has the stack mark. */
+@Composable
+private fun SpaceMonogram(face: SpaceFace, on: Boolean) {
+    val fg = Theme.Text.primary
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        Modifier.size(24.dp).clip(shape).border(1.dp, fg.copy(alpha = if (on) .25f else .10f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val tint = fg.copy(alpha = if (on) .95f else .6f)
+        if (face.ws == null) Sym("square.stack", 12.dp, tint)
+        else androidx.compose.material3.Text(
+            if (face.title.startsWith("~")) "~" else face.title.take(1).uppercase(),
+            style = IosFont.footnote.copy(fontFamily = SpaceSerif, fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+            color = tint,
+        )
+    }
+}
+
+/** Long-pressed, a card offers the chip's menu, lifted with the card. */
+@Composable
+private fun SpaceMenuHost(
+    item: MenuItem?,
+    shape: androidx.compose.ui.graphics.Shape,
+    onTap: () -> Unit,
+    face: @Composable (Modifier) -> Unit,
+) {
+    var shown by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
+    face(
+        Modifier.contextMenuAnchor(anchor)
+            .pressable(scale = .97f, onLongClick = if (item == null) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) { onTap() },
+    )
+    if (item != null) IosContextMenu(
+        shown, { shown = false }, listOf(item), anchor,
+        previewBackground = Color.Transparent, previewShape = shape, menuCentered = true,
+    ) { face(Modifier.fillMaxSize()) }
+}
+
+/** The workspaces as a two-column grid of quiet cards: flat, hairline-edged,
+ *  the chosen one a shade brighter. Six show until "more" is tapped; the
+ *  chosen one is always among them. */
+@Composable
+private fun WorkspaceCards(
+    faces: List<SpaceFace>,
+    selected: String,
+    menu: (HerdrWorkspace) -> MenuItem?,
+    select: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val limit = 6
+    val shown = when {
+        expanded || faces.size <= limit -> faces
+        faces.take(limit).any { it.id == selected } -> faces.take(limit)
+        else -> faces.take(limit - 1) + faces.filter { it.id == selected }
+    }
+    val fg = Theme.Text.primary
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = HomeMargin).animateContentSize(tween(220, easing = SpaceEase)),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (pair in shown.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (f in pair) key(f.id) {
+                    val on = f.id == selected
+                    val bg by androidx.compose.animation.animateColorAsState(fg.copy(alpha = if (on) .07f else .03f), tween(200), label = "tile")
+                    val edge by androidx.compose.animation.animateColorAsState(fg.copy(alpha = if (on) .30f else .07f), tween(200), label = "edge")
+                    SpaceMenuHost(f.ws?.let(menu), shape, { Haptics.selection(); select(f.id) }) { m ->
+                        Box(
+                            Modifier.weight(1f).then(m).clip(shape).background(bg).border(1.dp, edge, shape)
+                                .semantics { stateDescription = if (on) L10n.tr("Selected") else "" },
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SpaceMonogram(f, on)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        T(f.title, IosFont.footnote.medium, fg.copy(alpha = if (on) .95f else .78f), Modifier.weight(1f, fill = false), maxLines = 1)
+                                        if (f.muted) Sym("bell.slash", 10.dp, fg.copy(alpha = .3f))
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        T(tabsText(f.tabs), IosFont.caption2, fg.copy(alpha = .4f), maxLines = 1)
+                                        if (f.working > 0) {
+                                            Spinner(9.dp, fg.copy(alpha = .5f))
+                                            T("${f.working}", IosFont.caption2, fg.copy(alpha = .4f), maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                            if (f.waiting) Box(
+                                Modifier.align(Alignment.TopEnd).padding(9.dp).size(5.dp).clip(CircleShape).background(AgentStatus.Blocked.color),
+                            )
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (faces.size > limit) {
+            T(
+                if (expanded) "Show less" else "${faces.size - limit} more",
+                IosFont.caption, fg.copy(alpha = .45f),
+                Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
+                    .pressable { expanded = !expanded }.padding(horizontal = 12.dp, vertical = 4.dp),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** The workspaces as a deck: the chosen one face up, two hairline edges
+ *  under it for the rest, and a row of pips. Swipe or tap to turn a card. */
+@Composable
+private fun WorkspaceDeck(
+    faces: List<SpaceFace>,
+    selected: String,
+    menu: (HerdrWorkspace) -> MenuItem?,
+    select: (String) -> Unit,
+) {
+    if (faces.isEmpty()) return
+    val i = faces.indexOfFirst { it.id == selected }.coerceAtLeast(0)
+    val fg = Theme.Text.primary
+    val bg = Theme.Surface.background
+    val shape = RoundedCornerShape(11.dp)
+    val density = LocalDensity.current
+    fun step(d: Int) {
+        Haptics.selection()
+        select(faces[(i + d + faces.size) % faces.size].id)
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = HomeMargin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxWidth().height(90.dp)) {
+            for ((inset, drop) in listOf(16.dp to 10.dp, 8.dp to 5.dp)) {
+                Box(
+                    Modifier.padding(start = inset, end = inset, top = drop).fillMaxWidth().height(80.dp)
+                        .clip(shape).background(bg).border(1.dp, fg.copy(alpha = .07f), shape),
+                )
+            }
+            val face = faces[i]
+            val fill = androidx.compose.ui.graphics.lerp(bg, fg, .045f)
+            var drag by remember { mutableFloatStateOf(0f) }
+            val threshold = with(density) { 40.dp.toPx() }
+            SpaceMenuHost(face.ws?.let(menu), shape, { step(1) }) { m ->
+                Box(
+                    Modifier.fillMaxWidth().height(80.dp).then(m)
+                        .pointerInput(i, faces.size) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { drag = 0f },
+                                onDragEnd = { if (kotlin.math.abs(drag) > threshold) step(if (drag < 0) 1 else -1); drag = 0f },
+                                onDragCancel = { drag = 0f },
+                            ) { change, d -> change.consume(); drag += d }
+                        }
+                        .clip(shape).background(fill).border(1.dp, fg.copy(alpha = .12f), shape),
+                ) {
+                    androidx.compose.animation.AnimatedContent(
+                        face,
+                        transitionSpec = {
+                            (fadeIn(tween(220, easing = SpaceEase)) + slideInVertically(tween(220, easing = SpaceEase)) { with(density) { 4.dp.roundToPx() } }) togetherWith
+                                fadeOut(tween(120))
+                        },
+                        contentKey = { it.id },
+                        label = "deck",
+                    ) { f ->
+                        val idx = faces.indexOfFirst { it.id == f.id }.coerceAtLeast(0)
+                        Column(
+                            Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                T(
+                                    if (f.ws == null) "All Workspaces" else f.title,
+                                    IosFont.title3.copy(fontFamily = SpaceSerif, fontWeight = FontWeight.Normal),
+                                    fg.copy(alpha = .95f), Modifier.weight(1f), maxLines = 1,
+                                )
+                                androidx.compose.material3.Text(
+                                    "%02d / %02d".format(idx, faces.size - 1),
+                                    style = IosFont.caption2.copy(fontFamily = SpaceSerif),
+                                    color = fg.copy(alpha = .32f),
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                val meta = fg.copy(alpha = .45f)
+                                T(tabsText(f.tabs), IosFont.caption, meta, maxLines = 1)
+                                if (f.working > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Spinner(10.dp, fg.copy(alpha = .5f))
+                                    T("${f.working} working", IosFont.caption, meta, maxLines = 1)
+                                }
+                                if (f.waiting) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.size(5.dp).clip(CircleShape).background(AgentStatus.Blocked.color))
+                                    T("needs you", IosFont.caption, meta, maxLines = 1)
+                                }
+                                if (f.muted) Sym("bell.slash", 10.dp, fg.copy(alpha = .3f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            faces.forEachIndexed { j, f ->
+                val on = j == i
+                val w by androidx.compose.animation.core.animateDpAsState(if (on) 12.dp else 4.dp, tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(.77f, 0f, .175f, 1f)), label = "pip")
+                val c = when {
+                    on -> fg.copy(alpha = .6f)
+                    f.waiting -> AgentStatus.Blocked.color
+                    else -> fg.copy(alpha = .16f)
+                }
+                Box(
+                    Modifier.pressable(scale = 1f, dim = 1f) { if (!on) { Haptics.selection(); select(f.id) } }
+                        .padding(horizontal = 3.dp, vertical = 6.dp),
+                ) {
+                    Box(Modifier.width(w).height(4.dp).clip(CircleShape).background(c))
+                }
             }
         }
     }

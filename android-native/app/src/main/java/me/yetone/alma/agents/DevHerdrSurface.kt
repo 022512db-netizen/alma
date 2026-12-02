@@ -3,7 +3,8 @@
 // more paired computers beside the one on screen, with herdr's same ids
 // (t1, p1, w1…) over other work; one ending in "!" doesn't answer, its last
 // state kept. ALMA_DEV_HERDR_GROUP=1 lists by workspace;
-// ALMA_DEV_HERDR_COMPUTER=<pairing id> filters to one computer.
+// ALMA_DEV_HERDR_COMPUTER=<pairing id> filters to one computer;
+// ALMA_DEV_HERDR_STYLE=chips|cards|deck picks the workspace style.
 
 package me.yetone.alma.agents
 
@@ -34,6 +35,7 @@ fun DevHerdrSurface(app: AppModel) {
     remember {
         Defaults.set("agents.groupByWorkspace", DevFlags.env("ALMA_DEV_HERDR_GROUP") == "1")
         Defaults.set("agents.computer", DevFlags.env("ALMA_DEV_HERDR_COMPUTER") ?: "")
+        Defaults.set("agents.workspaceStyle", DevFlags.env("ALMA_DEV_HERDR_STYLE") ?: "chips")
         val scope = CoroutineScope(Dispatchers.Main)
         val here = AgentsModel(DevHerdrFixture.Offline("Mac mini"), scope)
         here.devShow(DevHerdrFixture.here())

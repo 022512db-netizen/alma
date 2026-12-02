@@ -106,7 +106,12 @@ type hdsState struct {
 	// The attention layout (hds_attention.go): byWorkspace is the old
 	// grouping instead; the Working and Settled sections fold; pinTab is
 	// the open conversation, kept in pinSec while it stays open.
-	byWorkspace                  bool
+	byWorkspace bool
+	// wsStyle is how the workspace filter looks (hds_wsstyle.go): chips,
+	// cards or deck; wsCardsOpen shows every card; deckDX is a swipe so far.
+	wsStyle                      string
+	wsCardsOpen                  bool
+	deckDX                       float32
 	workingFolded, settledFolded bool
 	pinTab, pinSec               string
 	// Pinned chats (hds_pinned.go): per host, the tab ids in pin order,
