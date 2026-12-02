@@ -291,7 +291,7 @@ import {
 } from './acp-session-model';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -10954,7 +10954,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return res.status(400).json({ error: 'ACP command is not configured' });
             }
 
-            // Gemini CLI / Antigravity (agy-acp) don't expose slash commands, return empty array immediately
+            // Gemini CLI / the agy-acp adapter don't expose slash commands (`agy acp` itself may), return empty array immediately
             if (provider.acpCommand === 'gemini' || provider.acpCommand === 'agy-acp') {
                 console.log(`[ACP] ${provider.acpCommand} doesn't support slash commands, returning empty array`);
                 return res.json({
@@ -10986,9 +10986,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
                     : [];
 
-                // Claude Code ACP handles auth externally via `claude /login`; agy-acp's only auth
-                // method is an interactive terminal Google sign-in (`agy`) - don't pass authMethodId
-                const shouldSkipAuth = acpCommand === 'claude-code-acp' || acpCommand === 'agy-acp';
+                // Claude Code ACP handles auth externally via `claude /login`; Antigravity signs in
+                // once in a terminal (`agy`, or `agy acp --login`) - don't pass authMethodId
+                const shouldSkipAuth = acpCommand === 'claude-code-acp' || isAgyCommand(acpCommand);
                 const resolvedSpawn = resolveAcpSpawn(acpCommand, provider.acpArgs || []);
                 return {
                     command: resolvedSpawn.command,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -140,5 +140,31 @@ describe('agy-acp launch env', () => {
         mod.clearAcpProbeCaches();
         expect(mod.BUILTIN_ACP_AGENTS['agy-acp']).toMatchObject({ packageName: 'agy-acp', binName: 'agy-acp', defaultArgs: [] });
         expect(mod.getAcpInstallHint('agy-acp')).toContain('npm install -g agy-acp');
+    });
+
+    // agy 1.5.1+ serves ACP itself (`agy acp`), the preset since 0.4.1462 (Discord: 思维怪怪).
+    it('runs the CLI agy, never the IDE shim, for a native `agy acp` row', async () => {
+        const mod = await import('./acp-launch');
+        const official = mod.defaultAgyBinaryPath();
+        const want = existsSync(official) ? official : path.join(realDir, 'agy');
+        expect(mod.resolveAgyCliPath([shimDir, realDir].join(path.delimiter), {})).toBe(want);
+        expect(mod.resolveAgyCliPath(shimDir, { AGY_BIN: path.join(realDir, 'agy') })).toBe(path.join(realDir, 'agy'));
+        if (!existsSync(official)) expect(mod.resolveAgyCliPath(shimDir, {})).toBeNull();
+        expect(mod.isAgyCommand('agy')).toBe(true);
+        expect(mod.isAgyCommand('agy-acp')).toBe(true);
+        expect(mod.isAgyCommand('C:\\tools\\agy.exe')).toBe(true);
+        expect(mod.isAgyCommand('gemini')).toBe(false);
+        expect(mod.getAcpInstallHint('agy')).toContain('antigravity.google/cli');
+        const savedPath = process.env.PATH;
+        try {
+            process.env.PATH = [shimDir, realDir].join(path.delimiter);
+            const launch = mod.resolveAcpLaunch('agy');
+            expect(launch.command).not.toBe(path.join(shimDir, 'agy'));
+            expect(launch.args).toEqual(['acp']);
+            expect(launch.source).toBe('agy-cli');
+            expect(mod.resolveAcpLaunch('agy', ['acp', '--sandbox']).args).toEqual(['acp', '--sandbox']);
+        } finally {
+            process.env.PATH = savedPath;
+        }
     });
 });

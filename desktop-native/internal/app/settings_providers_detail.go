@@ -623,7 +623,11 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			provHintText(c, p, desc).Margin(sgTight, 0, 0, 0)
 		})
 	}
-	if prov.AcpCommand == "agy-acp" {
+	switch prov.AcpCommand {
+	case "agy":
+		ui.Text(c.Key("agy"), provT("settings.providersUi.runAgyAcpLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
+	case "agy-acp":
+		// The community adapter drives agy's TUI — what Google's FAQ warns about.
 		ui.Column(c.Key("agy")).Gap(sgTextY).Children(func() {
 			ui.Text(c, provT("settings.providersUi.runAgyLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 			provNote(c, p, provT("settings.providersUi.agyTermsCaveat")).Margin(0)
@@ -728,7 +732,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 	}, []provInfoItem{
 		{label: "Claude Code:", code: "npm i -g acp-extension-claude"},
 		{label: "Gemini CLI:", code: "npm i -g @google/gemini-cli"},
-		{label: "Antigravity CLI:", code: "npm i -g agy-acp"},
+		{label: "Antigravity CLI:", code: "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
 		{label: "Codex CLI:", code: "npm i -g @agentclientprotocol/codex-acp"},
 	})
 }

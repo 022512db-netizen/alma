@@ -205,7 +205,7 @@ var provPredefined = []provDef{
 	{id: "claude-subscription", name: "Claude Subscription", typ: "claude-subscription", descKey: "settings.providersUi.providerDescriptions.claudeSubscription", baseURL: "https://api.anthropic.com", models: []string{"claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022", "claude-3-opus-20240229", "claude-opus-4-20250514"}, isOAuth: true},
 	{id: "claude-code-acp", name: "Claude Code (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.claudeCodeAcp", acpCommand: "claude-code-acp", acpArgs: []string{}, isACP: true},
 	{id: "gemini-acp", name: "Gemini CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.geminiAcp", acpCommand: "gemini", acpArgs: []string{"--experimental-acp"}, isACP: true},
-	{id: "antigravity-acp", name: "Antigravity CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.antigravityAcp", acpCommand: "agy-acp", acpArgs: []string{}, isACP: true},
+	{id: "antigravity-acp", name: "Antigravity CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.antigravityAcp", acpCommand: "agy", acpArgs: []string{"acp"}, isACP: true}, // agy 1.5.1+ serves ACP itself (Discord: 思维怪怪); older rows keep agy-acp
 	{id: "codex-acp", name: "Codex CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.codexAcp", acpCommand: "codex-acp", acpArgs: []string{}, isACP: true},
 	{id: "volcengine", name: "Volcengine", typ: "volcengine", descKey: "providers.volcengine.description", baseURL: "https://ark.cn-beijing.volces.com/api/v3"},
 	{id: "ollama", name: "Ollama", typ: "ollama", descKey: "settings.providersUi.providerDescriptions.ollama", baseURL: "http://localhost:11434/v1", noAPIKey: true},

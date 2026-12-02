@@ -3285,6 +3285,7 @@
             "usesProviderKeyClaudeCode": "Uses this provider's API key and base URL for Claude Code",
             "runClaudeLoginHint": "Run `claude login` to authenticate with Anthropic directly",
             "runAgyLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI: https://antigravity.google/cli). Alma launches the agy-acp adapter, which reuses that login.",
+            "runAgyAcpLoginHint": "Run `agy` once in a terminal and sign in with Google (Antigravity CLI 1.5.1+: https://antigravity.google/cli). Alma runs `agy acp`, which reuses that login.",
             "agyTermsCaveat": "Google's FAQ states that driving Antigravity through third-party tools may violate its Terms of Service. Use at your own risk.",
             "noCompatibleProvidersAnthropic": "No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek, OpenRouter, etc.) first.",
             "modelMapping": "Model Mapping",
@@ -3457,7 +3458,7 @@
                 "claudeSubscription": "Access Claude models through your Anthropic Pro/Max subscription (requires OAuth)",
                 "claudeCodeAcp": "Claude Code agent via ACP protocol - spawns local Claude Code process",
                 "geminiAcp": "Gemini CLI agent via ACP protocol - spawns local Gemini process",
-                "antigravityAcp": "Antigravity CLI (agy) via the agy-acp ACP adapter - Google's successor to Gemini CLI for personal Google accounts",
+                "antigravityAcp": "Antigravity CLI (agy) through its own ACP server - Google's successor to Gemini CLI for personal Google accounts",
                 "codexAcp": "OpenAI Codex CLI agent via ACP protocol - spawns local Codex process",
                 "ollama": "Run open-source LLMs locally with Ollama",
                 "cloudflareAiGateway": "Proxy AI providers through Cloudflare AI Gateway for caching, rate limiting & analytics"
@@ -4153,6 +4154,8 @@
         }
     },
     "fileExplorer": {
+        "dropTooMany": "Too many files to upload at once (at most {{count}})",
+        "dropTooBig": "{{name}} is over 100 MB",
         "contextMenu": {
             "copy": "Copy",
             "cut": "Cut",

@@ -202,7 +202,8 @@ export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
     },
     // Antigravity CLI (`agy`) — Google's successor to Gemini CLI for personal Google
     // accounts (Gemini CLI's "Sign in with Google" was retired for them in June 2026).
-    // `agy` has no native ACP mode, so we launch the community `agy-acp` adapter, which
+    // Before agy 1.5.1 had its own ACP server (`agy acp`, the preset since 0.4.1462)
+    // this was the only way: the community `agy-acp` adapter, which
     // drives one interactive agy process per session over a PTY. The adapter resolves
     // the agy binary itself (AGY_BIN → ~/.local/bin/agy → PATH → auto-download from the
     // official GitHub releases), see agyLaunchOverrides(). Google sign-in has to be done
@@ -335,6 +336,34 @@ export function agyLaunchOverrides(pathValue: string, env: Record<string, string
     return overrides;
 }
 
+/**
+ * The Antigravity CLI to run `agy acp` with: AGY_BIN when it exists, else the
+ * official install location, else the first CLI agy on PATH — never the IDE's
+ * `agy` shim, which opens an IDE window instead of serving ACP. null when
+ * none is installed.
+ */
+export function resolveAgyCliPath(pathValue: string, env: Record<string, string | undefined> = process.env): string | null {
+    if (env.AGY_BIN && existsSync(env.AGY_BIN)) return env.AGY_BIN;
+    const official = defaultAgyBinaryPath();
+    if (existsSync(official)) return official;
+    const candidates = process.platform === 'win32' ? ['agy.exe', 'agy'] : ['agy'];
+    for (const dir of pathValue.split(path.delimiter)) {
+        if (!dir) continue;
+        const found = candidates.map(name => path.join(dir, name)).find(file => existsSync(file));
+        if (found && (isAgyCli(found) || !readHead(found, 2)?.equals(Buffer.from('#!')))) return found;
+    }
+    return null;
+}
+
+/**
+ * An `agy` provider: the official CLI's own ACP server (`agy acp`, agy 1.5.1+),
+ * or the older community `agy-acp` adapter.
+ */
+export function isAgyCommand(command: string | null | undefined): boolean {
+    const base = (command ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
+    return base === 'agy' || base === 'agy-acp';
+}
+
 /** Isolated npm cache for `npx`-launched ACP agents (separate from the user's global cache). */
 export const ACP_NPM_CACHE_DIR = path.join(os.homedir(), '.alma', 'npm-cache');
 
@@ -412,6 +441,15 @@ function isCommandOnPathUncached(binName: string): boolean {
 export function resolveAcpLaunch(command: string, args: string[] = []): ResolvedAcpLaunch {
     const agent = BUILTIN_ACP_AGENTS[command];
     const finalArgs = args.length > 0 ? args : (agent?.defaultArgs ?? []);
+
+    // The Antigravity CLI's own ACP server: `agy acp`. Resolved like the
+    // adapter resolves it, so the IDE's `agy` shim on PATH is never launched.
+    if (command === 'agy') {
+        const agyArgs = args.length > 0 ? args : ['acp'];
+        const bin = resolveAgyCliPath(augmentedAcpPath().value);
+        if (bin) return { ...resolveSpawnableCommand(bin, agyArgs), launcher: 'local', source: 'agy-cli' };
+        return { ...resolveSpawnableCommand(command, agyArgs), launcher: 'local', source: 'unresolved' };
+    }
 
     // 1. Absolute path — trust the caller.
     if (path.isAbsolute(command)) {
@@ -535,6 +573,7 @@ export function resolveAcpSpawn(command: string, args: string[] = []): Spawnable
 
 /** Install instruction for a given ACP command (falls back to a generic hint). */
 export function getAcpInstallHint(command: string): string {
+    if (command === 'agy') return 'Install the Antigravity CLI (https://antigravity.google/cli), then run `agy` once to sign in';
     return BUILTIN_ACP_AGENTS[command]?.installHint ?? `Install the "${command}" CLI and ensure it is on your PATH`;
 }
 

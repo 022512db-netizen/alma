@@ -250,3 +250,35 @@ func TestResolveAcpLaunchNpxAbsolute(t *testing.T) {
 		t.Fatal("absolute npx still reads as the agy adapter")
 	}
 }
+
+// The Antigravity CLI's own ACP server (`agy acp`, agy 1.5.1+) runs the CLI
+// agy found the adapter's way — the official install first, never the IDE's
+// shim (Discord: 思维怪怪).
+func TestResolveAcpLaunchNativeAgy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX PATH shapes")
+	}
+	tmp := t.TempDir()
+	shim, real := filepath.Join(tmp, "ide", "bin"), filepath.Join(tmp, "real")
+	writeExe(t, filepath.Join(shim, "agy"), []byte("#!/usr/bin/env bash\nexec open -a Antigravity \"$@\"\n"))
+	writeExe(t, filepath.Join(real, "agy"), []byte{0xcf, 0xfa, 0xed, 0xfe, 0, 0})
+	h := fakeHost(t, map[string]string{"PATH": shim + ":" + real})
+	got := h.ResolveAcpLaunch("agy", nil)
+	if got.Command == filepath.Join(shim, "agy") || filepath.Base(got.Command) != "agy" || !reflect.DeepEqual(got.Args, []string{"acp"}) || got.Source != "agy-cli" {
+		t.Fatal("CLI agy behind the shim, with acp:", got)
+	}
+	if got := h.ResolveAcpLaunch("agy", []string{"acp", "--sandbox"}); !reflect.DeepEqual(got.Args, []string{"acp", "--sandbox"}) {
+		t.Fatal("row args kept:", got)
+	}
+	official := h.DefaultAgyBinaryPath()
+	writeExe(t, official, []byte{0xcf, 0xfa, 0xed, 0xfe, 0, 0})
+	if got := h.ResolveAcpLaunch("agy", nil); got.Command != official {
+		t.Fatal("official install first:", got)
+	}
+	if got := h.ResolveAgyCliPath(shim, map[string]string{}); got != official {
+		t.Fatal(got)
+	}
+	if !strings.Contains(AcpInstallHint("agy"), "antigravity.google/cli") {
+		t.Fatal(AcpInstallHint("agy"))
+	}
+}

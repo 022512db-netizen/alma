@@ -295,6 +295,33 @@ func isAgyOnlyDir(dir string) bool {
 	return true
 }
 
+// ResolveAgyCliPath is resolveAgyCliPath: the Antigravity CLI to run
+// `agy acp` with — AGY_BIN, the official install, or the first CLI agy on
+// PATH, never the IDE's shim; "" when none is installed.
+func (h Host) ResolveAgyCliPath(pathValue string, env map[string]string) string {
+	if b := env["AGY_BIN"]; b != "" && fileExists(b) {
+		return b
+	}
+	if official := h.DefaultAgyBinaryPath(); fileExists(official) {
+		return official
+	}
+	names := []string{"agy"}
+	if h.win() {
+		names = []string{"agy.exe", "agy"}
+	}
+	for _, dir := range strings.Split(pathValue, h.delim()) {
+		if dir == "" {
+			continue
+		}
+		for _, n := range names {
+			if f := filepath.Join(dir, n); fileExists(f) && (!isShebangScript(f) || AgyWrapperTarget(f) != "") {
+				return f
+			}
+		}
+	}
+	return ""
+}
+
 // AgyLaunchOverrides is agyLaunchOverrides: env so agy-acp finds the CLI
 // agy, never the Antigravity IDE's bash shim of the same name. A CLI agy on
 // PATH (native, or a wrapper that execs it) behind a shim is pinned via
@@ -499,6 +526,19 @@ func (h Host) ResolveSpawnable(command string, args []string) SpawnableCommand {
 // PATH (the agent's real binName) → that binary; a known agent → npx -y
 // <package>; otherwise passthrough for a clear ENOENT.
 func (h Host) ResolveAcpLaunch(command string, args []string) ResolvedAcpLaunch {
+	if command == "agy" {
+		// The Antigravity CLI's own ACP server, `agy acp` — resolved like the
+		// adapter resolves agy, so the IDE's `agy` shim is never launched.
+		final := args
+		if len(final) == 0 {
+			final = []string{"acp"}
+		}
+		_, pathValue := h.AugmentedAcpPath()
+		if bin := h.ResolveAgyCliPath(pathValue, map[string]string{"AGY_BIN": h.getenv("AGY_BIN")}); bin != "" {
+			return ResolvedAcpLaunch{h.ResolveSpawnable(bin, final), "local", "agy-cli"}
+		}
+		return ResolvedAcpLaunch{h.ResolveSpawnable(command, final), "local", "unresolved"}
+	}
 	agent, known := BuiltinAcpAgents[command]
 	final := args
 	if len(final) == 0 {
@@ -607,6 +647,9 @@ func (h Host) ResolveAcpSpawn(command string, args []string) SpawnableCommand {
 
 // AcpInstallHint is getAcpInstallHint.
 func AcpInstallHint(command string) string {
+	if command == "agy" {
+		return "Install the Antigravity CLI (https://antigravity.google/cli), then run `agy` once to sign in"
+	}
 	if a, ok := BuiltinAcpAgents[command]; ok {
 		return a.InstallHint
 	}

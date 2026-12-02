@@ -3237,6 +3237,7 @@
             "usesProviderKeyClaudeCode": "Claude Code にこのプロバイダーの API キーと Base URL を使用",
             "runClaudeLoginHint": "`claude login` を実行して Anthropic に直接認証",
             "runAgyLoginHint": "ターミナルで一度 `agy` を実行し、Google アカウントでサインインしてください（Antigravity CLI：https://antigravity.google/cli）。Alma が起動する agy-acp アダプターはそのログインを再利用します。",
+            "runAgyAcpLoginHint": "ターミナルで一度 `agy` を実行し、Google アカウントでサインインしてください（Antigravity CLI 1.5.1 以降：https://antigravity.google/cli）。Alma が起動する `agy acp` はそのログインを再利用します。",
             "agyTermsCaveat": "Google の FAQ では、サードパーティツール経由で Antigravity を利用すると利用規約に違反する可能性があるとされています。自己責任でご利用ください。",
             "noCompatibleProvidersAnthropic": "互換プロバイダーが未設定です。先にプロバイダー（Anthropic、OpenAI、DeepSeek、OpenRouter など）を追加してください。",
             "modelMapping": "モデルマッピング",
@@ -3409,7 +3410,7 @@
                 "claudeSubscription": "Anthropic Pro/Max サブスクリプション経由で Claude モデルを利用（OAuth 必要）",
                 "claudeCodeAcp": "ACP プロトコル経由の Claude Code エージェント——ローカルプロセスを起動",
                 "geminiAcp": "ACP プロトコル経由の Gemini CLI エージェント——ローカルプロセスを起動",
-                "antigravityAcp": "agy-acp ACP アダプター経由の Antigravity CLI（agy）——個人 Google アカウント向け Gemini CLI の後継",
+                "antigravityAcp": "Antigravity CLI（agy）の組み込み ACP サーバー——個人 Google アカウント向け Gemini CLI の後継",
                 "codexAcp": "ACP プロトコル経由の OpenAI Codex CLI エージェント——ローカルプロセスを起動",
                 "ollama": "Ollama でオープンソース LLM をローカル実行",
                 "cloudflareAiGateway": "Cloudflare AI Gateway 経由でプロキシし、キャッシュ・レート制限・分析を利用"
@@ -4109,6 +4110,8 @@
         }
     },
     "fileExplorer": {
+        "dropTooMany": "一度にアップロードできるファイルが多すぎます（最大 {{count}} 個）",
+        "dropTooBig": "{{name}} は 100 MB を超えています",
         "contextMenu": {
             "copy": "コピー",
             "cut": "切り取り",

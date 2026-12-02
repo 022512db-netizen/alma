@@ -3284,6 +3284,7 @@
             "usesProviderKeyClaudeCode": "Claude Code 使用该服务商的 API key 和 base URL",
             "runClaudeLoginHint": "运行 `claude login` 直接向 Anthropic 认证",
             "runAgyLoginHint": "请先在终端运行一次 `agy` 并用 Google 账号登录（Antigravity CLI：https://antigravity.google/cli）。Alma 启动的 agy-acp 适配器会复用该登录。",
+            "runAgyAcpLoginHint": "请先在终端运行一次 `agy` 并用 Google 账号登录（Antigravity CLI 1.5.1+：https://antigravity.google/cli）。Alma 启动的 `agy acp` 会复用该登录。",
             "agyTermsCaveat": "Google FAQ 声明通过第三方工具使用 Antigravity 可能违反其服务条款，请自行承担风险。",
             "noCompatibleProvidersAnthropic": "未配置兼容的服务商。请先添加任一服务商（Anthropic、OpenAI、DeepSeek、OpenRouter 等）。",
             "modelMapping": "模型映射",
@@ -3456,7 +3457,7 @@
                 "claudeSubscription": "通过 Anthropic Pro/Max 订阅使用 Claude 模型（需要 OAuth）",
                 "claudeCodeAcp": "经 ACP 协议的 Claude Code agent——启动本地 Claude Code 进程",
                 "geminiAcp": "经 ACP 协议的 Gemini CLI agent——启动本地 Gemini 进程",
-                "antigravityAcp": "经 agy-acp ACP 适配器的 Antigravity CLI（agy）——个人 Google 账号下 Gemini CLI 的官方替代",
+                "antigravityAcp": "Antigravity CLI（agy）自带的 ACP 服务——个人 Google 账号下 Gemini CLI 的官方替代",
                 "codexAcp": "经 ACP 协议的 OpenAI Codex CLI agent——启动本地 Codex 进程",
                 "ollama": "用 Ollama 在本地运行开源大模型",
                 "cloudflareAiGateway": "通过 Cloudflare AI Gateway 代理 AI 服务商，获得缓存、限流与分析"
