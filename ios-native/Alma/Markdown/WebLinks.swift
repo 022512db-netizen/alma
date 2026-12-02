@@ -268,8 +268,25 @@ struct LinkedText: View {
     static let maxGlyphs = 24
 
     var body: some View {
+        let pieces = UserCode.parts(text)
+        if pieces.contains(where: { if case .fence = $0 { true } else { false } }) {
+            // Each ``` fence a block of its own, as in the chat's bubbles.
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(pieces.indices, id: \.self) { i in
+                    switch pieces[i] {
+                    case .text(let t): LinkedText(text: t)
+                    case .fence(let code): UserCodeBlock(code: code)
+                    }
+                }
+            }
+        } else {
+            words
+        }
+    }
+
+    private var words: some View {
         let parts = WebLinks.split(text)
-        Self.compose(parts, glyph: { glyphs[$0] ?? Favicons.shared.cached($0) })
+        return Self.compose(parts, glyph: { glyphs[$0] ?? Favicons.shared.cached($0) })
             .task(id: text) {
                 for case .link(_, host: let host) in parts.prefix(Self.maxGlyphs * 2) where glyphs[host] == nil {
                     glyphs[host] = await Favicons.shared.glyph(for: host)

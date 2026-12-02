@@ -29,4 +29,14 @@ class UserCodeTest {
     @Test fun unclosedFenceIsCodeToTheEnd() {
         assertEquals(listOf(r("half", true)), UserCode.runs("```\nhalf"))
     }
+
+    @Test fun fenceIsABlockOfItsOwn() {
+        assertEquals(listOf(UserCode.Part.Fence("line 0\nline 1\nline 2")), UserCode.parts("```\nline 0\nline 1\nline 2\n```"))
+        assertEquals(
+            listOf(UserCode.Part.Text("run:"), UserCode.Part.Fence("ls"), UserCode.Part.Text("`x` done")),
+            UserCode.parts("run:\n```sh\nls\n```\n`x` done"),
+        )
+        assertEquals(listOf(UserCode.Part.Text("no fence, `x`")), UserCode.parts("no fence, `x`"))
+        assertEquals(listOf(UserCode.Part.Fence("half")), UserCode.parts("```\nhalf"))
+    }
 }

@@ -10,6 +10,48 @@ package me.yetone.alma.markdown
 object UserCode {
     data class Run(val text: String, val code: Boolean)
 
+    /** A message's words and its ``` fences, in order: a fence is a block of its own in the bubble, as in a
+     *  reply, not lines of inline code (Discord: humorce). The line break on either side of a fence goes with it. */
+    sealed class Part {
+        data class Text(val text: String) : Part()
+        data class Fence(val code: String) : Part()
+    }
+
+    fun parts(text: String): List<Part> {
+        if (!text.contains("```") && !text.contains("~~~")) return listOf(Part.Text(text))
+        val out = ArrayList<Part>()
+        val words = ArrayList<String>()
+        val code = ArrayList<String>()
+        var fence: String? = null
+        fun flushWords() {
+            if (words.isNotEmpty()) out.add(Part.Text(words.joinToString("\n")))
+            words.clear()
+        }
+        for (line in text.split('\n')) {
+            val trimmed = line.trimStart(' ')
+            val marker = fence
+            if (marker != null) {
+                if (trimmed.startsWith(marker) && trimmed.all { it == ' ' || it == '`' || it == '~' }) {
+                    out.add(Part.Fence(code.joinToString("\n")))
+                    code.clear()
+                    fence = null
+                } else {
+                    code.add(line)
+                }
+                continue
+            }
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                flushWords()
+                fence = trimmed.take(3)
+                continue
+            }
+            words.add(line)
+        }
+        if (fence != null) out.add(Part.Fence(code.joinToString("\n")))
+        flushWords()
+        return out.filter { it !is Part.Text || it.text.isNotEmpty() }
+    }
+
     /** [text] as plain and code runs, the fences and backticks taken out. */
     fun runs(text: String): List<Run> {
         if (!text.contains('`') && !text.contains("~~~")) return listOf(Run(text, false))

@@ -414,8 +414,53 @@ private struct UserRow: View {
     }
 }
 
-/// The typed text with `@[label](alma://…)` mentions set as `@label`.
+/// The typed text with `@[label](alma://…)` mentions set as `@label`, and
+/// each ``` fence a block of its own (UserCode.parts).
 private struct MentionText: View {
+    let segments: [MessageText.Segment]
+
+    enum Piece {
+        case words([MessageText.Segment])
+        case fence(String)
+    }
+
+    static func pieces(_ segments: [MessageText.Segment]) -> [Piece] {
+        var out: [Piece] = []
+        var words: [MessageText.Segment] = []
+        for seg in segments {
+            guard case .text(let s) = seg else { words.append(seg); continue }
+            for part in UserCode.parts(s) {
+                switch part {
+                case .text(let t): words.append(.text(t))
+                case .fence(let code):
+                    if !words.isEmpty { out.append(.words(words)) }
+                    words = []
+                    out.append(.fence(code))
+                }
+            }
+        }
+        if !words.isEmpty { out.append(.words(words)) }
+        return out
+    }
+
+    var body: some View {
+        let pieces = Self.pieces(segments)
+        if pieces.contains(where: { if case .fence = $0 { true } else { false } }) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(pieces.indices, id: \.self) { i in
+                    switch pieces[i] {
+                    case .words(let segs): MentionWords(segments: segs)
+                    case .fence(let code): UserCodeBlock(code: code)
+                    }
+                }
+            }
+        } else {
+            MentionWords(segments: segments)
+        }
+    }
+}
+
+private struct MentionWords: View {
     let segments: [MessageText.Segment]
 
     var body: some View {

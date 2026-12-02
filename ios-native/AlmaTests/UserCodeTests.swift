@@ -33,6 +33,13 @@ final class UserCodeTests: XCTestCase {
         XCTAssertEqual(UserCode.runs("```\nhalf"), [.init(text: "half", code: true)])
     }
 
+    func testFenceIsABlockOfItsOwn() {
+        XCTAssertEqual(UserCode.parts("```\nline 0\nline 1\nline 2\n```"), [.fence("line 0\nline 1\nline 2")])
+        XCTAssertEqual(UserCode.parts("run:\n```sh\nls\n```\n`x` done"), [.text("run:"), .fence("ls"), .text("`x` done")])
+        XCTAssertEqual(UserCode.parts("no fence, `x`"), [.text("no fence, `x`")])
+        XCTAssertEqual(UserCode.parts("```\nhalf"), [.fence("half")])
+    }
+
     func testNoLinkInsideCode() {
         let a = MentionTextLinks.linked("open `https://alma.now` or https://alma.now/docs")
         let links = a.runs.compactMap { $0.link?.absoluteString }

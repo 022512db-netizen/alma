@@ -12,6 +12,49 @@ enum UserCode {
         var code: Bool
     }
 
+    /// A message's words and its ``` fences, in order: a fence is a block
+    /// of its own in the bubble, as in a reply, not lines of inline code
+    /// (Discord: humorce). The line break on either side of a fence goes
+    /// with it.
+    enum Part: Equatable {
+        case text(String)
+        case fence(String)
+    }
+
+    static func parts(_ text: String) -> [Part] {
+        guard text.contains("```") || text.contains("~~~") else { return [.text(text)] }
+        var out: [Part] = []
+        var words: [Substring] = []
+        var code: [Substring] = []
+        var fence: Substring?
+        func flushWords() {
+            if !words.isEmpty { out.append(.text(words.joined(separator: "\n"))) }
+            words = []
+        }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.drop(while: { $0 == " " })
+            if let marker = fence {
+                if trimmed.hasPrefix(marker), trimmed.allSatisfy({ $0 == " " || $0 == "`" || $0 == "~" }) {
+                    out.append(.fence(code.joined(separator: "\n")))
+                    code = []
+                    fence = nil
+                } else {
+                    code.append(line)
+                }
+                continue
+            }
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                flushWords()
+                fence = trimmed.prefix(3)
+                continue
+            }
+            words.append(line)
+        }
+        if fence != nil { out.append(.fence(code.joined(separator: "\n"))) }
+        flushWords()
+        return out.filter { if case .text(let t) = $0 { !t.isEmpty } else { true } }
+    }
+
     /// `text` as plain and code runs, the fences and backticks taken out.
     static func runs(_ text: String) -> [Run] {
         guard text.contains("`") || text.contains("~~~") else { return [Run(text: text, code: false)] }
@@ -71,5 +114,21 @@ enum UserCode {
             }
             acc += s
         }
+    }
+}
+
+/// A ``` fence in a message you typed: its lines in the code font on the
+/// inline-code wash, one rounded block, hugging its code.
+struct UserCodeBlock: View {
+    let code: String
+
+    var body: some View {
+        Text(verbatim: code)
+            .font(.code)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Theme.Surface.inlineCode, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .citeMarkable { code }
     }
 }

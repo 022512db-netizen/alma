@@ -463,7 +463,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 ) {
                     VoiceCapsule(voice, Theme.Personal.ink, Theme.Personal.onPrimary)
                     if (parsed.plain.isNotEmpty()) {
-                        T(mentionText(parsed.segments, Theme.Surface.inlineCode), IosFont.footnote, Theme.Personal.muted, Modifier.padding(start = 4.dp), skillIcon(Theme.Personal.muted))
+                        MentionBody(parsed.segments, IosFont.footnote, Theme.Personal.muted, Modifier.padding(start = 4.dp))
                     }
                 }
             } else if (parsed.plain.isNotEmpty() && parsed.imageEdit == null) {
@@ -481,14 +481,13 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                         me.yetone.alma.markdown.LongTextNote(parsed.plain, head)
                     }
                 } else {
-                    T(
-                        mentionText(parsed.segments, Theme.Surface.inlineCode),
+                    MentionBody(
+                        parsed.segments,
                         IosFont.message,
                         Theme.Personal.ink,
                         Modifier
                             .clip(RoundedCornerShape(20.dp)).background(Theme.Personal.glassLight)
                             .padding(horizontal = 15.dp, vertical = 10.dp),
-                        skillIcon(Theme.Personal.ink),
                     )
                 }
             }
@@ -528,6 +527,61 @@ private fun T(
     inlineContent: Map<String, androidx.compose.foundation.text.InlineTextContent> = emptyMap(),
 ) {
     androidx.compose.material3.Text(text, modifier, color = color, style = style, inlineContent = inlineContent)
+}
+
+/** The typed text, each ``` fence a block of its own (markdown/UserCode.kt parts), as iOS. */
+@Composable
+private fun MentionBody(
+    segments: List<MessageText.Segment>,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val pieces = remember(segments) { mentionPieces(segments) }
+    if (pieces.none { it is MentionPiece.Fence }) {
+        T(mentionText(segments, Theme.Surface.inlineCode), style, color, modifier, skillIcon(color))
+        return
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (piece in pieces) {
+            when (piece) {
+                is MentionPiece.Words -> T(mentionText(piece.segments, Theme.Surface.inlineCode), style, color, inlineContent = skillIcon(color))
+                is MentionPiece.Fence -> androidx.compose.material3.Text(
+                    piece.code,
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp)).background(Theme.Surface.inlineCode)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    color = color,
+                    style = style.copy(fontFamily = FontFamily.Monospace, fontSize = style.fontSize * 0.9f),
+                )
+            }
+        }
+    }
+}
+
+private sealed class MentionPiece {
+    data class Words(val segments: List<MessageText.Segment>) : MentionPiece()
+    data class Fence(val code: String) : MentionPiece()
+}
+
+private fun mentionPieces(segments: List<MessageText.Segment>): List<MentionPiece> {
+    val out = ArrayList<MentionPiece>()
+    val words = ArrayList<MessageText.Segment>()
+    for (seg in segments) {
+        if (seg !is MessageText.Segment.Text) { words.add(seg); continue }
+        for (part in me.yetone.alma.markdown.UserCode.parts(seg.text)) {
+            when (part) {
+                is me.yetone.alma.markdown.UserCode.Part.Text -> words.add(MessageText.Segment.Text(part.text))
+                is me.yetone.alma.markdown.UserCode.Part.Fence -> {
+                    if (words.isNotEmpty()) out.add(MentionPiece.Words(words.toList()))
+                    words.clear()
+                    out.add(MentionPiece.Fence(part.code))
+                }
+            }
+        }
+    }
+    if (words.isNotEmpty()) out.add(MentionPiece.Words(words.toList()))
+    return out
 }
 
 private const val SKILL_ICON = "skill-icon"

@@ -49,5 +49,7 @@ final class CodeBlockWrapUITests: XCTestCase {
                 .write(to: URL(fileURLWithPath: dir).appendingPathComponent("typed-code\(suffix).png"))
         }
         XCTAssertFalse(bubble.label.contains("`"), "the bubble shows its backticks")
+        // The fence is a block of its own, not lines of inline code in the words.
+        XCTAssertTrue(app.staticTexts["hello world!"].exists, "the fence is not a block of its own")
     }
 }
