@@ -21,6 +21,11 @@ type cvState struct {
 
 	backTip, fwdTip, incogTip, outTip cvTip
 
+	// barStart is where the top strip's content starts, past the sidebar's
+	// cluster, set as topBar draws it: a herdr chat's title row sits there,
+	// in the strip (hdc_pane.go). 0 until a strip has been drawn.
+	barStart float32
+
 	ws        map[string]*cvWorkspace // workspace id -> fetched workspace
 	metaKey   string                  // ThreadMetaSummary's identity
 	metaSince time.Time               // when it last changed (the settle)

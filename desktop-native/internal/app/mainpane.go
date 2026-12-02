@@ -91,6 +91,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 // centered title / ThreadMetaSummary (chatview_title.go).
 func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	start := a.sbTopBarStart()
+	a.cv.barStart = start
 	p = w3BandP(p) // w3_retro.go: on the title band
 	ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(12.1, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow().Children(func() {
 		a.cvTitleShadow(c, p)

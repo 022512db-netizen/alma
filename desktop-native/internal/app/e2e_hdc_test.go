@@ -201,6 +201,9 @@ var hdcE2EChatPush chan []byte
 // row does (view.go).
 var hdcE2EDock bool
 
+// hdcE2EBar draws main()'s top strip over the pane (with hdcE2EDock).
+var hdcE2EBar bool
+
 // hdcE2EToasts draws the window's toasts over it all.
 var hdcE2EToasts bool
 
@@ -369,9 +372,16 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 					if a.bpFocusActive() { // the dock fills, as main() steps aside
 						a.hdcFillFrame()
 					} else {
-						ui.Column(c.Key("hdc-e2e-main")).Grow(1).MinWidth(0).Padding(39, 0, 0, 0).Children(func() {
-							a.hdcPane(c, pl)
-						})
+						if hdcE2EBar { // the window's top strip over the pane, as main() draws it
+							ui.Column(c.Key("hdc-e2e-main")).Grow(1).MinWidth(0).Clip().Children(func() {
+								a.topBar(c, pl)
+								a.hdcPane(c, pl)
+							})
+						} else {
+							ui.Column(c.Key("hdc-e2e-main")).Grow(1).MinWidth(0).Padding(39, 0, 0, 0).Children(func() {
+								a.hdcPane(c, pl)
+							})
+						}
 					}
 					a.artDock(c, pl)
 				})

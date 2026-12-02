@@ -138,7 +138,15 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 	pane := sel.Pane
 	// h-12 pr-[18px] pl-[22px] gap-3. The title is leading-5 (16.25; m2).
 	a.hdcBoardEffect(ps) // bd_chatlink.go
-	ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).PaddingStart(22).PaddingEnd(18).Children(func() {
+	head := ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).PaddingStart(22).PaddingEnd(18)
+	if a.cv.barStart > 0 && sbNavInCluster() {
+		// Up in the window's top strip, past back and forward, on the line
+		// of the dock's tabs (art-tabbar: 39 high from the window's top),
+		// rather than on a row of its own under the strip: the
+		// conversation gets that height back.
+		head.Margin(-topBarH, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).DragWindow()
+	}
+	head.Children(func() {
 		onBoard := a.hdcBoardCrumb(c, p, sel, ps) // a card's chat: its board, in the workspace's place
 		title := func() {
 			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
