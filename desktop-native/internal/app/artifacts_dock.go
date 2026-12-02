@@ -384,14 +384,19 @@ func (a *App) artResizeHandle(c *ui.Context, p *theme.Palette, s *artState, winW
 const (
 	artTabGap     = 1.625 // gap-0.5
 	artCompactTab = 26    // px-2 + size-4
-	artBadgeW     = 13    // min-w-4
+	artBadgeDot   = 6.5   // the unseen-changes dot
 )
 
 // artTabWidths measures the labelled (full) and icon-only (compact) tab
 // widths, cached by what changes them.
 func (a *App) artTabWidths(c *ui.Context, s *artState) (full float32, compact []float32) {
 	tabs := s.tabs()
-	key := c.Locale() + "|" + artBadge(s.uncommitted()) + "|" + artBadge(len(s.fileWrites)) + "|" + itoa(len(tabs))
+	key := c.Locale() + "|" + itoa(len(tabs))
+	for _, t := range tabs {
+		if artBadgeFresh(s, t.id, artTabCount(s, t.id)) {
+			key += "|" + t.id
+		}
+	}
 	if key == s.tabMeasureKey {
 		return s.tabFullW, s.tabCompactW
 	}
@@ -400,13 +405,8 @@ func (a *App) artTabWidths(c *ui.Context, s *artState) (full float32, compact []
 	full = 0
 	for i, t := range tabs {
 		badge := float32(0)
-		if n := artTabCount(s, t.id); n > 0 {
-			bw, _ := c.MeasureText(0, ui.Span{Text: artBadge(n), Size: 10, Weight: 500})
-			bw += 6.5 // px-1
-			if bw < artBadgeW {
-				bw = artBadgeW
-			}
-			badge = 4.875 + bw
+		if artBadgeFresh(s, t.id, artTabCount(s, t.id)) {
+			badge = 4.875 + artBadgeDot
 		}
 		lw, _ := c.MeasureText(0, ui.Span{Text: t.title(), Size: textXs, Weight: 500})
 		full += 8.125 + 11.375 + 4.875 + lw + badge + 8.125
@@ -615,15 +615,15 @@ func (a *App) artTabBody(c *ui.Context, p *theme.Palette, s *artState, t artTab,
 	if !compact {
 		ui.Text(c, t.title()).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
 	}
-	if n := artTabCount(s, t.id); n > 0 {
-		bg, tf := p.Primary, p.PrimaryForeground
+	// A dot, as on the rail: the "99+" / "242" pills never went away
+	// (Discord: sukkk). It marks changes not yet looked at and clears once
+	// the tab is opened; the count is in the tab's tooltip.
+	if artBadgeFresh(s, t.id, artTabCount(s, t.id)) {
+		bg := p.Primary
 		if t.id == artTabDiff {
-			bg, tf = p.MutedForeground.Alpha(0.8), p.Background
+			bg = p.MutedForeground.Alpha(0.8)
 		}
-		ui.Row(c).MinWidth(artBadgeW).Height(13).Padding(0, 3.25).Radius(6.5).Background(bg).
-			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, artBadge(n)).FontSize(10).LineHeight(1).FontWeight(500).TextColor(tf).NoWrap()
-		})
+		ui.Box(c).Size(artBadgeDot, artBadgeDot).Radius(artBadgeDot / 2).Background(bg).Shrink(0).PassThrough()
 	}
 }
 
@@ -696,7 +696,9 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 	}
 	b := ui.ButtonBase(c.Key("art-tab-"+t.id)).Height(22.75).Padding(0, px).Gap(4.875).Radius(radiusMd).
 		AlignItems(ui.Center).Shrink(0).Label(t.title())
-	if s.compact {
+	if n := artTabCount(s, t.id); n > 0 {
+		b.Tooltip(t.title() + " (" + itoa(n) + ")")
+	} else if s.compact {
 		b.Tooltip(t.title())
 	}
 	fg := p.MutedForeground

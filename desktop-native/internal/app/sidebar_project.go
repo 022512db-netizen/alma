@@ -1323,22 +1323,19 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 					}
 					ui.Icon(c, sbIMerged).Size(14, 14).TextColor(col).Shrink(0).Tooltip(i18n.T("github.pr.merged", "Merged"))
 				}
-				if !w3On() && !over { // .nav-sub > button > em: the diff, then the time
-					if d := a.fa1DiffOf(id); d.ok && (d.add > 0 || d.del > 0) {
-						fa1DiffBadge(c, p, d.add, d.del)
-					}
+				// No +N/-M line counts here: they cluttered the list, and the
+				// Git panel is where a thread's edits are read (Discord: sukkk).
+				if !w3On() && !over { // .nav-sub > button > em: the time
 					if it.ago != "" {
 						ui.Text(c, it.ago).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").TextColor(p.MutedForeground).
 							NoWrap().Shrink(0).Tooltip(it.tip)
 					}
 				}
 			})
-			if it.sub != "" && w3On() { // fa1_diffstats.go: the line ends in DiffStatsBadge
-				a.fa1ProjSubLine(c, p, id, it.sub, func() ui.Element {
-					return ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-						FontSize(sbProjSubFs).LineHeight(sbProjSubLh / sbProjSubFs).FontWeight(z6rActiveWeight(active)).TextColor(p.MutedForeground.Alpha(0.8)).
-						Tooltip(it.tip)
-				})
+			if it.sub != "" && w3On() {
+				ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+					FontSize(sbProjSubFs).LineHeight(sbProjSubLh / sbProjSubFs).FontWeight(z6rActiveWeight(active)).TextColor(p.MutedForeground.Alpha(0.8)).
+					Tooltip(it.tip).Margin(1, 0, 0, 0)
 			}
 			a.sbPartnerLine(c, p, id, x, 13)
 			sbWaitingLines(c, p, x, 1, 0.1)
