@@ -23,6 +23,8 @@ struct AgentPaneView: View {
     /// The in-page header's row, measured: the title gets what the
     /// buttons leave.
     @State private var headerWidth: CGFloat = 0
+    /// The page's width, for the title in a Duo's top strip (`railTitle`).
+    @State private var pageWidth: CGFloat = 0
     let paneID: String
     @State private var mode: Mode?
     /// Images in the chat open here, full screen, to zoom and pan.
@@ -37,6 +39,10 @@ struct AgentPaneView: View {
     @State private var desktopLink: URL?
     @State private var linkError: String?
     @State private var simulatorsShown = false
+    @State private var appsShown = false
+    /// Picked in the apps popover; opened once the popover is gone, as a
+    /// sheet can't come up while it is still going.
+    @State private var pendingApp: AgentApp?
     @State private var simulator: SimulatorDevice?
     /// The dock: the folder's files, the chat's changes, git, shells and outputs.
     @State private var dock: AgentDockModel?
@@ -98,6 +104,7 @@ struct AgentPaneView: View {
             .background(Theme.Surface.background.ignoresSafeArea())
             .modifier(RailTitleStrip(on: rail))
             .background(RailProbe(rail: $rail))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
             .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
             .modifier(PRMergeDialog(agents: agents, merging: $merging))
@@ -106,10 +113,10 @@ struct AgentPaneView: View {
                 // glass, it was hidden through the glass's morph after each
                 // push and faded back in: the title went blank for a moment.
                 if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .principal) { principal(agents, pane) }
+                    ToolbarItem(placement: .principal) { railTitle(agents, pane) }
                         .sharedBackgroundVisibility(.hidden)
                 } else {
-                    ToolbarItem(placement: .principal) { principal(agents, pane) }
+                    ToolbarItem(placement: .principal) { railTitle(agents, pane) }
                 }
                 let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
                 if rail {
@@ -155,6 +162,14 @@ struct AgentPaneView: View {
             .headerInPage(headerInPage) { paneHeader(agents, pane, current) }
             .environment(lightbox)
             .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
+            #if DEBUG
+            .task {
+                // ALMA_DEV_HERDR_APPS=1: the apps popover open, for shots.
+                guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPS"] == "1" else { return }
+                try? await Task.sleep(for: .seconds(3))
+                appsShown = true
+            }
+            #endif
             // Seen here, so its notification has done its job, and new
             // ones stay quiet while it is shown (PushCenter).
             .onAppear {
@@ -273,29 +288,14 @@ extension AgentPaneView {
     /// does: a few in the accent read as a second, unrelated set.
     @ViewBuilder
     private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool) -> some View {
-        if roomy {
-            if current == .chat { findButton }
-            if pane.cwd != nil {
-                Button("Browse Files", systemImage: "folder") { browseFiles() }
-                    .tint(Theme.Text.primary)
-            }
-            Button("Control Computer", systemImage: "display") { controlComputer() }
-                .tint(Theme.Text.primary)
-            Button("Simulators", systemImage: "iphone") { showSimulators() }
-                .tint(Theme.Text.primary)
-        }
+        if roomy, current == .chat { findButton }
+        appsButton(pane)
         // The folder lives here rather than under the title, where it ran
         // under the buttons.
         Menu("More", systemImage: "ellipsis") {
             // The whole title, which the bar may have cut short.
             Section(agents.snapshot.name(of: pane)) {
                 if let cwd = pane.cwd {
-                    if !roomy {
-                        Button { browseFiles() } label: {
-                            Label("Browse Files", systemImage: "folder")
-                            Text(pane.shortCwd ?? cwd)
-                        }
-                    }
                     Button("Copy Path", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = cwd
                         Haptics.selection()
@@ -305,12 +305,53 @@ extension AgentPaneView {
             if let pr = agents.prs[pane.id] {
                 PRMenuItems(target: PRTarget(pr: pr, pane: pane), agents: agents, merging: $merging)
             }
-            if !roomy {
-                Button("Control Computer", systemImage: "display") { controlComputer() }
-                Button("Simulators", systemImage: "iphone") { showSimulators() }
-            }
         }
         .tint(Theme.Text.primary)
+    }
+
+    /// Amp's apps button: one grid for everything that opens beside the
+    /// chat, in a small popover named for the computer they're on.
+    private func appsButton(_ pane: HerdrPane) -> some View {
+        Button("Apps", systemImage: "square.grid.2x2") {
+            Haptics.selection()
+            appsShown = true
+        }
+        .tint(Theme.Text.primary)
+        .accessibilityIdentifier("agentApps")
+        .popover(isPresented: $appsShown, arrowEdge: rail ? .trailing : .top) {
+            AgentAppsMenu(computer: computerTitle, apps: AgentApp.allCases.filter { !$0.needsFolder || pane.cwd != nil }) { picked in
+                pendingApp = picked
+                appsShown = false
+            } close: {
+                appsShown = false
+            }
+            .presentationCompactAdaptation(.popover)
+        }
+        .onChange(of: appsShown) { _, shown in
+            guard !shown, let picked = pendingApp else { return }
+            pendingApp = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(320))
+                open(picked)
+            }
+        }
+    }
+
+    private var computerTitle: String {
+        let id = computer ?? app.pairing?.id
+        return app.pairings.first { $0.id == id }?.title ?? String(localized: "Computer")
+    }
+
+    private func open(_ picked: AgentApp) {
+        switch picked {
+        case .files: browseFiles(.files)
+        case .changes: browseFiles(.changes)
+        case .git: browseFiles(.git)
+        case .terminal: browseFiles(.terminal)
+        case .outputs: browseFiles(.outputs)
+        case .desktop: controlComputer()
+        case .simulators: showSimulators()
+        }
     }
 
     /// Room in the bar for every tool: not a phone, nor a Duo's inner
@@ -365,6 +406,21 @@ extension AgentPaneView {
     private func showSimulators() {
         Haptics.selection()
         simulatorsShown = true
+    }
+
+    /// The bar's title. Along a Duo's rail the strip on top holds nothing
+    /// else, yet beside the herdr sidebar its slot came out ~108pt: the
+    /// name cut to "Alma U…" and the workspace dropped, over a strip with
+    /// room to spare (reported by the user on an iPhone Duo). There the
+    /// capsule takes its own width, up to the page's, whatever the slot.
+    @ViewBuilder
+    private func railTitle(_ agents: AgentsModel, _ pane: HerdrPane) -> some View {
+        if rail, pageWidth > 0 {
+            principal(agents, pane, room: max(160, pageWidth - 48))
+                .fixedSize(horizontal: true, vertical: false)
+        } else {
+            principal(agents, pane)
+        }
     }
 
     /// Centred between the back button and the two on the right, and no
@@ -891,7 +947,7 @@ private struct AgentChatView: View {
                         .transition(.floatUp)
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
-                                  suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
+                                  replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
                                   rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
@@ -1207,6 +1263,24 @@ private struct AgentChatView: View {
 
     /// The bar shows while herdr says working, or while the screen shows a
     /// running spinner it hasn't caught up with.
+    /// The agent's last message, when the turn ended on it (nothing the
+    /// person sent since): what the reply chips offer to answer.
+    /// The reply chips over the composer, once the turn is over.
+    private var replies: [String] {
+        pane.agentStatus == .working || pane.agentStatus == .blocked ? [] : AgentReplies.chips(suggestion: suggestion, lastReply: lastReply)
+    }
+
+    /// Ship over the composer: the agent's turn ended on its own message.
+    private var ships: Bool {
+        pane.agent != nil && pane.agentStatus != .working && pane.agentStatus != .blocked && lastReply != nil
+    }
+
+    private var lastReply: String? {
+        guard let i = model.items.lastIndex(where: { $0.kind == .assistant }) else { return nil }
+        if let u = model.items.lastIndex(where: { $0.kind == .user }), u > i { return nil }
+        return model.items[i].text
+    }
+
     private var showsWorking: Bool { pane.agentStatus == .working || statusLine?.live == true }
 
     /// The agent's own counter when its spinner shows one: a message that is
@@ -1357,6 +1431,14 @@ private struct AgentChatView: View {
                 }
             }
             #endif
+            // The chip row grows the band under the conversation; at the
+            // end, the last message rises over it rather than under it.
+            .onChange(of: ships || !replies.isEmpty) { _, shown in
+                guard shown, following else { return }
+                DispatchQueue.main.async {
+                    withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+            }
             .onChange(of: model.appendCount) { _, _ in
                 // The scroll anchor keeps the end in view while following
                 // (iOS 18+); pinning as well made the two fight. Before
@@ -2509,7 +2591,11 @@ private struct AgentComposer: View {
     /// The Mac doesn't answer: a draft can be written, not sent.
     var offline = false
     var placeholder = String(localized: "Message")
-    var suggestion: String? = nil
+    /// Replies to send with a tap (AgentReplies): Claude Code's suggestion,
+    /// then what the agent offered to do.
+    var replies: [String] = []
+    /// The turn is over and the agent can be asked to ship it.
+    var ships = false
     var focusRequest = 0
     var restoredPrompt: RestoredPrompt? = nil
     /// The passage the message quotes; it goes on top as a blockquote.
@@ -2598,8 +2684,8 @@ private struct AgentComposer: View {
                 }
                 .transition(.floatUp)
             }
-            if let suggestion, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
-                suggestionChip(suggestion).transition(.floatUp)
+            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
+                chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
                 SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable))) { command in
@@ -2745,7 +2831,8 @@ private struct AgentComposer: View {
             .animation(Motion.settle, value: expanded)
         }
         .padding(.bottom, 8)
-        .animation(Motion.snappy, value: suggestion)
+        .animation(Motion.snappy, value: replies)
+        .animation(Motion.snappy, value: ships)
         .animation(Motion.snappy, value: text.isEmpty)
         .animation(Motion.snappy, value: slashQuery == nil)
         .animation(Motion.snappy, value: attachments.map(\.id))
@@ -2838,39 +2925,94 @@ private struct AgentComposer: View {
         }
     }
 
-    /// Claude Code's suggested next prompt: a tap sends it as is; a long
-    /// press asks whether to send it or put it in the message field to edit.
-    private func suggestionChip(_ suggestion: String) -> some View {
+    /// Amp's row over the composer once a turn is over: Ship (and, under
+    /// its chevron, the rest of what finishing a change takes), then the
+    /// replies, each sent with a tap. Long-pressed, a reply goes into the
+    /// field to edit instead.
+    private var chipRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if ships { shipButton }
+                ForEach(replies, id: \.self) { replyChip($0) }
+            }
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .padding(.vertical, 4)
+        }
+        .scrollClipDisabled()
+        .disabled(sending)
+    }
+
+    private var shipButton: some View {
+        HStack(spacing: 0) {
+            Button {
+                Haptics.impact(.light)
+                send(ShipAction.ship.prompt)
+            } label: {
+                Label("Ship", systemImage: ShipAction.ship.icon)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.leading, 14)
+                    .padding(.trailing, 10)
+                    .frame(height: 38)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityHint(ShipAction.ship.prompt)
+            Capsule().fill(Theme.Text.primary.opacity(0.15)).frame(width: 1, height: 18)
+            Menu {
+                ForEach(ShipAction.more, id: \.self) { a in
+                    Button(a.label, systemImage: a.icon) {
+                        Haptics.impact(.light)
+                        send(a.prompt)
+                    }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .frame(width: 34, height: 38)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("More Ways to Ship")
+        }
+        .foregroundStyle(Theme.Text.primary)
+        .floatingChrome(Capsule(), interactive: false)
+        .accessibilityIdentifier("agentShip")
+    }
+
+    /// One reply: a tap sends it as is; a long press asks whether to send
+    /// it or put it in the message field to edit.
+    private func replyChip(_ reply: String) -> some View {
         Button {
             Haptics.impact(.light)
-            send(suggestion)
+            send(reply)
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(Theme.accent)
-                Text(suggestion).foregroundStyle(Theme.Text.primary).lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+            HStack(spacing: 7) {
                 Image(systemName: "arrow.up.circle.fill")
-                    .font(.title3)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Theme.accent)
+                    .font(.body)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(Theme.Palette.primaryForeground, Theme.accent)
+                Text(reply)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 240, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .font(.subheadline)
-            .padding(.leading, 14)
-            .padding(.trailing, 10)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .foregroundStyle(Theme.Text.primary)
+            .padding(.leading, 9)
+            .padding(.trailing, 14)
+            .frame(height: 38)
+            .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
-        .disabled(sending)
         .contextMenu {
-            Button("Send", systemImage: "arrow.up") { send(suggestion) }
-            Button("Edit", systemImage: "pencil") { take(suggestion) }
+            Button("Send", systemImage: "arrow.up") { send(reply) }
+            Button("Edit", systemImage: "pencil") { take(reply) }
         }
-        .accessibilityLabel("Send suggestion: \(suggestion)")
-        .accessibilityAction(named: "Edit") { take(suggestion) }
-        .floatingChrome(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: false)
-        .padding(.horizontal, Theme.Spacing.gutter)
+        .accessibilityLabel("Send suggestion: \(reply)")
+        .accessibilityAction(named: "Edit") { take(reply) }
+        .floatingChrome(Capsule(), interactive: false)
+        .accessibilityIdentifier("agentReply")
     }
 
     private func take(_ suggestion: String) {
@@ -3498,3 +3640,133 @@ private struct ComposerRowLayout: Layout {
     }
 }
 
+
+/// What Ship sends, and what its chevron offers besides: the steps that
+/// take a finished change out of the working tree, asked of the agent in
+/// the person's own language.
+enum ShipAction: CaseIterable {
+    case ship, commit, push, pullRequest, review, test
+
+    static var more: [ShipAction] { [.commit, .push, .pullRequest, .review, .test] }
+
+    var label: String {
+        switch self {
+        case .ship: String(localized: "Ship")
+        case .commit: String(localized: "Commit")
+        case .push: String(localized: "Push")
+        case .pullRequest: String(localized: "Open a Pull Request")
+        case .review: String(localized: "Review the Changes")
+        case .test: String(localized: "Run the Tests")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .ship: "paperplane"
+        case .commit: "checkmark.circle"
+        case .push: "arrow.up.to.line"
+        case .pullRequest: "arrow.triangle.pull"
+        case .review: "eye"
+        case .test: "checklist"
+        }
+    }
+
+    var prompt: String {
+        switch self {
+        case .ship: String(localized: "Commit these changes and push them.")
+        case .commit: String(localized: "Commit these changes.")
+        case .push: String(localized: "Push the commits.")
+        case .pullRequest: String(localized: "Open a pull request for these changes.")
+        case .review: String(localized: "Review these changes for bugs before we ship them.")
+        case .test: String(localized: "Run the tests.")
+        }
+    }
+}
+
+/// What the apps popover opens: the dock's tabs, the computer's screen and
+/// its simulators, in Amp's order.
+enum AgentApp: CaseIterable {
+    case files, changes, git, terminal, desktop, simulators, outputs
+
+    var label: String {
+        switch self {
+        case .files: String(localized: "Files")
+        case .changes: String(localized: "Changes")
+        case .git: String(localized: "Git")
+        case .terminal: String(localized: "Terminal")
+        case .desktop: String(localized: "Desktop")
+        case .simulators: String(localized: "Simulators")
+        case .outputs: String(localized: "Outputs")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .files: "folder"
+        case .changes: "plus.forwardslash.minus"
+        case .git: "arrow.triangle.branch"
+        case .terminal: "terminal"
+        case .desktop: "display"
+        case .simulators: "iphone"
+        case .outputs: "tray.full"
+        }
+    }
+
+    /// The dock's tabs read the pane's folder.
+    var needsFolder: Bool { self != .desktop && self != .simulators }
+}
+
+/// The apps popover: the computer's name and a close button on top, then
+/// one row per app, its name on the left and its mark on the right.
+struct AgentAppsMenu: View {
+    let computer: String
+    let apps: [AgentApp]
+    let open: (AgentApp) -> Void
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text(computer)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Close")
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 10)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+            ForEach(apps, id: \.self) { app in
+                Button {
+                    Haptics.selection()
+                    open(app)
+                } label: {
+                    HStack(spacing: 24) {
+                        Text(app.label)
+                        Spacer(minLength: 0)
+                        Image(systemName: app.icon)
+                            .frame(width: 26)
+                    }
+                    .font(.body)
+                    .foregroundStyle(Theme.Text.primary)
+                    .padding(.horizontal, 20)
+                    .frame(height: 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressableRow)
+                .accessibilityIdentifier("agentApp-\(app)")
+            }
+        }
+        .padding(.bottom, 8)
+        .frame(width: 248)
+    }
+}

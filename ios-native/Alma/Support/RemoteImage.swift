@@ -127,11 +127,16 @@ struct RemoteImage: View {
                 Button {
                     lightbox?.show(image, url: url)
                 } label: {
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxHeight: maxHeight)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    if DevFlags.imageNoFit {
+                        Image(uiImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: maxHeight)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    } else {
+                        FitImageLayout(aspect: image.size.height > 0 ? image.size.width / image.size.height : 1, maxHeight: maxHeight) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                    }
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Image")
@@ -149,5 +154,26 @@ struct RemoteImage: View {
             image = await ImageCache.shared.image(for: url, api: app?.api)
             failed = image == nil
         }
+    }
+}
+
+/// A picture's size from its shape alone: as tall as `maxHeight` lets it,
+/// and narrower when the width offered is less. `aspectRatio(.fit)` in a
+/// horizontal scroll view (no width offered) took the picture's own pixel
+/// size instead — a screenshot under an agent's Read row stood 1125 pt tall
+/// in a 200 pt frame, and the chat showed a screenful of nothing after it.
+struct FitImageLayout: Layout {
+    let aspect: CGFloat
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let a = aspect.isFinite && aspect > 0 ? aspect : 1
+        var w = maxHeight * a
+        if let pw = proposal.width, pw.isFinite, pw > 0, w > pw { w = pw }
+        return CGSize(width: w, height: w / a)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for v in subviews { v.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
     }
 }

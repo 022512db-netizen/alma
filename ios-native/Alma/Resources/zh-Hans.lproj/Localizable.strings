@@ -1465,3 +1465,14 @@
 "Dark Keyboard" = "深色键盘";
 "Down" = "降低";
 "Up" = "提高";
+"Ship" = "Ship";
+"Open a Pull Request" = "开一个 PR";
+"Review the Changes" = "审查改动";
+"Run the Tests" = "跑测试";
+"Commit these changes and push them." = "提交这些改动并推送。";
+"Commit these changes." = "提交这些改动。";
+"Push the commits." = "推送提交。";
+"Open a pull request for these changes." = "为这些改动开一个 PR。";
+"Review these changes for bugs before we ship them." = "发之前先审查一遍这些改动，找找 bug。";
+"Run the tests." = "跑一下测试。";
+"More Ways to Ship" = "更多交付方式";

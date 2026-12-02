@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -142,6 +143,7 @@ fun AgentPaneView(paneID: String) {
     var fileQuote by remember { mutableStateOf<AgentFileQuote?>(null) }
     var titleMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var appsMenu by remember { mutableStateOf(false) }
     /** The pull request asked about before a merge. */
     var merging by remember { mutableStateOf<PRTarget?>(null) }
     val prScope = rememberCoroutineScope()
@@ -321,8 +323,46 @@ fun AgentPaneView(paneID: String) {
                                 mode = if (current == AgentPaneMode.Chat) AgentPaneMode.Screen else AgentPaneMode.Chat
                             }
                         }
-                        // The pane's actions wait in More; the folder lives here
-                        // rather than under the title, where it ran under the buttons.
+                        // Amp's apps button: one grid for everything that opens
+                        // beside the chat, named for the computer they're on.
+                        Box {
+                            NavGroupIcon("square.grid.2x2", contentDescription = L10n.tr("Apps")) {
+                                Haptics.selection()
+                                appsMenu = true
+                            }
+                            IosMenu(
+                                appsMenu, { appsMenu = false },
+                                buildList {
+                                    add(MenuItem.Header(app.pairings.firstOrNull { it.id == (computer ?: app.pairing?.id) }?.title ?: L10n.tr("Computer")))
+                                    val cwd = pane.cwd
+                                    fun dockTo(tab: AgentDockTab) {
+                                        Haptics.selection()
+                                        if (cwd != null) app.backend(computer)?.let { dock = AgentDockModel(paneID, cwd, it, agents.chatModel(paneID)) }
+                                        dockTab = tab
+                                    }
+                                    if (cwd != null) {
+                                        add(MenuItem("Files", "folder") { dockTo(AgentDockTab.Files) })
+                                        add(MenuItem("Changes", "plus.forwardslash.minus") { dockTo(AgentDockTab.Changes) })
+                                        add(MenuItem("Git", "arrow.triangle.branch") { dockTo(AgentDockTab.Git) })
+                                        add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
+                                    }
+                                    add(MenuItem("Desktop", "display.menu") {
+                                        Haptics.selection()
+                                        desktopLink = null
+                                        desktop = ScreenLiveModel(app, computer)
+                                    })
+                                    add(MenuItem("Simulators", "iphone") {
+                                        Haptics.selection()
+                                        simulators.pickerShown = true
+                                    })
+                                    if (cwd != null) add(MenuItem("Outputs", "tray") { dockTo(AgentDockTab.Outputs) })
+                                },
+                                alignment = Alignment.TopEnd,
+                                width = 230.dp,
+                                tint = Sys.label,
+                            )
+                        }
+                        // The pane's path and PR wait in More.
                         Box {
                             NavGroupIcon("ellipsis", contentDescription = "More") { moreMenu = true }
                             IosMenu(
@@ -332,11 +372,6 @@ fun AgentPaneView(paneID: String) {
                                     add(MenuItem.Header(agents.snapshot.name(pane)))
                                     val cwd = pane.cwd
                                     if (cwd != null) {
-                                        add(MenuItem("Browse Files", "folder", subtitle = pane.shortCwd ?: cwd) {
-                                            Haptics.selection()
-                                            app.backend(computer)?.let { dock = AgentDockModel(paneID, cwd, it, agents.chatModel(paneID)) }
-                                            dockTab = AgentDockTab.Files
-                                        })
                                         add(MenuItem("Copy Path", "doc.on.doc") {
                                             me.yetone.alma.artifacts.Pasteboard.string = cwd
                                             Haptics.selection()
@@ -346,16 +381,6 @@ fun AgentPaneView(paneID: String) {
                                         add(MenuItem.Divider)
                                         addAll(prMenuItems(PRTarget(pr, pane), agents, prScope, uri) { merging = it })
                                     }
-                                    add(MenuItem.Divider)
-                                    add(MenuItem("Control Computer", "display.menu") {
-                                        Haptics.selection()
-                                        desktopLink = null
-                                        desktop = ScreenLiveModel(app, computer)
-                                    })
-                                    add(MenuItem("Simulators", "iphone") {
-                                        Haptics.selection()
-                                        simulators.pickerShown = true
-                                    })
                                 },
                                 alignment = Alignment.TopEnd,
                                 // Grown out of the button, over it, as iOS does;
@@ -949,13 +974,21 @@ private fun AgentChatView(
             // The swarm this chat is in, if any: a strip that opens its panel.
             val swarm = remember(pane.id) { AgentSwarmModel(pane.id) }
             AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter))
+            // The agent's last message, when the turn ended on it: what the
+            // reply chips offer to answer.
+            val lastReply = model.items.let { items ->
+                val a = items.indexOfLast { it.kind == HerdrChatItem.Kind.Assistant }
+                val u = items.indexOfLast { it.kind == HerdrChatItem.Kind.User }
+                if (a < 0 || u > a) null else items[a].text
+            }
             // Its top centre is where a send's wave leaves from.
             Box(Modifier.fillMaxWidth().sendRippleSource(ripple)) {
                 AgentComposer(
                     agents, pane, model, lightbox,
                     offline = !agents.connected,
                     placeholder = "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
-                    suggestion = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) null else suggestion,
+                    replies = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) emptyList() else AgentReplies.chips(suggestion, lastReply),
+                    ships = pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
                     focusRequest = composerFocus,
                     restoredPrompt = restoredPrompt,
                     quote = quote,
@@ -2065,7 +2098,10 @@ private fun AgentComposer(
     /** The computer doesn't answer: a draft can be written, not sent. */
     offline: Boolean = false,
     placeholder: String = "Message",
-    suggestion: String? = null,
+    /** Replies to send with a tap (AgentReplies): Claude Code's suggestion, then what the agent offered to do. */
+    replies: List<String> = emptyList(),
+    /** The turn is over and the agent can be asked to ship it. */
+    ships: Boolean = false,
     focusRequest: Int = 0,
     /** A prompt the agent gave back when stopped. */
     restoredPrompt: RestoredPrompt? = null,
@@ -2403,10 +2439,11 @@ private fun AgentComposer(
                 }) { CiteText(q.cite) }
             }
         }
-        AnimatedVisibility(suggestion != null && text.isEmpty() && attachments.isEmpty() && quote == null, enter = floatUpEnter(), exit = floatUpExit()) {
-            var last by remember { mutableStateOf(suggestion ?: "") }
-            if (suggestion != null) last = suggestion
-            SuggestionChip(last, sending, onEdit = { text = last; draftFocus += 1 }, onSend = { send(last) })
+        AnimatedVisibility((ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quote == null, enter = floatUpEnter(), exit = floatUpExit()) {
+            var lastReplies by remember { mutableStateOf(replies) }
+            var lastShips by remember { mutableStateOf(ships) }
+            if (ships || replies.isNotEmpty()) { lastReplies = replies; lastShips = ships }
+            ChipRow(lastShips, lastReplies, sending, onEdit = { text = it; draftFocus += 1 }, onSend = { send(it) })
         }
         AnimatedVisibility(slash != null, enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf("") }
@@ -2672,51 +2709,124 @@ private fun SlashCommandList(commands: List<AgentCommand>, pick: (AgentCommand) 
     }
 }
 
-/** Claude Code's suggested next prompt: tap to send it as is, or
- *  long-press to put it in the message field and edit it first. */
+/** Amp's row over the composer once a turn is over: Ship (and, under its
+ *  chevron, the rest of what finishing a change takes), then the replies,
+ *  each sent with a tap; long-pressed, a reply goes into the field to edit. */
 @Composable
-private fun SuggestionChip(suggestion: String, sending: Boolean, onEdit: () -> Unit, onSend: () -> Unit) {
+private fun ChipRow(ships: Boolean, replies: List<String>, sending: Boolean, onEdit: (String) -> Unit, onSend: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (ships) ShipButton(sending, onSend)
+        replies.forEach { key(it) { ReplyChip(it, sending, onEdit, onSend) } }
+    }
+}
+
+@Composable
+private fun ShipButton(sending: Boolean, onSend: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.height(38.dp).floatingChrome(CircleShape).semantics { testTag = "agentShip" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.fillMaxHeight().pressable(enabled = !sending) {
+                Haptics.impact(Haptics.Impact.Light)
+                onSend(ShipAction.Ship.prompt)
+            }.padding(start = 14.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Sym(ShipAction.Ship.icon, IosFont.subheadline, Theme.Text.primary)
+            T(ShipAction.Ship.label, IosFont.subheadline.semibold, Theme.Text.primary)
+        }
+        Box(Modifier.size(1.dp, 18.dp).background(Theme.Text.primary.copy(alpha = 0.15f)))
+        Box {
+            Box(
+                Modifier.fillMaxHeight().width(34.dp).pressable(enabled = !sending) { menu = true }
+                    .semantics { contentDescription = L10n.tr("More Ways to Ship") },
+                contentAlignment = Alignment.Center,
+            ) { Sym("chevron.down", IosFont.caption.semibold, Theme.Text.secondary) }
+            IosMenu(
+                menu, { menu = false },
+                ShipAction.more.map { a ->
+                    MenuItem(a.label, a.icon) {
+                        Haptics.impact(Haptics.Impact.Light)
+                        onSend(a.prompt)
+                    }
+                },
+                alignment = Alignment.BottomStart,
+                tint = Sys.label,
+            )
+        }
+    }
+}
+
+/** One reply: a tap sends it as is; a long press asks whether to send it or
+ *  put it in the message field to edit. */
+@Composable
+private fun ReplyChip(reply: String, sending: Boolean, onEdit: (String) -> Unit, onSend: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
-    Box(Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()) {
+    Box {
         Row(
-            Modifier.fillMaxWidth()
+            Modifier.height(38.dp)
                 .contextMenuAnchor(anchor)
-                .floatingChrome(RoundedCornerShape(20.dp))
+                .floatingChrome(CircleShape)
                 .pressable(enabled = !sending, onLongClick = {
                     Haptics.impact(Haptics.Impact.Medium)
                     menu = true
                 }) {
                     Haptics.impact(Haptics.Impact.Light)
-                    onSend()
+                    onSend(reply)
                 }
-                .semantics(mergeDescendants = true) { contentDescription = "Send suggestion: $suggestion" }
-                .padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                .semantics(mergeDescendants = true) { contentDescription = "Send suggestion: $reply"; testTag = "agentReply" }
+                .padding(start = 9.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Sym("sparkles", IosFont.subheadline, Theme.accent)
-            T(suggestion, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
-            Sym("arrow.up.circle.fill", IosFont.title3, Theme.accent)
-        }
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) { ReplyChipLabel(reply) }
         IosContextMenu(
             menu, { menu = false },
             listOf(
-                MenuItem("Send", symbol = "arrow.up") { onSend() },
-                MenuItem("Edit", symbol = "pencil") { onEdit() },
+                MenuItem("Send", symbol = "arrow.up") { onSend(reply) },
+                MenuItem("Edit", symbol = "pencil") { onEdit(reply) },
             ),
-            anchor, previewShape = RoundedCornerShape(20.dp),
+            anchor, previewShape = CircleShape,
         ) {
             Row(
-                Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp),
+                Modifier.fillMaxSize().padding(start = 9.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Sym("sparkles", IosFont.subheadline, Theme.accent)
-                T(suggestion, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
-                Sym("arrow.up.circle.fill", IosFont.title3, Theme.accent)
-            }
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) { ReplyChipLabel(reply) }
         }
+    }
+}
+
+@Composable
+private fun ReplyChipLabel(reply: String) {
+    Box(Modifier.size(20.dp).background(Theme.accent, CircleShape), contentAlignment = Alignment.Center) {
+        Sym("arrow.up", 12.dp, Theme.Palette.primaryForeground)
+    }
+    T(reply, IosFont.subheadline, Theme.Text.primary, Modifier.widthIn(max = 240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Start)
+}
+
+/** What Ship sends, and what its chevron offers besides, asked of the agent
+ *  in the person's own language. iOS's ShipAction. */
+enum class ShipAction(private val labelKey: String, val icon: String, private val promptKey: String) {
+    Ship("Ship", "paperplane", "Commit these changes and push them."),
+    Commit("Commit", "checkmark.circle", "Commit these changes."),
+    Push("Push", "arrow.up.to.line", "Push the commits."),
+    PullRequest("Open a Pull Request", "arrow.triangle.pull", "Open a pull request for these changes."),
+    Review("Review the Changes", "eye", "Review these changes for bugs before we ship them."),
+    Test("Run the Tests", "checklist", "Run the tests.");
+
+    val label: String get() = L10n.tr(labelKey)
+    val prompt: String get() = L10n.tr(promptKey)
+
+    companion object {
+        val more = listOf(Commit, Push, PullRequest, Review, Test)
     }
 }
 

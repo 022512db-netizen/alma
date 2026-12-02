@@ -132,8 +132,11 @@ enum DevHerdrFixture {
             tab("t5", "w2", 2, "Docs search", "working"),
             tab("t8", "w3", 1, "Landing page copy", "idle"),
         ]
+        let offer = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_OFFER"] == "1"
         var panes: [JSONValue] = [
-            pane("p1", "t1", "w1", "claude", "blocked", "/Users/me/alma", "Rebuild the vendored SQLite", kind: "approve"),
+            // ALMA_DEV_HERDR_OFFER=1: p1's turn is over, ending on offers.
+            offer ? pane("p1", "t1", "w1", "claude", "done", "/Users/me/alma", "Rebuild the vendored SQLite")
+                  : pane("p1", "t1", "w1", "claude", "blocked", "/Users/me/alma", "Rebuild the vendored SQLite", kind: "approve"),
             pane("p3", "t3", "w1", "claude", "done", "/Users/me/alma", "Group the settings by use"),
             pane("p4", "t4", "w1", "claude", "working", "/Users/me/alma", "Find why the menu test flakes"),
             pane("p6", "t6", "w1", "claude", "idle", "/Users/me/alma", "Draft notes for 0.4.670"),
@@ -262,7 +265,8 @@ enum DevHerdrFixture {
              "draft": .bool(draft), "branch": .string(branch), "base": "main", "checks": checks, "mergeable": "MERGEABLE"]
         }
         return [
-            "p1": pr(812, "Fix the iOS archive", "fix-ios-archive", checks: "failure"),
+            // ALMA_DEV_HERDR_TITLE: p1's PR (its chat's title) named otherwise.
+            "p1": pr(812, ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_TITLE"] ?? "Fix the iOS archive", "fix-ios-archive", checks: "failure"),
             "p3": pr(808, "Group the settings by use", "settings-redesign", checks: "success"),
             "p4": pr(815, "Deflake the menu test", "flaky-ui", checks: "pending"),
             "p6": pr(816, "Release notes for 0.4.670", "notes-670", checks: .null, draft: true),
@@ -373,6 +377,17 @@ enum DevHerdrFixture {
                 ["id": "c4", "kind": "assistant", "time": iso(240), "text": "The vendored SQLite framework only has an iOS 15 slice, so the linker skips it once the target is 17. I'll delete the old build and rebuild it for every slice."],
                 ["id": "c5", "kind": "tool", "time": iso(230), "tool": ["id": "k3", "name": "Bash", "done": false, "input": ["command": "rm -rf Vendor/SQLite.xcframework && ./scripts/build-sqlite.sh", "description": "Rebuild the vendored SQLite"]]],
         ]
+        // ALMA_DEV_HERDR_READIMG=1: the agent reads a wide screenshot, its
+        // picture under the Read row (a tool's result_images).
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_READIMG"] == "1" {
+            let shot = "/Users/me/uploads/20261202-035227-b166fc63-shot.jpg"
+            items.insert(["id": "c3i", "kind": "tool", "time": iso(250), "tool": ["id": "k2i", "name": "Read", "done": true, "input": ["file_path": .string(shot)],
+                                                                                 "result_images": [["url": .string("/api/herdr/sent?path=" + shot), "media_type": "image/jpeg"]]]], at: items.count - 1)
+        }
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_OFFER"] == "1" {
+            items.removeLast()
+            items.append(["id": "c6", "kind": "assistant", "time": iso(120), "text": "重建好了，现在 archive 能过。一点副作用：Mac 上原来只在触控板滚动时才浮出来的滚动条，现在会一直留出 8px 的位置。如果你觉得不齐，我可以把命令框的滚动条单独隐藏，改成右边缘渐隐来提示还有内容。要不要我顺便把 Android 也改掉？"])
+        }
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LOOP"] == "1" {
             let loop = "/loop 追踪一下所有的赞助邮件和 Discord 里的赞助 DM，记得回复。对于即将到期的赞助方，记得发邮件提醒，千万不要重复发送提醒。\n\n当然，下线之前要先跟我说一声。"
             items += [
@@ -551,6 +566,20 @@ enum DevHerdrFixture {
                 ("Alma 0.4.670" as NSString).draw(at: CGPoint(x: 72, y: 72), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 28)])
                 ("Release notes\n\n• Agents' sent files open from the phone.\n• Faster thread search.\n• Fixes for the menu test flake." as NSString)
                     .draw(in: CGRect(x: 72, y: 124, width: 468, height: 400), withAttributes: [.font: UIFont.systemFont(ofSize: 16)])
+            }
+        }
+        if path.hasSuffix("-shot.jpg") {
+            // An iPad screenshot as uploads hold it: 2853 x 2007, dark.
+            let size = CGSize(width: 2853, height: 2007)
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: fmt).jpegData(withCompressionQuality: 0.8) { c in
+                UIColor(white: 0.07, alpha: 1).setFill()
+                c.fill(CGRect(origin: .zero, size: size))
+                UIColor(white: 0.16, alpha: 1).setFill()
+                c.fill(CGRect(x: 0, y: 0, width: 720, height: size.height))
+                UIColor.systemBlue.setFill()
+                c.fill(CGRect(x: 1840, y: 1060, width: 720, height: 860))
             }
         }
         if path.hasSuffix(".png") {

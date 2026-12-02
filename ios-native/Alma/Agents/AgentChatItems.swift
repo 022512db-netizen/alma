@@ -136,11 +136,7 @@ private struct AgentStepsGroup: View {
                     .padding(.bottom, 4)
                     .transition(.opacity)
                 } else if !images.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 200) }
-                        }
-                    }
+                    ToolResultImages(urls: images.map { HerdrMedia.url(for: $0.url) })
                 }
                 // What the calls sent the user (`alma send file …`), open or not.
                 AgentSentFiles(tools: tools)
@@ -959,11 +955,7 @@ struct AgentToolCard: View {
                     .transition(.opacity)
             }
             if !tool.resultImages.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(tool.resultImages, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 200) }
-                    }
-                }
+                ToolResultImages(urls: tool.resultImages.map { HerdrMedia.url(for: $0.url) })
                 .padding(.leading, Self.indent)
                 .padding(.vertical, 4)
             }
@@ -1349,5 +1341,24 @@ struct AgentFailureRow: View {
         .padding(12)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityIdentifier("agentScreenFailure")
+    }
+}
+
+/// The pictures a tool call got back (a Read of a screenshot): one takes
+/// the column's width, more scroll sideways at one height.
+struct ToolResultImages: View {
+    let urls: [String]
+
+    var body: some View {
+        if urls.count == 1, let url = urls.first {
+            RemoteImage(url: url, maxHeight: 200)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(urls, id: \.self) { RemoteImage(url: $0, maxHeight: 200) }
+                }
+            }
+        }
     }
 }

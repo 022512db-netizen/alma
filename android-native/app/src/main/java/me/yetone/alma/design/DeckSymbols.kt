@@ -68,7 +68,18 @@ internal object DeckSymbols {
     private val TriUp by lazy { icon("tri-up", emptyList(), listOf("M12 7L18 17H6Z")) }
     private val TriDown by lazy { icon("tri-down", emptyList(), listOf("M12 17L18 7H6Z")) }
 
+    // The herdr chat's Ship menu and apps popover (agents/AgentPaneView.kt).
+    private val Diff by lazy { icon("diff", listOf("M12 3v14", "M5 10h14", "M5 21h14")) }
+    private val Eye by lazy {
+        icon("eye", listOf("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0", circle(12f, 12f, 3f)))
+    }
+    private val ArrowUpToLine by lazy { icon("arrow-up-to-line", listOf("M5 3h14", "M18 13l-6-6-6 6", "M12 7v14")) }
+
     operator fun get(name: String): ImageVector? = when (name) {
+        "square.grid.2x2" -> Grid
+        "plus.forwardslash.minus" -> Diff
+        "eye" -> Eye
+        "arrow.up.to.line" -> ArrowUpToLine
         "gearshape.fill" -> SymIcons.Settings
         "macwindow.on.rectangle" -> SymIcons.MacWindow
         "face.smiling" -> Smile

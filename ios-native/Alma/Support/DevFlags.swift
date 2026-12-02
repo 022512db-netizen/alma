@@ -76,6 +76,9 @@ enum DevFlags {
     /// Force the full-screen Mac screen into the laptop layout (screen above,
     /// keyboard and trackpad below), as a half-folded iPhone Duo shows it.
     nonisolated(unsafe) static let screenLaptop = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_LAPTOP"] == "1"
+    /// ALMA_DEV_IMG_NOFIT=1: chat images sized as before FitImageLayout,
+    /// the control the image-height check must fail on.
+    nonisolated(unsafe) static let imageNoFit = ProcessInfo.processInfo.environment["ALMA_DEV_IMG_NOFIT"] == "1"
     /// Open the thread's first image in the lightbox, already annotating.
     nonisolated(unsafe) static let annotate = ProcessInfo.processInfo.environment["ALMA_DEV_ANNOTATE"] == "1"
     /// Seed the annotator with a few labelled marks and a note.
@@ -130,6 +133,7 @@ enum DevFlags {
     static let dictationSample = false
     static let holdSample = ""
     static let clipboardSample = false
+    static let imageNoFit = false
     #endif
 }
 
