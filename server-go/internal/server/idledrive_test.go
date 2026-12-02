@@ -50,7 +50,7 @@ func TestIdleWorkspaceWhy(t *testing.T) {
 		}
 	}
 	s := &Server{}
-	const provision = "no workspace path (Node provisions a session workspace)"
+	const provision = idleNoWorkspace
 	for id, want := range map[string]string{
 		"plain":   "",
 		"none":    provision,
@@ -66,6 +66,21 @@ func TestIdleWorkspaceWhy(t *testing.T) {
 	} {
 		if got := s.idleWorkspaceWhy(context.Background(), db, id); got != want {
 			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestIdleMessageText(t *testing.T) {
+	for frame, want := range map[string]string{
+		`{"type":"generate_response","data":{"userMessage":{"role":"user","parts":[{"type":"text","text":"a"},{"type":"file","url":"x"},{"type":"text","text":"b"}]}}}`: "a\nb",
+		`{"type":"generate_response","data":{"userMessage":{"role":"user","parts":[{"type":"text","text":5}]}}}`:                                                        "",
+		`{"type":"generate_response","data":{"userMessage":{"role":"user","parts":[{"type":"text","text":"a"},null]}}}`:                                                 "", // part.type on null throws
+		`{"type":"generate_response","data":{"userMessage":{"role":"user","parts":"hi"}}}`:                                                                              "", // .filter throws
+		`{"type":"generate_response","data":{"userMessage":{"role":"user"}}}`:                                                                                           "",
+		`{"type":"generate_response","data":{}}`: "",
+	} {
+		if got := idleMessageText([]byte(frame)); got != want {
+			t.Errorf("%s: %q, want %q", frame, got, want)
 		}
 	}
 }

@@ -165,3 +165,13 @@ func deleteWorkspaceRow(ctx context.Context, db *sql.DB, id string) error {
 		return err
 	})
 }
+
+// SessionRoot is getSessionWorkspaceRoot for a session workspace Go
+// provisions (documents = ~/Documents, as Node's headless app.getPath).
+func SessionRoot(ctx context.Context, db *sql.DB) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return sessionRoot(ctx, db, home, filepath.Join(home, "Documents")), nil
+}

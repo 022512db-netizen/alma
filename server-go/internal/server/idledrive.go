@@ -11,9 +11,9 @@ package server
 // What prepareTurn does that this does not, a send that needs it goes to
 // Node: a retry, an edit or a regenerate; a send with a source; noTools,
 // an ephemeral model or context, Quick Chat, hummingbird; a model not
-// named provider:model; a thread with no workspace path (Node provisions a
-// session workspace), a remote one, or an auto worktree to make; and any
-// turn_run key Go could not compose (turnprep.IdleGaps).
+// named provider:model; a remote workspace or an auto worktree to make; and
+// any turn_run key Go could not compose (turnprep.IdleGaps). A thread with
+// no workspace path gets its session workspace here (idleworkspace.go).
 
 import (
 	"context"
@@ -91,7 +91,15 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if db == nil {
 		return "", nil, nil, "no database"
 	}
-	if why := s.idleWorkspaceWhy(ctx, db, in.ThreadID); why != "" {
+	provision := false
+	switch why := s.idleWorkspaceWhy(ctx, db, in.ThreadID); why {
+	case "":
+	case idleNoWorkspace:
+		provision = idleProvisionEnabled()
+		if !provision {
+			return "", nil, nil, why + " (ALMA_NODE_SESSION_WORKSPACE)"
+		}
+	default:
 		return "", nil, nil, why
 	}
 	e, ok := s.entered.take(in.ThreadID)
@@ -127,6 +135,14 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	}
 	s.titles.ScheduleSendTitle(ctx, in.ThreadID, msg)
 	s.titles.ReviveOnSend(ctx, in.ThreadID)
+
+	// prepareTurn's workspace step: a thread with no workspace path gets
+	// its session (or, incognito, temporary) workspace.
+	if provision {
+		if why := s.idleProvision(ctx, db, in.ThreadID, in.Frame); why != "" {
+			return "", nil, nil, why
+		}
+	}
 
 	id := fmt.Sprintf("%s:gi%d", in.ThreadID, idleSeq.Add(1))
 	drop = func() {
@@ -261,8 +277,8 @@ func (s *Server) idleSnapshot(ctx context.Context, path, rowID string) {
 }
 
 // idleWorkspaceWhy is why prepareTurn's workspace step needs Node for the
-// thread: no workspace path (Node provisions a session workspace), a
-// remote workspace, or an auto worktree for the thread's first message.
+// thread: a remote workspace, or an auto worktree for the thread's first
+// message; idleNoWorkspace when there is no workspace path (idleProvision).
 func (s *Server) idleWorkspaceWhy(ctx context.Context, db *sql.DB, threadID string) string {
 	var wsID, artID, meta sql.NullString
 	var arts sql.NullInt64 // boolean columns: SQLite integers
@@ -287,7 +303,7 @@ func (s *Server) idleWorkspaceWhy(ctx context.Context, db *sql.DB, threadID stri
 		}
 		return &w, ""
 	}
-	const provision = "no workspace path (Node provisions a session workspace)"
+	const provision = idleNoWorkspace
 	if arts.Int64 != 0 && artID.Valid && artID.String != "" {
 		w, why := read(artID.String)
 		switch {
@@ -305,10 +321,10 @@ func (s *Server) idleWorkspaceWhy(ctx context.Context, db *sql.DB, threadID stri
 	switch {
 	case why != "":
 		return why
+	case w != nil && w.host.Valid && w.host.String != "":
+		return "a remote workspace"
 	case w == nil || !w.path.Valid || w.path.String == "":
 		return provision
-	case w.host.Valid && w.host.String != "":
-		return "a remote workspace"
 	case w.isWorktree.Int64 != 0:
 		return ""
 	}

@@ -19443,8 +19443,35 @@ the goldens are byte-identical in go, go-proxy and claim).
       TestIdleWorkspaceWhy (server), TestEntryFallback/TestEntryUserSave
       metadata cases, TestPickerlessSend, TestResolveClientToolSelection,
       TestIdleGaps (turnprep). Still Node's: session workspace
-      provisioning (next), auto worktrees, remote workspaces, the early
+      provisioning (l), auto worktrees, remote workspaces, the early
       isGenerating mark, reply/voice metadata, a second send during a
+      Node-less turn.
+    - (l) Step 8, the session workspace of a Node-less turn (2026-12-02,
+      Node base 0.4.1433: server.ts prepareTurn's workspace step,
+      database-sqlite createSessionWorkspace / createTemporaryWorkspace /
+      slugifySessionName). A thread whose turn has no workspace path no
+      longer goes to Node: after the send title and revive,
+      Server.idleProvision (server/idleworkspace.go) takes the hint
+      (the title unless 'New Chat', else extractTextFromUIMessage of the
+      send), names the slug with Go's tool model in the thread's LLM
+      session (threadshttp.SessionSlug; its Node fallback stays Node's),
+      and workspaces.CreateSession writes <sessionWorkspaceRoot or
+      ~/Documents/Alma>/<local date>/<slug or chat-id8>[-N]/{outputs,work,
+      tmp} and its row (isSession, hidden); an incognito chat gets
+      CreateTemporary's <userData>/workspaces/temp-<id>. The thread takes
+      it (workspace_id, updated_at) and thread_workspace_set and
+      workspace_created go out. A display name cut through a surrogate
+      pair, an escaped surrogate in the send, or no userData stays Node's;
+      ALMA_NODE_SESSION_WORKSPACE=1 hands every such send to Node. A
+      remote workspace without a path is now Node's before the path
+      check. Contract TestCtG7dIdleTurn adds a third turn, a new chat with
+      no workspace under a temp sessionWorkspaceRoot: the folder, both
+      broadcasts and the thread's workspaceId, Node never starts; g19
+      sends noTools in idle mode so it still sees the wake. Tests:
+      TestSessionHint, TestSessionSlug, TestCreateSession,
+      TestCreateTemporary (workspaces), TestIdleMessageText (server).
+      Still Node's: the early isGenerating mark (next), auto worktrees,
+      remote workspaces, reply/voice metadata, a second send during a
       Node-less turn.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client

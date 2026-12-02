@@ -121,7 +121,18 @@ func TestCtG19LazyNoNode(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 		noNode("thread socket: snapshot, broadcast, stop")
 	}
-	mark := generate(t, ws, tid, model, "ct-g19-lazy turn")
+	var mark int
+	if hub && os.Getenv("ALMA_GO_IDLE_TURN") == "1" {
+		// The idle driver runs a plain send without Node (G7d step 7):
+		// noTools is one it hands to Node, so the wake is still seen.
+		mark = ws.mark()
+		ws.send(map[string]any{"type": "generate_response", "data": map[string]any{
+			"threadId": tid, "model": model, "enabledMCPServerIds": []string{}, "noTools": true,
+			"userMessage": map[string]any{"role": "user", "parts": []any{map[string]any{"type": "text", "text": "ct-g19-lazy turn"}}},
+		}})
+	} else {
+		mark = generate(t, ws, tid, model, "ct-g19-lazy turn")
+	}
 	evs := turnEvents(t, ws, mark, tid)
 	if indexOf(evs, 0, isType("generation_completed")) < 0 {
 		t.Fatalf("turn after the wake did not complete; types %v", evTypes(evs))

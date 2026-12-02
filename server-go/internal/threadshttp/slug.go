@@ -229,3 +229,14 @@ func (s *Service) ServeSlug(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, r, 200, o)
 }
+
+// ErrSlugNode is SessionSlug's "nothing was sent, Node names it".
+var ErrSlugNode = errSlugNode
+
+// SessionSlug is generateSlugFromUserMessage for a turn Go prepares
+// without Node (ctx carries the turn's session): "" is Node's null (the
+// caller names the folder chat-<id>); ErrSlugNode when the tool model is
+// one only Node can call.
+func (s *Service) SessionSlug(ctx context.Context, text string) (string, error) {
+	return s.generateSlug(ctx, text)
+}
