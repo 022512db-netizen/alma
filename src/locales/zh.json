@@ -5752,6 +5752,9 @@
             "membersOnline_other": "{{count}} 位成员 · {{online}} 在线",
             "revoked": "已撤销",
             "revoke": "撤销",
+            "openInvites": "还没人用的邀请",
+            "unnamedInvite": "未命名",
+            "inviteExpires": "{{date}} 过期",
             "modes": {
                 "silent": {
                     "label": "静默",

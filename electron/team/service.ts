@@ -213,25 +213,42 @@ export function audit(actor: string, action: string, detail?: Record<string, unk
 // ---------------------------------------------------------------- invites
 
 /** Mint a one-shot invite code. The code itself is returned exactly once. */
-export function createInvite(name?: string, ttlMs = 7 * 24 * 3600_000): { code: string; expiresAt: string } {
+/**
+ * Mint a one-shot invite code. The code itself is returned exactly once; `id`
+ * is its hash, which names the invite for listing and revoking without
+ * handing the code out again.
+ */
+export function createInvite(name?: string, ttlMs = 7 * 24 * 3600_000): { id: string; code: string; expiresAt: string } {
     const code = crypto.randomBytes(9).toString('base64url'); // 12 chars, easy to paste
     const expiresAt = new Date(Date.now() + ttlMs).toISOString();
-    db()
-        .prepare('INSERT INTO team_invites (code_hash, name, created_at, expires_at) VALUES (?, ?, ?, ?)')
-        .run(sha256(code), name ?? null, now(), expiresAt);
+    const id = sha256(code);
+    db().prepare('INSERT INTO team_invites (code_hash, name, created_at, expires_at) VALUES (?, ?, ?, ?)').run(id, name ?? null, now(), expiresAt);
     audit(ORGANIZER_ID, 'invite.create', { name: name ?? null, expiresAt });
-    return { code, expiresAt };
+    return { id, code, expiresAt };
 }
 
-export function listInvites(): Array<{ name: string | null; createdAt: string; expiresAt: string; usedBy: string | null; usedAt: string | null }> {
-    const rows = db().prepare('SELECT name, created_at, expires_at, used_by, used_at FROM team_invites ORDER BY created_at DESC').all() as Array<{
+export function listInvites(): Array<{ id: string; name: string | null; createdAt: string; expiresAt: string; usedBy: string | null; usedAt: string | null }> {
+    const rows = db().prepare('SELECT code_hash, name, created_at, expires_at, used_by, used_at FROM team_invites ORDER BY created_at DESC').all() as Array<{
+        code_hash: string;
         name: string | null;
         created_at: string;
         expires_at: string;
         used_by: string | null;
         used_at: string | null;
     }>;
-    return rows.map(r => ({ name: r.name, createdAt: r.created_at, expiresAt: r.expires_at, usedBy: r.used_by, usedAt: r.used_at }));
+    return rows.map(r => ({ id: r.code_hash, name: r.name, createdAt: r.created_at, expiresAt: r.expires_at, usedBy: r.used_by, usedAt: r.used_at }));
+}
+
+/**
+ * Take back an invite nobody has used yet: its link stops working at once
+ * (redeeming answers "Invalid invite code"). A used invite is left alone;
+ * that person is revoked as a member instead. False when there was no such
+ * open invite.
+ */
+export function revokeInvite(id: string): boolean {
+    const r = db().prepare('DELETE FROM team_invites WHERE code_hash = ? AND used_by IS NULL').run(id);
+    if (r.changes > 0) audit(ORGANIZER_ID, 'invite.revoke', { id: id.slice(0, 12) });
+    return r.changes > 0;
 }
 
 /**

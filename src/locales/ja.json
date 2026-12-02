@@ -5702,6 +5702,9 @@
             "membersOnline_other": "メンバー {{count}} 人 · {{online}} オンライン",
             "revoked": "取り消し済み",
             "revoke": "取り消す",
+            "openInvites": "未使用の招待",
+            "unnamedInvite": "名前なし",
+            "inviteExpires": "{{date}} に期限切れ",
             "modes": {
                 "silent": {
                     "label": "サイレント",

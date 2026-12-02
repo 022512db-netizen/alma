@@ -652,6 +652,16 @@ export function registerTeamRoutes(app: Application, deps: TeamApiDeps): void {
         res.json({ invites: svc.listInvites() });
     });
 
+    // Take back an open invite: its link stops working (Discord: Lifesign).
+    app.delete('/api/team/host/invites/:id', (req, res) => {
+        try {
+            if (!svc.revokeInvite(req.params.id)) throw Object.assign(new Error('No such open invite'), { status: 404 });
+            res.json({ ok: true });
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
     app.get('/api/team/host/members', (_req, res) => {
         const online = new Set(core.hostStatus().connectedMembers);
         res.json({ members: svc.listMembers().map(m => ({ ...m, online: online.has(m.id) })) });

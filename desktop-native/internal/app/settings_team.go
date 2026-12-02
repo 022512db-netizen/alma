@@ -52,11 +52,13 @@ type teamState struct {
 	meName, meEmail *string
 
 	// invite
-	invite     *api.TeamInvite
-	inviteName string
-	details    bool
-	copied     string
-	copyGen    int
+	invite      *api.TeamInvite
+	inviteName  string
+	invites     []api.TeamInviteRow // open and used, by hash
+	invitesPoll g5Poller
+	details     bool
+	copied      string
+	copyGen     int
 
 	// policy
 	policy                    *api.TeamPolicy
@@ -177,6 +179,13 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 		a.teamLoadPeople(st)
 	}
 	if isHost {
+		st.invitesPoll.poll(a, 5*time.Second, func() func() {
+			r, err := client.TeamInvites(a.ctx)
+			if err != nil {
+				return nil
+			}
+			return func() { st.invites = r }
+		})
 		a.teamLoadPolicy(st)
 		a.teamLoadChannels(st)
 	}
@@ -675,6 +684,9 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 			a.teamRun(st, func() error {
 				var err error
 				inv, err = client.TeamCreateInvite(a.ctx, name)
+				if err == nil {
+					a.teamRefreshInvites(st)
+				}
 				return err
 			}, func() { st.invite, st.inviteName, st.details = inv, "", false })
 		}
@@ -685,6 +697,9 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 				submit()
 			}
 		})
+		// The open invites come last, under the new link (if any) — run on
+		// every way out of this body.
+		defer a.teamOpenInvites(c, p, st)
 		inv := st.invite
 		if inv == nil {
 			return
@@ -762,6 +777,71 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 				})
 			}
 		}).Margin(sgFieldY, 0, 0, 0)
+	})
+}
+
+func (a *App) teamRefreshInvites(st *teamState) {
+	if r, err := a.client.TeamInvites(a.ctx); err == nil {
+		a.update(func() { st.invites = r })
+	}
+}
+
+// teamOpenInvites lists the invites nobody has used yet, each with Revoke:
+// a link handed out by mistake stops working at once (Discord: Lifesign).
+func (a *App) teamOpenInvites(c *ui.Context, p *theme.Palette, st *teamState) {
+	T := i18n.T
+	client := a.client
+	now := time.Now()
+	var open []api.TeamInviteRow
+	for _, inv := range st.invites {
+		if inv.UsedBy != nil {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, inv.ExpiresAt); err == nil && t.Before(now) {
+			continue
+		}
+		open = append(open, inv)
+	}
+	if len(open) == 0 {
+		return
+	}
+	ui.Column(c.Key("open-invites")).Gap(sgTextY).Margin(sgFieldY, 0, 0, 0).Children(func() {
+		ui.Text(c, T("team.settings.openInvites", "")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+		for _, inv := range open {
+			inv := inv
+			ui.Row(c.Key("oi-" + inv.ID)).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				name := teamStr(inv.Name)
+				fg := p.Foreground
+				if name == "" {
+					name, fg = T("team.settings.unnamedInvite", ""), p.MutedForeground
+				}
+				ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Shrink(1)
+				ui.Text(c, T("team.settings.inviteExpires", "", "date", teamShortDate(inv.ExpiresAt))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+				ui.Spacer(c)
+				label := T("team.settings.revoke", "")
+				b := ui.ButtonBase(c.Key("revoke")).Label(label).Disabled(st.busy)
+				if b.Clicked() && !st.busy {
+					id := inv.ID
+					a.teamRun(st, func() error {
+						if err := client.TeamRevokeInvite(a.ctx, id); err != nil {
+							return err
+						}
+						a.teamRefreshInvites(st)
+						return nil
+					}, func() {
+						if st.invite != nil && st.invite.ID == id {
+							st.invite = nil
+						}
+					})
+				}
+				b.Children(func() {
+					t := ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
+					if b.Hovered() {
+						t.Underline()
+					}
+				})
+			})
+		}
 	})
 }
 

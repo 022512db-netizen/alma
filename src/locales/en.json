@@ -5764,6 +5764,9 @@
             "membersOnline_other": "{{count}} members · {{online}} online",
             "revoked": "revoked",
             "revoke": "revoke",
+            "openInvites": "Not used yet",
+            "unnamedInvite": "Unnamed",
+            "inviteExpires": "Expires {{date}}",
             "modes": {
                 "silent": {
                     "label": "Silent",

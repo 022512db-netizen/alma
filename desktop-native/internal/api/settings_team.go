@@ -100,6 +100,7 @@ type TeamChannel struct {
 
 // TeamInvite is POST /api/team/host/invites.
 type TeamInvite struct {
+	ID         string   `json:"id"`
 	Code       string   `json:"code"`
 	ExpiresAt  string   `json:"expiresAt"`
 	HostURLs   []string `json:"hostUrls"`
@@ -223,6 +224,30 @@ func (c *Client) TeamCreateInvite(ctx context.Context, name string) (*TeamInvite
 		return nil, err
 	}
 	return &out, nil
+}
+
+// TeamInviteRow is one row of GET /api/team/host/invites: an invite by its
+// hash, never its code.
+type TeamInviteRow struct {
+	ID        string  `json:"id"`
+	Name      *string `json:"name"`
+	CreatedAt string  `json:"createdAt"`
+	ExpiresAt string  `json:"expiresAt"`
+	UsedBy    *string `json:"usedBy"`
+}
+
+func (c *Client) TeamInvites(ctx context.Context) ([]TeamInviteRow, error) {
+	var out struct {
+		Invites []TeamInviteRow `json:"invites"`
+	}
+	err := c.do(ctx, "GET", "/api/team/host/invites", nil, &out)
+	return out.Invites, err
+}
+
+// TeamRevokeInvite takes back an invite nobody has used: its link stops
+// working.
+func (c *Client) TeamRevokeInvite(ctx context.Context, id string) error {
+	return c.do(ctx, "DELETE", "/api/team/host/invites/"+url.PathEscape(id), nil, nil)
 }
 
 func (c *Client) TeamRevokeMember(ctx context.Context, id string) error {
