@@ -319,22 +319,29 @@ private struct AgentDockGit: View {
         }
     }
 
+    // Calm at a glance (the user, of the first cut: "这个页面太丑了"): the
+    // branch on one quiet line, the commit field only once something is
+    // staged — a composer with its button inside, never a wall of disabled
+    // controls — and the files as single lines led by git's letter.
     private func list(_ status: GitStatus) -> some View {
         List {
             branchRow(status)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 2, leading: Theme.Spacing.gutter, bottom: 6, trailing: Theme.Spacing.gutter))
-            commitBox(status)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 10, trailing: Theme.Spacing.gutter))
+                .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 4, trailing: Theme.Spacing.gutter))
+            if !status.staged.isEmpty || !model.message.isEmpty {
+                commitBox(status)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: Theme.Spacing.gutter, bottom: 8, trailing: Theme.Spacing.gutter))
+                    .transition(.opacity)
+            }
             if status.isClean {
-                Text("No uncommitted changes")
+                Label("No uncommitted changes", systemImage: "checkmark.circle")
                     .font(.subheadline)
                     .foregroundStyle(Theme.Text.secondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
+                    .padding(.vertical, 28)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
@@ -350,21 +357,25 @@ private struct AgentDockGit: View {
             if !model.commits.isEmpty {
                 Section {
                     ForEach(model.commits) { c in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(c.subject).font(.subheadline).lineLimit(2)
-                            HStack(spacing: 6) {
-                                Text(c.shortHash).monospaced()
-                                if let d = c.date {
-                                    Text(verbatim: "·")
-                                    Text(d, format: .relative(presentation: .named))
-                                }
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(c.subject).font(.subheadline).lineLimit(1)
+                            Spacer(minLength: 8)
+                            if let d = c.date {
+                                Text(d, format: .relative(presentation: .named))
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.Text.tertiary)
+                                    .lineLimit(1)
+                                    .fixedSize()
                             }
-                            .font(.caption)
-                            .foregroundStyle(Theme.Text.secondary)
+                            Text(c.shortHash)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(Theme.Text.tertiary)
+                                .fixedSize()
                         }
-                        .padding(.vertical, 2)
+                        .frame(minHeight: 36)
+                        .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 4, leading: Theme.Spacing.gutter, bottom: 4, trailing: Theme.Spacing.gutter))
+                        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
                     }
                 } header: {
                     header("Commits")
@@ -372,15 +383,18 @@ private struct AgentDockGit: View {
             }
         }
         .listStyle(.plain)
+        .listSectionSpacing(0)
+        .environment(\.defaultMinListHeaderHeight, 0)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.refreshGit() }
+        .animation(.easeOut(duration: 0.2), value: status.staged.isEmpty)
     }
 
     private func header(_ title: LocalizedStringKey, count: Int? = nil) -> some View {
         HStack(spacing: 6) {
             Text(title)
-            if let count { Text("\(count)").foregroundStyle(Theme.Text.tertiary) }
+            if let count { Text("\(count)").monospacedDigit().foregroundStyle(Theme.Text.tertiary) }
         }
         .font(.footnote.weight(.semibold))
         .foregroundStyle(Theme.Text.secondary)
@@ -390,37 +404,33 @@ private struct AgentDockGit: View {
     private func section(_ title: LocalizedStringKey, _ files: [GitFile], all: (LocalizedStringKey, () async -> Void)?) -> some View {
         Section {
             ForEach(files) { f in
-                NavigationLink(value: AgentDockRoute.git(f)) {
-                    AgentDockFileRow(name: f.name, folder: f.folder) {
-                        if model.busy.contains(f.id) {
-                            ProgressView().controlSize(.small)
+                GitFileLine(file: f, busy: model.busy.contains(f.id))
+                    // The row opens the diff; a hidden link keeps the
+                    // chevron out of every line.
+                    .background(NavigationLink(value: AgentDockRoute.git(f)) { EmptyView() }.opacity(0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        if f.staged {
+                            Button("Unstage", systemImage: "minus") { Task { await model.unstage(f) } }.tint(.orange)
                         } else {
-                            GitStatusLetter(file: f)
+                            Button("Stage", systemImage: "plus") { Task { await model.stage(f) } }.tint(.green)
                         }
                     }
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
-                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                    if f.staged {
-                        Button("Unstage", systemImage: "minus") { Task { await model.unstage(f) } }.tint(.orange)
-                    } else {
-                        Button("Stage", systemImage: "plus") { Task { await model.stage(f) } }.tint(.green)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if !f.staged {
+                            Button("Discard", systemImage: "arrow.uturn.backward", role: .destructive) { discarding = f }
+                        }
                     }
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    if !f.staged {
-                        Button("Discard", systemImage: "arrow.uturn.backward", role: .destructive) { discarding = f }
+                    .contextMenu {
+                        if f.staged {
+                            Button("Unstage", systemImage: "minus") { Task { await model.unstage(f) } }
+                        } else {
+                            Button("Stage", systemImage: "plus") { Task { await model.stage(f) } }
+                            Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) { discarding = f }
+                        }
                     }
-                }
-                .contextMenu {
-                    if f.staged {
-                        Button("Unstage", systemImage: "minus") { Task { await model.unstage(f) } }
-                    } else {
-                        Button("Stage", systemImage: "plus") { Task { await model.stage(f) } }
-                        Button("Discard Changes", systemImage: "arrow.uturn.backward", role: .destructive) { discarding = f }
-                    }
-                }
             }
         } header: {
             HStack {
@@ -432,19 +442,22 @@ private struct AgentDockGit: View {
                         Task { await all.1() }
                     }
                     .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.accent)
                     .disabled(model.busy.contains("all"))
                 }
             }
+            .padding(.top, 10)
+            .padding(.bottom, 2)
         }
     }
 
     private func branchRow(_ status: GitStatus) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Image(systemName: "arrow.triangle.branch")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.Text.secondary)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.Text.tertiary)
             Text(status.branch ?? String(localized: "No branch"))
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if status.ahead > 0 || status.behind > 0 {
@@ -452,18 +465,16 @@ private struct AgentDockGit: View {
                     if status.ahead > 0 { Text(verbatim: "↑\(status.ahead)") }
                     if status.behind > 0 { Text(verbatim: "↓\(status.behind)") }
                 }
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(Theme.Text.secondary)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Theme.Text.tertiary)
             }
             Spacer(minLength: 8)
             if model.busy.contains("push") || model.busy.contains("pull") || model.busy.contains("fetch") {
-                ProgressView().controlSize(.small)
+                Spinner(size: .small)
             } else if status.behind > 0 {
-                Button("Pull", systemImage: "arrow.down") { Task { await model.pull() } }
-                    .buttonStyle(.bordered).controlSize(.small)
+                syncButton("Pull", "arrow.down") { await model.pull() }
             } else if status.ahead > 0 || (status.upstream == nil && status.branch != nil && !model.commits.isEmpty) {
-                Button("Push", systemImage: "arrow.up") { Task { await model.push() } }
-                    .buttonStyle(.bordered).controlSize(.small)
+                syncButton("Push", "arrow.up") { await model.push() }
             }
             Menu {
                 Button("Pull", systemImage: "arrow.down") { Task { await model.pull() } }
@@ -472,45 +483,60 @@ private struct AgentDockGit: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.footnote.weight(.semibold))
-                    .frame(width: 30, height: 30)
-                    .background(Theme.Surface.composer, in: Circle())
+                    .foregroundStyle(Theme.Text.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Sync")
         }
-        .frame(minHeight: 34)
+        .frame(minHeight: 32)
+    }
+
+    /// Pull or Push, as a small tinted capsule: what the branch needs next.
+    private func syncButton(_ title: LocalizedStringKey, _ symbol: String, _ action: @escaping () async -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            Task { await action() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.caption.weight(.bold))
+                Text(title).font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(Theme.accent.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func commitBox(_ status: GitStatus) -> some View {
-        let staged = !status.staged.isEmpty
         let generating = model.busy.contains("generate")
         let committing = model.busy.contains("commit")
-        return VStack(spacing: 8) {
-            HStack(alignment: .top, spacing: 6) {
-                TextField(staged ? "Commit message" : "Stage changes to commit", text: $model.message, axis: .vertical)
-                    .lineLimit(2...8)
-                    .font(.subheadline)
-                    .focused($messageFocused)
-                    .disabled(generating || committing)
-                    .opacity(generating ? 0.5 : 1)
-                Button {
-                    Haptics.selection()
-                    Task { await model.generateMessage() }
-                } label: {
-                    Group {
-                        if generating { ProgressView().controlSize(.small) } else { Image(systemName: "sparkles") }
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .frame(width: 28, height: 28)
+        let staged = !status.staged.isEmpty
+        return HStack(alignment: .bottom, spacing: 4) {
+            TextField("Commit message", text: $model.message, axis: .vertical)
+                .lineLimit(1...6)
+                .font(.subheadline)
+                .focused($messageFocused)
+                .disabled(generating || committing)
+                .opacity(generating ? 0.5 : 1)
+                .padding(.vertical, 7)
+            Button {
+                Haptics.selection()
+                Task { await model.generateMessage() }
+            } label: {
+                Group {
+                    if generating { Spinner(size: .small) } else { Image(systemName: "sparkles") }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(staged ? Theme.accent : Theme.Text.tertiary)
-                .disabled(!staged || generating || committing)
-                .accessibilityLabel("Generate commit message with AI")
+                .font(.subheadline.weight(.medium))
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 6)
-            .padding(.vertical, 8)
-            .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .buttonStyle(.plain)
+            .foregroundStyle(staged ? Theme.accent : Theme.Text.tertiary)
+            .disabled(!staged || generating || committing)
+            .accessibilityLabel("Generate commit message with AI")
             Button {
                 messageFocused = false
                 Task {
@@ -518,17 +544,52 @@ private struct AgentDockGit: View {
                 }
             } label: {
                 Group {
-                    if committing { ProgressView().tint(Theme.Palette.primaryForeground) } else { Text("Commit") }
+                    if committing { Spinner(size: .mini, tint: Theme.Palette.primaryForeground) } else { Image(systemName: "checkmark") }
                 }
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .frame(height: 22)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(model.canCommit || committing ? Theme.Palette.primaryForeground : Theme.Text.tertiary)
+                .frame(width: 32, height: 32)
+                .background(model.canCommit || committing ? Theme.accent : Theme.Surface.separator.opacity(0.6), in: Circle())
+                .animation(.easeOut(duration: 0.15), value: model.canCommit)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.accent)
-            .foregroundStyle(Theme.Palette.primaryForeground)
+            .buttonStyle(.plain)
             .disabled(!model.canCommit)
+            .accessibilityLabel("Commit")
         }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// One changed file on one line: git's letter, the name, then its folder.
+private struct GitFileLine: View {
+    let file: GitFile
+    let busy: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Group {
+                if busy { Spinner(size: .mini) } else { GitStatusLetter(file: file) }
+            }
+            .frame(width: 16)
+            Text(file.name)
+                .font(.subheadline)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            if !file.folder.isEmpty {
+                Text(file.folder)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 40)
+        .contentShape(Rectangle())
     }
 }
 

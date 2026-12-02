@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -98,6 +99,7 @@ import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.iosBottomInset
+import me.yetone.alma.design.bold
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.pressableRow
@@ -479,16 +481,20 @@ private fun DiscardConfirm(f: GitFile, onDismiss: () -> Unit, onDiscard: () -> U
     )
 }
 
+/** Calm at a glance, as iOS (the user, of the first cut: "这个页面太丑了"):
+ *  the branch on one quiet line, the commit field only once something is
+ *  staged — a composer with its button inside — and the files as single
+ *  lines led by git's letter. */
 @Composable
 private fun GitList(model: AgentDockModel, status: GitStatus, onDiscard: (GitFile) -> Unit) {
     DockList({ model.refreshGit() }) {
         item("branch") { BranchRow(model, status) }
-        item("commit") { CommitBox(model, status) }
+        if (status.staged.isNotEmpty() || model.message.isNotEmpty()) item("commit") { CommitBox(model, status) }
         if (status.isClean) {
             item("clean") {
                 T(
                     "No uncommitted changes", IosFont.subheadline, Sys.secondaryLabel,
-                    Modifier.fillMaxWidth().padding(vertical = 16.dp), align = androidx.compose.ui.text.style.TextAlign.Center,
+                    Modifier.fillMaxWidth().padding(vertical = 28.dp), align = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
@@ -498,20 +504,15 @@ private fun GitList(model: AgentDockModel, status: GitStatus, onDiscard: (GitFil
         if (model.commits.isNotEmpty()) {
             item("commits") { SectionHeader("Commits") }
             items(model.commits, key = { "c:" + it.hash }) { c ->
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = Theme.Spacing.gutter),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    T(c.subject, IosFont.subheadline, Sys.label, maxLines = 2)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        T(c.shortHash, IosFont.caption.copy(fontFamily = Mono), Sys.secondaryLabel, maxLines = 1)
-                        c.date?.let {
-                            T("·", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
-                            T(me.yetone.alma.threads.relative(it.toEpochMilli()), IosFont.caption, Sys.secondaryLabel, maxLines = 1)
-                        }
-                    }
+                    T(c.subject, IosFont.subheadline, Sys.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    c.date?.let { T(me.yetone.alma.threads.relative(it.toEpochMilli()), IosFont.caption, Sys.tertiaryLabel, maxLines = 1) }
+                    T(c.shortHash, IosFont.caption.copy(fontFamily = Mono), Sys.tertiaryLabel, maxLines = 1)
                 }
-                ListSeparator(Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter))
             }
         }
     }
@@ -570,18 +571,30 @@ private fun GitRow(model: AgentDockModel, f: GitFile, onDiscard: (GitFile) -> Un
             trailing = if (f.staged) emptyList() else listOf(SwipeAction("Discard", "arrow.uturn.backward", Sys.red) { onDiscard(f) }),
             fullSwipe = false,
         ) {
-            DockFileRow(
-                f.name, f.folder,
-                onLongClick = {
-                    Haptics.impact(Haptics.Impact.Medium)
-                    menu = true
-                },
-                onClick = {
-                    gitFiles[f.id] = f
-                    nav?.push(AgentDockRoutes.git(f))
-                },
+            // One line: git's letter, the name, then its folder; no chevron.
+            Row(
+                Modifier.fillMaxWidth()
+                    .pressableRow(onLongClick = {
+                        Haptics.impact(Haptics.Impact.Medium)
+                        menu = true
+                    }) {
+                        gitFiles[f.id] = f
+                        nav?.push(AgentDockRoutes.git(f))
+                    }
+                    .background(Theme.Surface.background)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = Theme.Spacing.gutter),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (f.id in model.busy) Spinner(16.dp) else GitStatusLetter(f)
+                Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
+                    if (f.id in model.busy) Spinner(13.dp) else GitStatusLetter(f)
+                }
+                T(f.name, IosFont.subheadline, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                if (f.folder.isNotEmpty()) {
+                    T(f.folder, IosFont.footnote, Sys.tertiaryLabel, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                }
+                Spacer(Modifier.weight(1f))
             }
         }
         IosMenu(
@@ -593,7 +606,6 @@ private fun GitRow(model: AgentDockModel, f: GitFile, onDiscard: (GitFile) -> Un
             ),
         )
     }
-    RowSeparator()
 }
 
 /** git's one letter for what happened to the file, in its colour. */
@@ -613,21 +625,21 @@ private fun BranchRow(model: AgentDockModel, status: GitStatus) {
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 6.dp).heightIn(min = 34.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(bottom = 4.dp).heightIn(min = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The branch takes all the room the buttons leave; two weights
         // would split it and cut a short name in half.
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Sym("arrow.triangle.branch", IosFont.footnote.semibold, Sys.secondaryLabel)
-            T(status.branch ?: "No branch", IosFont.subheadline.semibold, Sys.label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Sym("arrow.triangle.branch", IosFont.caption.semibold, Sys.tertiaryLabel)
+            T(status.branch ?: "No branch", IosFont.subheadline.medium, Sys.label, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             if (status.ahead > 0 || status.behind > 0) {
                 val parts = buildList {
                     if (status.ahead > 0) add("↑${status.ahead}")
                     if (status.behind > 0) add("↓${status.behind}")
                 }
-                T(parts.joinToString(" "), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Sys.secondaryLabel, maxLines = 1)
+                T(parts.joinToString(" "), IosFont.caption.copy(fontFeatureSettings = "tnum"), Sys.tertiaryLabel, maxLines = 1)
             }
         }
         when {
@@ -638,11 +650,11 @@ private fun BranchRow(model: AgentDockModel, status: GitStatus) {
         }
         Box {
             Box(
-                Modifier.size(30.dp).clip(CircleShape).background(Theme.Surface.composer)
+                Modifier.size(28.dp).clip(CircleShape)
                     .semantics { contentDescription = L10n.tr("Sync") }
                     .pressable { menu = true },
                 contentAlignment = Alignment.Center,
-            ) { Sym("ellipsis", IosFont.footnote.semibold, Sys.label) }
+            ) { Sym("ellipsis", IosFont.footnote.semibold, Sys.secondaryLabel) }
             IosMenu(
                 menu, { menu = false },
                 listOf(
@@ -659,7 +671,7 @@ private fun BranchRow(model: AgentDockModel, status: GitStatus) {
 @Composable
 private fun DockPill(title: String, symbol: String, onClick: () -> Unit) {
     Row(
-        Modifier.height(28.dp).clip(CircleShape).background(Theme.accent.copy(alpha = 0.15f))
+        Modifier.height(26.dp).clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f))
             .pressable {
                 Haptics.selection()
                 onClick()
@@ -668,11 +680,12 @@ private fun DockPill(title: String, symbol: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Sym(symbol, IosFont.footnote.semibold, Theme.accent)
-        T(title, IosFont.subheadline.medium, Theme.accent, maxLines = 1)
+        Sym(symbol, IosFont.caption.bold, Theme.accent)
+        T(title, IosFont.footnote.semibold, Theme.accent, maxLines = 1)
     }
 }
 
+/** The message as a composer, its AI and Commit buttons inside. */
 @Composable
 private fun CommitBox(model: AgentDockModel, status: GitStatus) {
     val scope = rememberCoroutineScope()
@@ -680,54 +693,52 @@ private fun CommitBox(model: AgentDockModel, status: GitStatus) {
     val staged = status.staged.isNotEmpty()
     val generating = "generate" in model.busy
     val committing = "commit" in model.busy
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(top = 4.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(20.dp)).background(Theme.Surface.composer)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Theme.Surface.composer)
-                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(Modifier.weight(1f).padding(top = 4.dp)) {
-                if (model.message.isEmpty()) {
-                    T(if (staged) "Commit message" else "Stage changes to commit", IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1)
-                }
-                BasicTextField(
-                    model.message, { model.message = it },
-                    Modifier.fillMaxWidth().semantics { contentDescription = L10n.tr("Commit message") },
-                    enabled = !generating && !committing,
-                    textStyle = IosFont.subheadline.copy(color = if (generating) Sys.secondaryLabel else Sys.label),
-                    cursorBrush = SolidColor(Theme.accent),
-                    minLines = 2,
-                    maxLines = 8,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-            }
-            val canGenerate = staged && !generating && !committing
-            Box(
-                Modifier.size(28.dp)
-                    .semantics { contentDescription = L10n.tr("Generate commit message with AI") }
-                    .pressable(canGenerate) {
-                        Haptics.selection()
-                        scope.launch { model.generateMessage() }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (generating) Spinner(14.dp)
-                else Sym("sparkles", IosFont.subheadline.medium, if (staged) Theme.accent else Sys.tertiaryLabel)
-            }
+        Box(Modifier.weight(1f).padding(vertical = 7.dp)) {
+            if (model.message.isEmpty()) T("Commit message", IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1)
+            BasicTextField(
+                model.message, { model.message = it },
+                Modifier.fillMaxWidth().semantics { contentDescription = L10n.tr("Commit message") },
+                enabled = !generating && !committing,
+                textStyle = IosFont.subheadline.copy(color = if (generating) Sys.secondaryLabel else Sys.label),
+                cursorBrush = SolidColor(Theme.accent),
+                minLines = 1,
+                maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
         }
-        ProminentButton(
-            Modifier.fillMaxWidth(), radius = 20.dp, height = 40.dp, enabled = model.canCommit,
-            onClick = {
-                focus.clearFocus()
-                scope.launch { if (model.commit()) Haptics.notify(Haptics.Notify.Success) }
-            },
+        val canGenerate = staged && !generating && !committing
+        Box(
+            Modifier.size(32.dp)
+                .semantics { contentDescription = L10n.tr("Generate commit message with AI") }
+                .pressable(canGenerate) {
+                    Haptics.selection()
+                    scope.launch { model.generateMessage() }
+                },
+            contentAlignment = Alignment.Center,
         ) {
-            if (committing) Spinner(16.dp, Theme.Palette.primaryForeground)
-            else T("Commit", IosFont.subheadline.semibold, androidx.compose.material3.LocalContentColor.current, maxLines = 1)
+            if (generating) Spinner(14.dp)
+            else Sym("sparkles", IosFont.subheadline.medium, if (staged) Theme.accent else Sys.tertiaryLabel)
+        }
+        val on = model.canCommit || committing
+        Box(
+            Modifier.size(32.dp).clip(CircleShape)
+                .background(if (on) Theme.accent else Sys.separator.copy(alpha = 0.6f))
+                .semantics { contentDescription = L10n.tr("Commit") }
+                .pressable(model.canCommit) {
+                    focus.clearFocus()
+                    scope.launch { if (model.commit()) Haptics.notify(Haptics.Notify.Success) }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (committing) Spinner(13.dp, Theme.Palette.primaryForeground)
+            else Sym("checkmark", IosFont.footnote.bold, if (on) Theme.Palette.primaryForeground else Sys.tertiaryLabel)
         }
     }
 }

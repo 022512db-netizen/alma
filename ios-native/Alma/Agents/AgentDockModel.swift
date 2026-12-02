@@ -189,6 +189,15 @@ final class AgentDockModel: Identifiable, TerminalSource {
 
     func resolve() async {
         guard !resolved || workspace == nil else { return }
+        #if DEBUG
+        // Git without a computer, for a simulator run: ALMA_DEV_DOCK_GIT=1
+        // (changes only) or =staged (some staged too).
+        if let fx = ProcessInfo.processInfo.environment["ALMA_DEV_DOCK_GIT"] {
+            devGit(staged: fx == "staged")
+            resolved = true
+            return
+        }
+        #endif
         guard let cwd, !cwd.isEmpty else {
             workspaceMissing = true
             resolved = true
@@ -203,6 +212,25 @@ final class AgentDockModel: Identifiable, TerminalSource {
         }
         resolved = true
     }
+
+    #if DEBUG
+    private func devGit(staged: Bool) {
+        let files = [".github/workflows/tests.yml", "CLAUDE.md", "README.md", "android-native/app/src/main/AndroidManifest.xml",
+                     "android-native/app/src/main/java/me/yetone/alma/app/AppModel.kt", "android-native/app/src/main/java/me/yetone/alma/app/MainActivity.kt",
+                     "desktop-native/internal/app/sidebar_layer.go", "ios-native/Alma/Design/Spinner.swift"]
+        let file = { (p: String, st: String) -> JSONValue in .object(["path": .string(p), "status": .string(st)]) }
+        let s: JSONValue = .object([
+            "isGitRepo": .bool(true), "branch": .string("desktop-native-mygo"), "upstream": .string("origin/desktop-native-mygo"),
+            "ahead": .number(3), "behind": .number(1),
+            "staged": .array(staged ? [file("ios-native/Alma/Agents/AgentDockSheet.swift", "modified"), file("ios-native/Alma/Design/Spinner.swift", "added")] : []),
+            "unstaged": .array(files.enumerated().map { file($1, $0 == 7 ? "untracked" : $0 == 5 ? "deleted" : "modified") }),
+        ])
+        status = GitStatus(s)
+        commits = ["fix(desktop-native): both sidebars keep their lists even", "fix(ios): an agent at work is read from its panes", "feat(herdr): sort the agents list by attention"].enumerated().compactMap { i, m in
+            GitCommit(.object(["hash": .string("5f5174eeb\(i)abcdef"), "message": .string(m), "date": .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(Double(-3600 * (i + 1) * 5))))]))
+        }
+    }
+    #endif
 
     // MARK: - Transcript
 
