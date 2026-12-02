@@ -151,6 +151,16 @@ struct ThreadsView: View {
     /// The layout switch's width, for whether the projects menu fits in
     /// its Projects segment.
     @State private var layoutBarWidth: CGFloat = 0
+    /// The switch's own selection while its glass thumb is on the move.
+    /// Swapping the list rebuilds it (plain to grouped and back), and the
+    /// thumb's slide runs on the main thread: swapped at the tap, a long
+    /// list froze the slide, and all that showed was the lens dropping
+    /// into place at the far end (Discord: Been). The list follows once
+    /// the thumb has landed.
+    @State private var layoutPick: ThreadsLayout?
+    @State private var layoutCommit: Task<Void, Never>?
+    /// About the system thumb's slide and settle, measured on iOS 27.2.
+    private static let layoutThumbTravel: Duration = .milliseconds(240)
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
     /// Folded projects, per paired computer (MacScope): workspace ids are each computer's own.
@@ -832,7 +842,6 @@ struct ThreadsView: View {
         }
         .animation(Motion.snappy, value: layout)
         .onChange(of: layout) { _, new in
-            Haptics.selection()
             if new == .projects {
                 projectsScroll.arm()
             } else {
@@ -1032,7 +1041,7 @@ struct ThreadsView: View {
                     let scoping = layout == .projects && projects.count > 1
                     let inSegment = scoping && scopeFitsInSegment
                     HStack(spacing: 8) {
-                        Picker("Layout", selection: $layout) {
+                        Picker("Layout", selection: layoutSelection) {
                             ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented)
@@ -1040,10 +1049,13 @@ struct ThreadsView: View {
                         // shown only while it is picked: the whole segment
                         // opens it, the glyph at its end (Discord: Been).
                         .overlay(alignment: .leading) {
-                            if inSegment {
+                            // Over the switch, not in it, so the lens
+                            // would slide under it: gone at the tap away,
+                            // back once Projects has landed.
+                            if inSegment && (layoutPick ?? layout) == .projects {
                                 projectScopeMenu(segment: layoutBarWidth / 3)
                                     .offset(x: layoutBarWidth / 3)
-                                    .transition(.opacity)
+                                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15)), removal: .identity))
                             }
                         }
                         if scoping && !inSegment {
@@ -1665,6 +1677,22 @@ extension ThreadsView {
         }
         .accessibilityLabel(Text("Show Projects"))
         .accessibilityIdentifier("threadsProjectScope")
+    }
+
+    /// The switch answers at once; the list follows when the thumb lands.
+    private var layoutSelection: Binding<ThreadsLayout> {
+        Binding(get: { layoutPick ?? layout }, set: { new in
+            guard new != (layoutPick ?? layout) else { return }
+            Haptics.selection()
+            layoutPick = new
+            layoutCommit?.cancel()
+            layoutCommit = Task { @MainActor in
+                try? await Task.sleep(for: Self.layoutThumbTravel)
+                guard !Task.isCancelled else { return }
+                layout = new
+                layoutPick = nil
+            }
+        })
     }
 
     /// The glyph's gap to the Projects segment's end.
