@@ -254,45 +254,18 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// sbPenButton is the cluster's new-chat pen on a filled disc, the one
-// button there that stands out (Amp's title bar): the foreground's
-// colour, the pen cut out of it in the background's.
+// sbPenButton is the new-chat pen, a plain line icon like its
+// neighbours in the cluster (toggle, back, forward, search): held open
+// while its menu is up, dimmed while there is nothing to start. A
+// filled disc here stood out as a misprint, not an accent (Discord:
+// WuSix).
 func (a *App) sbPenButton(c *ui.Context, p *theme.Palette, label string, open, enabled bool) ui.Element {
-	if !sbNavInCluster() { // the retro band keeps its plain buttons
-		b := a.sbIconButton(c, p, luSquarePen, label, 0)
-		if !enabled {
-			b.Disabled(true).Opacity(.35)
-		} else if open {
-			b.Background(p.Muted).Opacity(1)
-		}
-		return b
-	}
-	aria, tip := a.a1SbTip(label) // a1_main.go
-	b := ui.ButtonBase(c.Key(label)).Size(iconBtn, iconBtn).Justify(ui.Center).AlignItems(ui.Center).Label(aria).Disabled(!enabled)
-	if k, ok := a.palBinding("newChatThread"); ok && label == "New Chat" {
-		a1KbdTip(c, p, b, tip, k) // a1_main.go
-	} else {
-		b.Tooltip(tip)
-	}
-	hovered := b.Hovered() && enabled
-	al := float32(0.82)
-	if !p.Dark {
-		al = 0.88
-	}
-	if hovered || open {
-		al = 1
-	}
+	b := a.sbIconButton(c, p, luSquarePen, label, 0)
 	if !enabled {
-		al = 0.3
+		b.Disabled(true).Opacity(.35)
+	} else if open {
+		b.Background(p.Muted).Opacity(1)
 	}
-	al = fadeValue(b, dimKey{}, al, rowDuration)
-	disc := float32(22)
-	mgPress(b, .9, b.Pressed() && enabled)
-	b.Children(func() {
-		ui.Box(c).Size(disc, disc).Radius(disc / 2).Background(p.Foreground.Alpha(al)).Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
-			ui.Icon(c, luSquarePen).Size(12.5, 12.5).TextColor(p.Background).Translate(0.25, -0.25)
-		})
-	})
 	return b
 }
 
