@@ -193,7 +193,7 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 				g3Textarea(c, p, &h.note, i18n.T("lead.handoff.notePlaceholder", "Anything the next agent should know"), 6).FillWidth()
 			})
 			if leadCoding(h.agent) {
-				b := ui.ButtonBase(c.Key("adv")).AlignItems(ui.Center).Gap(4.875).Height(22).Label(i18n.T("lead.handoff.advanced", "Advanced"))
+				b := ui.ButtonBase(c.Key("adv")).AlignSelf(ui.Start).Justify(ui.Start).AlignItems(ui.Center).Gap(4.875).Height(22).Label(i18n.T("lead.handoff.advanced", "Advanced"))
 				fg := p.MutedForeground
 				if b.Hovered() {
 					fg = p.Foreground

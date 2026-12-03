@@ -56,6 +56,10 @@ var hdcFakePRs = `{"prs":{` +
 // hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
 var hdcE2EFixture func(*hdcFixture)
 
+// hdcE2ELead draws the Lead panel beside the pane and Hand off… over
+// it, as view.go does (e2e_lead_test.go).
+var hdcE2ELead bool
+
 // hdcE2EMux adds routes to the fake host.
 var hdcE2EMux func(*http.ServeMux)
 
@@ -362,6 +366,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 		pl := a.palette(c)
 		a.w3Begin(pl, nil) // the retro themes, as view.go reads them
 		a.ltFrame()        // live translation's per-frame work, as view.go does
+		if hdcE2ELead {
+			a.leadFrame()
+		}
 		if hdcE2EKeys {
 			a.palShortcuts(c)
 			a.ux15Shortcuts(c)
@@ -382,6 +389,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 								a.hdcPane(c, pl)
 							})
 						}
+					}
+					if hdcE2ELead {
+						a.leadPanel(c, pl)
 					}
 					a.artDock(c, pl)
 				})
@@ -404,6 +414,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 				a.post(func() { a.hdsReplace(route) })
 			}
 			a.hdsSidebar(c, pl, 1)
+			if hdcE2ELead {
+				a.leadHandoffDialog(c, pl)
+			}
 			if hdcE2EToasts {
 				a.toastCards(c, pl) // as view.go draws them
 			}

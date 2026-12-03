@@ -177,7 +177,7 @@ func (a *App) leadBannerRow(c *ui.Context, p *theme.Palette, bn leadBanner) {
 	case "to":
 		icon = leadIcForward
 	}
-	b := ui.ButtonBase(c.Key("b")).Height(24).MaxWidth(560).MinWidth(0).Shrink(1).Padding(0, 8.125).Radius(radiusMd).
+	b := ui.ButtonBase(c).Height(24).MaxWidth(560).MinWidth(0).Shrink(1).Padding(0, 8.125).Radius(radiusMd).
 		AlignItems(ui.Center).Gap(6.5).Label(bn.text)
 	fg := p.MutedForeground
 	if b.Hovered() {
@@ -324,10 +324,10 @@ func (a *App) leadGoalView(c *ui.Context, p *theme.Palette, r *leadRef, li *api.
 // · 3m; the last reply in two muted lines. A click opens it; ⋯ or a right
 // click, its menu.
 func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadChild, now time.Time, phase float64, dim bool) {
-	wrap := ui.Box(c.Key("w")).FillWidth()
+	wrap := ui.Box(c).FillWidth() // the caller keys it
 	hover := wrap.Hovered() || r.menu == ch.Ref
 	wrap.Children(func() {
-		b := ui.ButtonBase(c.Key("card")).FillWidth().Padding(8.125, 9.75, 8.125, 9.75).Radius(10).Gap(3.25).Label(leadTitle(ch.Title))
+		b := ui.ButtonBase(c.Key("card")).FillWidth().Column().AlignItems(ui.Start).Padding(8.125, 9.75, 8.125, 9.75).Radius(10).Gap(3.25).Label(leadTitle(ch.Title))
 		if hover {
 			b.Background(p.Muted.Alpha(.5))
 		}
@@ -355,10 +355,10 @@ func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadC
 				ui.Span{Text: before, Color: p.MutedForeground},
 				ui.Span{Text: state, Color: stCol},
 				ui.Span{Text: after, Color: p.MutedForeground},
-			).FontSize(textXs).LineHeight(lhXs).SingleLine().Ellipsis("…").Padding(0, 0, 0, 20.5).TextAlign(ui.Start)
+			).FontSize(textXs).LineHeight(lhXs).SingleLine().Ellipsis("…").FillWidth().Padding(0, 0, 0, 20.5).TextAlign(ui.Start)
 			if ch.LastReply != nil {
 				if s := strings.Join(strings.Fields(*ch.LastReply), " "); s != "" {
-					ui.Text(c.Key("r"), s).FontSize(12).LineHeight(1.45).TextColor(p.MutedForeground.Alpha(.85)).MaxLines(2).Ellipsis("…").
+					ui.Text(c.Key("r"), s).FontSize(12).LineHeight(1.45).TextColor(p.MutedForeground.Alpha(.85)).MaxLines(2).Ellipsis("…").FillWidth().
 						Padding(1.625, 0, 0, 20.5).TextAlign(ui.Start)
 				}
 			}
@@ -388,7 +388,7 @@ func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadC
 
 // leadArchivedFold is "Archived (n)", folded until clicked.
 func (a *App) leadArchivedFold(c *ui.Context, p *theme.Palette, r *leadRef, archived []api.LeadChild, now time.Time) {
-	b := ui.ButtonBase(c.Key("arch")).FillWidth().Height(30).Padding(0, 6.5).Margin(9.75, 0, 0, 0).Radius(radiusMd).AlignItems(ui.Center).Gap(4.875)
+	b := ui.ButtonBase(c.Key("arch")).FillWidth().Height(30).Padding(0, 6.5).Margin(9.75, 0, 0, 0).Radius(radiusMd).Justify(ui.Start).AlignItems(ui.Center).Gap(4.875)
 	fg := p.MutedForeground
 	if b.Hovered() {
 		fg = p.Foreground
