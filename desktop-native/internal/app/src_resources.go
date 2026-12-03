@@ -460,7 +460,7 @@ func (a *App) srcResourcesButton(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	rr, _ := a.srcResRight()
-	box := ui.Box(c.Key("src-res-corner")).Absolute().Top(chromeTop - .725)
+	box := ui.Box(c.Key("src-res-corner")).Absolute().Top(titleLineTop(22.75))
 	box.Right(box.AnimateWith(srcResRightKey{}, rr, 300*time.Millisecond, twEaseOut))
 	box.Children(func() { a.srcResourcesTrigger(c, p, outs, srcs) })
 }

@@ -491,6 +491,15 @@ func cvCrewPillRight() float32 {
 
 const cvCrewPaneInset = 7.5
 
+// titleLineTop is the top that centres an h-high control on the title
+// strip's line, where the strip's 26-high buttons sit (the top bar row's
+// padding). The crew pill (8.1) and Outputs & Sources (chromeTop-.725) sat
+// 3.3 and 2.35 over it, out of line with the buttons beside them
+// (Discord: Luka).
+func titleLineTop(h float32) float32 {
+	return w3Num(chromeTop, 3.625) + (iconBtn-h)/2
+}
+
 // cvCrewReserve is the room the pill takes at the title row's end, 0 when
 // it is hidden (the centered title can stop short of it).
 func (a *App) cvCrewReserve() float32 {
@@ -563,7 +572,7 @@ func (a *App) cvCrewPill(c *ui.Context, p *theme.Palette) {
 	}
 	a.cvCrewLoadWidth()
 	label := i18n.T("chat.crew.title", "Crew")
-	b := ui.ButtonBase(c.Key("cv-crew-pill")).Absolute().Top(8.1).Right(cvCrewPillRight()).Height(cvCrewPillH).
+	b := ui.ButtonBase(c.Key("cv-crew-pill")).Absolute().Top(titleLineTop(cvCrewPillH)).Right(cvCrewPillRight()).Height(cvCrewPillH).
 		Padding(0, 8.125).Gap(4.875).AlignItems(ui.Center).Radius(cvCrewPillH/2).Label(label).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
 	// Button variant="outline": in dark its dark:bg-input/30 and

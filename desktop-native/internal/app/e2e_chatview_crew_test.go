@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -175,6 +176,10 @@ func TestE2EChatviewCrew(t *testing.T) {
 
 		enter(A.id)
 		shot(t, tt, name("crew-1-pill"))
+		// On the title strip's line, with the buttons beside it (Discord: Luka).
+		if r, ok := tt.Find("Crew"); !ok || math.Abs(float64(r.Y+r.H/2-chromeMid)) > 1 {
+			t.Fatalf("the crew pill's label is at %+v (found %v), the title line at %.2f", r, ok, chromeMid)
+		}
 		tt.Move(pillX, pillY)
 		settle(400 * time.Millisecond)
 		shot(t, tt, name("crew-1b-pill-hover"))
