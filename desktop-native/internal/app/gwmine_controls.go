@@ -107,7 +107,7 @@ func gwmHideFor(goos string, env func(string) string) bool {
 // traffic lights sit at the left, or a tiling WM that hides them (Omarchy:
 // the crew pill stopped 116px short of the edge — Discord: alextjy).
 func gwmBareCorner() bool {
-	return runtime.GOOS == "darwin" || gwmHideWindowControls()
+	return gwmGOOS == "darwin" || gwmHideWindowControls()
 }
 
 // gwmWindowControls is WindowControls.tsx's Windows/Linux cluster for w:

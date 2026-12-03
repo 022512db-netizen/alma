@@ -85,7 +85,14 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 		meta.Children(func() { a.cvMeta(c, p, t != nil && t.IsIncognito, ts) })
 		// What the meta and the title's least leave for the tools; past
 		// that they fold into "…".
-		room := rowW - cvCrumbMinW - meta.Bounds().W - 3*8
+		// Not measured yet on the first frame: -1 shows every tool. Once
+		// measured, a row with no room left folds them all into "…" —
+		// shown in full they ran on under the window's own buttons
+		// (Discord: Taichi94).
+		room := float32(-1)
+		if rowW > 0 {
+			room = max(0, rowW-cvCrumbMinW-meta.Bounds().W-3*8)
+		}
 		a.tbTools(c, p, room)
 	})
 }
@@ -170,7 +177,7 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 	artBadgeSeen(s)
 	tabs := s.tabs()
 	fit := len(tabs)
-	if room > 0 {
+	if room >= 0 {
 		// the divider, then each button; "…" is always there
 		n := int((room - 13 - tbToolW) / (tbToolW + tbToolGap))
 		fit = max(0, min(fit, n))
