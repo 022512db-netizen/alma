@@ -4,7 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { almaState, herdrState, leadBashRefusal, leadContext, parseRef, reportText } from './core';
 import { LeadError, LeadService, type LeadHost } from './lead';
-import { isLeadThread, leadBashGate, setLeadThreadCheck } from './gate';
+import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
 import { LEAD_SKILL_BODY } from './skill';
 
 describe('lead core', () => {
@@ -103,6 +103,10 @@ function fakeHost() {
             join: () => () => {},
             start: async body => {
                 herdrStarts.push(body);
+                if (body.title === 'Blocked') {
+                    panes.push({ pane_id: 'w1:p99', agent: body.agent ?? 'claude', agent_status: 'blocked' });
+                    throw new Error('that chat is waiting on the user; answer it first, or open a new chat');
+                }
                 if (body.pane) return { pane_id: body.pane, workspace_id: 'w1', agent: 'claude', reused: true, cwd: '/' } as never;
                 const pane_id = `w1:p${++nextId}`;
                 panes.push({ pane_id, agent: body.agent ?? 'claude', agent_status: 'idle', turn_title: body.title, cwd: body.cwd });
@@ -171,6 +175,26 @@ describe('LeadService', () => {
             expect(leadBashGate('lead1', 'alma lead status')).toBeNull();
             expect(leadBashGate('lead1', 'npm test')).toMatch(/lead/i);
             expect(leadBashGate('other', 'npm test')).toBeNull();
+        } finally {
+            setLeadThreadCheck(null);
+        }
+    });
+
+    it('leaves a lead turn no tool that does the work', () => {
+        const { svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        setLeadThreadCheck(id => svc.isLeadThread(id));
+        const names = ['Bash', 'BashOutput', 'KillShell', 'Skill', 'WebSearch', 'AskUserQuestion', 'run_script', 'Task', 'Read', 'Write', 'Edit', 'ToolSearch', 'pieChart'];
+        const tools = Object.fromEntries(names.map(n => [n, { n }]));
+        const keys = { effectiveToolKeys: names, initialActiveTools: ['Bash', 'Read', 'ToolSearch'] };
+        try {
+            const lead = leadToolGate('lead1', tools, keys);
+            expect(Object.keys(lead.tools!)).toEqual(['Bash', 'BashOutput', 'KillShell', 'Skill', 'WebSearch', 'AskUserQuestion', 'pieChart']);
+            expect(lead.effectiveToolKeys).toEqual(Object.keys(lead.tools!));
+            expect(lead.initialActiveTools).toEqual(['Bash']);
+            const other = leadToolGate('other', tools, keys);
+            expect(other.tools).toBe(tools);
+            expect(other.effectiveToolKeys).toBe(names);
         } finally {
             setLeadThreadCheck(null);
         }
@@ -246,6 +270,15 @@ describe('LeadService', () => {
         expect(f.leadTurns).toHaveLength(1);
         expect(f.leadTurns[0].text).toContain(`reply of ${f.panes[0].pane_id}`);
         expect(f.leadTurns[0].text).toContain('1 other thread is still working');
+    });
+
+    it('keeps a new chat that stopped at a screen for the user', async () => {
+        const { svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        const c = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', title: 'Blocked', brief: 'b' });
+        expect(c).toMatchObject({ ref: 'herdr:w1:p99', n: 1 });
+        await svc.sweep();
+        expect((svc.links({ ref: 'alma:lead1' }) as { children: { state: string }[] }).children[0].state).toBe('needs_you');
     });
 
     it('sends a herdr thread a follow-up and refuses one mid-turn', async () => {

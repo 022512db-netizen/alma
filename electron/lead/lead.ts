@@ -539,14 +539,18 @@ export class LeadService {
         const h = this.host.herdr();
         if (!h) throw new LeadError(503, 'herdr is not available on this computer');
         if (!(await h.ensureOnline())) throw new LeadError(503, 'herdr is not running');
+        const before = new Set(this.snapPanes()?.keys() ?? []);
         try {
             const r = await h.start(body);
             return r.pane_id;
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            // A chat that opened but stopped at its trust screen is still the thread: it needs the user.
+            // A chat that opened but stopped at its trust or sign-in screen is
+            // still the thread: it needs the user.
             const m = /--pane (\S+)/.exec(msg);
             if (m) return m[1];
+            const opened = [...(this.snapPanes()?.entries() ?? [])].filter(([id, p]) => !before.has(id) && (!p.agent || p.agent === body.agent));
+            if (opened.length === 1) return opened[0][0];
             throw new LeadError(502, msg);
         }
     }

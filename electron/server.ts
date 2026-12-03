@@ -140,7 +140,7 @@ import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
 import { LeadService } from './lead/lead';
 import { registerLeadRoutes } from './lead/routes';
-import { isLeadThread, setLeadThreadCheck } from './lead/gate';
+import { isLeadThread, setLeadThreadCheck, LEAD_TOOL_KEYS, leadToolGate } from './lead/gate';
 import { HANDOFF_SUMMARY_SYSTEM } from './lead/core';
 import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
@@ -3963,7 +3963,6 @@ function goNativeRemoteAllows(kind: string, cfg: Record<string, unknown>): boole
 /** Leads (docs/lead.md): conversations that direct threads; set when the routes are. */
 let leadService: LeadService | null = null;
 /** A lead chat's tools: it thinks, asks and delegates; the threads do the work. */
-const LEAD_TOOL_KEYS = ['Bash', 'BashOutput', 'Skill', 'WebSearch', 'WebFetch', 'AskUserQuestion'] as const;
 
 function goNativeBashConfig(threadId: string): { bash?: Record<string, unknown> } {
     if (process.env.ALMA_GO_NATIVE_BASH === '0') return {};
@@ -14667,12 +14666,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             activeProviderId: parsed?.providerId,
             goDriven: true,
         };
+        // Lead mode (docs/lead.md): as prepareTurn gates it.
+        const leadGated = toolSet.keys ? leadToolGate(req.threadId, toolSet.selectedTools, toolSet.keys) : { tools: toolSet.selectedTools, effectiveToolKeys: [], initialActiveTools: undefined };
         const prepared = {
             providerId: parsed?.providerId ?? '',
             modelId: parsed?.modelId ?? '',
-            selectedTools: toolSet.selectedTools,
-            initialActiveTools: toolSet.keys?.initialActiveTools,
-            effectiveToolKeys: toolSet.keys?.effectiveToolKeys ?? [],
+            selectedTools: leadGated.tools,
+            initialActiveTools: leadGated.initialActiveTools,
+            effectiveToolKeys: leadGated.effectiveToolKeys,
             effectiveSkillIds: [...req.effectiveSkillIds],
             skillAllow: toolSet.skillAllow,
             usedMemories: [],
@@ -27260,6 +27261,8 @@ ${memoryList}`;
         selectedTools = toolSet.selectedTools;
         const skillAllow = toolSet.skillAllow;
         if (toolSet.keys) ({ effectiveToolKeys, initialActiveTools } = toolSet.keys);
+        // Lead mode (docs/lead.md): the lead directs; whatever the gates above let in, it holds no tool that does the work.
+        if (toolSet.keys) ({ tools: selectedTools, effectiveToolKeys, initialActiveTools } = leadToolGate(threadId, selectedTools, { effectiveToolKeys, initialActiveTools }));
 
         // TodoWrite guidance is now part of the todo skill
 

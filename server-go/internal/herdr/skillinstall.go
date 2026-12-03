@@ -24,6 +24,9 @@ const SendSkillName = "alma-send-file"
 // SwarmSkillName is SWARM_SKILL_NAME.
 const SwarmSkillName = "alma-swarm"
 
+// LeadSkillName is LEAD_SKILL_NAME (electron/lead/skill.ts).
+const LeadSkillName = "alma-lead"
+
 // Marker is send-skill.ts MARKER: a copy without it is the user's own.
 const Marker = "<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->"
 
@@ -85,8 +88,8 @@ func InstallManagedSkill(name, text string, dirs []string) []string {
 	return written
 }
 
-// bootSkills are the two registerHerdrRoutes installs, in its order.
-var bootSkills = [][2]string{{SendSkillName, SendSkill}, {SwarmSkillName, SwarmSkill}}
+// bootSkills are the ones registerHerdrRoutes installs, in its order.
+var bootSkills = [][2]string{{SendSkillName, SendSkill}, {SwarmSkillName, SwarmSkill}, {LeadSkillName, LeadSkill}}
 
 // InstallBootSkills installs both skills into AgentSkillDirs(home, env).
 func InstallBootSkills(home string, env func(string) string) []string {
@@ -167,13 +170,19 @@ func RemoveManagedSkill(name string, dirs []string) []string {
 	return removed
 }
 
-// SyncAgentSkills is index.ts syncAgentSkills: on installs both skills
-// (installSendSkill, then alma-swarm), off removes Alma's copies of both.
+// SyncAgentSkills is index.ts syncAgentSkills: on installs the skills
+// (installSendSkill, then alma-swarm, then alma-lead), off removes Alma's
+// copies of them.
 func SyncAgentSkills(on bool, dirs []string) []string {
-	if on {
-		return append(InstallManagedSkill(SendSkillName, SendSkill, dirs), InstallManagedSkill(SwarmSkillName, SwarmSkill, dirs)...)
+	var out []string
+	for _, sk := range bootSkills {
+		if on {
+			out = append(out, InstallManagedSkill(sk[0], sk[1], dirs)...)
+		} else {
+			out = append(out, RemoveManagedSkill(sk[0], dirs)...)
+		}
 	}
-	return append(RemoveManagedSkill(SendSkillName, dirs), RemoveManagedSkill(SwarmSkillName, dirs)...)
+	return out
 }
 
 // SendSkill is send-skill.ts SEND_SKILL.
@@ -387,3 +396,77 @@ const SwarmSkill = "---\n" +
 	"  your place.\n" +
 	"- A member out of quota stays `waiting`; switch its model (`alma swarm model\n" +
 	"  <name> <model>`) and tell the user which model ran out.\n"
+
+// LeadSkill is electron/lead/skill.ts LEAD_SKILL.
+const LeadSkill = "---\n" +
+	"name: lead\n" +
+	"description: \"Lead: direct several threads — coding agents (Claude Code, Codex, pi, agy) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when a message carries <lead-report>.\"\n" +
+	"allowed-tools:\n" +
+	"  - Bash\n" +
+	"---\n" +
+	"<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->\n" +
+	"\n" +
+	"# Lead\n" +
+	"\n" +
+	"A **lead** is a conversation that directs work. It plans, splits the goal\n" +
+	"into pieces that can run on their own, starts a **thread** for each, follows\n" +
+	"them, checks their results and keeps the user informed. Each thread has its\n" +
+	"own context and runs where its work is: an Alma chat, or a coding agent in a\n" +
+	"herdr chat here or on another of the user's computers. The user sees the\n" +
+	"threads as live cards under this conversation in Alma (Mac, iPhone, Android).\n" +
+	"\n" +
+	"Everything goes through `alma lead` (`~/.local/bin/alma lead` if `alma` is not\n" +
+	"found). The lead is the conversation the command runs in (`$ALMA_THREAD_ID`\n" +
+	"in Alma, `$HERDR_PANE_ID` / `$HC_TERMINAL_ID` in herdr).\n" +
+	"\n" +
+	"| Command | What it is for |\n" +
+	"|---|---|\n" +
+	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
+	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|agy] [--computer NAME] [--cwd DIR] [--model M] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
+	"| `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
+	"| `alma lead send #n \"<text>\"` | A follow-up or a correction. |\n" +
+	"| `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +
+	"| `alma lead status` | Every thread and its state. |\n" +
+	"| `alma lead archive #n` | Hide a thread that is finished with. |\n" +
+	"| `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |\n" +
+	"| `alma lead handoff --to claude [--computer NAME] [--cwd DIR] \"<what to do next>\"` | Continue this conversation in another agent: it starts with a summary of this one. |\n" +
+	"| `alma herdr computers` | The user's other computers, for `--computer`. |\n" +
+	"\n" +
+	"## How to lead\n" +
+	"\n" +
+	"1. **Plan first.** Restate the goal, list the pieces, and say which run in\n" +
+	"   parallel and which wait for another. Ask the user only what you cannot\n" +
+	"   decide yourself.\n" +
+	"2. **Brief each thread fully.** A thread knows nothing but its brief: the\n" +
+	"   goal, the files and constraints, what done looks like, how to check it.\n" +
+	"   Use a heredoc:\n" +
+	"\n" +
+	"   ```bash\n" +
+	"   alma lead spawn --agent codex --cwd ~/code/app \"Fix the login race\" --file - <<'EOF'\n" +
+	"   …the whole brief…\n" +
+	"   EOF\n" +
+	"   ```\n" +
+	"\n" +
+	"   Coding work goes to a coding agent in the project's folder (`--cwd`,\n" +
+	"   default: this conversation's project folder). Work on another machine\n" +
+	"   (its GPU, its OS, its checkout) goes there with `--computer`. Research,\n" +
+	"   writing and Alma's own tools go to an Alma chat (`--agent alma`).\n" +
+	"3. **Run independent pieces at once**, then wait for them. In an Alma chat\n" +
+	"   give Bash `timeout: 600000` for `alma lead wait`; or end your turn —\n" +
+	"   threads that stop are reported to you in a `<lead-report>` message.\n" +
+	"4. **Check, don't trust.** Read each report; `alma lead read #n` when it is\n" +
+	"   thin; send the thread back (`alma lead send #n`) when it falls short.\n" +
+	"5. **Tell the user** what is running, what finished, and what needs them. A\n" +
+	"   thread that **needs you** waits on the user (a permission prompt or a\n" +
+	"   question in its chat): say which thread and what it asks.\n" +
+	"\n" +
+	"Do not do a thread's work yourself, and do not start a second thread for a\n" +
+	"piece one is already doing.\n" +
+	"\n" +
+	"## Handing off\n" +
+	"\n" +
+	"`alma lead handoff --to <agent>` ends this conversation's work here and\n" +
+	"continues it elsewhere: the new conversation starts with a summary of this\n" +
+	"one and your note, and can read more with `alma lead read <ref>`. Use it when\n" +
+	"the user asks, or when the rest of the work belongs in another agent or on\n" +
+	"another computer. Tell the user where it continues.\n"

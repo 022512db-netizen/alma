@@ -400,7 +400,7 @@ func TestHerdrSkillsBoot(t *testing.T) {
 		t.Fatalf("no kill switch: %q", got)
 	}
 	s.installHerdrSkills(context.Background(), nil)
-	for _, name := range []string{"alma-send-file", "alma-swarm"} {
+	for _, name := range []string{"alma-send-file", "alma-swarm", "alma-lead"} {
 		if _, err := os.Stat(filepath.Join(home, ".claude", "skills", name, "SKILL.md")); err != nil {
 			t.Fatalf("%s not installed: %v", name, err)
 		}
