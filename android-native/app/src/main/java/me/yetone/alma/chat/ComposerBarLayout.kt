@@ -1,5 +1,6 @@
-// The composer's bar (iOS ComposerBarLayout.swift). As a pill: the field,
-// then its buttons on the right, bottoms aligned. As a card: the field
+// The composer's bar (iOS ComposerBarLayout.swift). As a pill: the leading
+// button (+) on the left, then the field, then the other buttons on the
+// right, bottoms aligned (Discord: Alex). As a card: the field
 // across the whole width, and under it the leading button (+) on the left,
 // the rest on the right. The same views either way, so the field keeps its
 // focus and the change animates as a move.
@@ -36,7 +37,7 @@ object ComposerBarLayout {
         if (text.isEmpty() || barWidth <= 0f) return false
         if ('\n' in text) return true
         // The pill's field: the bar less its padding, + and send, and the field's own inset.
-        val width = barWidth - 16 - 36 - 36 - 4 - 12
+        val width = barWidth - 16 - 36 - 36 - 4 - 4
         if (width <= 40f) return false
         return lines(text, width) > 1
     }
@@ -78,17 +79,16 @@ fun ComposerBar(
         val pillHeight = maxOf(f.height, buttonsHeight)
         val cardHeight = f.height + if (buttons.isEmpty()) 0 else rowGap + buttonsHeight
         val height = lerp(pillHeight, cardHeight, t).coerceIn(constraints.minHeight, constraints.maxHeight)
+        val lead = buttons.filter { it.first.layoutId == ComposerBarLayout.LEADING }.sumOf { it.second.width + spacing }
         layout(width, height) {
-            f.place(0, lerp(pillHeight - f.height, 0, t))
-            // Right to left: the pill's stack, and the card's without the leading one.
-            var pillX = width
-            var cardX = width
+            f.place(lerp(lead, 0, t), lerp(pillHeight - f.height, 0, t))
+            // The leading one at the left either way; the rest right to left.
+            var x = width
             for ((m, b) in buttons.reversed()) {
-                pillX -= b.width
-                val leading = m.layoutId == ComposerBarLayout.LEADING
-                val x = if (leading) lerp(pillX, 0, t) else { cardX -= b.width; lerp(pillX, cardX, t).also { cardX -= spacing } }
+                if (m.layoutId == ComposerBarLayout.LEADING) { b.place(0, height - b.height); continue }
+                x -= b.width
                 b.place(x, height - b.height)
-                pillX -= spacing
+                x -= spacing
             }
         }
     }

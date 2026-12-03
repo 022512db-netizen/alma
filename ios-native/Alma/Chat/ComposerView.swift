@@ -45,6 +45,8 @@ struct ComposerView: View {
     /// A hardware Return just ran: a lost focus until then is put back.
     @State private var holdFocusUntil = Date.distantPast
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
+    @AppStorage(QuickPhrases.key) private var quickPhrasesRaw: String?
+    private var quickPhrases: [String] { QuickPhrases.decode(quickPhrasesRaw) }
     /// What was just sent, for a keyboard that puts it back (see `primaryAction`).
     @State private var justSent: SentEcho?
 
@@ -282,7 +284,7 @@ struct ComposerView: View {
                             if canSend { primaryAction(byKey: true) }
                             return .handled
                         }
-                        .padding(.leading, 12)
+                        .padding(.leading, card ? 12 : 4)
                         .padding(.vertical, 7)
                         .frame(minHeight: 36)
                         .accessibilityAction(named: "Dictate", startTapDictation)
@@ -294,7 +296,7 @@ struct ComposerView: View {
                                     .font(.message)
                                     .foregroundStyle(Color(uiColor: .placeholderText))
                                     .lineLimit(1)
-                                    .padding(.leading, 12)
+                                    .padding(.leading, card ? 12 : 4)
                                     .padding(.vertical, 7)
                                     .allowsHitTesting(false)
                                     #if DEBUG
@@ -367,12 +369,9 @@ struct ComposerView: View {
                     .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
                 }
 
-                // Send keeps one slot in the bar whose width goes with it, in
-                // the same animation as the bar's own change: on a send the +
-                // slides over while the button shrinks away, one move, instead
-                // of waiting out the button's exit and then jumping (the
-                // collapsing bar, a ghost button and a late slide were three).
-                let sends = hold == nil && (canSend || (model.isGenerating && !personalChat))
+                // Send stays in the bar (Discord: Alex): dimmed while there is
+                // nothing to send, and held it offers the quick phrases.
+                let sends = hold == nil && !tapDictating
                 ZStack(alignment: .trailing) {
                     if sends {
                         if model.isGenerating && canSend && !personalChat && model.editing == nil {
@@ -395,16 +394,18 @@ struct ComposerView: View {
                             .accessibilityIdentifier("composerSend")
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
                         } else {
-                            Button { primaryAction() } label: {
+                            let live = canSend || showsStop
+                            PhraseSendButton(phrases: canSend || model.editing != nil ? [] : quickPhrases,
+                                             onTap: { if live { primaryAction() } else { focused = true } },
+                                             onPhrase: sendPhrase) {
                                 Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                                     .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Theme.Personal.onPrimary)
+                                    .foregroundStyle(live ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4))
                                     .frame(width: 36, height: 36)
-                                    .background(Theme.Personal.primary, in: Circle())
+                                    .background(live ? Theme.Personal.primary : Theme.Personal.ink.opacity(0.07), in: Circle())
                                     .contentShape(Circle())
                                     .contentTransition(.symbolEffect(.replace))
                             }
-                            .buttonStyle(.pressable)
                             .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
                             .accessibilityIdentifier("composerSend")
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -812,6 +813,15 @@ struct ComposerView: View {
         justSent = nil
         tokens = refs
         text = plain
+    }
+
+    /// A quick phrase picked off Send's hold: it goes out as if typed and
+    /// sent (into a running reply, it steers it, like any send then).
+    private func sendPhrase(_ phrase: String) {
+        guard !canSend, model.editing == nil else { return }
+        text = phrase
+        tokens = []
+        primaryAction()
     }
 
     /// Long press on Send while a reply runs: the message waits for the

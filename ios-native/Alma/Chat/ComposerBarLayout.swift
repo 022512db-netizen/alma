@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The composer's bar. As a pill: the field, then its buttons on the
-/// right, bottoms aligned. As a card: the field across the whole width,
+/// The composer's bar. As a pill: the leading button (+) on the left, the
+/// field, then the other buttons on the right, bottoms aligned (Discord: Alex). As a card: the field across the whole width,
 /// and under it the leading button (+) on the left, the rest on the
 /// right. The same views either way, so the field keeps its focus and
 /// the change animates as a move.
@@ -24,7 +24,7 @@ struct ComposerBarLayout: Layout {
         guard !text.isEmpty, barWidth > 0 else { return false }
         if text.contains("\n") { return true }
         // The pill's field: the bar less its padding, + and send, and the field's own inset.
-        let width = barWidth - 16 - 36 - 36 - 4 - 12
+        let width = barWidth - 16 - 36 - 36 - 4 - 4
         guard width > 40 else { return false }
         let h = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                                 options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -65,14 +65,20 @@ struct ComposerBarLayout: Layout {
             return
         }
         var x = bounds.maxX
-        for b in buttons.reversed() {
+        for b in buttons.reversed() where !b[Leading.self] {
             let size = b.sizeThatFits(.unspecified)
             b.place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
             x -= size.width + (size.width > 0 ? spacing : 0)
         }
-        let fieldWidth = max(0, x - bounds.minX)
+        var left = bounds.minX
+        for b in buttons where b[Leading.self] {
+            let size = b.sizeThatFits(.unspecified)
+            b.place(at: CGPoint(x: left, y: bounds.maxY), anchor: .bottomLeading, proposal: .unspecified)
+            left += size.width + (size.width > 0 ? spacing : 0)
+        }
+        let fieldWidth = max(0, x - left)
         let fh = field.sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil)).height
-        field.place(at: CGPoint(x: bounds.minX, y: bounds.maxY - fh), anchor: .topLeading,
+        field.place(at: CGPoint(x: left, y: bounds.maxY - fh), anchor: .topLeading,
                     proposal: ProposedViewSize(width: fieldWidth, height: fh))
     }
 }

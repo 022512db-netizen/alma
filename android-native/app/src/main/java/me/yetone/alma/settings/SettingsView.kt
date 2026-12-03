@@ -16,6 +16,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -66,6 +68,7 @@ private object SettingsPage {
     const val SCHEME = "terminal.scheme"
     const val LOG = "connection.log"
     const val VOICE = "voice.input"
+    const val PHRASES = "quick.phrases"
 }
 
 
@@ -118,6 +121,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.SCHEME -> TerminalSchemePicker()
                         SettingsPage.LOG -> ConnectionLogView(app)
                         SettingsPage.VOICE -> VoiceInputSettings()
+                        SettingsPage.PHRASES -> QuickPhrasesEditor()
                     }
                 },
             )
@@ -303,6 +307,10 @@ private fun SettingsRoot(
                         )
                     }
                 }
+            }
+
+            IosSection {
+                Labeled("Quick Phrases", "", separator = false, disclosure = true) { push(SettingsPage.PHRASES) }
             }
 
             IosSection(header = "Appearance") {
@@ -729,4 +737,68 @@ object LaunchPage {
     const val LAST_AGENT_KEY = "launch.lastAgentPage"
     /** The launch page is opened once a run, not each time the list returns. */
     var launched = false
+}
+
+/** Settings → Quick Phrases: the list the hold on Send offers (iOS: QuickPhrasesEditor). */
+@Composable
+private fun QuickPhrasesEditor() {
+    var phrases by remember { mutableStateOf(me.yetone.alma.chat.QuickPhrases.phrases) }
+    var draft by remember { mutableStateOf("") }
+    fun save(list: List<String>) {
+        phrases = list
+        me.yetone.alma.chat.QuickPhrases.set(list)
+    }
+    SettingsPageScaffold("Quick Phrases") {
+        IosSection(footer = "Hold Send, slide up to a phrase and let go to send it.") {
+            phrases.forEachIndexed { i, p ->
+                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        p, { v -> save(phrases.toMutableList().also { it[i] = v.replace('\n', ' ') }) },
+                        Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = IosFont.body.copy(color = Theme.Text.primary),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Theme.accent),
+                    )
+                    Spacer(Modifier.width(SettingsGrid.accessoryGapX))
+                    Box(
+                        Modifier.size(28.dp).pressable {
+                            Haptics.selection()
+                            save(phrases.filterIndexed { j, _ -> j != i })
+                        }.semantics { contentDescription = "Delete" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(Sys.red), contentAlignment = Alignment.Center) {
+                            Sym("minus", 12.dp, Color.White)
+                        }
+                    }
+                }
+            }
+            if (phrases.size < me.yetone.alma.chat.QuickPhrases.LIMIT) {
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                    Box(Modifier.weight(1f)) {
+                        if (draft.isEmpty()) T("Add a phrase", IosFont.body, Sys.tertiaryLabel, maxLines = 1)
+                        androidx.compose.foundation.text.BasicTextField(
+                            draft, { draft = it.replace('\n', ' ') }, Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = IosFont.body.copy(color = Theme.Text.primary),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Theme.accent),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
+                                val t = draft.trim()
+                                if (t.isNotEmpty()) { save(phrases + t); draft = "" }
+                            }),
+                        )
+                    }
+                }
+            }
+        }
+        if (me.yetone.alma.chat.QuickPhrases.edited) {
+            IosSection {
+                IosRow(separator = false, onClick = {
+                    me.yetone.alma.chat.QuickPhrases.set(null)
+                    phrases = me.yetone.alma.chat.QuickPhrases.phrases
+                }) { T("Restore Defaults", IosFont.body, Theme.accent) }
+            }
+        }
+    }
 }

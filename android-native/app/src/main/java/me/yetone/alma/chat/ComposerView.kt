@@ -556,6 +556,15 @@ fun ComposerView(model: ThreadModel) {
         app.scope.launch { model.send(t, files, replyTo = reply, voice = voice) }
     }
 
+    /** A quick phrase picked off Send's hold: it goes out as if typed and
+     *  sent (into a running reply, it steers it, like any send then). */
+    fun sendPhrase(phrase: String) {
+        if (text.trim().isNotEmpty() || attachments.isNotEmpty() || model.editing != null) return
+        text = phrase
+        tokens = emptyList()
+        primaryAction()
+    }
+
     /** Long press on Send while a reply runs: the message waits for the
      *  reply to end, then goes out as a turn of its own (iOS's queueDraft). */
     fun queueDraft() {
@@ -1146,7 +1155,7 @@ fun ComposerView(model: ThreadModel) {
             } else
             // The model lives in the title; the field is just a field.
             Box(
-                Modifier.fillMaxWidth().animateContentSize(Motion.snappy()).heightIn(min = 36.dp).padding(start = 12.dp, top = 7.dp, bottom = 7.dp)
+                Modifier.fillMaxWidth().animateContentSize(Motion.snappy()).heightIn(min = 36.dp).padding(start = if (card) 12.dp else 4.dp, top = 7.dp, bottom = 7.dp)
                     .historySwipe { up ->
                         if (hold != null || model.editing != null) return@historySwipe
                         val s = ComposerHistory.alma.step(model.threadId, older = up, text = text) ?: return@historySwipe
@@ -1294,8 +1303,10 @@ fun ComposerView(model: ThreadModel) {
                     Theme.Personal.onPrimary,
                 )
             }
+            // Send stays in the bar (Discord: Alex): dimmed while there is
+            // nothing to send, and held it offers the quick phrases.
             AnimatedVisibility(
-                hold == null && !tapDictating && (canSend || (model.isGenerating && !personalChat)),
+                hold == null && !tapDictating,
                 enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()) + expandHorizontally(Motion.snappy(), clip = false),
                 exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()) + shrinkHorizontally(Motion.snappy(), clip = false),
             ) {
@@ -1312,17 +1323,31 @@ fun ComposerView(model: ThreadModel) {
                     ),
                     alignment = Alignment.BottomEnd,
                 )
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(Theme.Personal.primary)
-                        .pressable(onLongClick = if (canQueue) ({ Haptics.impact(Haptics.Impact.Medium); showSendMenu = true }) else null) { primaryAction() }
-                        .semantics { contentDescription = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send" },
-                    contentAlignment = Alignment.Center,
-                ) {
+                val live = canSend || (model.isGenerating && !personalChat)
+                val sendLabel = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send"
+                val symbol: @Composable () -> Unit = {
                     AnimatedContent(
                         showsStop,
                         transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
                         label = "send-symbol",
-                    ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), Theme.Personal.onPrimary) }
+                    ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), if (live) Theme.Personal.onPrimary else Theme.Personal.ink.copy(alpha = 0.4f)) }
+                }
+                if (canQueue) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(Theme.Personal.primary)
+                            .pressable(onLongClick = { Haptics.impact(Haptics.Impact.Medium); showSendMenu = true }) { primaryAction() }
+                            .semantics { contentDescription = sendLabel },
+                        contentAlignment = Alignment.Center,
+                    ) { symbol() }
+                } else {
+                    PhraseSendButton(
+                        phrases = if (canSend || model.editing != null) emptyList() else QuickPhrases.phrases,
+                        onTap = { if (live) primaryAction() else runCatching { focusRequester.requestFocus() } },
+                        onPhrase = ::sendPhrase,
+                        modifier = Modifier.size(36.dp).clip(CircleShape)
+                            .background(if (live) Theme.Personal.primary else Theme.Personal.ink.copy(alpha = 0.07f))
+                            .semantics { contentDescription = sendLabel },
+                    ) { symbol() }
                 }
                 }
             }

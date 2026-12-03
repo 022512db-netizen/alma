@@ -1558,3 +1558,15 @@
 "lead.offline" = "离线";
 "Remote Desktop" = "远程桌面";
 "Sidebar" = "侧边栏";
+
+/* Quick phrases (hold Send) */
+"Continue" = "继续";
+"OK, go ahead" = "可以，就这么做";
+"Commit and push" = "提交并推送";
+"Explain that again, simpler" = "再简单解释一下";
+"Stop, don't change anything yet" = "先停一下，别改";
+"Thanks!" = "谢谢！";
+"Add a phrase" = "添加短句";
+"Hold Send, slide up to a phrase and let go to send it." = "按住发送按钮，往上滑到某个短句，松手就发出去。";
+"Restore Defaults" = "恢复默认";
+"Quick Phrases" = "快捷短句";

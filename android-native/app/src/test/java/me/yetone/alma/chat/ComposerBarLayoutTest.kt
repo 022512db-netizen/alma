@@ -20,10 +20,10 @@ class ComposerBarLayoutTest {
 
     @Test fun measuredAtThePillsFieldWidth() {
         ComposerBarLayout.wraps("Hello", 400f, lines)
-        // 400 less padding 16, + and send 72, their spacing 4, the field's inset 12.
-        assertEquals(296f, measuredAt)
-        assertFalse(ComposerBarLayout.wraps("x".repeat(29), 400f, lines))
-        assertTrue(ComposerBarLayout.wraps("x".repeat(30), 400f, lines))
+        // 400 less padding 16, + and send 72, their spacing 4, the field's inset 4.
+        assertEquals(304f, measuredAt)
+        assertFalse(ComposerBarLayout.wraps("x".repeat(30), 400f, lines))
+        assertTrue(ComposerBarLayout.wraps("x".repeat(31), 400f, lines))
     }
 
     @Test fun aLineBreakIsACard() {
@@ -32,7 +32,7 @@ class ComposerBarLayoutTest {
 
     @Test fun notLaidOutYetOrTooNarrowIsAPill() {
         assertFalse(ComposerBarLayout.wraps("x".repeat(200), 0f, lines))
-        // 140 - 120 = 20dp of field: too narrow to judge.
-        assertFalse(ComposerBarLayout.wraps("x".repeat(200), 140f, lines))
+        // 130 - 96 = 34dp of field: too narrow to judge.
+        assertFalse(ComposerBarLayout.wraps("x".repeat(200), 130f, lines))
     }
 }

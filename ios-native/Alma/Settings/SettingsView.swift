@@ -259,6 +259,7 @@ struct SettingsView: View {
                             Toggle("Keep keyboard after sending", isOn: $keepKeyboardAfterSend)
                                 .tint(Theme.accent)
                         }
+                        NavigationLink("Quick Phrases") { QuickPhrasesEditor() }
                         Toggle(isOn: $screenNaturalScroll) {
                             Text("Natural scrolling")
                             Text("Remote screen in mouse mode")

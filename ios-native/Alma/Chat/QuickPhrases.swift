@@ -1,0 +1,260 @@
+import SwiftUI
+import UIKit
+
+/// Short replies sent with one gesture: hold Send, slide up to a phrase,
+/// let go and it goes out (Discord: Alex). Kept on this phone, one per line.
+enum QuickPhrases {
+    static let key = "composer.quickPhrases"
+    /// More than this and the arc outgrows a phone's height.
+    static let limit = 8
+
+    static var defaults: [String] {
+        [String(localized: "Continue"),
+         String(localized: "OK, go ahead"),
+         String(localized: "Commit and push"),
+         String(localized: "Explain that again, simpler"),
+         String(localized: "Stop, don't change anything yet"),
+         String(localized: "Thanks!")]
+    }
+
+    static func decode(_ raw: String?) -> [String] {
+        guard let raw else { return defaults }
+        return raw.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func encode(_ phrases: [String]) -> String {
+        phrases.map { $0.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    // MARK: The arc's geometry, kept apart so it can be tested.
+
+    static let rowHeight: CGFloat = 44
+    /// How far the finger moves before the first phrase lights up.
+    static let deadZone: CGFloat = 12
+    /// A phrase moves two rows for every row the finger travels: a short
+    /// slide reaches the whole list (Alex: 1:2).
+    static let gearing: CGFloat = 2
+    /// How far the arc bows to the left at its middle, following a thumb
+    /// pivoting from the phone's lower corner.
+    static let bow: CGFloat = 34
+
+    /// The phrase under the finger, `rise` points above where it went down
+    /// (positive is up), among `count`; nil in the dead zone (let go there
+    /// and nothing is sent).
+    static func index(rise: CGFloat, count: Int) -> Int? {
+        guard count > 0, rise > deadZone else { return nil }
+        let i = Int(((rise - deadZone) * gearing) / rowHeight)
+        return min(i, count - 1)
+    }
+
+    /// Leftward offset of row `i` of `count` (row 0 nearest the button).
+    static func bowOffset(_ i: Int, count: Int) -> CGFloat {
+        guard count > 1 else { return 0 }
+        return -bow * sin(.pi * CGFloat(i + 1) / CGFloat(count + 1))
+    }
+}
+
+/// Send, which a hold turns into the quick-phrase arc. A tap is Send; held,
+/// the phrases rise from the button along the thumb's arc; sliding up picks
+/// one (two rows per row moved), letting go sends it, and letting go back
+/// at the button sends nothing.
+struct PhraseSendButton<Label: View>: View {
+    var phrases: [String]
+    var onTap: () -> Void
+    var onPhrase: (String) -> Void
+    @ViewBuilder var label: () -> Label
+
+    @GestureState private var pressing = false
+    @State private var pressedAt: Date?
+    @State private var holdTimer: Task<Void, Never>?
+    @State private var open = false
+    @State private var selected: Int?
+    @State private var pressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shown: [String] { Array(phrases.prefix(QuickPhrases.limit)) }
+
+    var body: some View {
+        label()
+            .scaleEffect(pressed && !open ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: pressed)
+            .contentShape(Circle())
+            .gesture(press)
+            .onChange(of: pressing) { _, down in
+                guard !down else { return }
+                // A touch the system took (an alert, the app leaving) never
+                // reaches onEnded: close without sending.
+                Task { @MainActor in
+                    guard pressedAt != nil else { return }
+                    reset()
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                arc
+                    .allowsHitTesting(false)
+                    .offset(y: -(36 + 8))
+            }
+            #if DEBUG
+            // ALMA_DEV_PHRASES_OPEN=i: the arc held open with row i lit,
+            // for screenshots (a test can't pause mid-drag).
+            .onAppear {
+                if let i = Int(ProcessInfo.processInfo.environment["ALMA_DEV_PHRASES_OPEN"] ?? ""), !shown.isEmpty {
+                    open = true
+                    selected = i
+                }
+            }
+            #endif
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap() }
+            .accessibilityActions {
+                ForEach(shown, id: \.self) { p in
+                    Button(p) { onPhrase(p) }
+                }
+            }
+    }
+
+    private var arc: some View {
+        let n = shown.count
+        return VStack(alignment: .trailing, spacing: 0) {
+            ForEach(Array(shown.enumerated().reversed()), id: \.offset) { i, p in
+                if open {
+                    PhraseChip(text: p, lit: selected == i)
+                        .frame(height: QuickPhrases.rowHeight)
+                        .offset(x: QuickPhrases.bowOffset(i, count: n))
+                        .transition(reduceMotion
+                            ? .opacity
+                            : .asymmetric(
+                                insertion: .scale(scale: 0.92, anchor: .bottomTrailing).combined(with: .opacity)
+                                    .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22).delay(Double(i) * 0.025)),
+                                removal: .opacity.animation(.easeOut(duration: 0.12))))
+                }
+            }
+        }
+        .fixedSize()
+        .animation(.easeOut(duration: 0.1), value: selected)
+    }
+
+    private var press: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($pressing) { _, state, _ in state = true }
+            .onChanged { value in
+                if pressedAt == nil {
+                    pressedAt = Date()
+                    pressed = true
+                    guard !shown.isEmpty else { return }
+                    holdTimer = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(320))
+                        guard !Task.isCancelled, pressedAt != nil else { return }
+                        Haptics.impact(.medium)
+                        open = true
+                    }
+                    return
+                }
+                guard open else { return }
+                let i = QuickPhrases.index(rise: -value.translation.height, count: shown.count)
+                if i != selected {
+                    selected = i
+                    if i != nil { Haptics.selection() }
+                }
+            }
+            .onEnded { value in
+                let wasOpen = open
+                let pick = selected.flatMap { shown.indices.contains($0) ? shown[$0] : nil }
+                let moved = hypot(value.translation.width, value.translation.height)
+                reset()
+                if wasOpen {
+                    if let pick { onPhrase(pick) }
+                } else if moved < 24 {
+                    onTap()
+                }
+            }
+    }
+
+    private func reset() {
+        holdTimer?.cancel()
+        holdTimer = nil
+        pressedAt = nil
+        pressed = false
+        open = false
+        selected = nil
+    }
+}
+
+private struct PhraseChip: View {
+    let text: String
+    let lit: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.callout.weight(lit ? .semibold : .regular))
+            .foregroundStyle(lit ? Theme.Personal.onPrimary : Theme.Personal.ink)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background {
+                if lit {
+                    Capsule().fill(Theme.Personal.primary)
+                } else {
+                    // Solid, not glass: the chat runs under the arc and
+                    // would show through the words.
+                    Capsule().fill(Theme.Personal.chip)
+                        .overlay(Capsule().strokeBorder(Theme.Personal.chipEdge, lineWidth: 0.5))
+                }
+            }
+            .scaleEffect(lit ? 1.06 : 1, anchor: .trailing)
+            .fixedSize()
+    }
+}
+
+/// Settings → Advanced → Quick Phrases: the list the hold on Send offers.
+struct QuickPhrasesEditor: View {
+    @AppStorage(QuickPhrases.key) private var raw: String?
+    @State private var phrases: [String] = []
+    @State private var draft = ""
+    @FocusState private var adding: Bool
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Array(phrases.enumerated()), id: \.offset) { i, p in
+                    TextField("", text: Binding(get: { phrases.indices.contains(i) ? phrases[i] : p },
+                                                set: { if phrases.indices.contains(i) { phrases[i] = $0; save() } }))
+                }
+                .onDelete { phrases.remove(atOffsets: $0); save() }
+                .onMove { phrases.move(fromOffsets: $0, toOffset: $1); save() }
+                if phrases.count < QuickPhrases.limit {
+                    TextField("Add a phrase", text: $draft)
+                        .focused($adding)
+                        .submitLabel(.done)
+                        .onSubmit(add)
+                }
+            } footer: {
+                Text("Hold Send, slide up to a phrase and let go to send it.")
+            }
+            if raw != nil {
+                Section {
+                    Button("Restore Defaults") {
+                        raw = nil
+                        phrases = QuickPhrases.defaults
+                    }
+                }
+            }
+        }
+        .navigationTitle("Quick Phrases")
+        .toolbar { EditButton() }
+        .onAppear { phrases = QuickPhrases.decode(raw) }
+    }
+
+    private func add() {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        phrases.append(t)
+        draft = ""
+        save()
+        adding = phrases.count < QuickPhrases.limit
+    }
+
+    private func save() { raw = QuickPhrases.encode(phrases) }
+}
