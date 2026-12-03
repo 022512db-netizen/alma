@@ -54,6 +54,34 @@ export class SwarmError extends Error {
     }
 }
 
+/**
+ * Codex 0.172+ runs its commands in a shared app-server daemon, whose
+ * environment is the first chat's: every Codex member's `alma swarm` then
+ * spoke as that chat, or as none (not_in_swarm). --no-daemon keeps each
+ * member's commands in its own pane (Discord: T_KMO). Only a codex that
+ * lists the flag gets it: an older one refuses unknown flags.
+ */
+let codexNoDaemon: Promise<boolean> | null = null;
+export function probeCodexNoDaemon(): Promise<boolean> {
+    codexNoDaemon ??= new Promise(resolve => {
+        execFile('codex', ['--help'], { timeout: 8_000, windowsHide: true, shell: process.platform === 'win32' }, (err, out) => {
+            resolve(!err && /--no-daemon\b/.test(String(out)));
+        });
+    });
+    return codexNoDaemon;
+}
+
+/** A member's launch flags: its model, and --no-daemon for a Codex that has it. */
+export function memberArgs(agent: string | undefined, model: string | undefined, noDaemon: boolean): string[] | undefined {
+    const args = [...(agent === 'codex' && noDaemon ? ['--no-daemon'] : []), ...(model ? ['--model', model] : [])];
+    return args.length ? args : undefined;
+}
+
+/** The member's channels still open: #main and any not archived. */
+function liveChannels(s: SwarmState, chans: string[]): string[] {
+    return chans.filter(c => c === MAIN || s.channels.some(x => x.name === c && !x.archived));
+}
+
 interface SnapPane {
     pane_id: string;
     tab_id?: string;
@@ -195,6 +223,24 @@ export class SwarmService {
         const h = this.options.herdr();
         if (!h) throw new SwarmError(503, 'herdr_unavailable', 'herdr is not running here');
         return h;
+    }
+
+    /**
+     * Closes a member's chat. A pane alone in its tab goes with the tab:
+     * Herdr.app's core (Windows) answers only tab.close and workspace.close,
+     * and pane.close there left every killed member's chat open (Discord: T_KMO).
+     */
+    private async closePane(h: BoardHerdrHost, pane: string): Promise<void> {
+        const snap = this.panes();
+        const tab = snap?.get(pane)?.tab_id;
+        const alone = !!tab && ![...snap!.values()].some(p => p.tab_id === tab && p.pane_id !== pane);
+        try {
+            if (alone) await h.call('tab.close', { tab_id: tab });
+            else await h.call('pane.close', { pane_id: pane });
+        } catch (err) {
+            // No longer swallowed: a chat left open says why in the log.
+            console.warn('[swarm] close', pane, err instanceof Error ? err.message : err);
+        }
     }
 
     private panes(): Map<string, SnapPane> | null {
@@ -347,17 +393,21 @@ export class SwarmService {
         m.lastReadSeq = Math.max(m.lastReadSeq, last);
         m.wokeAt = last;
         this.save(s);
-        h.start({
-            text,
-            ...(s.workspaceId ? { workspace: s.workspaceId } : {}),
-            ...((m.workdir ?? s.cwd) ? { cwd: (m.workdir ?? s.cwd)! } : {}),
-            ...(m.agent ? { agent: m.agent } : {}),
-            title: m.name,
-            ...(m.model ? { args: ['--model', m.model] } : {}),
-        })
+        (m.agent === 'codex' ? probeCodexNoDaemon() : Promise.resolve(false))
+            .then(noDaemon => {
+                const args = memberArgs(m.agent, m.model, noDaemon);
+                return h.start({
+                    text,
+                    ...(s.workspaceId ? { workspace: s.workspaceId } : {}),
+                    ...((m.workdir ?? s.cwd) ? { cwd: (m.workdir ?? s.cwd)! } : {}),
+                    ...(m.agent ? { agent: m.agent } : {}),
+                    title: m.name,
+                    ...(args ? { args } : {}),
+                });
+            })
             .then(r => {
                 // The agent exited and left its shell: that pane goes, the new chat takes its place.
-                if (paneLeft && m.paneId !== r.pane_id) h.call('pane.close', { pane_id: m.paneId }).catch(() => {});
+                if (paneLeft && m.paneId !== r.pane_id) void this.closePane(h, m.paneId);
                 m.paneId = r.pane_id;
                 this.save(s);
             })
@@ -566,7 +616,7 @@ export class SwarmService {
         const asked = Array.isArray(body.channels) ? body.channels.map(c => String(c).replace(/^#/, '').toLowerCase()).filter(Boolean) : [];
         for (const c of asked)
             if (c !== MAIN && !s.channels.some(x => x.name === c && !x.archived)) throw new SwarmError(404, 'no_channel', `no channel #${c}; create it first`);
-        const channels = [MAIN, ...(asked.length ? asked : adder.channels).filter(c => c !== MAIN)];
+        const channels = [MAIN, ...(asked.length ? asked : liveChannels(s, adder.channels)).filter(c => c !== MAIN)];
         const home = channels.find(c => c !== MAIN);
         const now = new Date(this.now()).toISOString();
         const l = this.liveOf(s.id);
@@ -609,13 +659,14 @@ export class SwarmService {
                         ? `\n\nYou work in your own ${workspace === 'share' ? 'git worktree' : 'clone'} of the repository, ${m.workdir} (branch swarm/${m.name}). Commit your change there; @${adder.name} lands it.`
                         : '';
                     intro = workerPrompt(s, m, briefPost.seq, own + where, adder.name);
+                    const args = memberArgs(agent, model, agent === 'codex' ? await probeCodexNoDaemon() : false);
                     const r = await host.start({
                         text: intro,
                         ...(s.workspaceId ? { workspace: s.workspaceId } : {}),
                         ...((m.workdir ?? cwd) ? { cwd: (m.workdir ?? cwd)! } : {}),
                         ...(agent ? { agent } : {}),
                         title: m.name,
-                        ...(model ? { args: ['--model', model] } : {}),
+                        ...(args ? { args } : {}),
                     });
                     m.paneId = r.pane_id;
                     m.agent = r.agent || m.agent;
@@ -772,7 +823,10 @@ export class SwarmService {
             const n = posts.filter(p => p.agent === x.name).length;
             const tag = x.done ? 'done' : states[x.name];
             const piece = plan?.tasks?.[x.name] ? ` — ${plan.tasks[x.name]}` : '';
-            const ch = x.channels.filter(c => c !== MAIN).map(c => '#' + c);
+            // An archived channel is gone from the member's line too; its posts stay readable (Discord: T_KMO).
+            const ch = liveChannels(s, x.channels)
+                .filter(c => c !== MAIN)
+                .map(c => '#' + c);
             return `@${x.name}${x.name === m.name ? ' (you)' : ''}: ${tag}, ${x.agent}${x.model ? ` ${x.model}` : ''}, ${n} posts${x.parent && x.parent !== COORDINATOR ? `, helper of @${x.parent}` : ''}${ch.length ? `, in ${ch.join(' ')}` : ''}${x.workdir ? `, works in ${x.workdir}` : ''}${piece}`;
         });
         const ch = s.channels.filter(c => !c.archived).map(c => `#${c.name}`);
@@ -805,7 +859,7 @@ export class SwarmService {
         const host = this.options.herdr();
         for (const t of targets) {
             t.killed = true;
-            if (t.paneId && host) await host.call('pane.close', { pane_id: t.paneId }).catch(() => {});
+            if (t.paneId && host) await this.closePane(host, t.paneId);
         }
         this.append(s, by, `Killed ${targets.map(t => t.name).join(', ')}.`, { kind: 'system' });
         return { killed: targets.map(t => t.name) };
@@ -924,7 +978,7 @@ export class SwarmService {
                 throw new SwarmError(400, 'bad_op', 'channel ops: list, create, subscribe, unsubscribe, archive');
         }
         if (op !== 'list') this.save(s);
-        return { channels: s.channels, yours: me?.channels ?? [MAIN] };
+        return { channels: s.channels, yours: me ? liveChannels(s, me.channels) : [MAIN] };
     }
 
     /** The person ends a swarm from the panel: it is marked done; its chats stay open. */
@@ -1024,7 +1078,7 @@ export class SwarmService {
                 activity: (pane?.turn_title || pane?.terminal_title_stripped || '').slice(0, 200) || null,
                 unread: pendingFor(m, posts).length,
                 brief: briefPost ? briefPost.text.replace(/^@\S+\s*/, '') : null,
-                channels: m.channels,
+                channels: liveChannels(s!, m.channels),
                 workdir: m.workdir ?? null,
                 joinedAt: m.joinedAt,
             };

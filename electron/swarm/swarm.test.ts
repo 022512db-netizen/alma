@@ -4,7 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
 import { isDonePost, parseMentions, parseRefs, recipients, STALL_MAX, STALL_MS, STALL_REPEAT_MS, stallTick, validName, type SwarmState } from './core';
-import { SwarmError, SwarmService } from './swarm';
+import { memberArgs, SwarmError, SwarmService } from './swarm';
 
 interface Pane {
     pane_id: string;
@@ -58,6 +58,7 @@ class FakeHerdr {
             call: async (method, params) => {
                 this.calls.push({ method, params });
                 if (method === 'pane.close') this.panes = this.panes.filter(p => p.pane_id !== (params as { pane_id: string }).pane_id);
+                if (method === 'tab.close') this.panes = this.panes.filter(p => p.tab_id !== (params as { tab_id: string }).tab_id);
                 return {};
             },
             lastReply: async () => null,
@@ -258,7 +259,38 @@ describe('SwarmService', () => {
         await expect(svc.add({ pane: 'w1:p1', name: 'shard', brief: 'again' })).rejects.toThrow(SwarmError);
         const k = await svc.kill({ pane: 'w1:p1', name: 'shard' });
         expect(k.killed).toEqual(['shard-1', 'shard-2']);
-        expect(herdr.calls.filter(c => c.method === 'pane.close')).toHaveLength(2);
+        // Each worker is alone in its tab: the tab goes (Herdr.app has no pane.close).
+        expect(herdr.calls.filter(c => c.method === 'tab.close')).toHaveLength(2);
+        expect(herdr.calls.filter(c => c.method === 'pane.close')).toHaveLength(0);
+        expect(herdr.panes.map(p => p.pane_id)).toEqual(['w1:p1']);
+    });
+
+    it('closes only the pane of a member that shares its tab', async () => {
+        await svc.add({ pane: 'w1:p1', name: 'parser', brief: 'b' });
+        herdr.panes.find(p => p.pane_id === 'w1:p2')!.tab_id = 'w1:t1';
+        await svc.kill({ pane: 'w1:p1', name: 'parser' });
+        expect(herdr.calls.map(c => c.method)).toEqual(['pane.close']);
+        expect(herdr.panes.map(p => p.pane_id)).toEqual(['w1:p1']);
+    });
+
+    it('drops an archived channel from the members who were in it', async () => {
+        await svc.add({ pane: 'w1:p1', name: 'seed', brief: 'b' });
+        svc.channel({ pane: 'w1:p1', op: 'create', name: 'ui' });
+        await svc.add({ pane: 'w1:p1', name: 'ui', brief: 'own the UI', channels: ['ui'] });
+        expect(svc.status({ pane: 'w1:p1' }).text).toContain('in #ui');
+        svc.channel({ pane: 'w1:p1', op: 'archive', name: 'ui' });
+        const st = svc.status({ pane: 'w1:p1' }).text;
+        expect(st).not.toContain('#ui');
+        const snap = svc.snapshot({ pane: 'w1:p1' }) as { members: { name: string; channels: string[] }[] };
+        expect(snap.members.find(m => m.name === 'ui')!.channels).toEqual(['main']);
+        expect(svc.channel({ pane: 'w1:p1', op: 'list' }).yours).toEqual(['main']);
+    });
+
+    it('starts a Codex member with --no-daemon only when its codex has the flag', () => {
+        expect(memberArgs('codex', undefined, true)).toEqual(['--no-daemon']);
+        expect(memberArgs('codex', 'gpt-5.5', true)).toEqual(['--no-daemon', '--model', 'gpt-5.5']);
+        expect(memberArgs('codex', undefined, false)).toBeUndefined();
+        expect(memberArgs('claude', 'opus', true)).toEqual(['--model', 'opus']);
     });
 
     it('lets workers add helpers and manage only their own', async () => {
