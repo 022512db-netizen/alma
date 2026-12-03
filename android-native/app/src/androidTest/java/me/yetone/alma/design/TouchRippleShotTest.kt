@@ -75,7 +75,7 @@ class TouchRippleShotTest {
             save("wake-still", still)
             val start = SystemClock.uptimeMillis()
             val shots = mutableListOf<Bitmap>()
-            for (ms in listOf(60L, 250L, 500L, 2400L)) {
+            for (ms in listOf(60L, 250L, 500L)) {
                 val wait = ms - (SystemClock.uptimeMillis() - start)
                 if (wait > 0) SystemClock.sleep(wait)
                 val b = ui.takeScreenshot()
@@ -89,7 +89,16 @@ class TouchRippleShotTest {
             }
             assertTrue("the drag never bent the rows", !same(shots[0], still))
             assertTrue("the wake did not move as it spread", !same(shots[0], shots[1]) && !same(shots[1], shots[2]))
-            assertTrue("the rows did not settle back after the wake", same(shots[3], still))
+            // The water calms within a few seconds (longer on a loaded
+            // emulator, whose frames come slowly).
+            var settled = false
+            while (!settled && SystemClock.uptimeMillis() - start < 10_000) {
+                SystemClock.sleep(250)
+                val b = ui.takeScreenshot()
+                settled = same(b, still)
+                if (settled) save("wake-settled-%04d".format(SystemClock.uptimeMillis() - start), b)
+            }
+            assertTrue("the rows did not settle back after the wake", settled)
         }
     }
 }

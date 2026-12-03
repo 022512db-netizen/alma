@@ -16,9 +16,9 @@ final class TouchRippleUITests: XCTestCase {
         return app
     }
 
-    /// Rings from the middle of a still page every 2s (ALMA_DEV_TOUCH_RIPPLE),
+    /// A finger sliding across a still page every 2s (ALMA_DEV_TOUCH_RIPPLE),
     /// for the film: nothing scrolls, so every moving pixel is the wake.
-    func testRingsOnAStillPage() throws {
+    func testWakeOnAStillPage() throws {
         let app = launch(["ALMA_DEV_TOUCH_RIPPLE": "2"])
         let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20), "no chat")

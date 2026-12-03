@@ -1,14 +1,16 @@
 package me.yetone.alma.design
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -20,159 +22,247 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import java.nio.ByteBuffer
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * The wake a finger leaves as it slides over the chat, as on iOS
- * (TouchRipple.swift): drops fall along its path, and the rings each one
- * sends out bend what they cross, as if the conversation lay under a thin
- * sheet of water. The finger is only watched (never consumed), so the
- * scroll is exactly as it was. Needs Android 13's RuntimeShader; before
- * that, and with Reduce Motion, none of it.
+ * (TouchRipple.swift): the list lies under a thin sheet of water and the
+ * finger drags through it. The water is a small wave simulation over the
+ * list (a height per 6dp cell): where the finger passes it is pushed down,
+ * and from there swells spread, run into each other into a wake behind the
+ * finger, and settle. The rows under a swell bend with the surface, slowly
+ * and as a whole, and the surface itself shades the page faintly. The
+ * finger is only watched (never consumed), so the scroll is exactly as it
+ * was. Needs Android 13's RuntimeShader; before that, and with Reduce
+ * Motion, none of it.
  */
 @Stable
 internal class TouchRipples {
-    /** x, y (the list's own space, px), birth time (s), strength per drop, oldest first. */
-    val drops = FloatArray(MAX_DROPS * 4)
-    var count = 0
+    private var cols = 0
+    private var rows = 0
+    private var height = FloatArray(0)
+    private var before = FloatArray(0)
+    private var after = FloatArray(0)
+    private var pixels: ByteBuffer = ByteBuffer.allocate(0)
+    var bitmap: Bitmap? = null
         private set
-    /** Seconds on the clock the drops run on; the layer redraws as it moves. */
-    var time by mutableFloatStateOf(0f)
-    /** Bumped when a drop lands on a stopped clock, to start it again. */
+    var surface: BitmapShader? = null
+        private set
+    /** The last point the finger pressed (dp), while it is down. */
+    private var finger: Offset? = null
+    private var lastNanos = 0L
+    private var owed = 0.0
+    private var peak = 0f
+
+    /** Bumped on every step the water takes; the layer redraws on it. */
+    var frame by mutableIntStateOf(0)
+    /** Bumped when the finger stirs still water, to start the clock again. */
     var wakes by mutableIntStateOf(0)
-    private val epoch = System.nanoTime()
-    var running = false
+    var moving = false
+        private set
 
-    fun now(): Float = (System.nanoTime() - epoch) / 1e9f
-
-    fun drop(at: Offset, strength: Float) {
-        val t = now()
-        prune(t)
-        if (count == MAX_DROPS) {
-            System.arraycopy(drops, 4, drops, 0, (MAX_DROPS - 1) * 4)
-            count--
+    /** The list the water covers, in dp. */
+    fun cover(widthDp: Float, heightDp: Float) {
+        val c = ceil(widthDp / CELL).toInt() + 2
+        val r = ceil(heightDp / CELL).toInt() + 2
+        if ((c == cols && r == rows) || c <= 2 || r <= 2) return
+        cols = c; rows = r
+        height = FloatArray(c * r); before = FloatArray(c * r); after = FloatArray(c * r)
+        val b = Bitmap.createBitmap(c, r, Bitmap.Config.ARGB_8888)
+        bitmap = b
+        pixels = ByteBuffer.allocate(b.rowBytes * r)
+        surface = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            filterMode = BitmapShader.FILTER_MODE_LINEAR
         }
-        val i = count * 4
-        drops[i] = at.x; drops[i + 1] = at.y; drops[i + 2] = t; drops[i + 3] = strength
-        count++
-        time = t
-        if (!running) { running = true; wakes++ }
+        calm()
     }
 
-    /** Drops whose rings have run out leave; true while any are left. */
-    fun prune(t: Float): Boolean {
-        var dead = 0
-        while (dead < count && t - drops[dead * 4 + 2] >= LIFE) dead++
-        if (dead > 0) {
-            System.arraycopy(drops, dead * 4, drops, 0, (count - dead) * 4)
-            count -= dead
+    fun down(at: Offset) { finger = at }
+
+    fun slide(to: Offset) {
+        finger?.let { press(it, to) }
+        finger = to
+        if (!moving && cols > 0) { moving = true; lastNanos = 0L; owed = 0.0; wakes++ }
+    }
+
+    fun lift() { finger = null }
+
+    /** Pushes the water down along the finger's path from [a] to [b] (dp). */
+    private fun press(a: Offset, b: Offset) {
+        if (cols == 0) return
+        val length = hypot(b.x - a.x, b.y - a.y)
+        if (length <= 0f) return
+        val reach = ceil(3 * RADIUS / CELL).toInt()
+        val n = max(1, ceil(length / 2).toInt())
+        val depth = PUSH * length / n
+        val spread = 1f / (2 * RADIUS * RADIUS)
+        for (s in 1..n) {
+            val f = s.toFloat() / n
+            val cx = a.x + (b.x - a.x) * f
+            val cy = a.y + (b.y - a.y) * f
+            val gx = (cx / CELL).toInt()
+            val gy = (cy / CELL).toInt()
+            for (y in max(1, gy - reach)..min(rows - 2, gy + reach + 1)) {
+                val dy = y * CELL - cy
+                for (x in max(1, gx - reach)..min(cols - 2, gx + reach + 1)) {
+                    val dx = x * CELL - cx
+                    height[y * cols + x] -= depth * exp(-(dx * dx + dy * dy) * spread)
+                }
+            }
         }
-        return count > 0
+    }
+
+    /** One display frame: the steps owed since the last, then the picture. */
+    fun tick(nanos: Long) {
+        owed += if (lastNanos == 0L) STEP else min(0.05, (nanos - lastNanos) / 1e9)
+        lastNanos = nanos
+        var steps = 0
+        while (owed >= STEP && steps < 6) { step(); owed -= STEP; steps++ }
+        if (finger == null && peak < 0.004f) calm() else publish()
+    }
+
+    /** One step of the wave equation, the border held still. */
+    private fun step() {
+        val c2 = (SPEED / RATE / CELL).pow(2)
+        val keep = exp(-DAMPING / RATE).toFloat()
+        val h = height; val p = before; val n = after
+        var top = 0f
+        for (y in 1 until rows - 1) {
+            for (x in 1 until cols - 1) {
+                val i = y * cols + x
+                val here = h[i]
+                val around = h[i - 1] + h[i + 1] + h[i - cols] + h[i + cols] - 4 * here
+                val v = (here + (here - p[i]) * keep + c2 * around) * keep
+                n[i] = v
+                top = max(top, abs(v))
+            }
+        }
+        peak = top
+        before = h; height = n; after = p
+    }
+
+    /** Black with the height in its alpha (still water is half): no colour
+     *  to manage, the alpha reaches the shader as it is. */
+    private fun publish() {
+        val b = bitmap ?: return
+        val row = b.rowBytes
+        val buf = pixels
+        for (y in 0 until rows) {
+            for (x in 0 until cols) {
+                val v = (min(1f, max(0f, 0.5f + height[y * cols + x] * 0.5f)) * 255f + 0.5f).toInt()
+                buf.put(y * row + x * 4 + 3, v.toByte())
+            }
+        }
+        buf.rewind()
+        b.copyPixelsFromBuffer(buf)
+        buf.rewind()
+        frame++
+    }
+
+    private fun calm() {
+        height.fill(0f); before.fill(0f); after.fill(0f)
+        peak = 0f
+        moving = false
+        frame++
     }
 
     companion object {
-        const val MAX_DROPS = 10
-        const val LIFE = 1.5f
-        /** The finger's travel between two drops (dp): closer and the rings merge into a smear. */
-        const val SPACING_DP = 34f
+        // Keep in step with TouchRipple.swift and TouchRipple.metal.
+        const val CELL = 6f          // dp per cell of water
+        const val RATE = 120f        // steps a second
+        const val STEP = 1.0 / 120
+        const val SPEED = 130f       // dp/s a swell runs
+        const val DAMPING = 1.4f     // how fast the water calms, per second
+        const val RADIUS = 12f       // dp, the finger's width in the water
+        const val PUSH = 0.0045f     // how deep the finger pushes, per dp it slides
 
-        // Keep in step with TouchRipple.metal.
         internal const val SHADER = """
             uniform shader content;
-            uniform float4 drops[10];
-            uniform int count;
-            uniform float time;
+            uniform shader heights;
+            uniform float cell;
             uniform float density;
-            const float LIFE = 1.5;
+            float surface(float2 at) {
+                return (heights.eval(at / cell + 0.5).a - 0.5) * 2.0;
+            }
             half4 main(float2 position) {
-                float speed = 190.0 * density;
-                float wave = 0.27 / density;
-                float amplitude = 2.4 * density;
-                float2 shift = float2(0.0);
-                float shade = 0.0;
-                for (int i = 0; i < 10; i++) {
-                    if (i >= count) break;
-                    float4 d = drops[i];
-                    float age = time - d.z;
-                    if (age <= 0.0 || age >= LIFE) continue;
-                    float2 away = position - d.xy;
-                    float reach = length(away);
-                    float x = reach - speed * age;
-                    float width = (12.0 + 34.0 * age) * density;
-                    float train = exp(-(x * x) / (2.0 * width * width));
-                    float fade = exp(-1.5 * age) * (1.0 - smoothstep(LIFE * 0.6, LIFE, age));
-                    float spread = inversesqrt(1.0 + reach / (140.0 * density));
-                    float calm = smoothstep(0.0, 24.0 * density, reach);
-                    float e = d.w * fade * spread * calm * train;
-                    float phase = x * wave;
-                    shift += (away / max(reach, 0.5)) * (amplitude * e * sin(phase));
-                    shade += e * cos(phase);
-                }
+                float2 dx = float2(cell, 0.0);
+                float2 dy = float2(0.0, cell);
+                float2 g = 0.5 * float2(surface(position + dx) - surface(position - dx),
+                                        surface(position + dy) - surface(position - dy));
+                // What lies a little down the slope shows through: a swell
+                // bends a row as a whole, slowly, never letter by letter.
+                float2 shift = -g * 1.8 * cell;
                 float len = length(shift);
-                float most = 5.0 * density;
+                float most = 3.0 * density;
                 if (len > most) shift *= most / len;
-                half4 color = content.eval(position + shift);
-                color.rgb *= half(1.0 + 0.06 * clamp(shade, -1.0, 1.0));
-                return color;
+                // Read at a pixel's centre, so still water leaves every row
+                // exactly as crisp as it was.
+                half4 color = content.eval(floor(position) + 0.5 + shift);
+                // The water itself: a slope facing away from the light (top
+                // left) darkens a touch, one facing it lightens.
+                float light = clamp((g.x * 0.6 + g.y * 0.8) * 5.0, -1.0, 1.0);
+                half a = half(0.07 * abs(light));
+                half4 tint = light > 0.0 ? half4(0.0, 0.0, 0.0, 1.0) : half4(1.0, 1.0, 1.0, 1.0);
+                return color * (1.0 - a) + tint * a;
             }
         """
     }
 }
 
-/** The chat's list: a finger sliding over it leaves a wake through the rows. */
+/** The chat's list: a finger sliding over it leaves a wake in the water over its rows. */
 fun Modifier.touchRipple(): Modifier = composed {
     if (Build.VERSION.SDK_INT < 33 || LocalReduceMotion.current) return@composed this
     val density = LocalDensity.current.density
     val ripples = remember { TouchRipples() }
     val shader = remember { RuntimeShader(TouchRipples.SHADER) }
     LaunchedEffect(ripples.wakes) {
-        while (ripples.running) {
-            withFrameNanos { }
-            val t = ripples.now()
-            ripples.running = ripples.prune(t)
-            ripples.time = t
-        }
+        while (ripples.moving) withFrameNanos { ripples.tick(it) }
     }
     this
+        .onSizeChanged { ripples.cover(it.width / density, it.height / density) }
         .pointerInput(Unit) {
-            val spacing = TouchRipples.SPACING_DP * density
             awaitEachGesture {
                 // Watched on the way in and never consumed: the list's own
                 // scroll sees every event as before.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                var last: Offset? = null
-                var lastAt = down.uptimeMillis
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    val p = change.position
-                    val from = last
-                    if (from == null) {
-                        // A tap leaves nothing; the wake starts once it slides.
-                        if (hypot(p.x - down.position.x, p.y - down.position.y) < viewConfiguration.touchSlop) continue
-                        ripples.drop(p, 0.55f)
-                        last = p; lastAt = change.uptimeMillis
-                    } else {
-                        val gap = hypot(p.x - from.x, p.y - from.y)
-                        if (gap < spacing) continue
-                        val dt = (change.uptimeMillis - lastAt).coerceAtLeast(1L) / 1000f
-                        // A slow, deliberate drag leaves soft rings; a quick
-                        // swipe a livelier wake, never more than a full drop.
-                        val speedDp = gap / density / dt
-                        ripples.drop(p, (speedDp / 1600f).coerceIn(0.35f, 1f))
-                        last = p; lastAt = change.uptimeMillis
+                var sliding = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val p = change.position
+                        if (!sliding) {
+                            // A tap leaves nothing; the wake starts once it slides.
+                            if (hypot(p.x - down.position.x, p.y - down.position.y) < viewConfiguration.touchSlop) {
+                                if (!change.pressed) break
+                                continue
+                            }
+                            sliding = true
+                            ripples.down(down.position / density)
+                        }
+                        ripples.slide(p / density)
+                        if (!change.pressed) break
                     }
+                } finally {
+                    ripples.lift()
                 }
             }
         }
         .graphicsLayer {
-            val t = ripples.time
-            renderEffect = if (ripples.count > 0 && ripples.running) {
-                shader.setFloatUniform("drops", ripples.drops)
-                shader.setIntUniform("count", ripples.count)
-                shader.setFloatUniform("time", t)
+            ripples.frame
+            val surface = ripples.surface
+            renderEffect = if (ripples.moving && surface != null) {
+                shader.setInputShader("heights", surface)
+                shader.setFloatUniform("cell", TouchRipples.CELL * density)
                 shader.setFloatUniform("density", density)
                 RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
             } else {
