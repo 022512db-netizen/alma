@@ -16,6 +16,7 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { execFile } from 'child_process';
 import type { BoardHerdrHost } from '../herdr';
+import { probeCodexNoDaemon } from '../herdr/codex-no-daemon';
 import {
     COORDINATOR,
     MAIN,
@@ -54,22 +55,8 @@ export class SwarmError extends Error {
     }
 }
 
-/**
- * Codex 0.172+ runs its commands in a shared app-server daemon, whose
- * environment is the first chat's: every Codex member's `alma swarm` then
- * spoke as that chat, or as none (not_in_swarm). --no-daemon keeps each
- * member's commands in its own pane (Discord: T_KMO). Only a codex that
- * lists the flag gets it: an older one refuses unknown flags.
- */
-let codexNoDaemon: Promise<boolean> | null = null;
-export function probeCodexNoDaemon(): Promise<boolean> {
-    codexNoDaemon ??= new Promise(resolve => {
-        execFile('codex', ['--help'], { timeout: 8_000, windowsHide: true, shell: process.platform === 'win32' }, (err, out) => {
-            resolve(!err && /--no-daemon\b/.test(String(out)));
-        });
-    });
-    return codexNoDaemon;
-}
+// --no-daemon for a Codex that has it (Discord: T_KMO): herdr/codex-no-daemon.ts.
+export { probeCodexNoDaemon };
 
 /** A member's launch flags: its model, and --no-daemon for a Codex that has it. */
 export function memberArgs(agent: string | undefined, model: string | undefined, noDaemon: boolean): string[] | undefined {

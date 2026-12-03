@@ -56,6 +56,7 @@ import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type Task
 import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
 import { PiLiveFollow, piSessionIdOf, syncPiLiveExtension } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
+import { probeCodexNoDaemon } from './codex-no-daemon';
 import {
     HerdrTaskWatches,
     HerdrTransportRetries,
@@ -2755,6 +2756,7 @@ async function startHerdrTask(
                     setTimeout(r, ms);
                 }),
             opened: id => markOpened(openedFile, id),
+            codexNoDaemon: probeCodexNoDaemon,
         },
         {
             text,
@@ -2978,6 +2980,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                             setTimeout(r, ms);
                         }),
                     opened: wid => markOpened(openedFile, wid),
+                    codexNoDaemon: probeCodexNoDaemon,
                 },
                 {
                     text: '',

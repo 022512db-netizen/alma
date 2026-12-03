@@ -7,11 +7,15 @@ package herdr
 // electron/services/turnAttachments.ts.
 
 import (
+	"context"
 	"math"
 	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -448,6 +452,15 @@ var (
 
 const promptSettleMS = 60_000
 
+// codexNoDaemon: whether this Mac's codex takes --no-daemon (an older one
+// refuses unknown flags); electron/herdr/codex-no-daemon.ts.
+var codexNoDaemon = sync.OnceValue(func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "codex", "--help").Output()
+	return err == nil && regexp.MustCompile(`--no-daemon\b`).Match(out)
+})
+
 // readText is `r?.read?.text ?? ”` of a pane.read answer; typeErr is
 // true when it is not a string, so trustPrompt's screen.split throws.
 func readText(v any) (text string, typeErr bool) {
@@ -614,7 +627,11 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 		if !js {
 			return err
 		}
-		notReady := e.isCode("agent_not_ready")
+		// Herdr Core holds a paste while a new terminal's output keeps coming
+		// ("is still starting: its output has not settled"): Codex redraws its
+		// title spinner from the first moment. Asked again a moment later, it
+		// goes through (Discord: lzyleo.).
+		notReady := e.isCode("agent_not_ready") || (e.isCode("unavailable") && strings.Contains(e.message, "still starting"))
 		if waitReady && (notReady || e.isCode("agent_blocked")) {
 			if err := h.failIfTrustPrompt(pane); err != nil {
 				return err
@@ -643,6 +660,11 @@ func (h *hubSession) startAgent(pane, agent string) (string, error) {
 		p.Set("name", name)
 		p.Set("kind", agent)
 		p.Set("pane_id", pane)
+		// Codex 0.172+ runs in a shared app-server daemon unless told not to,
+		// and herdr then misses its turns (Discord: lzyleo.).
+		if agent == "codex" && codexNoDaemon() {
+			p.Set("args", strs([]string{"--no-daemon"}))
+		}
 		_, _, err := h.call("agent.start", p, 40_000)
 		if err == nil {
 			return name, nil

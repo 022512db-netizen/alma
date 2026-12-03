@@ -22,6 +22,8 @@ export interface TaskDeps {
     sleep(ms: number): Promise<void>;
     /** A workspace this task opened itself (none was open for the folder), for `alma herdr close`. */
     opened?(workspaceId: string): void;
+    /** Whether this Mac's codex takes --no-daemon (swarm.ts probeCodexNoDaemon); left out, it isn't passed. */
+    codexNoDaemon?(): Promise<boolean>;
 }
 
 interface SnapWorkspace {
@@ -270,7 +272,13 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
         } catch (err) {
             if (err instanceof HerdrRpcError && err.code === 'not_started') throw err;
             const message = errText(err);
-            const notReady = err instanceof HerdrRpcError && err.code === 'agent_not_ready';
+            // Herdr Core holds a paste while a new terminal's output keeps
+            // coming ("is still starting: its output has not settled"): Codex
+            // 0.173 redraws its title spinner from the first moment, so the
+            // first try can fail. Herdr Core only waits that out in a
+            // terminal's first seconds; asking again a moment later goes
+            // through (Discord: lzyleo.).
+            const notReady = err instanceof HerdrRpcError && (err.code === 'agent_not_ready' || (err.code === 'unavailable' && /still starting/.test(message)));
             if (waitReady && (notReady || (err instanceof HerdrRpcError && err.code === 'agent_blocked'))) await failIfTrustPrompt(deps, pane);
             if (notReady && waitReady && waited < PROMPT_SETTLE_MS) {
                 await deps.sleep(500);
@@ -291,6 +299,12 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
 /** Opens an agent in a fresh pane; returns the name herdr knows it by, if it started it. */
 async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent, args?: string[]): Promise<string | null> {
     const name = `${agent}-${Math.random().toString(16).slice(2, 10)}`;
+    // Codex 0.172+ runs in a shared app-server daemon unless told not to:
+    // its commands then run outside the pane, and herdr misses its turns
+    // (herdr's own docs say Codex must run with --no-daemon; Discord: lzyleo.).
+    if (agent === 'codex' && !args?.includes('--no-daemon') && (await deps.codexNoDaemon?.().catch(() => false))) {
+        args = ['--no-daemon', ...(args ?? [])];
+    }
     for (let attempt = 0; attempt < 60; attempt++) {
         try {
             await deps.call('agent.start', { name, kind: agent, pane_id: pane, ...(args?.length ? { args } : {}) }, 40_000);

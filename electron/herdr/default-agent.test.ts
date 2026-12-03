@@ -57,3 +57,27 @@ describe('herdrAgentForAcpCommand', () => {
         expect(herdrAgentForAcpCommand(null)).toBeNull();
     });
 });
+
+describe('defaultHerdrAgent on a Mac without Claude Code', () => {
+    const only =
+        (...have: string[]) =>
+        (a: string) =>
+            have.includes(a);
+
+    it('Auto opens the agent that is installed: Codex, else pi', () => {
+        expect(defaultHerdrAgent('__auto__', lookup, only('codex'))).toBe('codex');
+        expect(defaultHerdrAgent(undefined, lookup, only('pi'))).toBe('pi');
+        expect(defaultHerdrAgent(undefined, lookup, only('codex', 'pi'))).toBe('codex');
+    });
+
+    it('keeps Claude Code when it is installed, when nothing is, or when it was picked', () => {
+        expect(defaultHerdrAgent('__auto__', lookup, only('claude', 'codex'))).toBe('claude');
+        expect(defaultHerdrAgent('__auto__', lookup, only())).toBe('claude');
+        expect(defaultHerdrAgent('__claude_code__', lookup, only('codex'))).toBe('claude');
+        expect(defaultHerdrAgent('claude', lookup, only('codex'))).toBe('claude');
+    });
+
+    it('an agent herdr has no name for falls back to the installed one', () => {
+        expect(defaultHerdrAgent('gemini', lookup, only('codex'))).toBe('codex');
+    });
+});

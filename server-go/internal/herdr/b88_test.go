@@ -16,6 +16,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
+// Node's task tests pass no codexNoDaemon: no Codex here gets --no-daemon.
+func init() { codexNoDaemon = func() bool { return false } }
+
 // fakeHub is Node's herdr service as electron/go-b88-bridge.ts answers.
 type fakeHub struct {
 	mu       sync.Mutex

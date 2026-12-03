@@ -140,7 +140,7 @@ import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
 import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
-import { defaultHerdrAgent } from './herdr/default-agent';
+import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
@@ -9076,8 +9076,10 @@ export class APIServer {
             onFollowedChange: () => this.personalAgent?.notifyChanged(),
             // `alma herdr new` without --agent opens the user's coding agent (Settings → coding agent), not always Claude Code.
             defaultAgent: () =>
-                defaultHerdrAgent(parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId, id =>
-                    databaseService.getProviderByIdFromDatabaseOnly(id)
+                defaultHerdrAgent(
+                    parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId,
+                    id => databaseService.getProviderByIdFromDatabaseOnly(id),
+                    agentInstalled
                 ),
             // Settings → General: Alma's skills in the coding agents' folders (send-skill.ts).
             agentSkills: () => agentSkillsOn(parseStoredSettings(databaseService.getSettings())),

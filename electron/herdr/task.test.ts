@@ -41,6 +41,8 @@ function snapshot() {
 function fakeDeps(
     options: {
         notReadyTimes?: number;
+        /** agent.prompt answers Herdr Core's "is still starting: its output has not settled" this many times. */
+        startingTimes?: number;
         startShellBusy?: number;
         promptError?: Error;
         screen?: string;
@@ -53,6 +55,7 @@ function fakeDeps(
     const snap = snapshot();
     const calls: { method: string; params: Record<string, unknown> }[] = [];
     let notReady = options.notReadyTimes ?? 0;
+    let starting = options.startingTimes ?? 0;
     let shellBusy = options.startShellBusy ?? 0;
     let enters = 0;
     const deps: TaskDeps = {
@@ -82,6 +85,10 @@ function fakeDeps(
             }
             if (method === 'agent.prompt') {
                 if (options.promptError) throw options.promptError;
+                if (starting > 0) {
+                    starting--;
+                    throw new HerdrRpcError('unavailable', `${params.target} is still starting: its output has not settled`);
+                }
                 if (notReady > 0) {
                     notReady--;
                     throw new HerdrRpcError('agent_not_ready', 'not ready');
@@ -172,6 +179,29 @@ describe('sendTask', () => {
         const r = await sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog/', agent: 'codex' });
         expect(calls[0]).toEqual({ method: 'workspace.create', params: { label: 'blog', cwd: '/Users/me/code/blog', focus: false } });
         expect(r).toMatchObject({ pane_id: 'w7:p1', workspace_id: 'w7', workspace: 'blog', agent: 'codex', reused: false });
+    });
+
+    it('asks a Codex whose output has not settled again instead of failing (Discord: lzyleo.)', async () => {
+        const { deps, calls } = fakeDeps({ startingTimes: 4 });
+        await sendTask(deps, { text: 'add rss', workspace: 'alma', agent: 'codex' });
+        const prompts = calls.filter(c => c.method === 'agent.prompt');
+        expect(prompts).toHaveLength(5);
+        expect(calls.some(c => c.method === 'pane.send_text')).toBe(false);
+    });
+
+    it('starts Codex with --no-daemon when it has the flag, once', async () => {
+        const has = fakeDeps();
+        has.deps.codexNoDaemon = async () => true;
+        await sendTask(has.deps, { text: 'x', workspace: 'alma', agent: 'codex' });
+        await sendTask(has.deps, { text: 'x', workspace: 'alma', agent: 'codex', args: ['--no-daemon', 'resume', 's1'] });
+        const starts = has.calls.filter(c => c.method === 'agent.start').map(c => c.params.args);
+        expect(starts).toEqual([['--no-daemon'], ['--no-daemon', 'resume', 's1']]);
+
+        const old = fakeDeps();
+        old.deps.codexNoDaemon = async () => false;
+        await sendTask(old.deps, { text: 'x', workspace: 'alma', agent: 'codex' });
+        await sendTask(old.deps, { text: 'x', workspace: 'alma', agent: 'claude' });
+        expect(old.calls.filter(c => c.method === 'agent.start').map(c => c.params.args)).toEqual([undefined, undefined]);
     });
 
     it('opens a workspace with its agent waiting when there is no task', async () => {
