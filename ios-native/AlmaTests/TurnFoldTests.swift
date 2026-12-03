@@ -6,9 +6,10 @@ final class TurnFoldTests: XCTestCase {
     private let a = TurnFold.Segment(id: "a0", waitsOnApproval: false)
     private let b = TurnFold.Segment(id: "a4", waitsOnApproval: false)
 
-    func testOnlyATurnOfTwoOrMoreBlocksHasTheButton() {
+    func testEveryTurnWithABlockHasTheButton() {
         XCTAssertFalse(TurnFold.shows([]))
-        XCTAssertFalse(TurnFold.shows([a]))
+        // A lone call too: a turn without it read as a bug (Discord: lxcontract).
+        XCTAssertTrue(TurnFold.shows([a]))
         XCTAssertTrue(TurnFold.shows([a, b]))
         // One segment of several calls: the usual turn (Discord: lxcontract).
         XCTAssertTrue(TurnFold.shows([TurnFold.Segment(id: "a0", waitsOnApproval: false, units: 3)]))
@@ -64,7 +65,7 @@ final class TurnFoldTests: XCTestCase {
         XCTAssertEqual(turns["u1"]?.map(\.id), ["a1/a0", "a2/a0"])
         XCTAssertEqual(turns["u2"]?.map(\.id), ["a3/a0"])
         XCTAssertTrue(TurnFold.shows(turns["u1"] ?? []))
-        XCTAssertFalse(TurnFold.shows(turns["u2"] ?? []))
+        XCTAssertTrue(TurnFold.shows(turns["u2"] ?? []))
     }
 
     /// One reply whose calls run as a single segment still has the button.

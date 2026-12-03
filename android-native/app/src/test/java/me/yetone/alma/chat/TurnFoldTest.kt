@@ -10,11 +10,13 @@ class TurnFoldTest {
     private val a = TurnFold.Segment("a0", waitsOnApproval = false)
     private val b = TurnFold.Segment("a4", waitsOnApproval = false)
 
-    @Test fun onlyATurnOfTwoOrMoreSegmentsHasTheButton() {
+    @Test fun everyTurnWithABlockHasTheButton() {
         assertFalse(TurnFold.shows(emptyList()))
-        assertFalse(TurnFold.shows(listOf(a)))
+        // A lone call too: a turn without it read as a bug (Discord: lxcontract).
+        assertTrue(TurnFold.shows(listOf(a)))
         assertTrue(TurnFold.shows(listOf(a, b)))
-        assertNull(TurnFoldState().control(listOf(a), defaultOpen = false))
+        assertNull(TurnFoldState().control(emptyList(), defaultOpen = false))
+        assertNotNull(TurnFoldState().control(listOf(a), defaultOpen = false))
     }
 
     /** One segment of several calls: the usual turn (Discord: lxcontract). */
@@ -85,7 +87,7 @@ class TurnFoldTest {
         assertEquals(listOf("a1/a0", "a2/a0"), turns["u1"]?.map { it.id })
         assertEquals(listOf("a3/a0"), turns["u2"]?.map { it.id })
         assertTrue(TurnFold.shows(turns["u1"].orEmpty()))
-        assertFalse(TurnFold.shows(turns["u2"].orEmpty()))
+        assertTrue(TurnFold.shows(turns["u2"].orEmpty()))
     }
 
     /** The turn still streaming has no button: its rails hold themselves. */

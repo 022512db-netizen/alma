@@ -26,12 +26,11 @@ enum TurnFold {
     /// A segment's fold key: the reply's id and its group's.
     static func key(_ message: String, _ group: String) -> String { message + "/" + group }
 
-    /// Two or more tool calls or thinking blocks, in one segment or several
-    /// (Discord: lxcontract — a turn's calls usually run as one segment, and
-    /// waiting for a second segment hid the button). A lone call's header
-    /// already folds it.
+    /// Any tool call or thinking block, a lone one included: a turn that
+    /// did something without the button read as a bug (Discord: lxcontract).
+    /// A reply of text alone has nothing to fold.
     static func shows(_ segments: [Segment]) -> Bool {
-        segments.count >= 2 || segments.reduce(0) { $0 + $1.units } >= 2
+        segments.contains { $0.units > 0 }
     }
 
     /// What ActivitySegment shows: the reader's choice, else its default

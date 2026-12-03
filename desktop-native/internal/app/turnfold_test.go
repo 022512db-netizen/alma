@@ -128,27 +128,52 @@ func TestTurnFoldAll(t *testing.T) {
 	}
 }
 
-// TestTurnFoldNeedsTwo: a turn with one tool call has no button; its
-// header already folds it.
-func TestTurnFoldNeedsTwo(t *testing.T) {
+// TestTurnFoldOneCall: a turn with one tool call has the button too, so no
+// turn that did something reads as missing it (Discord: lxcontract); a
+// reply of text alone has nothing to fold and no button.
+func TestTurnFoldOneCall(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
 	defer i18n.SetLanguage(prev)
 	a, ts := liveApp()
 	asst := mustMsg("a1", "assistant", "", 1)
 	asst.Message.Parts = []api.Part{
-		rfPart(t, `{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"ls"},"output":"a b"}`),
+		rfPart(t, `{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"ls -la /srv/one-call"},"output":"a b"}`),
 		rfPart(t, `{"type":"text","text":"Two files.","state":"done"}`),
 	}
 	asst = ctWithMeta(asst, map[string]any{"usage": map[string]any{"timeToFirstTokenMs": 1200, "streamingDurationMs": 41800}})
-	ts.data.Messages = []api.Message{mustMsg("u1", "user", "ls", 0), asst}
-	tt := ui.NewTester(a.View, 1100, 700)
+	ts.data.Messages = []api.Message{
+		mustMsg("u1", "user", "ls", 0), asst,
+		mustMsg("u2", "user", "thanks", 2), mustMsg("a2", "assistant", "You're welcome.", 3),
+	}
+	tt := ui.NewTester(a.View, 1100, 900)
 	rfFrames(tt, 30)
 	tfHover(t, tt)
-	for _, l := range []string{"Expand all", "Collapse all"} {
-		if _, ok := tt.Find(l); ok {
-			t.Fatalf("a one-call turn shows %q", l)
+	// The one-call turn has it; the text-only turn after "thanks" doesn't.
+	texts, at := tt.Texts(), -1
+	for i, txt := range texts {
+		if txt == "thanks" {
+			at = i
 		}
+	}
+	if at < 0 {
+		t.Fatalf("no second turn in %q", texts)
+	}
+	for i, txt := range texts {
+		fold := txt == "Expand all" || txt == "Collapse all"
+		if fold && i > at {
+			t.Fatalf("the text-only turn shows %q: %q", txt, texts)
+		}
+	}
+	if !tt.HasText("Expand all") {
+		t.Fatalf("a one-call turn has no Expand all: %q", texts)
+	}
+	if err := tt.Click("Expand all"); err != nil {
+		t.Fatalf("no Expand all on a one-call turn: %v", err)
+	}
+	rfFrames(tt, 30)
+	if !tt.HasText("Collapse all") {
+		t.Fatalf("Expand all left the call folded: %q", tt.Texts())
 	}
 }
 

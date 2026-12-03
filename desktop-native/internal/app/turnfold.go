@@ -2,8 +2,10 @@ package app
 
 // One click folds or opens every tool call and every thinking block of a
 // turn (Discord: lxcontract). The button sits on the user message's
-// toolbar, after More, and shows there without hover once the replies to
-// that message have two or more of them: when anything of the turn is open
+// toolbar, after More, and shows there without hover whenever the replies
+// to that message have any of them — one call included, so every turn that
+// did something has it and none reads as missing (Discord: lxcontract):
+// when anything of the turn is open
 // it folds it all, else it opens it all — each activity rail as the
 // timeline, every tool row's detail, and a reasoning-with-images block, in
 // every assistant message up to the next user message. It only sets each
@@ -181,11 +183,13 @@ func (a *App) userTurnFold(ts *threadState, msgs []api.Message, i int) (fs []tur
 }
 
 // turnFoldButton is the user toolbar's fold-all / open-all button for the
-// replies to that message, nothing while they stream or when they have
-// fewer than two blocks (one block's own header folds it).
+// replies to that message, nothing while they stream or when they have no
+// tool call or thinking to fold. A lone call has it too: it opens the rail
+// and the call's detail in one click, and a turn without it read as a bug
+// (Discord: lxcontract).
 func (a *App) turnFoldButton(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, i int, btn ghostIcon) {
 	fs, units, live := a.userTurnFold(ts, msgs, i)
-	if units < 2 || live {
+	if units == 0 || live {
 		return
 	}
 	open := a.turnFoldAnyOpen(fs)
