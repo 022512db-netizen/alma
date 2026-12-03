@@ -112,17 +112,25 @@ struct DevThreadsSurface: View {
         // the message (a fence and inline code) and a reply with a short
         // unlabeled fence (Discord: humorce).
         let typed = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_CODE"] == "typed"
+        // ALMA_DEV_THREADS_CODE=crlf: the last exchanges carry unlabeled
+        // fences with `<id>` in them, typed on Windows (CRLF line ends) and
+        // on a Mac (Discord: Taichi94).
+        let crlf = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_CODE"] == "crlf"
         let report = (1...6).map { n in "第\(n)段：" + String(repeating: "这次运行脚本时，工具参数在流式接收阶段持续了将近十五分钟，参数里反复出现同一个词，最后连接被中断并由收尾流程标记为错误。", count: n == 3 ? 9 : 2) }
             .joined(separator: "\n\n")
         let rows: [JSONValue] = (0..<8).flatMap { i -> [JSONValue] in
             let at = iso(Double(8 - i) * 5)
             return [
                 ["id": .string("u\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "user", "parts": [
-                    ["type": "text", "text": .string(i == 7 && typed ? "```\nhello world!\n```\n`hello world!`\nWhat is these?"
+                    ["type": "text", "text": .string(i == 7 && crlf ? "Sent from Windows:\r\n```\r\nGET /api/threads/<id>\r\nDELETE /api/messages/<id>\r\n```"
+                        : i == 6 && crlf ? "Sent from a Mac:\n```\nPOST /api/threads/<id>/messages\n```"
+                        : i == 7 && typed ? "```\nhello world!\n```\n`hello world!`\nWhat is these?"
                         : i % 2 == 0 ? "Why did the archive fail on CI this morning?" : "Can you retry it with the cache cleared?")],
                 ]]],
                 ["id": .string("a\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "assistant", "parts": [
-                    ["type": "text", "text": .string(i == 7 && typed
+                    ["type": "text", "text": .string(i == 7 && crlf
+                        ? "The reply, CRLF:\r\n\r\n```\r\nPUT /api/threads/<id>\r\n```\r\n\r\nThe reply, LF:\n\n```\nPATCH /api/threads/<id>\n```"
+                        : i == 7 && typed
                         ? "Those are Markdown code formatting~\n\nThe triple backticks make a **code block**:\n\n```\nhello world!\n```\n\nThe single backticks make **inline code**, like this: `hello world!`"
                         : String(repeating: "The vendored SQLite framework had no slice for the new deployment target, so the linker skipped it and the archive step stopped there. ", count: 1 + i % 3)
                         + (i == 7 && textFence ? "\n\n下面这段可以直接发给作者：\n\n```text\n\(report)\n```\n" : "")

@@ -39,4 +39,16 @@ class UserCodeTest {
         assertEquals(listOf(UserCode.Part.Text("no fence, `x`")), UserCode.parts("no fence, `x`"))
         assertEquals(listOf(UserCode.Part.Fence("half")), UserCode.parts("```\nhalf"))
     }
+
+    @Test fun windowsLineEnds() {
+        assertEquals(
+            listOf(
+                UserCode.Part.Text("Sent from Windows:"),
+                UserCode.Part.Fence("GET /api/threads/<id>\nDELETE /api/messages/<id>"),
+                UserCode.Part.Text("`x` done"),
+            ),
+            UserCode.parts("Sent from Windows:\r\n```\r\nGET /api/threads/<id>\r\nDELETE /api/messages/<id>\r\n```\r\n`x` done"),
+        )
+        assertEquals(listOf(r("a\n", false), r("b", true), r("\nc", false)), UserCode.runs("a\r\n`b`\rc"))
+    }
 }

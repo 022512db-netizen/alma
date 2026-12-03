@@ -17,7 +17,12 @@ object UserCode {
         data class Fence(val code: String) : Part()
     }
 
-    fun parts(text: String): List<Part> {
+    /** [text] with Windows line ends as "\n": split on '\n' alone, a CRLF fence's closing line kept its "\r"
+     *  and never closed, so the fence ran to the end of the message (Discord: Taichi94). */
+    fun lf(text: String): String = if ('\r' !in text) text else text.replace("\r\n", "\n").replace('\r', '\n')
+
+    fun parts(input: String): List<Part> {
+        val text = lf(input)
         if (!text.contains("```") && !text.contains("~~~")) return listOf(Part.Text(text))
         val out = ArrayList<Part>()
         val words = ArrayList<String>()
@@ -53,7 +58,8 @@ object UserCode {
     }
 
     /** [text] as plain and code runs, the fences and backticks taken out. */
-    fun runs(text: String): List<Run> {
+    fun runs(input: String): List<Run> {
+        val text = lf(input)
         if (!text.contains('`') && !text.contains("~~~")) return listOf(Run(text, false))
         val out = ArrayList<Run>()
         fun add(s: String, code: Boolean) {

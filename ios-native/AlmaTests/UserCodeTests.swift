@@ -40,6 +40,12 @@ final class UserCodeTests: XCTestCase {
         XCTAssertEqual(UserCode.parts("```\nhalf"), [.fence("half")])
     }
 
+    func testWindowsLineEnds() {
+        let typed = "Sent from Windows:\r\n```\r\nGET /api/threads/<id>\r\nDELETE /api/messages/<id>\r\n```\r\n`x` done"
+        XCTAssertEqual(UserCode.parts(typed), [.text("Sent from Windows:"), .fence("GET /api/threads/<id>\nDELETE /api/messages/<id>"), .text("`x` done")])
+        XCTAssertEqual(UserCode.runs("a\r\n`b`\rc"), [.init(text: "a\n", code: false), .init(text: "b", code: true), .init(text: "\nc", code: false)])
+    }
+
     func testNoLinkInsideCode() {
         let a = MentionTextLinks.linked("open `https://alma.now` or https://alma.now/docs")
         let links = a.runs.compactMap { $0.link?.absoluteString }

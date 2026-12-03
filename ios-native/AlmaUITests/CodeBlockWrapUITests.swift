@@ -52,4 +52,30 @@ final class CodeBlockWrapUITests: XCTestCase {
         // The fence is a block of its own, not lines of inline code in the words.
         XCTAssertTrue(app.staticTexts["hello world!"].exists, "the fence is not a block of its own")
     }
+
+    /// Unlabeled fences with `<id>` in them, from Windows (CRLF) and a Mac,
+    /// in your bubble and in a reply, show their lines (Discord: Taichi94).
+    func testWindowsFenceShowsItsLines() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_THREADS_OPEN": "c2", "ALMA_DEV_THREADS_CODE": "crlf"]
+        app.launch()
+        let lead = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sent from Windows'")).firstMatch
+        XCTAssertTrue(lead.waitForExistence(timeout: 20), "the Windows message is not there")
+        for _ in 0..<6 where !app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'The reply, LF'")).firstMatch.isHittable { app.swipeUp(); sleep(1) }
+        sleep(2)
+        let texts = app.staticTexts.allElementsBoundByIndex.map { $0.label }.filter { $0.contains("<id>") || $0.contains("Sent from") || $0.contains("```") }
+        print("CRLFCODE \(texts)")
+        if let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let suffix = ProcessInfo.processInfo.environment["DESIGN_SHOTS_SUFFIX"] ?? ""
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("crlf-code\(suffix).png"))
+        }
+        for line in ["GET /api/threads/<id>\nDELETE /api/messages/<id>", "POST /api/threads/<id>/messages"] {
+            XCTAssertTrue(app.staticTexts[line].exists, "your bubble's fence does not show \(line.debugDescription)")
+        }
+        XCTAssertFalse(texts.contains { $0.contains("```") }, "a fence line shows")
+    }
 }

@@ -21,7 +21,17 @@ enum UserCode {
         case fence(String)
     }
 
+    /// `text` with Windows line ends as "\n". Swift reads "\r\n" as one
+    /// Character, so a split on "\n" never saw them: a fence typed on
+    /// Windows took the whole message for its opening line and drew an
+    /// empty block (Discord: Taichi94).
+    static func lf(_ text: String) -> String {
+        guard text.utf8.contains(13) else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    }
+
     static func parts(_ text: String) -> [Part] {
+        let text = lf(text)
         guard text.contains("```") || text.contains("~~~") else { return [.text(text)] }
         var out: [Part] = []
         var words: [Substring] = []
@@ -57,6 +67,7 @@ enum UserCode {
 
     /// `text` as plain and code runs, the fences and backticks taken out.
     static func runs(_ text: String) -> [Run] {
+        let text = lf(text)
         guard text.contains("`") || text.contains("~~~") else { return [Run(text: text, code: false)] }
         var out: [Run] = []
         func add(_ s: String, code: Bool) {
