@@ -160,6 +160,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/userquestion"
 	"github.com/yetone/alma/server-go/internal/vitals"
 	"github.com/yetone/alma/server-go/internal/voicesend"
+	"github.com/yetone/alma/server-go/internal/webhooks"
 	"github.com/yetone/alma/server-go/internal/weixin"
 	"github.com/yetone/alma/server-go/internal/whisper"
 	"github.com/yetone/alma/server-go/internal/workspaces"
@@ -219,6 +220,7 @@ type Server struct {
 	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
 	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
 	Personal   *personal.Service        // the personal agent: state.json, its routes and turn hooks (B86)
+	Webhooks   *webhooks.Service        // outside events that start the personal agent's work: /api/webhooks, /hooks/<name>
 	Refs       *refs.Service            // references; the scratch tray's clock runs here (B21)
 	Workspaces *workspaces.Service      // the turn's project card (go-bridge turnproject)
 	turnTools  *turnkeys.Service       // the turn's tool keys and catalog (go-bridge turntools)
@@ -1516,6 +1518,12 @@ func New(cfg Config) *Server {
 		}, IdleHerdrChats: s.personalHerdrChatsIdle} // G22
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	s.Personal.Register(r)
+	s.Webhooks = &webhooks.Service{Deliver: s.webhookDeliver(personalHost), // Discord: Taichi94
+		LocalURL: func() string { return "http://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) }}
+	if cfg.DataDir != "" {
+		s.Webhooks.Path = filepath.Join(cfg.DataDir, "webhooks.json")
+	}
+	s.Webhooks.Register(r)
 	(&vitals.Service{}).Register(r)
 	if r.Enabled(iabhost.Group) {
 		s.Iab = iabhost.New(iabhost.Config{
@@ -1971,6 +1979,9 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 func (s *Server) Run(ctx context.Context) error {
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
+	if s.Registry.Enabled(webhooks.Group) {
+		s.Webhooks.Start()
+	}
 	if s.Registry.Enabled(settings.Group) {
 		go s.SettingsW.RunUpstream(ctx)
 	}
@@ -2078,6 +2089,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	stop("bun", s.Bun.Close)         // a bun child outlives nothing it was started for
 	stop("shells", turns.KillShells) // Go-run Bash shells end with the app, as Node's did
+	if s.Webhooks != nil {
+		stop("webhooks", s.Webhooks.Close)
+	}
 	stop("recorder", s.recorderClose) // G24: the recorder's last writes land before the database closes
 	if s.ACP != nil {
 		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app

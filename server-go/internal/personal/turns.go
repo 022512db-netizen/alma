@@ -722,6 +722,10 @@ type DispatchInput struct {
 	Herdr                                               *jsonx.Object
 	// ProjectID is the Alma project the run's thread goes in; the default one when empty.
 	ProjectID string
+	// Origin, when set, is what started the run instead of the user (a
+	// webhook): the run's source, no quote of the main conversation, and
+	// Note in place of "Dispatched from the user's main conversation."
+	Origin, Note string
 }
 
 // Dispatch is dispatch(): a new work thread for a big job.
@@ -775,7 +779,7 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	}
 	main := a.mainThreadIDLocked(ctx)
 	replyTo := in.ReplyTo
-	if replyTo == nil && !in.FollowUp && main != "" {
+	if replyTo == nil && !in.FollowUp && main != "" && in.Origin == "" {
 		src := in.SourceThreadID
 		if src == "" {
 			src = main
@@ -784,7 +788,11 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 			replyTo = a.replyTargetLocked(ctx, main, obj("before?", in.SourceMessageID, "always", true))
 		}
 	}
-	fields := obj("kind", "dispatch", "title", title, "source", "dispatch")
+	source0 := "dispatch"
+	if in.Origin != "" {
+		source0 = in.Origin
+	}
+	fields := obj("kind", "dispatch", "title", title, "source", source0)
 	if replyTo != nil {
 		fields.Set("replyTo", replyTo)
 	}
@@ -825,8 +833,12 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 		if f := sv(run, "contextFile"); f != "" {
 			note = append(note, ConversationFileNote(f, "The conversation this was dispatched from"), "")
 		}
+		from := "Dispatched from the user's main conversation."
+		if in.Note != "" {
+			from = in.Note
+		}
 		note = append(note,
-			"Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+			from+" Work on your own until it is done; nobody is watching this thread.",
 			DoneMeans+" Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (`alma herdr new`/`send`) is followed by the main conversation until it is done; say in your conclusion which chat has it.",
 			"Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress \"<one short line>\"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.")
 		text = strings.Join([]string{task, "", SystemReminder(note...)}, "\n")
@@ -834,7 +846,7 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if !in.Busy {
 		a.turns.lastDispatchAt = a.now()
 	}
-	a.startTurnAsync(threadID, model, text, "dispatch", obj("personalRunId", runID), run, true)
+	a.startTurnAsync(threadID, model, text, source0, obj("personalRunId", runID), run, true)
 	a.changedLocked()
 	return run, nil
 }

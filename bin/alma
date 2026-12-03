@@ -801,6 +801,14 @@ Usage:
   alma personal inbound --source S [--from F] [--subject S] <text>   Route an outside message through the main conversation
   alma personal rules                  What background runs may do, the daily budget, routing
   alma personal main <threadId>        Make a thread the main conversation
+  alma webhook list                     Webhooks: outside events (GitHub, Stripe, Slack, mail…) that start work at once
+  alma webhook add <name> [--verify hmac|github|stripe|slack|standard|token] [--prompt ".. {{payload}} .."] [--target run|inbox|thread] [--thread-id ID] [--events push,issues] [--allow-ip CIDR,..] [--rate N]
+  alma webhook update <name> [same flags] [--enable|--disable]   Change a webhook
+  alma webhook secret|rotate <name>     Show or replace its signing secret
+  alma webhook test <name> [json]       Deliver a test payload (no signature needed from this Mac)
+  alma webhook events [name]            Recent deliveries: delivered, refused, duplicate, ignored
+  alma webhook listen <host:port>|off   Open the webhook listener (only POST /hooks/<name> is served there)
+  alma webhook remove <name>            Remove a webhook
   alma cron list                        List cron jobs
   alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --timeout 30m sets its run time limit)
   alma cron update <id> [--timeout ..]  Edit a cron job (--timeout 30m | 0 for no limit | default)
@@ -6166,6 +6174,138 @@ Environment:
             return;
         }
         console.error(`Unknown subcommand: alma personal ${sub}. Try "alma help".`);
+        process.exit(1);
+    }
+
+    if (cmd === 'webhook' || cmd === 'webhooks') {
+        // Outside events that wake Alma (Discord: Taichi94): POST /hooks/<name>
+        // on the webhook listener (or /api/webhooks/in/<name> on this Mac).
+        const sub = args[1] || 'list';
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const bool = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            rest.splice(i, 1);
+            return true;
+        };
+        const list = v => (v === undefined ? undefined : v.split(',').map(s => s.trim()).filter(Boolean));
+        const fields = () => {
+            const out = {};
+            const set = (k, v) => { if (v !== undefined) out[k] = v; };
+            set('verify', flag('--verify'));
+            set('secret', flag('--secret'));
+            set('prompt', flag('--prompt'));
+            set('target', flag('--target'));
+            set('threadId', flag('--thread-id') ?? flag('--thread'));
+            set('model', flag('--model'));
+            set('events', list(flag('--events')));
+            set('allowIps', list(flag('--allow-ip') ?? flag('--allow-ips')));
+            const rate = flag('--rate');
+            if (rate !== undefined) out.ratePerMinute = Number(rate);
+            if (bool('--trust-proxy')) out.trustProxy = true;
+            if (bool('--no-trust-proxy')) out.trustProxy = false;
+            if (bool('--enable')) out.enabled = true;
+            if (bool('--disable')) out.enabled = false;
+            return out;
+        };
+        const show = t => {
+            const where = t.target === 'thread' ? `thread ${t.threadId}` : t.target;
+            const state = t.enabled ? '' : '  (disabled)';
+            console.log(`${t.name}${state}  verify: ${t.verify}  → ${where}${t.model ? `  model: ${t.model}` : ''}`);
+            if (t.events?.length) console.log(`  events: ${t.events.join(', ')}`);
+            if (t.allowIps?.length) console.log(`  from: ${t.allowIps.join(', ')}${t.trustProxy ? ' (X-Forwarded-For trusted)' : ''}`);
+            if (t.urls?.listener) console.log(`  ${t.urls.listener}`);
+            if (t.urls?.local) console.log(`  ${t.urls.local}  (this Mac only)`);
+            console.log(`  delivered ${t.delivered}, refused ${t.rejected}${t.lastAt ? `, last ${formatDate(t.lastAt)}` : ''}`);
+        };
+        const enc = encodeURIComponent;
+        if (sub === 'list' || sub === 'ls') {
+            const o = await api('GET', '/api/webhooks');
+            console.log(o.listening ? `Listening on ${o.listening}` : o.listen ? `Listener on ${o.listen} is down: ${o.listenError || 'not started'}` : 'Listener off — only this Mac can deliver (alma webhook listen 0.0.0.0:23100 to open it)');
+            if (!o.triggers.length) console.log('No webhooks yet. Add one: alma webhook add <name> --verify github');
+            for (const t of o.triggers) show(t);
+            return;
+        }
+        if (sub === 'add' || sub === 'update') {
+            const name = rest.shift();
+            if (!name) {
+                console.error(`Usage: alma webhook ${sub} <name> [--verify hmac|github|stripe|slack|standard|token] [--secret S] [--prompt "…{{payload}}…"] [--target run|inbox|thread] [--thread-id ID] [--model M] [--events push,issues] [--allow-ip 140.82.112.0/20,…] [--trust-proxy] [--rate N]${sub === 'update' ? ' [--enable|--disable]' : ''}`);
+                process.exit(1);
+            }
+            const body = fields();
+            if (sub === 'add') {
+                const t = await api('POST', '/api/webhooks', { name, ...body });
+                show(t);
+                console.log(`  secret: ${t.secret}`);
+                console.log('  Give the sender this secret (shown in full only now; alma webhook secret <name> shows it again).');
+            } else {
+                show(await api('PUT', `/api/webhooks/${enc(name)}`, body));
+            }
+            return;
+        }
+        if (sub === 'show') {
+            show(await api('GET', `/api/webhooks/${enc(rest[0] ?? '')}`));
+            return;
+        }
+        if (sub === 'remove' || sub === 'rm' || sub === 'delete') {
+            await api('DELETE', `/api/webhooks/${enc(rest[0] ?? '')}`);
+            console.log(`Removed ${rest[0]}`);
+            return;
+        }
+        if (sub === 'secret' || sub === 'rotate') {
+            const o = await api(sub === 'rotate' ? 'POST' : 'GET', `/api/webhooks/${enc(rest[0] ?? '')}${sub === 'rotate' ? '/rotate' : '/secret'}`);
+            console.log(o.secret);
+            return;
+        }
+        if (sub === 'test') {
+            const name = rest.shift();
+            let data = rest.join(' ').trim();
+            if (!data && !process.stdin.isTTY) data = (await new Promise(resolve => {
+                let buf = '';
+                process.stdin.setEncoding('utf8');
+                process.stdin.on('data', c => (buf += c));
+                process.stdin.on('end', () => resolve(buf));
+            })).trim();
+            const resp = await fetch(`${BASE_URL}/api/webhooks/${enc(name ?? '')}/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data || undefined }).catch(err => {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            });
+            const text = await resp.text();
+            if (!resp.ok) {
+                console.error(`Error: HTTP ${resp.status} — ${text}`);
+                process.exit(1);
+            }
+            console.log(`Delivered as a test (${text}). Check it: alma webhook events ${name}`);
+            return;
+        }
+        if (sub === 'events' || sub === 'log') {
+            const name = rest[0];
+            const { events } = await api('GET', `/api/webhooks/events${name ? `?name=${enc(name)}` : ''}`);
+            if (!events.length) console.log('No deliveries yet.');
+            for (const e of events) {
+                const what = [e.event, e.delivery && `#${e.delivery}`, e.test && '(test)'].filter(Boolean).join(' ');
+                console.log(`${formatDate(e.at)}  ${e.trigger}  ${e.status.padEnd(9)}  ${what}${e.reason ? `  — ${e.reason}` : ''}${e.threadId ? `  thread ${e.threadId}` : ''}${e.ip ? `  from ${e.ip}` : ''}`);
+            }
+            return;
+        }
+        if (sub === 'listen') {
+            const v = rest[0];
+            if (!v) {
+                console.error('Usage: alma webhook listen <host:port>|off   (e.g. 0.0.0.0:23100; only POST /hooks/<name> is served there)');
+                process.exit(1);
+            }
+            const o = await api('PUT', '/api/webhooks/config', { listen: v === 'off' ? '' : v });
+            console.log(o.listening ? `Listening on ${o.listening}: senders POST to http://<this machine>:${o.listening.split(':').pop()}/hooks/<name>` : 'Listener off');
+            return;
+        }
+        console.error(`Unknown webhook command: ${sub}. Try: list, add, update, show, remove, secret, rotate, test, events, listen`);
         process.exit(1);
     }
 
