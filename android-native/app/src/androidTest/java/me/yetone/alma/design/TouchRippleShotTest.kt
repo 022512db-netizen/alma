@@ -23,9 +23,10 @@ import java.io.File
 
 /** A finger's wake through a chat (TouchRipple), on the real frame clock: a
  *  drag across the list (sideways, so it does not scroll and frames
- *  compare), then screenshots as its rings spread and settle, to look at by
- *  eye. The rows bend under the wake, move as it spreads, and lie exactly
- *  as before once it has run out. */
+ *  compare), a screenshot of the V behind the finger mid-drag, then
+ *  screenshots as it rounds into rings and settles, to look at by eye.
+ *  The rows bend under the wake, move as it spreads, and lie exactly as
+ *  before once it has run out. */
 @RunWith(AndroidJUnit4::class)
 class TouchRippleShotTest {
     @Test fun wake() {
@@ -65,14 +66,19 @@ class TouchRippleShotTest {
                 val e = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
                 inst.sendPointerSync(e); e.recycle()
             }
-            send(MotionEvent.ACTION_DOWN, w * 0.12f)
-            for (i in 1..24) { SystemClock.sleep(16); send(MotionEvent.ACTION_MOVE, w * (0.12f + 0.03f * i)) }
-            send(MotionEvent.ACTION_UP, w * 0.84f)
-
             val dir = inst.targetContext.getExternalFilesDir("touch-ripple-shots")!!
             dir.listFiles()?.forEach { it.delete() }
             fun save(name: String, b: Bitmap) = File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             save("wake-still", still)
+            send(MotionEvent.ACTION_DOWN, w * 0.12f)
+            var dragging: Bitmap? = null
+            for (i in 1..24) {
+                SystemClock.sleep(16)
+                send(MotionEvent.ACTION_MOVE, w * (0.12f + 0.03f * i))
+                // The V behind the finger, mid-drag.
+                if (i == 16) dragging = ui.takeScreenshot()
+            }
+            send(MotionEvent.ACTION_UP, w * 0.84f)
             val start = SystemClock.uptimeMillis()
             val shots = mutableListOf<Bitmap>()
             for (ms in listOf(60L, 250L, 500L)) {
@@ -82,11 +88,13 @@ class TouchRippleShotTest {
                 shots += b
                 save("wake-%04d".format(ms), b)
             }
+            save("wake-drag", dragging!!)
             // The list only: the status bar's clock may tick meanwhile.
             fun same(a: Bitmap, b: Bitmap): Boolean {
                 val top = a.height / 8; val n = a.height * 3 / 4
                 return Bitmap.createBitmap(a, 0, top, a.width, n).sameAs(Bitmap.createBitmap(b, 0, top, b.width, n))
             }
+            assertTrue("the finger left no wake as it slid", !same(dragging!!, still))
             assertTrue("the drag never bent the rows", !same(shots[0], still))
             assertTrue("the wake did not move as it spread", !same(shots[0], shots[1]) && !same(shots[1], shots[2]))
             // The water calms within a few seconds (longer on a loaded
