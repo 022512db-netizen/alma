@@ -187,6 +187,18 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.chatWidth", v)
 					}
 				}}))
+			// Reply Style (msg_classic_prose.go); no setting is reading
+			a2Mark(c, p, "settings-ui-reply-style", sRowOf(c.Key("settings-ui-reply-style"), p, sRowSpec{
+				title: T("settings.ui.replyStyle", "Reply Style"), reset: s.resetFor("ui.replyStyle"),
+				control: func() {
+					cur := msgReplyStyle(s.str("ui.replyStyle"))
+					if v, ok := sSegmented(c, p, "ui.replyStyle", cur, []selOpt{
+						{"reading", T("settings.ui.replyStyleReading", "Reading")},
+						{"classic", T("settings.ui.replyStyleClassic", "Classic")},
+					}); ok {
+						s.set("ui.replyStyle", v)
+					}
+				}}))
 		})
 
 		sGroup(c.Key("sidebar"), p, T("settings.groups.sidebar", "Sidebar"), func() {

@@ -50,7 +50,11 @@ func (a *App) w5CodeBlock(c *ui.Context, b *markdown.CodeBlockView) bool {
 		// (14px in the reply) round the rest; 2px more at the sides.
 		body := ui.Column(c).Padding(10.5, 2, 0, 2)
 		ui.MarkBlock(body, false) // z6: the <pre> (a capture candidate) holds that padding too
-		body.Children(func() { b.Body(c).FontSize(msgProseCodeSize) })
+		size := float32(msgProseCodeSize)
+		if a.msgClassicProse() {
+			size = textSm // classic: a step under the 13px text, as before
+		}
+		body.Children(func() { b.Body(c).FontSize(size) })
 		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(p.Background))
 	})
 	return true

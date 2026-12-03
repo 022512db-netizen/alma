@@ -41,7 +41,8 @@ type msgUIState struct {
 
 	editThread, editID string // the user message the composer is editing
 
-	mdDollar bool // chat.singleDollarTextMath, as the Options were built
+	mdDollar  bool // chat.singleDollarTextMath, as the Options were built
+	mdClassic bool // ui.replyStyle classic, as the Options were built
 
 	mdDark  bool
 	mdReady bool
@@ -75,10 +76,11 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	a.applyMarkdownTheme(p)
 	dollar := truthy(a.settingAt("chat.singleDollarTextMath"))
 	defer func() { s.prose.Around = a.ltAround(&s.prose, p) }() // lt_live.go: live translation
-	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar {
+	classic := a.msgClassicProse()
+	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic {
 		return s
 	}
-	s.mdReady, s.mdDark, s.mdDollar = true, p.Dark, dollar
+	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic = true, p.Dark, dollar, classic
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &a.md)
 		th := *a.md.Theme
@@ -101,6 +103,9 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	msgCopyOptions(&s.prose, &a.md)
 	pth := *a.md.Theme
 	msgProseTheme(&pth, p)
+	if classic {
+		msgClassicTheme(&pth, a.md.Theme, p)
+	}
 	s.prose.Theme = &pth
 	s.prose.Block = a.msgImageBlock(p)
 	s.prose.Overlay = a.msgTableOverlay(p)

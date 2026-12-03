@@ -135,6 +135,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-haptics-strength", "settings.ui.hapticsStrength", "Strength", "haptics trackpad strength", "darwin"},
 	{"ui", "settings-ui-font-size", "settings.ui.fontSize", "Font Size", "font size text", ""},
 	{"ui", "settings-ui-chat-width", "settings.ui.chatWidth", "Chat Width", "chat width column max narrow wide centre center layout 聊天宽度 居中 收窄 布局", ""},
+	{"ui", "settings-ui-reply-style", "settings.ui.replyStyle", "Reply Style", "reply style classic reading typography font size line height compact 回复排版 经典 阅读 字号 行距 紧凑", ""},
 	{"ui", "settings-ui-diff-preview", "settings.ui.showEditDiffPreview", "Show Edit Diff Preview", "diff edit preview", ""},
 	{"ui", "settings-ui-confirm-close", "settings.ui.terminalConfirmClose", "Ask before closing a running terminal", "terminal close confirm kill running process", ""},
 	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font Size", "terminal font size", ""},
