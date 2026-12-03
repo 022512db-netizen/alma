@@ -42,8 +42,9 @@ type tkState struct {
 	quoteFocus bool
 	qLines     map[uint64]int // a code line's RichText id → its 1-based line, this frame
 	qLinesNext map[uint64]int
-	qArea      ui.Rect // the preview's text area, window DIPs
-	qMdScope   uint64  // the rendered markdown's Selectable scope
+	qArea      ui.Rect           // the preview's text area, window DIPs
+	qMdScope   uint64            // the rendered markdown's Selectable scope
+	qDiff      map[uint64]dqLine // a git diff row's texts → its line (dq_diffquote.go)
 	qPop       tkQuotePopup
 }
 

@@ -164,9 +164,12 @@ func artGStatBar(add, del int) (plus, minus string, total int) {
 // column with blue-tinted @@ headers and green/red-tinted lines.
 // minW is the scroll viewport's width (last frame's Bounds), so the
 // tints span it like the web's block rows even when lines are short.
-func artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, chunks []artGChunk, sticky ...bool) {
+func (a *App) artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, chunks []artGChunk, sticky ...bool) {
 	stick := len(sticky) > 0 && sticky[0]
-	ui.Column(c).FillWidth().MinWidth(minW).Children(func() {
+	num := dqNumber(path, chunks) // each row's lines, for a quote of the selection (dq_diffquote.go)
+	// One selection across the rows; the hunk headers and the signs
+	// are not the file's text.
+	ui.Column(c).FillWidth().MinWidth(minW).Selectable().Children(func() {
 		for ci, ch := range chunks {
 			// Keys are per chunk: Key names only the next element, so
 			// a chunk's lines keyed "l-0".. under one parent (or its
@@ -176,7 +179,7 @@ func artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, 
 			hl := artGHighlight(path, p.Dark, ch.lines)
 			header := func() {
 				h := ui.Text(c.Key(ck+"h"), artGClipLine(ch.header)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(artGBlue400).
-					FillWidth().Padding(3.25, 9.75).Background(artGBlue500.Alpha(0.1)).NoWrap()
+					FillWidth().Padding(3.25, 9.75).Background(artGBlue500.Alpha(0.1)).NoWrap().Unselectable()
 				if stick {
 					h.Sticky(0) // GitFileDiff's sticky top-0 hunk header (w2)
 				}
@@ -195,12 +198,12 @@ func artGDiffChunks(c *ui.Context, p *theme.Palette, path string, minW float32, 
 					sign, sfg = "-", artGRed500
 				}
 				row.Children(func() {
-					ui.Text(lc, sign).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(sfg).Width(5.85).Margin(0, 6.5, 0, 0).Shrink(0)
+					ui.Text(lc, sign).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(sfg).Width(5.85).Margin(0, 6.5, 0, 0).Shrink(0).Unselectable()
 					sp := []ui.Span{{Text: artDiffTabs(artGClipLine(l.text))}}
 					if li < len(hl) {
 						sp = hl[li]
 					}
-					ui.RichText(lc, sp...).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).NoWrap()
+					a.dqRow(ui.RichText(lc, sp...).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).NoWrap(), num[ci][li])
 				})
 			}
 			if !stick {
@@ -341,8 +344,9 @@ func (a *App) artGFileDiff(c *ui.Context, p *theme.Palette, s *artState) {
 		st.fileVW = b.W
 	}
 	sc.Children(func() {
-		artGDiffChunks(c, p, f.Path, st.fileVW, d.chunks, true)
+		a.artGDiffChunks(c, p, f.Path, st.fileVW, d.chunks, true)
 	})
+	a.dqDiffQuote(c, p, s, "file:"+f.Path, sc.Bounds()) // select and quote (dq_diffquote.go)
 }
 
 // ---- GitCommitDetail ----
@@ -393,7 +397,9 @@ func (a *App) artGCommitDetail(c *ui.Context, p *theme.Palette, s *artState) {
 		ui.Text(c, d.ShortHash).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary)
 		ui.Text(c, artGTimeAgo(artGParseTime(d.Date), time.Now())).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	}, close)
-	ui.Scroll(c.Key("art-git-detail")).TrackScroll(&st.detailSc).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
+	dsc := ui.Scroll(c.Key("art-git-detail")).TrackScroll(&st.detailSc).Grow(1).Shrink(1).MinHeight(0).FillWidth()
+	defer func() { a.dqDiffQuote(c, p, s, "commit:"+hash, dsc.Bounds()) }() // select and quote (dq_diffquote.go)
+	dsc.Children(func() {
 		ui.Column(c).FillWidth().Padding(9.75).Gap(13).MinWidth(0).Children(func() {
 			// Commit info (space-y-2)
 			ui.Column(c).FillWidth().Gap(6.5).Children(func() {
@@ -445,7 +451,7 @@ func (a *App) artGCommitDetail(c *ui.Context, p *theme.Palette, s *artState) {
 						if b := xs.Bounds(); b.W > 0 {
 							st.detailVW = b.W
 						}
-						xs.Children(func() { artGDiffChunks(fc, p, f.path, st.detailVW, f.chunks) })
+						xs.Children(func() { a.artGDiffChunks(fc, p, f.path, st.detailVW, f.chunks) })
 					})
 				}
 			})

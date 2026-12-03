@@ -22,6 +22,7 @@ import (
 type tkQuote struct {
 	filePath, content string
 	start, end        int
+	diff              bool // content is diff lines, each led by +, - or a space (dq_diffquote.go)
 
 	// the card's highlighted lines, for the scheme they were made in
 	spans   [][]ui.Span
@@ -42,8 +43,9 @@ type tkQuotePopup struct {
 	w, h       float32 // measured
 	path       string
 	code       bool
+	diff       bool // a git diff's lines, removed ones among them (dq_diffquote.go)
 	codeScope  uint64
-	kind       string // the view drawn this frame: "code", "md" or ""
+	kind       string // the view drawn this frame: "code", "md" or "" ("diff": dq_diffquote.go)
 	lastKind   string
 	lastPath   string
 	entered    bool
@@ -126,6 +128,8 @@ func (a *App) tkOwnsSelection(sel ui.TextSelection) bool {
 		return sel.Scope == q.codeScope
 	case "md":
 		return x1RectOverlap(sel.Rect, a.tk.qArea) > 0 && sel.Rect.X >= a.tk.qArea.X-1
+	case "diff":
+		return a.dqOwns(sel) // the git panel's diff (dq_diffquote.go)
 	}
 	return false
 }
@@ -322,7 +326,7 @@ func (a *App) tkQuotePopupView(c *ui.Context, p *theme.Palette, s *artState) {
 			hd := a.hdQuoteDraft()
 			composer := threadID != "" || hd != nil
 			if composer && button("quote", tkQuoteIcon, i18n.T("references.actions.quoteSelection", "Quote selection")) {
-				fq := &tkQuote{filePath: q.path, content: q.text, start: q.start, end: q.end}
+				fq := &tkQuote{filePath: q.path, content: q.text, start: q.start, end: q.end, diff: q.diff}
 				done()
 				if hd != nil {
 					a.hdQuoteFile(hd, fq)
@@ -445,8 +449,17 @@ func (a *App) tkQuoteCardOf(c *ui.Context, p *theme.Palette, q *tkQuote, gap flo
 		bg = p.Muted.Mix(p.Background, .7) // color-mix(muted 30%, background)
 	}
 	lines := strings.Split(q.content, "\n")
+	var signs []string
+	if q.diff { // a diff's lines: the sign in the gutter, the code highlighted without it
+		signs = make([]string, len(lines))
+		for i, l := range lines {
+			if l != "" {
+				signs[i], lines[i] = l[:1], l[1:]
+			}
+		}
+	}
 	if q.spans == nil || q.dark != p.Dark {
-		q.spans, q.dark = tkQuoteSpans(q.filePath, q.content, p.Dark), p.Dark
+		q.spans, q.dark = tkQuoteSpans(q.filePath, strings.Join(lines, "\n"), p.Dark), p.Dark
 	}
 	startN := max(q.start, 1)
 	shown := min(len(lines), tkQuoteMaxLines)
@@ -503,15 +516,26 @@ func (a *App) tkQuoteCardOf(c *ui.Context, p *theme.Palette, q *tkQuote, gap flo
 			}
 		})
 		ui.Column(c).FillWidth().Padding(3.25, 0).Children(func() {
+			numFg := p.MutedForeground.Alpha(.4)
 			row := func(num string, body func()) {
 				ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
-					ui.Text(c, num).Font(theme.FontMono).FontSize(9.75).LineHeight(1.6).TextColor(p.MutedForeground.Alpha(.4)).
+					ui.Text(c, num).Font(theme.FontMono).FontSize(9.75).LineHeight(1.6).TextColor(numFg).
 						TextAlign(ui.End).Width(gutter).Padding(0, 9.75).Shrink(0).Unselectable()
 					body()
 				})
 			}
 			for i := 0; i < shown; i++ {
-				row(strconv.Itoa(startN+i), func() {
+				num := strconv.Itoa(startN + i)
+				if signs != nil {
+					num, numFg = signs[i], p.MutedForeground.Alpha(.4)
+					switch num {
+					case "+":
+						numFg = artGGreen500
+					case "-":
+						numFg = artGRed500
+					}
+				}
+				row(num, func() {
 					var t ui.Element
 					if i < len(q.spans) && len(q.spans[i]) > 0 {
 						t = ui.RichText(c, q.spans[i]...)
@@ -523,6 +547,7 @@ func (a *App) tkQuoteCardOf(c *ui.Context, p *theme.Palette, q *tkQuote, gap flo
 				})
 			}
 			if len(lines) > tkQuoteMaxLines {
+				numFg = p.MutedForeground.Alpha(.4)
 				row("", func() {
 					ui.Text(c, fmt.Sprintf("... +%d more lines", len(lines)-tkQuoteMaxLines)).Font(theme.FontMono).FontSize(9.75).
 						LineHeight(1.6).Italic().TextColor(p.MutedForeground.Alpha(.5)).Padding(0, 9.75, 0, 0)
