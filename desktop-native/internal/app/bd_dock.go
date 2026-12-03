@@ -119,6 +119,13 @@ func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {
 			a.bdDockCards(c, p, st)
 		}
 	})
+	if a.cvRoute() != bdRoute { // the board page has these already
+		a.bdDockWith(st, func() {
+			a.bdCardDialog(c, p)
+			a.bdDeleteCardDialog(c, p)
+			a.bdLightbox(c, p)
+		})
+	}
 }
 
 // bdDockOpenPage opens the board page on this computer's boards, on card
@@ -280,7 +287,7 @@ func (a *App) bdDockCards(c *ui.Context, p *theme.Palette, st *bdState) {
 }
 
 // bdDockTile is a card in the dock: dragged, it fills the composer it is
-// dropped on; clicked, it opens its details on the board.
+// dropped on; clicked, it opens its details where it is.
 func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCard) {
 	b := ui.ButtonBase(c.Key("bd-dock-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(4).Padding(7.5, 9.75).Radius(8).
 		AlignItems(ui.Stretch).Label(cd.Title)
@@ -336,8 +343,21 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 		}
 	})
 	if b.Clicked() && !ran {
-		a.bdDockOpenPage(cd.ID)
+		id := cd.ID
+		a.bdDockWith(st, func() { a.bdOpenCard(id) })
 	}
+}
+
+// bdDockWith runs fn on st as the boards its dialogs act on: a dock card
+// opens its details over the chat, to edit there, on this computer's
+// boards whichever the board page shows (Discord: Sloan, "看板这里可以支持
+// 重新编辑修改"). Dialogs build and click in the frame, so the swap holds
+// for all they do.
+func (a *App) bdDockWith(st *bdState, fn func()) {
+	prev := a.bd.cur
+	a.bd.cur = st
+	defer func() { a.bd.cur = prev }()
+	fn()
 }
 
 // bdDockAdd is the field atop the dock's cards: Enter puts what it says in

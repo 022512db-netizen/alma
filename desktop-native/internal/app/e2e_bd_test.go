@@ -674,6 +674,48 @@ func bdE2E(t *testing.T, dark bool) {
 	away()
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("14-dock-ran"))
+
+	// Clicked, a dock card opens its details over the chat, to edit there
+	// rather than on the board page (Discord: Sloan).
+	route := a.cvRoute()
+	var tile *bdCard
+	for _, c := range a.bdDockSt().column("todo") {
+		if c.ID != first.ID {
+			c := c
+			tile = &c
+			break
+		}
+	}
+	if tile == nil {
+		t.Fatal("no other card in To do to open")
+	}
+	var at ui.Rect // the dock's: rightmost
+	for _, r := range tt.FindAll(tile.Title) {
+		if r.X > at.X {
+			at = r
+		}
+	}
+	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
+	e.idle(400 * time.Millisecond)
+	if a.cvRoute() != route || a.bdDockSt().detail != tile.ID {
+		t.Fatalf("a dock card's click: route %q (was %q), details %q", a.cvRoute(), route, a.bdDockSt().detail)
+	}
+	edited := tile.Title + " again"
+	a.bdDockSt().detForm.name = edited
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("15-dock-details"))
+	tt.Key(0, ui.KeyEscape)
+	e.drain()
+	fetched("edited from the dock", func() bool {
+		fb.mu.Lock()
+		defer fb.mu.Unlock()
+		c := fb.card(tile.ID)
+		return a.bdDockSt().detail == "" && c != nil && c.Title == edited
+	})
+	if a.cvRoute() != route {
+		t.Fatalf("closing the details left the chat: %q", a.cvRoute())
+	}
 	fb.mu.Lock()
 	t.Logf("moves: %v", fb.moves)
 	fb.mu.Unlock()
