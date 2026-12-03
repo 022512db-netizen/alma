@@ -50,6 +50,10 @@ type Settings struct {
 	Stderr io.Writer
 	// Spawn replaces starting the agent process (SpawnProcess).
 	Spawn SpawnFunc
+	// SpawnCwd is where the process starts when that is not the session's
+	// cwd: an SSH project's agent is ssh, started here, while session/new
+	// carries the host's path (Discord: tovelo).
+	SpawnCwd string
 	// ToolProxyServer replaces the tool proxy's MCP server entry
 	// (NodeToolProxyServer: node -e RuntimeCode).
 	ToolProxyServer ToolProxyServerConfig
@@ -402,7 +406,11 @@ func (m *Model) connectClient(ctx context.Context) error {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	proc, err := spawn(m.settings.Command, m.settings.Args, m.sessionCwd(true), MergeEnv(os.Environ(), m.settings.Env), stderr)
+	cwd := m.sessionCwd(true)
+	if m.settings.SpawnCwd != "" {
+		cwd = m.settings.SpawnCwd
+	}
+	proc, err := spawn(m.settings.Command, m.settings.Args, cwd, MergeEnv(os.Environ(), m.settings.Env), stderr)
 	if err != nil {
 		return err
 	}

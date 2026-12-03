@@ -5,6 +5,8 @@
  * Each chat thread gets its own persistent session that is cleaned up when the thread is deleted.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
@@ -23,6 +25,9 @@ import {
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
 import { buildAcpEnv, codexAcpAuthMethodId } from './acp-launch';
+import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
+import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
+import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
@@ -159,6 +164,9 @@ export interface ACPSessionConfig {
     command: string;
     args: string[];
     cwd: string;
+    /** The agent as configured, before it was resolved to a local launch: what
+     * runs on the host when cwd is an SSH project's (acp-remote-launch.ts). */
+    agent?: { command: string; args: string[] };
     mcpServers: MCPServer[];
     requestThreadId?: string; // Thread that should receive approvals / tool updates
     authMethodId?: string; // Authentication method ID (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
@@ -292,6 +300,49 @@ function convertMcpServersToACPFormat(mcpServers: MCPServer[]): ACPMcpServer[] {
                 };
             }
         });
+}
+
+export interface AgentLaunch {
+    command: string;
+    args: string[];
+    /** Where the process starts, when that is not the session's cwd. */
+    spawnCwd?: string;
+    /** The agent and host, when it runs on an SSH project's host. */
+    remote?: { command: string; target: string };
+}
+
+/**
+ * How the agent starts for this session. An SSH project's agent runs on its
+ * host, over ssh; a local project's folder must be here — a missing one made
+ * the spawn fail and the chat wait on an agent that never started (Discord:
+ * tovelo).
+ */
+export function agentLaunch(config: ACPSessionConfig): AgentLaunch {
+    const hostId = resolveHostIdForPath(config.cwd);
+    if (!hostId) {
+        if (config.cwd && !fs.existsSync(config.cwd)) {
+            throw new AcpAgentStartError(`The project folder ${config.cwd} is not on this computer, so the agent can't start in it.`);
+        }
+        return { command: config.command, args: config.args };
+    }
+    const host = getRemoteHost(hostId);
+    const agent = config.agent ?? { command: config.command, args: config.args };
+    const script = remoteAcpAgentScript(config.cwd, agent.command, agent.args, config.apiProviderEnv);
+    return {
+        command: sshBin(),
+        args: [...buildSshArgs(host), '-T', host.sshTarget, remoteAcpSshCommand(script)],
+        spawnCwd: os.homedir(),
+        remote: { command: agent.command, target: host.name },
+    };
+}
+
+/** The agent could not start: the turn shows this, it does not wait. */
+export class AcpAgentStartError extends Error {
+    readonly acpAgentSaid = true;
+    constructor(message: string) {
+        super(message);
+        this.name = 'AcpAgentStartError';
+    }
 }
 
 class ACPSessionManager {
@@ -899,10 +950,11 @@ class ACPSessionManager {
         console.log(`[ACP] API Provider Env: ${config.apiProviderEnv ? 'configured' : 'none'}`);
 
         const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers);
+        const launch = agentLaunch(config);
 
         const providerOptions: Parameters<typeof createACPProvider>[0] = {
-            command: config.command,
-            args: config.args,
+            command: launch.command,
+            args: launch.args,
             session: {
                 cwd: config.cwd,
                 // Use type assertion as the runtime format matches the documented API
@@ -954,6 +1006,7 @@ class ACPSessionManager {
         console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 
         const provider = (await loadAcpSdk()).createACPProvider(providerOptions);
+        if (launch.spawnCwd) pinAgentSpawnCwd(provider, launch.spawnCwd);
 
         const session: ACPSession = {
             provider,
@@ -1280,6 +1333,51 @@ class ACPSessionManager {
     setSessionModel(threadId: string, providerId: string, modelId: string): void {
         const session = this.sessions.get(this.getSessionKey(threadId, providerId));
         if (session) session.currentModelId = modelId;
+    }
+
+    /**
+     * The session's initSession for a turn, failing at once with what went
+     * wrong when the agent can't be spawned or exits before it is ready: the
+     * SDK spawns it with stderr inherited and its connection waits on stdout,
+     * so the turn waited forever (Discord: tovelo). Other init errors are the
+     * caller's (the provider reconnects lazily in doStream).
+     */
+    async startSession(threadId: string, providerId: string): Promise<unknown> {
+        const sessionKey = this.getSessionKey(threadId, providerId);
+        const session = this.sessions.get(sessionKey);
+        if (!session) throw new Error(`No ACP session for thread ${threadId}`);
+        const config = session.config;
+        const init = session.provider.initSession();
+        const exit = watchAcpAgentExit(session.provider, config.agent?.command ?? config.command);
+        try {
+            return await Promise.race([init, exit.promise]);
+        } catch (error) {
+            if (!(error instanceof AcpAgentExitedError || error instanceof AcpAgentSpawnError)) throw error;
+            init.catch(() => {});
+            this.disposeSession(sessionKey, session);
+            let launch: AgentLaunch | undefined;
+            try {
+                launch = agentLaunch(config);
+            } catch {
+                // Gone since the session started: the error below says enough.
+            }
+            const name = launch?.remote?.command ?? config.agent?.command ?? config.command;
+            const hint =
+                launch?.remote && error instanceof AcpAgentExitedError ? remoteAcpExitHint(error.exitCode, launch.remote.command, launch.remote.target) : undefined;
+            const said =
+                hint ??
+                (launch
+                    ? await acpStartupFailureText(error, {
+                          command: launch.command,
+                          args: launch.args,
+                          env: buildAcpEnv(config.command, config.apiProviderEnv, config.args),
+                          cwd: launch.spawnCwd ?? config.cwd,
+                      })
+                    : undefined);
+            throw new AcpAgentStartError(said ? `"${name}" failed to start: ${said}` : error.message);
+        } finally {
+            exit.dispose();
+        }
     }
 
     getSession(threadId: string, providerId: string): ACPSession | undefined {

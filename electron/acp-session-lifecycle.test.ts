@@ -7,6 +7,9 @@
  * never reached the agent. The spawn is mocked: createACPProvider returns a
  * fake whose model mimics ACPLanguageModel.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { disposeAcpProvider, hooks, procs, turnFiles } = vi.hoisted(() => ({
@@ -90,7 +93,14 @@ vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fa
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpIdleLimitsFromSettings, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 
-const config = (cwd = '/tmp/w'): ACPSessionConfig => ({ command: 'codex-acp', args: [], cwd, mcpServers: [] });
+// A project folder must be here: a missing one is an error, not a spawn that fails.
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-life-'));
+const folder = (name: string) => {
+    const dir = path.join(ROOT, name);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+};
+const config = (cwd = '/tmp/w'): ACPSessionConfig => ({ command: 'codex-acp', args: [], cwd: folder(cwd), mcpServers: [] });
 
 async function flush() {
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -341,5 +351,31 @@ describe('stop kills the command the agent is running', () => {
         await flush();
         await flush();
         expect(procs.killTurnCommands).not.toHaveBeenCalled();
+    });
+});
+
+describe('an agent that cannot start (Discord: tovelo)', () => {
+    it("a project folder that is not here is an error, not a spawn that waits", async () => {
+        const gone: ACPSessionConfig = { command: 'agy', args: [], cwd: path.join(ROOT, 'not-here'), mcpServers: [] };
+        await expect(acpSessionManager.getOrCreateSession('gone', 'agy', gone)).rejects.toThrow(/is not on this computer/);
+        expect(createACPProvider).not.toHaveBeenCalledWith(expect.objectContaining({ session: expect.objectContaining({ cwd: gone.cwd }) }));
+    });
+
+    it('a failed spawn fails the turn at once and drops the session', async () => {
+        const { EventEmitter } = await import('node:events');
+        const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null });
+        const stuck = fakeProvider();
+        const provider = { ...stuck, model: Object.assign(stuck.model, { agentProcess: child }), initSession: () => new Promise(() => {}) };
+        vi.mocked(createACPProvider).mockReturnValueOnce(provider as never);
+        await acpSessionManager.getOrCreateSession('spawn', 'agy', config());
+        const started = acpSessionManager.startSession('spawn', 'agy');
+        child.emit('error', Object.assign(new Error('spawn agy ENOENT'), { code: 'ENOENT', path: 'agy' }));
+        await expect(started).rejects.toThrow(/"agy" was not found/);
+        expect(acpSessionManager.getSession('spawn', 'agy')).toBeUndefined();
+    });
+
+    it('an agent that is up starts as before', async () => {
+        await acpSessionManager.getOrCreateSession('up', 'codex', config());
+        await expect(acpSessionManager.startSession('up', 'codex')).resolves.toEqual({});
     });
 });

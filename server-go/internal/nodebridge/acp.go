@@ -25,6 +25,9 @@ type TurnACPConfig struct {
 	PassthroughModelIDs []string           `json:"passthroughModelIds,omitempty"`
 	MCPServers          []any              `json:"mcpServers,omitempty"`
 	RequestThreadID     string             `json:"requestThreadId,omitempty"`
+	// SpawnCwd is where the agent process starts when that is not Cwd: an
+	// SSH project's agent runs on its host over ssh (Discord: tovelo).
+	SpawnCwd string `json:"spawnCwd,omitempty"`
 }
 
 // TurnACP is an ACP turn's agent: the session config and the provider's

@@ -113,6 +113,7 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		Stderr:          o.Stderr,
 		Spawn:           o.Spawn,
 		ToolProxyServer: o.ToolProxyServer,
+		SpawnCwd:        req.Config.SpawnCwd,
 	}
 }
 

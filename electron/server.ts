@@ -746,7 +746,7 @@ import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
-import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
+import { AcpAgentStartError, acpSessionManager, agentLaunch, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { SubagentTranscriptReader } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
@@ -11022,14 +11022,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
                 const acpConfig = commandsConfig();
 
-                const acpProvider = await acpSessionManager.getOrCreateSession(threadId, providerId, acpConfig);
+                await acpSessionManager.getOrCreateSession(threadId, providerId, acpConfig);
 
                 // Clean up other ACP sessions for this thread to free resources
                 await acpSessionManager.cleanupOtherProvidersForThread(threadId, providerId);
 
                 // Initialize the session to establish connection and trigger available_commands_update
                 try {
-                    const session = await acpProvider.initSession();
+                    const session = await acpSessionManager.startSession(threadId, providerId);
                     console.log(`[ACP] Session initialized for commands request. Session keys:`, Object.keys(session || {}));
 
                     // Check if session object contains available commands directly
@@ -12855,6 +12855,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             command: resolvedSpawn.command,
             args: resolvedSpawn.args,
             cwd: workspacePath || process.cwd(),
+            agent: { command: provider.acpCommand, args: provider.acpArgs || [] },
             mcpServers,
             // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
             authMethodId: codexAcpAuthMethodId(authMethodId, resolvedSpawn.command, resolvedSpawn.args),
@@ -13327,8 +13328,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // Initialize the session explicitly to ensure the connection is established
                 // This also allows us to set up the command handler after the client is ready
                 try {
-                    await acpProvider.initSession();
+                    await acpSessionManager.startSession(options.threadId, provider.id);
                 } catch (initError) {
+                    // An agent that could not start: the turn says so (Discord: tovelo).
+                    if (initError instanceof AcpAgentStartError) throw initError;
                     console.error('[ACP] Error initializing session:', initError);
                     // Continue anyway - the session might still work
                 }
@@ -28151,8 +28154,10 @@ ${memoryList}`;
             acpSessionManager.recordLinkedProviderModels(config);
             // A session Node opened for the thread (one of its retries) gives way.
             await acpSessionManager.cleanupLocalSessions(threadId);
+            // The agent as it starts: an SSH project's runs on its host (Discord: tovelo).
+            const launch = agentLaunch(config);
             acp = {
-                config: config as unknown as Record<string, unknown>,
+                config: { ...config, command: launch.command, args: launch.args, spawnCwd: launch.spawnCwd } as unknown as Record<string, unknown>,
                 acpCommand: provider.acpCommand ?? undefined,
                 source: turn.opts?.source,
                 reasoningEffort: acpReasoningEffort,

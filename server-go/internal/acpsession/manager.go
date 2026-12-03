@@ -53,6 +53,9 @@ type SessionConfig struct {
 	TargetModelID       string
 	PassthroughModelIDs []string
 	MCPServers          []any
+	// SpawnCwd is where the process starts when that is not Cwd (an SSH
+	// project's ssh).
+	SpawnCwd string
 }
 
 // AvailableCommand is an ACP slash command the agent advertises.
