@@ -89,6 +89,40 @@ func TestSbStatusGroup(t *testing.T) {
 	}
 }
 
+// Replies not read yet are listed under Running, at most sbStUnreadMax of
+// them, the newest first; a chat that runs is listed as running only, and
+// the open chat not at all (Discord: Kayphoon).
+func TestSbStatusUnread(t *testing.T) {
+	a, tt := sbStatusApp(t)
+	if _, ok := tt.Find("Unread replies"); ok {
+		t.Fatal("an Unread replies group with nothing unread")
+	}
+	a.unread = map[string]bool{"c0": true, "c1": true, "c2": true, "c3": true, "c4": true, "c5": true, "c6": true, "c7": true}
+	a.generating = map[string]bool{"c1": true}
+	got := []string{}
+	for _, r := range a.sbStatusRows() {
+		got = append(got, fmt.Sprintf("%s:%d", r.t.ID, r.kind))
+	}
+	want := fmt.Sprint([]string{"c1:1", "c2:2", "c3:2", "c4:2", "c5:2", "c6:2"})
+	if fmt.Sprint(got) != want {
+		t.Fatalf("rows %v, want %v", got, want)
+	}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	run, ok1 := tt.Find("Running")
+	unread, ok2 := tt.Find("Unread replies")
+	if !ok1 || !ok2 || unread.Y < run.Y {
+		t.Fatalf("Running %v (%v) should lead Unread replies %v (%v); texts: %q", run, ok1, unread, ok2, tt.Texts())
+	}
+	a.unread = map[string]bool{}
+	a.generating = map[string]bool{}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if _, ok := tt.Find("Unread replies"); ok {
+		t.Fatal("the Unread replies group stayed after every chat was read")
+	}
+}
+
 // The open chat stays in sight under its project when the project is
 // shut, and only it.
 func TestSbCollapsedKeepsOpenChat(t *testing.T) {
@@ -110,7 +144,7 @@ func TestSbCollapsedKeepsOpenChat(t *testing.T) {
 
 // TestSbStatusShots draws the project sidebar in a full window, light and
 // dark: projects shut and open, the open chat under a shut one, a chat
-// running and one waiting on you (ALMA_SBP_SHOTS saves them).
+// running, one waiting on you and two unread (ALMA_SBP_SHOTS saves them).
 func TestSbStatusShots(t *testing.T) {
 	dir := os.Getenv("ALMA_SBP_SHOTS")
 	if dir == "" {
@@ -155,6 +189,7 @@ func TestSbStatusShots(t *testing.T) {
 		a.sb.projCollapsed["p4"] = true
 		a.generating = map[string]bool{"t1": true}
 		a.msgPend = &msgPendState{approvals: []api.ApprovalRequest{{RequestID: "r1", ThreadID: "t6"}}}
+		a.unread = map[string]bool{"t3": true, "t11": true}
 		a.sidebarShown = true
 		a.sbTouch()
 		tt := ui.NewTester(a.View, 1800, 900)

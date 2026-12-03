@@ -3803,7 +3803,8 @@
         },
         "status": {
             "running": "Running",
-            "needsYou": "Needs you"
+            "needsYou": "Needs you",
+            "unread": "Unread replies"
         },
         "pinned": {
             "title": "Pinned",

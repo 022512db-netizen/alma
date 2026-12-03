@@ -3761,7 +3761,8 @@
         },
         "status": {
             "running": "実行中",
-            "needsYou": "対応待ち"
+            "needsYou": "対応待ち",
+            "unread": "未読の返信"
         },
         "pinned": {
             "title": "ピン留め",

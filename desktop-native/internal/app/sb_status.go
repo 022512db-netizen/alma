@@ -9,20 +9,33 @@ import (
 )
 
 // The project sidebar's status group: over the projects, the chats that
-// need you (a tool approval or a question waits) and the ones still
-// running, so what is happening reads before what exists. Only other
+// need you (a tool approval or a question waits), the ones still running
+// and the latest replies not read yet (Discord: Kayphoon, 待我处理和未读回复
+// 也放在一起), so what is happening reads before what exists. Only other
 // chats are listed: the open one shows its own state in the chat, and a
 // send there must not shift the list. Empty, the group is not drawn.
 
+// The group's parts, in the order they are drawn.
+const (
+	sbStNeeds = iota
+	sbStRunning
+	sbStUnread
+)
+
+// sbStUnreadMax caps the unread part: it is a glance at what just came
+// back, and old marks nobody goes back to must not push the projects
+// down. Every unread chat keeps its dot in its project.
+const sbStUnreadMax = 5
+
 type sbStatusRow struct {
-	t     api.Thread // a copy: the rows outlive a.threads while the group glides shut
-	needs bool
+	t    api.Thread // a copy: the rows outlive a.threads while the group glides shut
+	kind int
 }
 
 type sbStatusHKey struct{}
 
-// sbStatusRows is the group's rows, needs-you first, each part in the
-// sidebar's order.
+// sbStatusRows is the group's rows, needs-you first, then running, then
+// unread, each part in the sidebar's order.
 func (a *App) sbStatusRows() []sbStatusRow {
 	needs := map[string]bool{}
 	if s := a.msgPend; s != nil {
@@ -37,10 +50,10 @@ func (a *App) sbStatusRows() []sbStatusRow {
 			}
 		}
 	}
-	if len(needs) == 0 && len(a.generating) == 0 {
+	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 {
 		return nil
 	}
-	var n, r []sbStatusRow
+	var n, r, u []sbStatusRow
 	for i := range a.threads {
 		t := &a.threads[i]
 		if t.ID == a.current || t.ID == a.sb.pers.id { // Alma's own card shows its spinner
@@ -48,12 +61,14 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		}
 		switch {
 		case needs[t.ID]:
-			n = append(n, sbStatusRow{*t, true})
+			n = append(n, sbStatusRow{*t, sbStNeeds})
 		case a.generating[t.ID]:
-			r = append(r, sbStatusRow{*t, false})
+			r = append(r, sbStatusRow{*t, sbStRunning})
+		case a.unread[t.ID] && len(u) < sbStUnreadMax:
+			u = append(u, sbStatusRow{*t, sbStUnread})
 		}
 	}
-	return append(n, r...)
+	return append(append(n, r...), u...)
 }
 
 // sbStatusSection draws the group; it glides open and shut on its
@@ -88,16 +103,16 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 	wrap.Children(func() {
 		inner := ui.Column(c.Key("sbStatusInner")).Shrink(0).Padding(0, 0, 6, 0)
 		inner.Children(func() {
-			section := func(needs bool, title string) {
+			section := func(kind int, title string) {
 				first := true
 				for _, r := range rows {
-					if r.needs != needs {
+					if r.kind != kind {
 						continue
 					}
 					if first {
 						hdr := ui.Row(c.Key("hdr" + title)).Height(22).PaddingX(8).AlignItems(ui.Center)
-						if !needs && len(rows) > 0 && rows[0].needs {
-							hdr.Height(28).Padding(6, 8, 0, 8) // Running under Needs you: a breath between the two
+						if rows[0].kind != kind {
+							hdr.Height(28).Padding(6, 8, 0, 8) // a part under another: a breath between the two
 						}
 						hdr.Children(func() {
 							sbSectionTitle(c, p, title)
@@ -107,8 +122,9 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 					a.sbStatusRow(c, p, r)
 				}
 			}
-			section(true, i18n.T("sidebar.status.needsYou", "Needs you"))
-			section(false, i18n.T("sidebar.status.running", "Running"))
+			section(sbStNeeds, i18n.T("sidebar.status.needsYou", "Needs you"))
+			section(sbStRunning, i18n.T("sidebar.status.running", "Running"))
+			section(sbStUnread, i18n.T("sidebar.status.unread", "Unread replies"))
 		})
 		if b := inner.LayoutBounds(); b.H > 0 {
 			s.statusH = b.H
@@ -134,14 +150,17 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
 	row.Children(func() {
 		ui.Box(c).Size(12, 12).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			if r.needs {
+			switch r.kind {
+			case sbStNeeds:
 				dot := sbAmber
 				if p.Dark {
 					dot = ui.Hex("#d3bf95")
 				}
 				ui.Box(c).Size(6, 6).Radius(3).Background(dot)
-			} else {
+			case sbStRunning:
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
+			default:
+				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			}
 		})
 		a.gwcRedact(ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).

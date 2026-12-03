@@ -3802,7 +3802,8 @@
         },
         "status": {
             "running": "进行中",
-            "needsYou": "等你处理"
+            "needsYou": "等你处理",
+            "unread": "未读回复"
         },
         "pinned": {
             "title": "置顶",
