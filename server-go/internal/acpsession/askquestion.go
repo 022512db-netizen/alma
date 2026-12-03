@@ -46,6 +46,9 @@ type ParsedQuestion struct {
 	FieldKeys       []string       `json:"fieldKeys"`
 	CustomFieldKeys []*string      `json:"customFieldKeys"`
 	AnswerKeys      []string       `json:"answerKeys"`
+	// OptionValues: per question, the wire value (const) of each option shown
+	// by its title (MCP's oneOf; agy's consts are "1", "2", …).
+	OptionValues []map[string]string `json:"optionValues,omitempty"`
 }
 
 // jrec is a JSON object, ordered when it came from jsjson.
@@ -128,8 +131,9 @@ func isMultiSelect(prop jrec) bool {
 	return prop.get("type") == "array" || items
 }
 
-func parseElicitationOptions(src []any) []QuestionOption {
+func parseElicitationOptions(src []any) ([]QuestionOption, map[string]string) {
 	out := []QuestionOption{}
+	values := map[string]string{}
 	for _, e := range src {
 		if s, ok := e.(string); ok {
 			out = append(out, QuestionOption{Label: s})
@@ -152,12 +156,30 @@ func parseElicitationOptions(src []any) []QuestionOption {
 				preview, _ = d.str("preview")
 			}
 		}
-		if !descSet && title != "" && title != label {
-			desc = strings.TrimPrefix(title, label+" — ")
+		// Claude: "label — description". Any other title is the option's
+		// display name and the agent wants the const back (Discord: tovelo).
+		if title != "" && title != label {
+			if rest, ok := strings.CutPrefix(title, label+" — "); ok {
+				if !descSet {
+					desc = rest
+				}
+			} else if !descSet && !hasLabel(out, title) {
+				values[title] = label
+				label = title
+			}
 		}
 		out = append(out, QuestionOption{Label: label, Description: desc, Preview: preview})
 	}
-	return out
+	return out, values
+}
+
+func hasLabel(opts []QuestionOption, label string) bool {
+	for _, o := range opts {
+		if o.Label == label {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseElicitation is parseAskUserQuestionElicitation: nil for an
@@ -198,26 +220,37 @@ func ParseElicitation(request any) *ParsedQuestion {
 	}
 	single := len(questions) == 1
 	message, _ := req.str("message")
-	out := &ParsedQuestion{Source: "claude", Kind: "elicitation", Questions: []QuestionItem{}, FieldKeys: []string{}, CustomFieldKeys: []*string{}}
+	out := &ParsedQuestion{Source: "claude", Kind: "elicitation", Questions: []QuestionItem{}, FieldKeys: []string{}, CustomFieldKeys: []*string{}, OptionValues: []map[string]string{}}
 	for _, q := range questions {
 		header, _ := q.prop.str("title")
 		desc, _ := q.prop.str("description")
+		// Claude's free-text sibling is key_custom, agy's key_other.
+		var customKey *string
+		for _, suffix := range []string{"_custom", "_other"} {
+			if freeText[q.key+suffix] {
+				k := q.key + suffix
+				customKey = &k
+				break
+			}
+		}
 		question := firstNonEmpty(desc, message, header)
 		if single {
 			question = firstNonEmpty(message, desc, header)
 		}
-		var customKey *string
-		if freeText[q.key+"_custom"] {
-			k := q.key + "_custom"
-			customKey = &k
+		// agy titles each field with the whole question; its message is only
+		// "The agent has 2 questions.".
+		if customKey != nil && strings.HasSuffix(*customKey, "_other") && desc == "" {
+			question, header = header, ""
 		}
+		opts, values := parseElicitationOptions(enumOptionSource(q.prop))
 		out.Questions = append(out.Questions, QuestionItem{
 			Header: header, Question: question, MultiSelect: isMultiSelect(q.prop),
 			AllowCustomAnswer: customKey != nil || len(freeText) > 0,
-			Options:           parseElicitationOptions(enumOptionSource(q.prop)),
+			Options:           opts,
 		})
 		out.FieldKeys = append(out.FieldKeys, q.key)
 		out.CustomFieldKeys = append(out.CustomFieldKeys, customKey)
+		out.OptionValues = append(out.OptionValues, values)
 	}
 	out.AnswerKeys = append([]string{}, out.FieldKeys...)
 	return out
@@ -426,6 +459,26 @@ func ElicitationResponseContent(p *ParsedQuestion, answers []QuestionAnswer) *js
 			continue
 		}
 		if v := normalizedAnswer(q, answers, i); v != nil && fieldKey != "" {
+			var values map[string]string
+			if i < len(p.OptionValues) {
+				values = p.OptionValues[i]
+			}
+			wire := func(l string) string {
+				if w, ok := values[l]; ok {
+					return w
+				}
+				return l
+			}
+			switch x := v.(type) {
+			case string:
+				v = wire(x)
+			case []string:
+				ws := make([]string, len(x))
+				for j, l := range x {
+					ws[j] = wire(l)
+				}
+				v = ws
+			}
 			content.Set(fieldKey, v)
 		}
 	}

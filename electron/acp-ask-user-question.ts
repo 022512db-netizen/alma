@@ -61,6 +61,12 @@ export interface AskUserQuestionParsed {
     customFieldKeys: (string | null)[];
     /** Permission (codex/old-claude): answer-map key for each question. */
     answerKeys: string[];
+    /**
+     * Elicitation: per question, the wire value (`const`) of each option whose
+     * shown label is its `title` (MCP's oneOf shape: agy sends `{const: "1",
+     * title: "Keep 2 decimals"}`). Options absent here are sent as labelled.
+     */
+    optionValues?: Record<string, string>[];
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -114,30 +120,49 @@ function parseOptionMetaDetail(meta: unknown): { description?: string; preview?:
     };
 }
 
-function parseElicitationOptions(source: unknown[]): AskUserQuestionOption[] {
+function parseElicitationOptions(source: unknown[]): { options: AskUserQuestionOption[]; values: Record<string, string> } {
     const options: AskUserQuestionOption[] = [];
+    const values: Record<string, string> = {};
     for (const entry of source) {
         if (typeof entry === 'string') {
             options.push({ label: entry });
             continue;
         }
         if (!isEnumOption(entry)) continue;
-        const label = entry.const;
+        const value = entry.const;
         const title = typeof entry.title === 'string' ? entry.title : '';
         const metaDetail = parseOptionMetaDetail(entry._meta);
-        // The agent encodes an option's description as `${label} — ${description}` in
-        // the enum title (bare label when there is no description). Prefer the
-        // structured `_meta` fields; fall back to parsing the flattened title.
-        const separator = `${label} — `;
-        const titleDescription = title && title !== label ? (title.startsWith(separator) ? title.slice(separator.length) : title) : undefined;
-        const description = metaDetail.description ?? titleDescription;
+        // Claude encodes an option's description as `${label} — ${description}` in
+        // the enum title (bare label when there is no description); prefer its
+        // structured `_meta` fields. Any other title is the option's display name,
+        // as in MCP's oneOf, and the agent wants the `const` back: agy's are
+        // "1", "2", … and anything else reads to it as "User Skipped" (Discord: tovelo).
+        const separator = `${value} — `;
+        let label = value;
+        let description = metaDetail.description;
+        if (title && title !== value) {
+            if (title.startsWith(separator)) description ??= title.slice(separator.length);
+            else if (metaDetail.description !== undefined) description ??= title;
+            else if (!(title in values) && !options.some(o => o.label === title)) {
+                label = title;
+                values[title] = value;
+            }
+        }
         options.push({
             label,
             ...(description ? { description } : {}),
             ...(metaDetail.preview ? { preview: metaDetail.preview } : {}),
         });
     }
-    return options;
+    return { options, values };
+}
+
+/** The free-text sibling of question field `key`: Claude's `_custom`, agy's `_other`. */
+function customSiblingKey(key: string, freeTextKeys: Set<string>): string | null {
+    for (const suffix of ['_custom', '_other']) {
+        if (freeTextKeys.has(`${key}${suffix}`)) return `${key}${suffix}`;
+    }
+    return null;
 }
 
 /**
@@ -162,28 +187,35 @@ export function parseAskUserQuestionElicitation(request: unknown): AskUserQuesti
     const questions: AskUserQuestionItem[] = [];
     const fieldKeys: string[] = [];
     const customFieldKeys: (string | null)[] = [];
+    const optionValues: Record<string, string>[] = [];
 
     for (const [key, prop] of questionEntries) {
         if (!isRecord(prop)) continue;
         const source = getEnumOptionSource(prop);
         if (!source) continue;
-        const header = typeof prop.title === 'string' ? prop.title : '';
+        const title = typeof prop.title === 'string' ? prop.title : '';
         const description = typeof prop.description === 'string' ? prop.description : '';
+        // Claude emits a sibling `${key}_custom` free-text field per question, agy `${key}_other`.
+        const customKey = customSiblingKey(key, freeTextKeys);
+        // agy titles each field with the whole question and puts only "The agent
+        // has 2 questions." on the request; Claude titles it with a short header chip.
+        const titleIsQuestion = customKey?.endsWith('_other') === true && !description;
+        const header = titleIsQuestion ? '' : title;
         // A single-question form carries the prompt on the request `message`;
         // multi-question forms carry each prompt in the field `description`.
-        const question = single ? message || description || header : description || message || header;
-        // The agent emits a sibling `${key}_custom` free-text field per question.
-        const customKey = freeTextKeys.has(`${key}_custom`) ? `${key}_custom` : null;
+        const question = titleIsQuestion ? title : single ? message || description || title : description || message || title;
+        const { options, values } = parseElicitationOptions(source);
 
         questions.push({
             header,
             question,
             multiSelect: isMultiSelectProperty(prop),
             allowCustomAnswer: customKey !== null || freeTextKeys.size > 0,
-            options: parseElicitationOptions(source),
+            options,
         });
         fieldKeys.push(key);
         customFieldKeys.push(customKey);
+        optionValues.push(values);
     }
 
     if (questions.length === 0) return null;
@@ -195,6 +227,7 @@ export function parseAskUserQuestionElicitation(request: unknown): AskUserQuesti
         fieldKeys,
         customFieldKeys,
         answerKeys: fieldKeys.slice(),
+        optionValues,
     };
 }
 
@@ -355,7 +388,9 @@ export function buildElicitationResponseContent(parsed: AskUserQuestionParsed, a
         }
         const value = normalizedAnswerValue(question, answer);
         if (value === null || !fieldKey) return;
-        content[fieldKey] = value;
+        const values = parsed.optionValues?.[index] ?? {};
+        const wire = (label: string) => values[label] ?? label;
+        content[fieldKey] = Array.isArray(value) ? value.map(wire) : wire(value);
     });
     return content;
 }
