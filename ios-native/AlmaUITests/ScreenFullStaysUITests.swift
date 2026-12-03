@@ -195,6 +195,74 @@ final class ScreenFullStaysUITests: XCTestCase {
         app.terminate()
     }
 
+    private func pagedApp(_ extra: [String: String] = [:]) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1",
+                                 "ALMA_DEV_SCREEN_PAGED": "1", "ALMA_DEV_SCREEN_MOUSE": "cursor"]
+            .merging(extra) { $1 }
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.fitPhone", "YES",
+                                "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        app.launch()
+        return app
+    }
+
+    /// The Computer page as a sheet (a folded Duo's outer display, any
+    /// phone): the full page goes up over it and the page under it stays on
+    /// the screen, so nothing under it lays out again while it is up. With
+    /// the page's black as the presentation's, UIKit took every page under
+    /// it off the screen once it was up.
+    func testThePageUnderStaysOnTheScreen() {
+        let app = pagedApp()
+        let full = app.buttons["Full screen"]
+        XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
+        sleep(1)
+        full.tap()
+        let bar = app.otherElements["screen.topBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
+        sleep(2)
+        save("under-held")
+        let under = app.staticTexts["screen.underOnWindow"]
+        XCTAssertTrue(under.waitForExistence(timeout: 3), "no probe")
+        print("fullstays: \(under.label)")
+        XCTAssertEqual(under.label, "under on", "the page under the full page went off the screen")
+        XCTAssertTrue(bar.exists, "the full page is not up")
+        app.terminate()
+    }
+
+    /// The presentation under the full page lets it go while it is open
+    /// (a UIKit dismissal, the page still meant to be up), again and again:
+    /// it goes back up once, then closes and stays closed, the Computer page
+    /// usable (screen recording, 2026-12-03 17:08: it looped till a force
+    /// quit).
+    func testAFullPageTheSystemTakesDownStops() {
+        let app = pagedApp(["ALMA_DEV_SCREEN_SYSTEM_DROP": "1"])
+        let full = app.buttons["Full screen"]
+        XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
+        sleep(1)
+        full.tap()
+        let bar = app.otherElements["screen.topBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
+        var ups = 1
+        var was = true
+        var lastUp = 0.0
+        for i in 0..<40 {
+            usleep(250_000)
+            let now = bar.exists
+            if now, !was { ups += 1; lastUp = Double(i + 1) * 0.25 }
+            was = now
+            print("fullstays: system drop \(Double(i + 1) * 0.25)s bar=\(now)")
+        }
+        save("systemdrop-end")
+        XCTAssertLessThanOrEqual(ups, 3, "the full page came up \(ups) times")
+        XCTAssertLessThan(lastUp, 6, "the full page was still coming back up at \(lastUp)s")
+        XCTAssertFalse(bar.exists, "the full page is still going up and down")
+        XCTAssertTrue(full.isHittable, "the Computer page is not usable after")
+        full.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "Full screen does nothing after")
+        app.terminate()
+    }
+
     func testSidewaysMouseStays() { check(sideways: true, mouse: true) }
     func testSidewaysTouchStays() { check(sideways: true, mouse: false) }
     func testUprightMouseStays() { check(sideways: false, mouse: true) }

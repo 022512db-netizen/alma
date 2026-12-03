@@ -74,9 +74,19 @@ struct ScreenLiveView: View {
         // Where the full page is not drawn in place (a sheet on a phone, a
         // workspace's tab), the system cover; ScreenFullPageCover is the
         // page, the same either way.
+        //
+        // Its black is its own, the presentation's clear: a full-screen
+        // presentation with a background of its own takes every page under
+        // it off the screen once it is up, and an iPhone Duo's pages off the
+        // screen read another width and lay out again — the family of
+        // pages that went the moment they were up. Over a clear one they
+        // stay where they are.
         .fullScreenCover(isPresented: coverShown) {
             ScreenFullPageCover(live: live)
-                .presentationBackground(live.fullPage.byFold ? .clear : .black)
+                .background {
+                    if !live.fullPage.byFold { Color.black.ignoresSafeArea() }
+                }
+                .presentationBackground(.clear)
                 .id(devRemount)
         }
         #if DEBUG
@@ -303,6 +313,9 @@ struct ScreenLiveView: View {
                 if !(fullInPlace && fullScreen) { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
             }
             .onAppear { seedZoom() }
+            #if DEBUG
+            .background(StageWindowProbe(live: live).allowsHitTesting(false))
+            #endif
     }
 
     /// The fold opens the full page: no motion of its own, the picture
@@ -591,12 +604,23 @@ struct ScreenFullPageCover: View {
             withTransaction(t) { live.fullPage.close() }
         }
         .background(FullPageHostProbe(live: live).allowsHitTesting(false))
+        #if DEBUG
+        .overlay(alignment: .bottomTrailing) {
+            // For UI tests: whether the Computer page under it is still on
+            // the screen.
+            Text(verbatim: live.debugStageOnWindow ? "under on" : "under off")
+                .font(.system(size: 4)).opacity(0.01).allowsHitTesting(false)
+                .accessibilityIdentifier("screen.underOnWindow")
+        }
+        #endif
     }
 }
 
-/// Tells the model which controller put the full page up (see
-/// ScreenLiveModel.fullPageHosted): the presented one it sits in, or,
-/// drawn in place, the page's own.
+/// Tells the model when the controller the full page is up in goes off
+/// the screen with the page still open (ScreenLiveModel.fullPageTakenDown):
+/// the presented one it sits in, or, drawn in place, the page's own. Its
+/// content built again in the same controller (a remount) leaves that
+/// controller on the screen, and is not counted.
 private struct FullPageHostProbe: UIViewRepresentable {
     let live: ScreenLiveModel
 
@@ -611,23 +635,78 @@ private struct FullPageHostProbe: UIViewRepresentable {
 
     final class Probe: UIView {
         weak var live: ScreenLiveModel?
+        private weak var host: UIViewController?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let window else { return }
-            var host: AnyObject = window
+            guard window != nil else { return }
+            var found: UIViewController?
             var next: UIResponder? = self.next
             while let r = next {
                 if let vc = r as? UIViewController {
-                    host = vc
+                    found = vc
                     if let presenting = vc.presentingViewController, presenting.presentedViewController === vc { break }
                 }
                 next = r.next
             }
-            live?.fullPageHosted(by: ObjectIdentifier(host))
+            host = found
+            #if DEBUG
+            dropBySystem()
+            #endif
+        }
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            super.willMove(toWindow: newWindow)
+            guard newWindow == nil, let host else { return }
+            let dismissed = host.isBeingDismissed
+            DispatchQueue.main.async { [weak live] in
+                guard dismissed || host.viewIfLoaded?.window == nil else { return }
+                live?.fullPageTakenDown()
+            }
+        }
+
+        #if DEBUG
+        /// ALMA_DEV_SCREEN_SYSTEM_DROP=1: 2.5s after the page is up, the
+        /// presentation under it lets it go (a UIKit dismissal, `shown`
+        /// left as it is), as whatever looped on the Duo's outer display did.
+        private func dropBySystem() {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_SYSTEM_DROP"] == "1" else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(2500))
+                guard let self, window != nil, live?.fullPage.shown == true, let host,
+                      let presenting = host.presentingViewController, presenting.presentedViewController === host else { return }
+                Log.view.info("dev: the system takes the full page down")
+                presenting.dismiss(animated: true)
+            }
+        }
+        #endif
+    }
+}
+
+#if DEBUG
+/// For UI tests: whether the Computer page's stage is still on the screen
+/// (in a window) while the full page is up over it.
+private struct StageWindowProbe: UIViewRepresentable {
+    let live: ScreenLiveModel
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.live = live
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) { view.live = live }
+
+    final class Probe: UIView {
+        weak var live: ScreenLiveModel?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            let on = window != nil
+            DispatchQueue.main.async { [weak live] in live?.debugStageOnWindow = on }
         }
     }
 }
+#endif
 
 /// The Computer page fills the screen and draws the full page over itself.
 extension EnvironmentValues {
