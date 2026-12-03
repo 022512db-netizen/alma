@@ -55,3 +55,22 @@ func TestHdtWheelToTrackingProgram(t *testing.T) {
 		t.Fatalf("capped %d", len(got))
 	}
 }
+
+// herdr-core reports no scrollback; its alternate-screen flag stands for
+// the old herdr's 0, so omp's wheel goes to omp (X: @Orz_C).
+func TestHdtScrollbackFromAlt(t *testing.T) {
+	if hdtScrollback(nil, false) != nil {
+		t.Fatal("unknown stays unknown on the main screen")
+	}
+	sb := hdtScrollback(nil, true)
+	if sb == nil || *sb != 0 {
+		t.Fatalf("alternate screen: %v", sb)
+	}
+	if !herdr.WheelGoesToApp("omp", sb) || !(&hdtScreenState{appMouse: &herdr.TerminalMouse{Tracking: "press", SGR: true}}).wheelTracked(sb) {
+		t.Fatal("the wheel is the full-screen app's")
+	}
+	n := 120
+	if got := hdtScrollback(&n, true); got != &n {
+		t.Fatal("a reported scrollback wins")
+	}
+}

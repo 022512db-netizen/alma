@@ -26,6 +26,10 @@ type ScreenState struct {
 	// Mouse is the mouse reports the pane's program asked for, nil for
 	// none (or a herdr that doesn't say).
 	Mouse *TerminalMouse
+	// Alt is true while a full-screen app has the alternate screen, when
+	// the pane's herdr says (herdr-core; the old herdr reports the
+	// scrollback instead): there is no history above it.
+	Alt bool
 	// Version counts changes, for caches.
 	Version uint64
 	// Arrived is true once a screen came, blank or not: a cleared terminal
@@ -93,6 +97,12 @@ func (f *ScreenFeed) apply(raw *string, cols, rows int, cursor ...any) {
 	if raw != nil && applyMouse(&f.st, cursor) {
 		changed = true
 	}
+	if raw != nil {
+		alt := len(cursor) > 2 && cursor[2] == true
+		if alt != f.st.Alt {
+			f.st.Alt, changed = alt, true
+		}
+	}
 	if cols >= 0 && cols != f.st.Cols {
 		f.st.Cols, changed = cols, true
 	}
@@ -135,14 +145,14 @@ func (f *ScreenFeed) pollIf(ctx context.Context, size, first bool) bool {
 			f.apply(nil, c, r)
 		}
 	}
-	s, cur, mouse, ok, err := f.b.readScreen(ctx, f.paneID)
+	s, cur, mouse, alt, ok, err := f.b.readScreen(ctx, f.paneID)
 	if err != nil || !ok {
 		return false
 	}
 	if first && f.hasScreen() {
 		return true
 	}
-	f.apply(&s, -1, -1, cur, mouse)
+	f.apply(&s, -1, -1, cur, mouse, alt)
 	return true
 }
 
@@ -244,7 +254,7 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 			if v, ok := j["rows"].(float64); ok {
 				rows = int(v)
 			}
-			f.apply(&text, cols, rows, n3bPushCursor(j), pushMouse(j))
+			f.apply(&text, cols, rows, n3bPushCursor(j), pushMouse(j), pushAlt(j))
 		case "closed":
 			return followGone
 		}

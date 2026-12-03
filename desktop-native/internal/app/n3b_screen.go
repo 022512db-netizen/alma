@@ -286,7 +286,7 @@ func (st *hdtScreenState) n3bClampY() {
 
 // n3bPageKey is a page key the view takes (pageKeyScrollsView).
 func (a *App) n3bPageKey(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent) bool {
-	dir := herdr.PageKeyScrollsView(hdtDOMKey(ev), pane.Scrollback, st.history != nil || !st.pinned)
+	dir := herdr.PageKeyScrollsView(hdtDOMKey(ev), st.scrollback(pane), st.history != nil || !st.pinned)
 	if dir == "" {
 		return false
 	}

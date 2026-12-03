@@ -36,6 +36,14 @@ func pushMouse(j map[string]any) any {
 	return nil
 }
 
+// pushAlt is a screen push's alternate-screen flag (its read's).
+func pushAlt(j map[string]any) any {
+	if rd, ok := j["read"].(map[string]any); ok {
+		return rd["alt"]
+	}
+	return nil
+}
+
 // applyMouse takes the mouse a read came with (extra[1]); true when it
 // changed. A read with none turns it off.
 func applyMouse(st *ScreenState, extra []any) bool {

@@ -48,3 +48,20 @@ func TestFeedTakesMouse(t *testing.T) {
 		t.Fatal("a read with no mouse turns it off, as a change")
 	}
 }
+
+func TestFeedTakesAlt(t *testing.T) {
+	f := &ScreenFeed{}
+	s := "hi"
+	f.apply(&s, -1, -1, nil, nil, true)
+	if !f.State().Alt {
+		t.Fatal("alt read")
+	}
+	v := f.State().Version
+	f.apply(&s, -1, -1, nil, nil)
+	if f.State().Alt || f.State().Version == v {
+		t.Fatal("a read without alt leaves the alternate screen, as a change")
+	}
+	if pushAlt(map[string]any{"read": map[string]any{"alt": true}}) != true {
+		t.Fatal("push alt")
+	}
+}

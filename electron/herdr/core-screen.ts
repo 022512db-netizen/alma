@@ -97,7 +97,11 @@ export function renderRepaint(data: string, cols: number, rows?: number): string
 }
 
 /** `renderRepaint`, and where the bytes leave the cursor (null when that row was cut off). */
-export function renderRepaintScreen(data: string, cols: number, rows?: number): { text: string; cursor: RepaintCursor | null; mouse: RepaintMouse | null } {
+export function renderRepaintScreen(
+    data: string,
+    cols: number,
+    rows?: number
+): { text: string; cursor: RepaintCursor | null; mouse: RepaintMouse | null; alt: boolean } {
     const width = Math.max(1, cols);
     let tracking: RepaintMouse['tracking'] | null = null;
     let sgrMouse = false;
@@ -339,7 +343,8 @@ export function renderRepaintScreen(data: string, cols: number, rows?: number): 
     }
     const cursorRow = r - top;
     const cursor = cursorRow >= 0 && (!rows || cursorRow < rows) ? { row: cursorRow, col: Math.min(c, width - 1), visible } : null;
-    return { text: lines.join('\n'), cursor, mouse: tracking ? { tracking, sgr: sgrMouse } : null };
+    // `alt`: a full-screen app has the alternate screen, which keeps no history above it.
+    return { text: lines.join('\n'), cursor, mouse: tracking ? { tracking, sgr: sgrMouse } : null, alt: main !== null };
 }
 
 const MOUSE_MODES: Record<string, RepaintMouse['tracking']> = { '9': 'press', '1000': 'press', '1002': 'drag', '1003': 'any' };

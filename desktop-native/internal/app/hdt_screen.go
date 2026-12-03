@@ -965,8 +965,9 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		// (a full-screen TUI: agy, vim, htop) takes the wheel as in any
 		// terminal, at the pointer's cell; loading history there showed
 		// nothing, so a trackpad could not scroll it at all.
-		tracked := st.wheelTracked(pane.Scrollback)
-		if (tracked || herdr.WheelGoesToApp(pane.Agent, pane.Scrollback)) && st.history == nil {
+		sb := st.scrollback(pane)
+		tracked := st.wheelTracked(sb)
+		if (tracked || herdr.WheelGoesToApp(pane.Agent, sb)) && st.history == nil {
 			edge := (ev.DY < 0 && atTop) || (ev.DY > 0 && atBottom)
 			if edge {
 				st.wheelRest += ev.DY
@@ -1074,6 +1075,23 @@ func (a *App) hdtWheelReport(st *hdtScreenState, n int, ev ui.InputEvent) {
 	if b := hdtWheelText(*st.appMouse, n, col, row, mods); b != "" {
 		a.hdtSend(st, herdr.TerminalInput{Text: b})
 	}
+}
+
+// scrollback is the lines herdr keeps above the pane's screen (nil
+// unknown). herdr-core reports none, but says when a full-screen app has
+// the alternate screen, which has none above it: without that, omp's and
+// pi's wheel over another computer's herdr-core loaded the main screen's
+// old history, a page the app's view never shows (X: @Orz_C).
+func (st *hdtScreenState) scrollback(pane *hdtPane) *int {
+	return hdtScrollback(pane.Scrollback, st.feed != nil && st.feed.State().Alt)
+}
+
+func hdtScrollback(reported *int, alt bool) *int {
+	if reported == nil && alt {
+		zero := 0
+		return &zero
+	}
+	return reported
 }
 
 // wheelTracked says whether the wheel goes to the program as mouse

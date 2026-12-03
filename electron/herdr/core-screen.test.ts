@@ -89,6 +89,12 @@ describe('renderRepaint on hc 0.1.16 redraws captured on Windows', () => {
 });
 
 describe('renderRepaintScreen', () => {
+    it('says when a full-screen app has the alternate screen', () => {
+        expect(renderRepaintScreen('$ omp\r\n\x1b[?1049h\x1b[H omp view', 40, 4).alt).toBe(true);
+        expect(renderRepaintScreen('$ omp\r\n\x1b[?1049h\x1b[H omp\x1b[?1049l$ ', 40, 4).alt).toBe(false);
+        expect(renderRepaintScreen('$ ls', 40, 4).alt).toBe(false);
+    });
+
     it('leaves the cursor where the redraw puts it, shown after a soft reset', () => {
         const r = renderRepaintScreen('\x1b[!p\x1b[H\x1b[2J$ ls\r\nfile\r\n$ \x1b[3;3H', 40, 24);
         expect(r.text).toBe('$ ls\nfile\n$');

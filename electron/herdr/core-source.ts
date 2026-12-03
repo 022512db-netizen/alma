@@ -1656,6 +1656,10 @@ export class HerdrCoreSource {
                             ...(wantsCursor && drawn.cursor ? { cursor: drawn.cursor } : {}),
                             // The mouse reports the app asked for, so a viewer can send it clicks and drags.
                             ...(wantsCursor && drawn.mouse ? { mouse: drawn.mouse } : {}),
+                            // A full-screen app (omp, pi, vim) has the alternate screen: herdr-core
+                            // reports no scrollback, so this is how a viewer knows the wheel is the
+                            // app's and that no history sits above it (X: @Orz_C).
+                            ...(wantsCursor && drawn.alt ? { alt: true } : {}),
                         },
                     };
                 }
