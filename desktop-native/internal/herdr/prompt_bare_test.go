@@ -148,3 +148,53 @@ func TestParsePromptNumberedCancel(t *testing.T) {
 		t.Fatalf("no Esc offered: %+v", p)
 	}
 }
+
+// agy 1.5.22's /model picker: the models with a cursor, a note on the
+// current one, and the Effort slider that ←/→ move from any row (tovelo,
+// Discord: the herdr tab had no way to set it).
+const agyModelScreen = `────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Switch Model
+  Search:
+          ────────────────────
+> Gemini 4 Neon     (current)
+  Gemini 4 Carbon
+  Gemini 4 Hydrogen
+  Orchestrator
+  Claude Opus 5.5
+  Claude Sonnet 5.5
+  Effort  ◂      ●━━━━━━━━━━●━━━━━━━━━━◉──────────○      ▸
+                low      medium      high       xhigh
+            Deeper reasoning for complex problems — slower but stronger
+Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back
+                                                                                             auto · Gemini 4 Neon · high
+`
+
+func TestParsePromptBareAgyEffort(t *testing.T) {
+	if !ScreenDialog(agyModelScreen) {
+		t.Fatal("ScreenDialog: agy's picker was not seen")
+	}
+	p := ParsePrompt(agyModelScreen)
+	if p == nil {
+		t.Fatal("no prompt")
+	}
+	if len(p.Options) != 7 {
+		t.Fatalf("options %+v", p.Options)
+	}
+	if o := p.Options[0]; o.Label != "Gemini 4 Neon (current)" || o.Value != "" || o.Cycles || !o.Selected {
+		t.Fatalf("current model %+v", o)
+	}
+	if o := p.Options[6]; o.Label != "Effort" || o.Value != "high" || !o.Cycles || !o.Free {
+		t.Fatalf("effort %+v", o)
+	}
+	// Three stops, no xhigh, ◉ on the last.
+	three := strings.Replace(agyModelScreen, "◂      ●━━━━━━━━━━●━━━━━━━━━━◉──────────○      ▸", "◂        ●━━━━━━━━━━━━━━●━━━━━━━━━━━━━━◉        ▸", 1)
+	three = strings.Replace(three, "low      medium      high       xhigh", "  low          medium          high", 1)
+	if p := ParsePrompt(three); p == nil || p.Options[6].Value != "high" {
+		t.Fatalf("three stops %+v", p)
+	}
+	if got := sliderLevel("  Effort  ◂ ◉──○──○ ▸", []string{"x"}, 0, 1); got != "1/3" {
+		t.Fatalf("no names = %q", got)
+	}
+}

@@ -158,11 +158,20 @@ func parseBarePrompt(raw []string) *PendingPrompt {
 		}
 		o := PromptOption{Number: chatItoa(len(p.Options) + 1), Label: label, Selected: i == cur}
 		if m := reBareValue.FindStringSubmatch(label); m != nil {
-			o.Label = m[1]
-			if m[3] != "" {
-				o.Value, o.Cycles = m[3], true
-			} else {
-				o.Value = strings.TrimSpace(m[2])
+			v := strings.TrimSpace(m[2])
+			switch {
+			case strings.HasPrefix(v, "(") && strings.HasSuffix(v, ")"):
+				// A note on a choice, agy's "Gemini 4 Neon     (current)":
+				// the row still picks, it doesn't turn.
+				o.Label = m[1] + " " + v
+			case m[3] != "":
+				o.Label, o.Value, o.Cycles = m[1], m[3], true
+			case strings.HasPrefix(v, "◂") && strings.HasSuffix(v, "▸"):
+				// agy's Effort slider under its model list (tovelo, Discord):
+				// ←/→ move it from any row, the cursor never lands on it.
+				o.Label, o.Value, o.Cycles, o.Free = m[1], sliderLevel(raw[i], raw, i, h), true, true
+			default:
+				o.Label, o.Value = m[1], v
 			}
 		}
 		if i == cur {
@@ -216,6 +225,31 @@ func parseBarePrompt(raw []string) *PendingPrompt {
 	}
 	p.Cancel = reEsc.MatchString(trimFrame(raw[h]))
 	return p
+}
+
+// sliderLevel reads a slider's setting: the stop marked ◉ among ●/◉/○,
+// named by the word under it on the next row ("low medium high xhigh"),
+// else by its place ("3/4").
+func sliderLevel(line string, raw []string, i, h int) string {
+	stops, at := 0, -1
+	for _, r := range line {
+		switch r {
+		case '◉':
+			at = stops
+			stops++
+		case '●', '○':
+			stops++
+		}
+	}
+	if at < 0 {
+		return ""
+	}
+	if i+1 < h {
+		if names := strings.Fields(trimFrame(raw[i+1])); len(names) == stops {
+			return names[at]
+		}
+	}
+	return chatItoa(at+1) + "/" + chatItoa(stops)
 }
 
 // stripFrameLeft drops a box's left edge, keeping the indent inside it.

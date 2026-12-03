@@ -89,7 +89,8 @@ func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pro
 	})
 }
 
-// hdcPromptCycle turns a field's value: the cursor to its row, then ←/→.
+// hdcPromptCycle turns a field's value: the cursor to its row, then ←/→;
+// a Free field (agy's Effort) turns from wherever the cursor is.
 func (a *App) hdcPromptCycle(ps *hdcPaneSt, index int, seen *herdr.PendingPrompt, dir string) {
 	gen, sel := ps.prompt.gen, ps.sel
 	go func() {
@@ -100,6 +101,9 @@ func (a *App) hdcPromptCycle(ps *hdcPaneSt, index int, seen *herdr.PendingPrompt
 			return
 		}
 		steps, ok := now.StepsTo(now.RowOfOption(index))
+		if index < len(now.Options) && now.Options[index].Free {
+			steps, ok = 0, true
+		}
 		if !ok {
 			return
 		}

@@ -22,6 +22,9 @@ type PromptOption struct {
 	// drawn as ‹ Mixed ›). Only in a list without numbers.
 	Value  string `json:"value,omitempty"`
 	Cycles bool   `json:"cycles,omitempty"`
+	// Free: ←/→ turn it wherever the cursor is, which never lands on its
+	// row (agy's Effort slider under its model list).
+	Free bool `json:"free,omitempty"`
 	// Detail: what the choice means, from the agent's transcript (an
 	// AskUserQuestion option's description; AlignPrompt).
 	Detail string `json:"detail,omitempty"`
