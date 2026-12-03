@@ -193,11 +193,7 @@ func Assemble(f *Facts) Prompt {
 		workspaceInfo = remoteNote +
 			"\n\nWORKING DIRECTORY - Your working directory for this conversation is: " +
 			f.WorkspacePath +
-			". This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT `mkdir ~/some-app && cd` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up.\n\nTHREAD ID - Your current thread ID is: " +
-			f.ThreadID +
-			". Use this when creating thread-specific files (e.g., .alma/todos-" +
-			f.ThreadID +
-			".md)." +
+			". This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT `mkdir ~/some-app && cd` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up." +
 			scaffold
 	}
 	christmas := ""
@@ -242,9 +238,9 @@ func Assemble(f *Facts) Prompt {
 	}
 	var sp strings.Builder
 	if f.Headless {
-		sp.WriteString(head + headlessRunText + p.SecurityContext + p.SoulContext + p.UserContext + f.Mood.ParentThreadPrompt + skillsFirstText)
+		sp.WriteString(head + headlessRunText + p.SecurityContext + p.SoulContext + p.UserContext + skillsFirstText)
 	} else {
-		sp.WriteString(head + p.SecurityContext + p.SoulContext + p.UserContext + globalConfigText + f.Mood.ParentThreadPrompt + skillsFirstText + deepLinksText)
+		sp.WriteString(head + p.SecurityContext + p.SoulContext + p.UserContext + globalConfigText + skillsFirstText + deepLinksText)
 		sp.WriteString(notificationText)
 	}
 	if f.CrewCatalog != "" {
@@ -257,6 +253,15 @@ func Assemble(f *Facts) Prompt {
 	}
 	if !f.Headless {
 		sp.WriteString(p.TravelPrompt)
+	}
+	// Which thread this is, and the one it was forked from, ride in the
+	// turn's context rather than the system prompt: a branch's system prompt
+	// and the history it copied then match its source's byte for byte, and
+	// the provider's prompt cache carries over (Discord: Kayphoon).
+	threadNote := f.Mood.ParentThreadPrompt
+	if f.WorkspacePath != "" {
+		threadNote = "\n\nTHREAD ID - Your current thread ID is: " + f.ThreadID +
+			". Use this when creating thread-specific files (e.g., .alma/todos-" + f.ThreadID + ".md)." + threadNote
 	}
 	moodText := f.Mood.EmotionPrompt + f.Mood.FatiguePrompt + p.SelfiePrompt
 	if f.Headless {
@@ -273,7 +278,8 @@ func Assemble(f *Facts) Prompt {
 		"). If the user says \"today/今天/今年/latest\", use this date context and do not invent an old year.</reminder>" +
 		moodText +
 		p.ActiveTasksPrompt +
-		p.FileMemoryContext
+		p.FileMemoryContext +
+		threadNote
 	if f.InfographicEnabled && !f.Headless {
 		sp.WriteString("\n" + infographicText)
 	}

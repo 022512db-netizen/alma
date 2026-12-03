@@ -71,12 +71,15 @@ describe('assembleBasePrompt golden', () => {
             'LANGUAGE RULE',
             'SKILLS FIRST',
             'CREW',
-            'PARENT',
             'WORKING DIRECTORY - Your working directory for this conversation is: /app',
         ]) {
             expect(run.systemPrompt).toContain(s);
         }
         expect(run.dynamicContext).toContain('TASKS');
+        // The thread's own id and parent ride in the turn's context, so a
+        // branch's system prompt is its source's (Discord: Kayphoon).
+        expect(run.dynamicContext).toContain('PARENT');
+        expect(run.systemPrompt).not.toContain('PARENT THREAD');
         expect(run.systemPrompt.length).toBeLessThan(chat.systemPrompt.length - 10_000);
     });
 

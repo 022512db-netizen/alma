@@ -15843,19 +15843,26 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // ...and its reasoning level and Fast mode: a side chat asks
             // beside its thread the way that thread was asking (Discord:
             // Kayphoon), not at the column's 'medium' default.
-            if (sourceThread.reasoningEffort || sourceThread.fastMode != null) {
+            // Its skills too: they are part of the system prompt, and a
+            // different set would miss its source's prompt cache.
+            if (sourceThread.reasoningEffort || sourceThread.fastMode != null || sourceThread.skillIds != null) {
                 databaseService.updateThread(
                     newThread.id,
                     {
                         ...(sourceThread.reasoningEffort ? { reasoningEffort: sourceThread.reasoningEffort } : {}),
                         ...(sourceThread.fastMode != null ? { fastMode: sourceThread.fastMode } : {}),
+                        ...(sourceThread.skillIds != null ? { skillIds: sourceThread.skillIds } : {}),
                     },
                     { skipUpdatedAt: true },
                 );
             }
 
-            // Copy messages up to and including target message
+            // Copy messages up to and including target message, each with the
+            // turn context it was sent with (turnContext.ts): replayed byte for
+            // byte, the branch's history is its source's and the provider's
+            // prompt cache carries over (Discord: Kayphoon).
             const messagesToCopy = sourceThread.messages.slice(0, targetIndex + 1);
+            const sourceContexts = databaseService.getTurnContexts(sourceThreadId);
             for (const message of messagesToCopy) {
                 const parts = message.message.parts;
                 if (!parts || parts.length === 0) {
@@ -15888,6 +15895,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     appendToActivePath: true,
                     metadata: message.metadata as Record<string, unknown>,
                 });
+                const context = sourceContexts.get(message.message.id);
+                if (context) databaseService.saveTurnContext(newThread.id, uiMessage.id, context);
             }
 
             // Get the hydrated branch thread
@@ -27833,8 +27842,10 @@ ${memoryList}`;
         }
         const pluginUsesResponsesAPI =
             isPluginProvider && pluginSdkType === 'openai' ? Boolean((await providerRegistry.getSDKConfig(providerId))?.useResponsesAPI) : false;
+        const branchRoot = databaseService.getBranchRoot(threadId);
         const turnProviderOptionsRequest: TurnProviderOptionsRequest = {
             threadId,
+            ...(branchRoot !== threadId ? { promptCacheKey: branchRoot } : {}),
             providerId,
             modelId,
             isPluginProvider,

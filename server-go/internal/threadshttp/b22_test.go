@@ -231,6 +231,46 @@ func TestB22Branch(t *testing.T) {
 	isDefer(t, reg, "POST", "/api/threads/t/branch", `{"targetMessageId":"a"}`)
 }
 
+// A branch asks as its source asked: the same reasoning level, Fast mode
+// and skills, and each copy keeps the turn context its source was sent
+// with, so the provider's prompt cache carries over (Discord: Kayphoon).
+func TestB22BranchKeepsTheSourcesTurns(t *testing.T) {
+	db, reg, _ := setupB22(t, &fakeNode{})
+	settled(t, db)
+	exec(t, db, `CREATE TABLE turn_contexts (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, memory TEXT NOT NULL, dynamic TEXT NOT NULL, created_at TEXT NOT NULL)`)
+	exec(t, db, `INSERT INTO turn_contexts VALUES ('u', 't', 'mem', '[Context: then]', 'x')`)
+	exec(t, db, `UPDATE chat_threads SET reasoning_effort = 'high', fast_mode = 1, skill_ids = '["s1"]' WHERE id = 't'`)
+
+	b := routetest.Obj(t, reg, "POST", "/api/threads/t/branch", `{"targetMessageId":"a"}`, 201)
+	id := b.Val("id").(string)
+	var effort, skills string
+	var fast int
+	db.QueryRow(`SELECT reasoning_effort, fast_mode, skill_ids FROM chat_threads WHERE id = ?`, id).Scan(&effort, &fast, &skills) //nolint:errcheck
+	if effort != "high" || fast != 1 || skills != `["s1"]` {
+		t.Fatalf("branch settings = %q %d %q", effort, fast, skills)
+	}
+	userCopy := b.Val("messages").([]any)[0].(*jsonx.Object).Val("message").(*jsonx.Object).Val("id")
+	var mem, dyn string
+	if err := db.QueryRow(`SELECT memory, dynamic FROM turn_contexts WHERE thread_id = ? AND message_id = ?`, id, userCopy).Scan(&mem, &dyn); err != nil || mem != "mem" || dyn != "[Context: then]" {
+		t.Fatalf("copied context = %q %q (%v)", mem, dyn, err)
+	}
+	var n int
+	db.QueryRow(`SELECT count(*) FROM turn_contexts WHERE thread_id = ?`, id).Scan(&n) //nolint:errcheck
+	if n != 1 {
+		t.Fatalf("copied %d contexts, want the user message's one", n)
+	}
+
+	// A source left at the defaults leaves the branch at them.
+	exec(t, db, `UPDATE chat_threads SET reasoning_effort = NULL, fast_mode = NULL, skill_ids = NULL WHERE id = 't'`)
+	b = routetest.Obj(t, reg, "POST", "/api/threads/t/branch", `{"targetMessageId":"a"}`, 201)
+	var e2 sql.NullString
+	var f2, s2 any
+	db.QueryRow(`SELECT reasoning_effort, fast_mode, skill_ids FROM chat_threads WHERE id = ?`, b.Val("id")).Scan(&e2, &f2, &s2) //nolint:errcheck
+	if e2.String != "medium" || f2 != nil || s2 != nil {
+		t.Fatalf("default branch settings = %v %v %v", e2, f2, s2)
+	}
+}
+
 func TestB22BranchDefersWithoutNode(t *testing.T) {
 	db, reg, log := setupB22(t, nil)
 	settled(t, db)

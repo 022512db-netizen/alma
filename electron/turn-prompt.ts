@@ -253,7 +253,7 @@ Parse the JSON output for structured data, or omit --json for human-readable out
         ? `\n\nREMOTE WORKSPACE - This working directory lives on the REMOTE host "${remoteHostForPrompt.name}" (ssh ${remoteHostForPrompt.sshTarget}), not on the user's local machine. Bash commands and file tools (Read/Write/Edit/Glob/Grep) all execute on that remote host transparently — use them normally with the paths above. Limitations: local-only helpers (the \`alma\` CLI, browser/screenshot skills, CLI subagents) are NOT available on the remote host; git works (it runs remotely); prefer relative paths inside the workspace.`
         : '';
     const workspaceInfo = f.workspacePath
-        ? `${remoteWorkspaceNote}\n\nWORKING DIRECTORY - Your working directory for this conversation is: ${f.workspacePath}. This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT \`mkdir ~/some-app && cd\` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up.\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).${sessionScaffoldGuidance}`
+        ? `${remoteWorkspaceNote}\n\nWORKING DIRECTORY - Your working directory for this conversation is: ${f.workspacePath}. This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT \`mkdir ~/some-app && cd\` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nARTIFACT SIDEBAR - The app has an Artifact Sidebar on the right that shows THIS working directory live, with tabs: Files (a file tree of everything you create here), Changes (a diff of your edits), Commit (git), Terminal, and **Preview** — a tab that can run and live-preview a web app/site you build here (it starts a local dev server and renders the result). There is also a Tools tab. So: files you Write/Edit appear in Files immediately; when you build anything web-based (HTML page, React/Vite app, etc.), the user can open the Preview tab to see it running live. After building a previewable web project, proactively tell the user they can hit the Preview tab in the sidebar to view it. Build web projects in THIS directory so the sidebar/preview picks them up.${sessionScaffoldGuidance}`
         : '';
     // Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
     const month = c.month; // 0-indexed, December = 11
@@ -408,7 +408,6 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
         soulContext +
         userContext +
         (headless ? '' : globalConfigPrompt) +
-        parentThreadPrompt +
         skillsFirstPrompt +
         (headless ? '' : deepLinksPrompt);
 
@@ -470,7 +469,14 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     if (travelPrompt && !headless) {
         systemPrompt += travelPrompt;
     }
-    const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${headless ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}`;
+    // Which thread this is, and the one it was forked from, ride in the turn's
+    // context rather than the system prompt: a branch's system prompt and the
+    // history it copied then match its source's byte for byte, and the
+    // provider's prompt cache carries over (Discord: Kayphoon).
+    const threadNote =
+        (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
+        parentThreadPrompt;
+    const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${headless ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
 
     // Default to false since LLMs often generate incorrect Infographic DSL syntax
     const infographicEnabled = f.infographicEnabled && !headless;

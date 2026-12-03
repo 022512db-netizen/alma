@@ -5999,6 +5999,23 @@ export class DatabaseService {
         } catch {}
     }
 
+    /**
+     * The thread a branch was forked from at the root: its parents followed
+     * up (parentThreadId is set only by a branch); the thread itself when it
+     * is no branch.
+     */
+    getBranchRoot(threadId: string): string {
+        let id = threadId;
+        const seen = new Set([id]);
+        for (let i = 0; i < 32; i++) {
+            const parent = this.getThreadById(id)?.parentThreadId;
+            if (!parent || seen.has(parent) || !this.getThreadById(parent)) break;
+            seen.add(parent);
+            id = parent;
+        }
+        return id;
+    }
+
     getTurnContexts(threadId: string): Map<string, { memory: string; dynamic: string }> {
         const contexts = new Map<string, { memory: string; dynamic: string }>();
         if (!this.sqlite) return contexts;

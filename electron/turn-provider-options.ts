@@ -27,6 +27,12 @@ import {
 
 export interface TurnProviderOptionsRequest {
     threadId: string;
+    /**
+     * The prompt cache key, when not the thread's own id: a branch's is the
+     * thread it was forked from at the root, so the history it copied stays
+     * on that thread's cache (Discord: Kayphoon).
+     */
+    promptCacheKey?: string;
     providerId: string;
     modelId: string;
     isPluginProvider: boolean;
@@ -279,7 +285,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
 
         providerOptions.openai = {
             ...(providerOptions.openai || {}),
-            ...(shouldSendPromptCacheKey ? { promptCacheKey: threadId } : {}),
+            ...(shouldSendPromptCacheKey ? { promptCacheKey: req.promptCacheKey || threadId } : {}),
             ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
         };
 
@@ -400,7 +406,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                 store: false,
                 include: ['reasoning.encrypted_content'],
                 reasoningSummary: 'auto',
-                promptCacheKey: threadId,
+                promptCacheKey: req.promptCacheKey || threadId,
                 ...(compatibleReasoningEffort ? { reasoningEffort: compatibleReasoningEffort } : {}),
             };
         } else if (compatibleReasoningEffort) {

@@ -47,9 +47,20 @@ func ProviderOptionsChildEnv(env []string, url string) []string {
 	return out
 }
 
+// cacheKey is the prompt cache key: PromptCacheKey, else the thread's id.
+func (req *TurnProviderOptionsRequest) cacheKey() string {
+	if req.PromptCacheKey != "" {
+		return req.PromptCacheKey
+	}
+	return req.ThreadID
+}
+
 // TurnProviderOptionsRequest is the bridge body.
 type TurnProviderOptionsRequest struct {
-	ThreadID               string `json:"threadId"`
+	ThreadID string `json:"threadId"`
+	// PromptCacheKey is the prompt cache key when not ThreadID: a branch's
+	// is its root source's (Discord: Kayphoon).
+	PromptCacheKey         string `json:"promptCacheKey,omitempty"`
 	ProviderID             string `json:"providerId"`
 	ModelID                string `json:"modelId"`
 	IsPluginProvider       bool   `json:"isPluginProvider"`
@@ -575,7 +586,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 		oe := openAIReasoningEffort(effort)
 		extra := jsjson.NewObject()
 		if sendsOpenAIPromptCacheKey(ptype, sdk, customFormat) {
-			extra.Set("promptCacheKey", req.ThreadID)
+			extra.Set("promptCacheKey", req.cacheKey())
 		}
 		if oe != "" {
 			extra.Set("reasoningEffort", oe)
@@ -652,7 +663,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 				}
 			}
 		case ocgFormat == "openai-responses":
-			o := jsjson.Obj("store", false, "include", []any{"reasoning.encrypted_content"}, "reasoningSummary", "auto", "promptCacheKey", req.ThreadID)
+			o := jsjson.Obj("store", false, "include", []any{"reasoning.encrypted_content"}, "reasoningSummary", "auto", "promptCacheKey", req.cacheKey())
 			if oe != "" {
 				o.Set("reasoningEffort", oe)
 			}

@@ -1022,6 +1022,7 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 			id   string
 			msg  *jsonx.Object
 			meta any
+			from any // the source's UI message id, its turn context's key
 		}
 		var copies []copyRow
 		for _, v := range msgs[:idx+1] {
@@ -1060,7 +1061,7 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 			ui.Set("id", dbrow.NewID())
 			ui.Set("role", role)
 			ui.Set("parts", norm)
-			copies = append(copies, copyRow{msg: ui, meta: m.Val("metadata")})
+			copies = append(copies, copyRow{msg: ui, meta: m.Val("metadata"), from: um.Val("id")})
 		}
 		if len(copies) == 0 {
 			return errDefer // Node's empty branch goes through the lazy migration
@@ -1127,6 +1128,24 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 			}
 			parent = c.id
 			copyIDs = append(copyIDs, c.id)
+			// Each copy keeps the turn context its source was sent with:
+			// replayed byte for byte, the branch's history is its source's
+			// and the provider's prompt cache carries over (Discord: Kayphoon).
+			if from, ok := c.from.(string); ok {
+				tx.Exec(`INSERT OR IGNORE INTO turn_contexts (message_id, thread_id, memory, dynamic, created_at)
+					SELECT ?, ?, memory, dynamic, ? FROM turn_contexts WHERE thread_id = ? AND message_id = ?`,
+					c.msg.Val("id"), newID, dbrow.Now(), srcID, from) //nolint:errcheck
+			}
+		}
+		// Its reasoning level, Fast mode and skills are its source's, as
+		// branchThread's updateThread sets them: a side chat asks the way its
+		// thread was asking, and the same skills keep the same system prompt.
+		if _, err := tx.Exec(`UPDATE "chat_threads" SET
+			"reasoning_effort" = COALESCE(NULLIF((SELECT "reasoning_effort" FROM "chat_threads" WHERE "id" = ?), ''), "reasoning_effort"),
+			"fast_mode" = COALESCE((SELECT "fast_mode" FROM "chat_threads" WHERE "id" = ?), "fast_mode"),
+			"skill_ids" = COALESCE((SELECT "skill_ids" FROM "chat_threads" WHERE "id" = ?), "skill_ids")
+			WHERE "id" = ?`, srcID, srcID, srcID, newID); err != nil {
+			return err
 		}
 		if branchTxHook != nil {
 			branchTxHook()
