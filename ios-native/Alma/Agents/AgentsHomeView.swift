@@ -146,6 +146,8 @@ struct AgentsHomeView: View {
     /// doesn't keep them (AgentsModel.pinned); a newer one takes them once.
     @AppStorage(MacScope.active("agents.pinned")) private var pinnedRaw = ""
     @AppStorage("agents.pinnedFolded") private var pinnedFolded = false
+    /// The pairings whose note about moving into Herdr Core was closed, one per line.
+    @AppStorage("agents.migrateClosed") private var migrateClosed = ""
     /// The phone's own pins are on their way to the Mac.
     @State private var pinsMoving = false
     /// Chats put off until later, per computer: tab id and when it comes
@@ -448,6 +450,7 @@ struct AgentsHomeView: View {
             }
             .listSectionSeparator(.hidden)
         } else {
+            migrateSection
             pinnedSection(snapshot)
             // By workspace too, as on the desktop: what waits on you comes
             // first, whichever workspace or pin it is under.
@@ -658,6 +661,33 @@ struct AgentsHomeView: View {
         } header: {
             if !tabs.isEmpty {
                 foldHeader("Later", key: "later", count: tabs.count, folded: $laterFolded)
+            }
+        }
+        .listSectionSeparator(.hidden)
+    }
+
+    /// The note about moving each computer's old herdr chats into Herdr
+    /// Core, as at the top of the desktop's agents list. The section stays
+    /// when it has nothing to show (see rows()).
+    private var migrateSection: some View {
+        let agents = fleet
+        let closed = Set(migrateClosed.split(separator: "\n").map(String.init))
+        let notes = editMode.isEditing ? [] : (agents?.members ?? []).filter { $0.model.migration?.shown(closed: closed.contains($0.id)) == true }
+        return Section {
+            ForEach(notes, id: \.id) { m in
+                if let migration = m.model.migration {
+                    MigrateNote(migration: migration, computer: agents?.many == true ? m.title : nil, snapshot: m.model.snapshot) {
+                        Haptics.selection()
+                        Task { await m.model.migrate() }
+                    } close: {
+                        migrateClosed = closed.union([m.id]).sorted().joined(separator: "\n")
+                    } open: { pane in
+                        app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(pane, m.scope))
+                    }
+                    .padding(.horizontal, rowInset)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
             }
         }
         .listSectionSeparator(.hidden)
@@ -2294,6 +2324,82 @@ private struct NewWorkspaceSheet: View {
 
 /// herdr isn't running on the computer: install Herdr Core there, or start
 /// it, from here. The computer reports how it goes.
+/// One computer's note about moving its old herdr chats into Herdr Core:
+/// where it stands, the chats that stayed, and the button that starts it.
+private struct MigrateNote: View {
+    let migration: HerdrMigration
+    /// The computer's name, when the list holds several.
+    let computer: String?
+    let snapshot: HerdrSnapshot
+    let start: () -> Void
+    let close: () -> Void
+    let open: (String) -> Void
+
+    var body: some View {
+        let m = migration
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if m.running { ProgressView().controlSize(.mini) }
+                Text(computer.map { "\($0) · \(m.title)" } ?? m.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !m.running {
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Close"))
+                }
+            }
+            if let detail = m.detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(3)
+            }
+            if m.showsLeft {
+                ForEach(Array(m.left.prefix(4))) { sk in
+                    Button { open(sk.paneID) } label: {
+                        Text(line(sk))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(snapshot.pane(sk.paneID) == nil)
+                }
+                if m.left.count > 4 {
+                    Text("+\(m.left.count - 4)").font(.footnote).foregroundStyle(Theme.Text.secondary)
+                }
+            }
+            if let label = m.button {
+                Button(label, action: start)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.top, 6)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.card))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 0.5))
+    }
+
+    private func line(_ sk: HerdrMigration.Skipped) -> String {
+        var text = "\(sk.title) · \(HerdrMigration.why(sk.reason))"
+        if let pane = snapshot.pane(sk.paneID), let ws = snapshot.workspace(pane.workspaceID), !ws.label.isEmpty {
+            text = "\(ws.label) · \(text)"
+        }
+        return text
+    }
+}
+
 private struct CoreSetupRow: View {
     let setup: HerdrSetup
     let agents: AgentsModel

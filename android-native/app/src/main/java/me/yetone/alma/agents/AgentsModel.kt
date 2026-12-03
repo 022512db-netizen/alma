@@ -55,6 +55,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** Herdr Core on the computer while herdr is offline: whether it can be
      *  installed or started from here. null from an older Alma. */
     var herdrSetup by mutableStateOf<HerdrSetup?>(null); private set
+    /** Where moving the old herdr's chats into Herdr Core stands; null from
+     *  an Alma that can't move them (AgentMigration.kt). */
+    var migration by mutableStateOf<HerdrMigration?>(null); private set
+    /** Chats that moved into Herdr Core: old pane id → new one. */
+    var moves by mutableStateOf<Map<String, String>>(emptyMap()); private set
     /** Spaces whose agents don't notify; null when the Mac's Alma can't mute. */
     var muted by mutableStateOf<Set<String>?>(null); private set
     /** Tabs muted on their own; null when the Mac's Alma mutes only spaces. */
@@ -508,6 +513,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             }
             // Another phone or computer pinned or unpinned a chat.
             "pins" -> j["tabs"]?.array?.let { takePins(it) }
+            // Moving the old herdr's chats into Herdr Core: on connect and as it goes.
+            "migrate" -> HerdrMigration.from(j).let { if (it != migration) migration = it }
+            "moved" -> HerdrMoved.from(j)?.let { takeMoved(it) }
             // How many chats are archived, on connect and whenever the list changes.
             "archived" -> j["count"]?.int?.let { takeArchivedCount(it) }
             // Status changes reach the phone as push notifications.
@@ -899,6 +907,62 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             else -> now - tab.id
         }
         putPins(JsonValue.of("tab" to tab.id, "pinned" to on))
+    }
+
+    /** The pane a chat moved to, or null; a chat moved twice ends where it ended. */
+    fun movedTo(pane: String): String? {
+        val seen = HashSet<String>()
+        var to = moves[pane]
+        while (to != null && seen.add(to)) to = moves[to] ?: break
+        return to
+    }
+
+    /** Notes a chat that moved into Herdr Core and moves its pin and mutes
+     *  after it: the new tab takes the old one's place among the pins. */
+    private fun takeMoved(m: HerdrMoved) {
+        moves = moves + (m.fromPane to m.toPane)
+        if (m.toTab.isEmpty()) return
+        val now = pinned
+        val repin = now?.contains(m.fromTab) == true
+        val muteTab = mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
+        val muteSpace = m.toWorkspace.isNotEmpty() && muted?.contains(m.fromWorkspace) == true && muted?.contains(m.toWorkspace) != true
+        if (repin && now != null) {
+            val pins = now.map { if (it == m.fromTab) m.toTab else it }.distinct()
+            pinned = pins
+            putPins(JsonValue.of("tabs" to pins))
+        }
+        if (!muteTab && !muteSpace) return
+        scope.launch {
+            try {
+                if (muteTab) backend.put("/api/herdr/mutes", JsonValue.of("tab" to m.toTab, "muted" to true)).takeIf { it.isOK }?.let { takeMutes(it.json) }
+                if (muteSpace) backend.put("/api/herdr/mutes", JsonValue.of("workspace" to m.toWorkspace, "muted" to true)).takeIf { it.isOK }?.let { takeMutes(it.json) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** Has the computer's Alma move the old herdr's chats into Herdr Core,
+     *  installing or starting Herdr Core first. /ws/herdr says how it goes. */
+    fun migrate() {
+        val begun = (migration ?: HerdrMigration()).begun()
+        migration = begun
+        scope.launch {
+            val message = try {
+                val r = backend.post("/api/herdr/migrate", JsonValue.of())
+                if (r.isOK) {
+                    r.json?.takeIf { it["type"]?.string == "migrate" }?.let { migration = HerdrMigration.from(it) }
+                    return@launch
+                }
+                r.json?.get("error")?.get("message")?.string ?: "The computer answered with HTTP ${r.status}."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                me.yetone.alma.support.ErrorText.of(e, e.toString())
+            }
+            migration = begun.copy(running = false, error = message, finished = true)
+        }
     }
 
     // A pin whose tab the snapshot lacks is only left out of Pinned, never

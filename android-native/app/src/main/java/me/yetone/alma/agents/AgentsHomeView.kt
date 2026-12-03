@@ -138,6 +138,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
     var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
     var pinnedFolded by remember { mutableStateOf(Defaults.bool("agents.pinnedFolded")) }
+    // The pairings whose note about moving into Herdr Core was closed, one per line.
+    var migrateClosed by remember { mutableStateOf(Defaults.string("agents.migrateClosed").orEmpty()) }
     var yesterdayFolded by remember { mutableStateOf(Defaults.bool("agents.yesterdayFolded")) }
     var weekFolded by remember { mutableStateOf(Defaults.bool("agents.weekFolded")) }
     /** The oldest chats fold away until wanted. */
@@ -906,6 +908,25 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 }
             }
             return@AgentListPage
+        }
+
+        // Each computer's note about moving its old herdr chats into Herdr
+        // Core, as at the top of the desktop's agents list.
+        val closed = migrateClosed.split("\n").filter { it.isNotEmpty() }.toSet()
+        val migrating = if (editing) emptyList() else agents?.members.orEmpty().filter { it.model.migration?.shown(it.id in closed) == true }
+        for (m in migrating) {
+            val migration = m.model.migration ?: continue
+            item("migrate-" + m.id) {
+                MigrateNote(
+                    migration, if (agents?.many == true) m.title else null, m.model.snapshot, Modifier.animateItem(),
+                    start = { Haptics.selection(); m.model.migrate() },
+                    close = {
+                        migrateClosed = (closed + m.id).sorted().joinToString("\n")
+                        Defaults.set("agents.migrateClosed", migrateClosed)
+                    },
+                    open = { pane -> nav?.push(AgentRoute.pane(HerdrScope.scoped(pane, m.scope))) },
+                )
+            }
         }
 
         // The chats pinned to the top, in the order they were pinned, from
@@ -2428,6 +2449,54 @@ object AgentAttention {
         val tab = snapshot.tab(id) ?: return null
         if (urgent.any { home(it.tabID, under) == id }) return null
         return id to isWorking(tab, snapshot, under)
+    }
+}
+
+/** One computer's note about moving its old herdr chats into Herdr Core:
+ *  where it stands, the chats that stayed, and the button that starts it. */
+@Composable
+private fun MigrateNote(
+    m: HerdrMigration,
+    computer: String?,
+    snapshot: HerdrSnapshot,
+    modifier: Modifier = Modifier,
+    start: () -> Unit,
+    close: () -> Unit,
+    open: (String) -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = HomeMargin).padding(top = 4.dp, bottom = 14.dp)
+            .clip(shape).background(Theme.Surface.card).border(0.5.dp, Theme.Surface.separator, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (m.running) Spinner(size = 14.dp)
+            Column(Modifier.weight(1f)) {
+                computer?.let { T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 1) }
+                T(m.title, IosFont.subheadline.medium, Theme.Text.primary)
+            }
+            if (!m.running) {
+                Box(Modifier.size(28.dp).clip(CircleShape).pressable { close() }, contentAlignment = Alignment.Center) {
+                    Sym("xmark", 11.dp, Theme.Text.secondary, contentDescription = me.yetone.alma.support.L10n.tr("Close"))
+                }
+            }
+        }
+        m.detail?.let { T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 3) }
+        if (m.showsLeft) {
+            m.left.take(4).forEach { sk ->
+                val pane = snapshot.pane(sk.paneID)
+                val ws = pane?.let { snapshot.workspace(it.workspaceID) }?.label?.takeIf { it.isNotEmpty() }
+                val text = listOfNotNull(ws, sk.title, me.yetone.alma.support.L10n.tr(HerdrMigration.why(sk.reason))).joinToString(" · ")
+                T(
+                    text, IosFont.footnote, Theme.Text.secondary, maxLines = 1,
+                    modifier = if (pane != null) Modifier.fillMaxWidth().pressable { open(sk.paneID) } else Modifier.fillMaxWidth(),
+                )
+            }
+            if (m.left.size > 4) T("+${m.left.size - 4}", IosFont.footnote, Theme.Text.secondary)
+        }
+        m.button?.let { BorderedButton(it, Modifier.padding(top = 6.dp)) { start() } }
     }
 }
 

@@ -1571,3 +1571,21 @@
 "Hold Send, slide up to a phrase and let go to send it." = "按住发送按钮，往上滑到某个短句，松手就发出去。";
 "Restore Defaults" = "恢复默认";
 "Quick Phrases" = "快捷短句";
+
+/* Moving the old herdr's chats into Herdr Core (AgentMigration.swift) */
+"Moving to Herdr Core… %lld/%lld" = "正在迁移到 Herdr Core… %lld/%lld";
+"Couldn't move to Herdr Core" = "迁移到 Herdr Core 失败";
+"Every chat is on Herdr Core" = "所有对话都已在 Herdr Core";
+"%lld chats will move to Herdr Core" = "还有 %lld 个对话会移到 Herdr Core";
+"%lld chats can't move to Herdr Core" = "%lld 个对话无法移到 Herdr Core";
+"Moved %lld to Herdr Core" = "已迁移 %lld 个到 Herdr Core";
+"%lld chats are on the old herdr" = "%lld 个对话还在旧版 herdr";
+"Each moves once it has been idle for a few minutes." = "每个对话空闲几分钟后会自己移过去。";
+"%lld stayed; they can move once they're idle:" = "%lld 个留在原处，空闲后可再迁移：";
+"Herdr Core fits each terminal to the window. Each chat reopens with its conversation." = "Herdr Core 的终端会撑满窗口。每个对话都会带着原来的会话重新打开。";
+"Move the rest" = "迁移剩下的";
+"Move to Herdr Core" = "迁移到 Herdr Core";
+"at work" = "正在工作";
+"running a program" = "正在运行程序";
+"can't reopen its session" = "无法重开会话";
+"didn't move" = "未能迁移";

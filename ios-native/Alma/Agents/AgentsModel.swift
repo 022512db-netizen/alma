@@ -47,6 +47,11 @@ final class AgentsModel {
     /// Herdr Core on the computer while herdr is offline: whether it can be
     /// installed or started from here. nil from an older Alma.
     private(set) var herdrSetup: HerdrSetup?
+    /// Where moving the old herdr's chats into Herdr Core stands; nil from
+    /// an Alma that can't move them (AgentMigration.swift).
+    var migration: HerdrMigration?
+    /// Chats that moved into Herdr Core: old pane id → new one.
+    var moves: [String: String] = [:]
     private(set) var snapshot = HerdrSnapshot.empty
     /// The socket is open and has said hello — or was, less than
     /// `dropGrace` ago and is redialling. The Mac's own relay link drops now
@@ -393,6 +398,11 @@ final class AgentsModel {
             }
         case "pins":
             takePins(j)
+        case "migrate":
+            let m = HerdrMigration(j)
+            if m != migration { migration = m }
+        case "moved":
+            if let m = HerdrMoved(j) { takeMoved(m) }
         case "archived":
             let count = j["count"]?.int ?? 0
             if count != archivedCount { archivedCount = count }
@@ -937,6 +947,27 @@ final class AgentsModel {
         }
         pinned = next
         try await putPins(["tab": .string(tabID), "pinned": .bool(on)])
+    }
+
+    /// Notes a chat that moved into Herdr Core and moves its pin and mutes
+    /// after it: the new tab takes the old one's place among the pins.
+    func takeMoved(_ m: HerdrMoved) {
+        moves[m.fromPane] = m.toPane
+        guard !m.toTab.isEmpty else { return }
+        let repin = pinned?.contains(m.fromTab) == true
+        var pins: [String] = []
+        for id in pinned ?? [] {
+            let id = id == m.fromTab ? m.toTab : id
+            if !pins.contains(id) { pins.append(id) }
+        }
+        let muteTab = mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
+        let muteSpace = !m.toWorkspace.isEmpty && muted?.contains(m.fromWorkspace) == true && muted?.contains(m.toWorkspace) != true
+        guard repin || muteTab || muteSpace else { return }
+        Task {
+            if repin { try? await setPins(pins) }
+            if muteTab, let r = try? await backend.put("/api/herdr/mutes", json: ["tab": .string(m.toTab), "muted": .bool(true)]), r.isOK { takeMutes(r.json) }
+            if muteSpace, let r = try? await backend.put("/api/herdr/mutes", json: ["workspace": .string(m.toWorkspace), "muted": .bool(true)]), r.isOK { takeMutes(r.json) }
+        }
     }
 
     /// Replaces the whole list: pins of tabs that are gone left out, or the

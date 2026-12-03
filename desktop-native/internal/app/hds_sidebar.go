@@ -688,6 +688,15 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 				a.hdsOpenArchive(sel)
 			}
 		}
+		// The note about moving into Herdr Core, back after it was closed
+		// while the old herdr still holds chats (X: @Orz_C).
+		if sel.Host != nil && sel.Store != nil && s.hdsMigrateClosed(sel.Host.ID) && sel.State.Migration.CanStart() {
+			if hdsPopItem(c, p, "migrate", hdsILayers, i18n.T("herdr.migrate.start", "Move to Herdr Core"), p.Foreground, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				s.migrateClosed[sel.Host.ID] = false
+				artPrefSet("alma.herdr.migrateClosed."+sel.Host.ID, "")
+			}
+		}
 		group := i18n.T("herdr.sidebar.groupByWorkspace", "Group by workspace")
 		if s.byWorkspace {
 			group = i18n.T("herdr.sidebar.groupByStatus", "Group by status")
