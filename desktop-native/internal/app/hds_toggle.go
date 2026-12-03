@@ -44,6 +44,20 @@ func hdsSideOf(route string) int {
 	return hdsSideHerdr
 }
 
+// hdsHasOtherComputer says whether a computer other than this one is
+// remembered, whose screen the Remote Desktop side could show.
+func (a *App) hdsHasOtherComputer() bool {
+	if a.hds.reg == nil {
+		return false
+	}
+	for _, h := range a.hds.reg.State().Hosts {
+		if h.Remote {
+			return true
+		}
+	}
+	return false
+}
+
 // hdsThumbAt is where the thumb is now, 0 on the first tab (Alma) to the
 // last (Remote Desktop); side is the tab's place.
 // Kept on the app, not the element: each sidebar builds its own toggle,
@@ -126,8 +140,17 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
 			{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
 		}
+		if side != hdsSideScreen && !r.hdsHasOtherComputer() {
+			// Only this computer: Remote Desktop would show the screen in
+			// front of you, so its tab waits for a second computer
+			// (Discord: Kayphoon). Kept while it is the side shown.
+			segs = segs[:2]
+		}
 		if !a.hdsHerdrOn() { // hds_off.go: Alma and Remote Desktop only
 			segs = append(segs[:1], segs[2:]...)
+		}
+		if len(segs) < 2 { // Alma alone: nothing to switch to
+			return
 		}
 		n := len(segs)
 		pos := 0 // the shown side's place among the tabs

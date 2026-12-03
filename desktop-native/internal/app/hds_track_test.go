@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -74,9 +75,11 @@ func TestHdsSwitcherTrack(t *testing.T) {
 func TestHdsSwitcherHugsLeft(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+		hdsNoOtherComputer(t)
 		a := New()
 		a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
 		a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": on}}
+		a.navigate(a.hdsScreenPath()) // shown, its tab stays without a second computer
 		tt := ui.NewTester(func(c *ui.Context) {
 			pl := a.palette(c)
 			ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
@@ -110,5 +113,44 @@ func TestHdsSwitcherHugsLeft(t *testing.T) {
 			t.Errorf("track off: Alma tab %v still a third of the width", alma)
 		}
 		a.Close()
+	}
+}
+
+// hdsNoOtherComputer makes the remembered computers an empty list.
+func hdsNoOtherComputer(t *testing.T) {
+	s := &hoStore{path: filepath.Join(t.TempDir(), hoHostsFile), sealer: x3FakeSealer{ok: true}, now: time.Now}
+	prev := hoStoreFn
+	hoStoreFn = func() *hoStore { return s }
+	t.Cleanup(func() { hoStoreFn = prev })
+}
+
+// Kayphoon: with only this computer, Remote Desktop would show the screen
+// you are looking at, so the toggle has no Desktop tab until a second
+// computer is added; Herdr off as well, Alma alone has no toggle at all.
+func TestHdsDesktopTabNeedsAnotherComputer(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	tt := ui.NewTester(func(c *ui.Context) {
+		pl := a.palette(c)
+		ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+	}, 280, 60)
+	for range 4 {
+		tt.Frame()
+	}
+	if _, ok := tt.Find("Herdr"); !ok {
+		t.Fatalf("no Herdr tab; texts %v", tt.Texts())
+	}
+	if _, ok := tt.Find("Desktop"); ok {
+		t.Fatal("a Desktop tab with only this computer")
+	}
+	a.settingsTree = map[string]any{"general": map[string]any{"herdrEnabled": false}}
+	for range 4 {
+		tt.Frame()
+	}
+	if _, ok := tt.Find("Alma"); ok {
+		t.Fatalf("a toggle with Alma alone; texts %v", tt.Texts())
 	}
 }

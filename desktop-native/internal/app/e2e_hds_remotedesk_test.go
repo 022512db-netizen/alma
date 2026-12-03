@@ -136,13 +136,13 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	}
 	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p2"))
 	e.wait(t, "back in this computer's chat", func() bool { return a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p2") })
-	// The Desktop tab: this computer's screen.
-	if err := tt.Click("Desktop"); err != nil {
-		t.Fatal(err)
+	// No Desktop tab while this is the only computer (Discord: Kayphoon):
+	// it would show the screen in front of you. It comes with the other
+	// computer, below.
+	e.idle(500 * time.Millisecond)
+	if _, ok := tt.Find("Desktop"); ok {
+		t.Fatal("a Desktop tab with only this computer")
 	}
-	e.wait(t, "Desktop tab", func() bool { return a.cvRoute() == herdr.ScreenRoute(herdr.LocalHostID) })
-	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p2"))
-	e.wait(t, "back again", func() bool { return a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p2") })
 	// The Alma side on this computer's chat: no button there either.
 	if err := tt.Click("Alma"); err != nil {
 		t.Fatal(err)
