@@ -422,9 +422,9 @@ struct ComposerView: View {
                 // it grows up from the field's top edge without moving the
                 // field or the list. Nothing tints the field's part of it
                 // (nor the whole, slid up to cancel): card and field read as
-                // one continuous pane, the hairline the only seam.
+                // one continuous pane, the rim the only seam.
                 Color.clear
-                    .personalGlass(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
+                    .composerGlass(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
                     .padding(.top, -holdLift)
                     .allowsHitTesting(false)
             }

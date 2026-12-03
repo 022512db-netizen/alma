@@ -35,6 +35,19 @@ extension View {
         modifier(PersonalGlass(shape: shape, weight: weight, shadow: shadow))
     }
 
+    /// The chat composer: the system's Liquid Glass (iOS 26.1+), as WeChat's
+    /// bar and the chrome around it (status capsules, the jump to the end)
+    /// wear it: the transcript running under it shows through, bent at the
+    /// rim, where a solid card cut it off. Not interactive: the composer's
+    /// own gestures (hold to talk, swipes) own its touches. Before 26.1,
+    /// Magpie's card. (AnyView and 26.1 for the reason FloatingChrome gives.)
+    func composerGlass<S: InsettableShape>(_ shape: S) -> AnyView {
+        if #available(iOS 26.1, *) {
+            return AnyView(glassEffect(.regular, in: shape))
+        }
+        return AnyView(personalGlass(shape))
+    }
+
     /// The raised white chip: a selected segment, an action's verb.
     func personalChip<S: Shape>(_ shape: S) -> some View {
         background {
