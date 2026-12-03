@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -828,6 +829,85 @@ class AppModel {
             if (!isActive || desktopRestarting != restart) return@launch
             desktopRestarting = null
             refreshDesktopUpdate()
+        }
+    }
+
+    /** What Update All came to on one computer. */
+    enum class DeviceUpdateOutcome { Restarting, UpToDate, AskedOnComputer, Unsupported, Unreachable, Failed }
+
+    data class UpdateAllProgress(val done: Int, val total: Int)
+
+    /** Update All under way: how many computers are through of how many. */
+    var updatingAll by mutableStateOf<UpdateAllProgress?>(null); private set
+
+    /**
+     * Brings every paired computer to its newest Alma at once, instead of one
+     * at a time from each one's own Settings (Discord: Been): each looks for
+     * its update, downloads it and restarts into it, side by side. The
+     * computer on screen is then followed through its restart as from its
+     * own row. Port of AppModel.updateAllDevices (iOS).
+     */
+    suspend fun updateAllDevices(): List<DeviceUpdateOutcome> {
+        if (updatingAll != null) return emptyList()
+        val outcomes = ArrayList<DeviceUpdateOutcome>()
+        val targets = ArrayList<Pair<String, AlmaApi>>()
+        for (p in pairings) {
+            val main = api
+            if (p.id == pairing?.id && main != null) targets += p.id to main
+            else peerBackends[p.id]?.let { targets += p.id to AlmaApi(it, p.id) } ?: outcomes.add(DeviceUpdateOutcome.Unreachable)
+        }
+        updatingAll = UpdateAllProgress(outcomes.size, outcomes.size + targets.size)
+        coroutineScope {
+            val jobs = targets.map { (id, a) ->
+                async {
+                    val (o, from) = updateComputer(a)
+                    outcomes += o
+                    updatingAll = updatingAll?.let { it.copy(done = it.done + 1) }
+                    if (o == DeviceUpdateOutcome.Restarting && id == pairing?.id) {
+                        val restart = DesktopRestart(from, Instant.now())
+                        desktopRestarting = restart
+                        followDesktopRestart(restart)
+                    }
+                }
+            }
+            jobs.forEach { it.await() }
+        }
+        updatingAll = null
+        if (desktopRestarting == null) refreshDesktopUpdate()
+        return outcomes
+    }
+
+    /** One computer through Update All, and the version it ran. */
+    private suspend fun updateComputer(api: AlmaApi): Pair<DeviceUpdateOutcome, String?> {
+        var u = runCatching { api.desktopUpdate() }.getOrNull() ?: return DeviceUpdateOutcome.Unreachable to null
+        val from = u.current
+        if (!u.supported) return DeviceUpdateOutcome.Unsupported to from
+        if (!u.ready && !u.available && !u.downloading) {
+            val r = runCatching { api.checkDesktopUpdate() }.getOrNull() ?: return DeviceUpdateOutcome.Unreachable to from
+            if (r.first == "error") return DeviceUpdateOutcome.Failed to from
+            u = runCatching { api.desktopUpdate() }.getOrNull() ?: return DeviceUpdateOutcome.Unreachable to from
+        }
+        // A check may start the download on its own; one it doesn't is fired
+        // here (its answer comes only when it is done) and followed.
+        val deadline = android.os.SystemClock.elapsedRealtime() + 20 * 60_000
+        var fetching = false
+        while (!u.ready) {
+            if (u.status == "error") return DeviceUpdateOutcome.Failed to from
+            if (u.available && !fetching) {
+                fetching = true
+                scope.launch { runCatching { api.downloadDesktopUpdate() } }
+            } else if (!u.available && !u.downloading && !u.checking) {
+                return DeviceUpdateOutcome.UpToDate to from
+            }
+            if (android.os.SystemClock.elapsedRealtime() > deadline) return DeviceUpdateOutcome.Failed to from
+            delay(2000)
+            runCatching { api.desktopUpdate() }.getOrNull()?.let { u = it }
+        }
+        val s = runCatching { api.installDesktopUpdate() }.getOrNull() ?: return DeviceUpdateOutcome.Unreachable to from
+        return when (s) {
+            "installing" -> DeviceUpdateOutcome.Restarting to from
+            "not-ready", "error" -> DeviceUpdateOutcome.Failed to from
+            else -> DeviceUpdateOutcome.AskedOnComputer to from
         }
     }
 

@@ -779,6 +779,96 @@ final class AppModel {
         }
     }
 
+    // MARK: Updating every paired computer
+
+    /// What Update All came to on one computer.
+    enum DeviceUpdateOutcome: Equatable, Sendable {
+        case restarting, upToDate, askedOnComputer, unsupported, unreachable, failed
+    }
+
+    struct UpdateAllProgress: Equatable {
+        var done: Int
+        var total: Int
+    }
+
+    /// Update All under way: how many computers are through of how many.
+    private(set) var updatingAll: UpdateAllProgress?
+
+    /// Brings every paired computer to its newest Alma at once, instead of
+    /// one at a time from each one's own Settings (Discord: Been): each
+    /// looks for its update, downloads it and restarts into it, side by
+    /// side. The computer on screen is then followed through its restart as
+    /// from its own row.
+    func updateAllDevices() async -> [DeviceUpdateOutcome] {
+        guard updatingAll == nil else { return [] }
+        var targets: [(id: String, api: AlmaAPI)] = []
+        var outcomes: [DeviceUpdateOutcome] = []
+        for p in pairings {
+            if p.id == pairing?.id, let api {
+                targets.append((p.id, api))
+            } else if let b = peerBackends[p.id] {
+                targets.append((p.id, AlmaAPI(backend: b, scope: p.id)))
+            } else {
+                outcomes.append(.unreachable)
+            }
+        }
+        updatingAll = UpdateAllProgress(done: outcomes.count, total: outcomes.count + targets.count)
+        // Side by side: every computer starts at once, then each is waited for.
+        var running: [(id: String, task: Task<(DeviceUpdateOutcome, String?), Never>)] = []
+        for target in targets {
+            let api = target.api
+            running.append((target.id, Task { await Self.updateComputer(api) }))
+        }
+        for item in running {
+            let (o, from) = await item.task.value
+            outcomes.append(o)
+            updatingAll?.done += 1
+            if o == .restarting, item.id == pairing?.id {
+                let restart = DesktopRestart(from: from, at: .now)
+                desktopRestarting = restart
+                followDesktopRestart(restart)
+            }
+        }
+        updatingAll = nil
+        if desktopRestarting == nil { await refreshDesktopUpdate() }
+        return outcomes
+    }
+
+    /// One computer through Update All, and the version it ran.
+    private static func updateComputer(_ api: AlmaAPI) async -> (DeviceUpdateOutcome, String?) {
+        guard var u = try? await api.desktopUpdate() else { return (.unreachable, nil) }
+        let from = u.current
+        guard u.supported else { return (.unsupported, from) }
+        if !u.ready, !u.available, !u.downloading {
+            guard let r = try? await api.checkDesktopUpdate() else { return (.unreachable, from) }
+            if r.status == "error" { return (.failed, from) }
+            guard let v = try? await api.desktopUpdate() else { return (.unreachable, from) }
+            u = v
+        }
+        // A check may start the download on its own; one it doesn't is
+        // fired here (its answer comes only when it is done) and followed.
+        let deadline = ContinuousClock.now + .seconds(20 * 60)
+        var fetching = false
+        while !u.ready {
+            if u.status == "error" { return (.failed, from) }
+            if u.available, !fetching {
+                fetching = true
+                Task { try? await api.downloadDesktopUpdate() }
+            } else if !u.available, !u.downloading, !u.checking {
+                return (.upToDate, from)
+            }
+            if ContinuousClock.now > deadline { return (.failed, from) }
+            try? await Task.sleep(for: .seconds(2))
+            if let v = try? await api.desktopUpdate() { u = v }
+        }
+        guard let s = try? await api.installDesktopUpdate() else { return (.unreachable, from) }
+        switch s {
+        case "installing": return (.restarting, from)
+        case "not-ready", "error": return (.failed, from)
+        default: return (.askedOnComputer, from)
+        }
+    }
+
     /// Asks the computer every two seconds until it is back from the
     /// restart: nothing else would. Through the relay the phone's own link
     /// may outlive the computer's restart, so no connect or resume comes to

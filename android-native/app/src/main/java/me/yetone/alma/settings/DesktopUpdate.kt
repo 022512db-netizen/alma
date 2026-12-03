@@ -98,6 +98,62 @@ fun DesktopUpdateRows(app: AppModel) {
     }
 }
 
+/** Update All, under the list of paired computers: every one of them updated at once, then what came of it. */
+@Composable
+fun UpdateAllDevicesRow(app: AppModel) {
+    var confirming by remember { mutableStateOf(false) }
+    var summary by remember { mutableStateOf<String?>(null) }
+    val p = app.updatingAll
+    IosRow(onClick = if (p != null) null else ({ Haptics.selection(); confirming = true })) {
+        IosLabel("Update All Devices", "arrow.down.circle", IosFont.body, if (p != null) Sys.tertiaryLabel else Theme.Text.primary, listRow = true)
+        Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
+        if (p != null) {
+            Spinner(SpinnerSize.small)
+            Spacer(Modifier.width(SettingsGrid.inlineGapX))
+            T("${p.done}/${p.total}", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+        }
+    }
+    if (confirming) {
+        IosConfirmationDialog(
+            title = "Update Alma on all your devices?",
+            message = "Each one downloads its update and restarts on it. A reply being written there stops.",
+            buttons = listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Update All") {
+                    app.scope.launch {
+                        val outcomes = app.updateAllDevices()
+                        if (outcomes.isEmpty()) return@launch
+                        Haptics.notify(Haptics.Notify.Success)
+                        summary = updateAllSummary(outcomes)
+                    }
+                },
+            ),
+            onDismiss = { confirming = false },
+        )
+    }
+    summary?.let { m ->
+        IosAlert(
+            title = "Update All Devices",
+            message = m,
+            buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
+            onDismiss = { summary = null },
+        )
+    }
+}
+
+internal fun updateAllSummary(outcomes: List<AppModel.DeviceUpdateOutcome>): String {
+    fun n(o: AppModel.DeviceUpdateOutcome) = outcomes.count { it == o }
+    val lines = ArrayList<String>()
+    fun add(o: AppModel.DeviceUpdateOutcome, key: String) { if (n(o) > 0) lines += me.yetone.alma.support.L10n.format(key, n(o)) }
+    add(AppModel.DeviceUpdateOutcome.Restarting, "%d restarting to update")
+    add(AppModel.DeviceUpdateOutcome.UpToDate, "%d already up to date")
+    add(AppModel.DeviceUpdateOutcome.AskedOnComputer, "%d asking on the computer first")
+    add(AppModel.DeviceUpdateOutcome.Unsupported, "%d can't be updated from the phone")
+    add(AppModel.DeviceUpdateOutcome.Unreachable, "%d couldn't be reached")
+    add(AppModel.DeviceUpdateOutcome.Failed, "%d couldn't update")
+    return lines.joinToString("\n")
+}
+
 /**
  * The phone's Restart Now / Cancel before it restarts the computer's Alma,
  * then what came of it.

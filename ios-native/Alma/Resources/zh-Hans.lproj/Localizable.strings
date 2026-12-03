@@ -1501,3 +1501,15 @@
 "needs you" = "等你处理";
 "Desktop Layout" = "以电脑版显示";
 "Mobile Layout" = "以手机版显示";
+
+/* Settings: Update All Devices */
+"Update All Devices" = "更新全部设备";
+"Update Alma on all your devices?" = "更新所有设备上的 Alma？";
+"Update All" = "全部更新";
+"Each one downloads its update and restarts on it. A reply being written there stops." = "每台设备会下载更新并重启到新版本，正在写的回复会停止。";
+"%lld restarting to update" = "%lld 台正在重启更新";
+"%lld already up to date" = "%lld 台已是最新版本";
+"%lld asking on the computer first" = "%lld 台需要在电脑上确认";
+"%lld can't be updated from the phone" = "%lld 台无法从手机更新";
+"%lld couldn't be reached" = "%lld 台连接不上";
+"%lld couldn't update" = "%lld 台更新失败";

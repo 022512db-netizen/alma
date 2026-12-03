@@ -1275,3 +1275,15 @@
 "The computer's voice took too long." = "电脑那边的语音太久没有回应。";
 "Not connected to the computer." = "没有连上电脑。";
 "This phone has no text-to-speech voice for this language to read it instead." = "这台手机也没有这种语言的系统朗读语音可以代读（可在系统设置 → 文字转语音里安装）。";
+
+/* Settings: Update All Devices */
+"Update All Devices" = "更新全部设备";
+"Update Alma on all your devices?" = "更新所有设备上的 Alma？";
+"Update All" = "全部更新";
+"Each one downloads its update and restarts on it. A reply being written there stops." = "每台设备会下载更新并重启到新版本，正在写的回复会停止。";
+"%lld restarting to update" = "%lld 台正在重启更新";
+"%lld already up to date" = "%lld 台已是最新版本";
+"%lld asking on the computer first" = "%lld 台需要在电脑上确认";
+"%lld can't be updated from the phone" = "%lld 台无法从手机更新";
+"%lld couldn't be reached" = "%lld 台连接不上";
+"%lld couldn't update" = "%lld 台更新失败";

@@ -226,9 +226,10 @@ private fun SettingsRoot(
                         }
                     }
                 }
-                IosRow(onClick = add, separator = false) {
+                IosRow(onClick = add, separator = pairings.size > 1) {
                     IosLabel("Add a Device", "plus", IosFont.body, Theme.Text.primary, listRow = true)
                 }
+                if (pairings.size > 1) UpdateAllDevicesRow(app)
             }
 
             if (current != null) {
