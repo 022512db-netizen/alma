@@ -138,6 +138,10 @@ import { BoardService } from './board/board';
 import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
 import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
+import { LeadService } from './lead/lead';
+import { registerLeadRoutes } from './lead/routes';
+import { isLeadThread, setLeadThreadCheck } from './lead/gate';
+import { HANDOFF_SUMMARY_SYSTEM } from './lead/core';
 import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
@@ -3956,8 +3960,15 @@ function goNativeRemoteAllows(kind: string, cfg: Record<string, unknown>): boole
     return !!remote && Array.isArray(remote.kinds) && remote.kinds.includes(kind);
 }
 
+/** Leads (docs/lead.md): conversations that direct threads; set when the routes are. */
+let leadService: LeadService | null = null;
+/** A lead chat's tools: it thinks, asks and delegates; the threads do the work. */
+const LEAD_TOOL_KEYS = ['Bash', 'BashOutput', 'Skill', 'WebSearch', 'WebFetch', 'AskUserQuestion'] as const;
+
 function goNativeBashConfig(threadId: string): { bash?: Record<string, unknown> } {
     if (process.env.ALMA_GO_NATIVE_BASH === '0') return {};
+    // A lead chat's Bash goes through Node's, where the lead's limit is (electron/lead/gate.ts).
+    if (isLeadThread(threadId)) return {};
     try {
         if (secretsService.list().length > 0) return {};
         const shell = getShellInfo();
@@ -9121,6 +9132,105 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         registerSwarmRoutes(this.app, swarms);
         swarms.start();
+        // Leads: a conversation directing threads in Alma and in herdr, here and on other computers (docs/lead.md).
+        const textOf = (parts: unknown): string =>
+            (Array.isArray(parts) ? parts : [])
+                .filter((p): p is { type: string; text: string } => !!p && (p as { type?: unknown }).type === 'text' && typeof (p as { text?: unknown }).text === 'string')
+                .map(p => p.text)
+                .join('\n')
+                .trim();
+        const leads = new LeadService({
+            file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json'),
+            host: {
+                thread: threadId => {
+                    const t = databaseService.getThreadById(threadId);
+                    if (!t) return null;
+                    const ws = t.workspaceId ? databaseService.getWorkspaceById(t.workspaceId) : undefined;
+                    return { id: t.id, title: t.title || '', projectId: t.workspaceId ?? null, cwd: ws && !ws.remoteHostId && !ws.isTemporary ? ws.path : null };
+                },
+                createThread: (title, opts) => {
+                    const project = opts.projectId ? databaseService.getWorkspaceById(opts.projectId) : undefined;
+                    const thread = databaseService.createThread(title, opts.model, (project ?? databaseService.getOrCreateDefaultWorkspace()).id);
+                    this.broadcastThreadSync('thread_created', databaseService.getThreadById(thread.id) ?? thread);
+                    return thread.id;
+                },
+                sendAlma: (threadId, text, opts) => this.threadSendCore(threadId, { text, ...opts }),
+                almaStatus: threadId => {
+                    const t = databaseService.getThreadById(threadId);
+                    if (!t) return null;
+                    const st = this.threadRunStatusOf(t, { includeReply: true, ignoreShells: false }) as { state: string; reply?: { text?: string } | null };
+                    return { state: st.state, reply: st.reply?.text ?? null, answered: !!st.reply };
+                },
+                waitsOnUser: threadId => threadWaitsOnUser(threadId),
+                almaMessages: (threadId, limit) => {
+                    const t = databaseService.getThreadById(threadId);
+                    if (!t) return null;
+                    const activePath = Array.isArray(t.metadata?.activePath) ? (t.metadata.activePath as string[]) : [];
+                    const out: { role: string; text: string }[] = [];
+                    for (let i = activePath.length - 1; i >= 0 && out.length < limit; i--) {
+                        const row = databaseService.getMessageById(activePath[i]) as
+                            | { parentToolCallId?: string | null; message?: { role?: string; parts?: unknown } | null }
+                            | undefined;
+                        if (!row || row.parentToolCallId) continue;
+                        const role = row.message?.role;
+                        if (role !== 'user' && role !== 'assistant') continue;
+                        const text = textOf(row.message?.parts);
+                        if (text) out.push({ role, text });
+                    }
+                    return out.reverse();
+                },
+                leadTurn: async (threadId, text) => {
+                    if (this.threadBusy(threadId, 'lead report') || this.threadSendsInFlight.has(threadId)) return 'busy';
+                    const model = await this.resolveAutomatedTurnModel(threadId, 'Lead');
+                    if (!model) return 'failed';
+                    const settings = this.interactiveTurnSettingsFor(threadId) ?? {};
+                    void this.generateChatResponse(
+                        threadId,
+                        model,
+                        { role: 'user', parts: [{ type: 'text', text }] },
+                        { source: 'lead-report', userMessageMetadata: { automated: true, leadReport: true }, ...settings }
+                    ).catch(err => console.error(`[Lead] report turn in ${threadId} failed:`, err));
+                    return 'started';
+                },
+                notice: (threadId, text) => {
+                    const r = this.threadNoticeCore(threadId, { text });
+                    if (r.status >= 400) console.warn('[Lead] notice:', r.body);
+                },
+                herdr: () => boardHerdrHost(),
+                herdrMessages: async (pane, limit) => (await boardHerdrHost()?.messages(pane, limit)) ?? null,
+                computers: async () => {
+                    if (!iabNativeHost.isConnected()) return [];
+                    const r = await iabNativeHost.request('herdr-computers', {});
+                    const list = (r.body as { computers?: { id: string; label: string; state: string }[] })?.computers;
+                    return Array.isArray(list) ? list.map(c => ({ id: c.id, label: c.label, state: c.state })) : [];
+                },
+                remote: async (computerId, method, p, body) => {
+                    if (!iabNativeHost.isConnected())
+                        return { status: 503, body: { error: { message: "other computers are reached through the Alma desktop app, which isn't connected" } } };
+                    return iabNativeHost.request('herdr-remote', { host: computerId, method, path: `/api/herdr/${p}`, body });
+                },
+                installedAgents: async () => (['claude', 'codex', 'pi', 'agy'] as const).filter(a => agentInstalled(a)),
+                defaultAgent: () =>
+                    defaultHerdrAgent(
+                        parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId,
+                        id => databaseService.getProviderByIdFromDatabaseOnly(id),
+                        agentInstalled
+                    ),
+                summarize: async transcript => {
+                    const toolModelResult = await getEffectiveToolModel();
+                    const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
+                    const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId) : null;
+                    if (!aiModel) return null;
+                    const result = await generateText({ model: aiModel, abortSignal: AbortSignal.timeout(45_000), system: HANDOFF_SUMMARY_SYSTEM, prompt: transcript });
+                    return result.text?.trim() || null;
+                },
+                changed: refs => this.broadcastThreadSync('lead_changed', { refs }),
+            },
+        });
+        leadService = leads;
+        setLeadThreadCheck(threadId => leads.isLeadThread(threadId));
+        registerLeadRoutes(this.app, leads);
+        leads.start();
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
         // The herdr skill hands coding work to herdr: offered only while herdr answers here.
@@ -25738,6 +25848,21 @@ ${memoryList}`;
                 opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
         } catch (err) {
             console.warn('[Personal] context failed:', err);
+        }
+
+        // Lead mode (docs/lead.md): the chat directs threads, so its turns get the
+        // lead's tools (Bash limited to `alma` and text filters) and its roster.
+        try {
+            const leadCtx = leadService?.contextFor(threadId);
+            if (leadCtx)
+                opts = {
+                    ...opts,
+                    toolKeys: [...LEAD_TOOL_KEYS],
+                    enabledMCPServerIds: [],
+                    ephemeralContext: opts?.ephemeralContext ? `${leadCtx}\n\n${opts.ephemeralContext}` : leadCtx,
+                };
+        } catch (err) {
+            console.warn('[Lead] context failed:', err);
         }
 
         // Step 1: If new message mode, save the user message to the database

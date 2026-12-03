@@ -57,6 +57,7 @@ import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type Task
 import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
 import { PiLiveFollow, piSessionIdOf, syncPiLiveExtension } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
+import { LEAD_SKILL, LEAD_SKILL_NAME } from '../lead/skill';
 import { probeCodexNoDaemon } from './codex-no-daemon';
 import {
     HerdrTaskWatches,
@@ -1165,6 +1166,22 @@ export class HerdrService {
         if ('error' in found) return null;
         try {
             return lastReply(found.transcript.readBefore(-1, 60).items);
+        } catch {
+            return null;
+        }
+    }
+
+    /** A chat's latest conversation lines (user and assistant), oldest first, or null. */
+    async messagesOf(paneId: string, limit: number): Promise<{ role: string; text: string }[] | null> {
+        await this.prepareTranscript(paneId);
+        const found = this.transcriptFor(paneId);
+        if ('error' in found) return null;
+        try {
+            return found.transcript
+                .readBefore(-1, Math.min(limit * 4, 400))
+                .items.filter(i => (i.kind === 'user' || i.kind === 'assistant') && i.text?.trim())
+                .map(i => ({ role: i.kind, text: i.text! }))
+                .slice(-limit);
         } catch {
             return null;
         }
@@ -2850,6 +2867,8 @@ export interface BoardHerdrHost {
     call(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
     /** A chat's final words in its latest turn, or null. */
     lastReply(paneId: string): Promise<string | null>;
+    /** A chat's latest user and assistant lines, oldest first, or null. */
+    messages(paneId: string, limit: number): Promise<{ role: string; text: string }[] | null>;
     /** The personal agent's main conversation (the follower of a board's chats), or null. */
     mainThread(): string | null;
 }
@@ -2866,6 +2885,7 @@ export function boardHerdrHost(): BoardHerdrHost | null {
         join: listener => svc.hub.join(listener).leave,
         start: async (body, followTask) => (await startHerdrTask(svc, options, openedFile, body, followTask)).result,
         lastReply: paneId => svc.lastReplyOf(paneId),
+        messages: (paneId, limit) => svc.messagesOf(paneId, limit),
         call: (method, params, timeoutMs) => svc.call(method, params, timeoutMs),
         mainThread: () => options.mainThread?.() ?? null,
     };
@@ -2894,8 +2914,8 @@ export function syncAgentSkills(on: boolean, dirs?: string[]): string[] {
 }
 
 function syncSkills(on: boolean, dirs: string[]): string[] {
-    if (on) return [...installSendSkill(dirs), ...installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs)];
-    return [...removeManagedSkill(SEND_SKILL_NAME, dirs), ...removeManagedSkill(SWARM_SKILL_NAME, dirs)];
+    if (on) return [...installSendSkill(dirs), ...installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs), ...installManagedSkill(LEAD_SKILL_NAME, LEAD_SKILL, dirs)];
+    return [...removeManagedSkill(SEND_SKILL_NAME, dirs), ...removeManagedSkill(SWARM_SKILL_NAME, dirs), ...removeManagedSkill(LEAD_SKILL_NAME, dirs)];
 }
 
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {

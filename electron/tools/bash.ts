@@ -12,6 +12,7 @@ import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
 import { maybeApplyRtk, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
 import { tagNativeTool } from './nativeTool';
+import { leadBashGate } from '../lead/gate';
 
 /**
  * Detect GitHub PR URLs in bash command output and auto-persist PR info to workspace.
@@ -278,6 +279,12 @@ export const bashTool = tagNativeTool(
             console.log(
                 `[Bash] Execute started: toolCallId=${toolCallId}, hasStreamingInfo=${!!streamingInfo}, hasContext=${!!context}, timeout=${explicitTimeout ?? '(default)'}`
             );
+
+            // A lead chat directs threads; its own shell only runs `alma` and text filters (docs/lead.md).
+            if (!isSubagentExecution) {
+                const leadDenial = leadBashGate(context?.threadId, command);
+                if (leadDenial) throw new ToolPermissionDeniedError(leadDenial);
+            }
 
             await bashApprovalGate(command, cwd, toolCallId, abortSignal);
 

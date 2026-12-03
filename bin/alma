@@ -777,6 +777,8 @@ Usage:
       [--project NAME|ID]              Put the threads that look at its stops in this Alma project
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
+  alma lead start|spawn|wait|send    Lead: this conversation directs threads (Alma chats, coding agents, other computers). See: alma lead help
+  alma lead handoff --to AGENT       Continue this conversation in another agent or on another computer
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
@@ -5185,6 +5187,225 @@ Environment:
     }
 
     // ── board: coding tasks on a kanban, each run in a herdr chat ────
+    if (cmd === 'lead') {
+        // A conversation that directs threads in Alma and herdr (docs/lead.md; the `lead` skill).
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const has = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
+        const usage = `Usage: alma lead <command> (in an Alma chat or a herdr chat; this conversation is the lead)
+  start [--goal "<text>"]                         this conversation leads threads (Alma chats: lead mode on)
+  stop                                            lead mode off (its threads stay listed)
+  goal "<text>"                                   set the goal
+  spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--cwd DIR | --workspace WS | --project ID]
+        [--model M] "<title>" ("<brief>" | --file <path|->)    start a thread; prints its ref
+  send <thread> ("<text>" | --file <path|->)      a follow-up to a thread
+  wait [<thread>…] [--any] [--timeout 9m]         until threads stop (default: all that are running)
+  status [--json]                                 every thread and its state
+  read <thread> [--limit 20]                      a thread's latest messages
+  attach <ref>                                    an existing conversation joins this lead
+  archive <thread> | unarchive <thread>
+  handoff [--to alma|claude|codex|pi|agy] [--computer NAME] [--cwd DIR] ["<note>"]
+                                                  continue this conversation in another agent
+  all                                             every lead
+<thread> is #n, or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
+--lead <ref> names the lead when this is not run in it.`;
+        if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
+            console.log(usage);
+            return;
+        }
+        const pane = herdrChatPane();
+        const self = process.env.ALMA_THREAD_ID ? `alma:${process.env.ALMA_THREAD_ID}` : pane ? `herdr:${pane}` : undefined;
+        const lead = flag('--lead') || self;
+        const needLead = () => {
+            if (!lead) {
+                console.error('Error: run `alma lead` in an Alma chat or a herdr chat, or pass --lead <ref>.');
+                process.exit(1);
+            }
+            return lead;
+        };
+        const call = async (method, p, body) => {
+            let resp;
+            try {
+                resp = await fetch(`${BASE_URL}${p}`, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+                });
+            } catch (err) {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            }
+            const o = await resp.json().catch(() => null);
+            if (!o) {
+                console.error(`Error: HTTP ${resp.status} ${resp.statusText}${resp.status === 404 ? ' (this Alma has no leads yet; update it)' : ''}`);
+                process.exit(1);
+            }
+            if (o.error) {
+                console.error(`Error: ${typeof o.error === 'string' ? o.error : o.error.message}`);
+                process.exit(resp.status === 409 ? 3 : 1);
+            }
+            return o;
+        };
+        const q = o => new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))).toString();
+        const bodyText = () => {
+            const file = flag('--file');
+            if (file !== undefined) return file === '-' ? _fs.readFileSync(0, 'utf8') : _fs.readFileSync(file, 'utf8');
+            return null;
+        };
+        const ago = ms => {
+            const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+            return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
+        };
+        const label = c => `${{ alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', agy: 'agy' }[c.agent] || c.agent}${c.computer ? ` on ${c.computer.label}` : ''}`;
+        const line = c => `#${c.n} ${c.title} — ${label(c)} · ${c.state.replace('_', ' ')} · ${ago(c.updatedAt)}  (${c.ref})${c.archived ? ' [archived]' : ''}`;
+        const durationMs = v => {
+            if (v === undefined) return undefined;
+            const m = /^(\d+(?:\.\d+)?)(ms|s|m|h)?$/.exec(String(v).trim());
+            if (!m) {
+                console.error(`Error: --timeout takes a duration like 90s, 9m or 1h`);
+                process.exit(1);
+            }
+            return Number(m[1]) * { ms: 1, s: 1000, m: 60000, h: 3600000 }[m[2] || 's'];
+        };
+        if (sub === 'start') {
+            const o = await call('POST', '/api/lead/start', { ref: needLead(), goal: flag('--goal') });
+            console.log(`Leading: ${o.title} (${o.ref})${o.goal ? `\nGoal: ${o.goal}` : ''}`);
+            return;
+        }
+        if (sub === 'stop') {
+            await call('POST', '/api/lead/stop', { ref: needLead() });
+            console.log('Lead mode off.');
+            return;
+        }
+        if (sub === 'goal') {
+            const o = await call('POST', '/api/lead/goal', { ref: needLead(), goal: bodyText() ?? rest.join(' ') });
+            console.log(`Goal: ${o.goal || '(none)'}`);
+            return;
+        }
+        if (sub === 'spawn') {
+            const agent = flag('--agent');
+            const computer = flag('--computer');
+            const cwd = flag('--cwd');
+            const workspace = flag('--workspace');
+            const projectId = flag('--project');
+            const model = flag('--model');
+            const file = bodyText();
+            const title = rest.shift();
+            const brief = file ?? rest.join(' ');
+            if (!title || !brief.trim()) {
+                console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--cwd DIR] "<title>" ("<brief>" | --file <path|->)');
+                process.exit(1);
+            }
+            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), agent, computer, cwd: cwd ? _path.resolve(cwd) : undefined, workspace, projectId, model, title, brief });
+            console.log(`Started #${c.n} ${c.title} — ${label(c)} (${c.ref})`);
+            return;
+        }
+        if (sub === 'send') {
+            const child = rest.shift();
+            const text = bodyText() ?? rest.join(' ');
+            if (!child || !text.trim()) {
+                console.error('Usage: alma lead send <thread> ("<text>" | --file <path|->)');
+                process.exit(1);
+            }
+            const o = await call('POST', '/api/lead/send', { lead, child, text });
+            console.log(o.steered ? `Sent to ${child} (it was mid-turn: it reads this now).` : `Sent to ${child}.`);
+            return;
+        }
+        if (sub === 'wait') {
+            const any = has('--any');
+            const total = durationMs(flag('--timeout')) ?? 9 * 60_000;
+            const deadline = Date.now() + total;
+            let o;
+            for (;;) {
+                const left = deadline - Date.now();
+                o = await call('POST', '/api/lead/wait', { lead, children: rest, any, timeoutMs: Math.max(1000, Math.min(left, 280_000)) });
+                if (!o.timedOut || Date.now() >= deadline - 1000) break;
+            }
+            if (!o.children.length) {
+                console.log('No thread is running.');
+                return;
+            }
+            for (const c of o.children) {
+                console.log(line(c));
+                if (c.lastReply && !['working', 'starting'].includes(c.state)) console.log(`  ${c.lastReply.replace(/\n/g, '\n  ')}`);
+            }
+            if (o.timedOut) {
+                console.log(`(timed out; still running: ${o.children.filter(c => ['working', 'starting'].includes(c.state)).map(c => `#${c.n}`).join(' ')})`);
+                process.exit(2);
+            }
+            return;
+        }
+        if (sub === 'status') {
+            const json = has('--json');
+            const o = await call('GET', `/api/lead/status?${q({ ref: needLead() })}`);
+            if (json) {
+                console.log(JSON.stringify(o, null, 2));
+                return;
+            }
+            console.log(`${o.lead.title}${o.lead.active ? ' (lead mode)' : ''}${o.lead.goal ? `\nGoal: ${o.lead.goal}` : ''}`);
+            if (!o.children.length) console.log('No threads yet (alma lead spawn).');
+            for (const c of o.children) console.log(line(c));
+            return;
+        }
+        if (sub === 'read') {
+            const child = rest.shift();
+            if (!child) {
+                console.error('Usage: alma lead read <thread> [--limit 20]');
+                process.exit(1);
+            }
+            const limit = flag('--limit');
+            const o = await call('GET', `/api/lead/read?${q({ child, limit, lead })}`);
+            console.log(`${o.title} (${o.ref}) · ${o.state.replace('_', ' ')}\n\n${o.text || '(no messages)'}`);
+            return;
+        }
+        if (sub === 'attach') {
+            const c = await call('POST', '/api/lead/attach', { lead: needLead(), child: rest[0] });
+            console.log(`Attached #${c.n} ${c.title} — ${label(c)} (${c.ref})`);
+            return;
+        }
+        if (sub === 'archive' || sub === 'unarchive') {
+            const c = await call('POST', '/api/lead/archive', { lead, child: rest[0], archived: sub === 'archive' });
+            console.log(`${sub === 'archive' ? 'Archived' : 'Restored'} #${c.n} ${c.title}`);
+            return;
+        }
+        if (sub === 'handoff') {
+            const from = flag('--from') || self;
+            if (!from) {
+                console.error('Error: run `alma lead handoff` in the conversation to hand off, or pass --from <ref>.');
+                process.exit(1);
+            }
+            const agent = flag('--to') || 'alma';
+            const computer = flag('--computer');
+            const cwd = flag('--cwd');
+            const model = flag('--model');
+            const note = bodyText() ?? rest.join(' ');
+            const o = await call('POST', '/api/lead/handoff', { from, to: { agent, computer, cwd: cwd ? _path.resolve(cwd) : cwd, model }, note });
+            console.log(`Handed off to ${label(o.target)}: ${o.target.title} (${o.target.ref})`);
+            return;
+        }
+        if (sub === 'all') {
+            const o = await call('GET', '/api/lead/all');
+            if (!o.leads.length) console.log('No leads.');
+            for (const l of o.leads)
+                console.log(`${l.title}${l.active ? ' (lead mode)' : ''} — ${l.counts.total} threads, ${l.counts.working} working, ${l.counts.needs_you} need you  (${l.ref})`);
+            return;
+        }
+        console.error(`Unknown: alma lead ${sub}\n\n${usage}`);
+        process.exit(1);
+    }
+
     if (cmd === 'swarm') {
         // A swarm of agents in herdr chats on one board (docs/swarm.md; the `swarm` skill).
         const sub = args[1];

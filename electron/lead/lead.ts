@@ -1,0 +1,1006 @@
+/**
+ * Lead (docs/lead.md): a conversation that directs threads — Alma chats and
+ * coding agents in herdr, here or on another computer — instead of doing
+ * the work. This service keeps who leads what, watches the threads, tells a
+ * lead when its threads stop, and hands conversations off.
+ */
+import { createHash } from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import type { BoardHerdrHost } from '../herdr';
+import {
+    AGENT_LABELS,
+    CODING_AGENTS,
+    almaRef,
+    almaState,
+    childBrief,
+    clip,
+    excerptSummary,
+    handoffBrief,
+    herdrRef,
+    herdrState,
+    isAgent,
+    isStopped,
+    leadContext,
+    openOf,
+    parseRef,
+    reportText,
+    transcriptText,
+    type ChildOrigin,
+    type ChildState,
+    type LeadAgent,
+    type LeadComputer,
+    type LeadOpen,
+    type ParsedRef,
+} from './core';
+
+export class LeadError extends Error {
+    constructor(
+        readonly status: number,
+        message: string
+    ) {
+        super(message);
+    }
+}
+
+export interface LeadMessage {
+    role: string;
+    text: string;
+}
+
+export interface LeadHost {
+    /** An Alma chat's title and project, or null when it is gone. */
+    thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null } | null;
+    createThread(title: string, opts: { projectId?: string | null; model?: string }): string;
+    /** `alma thread send`'s path: a turn in the chat with `text` as its user message. */
+    sendAlma(threadId: string, text: string, opts: { fromThreadId?: string; model?: string }): Promise<{ status: number; body: unknown }>;
+    /** run-status (threadFanout.ts): its state, last reply, and whether anything answered yet. */
+    almaStatus(threadId: string): { state: string; reply: string | null; answered: boolean } | null;
+    waitsOnUser(threadId: string): Promise<boolean>;
+    almaMessages(threadId: string, limit: number): LeadMessage[] | null;
+    /** A turn of an Alma lead with the report as its message; 'busy' while it is mid-turn. */
+    leadTurn(threadId: string, text: string): Promise<'started' | 'busy' | 'failed'>;
+    /** A notice line in an Alma chat (no model call); best effort. */
+    notice(threadId: string, text: string): void;
+    herdr(): BoardHerdrHost | null;
+    herdrMessages(pane: string, limit: number): Promise<LeadMessage[] | null>;
+    computers(): Promise<(LeadComputer & { state: string })[]>;
+    /** /api/herdr/<path> on another computer's Alma (computers.ts). */
+    remote(computerId: string, method: 'GET' | 'POST', p: string, body?: unknown): Promise<{ status: number; body: unknown }>;
+    installedAgents(): Promise<string[]>;
+    defaultAgent(): string;
+    /** The tool model's handoff summary of a transcript, or null. */
+    summarize(transcript: string): Promise<string | null>;
+    changed?(refs: string[]): void;
+}
+
+interface ChildRec {
+    ref: string;
+    n: number;
+    agent: LeadAgent;
+    computer: LeadComputer | null;
+    title: string;
+    origin: ChildOrigin;
+    brief: string;
+    createdAt: number;
+    archived: boolean;
+    lastState: ChildState | '';
+    /** The state last handed to the lead ('' = armed: the next stop is told). */
+    reportedState: string;
+}
+
+interface LeadRec {
+    ref: string;
+    title: string;
+    goal: string;
+    active: boolean;
+    createdAt: number;
+    updatedAt: number;
+    children: ChildRec[];
+}
+
+interface HandoffRec {
+    from: string;
+    to: string;
+    agent: LeadAgent;
+    fromAgent: LeadAgent;
+    computer: LeadComputer | null;
+    title: string;
+    fromTitle: string;
+    note: string;
+    at: number;
+}
+
+interface Store {
+    version: 1;
+    leads: Record<string, LeadRec>;
+    handoffs: HandoffRec[];
+}
+
+export interface ChildView {
+    ref: string;
+    n: number;
+    agent: LeadAgent;
+    kind: 'alma' | 'herdr';
+    computer: LeadComputer | null;
+    title: string;
+    origin: ChildOrigin;
+    state: ChildState;
+    lastReply: string | null;
+    updatedAt: number;
+    archived: boolean;
+    open: LeadOpen;
+}
+
+export interface LeadInfo {
+    ref: string;
+    title: string;
+    goal: string;
+    active: boolean;
+    createdAt: number;
+    open: LeadOpen;
+}
+
+export interface LinkRef {
+    ref: string;
+    agent: LeadAgent;
+    kind: 'alma' | 'herdr';
+    computer: LeadComputer | null;
+    title: string;
+    at: number;
+    open: LeadOpen;
+}
+
+interface Live {
+    state: ChildState;
+    lastReply: string | null;
+    updatedAt: number;
+    title?: string;
+}
+
+const TICK_MS = 5_000;
+const COALESCE_MS = 8_000;
+const FRESH_MS = 90_000;
+const WAIT_MAX_MS = 280_000;
+const HANDOFFS_MAX = 2_000;
+const CHILDREN_MAX = 60;
+const REPLY_MAX = 600;
+
+const finishedClass = (s: string) => (s === 'done' || s === 'idle' ? 'finished' : s);
+
+export interface LeadServiceOptions {
+    file: string;
+    host: LeadHost;
+    now?: () => number;
+    tickMs?: number;
+}
+
+export class LeadService {
+    private store: Store = { version: 1, leads: {}, handoffs: [] };
+    private live = new Map<string, Live>();
+    /** When a herdr thread was last asked to start or given a message. */
+    private freshAt = new Map<string, number>();
+    private pendingReports = new Map<string, { refs: Set<string>; since: number }>();
+    private tick: NodeJS.Timeout | null = null;
+    private ticking = false;
+    private computersCache: { at: number; list: (LeadComputer & { state: string })[] } | null = null;
+
+    constructor(private readonly options: LeadServiceOptions) {
+        this.load();
+    }
+
+    private get host() {
+        return this.options.host;
+    }
+    private now() {
+        return this.options.now?.() ?? Date.now();
+    }
+
+    // ── Store ────────────────────────────────────────────────────────
+
+    private load(): void {
+        try {
+            const raw = JSON.parse(fs.readFileSync(this.options.file, 'utf8')) as Partial<Store>;
+            if (raw && typeof raw === 'object' && raw.leads && typeof raw.leads === 'object')
+                this.store = { version: 1, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') console.warn('[lead] load:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    private save(): void {
+        try {
+            fs.mkdirSync(path.dirname(this.options.file), { recursive: true });
+            const tmp = `${this.options.file}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify(this.store, null, 1));
+            fs.renameSync(tmp, this.options.file);
+        } catch (err) {
+            console.warn('[lead] save:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    private changed(...refs: string[]): void {
+        try {
+            this.host.changed?.(refs);
+        } catch {
+            /* a broadcast is best effort */
+        }
+    }
+
+    start(): void {
+        if (this.tick) return;
+        this.tick = setInterval(() => void this.sweep(), this.options.tickMs ?? TICK_MS);
+        this.tick.unref?.();
+    }
+
+    stop(): void {
+        if (this.tick) clearInterval(this.tick);
+        this.tick = null;
+    }
+
+    // ── References ───────────────────────────────────────────────────
+
+    private ref(v: unknown, what = 'ref'): { ref: string; p: ParsedRef } {
+        const p = parseRef(v);
+        if (!p) throw new LeadError(400, `${what} must be alma:<threadId>, herdr:<pane> or herdr:<computerId>/<pane>`);
+        return { ref: (v as string).trim(), p };
+    }
+
+    private async computers(): Promise<(LeadComputer & { state: string })[]> {
+        if (this.computersCache && this.now() - this.computersCache.at < 60_000) return this.computersCache.list;
+        try {
+            const list = await this.host.computers();
+            this.computersCache = { at: this.now(), list };
+            return list;
+        } catch {
+            return this.computersCache?.list ?? [];
+        }
+    }
+
+    private async findComputer(q: unknown): Promise<LeadComputer | null> {
+        if (typeof q !== 'string' || !q.trim() || q === 'local' || q === 'this') return null;
+        const all = await this.computers();
+        const s = q.trim();
+        const lower = s.toLowerCase();
+        const partial = all.filter(c => c.label.toLowerCase().includes(lower));
+        const c = all.find(x => x.id === s) ?? all.find(x => x.label.toLowerCase() === lower) ?? (partial.length === 1 ? partial[0] : undefined);
+        if (!c) throw new LeadError(404, `no computer matches "${s}" (alma herdr computers lists them)`);
+        return { id: c.id, label: c.label };
+    }
+
+    private computerLabel(id: string): LeadComputer {
+        const c = this.computersCache?.list.find(x => x.id === id);
+        return { id, label: c?.label ?? id };
+    }
+
+    private snapPanes(): Map<string, { agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }> | null {
+        const h = this.host.herdr();
+        if (!h || !h.online()) return null;
+        const snap = h.snapshot() as { panes?: { pane_id: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }[] } | null;
+        if (!snap?.panes) return null;
+        return new Map(snap.panes.map(p => [p.pane_id, p]));
+    }
+
+    /** A conversation's title and agent, as well as can be told. */
+    private describe(p: ParsedRef): { title: string; agent: LeadAgent; cwd: string | null; projectId: string | null } {
+        if (p.kind === 'alma') {
+            const t = this.host.thread(p.threadId);
+            return { title: t?.title || 'Chat', agent: 'alma', cwd: t?.cwd ?? null, projectId: t?.projectId ?? null };
+        }
+        if (p.computerId) return { title: 'Chat', agent: 'claude', cwd: null, projectId: null };
+        const pane = this.snapPanes()?.get(p.pane);
+        const agent = isAgent(pane?.agent) ? pane.agent : 'claude';
+        return { title: pane?.turn_title || AGENT_LABELS[agent], agent, cwd: pane?.cwd ?? null, projectId: null };
+    }
+
+    // ── Leads ────────────────────────────────────────────────────────
+
+    private leadOf(ref: string): LeadRec | undefined {
+        return this.store.leads[ref];
+    }
+
+    private ensureLead(ref: string, p: ParsedRef, title?: string): LeadRec {
+        let l = this.store.leads[ref];
+        if (!l) {
+            const d = this.describe(p);
+            l = { ref, title: title || d.title, goal: '', active: true, createdAt: this.now(), updatedAt: this.now(), children: [] };
+            this.store.leads[ref] = l;
+        }
+        return l;
+    }
+
+    private info(l: LeadRec): LeadInfo {
+        const p = parseRef(l.ref);
+        // An Alma chat's title follows the chat.
+        const title = p?.kind === 'alma' ? this.host.thread(p.threadId)?.title || l.title : l.title;
+        return {
+            ref: l.ref,
+            title,
+            goal: l.goal,
+            active: l.active,
+            createdAt: l.createdAt,
+            open: openOf(l.ref, p?.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null),
+        };
+    }
+
+    /** Whether an Alma chat is in lead mode (its turns get the lead's tools and instructions). */
+    isLeadThread(threadId: string): boolean {
+        return this.store.leads[almaRef(threadId)]?.active === true;
+    }
+
+    /** The lead's standing instructions for its next turn, or null for a chat that does not lead. */
+    contextFor(threadId: string): string | null {
+        const l = this.store.leads[almaRef(threadId)];
+        if (!l?.active) return null;
+        return leadContext({
+            ref: l.ref,
+            title: l.title,
+            goal: l.goal,
+            children: l.children.map(c => ({
+                n: c.n,
+                title: c.title,
+                agent: c.agent,
+                computer: c.computer?.label ?? null,
+                state: this.live.get(c.ref)?.state ?? (c.lastState || 'idle'),
+                archived: c.archived,
+            })),
+        });
+    }
+
+    startLead(b: Record<string, unknown>): LeadInfo {
+        const { ref, p } = this.ref(b.ref);
+        if (p.kind === 'alma' && !this.host.thread(p.threadId)) throw new LeadError(404, 'Thread not found');
+        const l = this.ensureLead(ref, p, typeof b.title === 'string' ? b.title.trim() : undefined);
+        l.active = true;
+        if (typeof b.goal === 'string' && b.goal.trim()) l.goal = b.goal.trim().slice(0, 4000);
+        l.updatedAt = this.now();
+        this.save();
+        this.changed(ref);
+        return this.info(l);
+    }
+
+    stopLead(b: Record<string, unknown>): LeadInfo {
+        const { ref } = this.ref(b.ref);
+        const l = this.leadOf(ref);
+        if (!l) throw new LeadError(404, 'not a lead');
+        l.active = false;
+        l.updatedAt = this.now();
+        this.pendingReports.delete(ref);
+        this.save();
+        this.changed(ref);
+        return this.info(l);
+    }
+
+    setGoal(b: Record<string, unknown>): LeadInfo {
+        const { ref, p } = this.ref(b.ref);
+        const l = this.ensureLead(ref, p);
+        l.goal = typeof b.goal === 'string' ? b.goal.trim().slice(0, 4000) : '';
+        l.updatedAt = this.now();
+        this.save();
+        this.changed(ref);
+        return this.info(l);
+    }
+
+    all(): { leads: (LeadInfo & { counts: { total: number; working: number; needs_you: number; done: number } })[] } {
+        const leads = Object.values(this.store.leads)
+            .filter(l => l.active || l.children.some(c => !c.archived))
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .map(l => {
+                const live = l.children.filter(c => !c.archived).map(c => this.live.get(c.ref)?.state ?? (c.lastState || 'idle'));
+                return {
+                    ...this.info(l),
+                    counts: {
+                        total: live.length,
+                        working: live.filter(s => s === 'working' || s === 'starting').length,
+                        needs_you: live.filter(s => s === 'needs_you').length,
+                        done: live.filter(s => s === 'done' || s === 'idle').length,
+                    },
+                };
+            });
+        return { leads };
+    }
+
+    // ── Children ─────────────────────────────────────────────────────
+
+    private view(c: ChildRec): ChildView {
+        const live = this.live.get(c.ref);
+        const p = parseRef(c.ref)!;
+        const title = p.kind === 'alma' ? this.host.thread(p.threadId)?.title || c.title : c.title;
+        return {
+            ref: c.ref,
+            n: c.n,
+            agent: c.agent,
+            kind: p.kind,
+            computer: c.computer,
+            title,
+            origin: c.origin,
+            state: live?.state ?? (c.lastState || 'starting'),
+            lastReply: live?.lastReply ?? null,
+            updatedAt: live?.updatedAt ?? c.createdAt,
+            archived: c.archived,
+            open: openOf(c.ref, c.computer),
+        };
+    }
+
+    /** A lead's thread by ref or `#n`. */
+    private childOf(l: LeadRec, v: unknown): ChildRec {
+        const s = typeof v === 'string' ? v.trim() : typeof v === 'number' ? `#${v}` : '';
+        const m = /^#?(\d+)$/.exec(s);
+        const c = m ? l.children.find(x => x.n === Number(m[1])) : l.children.find(x => x.ref === s);
+        if (!c) throw new LeadError(404, `no thread ${s || '(none)'} in this lead`);
+        return c;
+    }
+
+    /** The lead a request is about: `lead`, else the lead that has `child` among its threads. */
+    private leadFor(b: Record<string, unknown>, childKey = 'child'): LeadRec {
+        if (b.lead !== undefined) {
+            const { ref } = this.ref(b.lead, 'lead');
+            const l = this.leadOf(ref);
+            if (!l) throw new LeadError(404, 'not a lead (alma lead start)');
+            return l;
+        }
+        const child = b[childKey];
+        const refs = Array.isArray(child) ? child : [child];
+        for (const r of refs) {
+            if (typeof r !== 'string') continue;
+            const l = Object.values(this.store.leads).find(x => x.children.some(c => c.ref === r.trim()));
+            if (l) return l;
+        }
+        throw new LeadError(400, 'lead required');
+    }
+
+    private addChild(l: LeadRec, c: Omit<ChildRec, 'n' | 'createdAt' | 'archived' | 'lastState' | 'reportedState'>, reported = ''): ChildRec {
+        const existing = l.children.find(x => x.ref === c.ref);
+        if (existing) {
+            existing.archived = false;
+            return existing;
+        }
+        if (l.children.filter(x => !x.archived).length >= CHILDREN_MAX) throw new LeadError(409, `a lead holds at most ${CHILDREN_MAX} threads; archive finished ones`);
+        // A thread joins one lead at a time.
+        for (const other of Object.values(this.store.leads)) if (other !== l) other.children = other.children.filter(x => x.ref !== c.ref);
+        const rec: ChildRec = {
+            ...c,
+            n: l.children.reduce((m, x) => Math.max(m, x.n), 0) + 1,
+            createdAt: this.now(),
+            archived: false,
+            lastState: '',
+            reportedState: reported,
+        };
+        l.children.push(rec);
+        l.updatedAt = this.now();
+        return rec;
+    }
+
+    async spawn(b: Record<string, unknown>): Promise<ChildView> {
+        const { ref: leadRef, p: leadP } = this.ref(b.lead, 'lead');
+        const title = typeof b.title === 'string' ? b.title.trim().slice(0, 200) : '';
+        const brief = typeof b.brief === 'string' ? b.brief.trim() : '';
+        if (!title) throw new LeadError(400, 'title required');
+        if (!brief) throw new LeadError(400, 'brief required');
+        const l = this.ensureLead(leadRef, leadP);
+        const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+        const computer = await this.findComputer(b.computer);
+        const leadDesc = this.describe(leadP);
+        const cwd = str(b.cwd);
+        const workspace = str(b.workspace);
+        let agent: LeadAgent;
+        if (b.agent !== undefined) {
+            if (!isAgent(b.agent)) throw new LeadError(400, 'agent is alma, claude, codex, pi or agy');
+            agent = b.agent;
+        } else agent = cwd || workspace || computer || leadP.kind === 'herdr' ? (this.host.defaultAgent() as LeadAgent) : 'alma';
+        if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer; --computer is for coding agents');
+        const n = l.children.reduce((m, x) => Math.max(m, x.n), 0) + 1;
+        const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n });
+        const model = str(b.model);
+        let ref: string;
+        if (agent === 'alma') {
+            const projectId = str(b.projectId) ?? leadDesc.projectId;
+            const threadId = this.host.createThread(title, { projectId, ...(model ? { model } : {}) });
+            ref = almaRef(threadId);
+            const child = this.addChild(l, { ref, agent, computer: null, title, origin: 'spawn', brief });
+            this.save();
+            const r = await this.host.sendAlma(threadId, text, { ...(leadP.kind === 'alma' ? { fromThreadId: leadP.threadId } : {}), ...(model ? { model } : {}) });
+            if (r.status >= 400) {
+                const msg = (r.body as { error?: string })?.error ?? `HTTP ${r.status}`;
+                this.live.set(ref, { state: 'error', lastReply: msg, updatedAt: this.now() });
+                this.changed(leadRef);
+                throw new LeadError(r.status, `the thread was made (${ref}) but its first turn did not start: ${msg}`);
+            }
+            this.live.set(ref, { state: 'starting', lastReply: null, updatedAt: this.now() });
+            this.changed(leadRef, ref);
+            return this.view(child);
+        }
+        const where = cwd ?? (workspace ? undefined : (leadDesc.cwd ?? undefined));
+        const args = model ? ['--model', model] : undefined;
+        const pane = await this.startHerdr(computer, { text, agent, title, ...(where ? { cwd: where } : {}), ...(workspace ? { workspace } : {}), ...(args ? { args } : {}) });
+        ref = herdrRef(pane, computer?.id);
+        const child = this.addChild(l, { ref, agent, computer, title, origin: 'spawn', brief });
+        this.freshAt.set(ref, this.now());
+        this.live.set(ref, { state: 'starting', lastReply: null, updatedAt: this.now() });
+        this.save();
+        this.changed(leadRef, ref);
+        return this.view(child);
+    }
+
+    /** Opens a herdr chat with `text` here or on `computer`; its pane id. */
+    private async startHerdr(
+        computer: LeadComputer | null,
+        body: { text: string; agent: string; title: string; cwd?: string; workspace?: string; args?: string[] }
+    ): Promise<string> {
+        if (computer) {
+            const r = await this.host.remote(computer.id, 'POST', 'task', body);
+            const o = r.body as { result?: { pane_id?: string }; error?: { message?: string } } | null;
+            if (o?.result?.pane_id) return o.result.pane_id;
+            const msg = o?.error?.message ?? `HTTP ${r.status}`;
+            const m = /--pane (\S+)/.exec(msg);
+            if (m) return m[1];
+            throw new LeadError(r.status >= 400 ? r.status : 502, `${computer.label}: ${msg}`);
+        }
+        const h = this.host.herdr();
+        if (!h) throw new LeadError(503, 'herdr is not available on this computer');
+        if (!(await h.ensureOnline())) throw new LeadError(503, 'herdr is not running');
+        try {
+            const r = await h.start(body);
+            return r.pane_id;
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            // A chat that opened but stopped at its trust screen is still the thread: it needs the user.
+            const m = /--pane (\S+)/.exec(msg);
+            if (m) return m[1];
+            throw new LeadError(502, msg);
+        }
+    }
+
+    async send(b: Record<string, unknown>): Promise<{ ok: true; steered?: boolean }> {
+        const text = typeof b.text === 'string' ? b.text.trim() : '';
+        if (!text) throw new LeadError(400, 'text required');
+        const l = this.leadFor(b);
+        const c = this.childOf(l, b.child);
+        const p = parseRef(c.ref)!;
+        const leadP = parseRef(l.ref);
+        c.reportedState = '';
+        if (p.kind === 'alma') {
+            const r = await this.host.sendAlma(p.threadId, text, leadP?.kind === 'alma' ? { fromThreadId: leadP.threadId } : {});
+            if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
+            this.live.set(c.ref, { ...(this.live.get(c.ref) ?? { lastReply: null }), state: 'working', updatedAt: this.now() });
+            this.save();
+            this.changed(l.ref, c.ref);
+            return { ok: true, ...((r.body as { steered?: boolean })?.steered ? { steered: true } : {}) };
+        }
+        if (p.computerId) {
+            const r = await this.host.remote(p.computerId, 'POST', 'task', { text, pane: p.pane });
+            const o = r.body as { error?: { message?: string } } | null;
+            if (r.status >= 400 || o?.error) throw new LeadError(r.status >= 400 ? r.status : 409, o?.error?.message ?? `HTTP ${r.status}`);
+        } else {
+            const h = this.host.herdr();
+            if (!h || !(await h.ensureOnline())) throw new LeadError(503, 'herdr is not running');
+            const panes = this.snapPanes();
+            if (panes && !panes.get(p.pane)) throw new LeadError(404, 'that chat is closed');
+            if (panes?.get(p.pane)?.agent_status === 'working') throw new LeadError(409, 'that chat is mid-turn; wait for it (alma lead wait) and send again');
+            try {
+                await h.start({ text, pane: p.pane });
+            } catch (err) {
+                throw new LeadError(502, err instanceof Error ? err.message : String(err));
+            }
+        }
+        this.freshAt.set(c.ref, this.now());
+        this.live.set(c.ref, { ...(this.live.get(c.ref) ?? { lastReply: null }), state: 'working', updatedAt: this.now() });
+        this.save();
+        this.changed(l.ref, c.ref);
+        return { ok: true };
+    }
+
+    async attach(b: Record<string, unknown>): Promise<ChildView> {
+        const { ref: leadRef, p: leadP } = this.ref(b.lead, 'lead');
+        const { ref, p } = this.ref(b.child, 'child');
+        if (ref === leadRef) throw new LeadError(400, 'a lead cannot lead itself');
+        const l = this.ensureLead(leadRef, leadP);
+        const d = this.describe(p);
+        const computer = p.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null;
+        await this.refreshOne(ref, p, computer);
+        const state = this.live.get(ref)?.state ?? 'idle';
+        // What it is doing now is not news to the lead: only the next stop is.
+        const child = this.addChild(l, { ref, agent: d.agent, computer, title: d.title, origin: 'attach', brief: '' }, isStopped(state) ? state : '');
+        this.save();
+        this.changed(leadRef, ref);
+        return this.view(child);
+    }
+
+    archive(b: Record<string, unknown>): ChildView {
+        const l = this.leadFor(b);
+        const c = this.childOf(l, b.child);
+        c.archived = b.archived === undefined ? true : b.archived === true;
+        l.updatedAt = this.now();
+        this.save();
+        this.changed(l.ref, c.ref);
+        return this.view(c);
+    }
+
+    // ── Watching ─────────────────────────────────────────────────────
+
+    private setLive(ref: string, state: ChildState, lastReply: string | null | undefined, title?: string): void {
+        const prev = this.live.get(ref);
+        const reply = lastReply === undefined ? (prev?.lastReply ?? null) : lastReply ? clip(lastReply, REPLY_MAX) : (prev?.lastReply ?? null);
+        if (prev && prev.state === state && prev.lastReply === reply && (title === undefined || prev.title === title)) return;
+        this.live.set(ref, { state, lastReply: reply, updatedAt: prev?.state === state ? prev.updatedAt : this.now(), ...(title ? { title } : {}) });
+    }
+
+    private remoteChats = new Map<string, { at: number; chats: Map<string, { agent?: string | null; status?: string | null; title?: string }> | null }>();
+
+    private async remotePanes(computerId: string): Promise<Map<string, { agent?: string | null; status?: string | null; title?: string }> | null> {
+        const cached = this.remoteChats.get(computerId);
+        if (cached && this.now() - cached.at < 3_000) return cached.chats;
+        let chats: Map<string, { agent?: string | null; status?: string | null; title?: string }> | null = null;
+        try {
+            const r = await this.host.remote(computerId, 'GET', 'workspaces');
+            const ws = (r.body as { workspaces?: { chats?: { pane_id: string; agent?: string | null; status?: string; title?: string }[] }[] })?.workspaces;
+            if (Array.isArray(ws)) chats = new Map(ws.flatMap(w => (w.chats ?? []).map(c => [c.pane_id, c] as const)));
+        } catch {
+            chats = null;
+        }
+        this.remoteChats.set(computerId, { at: this.now(), chats });
+        return chats;
+    }
+
+    private async refreshOne(ref: string, p: ParsedRef, _computer: LeadComputer | null, panes = this.snapPanes()): Promise<void> {
+        const prev = this.live.get(ref);
+        if (p.kind === 'alma') {
+            const st = this.host.almaStatus(p.threadId);
+            if (!st) return this.setLive(ref, 'missing', undefined);
+            const waits = st.state === 'running' ? await this.host.waitsOnUser(p.threadId).catch(() => false) : false;
+            return this.setLive(ref, almaState(st.state, { waitsOnUser: waits, answered: st.answered }), st.reply);
+        }
+        const fresh = this.now() - (this.freshAt.get(ref) ?? 0) < FRESH_MS;
+        if (p.computerId) {
+            const chats = await this.remotePanes(p.computerId);
+            if (!chats) return this.setLive(ref, prev?.state ?? 'starting', undefined);
+            const chat = chats.get(p.pane);
+            if (fresh && (chat?.status === 'working' || chat?.status === 'blocked')) this.freshAt.delete(ref);
+            const state = herdrState(chat ? { agent: chat.agent, status: chat.status } : null, { online: true, fresh: fresh && chat?.status !== 'blocked' });
+            let reply: string | null | undefined;
+            if (isStopped(state) && (!prev || !isStopped(prev.state) || prev.lastReply === null)) {
+                try {
+                    const r = await this.host.remote(p.computerId, 'GET', `chat?pane=${encodeURIComponent(p.pane)}&limit=40`);
+                    const items = (r.body as { page?: { items?: { kind: string; text?: string }[] } })?.page?.items ?? [];
+                    reply = [...items].reverse().find(i => i.kind === 'assistant' && i.text?.trim())?.text ?? null;
+                } catch {
+                    reply = undefined;
+                }
+            }
+            return this.setLive(ref, state, reply, chat?.title || undefined);
+        }
+        const h = this.host.herdr();
+        const pane = panes?.get(p.pane);
+        // Seen at work: the ask has landed, so its next stop is real.
+        if (fresh && (pane?.agent_status === 'working' || pane?.agent_status === 'blocked')) this.freshAt.delete(ref);
+        const state = herdrState(pane ? { agent: pane.agent, status: pane.agent_status } : null, { online: !!panes, fresh: fresh && pane?.agent_status !== 'blocked' });
+        let reply: string | null | undefined;
+        if (h && panes && isStopped(state) && state !== 'missing' && (!prev || !isStopped(prev.state) || prev.lastReply === null))
+            reply = await h.lastReply(p.pane).catch(() => undefined);
+        this.setLive(ref, state, reply, pane?.turn_title || undefined);
+    }
+
+    /** Refreshes every listed thread's state; reports stops to active leads. */
+    async sweep(): Promise<void> {
+        if (this.ticking) return;
+        this.ticking = true;
+        try {
+            const panes = this.snapPanes();
+            const touched = new Set<string>();
+            for (const l of Object.values(this.store.leads)) {
+                for (const c of l.children) {
+                    if (c.archived) continue;
+                    const before = this.live.get(c.ref);
+                    try {
+                        await this.refreshOne(c.ref, parseRef(c.ref)!, c.computer, panes);
+                    } catch (err) {
+                        console.warn('[lead] refresh', c.ref, err instanceof Error ? err.message : err);
+                        continue;
+                    }
+                    const now = this.live.get(c.ref)!;
+                    if (now.title && now.title !== c.title && c.origin !== 'spawn') c.title = now.title;
+                    if (!before || before.state !== now.state || before.lastReply !== now.lastReply) touched.add(l.ref);
+                    if (c.lastState !== now.state) c.lastState = now.state;
+                    this.judge(l, c, now.state);
+                }
+            }
+            for (const ref of touched) this.changed(ref);
+            await this.deliverReports();
+        } finally {
+            this.ticking = false;
+        }
+    }
+
+    /** Arms a working thread; queues a stop the lead has not been told. */
+    private judge(l: LeadRec, c: ChildRec, state: ChildState): void {
+        if (!isStopped(state)) {
+            if (c.reportedState) c.reportedState = '';
+            return;
+        }
+        if (finishedClass(state) === finishedClass(c.reportedState)) return;
+        if (c.reportedState && state === 'idle') return; // a told "done" that the user looked at
+        c.reportedState = state;
+        if (!l.active) return;
+        const pend = this.pendingReports.get(l.ref) ?? { refs: new Set<string>(), since: this.now() };
+        pend.refs.add(c.ref);
+        this.pendingReports.set(l.ref, pend);
+    }
+
+    private async deliverReports(): Promise<void> {
+        let dirty = false;
+        for (const [leadRef, pend] of this.pendingReports) {
+            const l = this.leadOf(leadRef);
+            if (!l || !l.active) {
+                this.pendingReports.delete(leadRef);
+                continue;
+            }
+            // Several stops close together go in one message.
+            if (this.now() - pend.since < COALESCE_MS && this.anyWorking(l)) continue;
+            const items = [...pend.refs]
+                .map(r => l.children.find(c => c.ref === r))
+                .filter((c): c is ChildRec => !!c && !c.archived)
+                .map(c => {
+                    const v = this.view(c);
+                    return { n: c.n, title: v.title, agent: c.agent, computer: c.computer?.label ?? null, state: v.state, lastReply: v.lastReply };
+                })
+                .filter(it => isStopped(it.state));
+            if (!items.length) {
+                this.pendingReports.delete(leadRef);
+                continue;
+            }
+            const remaining = l.children.filter(c => !c.archived && !pend.refs.has(c.ref) && !isStopped(this.live.get(c.ref)?.state ?? 'idle')).length;
+            const text = reportText(items, remaining);
+            const ok = await this.tellLead(l, text);
+            if (ok) {
+                this.pendingReports.delete(leadRef);
+                dirty = true;
+            }
+        }
+        if (dirty) this.save();
+    }
+
+    private anyWorking(l: LeadRec): boolean {
+        return l.children.some(c => !c.archived && !isStopped(this.live.get(c.ref)?.state ?? 'idle'));
+    }
+
+    private async tellLead(l: LeadRec, text: string): Promise<boolean> {
+        const p = parseRef(l.ref);
+        if (!p) return true;
+        if (p.kind === 'alma') {
+            if (!this.host.thread(p.threadId)) return true;
+            const r = await this.host.leadTurn(p.threadId, text).catch(() => 'failed' as const);
+            return r !== 'busy';
+        }
+        if (p.computerId) return true;
+        const h = this.host.herdr();
+        const pane = this.snapPanes()?.get(p.pane);
+        if (!h || !pane) return !pane && !!this.snapPanes();
+        if (pane.agent_status === 'working' || pane.agent_status === 'blocked') return false;
+        try {
+            await h.start({ text, pane: p.pane });
+            return true;
+        } catch (err) {
+            console.warn('[lead] tell', l.ref, err instanceof Error ? err.message : err);
+            return false;
+        }
+    }
+
+    async wait(b: Record<string, unknown>): Promise<{ children: ChildView[]; timedOut: boolean }> {
+        const l = this.leadFor(b, 'children');
+        const asked = Array.isArray(b.children) ? b.children : [];
+        const kids = asked.length ? asked.map(x => this.childOf(l, x)) : l.children.filter(c => !c.archived && !isStopped(this.live.get(c.ref)?.state ?? 'starting'));
+        if (!kids.length) return { children: [], timedOut: false };
+        const timeout = Math.min(Math.max(Number(b.timeoutMs) || WAIT_MAX_MS, 1_000), WAIT_MAX_MS);
+        const any = b.any === true;
+        const deadline = this.now() + timeout;
+        const stoppedNow = () => kids.filter(c => isStopped(this.live.get(c.ref)?.state ?? 'starting'));
+        let first = true;
+        for (;;) {
+            for (const c of kids) {
+                // Right after a spawn or a send, the first look can still see the turn before.
+                await this.refreshOne(c.ref, parseRef(c.ref)!, c.computer).catch(() => undefined);
+            }
+            const done = stoppedNow();
+            const fresh = kids.some(c => this.now() - (this.freshAt.get(c.ref) ?? 0) < 4_000);
+            if (!first || !fresh) {
+                if (any ? done.length > 0 : done.length === kids.length) break;
+            }
+            first = false;
+            if (this.now() >= deadline) {
+                return { children: kids.map(c => this.view(c)), timedOut: true };
+            }
+            await new Promise(r => setTimeout(r, 2_000));
+        }
+        // What wait returned is told: no report of it follows.
+        const pend = this.pendingReports.get(l.ref);
+        for (const c of kids) {
+            const st = this.live.get(c.ref)?.state;
+            if (st && isStopped(st)) {
+                c.reportedState = st;
+                pend?.refs.delete(c.ref);
+            }
+        }
+        if (pend && !pend.refs.size) this.pendingReports.delete(l.ref);
+        this.save();
+        return { children: kids.map(c => this.view(c)), timedOut: false };
+    }
+
+    async read(q: Record<string, unknown>): Promise<{ ref: string; title: string; state: ChildState; text: string }> {
+        const limit = Math.min(Math.max(Number(q.limit) || 20, 1), 200);
+        let ref: string;
+        const raw = typeof q.child === 'string' ? q.child.trim() : '';
+        if (/^#?\d+$/.test(raw)) ref = this.childOf(this.leadFor(q, 'child'), raw).ref;
+        else ref = this.ref(raw, 'child').ref;
+        const p = parseRef(ref)!;
+        const messages = await this.messagesOf(p, limit);
+        if (!messages) throw new LeadError(404, 'no conversation for that reference');
+        const computer = p.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null;
+        await this.refreshOne(ref, p, computer).catch(() => undefined);
+        const d = this.describe(p);
+        const owner = Object.values(this.store.leads).flatMap(l => l.children).find(c => c.ref === ref);
+        return { ref, title: owner?.title ?? d.title, state: this.live.get(ref)?.state ?? 'idle', text: transcriptText(messages) };
+    }
+
+    private async messagesOf(p: ParsedRef, limit: number): Promise<LeadMessage[] | null> {
+        if (p.kind === 'alma') return this.host.almaMessages(p.threadId, limit);
+        if (p.computerId) {
+            const r = await this.host.remote(p.computerId, 'GET', `chat?pane=${encodeURIComponent(p.pane)}&limit=${Math.min(limit * 3, 400)}`);
+            const items = (r.body as { page?: { items?: { kind: string; text?: string }[] } })?.page?.items;
+            if (!Array.isArray(items)) return null;
+            return items
+                .filter(i => (i.kind === 'user' || i.kind === 'assistant') && i.text?.trim())
+                .map(i => ({ role: i.kind, text: i.text! }))
+                .slice(-limit);
+        }
+        return this.host.herdrMessages(p.pane, limit);
+    }
+
+    // ── Links (what a chat view shows) ───────────────────────────────
+
+    private linkOf(ref: string, agent: LeadAgent, computer: LeadComputer | null, title: string, at: number): LinkRef {
+        const p = parseRef(ref);
+        const t = p?.kind === 'alma' ? this.host.thread(p.threadId)?.title || title : title;
+        return { ref, agent, kind: p?.kind ?? 'alma', computer, title: t, at, open: openOf(ref, computer) };
+    }
+
+    links(q: Record<string, unknown>): Record<string, unknown> {
+        const { ref } = this.ref(q.ref);
+        const l = this.leadOf(ref);
+        const ledBy = Object.values(this.store.leads).find(x => x.children.some(c => c.ref === ref && !c.archived));
+        const from = [...this.store.handoffs].reverse().find(h => h.to === ref);
+        const to = this.store.handoffs.filter(h => h.from === ref);
+        const body = {
+            ref,
+            lead: l ? this.info(l) : null,
+            children: l ? l.children.map(c => this.view(c)) : [],
+            ledBy: ledBy ? this.info(ledBy) : null,
+            handoffFrom: from ? this.linkOf(from.from, from.fromAgent, parseRef(from.from)?.kind === 'herdr' ? this.remoteComputerOf(from.from) : null, from.fromTitle, from.at) : null,
+            handoffTo: to.map(h => this.linkOf(h.to, h.agent, h.computer, h.title, h.at)),
+        };
+        // Times move every few seconds in nothing the client draws; the etag covers what it does.
+        const etag = createHash('sha1').update(JSON.stringify(body)).digest('hex').slice(0, 16);
+        if (typeof q.etag === 'string' && q.etag === etag) return { unchanged: true };
+        if (l && l.children.some(c => !c.archived)) this.start();
+        return { etag, ...body };
+    }
+
+    private remoteComputerOf(ref: string): LeadComputer | null {
+        const p = parseRef(ref);
+        return p?.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null;
+    }
+
+    // ── Handoff ──────────────────────────────────────────────────────
+
+    async targets(q: Record<string, unknown>): Promise<Record<string, unknown>> {
+        const installed = new Set(await this.host.installedAgents().catch(() => [] as string[]));
+        const computers = await this.computers();
+        let cwd: string | null = null;
+        let projectId: string | null = null;
+        if (typeof q.ref === 'string' && parseRef(q.ref)) {
+            const d = this.describe(parseRef(q.ref)!);
+            cwd = d.cwd;
+            projectId = d.projectId;
+        }
+        let defaultAgent: LeadAgent = 'alma';
+        try {
+            const d = this.host.defaultAgent();
+            if (isAgent(d) && installed.has(d)) defaultAgent = d;
+        } catch {
+            /* Alma */
+        }
+        return {
+            agents: [
+                { id: 'alma', label: AGENT_LABELS.alma, installed: true },
+                ...CODING_AGENTS.map(a => ({ id: a, label: AGENT_LABELS[a], installed: installed.has(a) })),
+            ],
+            computers: computers.map(c => ({ id: c.id, label: c.label, state: c.state })),
+            cwd,
+            projectId,
+            defaultAgent,
+        };
+    }
+
+    async handoff(b: Record<string, unknown>): Promise<{ target: LinkRef; child: ChildView | null }> {
+        const { ref: fromRef, p: fromP } = this.ref(b.from, 'from');
+        const to = (b.to && typeof b.to === 'object' ? b.to : {}) as Record<string, unknown>;
+        if (!isAgent(to.agent)) throw new LeadError(400, 'to.agent is alma, claude, codex, pi or agy');
+        const agent = to.agent;
+        const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+        const computer = await this.findComputer(to.computer);
+        if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer');
+        const note = typeof b.note === 'string' ? b.note.trim().slice(0, 8000) : '';
+        const d = this.describe(fromP);
+        const fromComputer = fromP.kind === 'herdr' && fromP.computerId ? this.computerLabel(fromP.computerId) : null;
+        const fromAgent: LeadAgent = d.agent;
+        const fromTitle = d.title;
+        const messages = (await this.messagesOf(fromP, 60).catch(() => null)) ?? [];
+        if (!messages.length && !note) throw new LeadError(400, 'nothing to hand off: the conversation is empty and there is no note');
+        let summary: string | null = null;
+        if (messages.length) {
+            const transcript = clip(transcriptText(messages.map(m => ({ role: m.role, text: clip(m.text, 4000) }))), 60_000);
+            summary = await this.host.summarize(transcript).catch(() => null);
+        }
+        const brief = handoffBrief({
+            fromRef,
+            fromTitle,
+            fromAgent,
+            summary: summary ?? excerptSummary(messages),
+            note,
+            readCommand: `alma lead read ${fromRef} --limit 40`,
+        });
+        const title = clip(fromTitle, 120);
+        const model = str(to.model);
+        let toRef: string;
+        if (agent === 'alma') {
+            const projectId = str(to.projectId) ?? d.projectId;
+            const threadId = this.host.createThread(title, { projectId, ...(model ? { model } : {}) });
+            toRef = almaRef(threadId);
+            const r = await this.host.sendAlma(threadId, brief, model ? { model } : {});
+            if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
+            this.live.set(toRef, { state: 'starting', lastReply: null, updatedAt: this.now() });
+        } else {
+            const cwd = str(to.cwd) ?? (computer ? undefined : (d.cwd ?? undefined));
+            const workspace = str(to.workspace);
+            if (computer && !cwd && !workspace) throw new LeadError(400, `a folder on ${computer.label} is needed (cwd)`);
+            const pane = await this.startHerdr(computer, {
+                text: brief,
+                agent,
+                title,
+                ...(cwd ? { cwd } : {}),
+                ...(workspace ? { workspace } : {}),
+                ...(model ? { args: ['--model', model] } : {}),
+            });
+            toRef = herdrRef(pane, computer?.id);
+            this.freshAt.set(toRef, this.now());
+            this.live.set(toRef, { state: 'starting', lastReply: null, updatedAt: this.now() });
+        }
+        const at = this.now();
+        this.store.handoffs.push({ from: fromRef, to: toRef, agent, fromAgent, computer, title, fromTitle, note: clip(note, 500), at });
+        if (this.store.handoffs.length > HANDOFFS_MAX) this.store.handoffs.splice(0, this.store.handoffs.length - HANDOFFS_MAX);
+        // A thread of a lead hands its work on inside that lead.
+        let child: ChildView | null = null;
+        const lead = Object.values(this.store.leads).find(x => x.children.some(c => c.ref === fromRef));
+        if (lead) {
+            const rec = this.addChild(lead, { ref: toRef, agent, computer, title, origin: 'handoff', brief: note });
+            const old = lead.children.find(c => c.ref === fromRef);
+            if (old) old.archived = true;
+            child = this.view(rec);
+        }
+        this.save();
+        if (fromP.kind === 'alma') {
+            const where = agent === 'alma' ? 'another Alma chat' : `${AGENT_LABELS[agent]}${computer ? ` on ${computer.label}` : ''}`;
+            this.host.notice(fromP.threadId, `Handed off to ${where} (${toRef}).`);
+        }
+        this.changed(fromRef, toRef, ...(lead ? [lead.ref] : []));
+        void fromComputer;
+        return { target: this.linkOf(toRef, agent, computer, title, at), child };
+    }
+
+    /** One line per thread, for `alma lead status`. */
+    status(q: Record<string, unknown>): { lead: LeadInfo; children: ChildView[] } {
+        const { ref } = this.ref(q.ref ?? q.lead, 'lead');
+        const l = this.leadOf(ref);
+        if (!l) throw new LeadError(404, 'not a lead (alma lead start)');
+        return { lead: this.info(l), children: l.children.map(c => this.view(c)) };
+    }
+}
