@@ -48,7 +48,6 @@ class AgentStepsHeldTest {
         )
         assertEquals(listOf("u0", "k0", "t0", "k1", "t2", "a0"), AgentChatGroup.grouping(turn).map { it.id })
         assertEquals(listOf(listOf("t0", "t1"), listOf("t2")), AgentChatGroup.grouping(turn).filter { it.isSteps }.map { g -> g.items.map { it.id } })
-        assertEquals("Reading the diff first. Then the tests.", thinkingPreview("**Reading** the diff first.\n\n  Then the tests.\n"))
     }
 
     @Test

@@ -402,27 +402,14 @@ private struct ThinkingView: View {
             Button {
                 withAnimation(Motion.snappy) { open.toggle() }
             } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Text("Thinking")
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .rotationEffect(.degrees(open ? 90 : 0))
-                    }
-                    .foregroundStyle(Theme.Text.secondary)
-                    // Folded, its first lines still read.
-                    if !open {
-                        let preview = Self.preview(text)
-                        if !preview.isEmpty {
-                            Text(preview)
-                                .italic()
-                                .foregroundStyle(Theme.Text.tertiary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                    }
+                HStack(spacing: 5) {
+                    Text("Thinking")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
                 }
                 .font(.footnote)
+                .foregroundStyle(Theme.Text.secondary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -440,15 +427,6 @@ private struct ThinkingView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The thinking on a line: its lines run together, bold marks dropped.
-    static func preview(_ text: String) -> String {
-        text.replacingOccurrences(of: "**", with: "")
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
     }
 }
 

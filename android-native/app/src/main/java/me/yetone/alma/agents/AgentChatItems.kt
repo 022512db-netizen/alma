@@ -490,17 +490,6 @@ private fun ThinkingView(text: String) {
             T("Thinking", IosFont.footnote, Theme.Text.secondary)
             Chevron(open, Theme.Text.secondary)
         }
-        // Folded, its first lines still read.
-        val preview = remember(text) { thinkingPreview(text) }
-        if (!open && preview.isNotEmpty()) {
-            T(
-                preview,
-                IosFont.footnote.italic,
-                Theme.Text.tertiary,
-                Modifier.clickable(remember { MutableInteractionSource() }, null) { open = true },
-                maxLines = 2,
-            )
-        }
         if (open) {
             val bar = Theme.Surface.separator
             SelectionContainer {
@@ -516,10 +505,6 @@ private fun ThinkingView(text: String) {
         }
     }
 }
-
-/** The thinking on a line: its lines run together, bold marks dropped. */
-internal fun thinkingPreview(text: String): String =
-    text.replace("**", "").lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
 /**
  * A quick tap, watched without taking it: the long press that selects text

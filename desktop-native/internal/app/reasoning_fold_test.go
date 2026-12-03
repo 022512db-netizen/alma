@@ -204,9 +204,9 @@ func TestHdcThinkingFolds(t *testing.T) {
 		// The reply came: folded, with its time.
 		ps.citeItems = []herdr.ChatItem{user, think, reply}
 		rfFrames(tt, 90)
-		// Folded, its first lines still read (Orz_C on X), the whole of it not.
-		if !tt.HasText("Thought for 7s") || tt.HasText(hfThought) || !tt.HasText(hfPreview) {
-			t.Fatalf("%s: not folded to \"Thought for 7s\" and its first lines: %q", scheme, tt.Texts())
+		// Folded is the one line: no part of the thinking shows under it.
+		if !tt.HasText("Thought for 7s") || tt.HasText(hfThought) || tt.HasText(hfPreview) {
+			t.Fatalf("%s: not folded to just \"Thought for 7s\": %q", scheme, tt.Texts())
 		}
 		rfSave(t, tt, "herdr-thought-collapsed-"+scheme)
 		if err := tt.Click("Thought for 7s"); err != nil {

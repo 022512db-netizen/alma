@@ -34,7 +34,4 @@ func TestHdcThinkingIsNotFoldedIntoTheCalls(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("groups = %v, want %v", got, want)
 	}
-	if pv := hdcThinkingPreview("**Reading** the diff first.\n\n  Then the tests.\n"); pv != "Reading the diff first. Then the tests." {
-		t.Fatalf("preview = %q", pv)
-	}
 }
