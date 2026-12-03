@@ -24,6 +24,13 @@ class MarkdownCoverageTest {
         assertEquals("1. named more\n2. one", notes)
     }
 
+    /** A reply written on Windows: its fence and table are blocks of their own (Discord: Taichi94). */
+    @Test fun windowsLineEnds() {
+        val blocks = MarkdownSplitter.split("```\r\nDELETE /api/runs/<id>\r\n```\r\n\r\n| Run | State |\r\n| --- | --- |\r\n| <id> | finished |\r\n")
+        assertEquals(listOf(MdKind.Code, MdKind.Prose), blocks.map { it.kind })
+        assertEquals(listOf("```\nDELETE /api/runs/<id>\n```", "| Run | State |\n| --- | --- |\n| <id> | finished |"), blocks.map { it.text })
+    }
+
     @Test fun footnotesBecomeTheLastBlock() {
         val blocks = MarkdownSplitter.split("see[^1]\n\n[^1]: the note")
         assertEquals(listOf(MdKind.Prose, MdKind.Footnotes), blocks.map { it.kind })

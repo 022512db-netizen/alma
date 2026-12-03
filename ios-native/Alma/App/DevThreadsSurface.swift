@@ -129,7 +129,7 @@ struct DevThreadsSurface: View {
                 ]]],
                 ["id": .string("a\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "assistant", "parts": [
                     ["type": "text", "text": .string(i == 7 && crlf
-                        ? "The reply, CRLF:\r\n\r\n```\r\nPUT /api/threads/<id>\r\n```\r\n\r\nThe reply, LF:\n\n```\nPATCH /api/threads/<id>\n```"
+                        ? "```\r\nDELETE /api/runs/<id>\r\n```\r\n\r\n| Run | State |\r\n| --- | --- |\r\n| <id> | finished |\r\n\r\nThe reply, CRLF:\r\n\r\n```\r\nPUT /api/threads/<id>\r\n```\r\n\r\nThe reply, LF:\n\n```\nPATCH /api/threads/<id>\n```"
                         : i == 7 && typed
                         ? "Those are Markdown code formatting~\n\nThe triple backticks make a **code block**:\n\n```\nhello world!\n```\n\nThe single backticks make **inline code**, like this: `hello world!`"
                         : String(repeating: "The vendored SQLite framework had no slice for the new deployment target, so the linker skipped it and the archive step stopped there. ", count: 1 + i % 3)

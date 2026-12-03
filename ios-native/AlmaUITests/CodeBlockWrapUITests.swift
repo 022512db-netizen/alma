@@ -65,7 +65,7 @@ final class CodeBlockWrapUITests: XCTestCase {
         XCTAssertTrue(lead.waitForExistence(timeout: 20), "the Windows message is not there")
         for _ in 0..<6 where !app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'The reply, LF'")).firstMatch.isHittable { app.swipeUp(); sleep(1) }
         sleep(2)
-        let texts = app.staticTexts.allElementsBoundByIndex.map { $0.label }.filter { $0.contains("<id>") || $0.contains("Sent from") || $0.contains("```") }
+        let texts = app.staticTexts.allElementsBoundByIndex.map { $0.label }.filter { $0.contains("<id>") || $0.contains("finished") || $0.contains("Sent from") || $0.contains("```") }
         print("CRLFCODE \(texts)")
         if let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -77,5 +77,9 @@ final class CodeBlockWrapUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[line].exists, "your bubble's fence does not show \(line.debugDescription)")
         }
         XCTAssertFalse(texts.contains { $0.contains("```") }, "a fence line shows")
+        // A reply from Windows that opens with a fence, and its table.
+        for line in ["DELETE /api/runs/<id>", "finished"] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", line)).firstMatch.exists, "the reply does not show \(line.debugDescription)")
+        }
     }
 }

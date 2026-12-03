@@ -108,6 +108,13 @@ final class MarkdownCoverageTests: XCTestCase {
         XCTAssertEqual(blocks.map(\.text), ["- one\n- two\n\n    still two", "after"])
     }
 
+    /// A reply written on Windows: its fence and table are blocks of their own (Discord: Taichi94).
+    func testWindowsLineEnds() {
+        let blocks = MarkdownSplitter.split("```\r\nDELETE /api/runs/<id>\r\n```\r\n\r\n| Run | State |\r\n| --- | --- |\r\n| <id> | finished |\r\n")
+        XCTAssertEqual(blocks.map(\.kind), [.code, .prose])
+        XCTAssertEqual(blocks.map(\.text), ["```\nDELETE /api/runs/<id>\n```", "| Run | State |\n| --- | --- |\n| <id> | finished |"])
+    }
+
     func testInlineHTMLAndMath() {
         XCTAssertEqual(InlineHTML.rewrite("<kbd>Cmd</kbd> + <kbd>K</kbd>"), "`Cmd` + `K`")
         XCTAssertEqual(InlineHTML.rewrite("H<sub>2</sub>O, mc<sup>2</sup>, x<sup>long</sup>"), "H₂O, mc², x^(long)")

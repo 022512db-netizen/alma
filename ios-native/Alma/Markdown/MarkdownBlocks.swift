@@ -42,7 +42,10 @@ enum MarkdownSplitter {
     /// `<details>`, which may hold blank lines. A list's indented
     /// continuation after a blank line stays with its list.
     static func split(_ raw: String) -> [MarkdownBlock] {
-        let (text, notes) = Footnotes.extract(raw)
+        // Windows line ends as "\n" first: Swift reads "\r\n" as one
+        // Character, so the split below never saw them, and a reply that
+        // opened with a fence became one empty code block (Discord: Taichi94).
+        let (text, notes) = Footnotes.extract(UserCode.lf(raw))
         let definitions = LinkDefinitions.collect(text)
         var blocks: [MarkdownBlock] = []
         var current: [Substring] = []

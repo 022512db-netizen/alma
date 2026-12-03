@@ -149,7 +149,9 @@ object MarkdownSplitter {
      * continuation after a blank line stays with its list.
      */
     fun split(raw: String): List<MarkdownBlock> {
-        val (text, notes) = Footnotes.extract(raw)
+        // Windows line ends as "\n" first: split on "\n" alone, a fence's closing line kept its "\r",
+        // never closed, and the rest of the reply became code (Discord: Taichi94).
+        val (text, notes) = Footnotes.extract(UserCode.lf(raw))
         val definitions = LinkDefinitions.collect(text)
         val blocks = mutableListOf<MarkdownBlock>()
         val current = mutableListOf<String>()
