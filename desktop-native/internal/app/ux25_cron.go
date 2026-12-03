@@ -12,7 +12,7 @@ import (
 )
 
 // Settings → Scheduled Tasks. A task is made by asking the agent ("every
-// morning at 9, summarize my inbox"); until now nothing in the app showed
+// morning at 9, summarize my inbox"), or by hand with New task; until now nothing in the app showed
 // them, so one could only be paused, run or removed by asking again. T3Code
 // lists its automations with a switch, Run now and Delete each; so does
 // this page, over /api/cron/jobs.
@@ -37,6 +37,10 @@ type cronState struct {
 	deliverID     string
 	dPlat, dTo    string                          // the dialog's pick: "" = Alma
 	known         map[string][]api.CHKnownChannel // chats each bot has seen
+	edit          g4Dlg                           // New task / Edit task (ux25_cron_edit.go)
+	editID        string                          // "" = a new task
+	form          cronForm
+	saving        bool
 }
 
 func (a *App) cronLoad(st *cronState) {
@@ -128,6 +132,12 @@ func cronSchedule(j api.CronJob) string {
 		if t := sbParseTime(s); !t.IsZero() {
 			return g4T("settings.cron.at", "Once at {{time}}", "time", t.Local().Format("Jan 2 15:04"))
 		}
+	case "cron": // the shapes New task makes read as words (ux25_cron_edit.go)
+		if f := cronFormFor(j, time.Now()); f.kind == "daily" {
+			return g4T("settings.cron.dailyAt", "Every day at {{time}}", "time", f.clock)
+		} else if f.kind == "weekdays" {
+			return g4T("settings.cron.weekdaysAt", "Weekdays at {{time}}", "time", f.clock)
+		}
 	}
 	return s
 }
@@ -173,19 +183,30 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 		if st.err != "" {
 			sgInset(c, func() { g4Sm(c, st.err, p.Destructive) })
 		}
+		newBtn := func(key string) {
+			if g4Btn(c.Key(key), p, g4B{v: g4Outline, sm: true, icon: artXIPlus, label: T("settings.cron.new", "New task")}).Clicked() {
+				a.cronEditOpen(st, nil)
+			}
+		}
 		if len(st.jobs) == 0 && st.err == "" {
 			sgEmpty(c, func() {
 				sgEmptyIcon(c, p, snClock, 40)
 				g4Text(c, T("settings.cron.empty", "No scheduled tasks"), 13, dnLH(13), 0, p.Foreground).Margin(0, 0, sgEmptyTextY, 0)
 				g4Xs(c, T("settings.cron.emptyHint", "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\"."), p.MutedForeground).TextAlign(ui.Center).MaxWidth(340)
+				ui.Box(c).Margin(sgStep12, 0, 0, 0).Children(func() { newBtn("cron-new-empty") })
 			})
 			return
 		}
+		sgToolbar(c, func() {
+			ui.Box(c).Grow(1)
+			newBtn("cron-new")
+		})
 		sgList(c, func() { a.cronJobs(c, p, st, now) })
 	})
 
 	a.cronMoveDialog(c, p, st)
 	a.cronDeliverDialog(c, p, st)
+	a.cronEditDialog(c, p, st)
 	a.g4Modal(c, p, "cron-delete", &st.del, true, func(panel ui.Element) {
 		g4AlertHeader(c, p, T("settings.cron.deleteTitle", "Delete this scheduled task?"), func() {
 			g4Sm(c, T("settings.cron.deleteDesc", "It won't run again. Threads it already wrote stay."), p.MutedForeground)
@@ -269,6 +290,10 @@ func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.
 				}
 				if g4Btn(c.Key("cron-deliver-"+j.ID), p, db).Clicked() {
 					a.cronDeliverOpen(st, j)
+				}
+				if g4Btn(c.Key("cron-edit-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luPencil, iconOnly: true,
+					tip: T("settings.cron.edit", "Edit")}).Clicked() {
+					a.cronEditOpen(st, &st.jobs[i])
 				}
 				if g4Btn(c.Key("cron-del-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luTrash2, iconOnly: true,
 					tip: T("common.delete", "Delete")}).Clicked() {

@@ -1,0 +1,324 @@
+package app
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// Settings → Scheduled Tasks → New task / Edit: a task made or changed by
+// hand, its time picked from a few common shapes or typed as a cron
+// expression, rather than only by asking the agent (Discord: SongRenShuo,
+// "手动创建定时任务，时间可以更灵活").
+
+// cronForm is the dialog's fields.
+type cronForm struct {
+	name, prompt string
+	promptKey    string // the payload field the prompt is: agentTurn, or a main job's systemEvent
+	kind         string // every | daily | weekdays | at | cron
+	n, unit      string // every: "30", "m" | "h" | "d"
+	clock        string // daily, weekdays: "09:00"
+	at           string // once: "2026-12-04 09:00", local time
+	expr         string // cron: five fields
+}
+
+const cronAtLayout = "2006-01-02 15:04"
+
+var (
+	cronEveryRe = regexp.MustCompile(`^(\d+)\s*(m|h|d)$`)
+	cronDailyRe = regexp.MustCompile(`^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5)$`)
+	cronClockRe = regexp.MustCompile(`^(\d{1,2})[:：](\d{2})$`)
+)
+
+// cronNewForm is a new task's fields: every day at 9.
+func cronNewForm(now time.Time) cronForm {
+	at := now.Truncate(time.Hour).Add(time.Hour)
+	return cronForm{promptKey: "agentTurn", kind: "daily", n: "1", unit: "h", clock: "09:00", at: at.Format(cronAtLayout)}
+}
+
+// cronFormFor is a job's fields, its schedule read back into the shape
+// that made it where it fits one.
+func cronFormFor(j api.CronJob, now time.Time) cronForm {
+	f := cronNewForm(now)
+	f.name, f.prompt = j.Name, j.Payload.AgentTurn
+	if f.prompt == "" && j.Payload.SystemEvent != "" {
+		f.prompt, f.promptKey = j.Payload.SystemEvent, "systemEvent"
+	}
+	s := strings.TrimSpace(j.ScheduleText())
+	switch j.ScheduleType {
+	case "every":
+		if m := cronEveryRe.FindStringSubmatch(s); m != nil {
+			f.kind, f.n, f.unit = "every", m[1], m[2]
+			return f
+		}
+	case "at":
+		if t := sbParseTime(s); !t.IsZero() {
+			f.kind, f.at = "at", t.Local().Format(cronAtLayout)
+			return f
+		}
+	case "cron":
+		if m := cronDailyRe.FindStringSubmatch(s); m != nil {
+			mi, _ := strconv.Atoi(m[1])
+			h, _ := strconv.Atoi(m[2])
+			if mi < 60 && h < 24 {
+				f.kind, f.clock = "daily", fmt.Sprintf("%02d:%02d", h, mi)
+				if m[3] == "1-5" {
+					f.kind = "weekdays"
+				}
+				return f
+			}
+		}
+	}
+	f.kind, f.expr = "cron", s
+	return f
+}
+
+// cronClock reads "9:00" or "09:30" as hour and minute.
+func cronClock(s string) (h, m int, ok bool) {
+	g := cronClockRe.FindStringSubmatch(strings.TrimSpace(s))
+	if g == nil {
+		return 0, 0, false
+	}
+	h, _ = strconv.Atoi(g[1])
+	m, _ = strconv.Atoi(g[2])
+	return h, m, h < 24 && m < 60
+}
+
+// schedule is the form's scheduleType and schedule, or the reason it has
+// none yet ("" while a field is merely empty).
+func (f cronForm) schedule(now time.Time) (typ, sched, bad string) {
+	T := g4T
+	switch f.kind {
+	case "every":
+		n, err := strconv.Atoi(strings.TrimSpace(f.n))
+		if err != nil || n < 1 {
+			if strings.TrimSpace(f.n) == "" {
+				return "", "", ""
+			}
+			return "", "", T("settings.cron.badInterval", "Enter a whole number")
+		}
+		return "every", strconv.Itoa(n) + f.unit, ""
+	case "daily", "weekdays":
+		h, m, ok := cronClock(f.clock)
+		if !ok {
+			if strings.TrimSpace(f.clock) == "" {
+				return "", "", ""
+			}
+			return "", "", T("settings.cron.badClock", "Enter a time such as 09:00")
+		}
+		days := "*"
+		if f.kind == "weekdays" {
+			days = "1-5"
+		}
+		return "cron", fmt.Sprintf("%d %d * * %s", m, h, days), ""
+	case "at":
+		t, err := time.ParseInLocation(cronAtLayout, strings.TrimSpace(f.at), time.Local)
+		if err != nil {
+			if strings.TrimSpace(f.at) == "" {
+				return "", "", ""
+			}
+			return "", "", T("settings.cron.badAt", "Enter a date and time such as 2026-12-04 09:00")
+		}
+		if !t.After(now) {
+			return "", "", T("settings.cron.pastAt", "That time has passed")
+		}
+		return "at", t.UTC().Format("2006-01-02T15:04:05.000Z"), ""
+	}
+	e := strings.Join(strings.Fields(f.expr), " ")
+	if e == "" {
+		return "", "", ""
+	}
+	if n := len(strings.Fields(e)); n != 5 && n != 6 {
+		return "", "", T("settings.cron.badExpr", "A cron expression has five fields: minute hour day month weekday")
+	}
+	return "cron", e, ""
+}
+
+// cronAutoName names a task after the first line of its prompt.
+func cronAutoName(prompt string) string {
+	s := strings.TrimSpace(prompt)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	if r := []rune(s); len(r) > 40 {
+		s = string(r[:40]) + "…"
+	}
+	return s
+}
+
+// body is the POST /api/cron/jobs body for a new task: isolated, so each
+// run writes a conversation of its own, as `alma cron add` does.
+func (f cronForm) body(now time.Time) (map[string]any, bool) {
+	typ, sched, bad := f.schedule(now)
+	prompt := strings.TrimSpace(f.prompt)
+	if typ == "" || bad != "" || prompt == "" {
+		return nil, false
+	}
+	name := strings.TrimSpace(f.name)
+	if name == "" {
+		name = cronAutoName(prompt)
+	}
+	return map[string]any{
+		"name": name, "scheduleType": typ, "schedule": sched,
+		"executionMode": "isolated", "payload": map[string]any{"agentTurn": prompt},
+	}, true
+}
+
+// patch is the PUT /api/cron/jobs/:id change for an edited task.
+func (f cronForm) patch(now time.Time) (map[string]any, bool) {
+	b, ok := f.body(now)
+	if !ok {
+		return nil, false
+	}
+	key := f.promptKey
+	if key == "" {
+		key = "agentTurn"
+	}
+	delete(b, "executionMode")
+	b["payload"] = map[string]any{key: strings.TrimSpace(f.prompt)}
+	return b, true
+}
+
+func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
+	now := time.Now()
+	if j == nil {
+		st.editID, st.form = "", cronNewForm(now)
+	} else {
+		st.editID, st.form = j.ID, cronFormFor(*j, now)
+	}
+	st.saving = false
+	st.edit.open = true
+}
+
+func (a *App) cronEditSave(st *cronState) {
+	now := time.Now()
+	id := st.editID
+	var req map[string]any
+	var ok bool
+	if id == "" {
+		req, ok = st.form.body(now)
+	} else {
+		req, ok = st.form.patch(now)
+	}
+	if !ok || st.saving || a.client == nil {
+		return
+	}
+	st.saving = true
+	client, ctx := a.client, a.ctx
+	go func() {
+		var err error
+		if id == "" {
+			_, err = client.CronCreate(ctx, req)
+		} else {
+			err = client.CronUpdate(ctx, id, req)
+		}
+		a.update(func() {
+			st.saving = false
+			if err != nil {
+				a.showToast(err.Error())
+				return
+			}
+			st.edit.open = false
+			a.showToast(g4T("settings.cron.saved", "Saved"))
+			a.cronLoad(st)
+		})
+	}()
+}
+
+// cronEditDialog is New task / Edit task: what to do, and when.
+func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
+	T := g4T
+	st.edit.maxH = .85
+	a.g4Modal(c, p, "cron-edit", &st.edit, true, func(panel ui.Element) {
+		open := st.edit.open
+		f := &st.form
+		title := T("settings.cron.newTitle", "New scheduled task")
+		if st.editID != "" {
+			title = T("settings.cron.editTitle", "Edit scheduled task")
+		}
+		g4AlertHeader(c, p, title, nil)
+		ui.Column(c).Gap(sgStep12).Children(func() {
+			mcField(c, p, T("settings.cron.prompt", "What to do"), true, "", func() {
+				in := g4Area(c.Key("cron-ed-prompt"), p, &f.prompt, T("settings.cron.promptPlaceholder", "Summarize my unread email"))
+				in.MinHeight(78)
+				if open && st.edit.pres.entering && st.editID == "" {
+					in.Focus()
+				}
+			})
+			mcField(c, p, T("settings.cron.when", "When"), true, "", func() {
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+					opts := []selOpt{
+						{"daily", T("settings.cron.daily", "Every day")},
+						{"weekdays", T("settings.cron.weekdays", "Weekdays")},
+						{"every", T("settings.cron.interval", "Repeat every")},
+						{"at", T("settings.cron.once", "Once")},
+						{"cron", T("settings.cron.cronExpr", "Cron expression")},
+					}
+					ui.Column(c).Width(150).Shrink(0).Children(func() {
+						if v, ok := a.sw.sSelect(c, p, "cron-ed-kind", f.kind, opts); ok && open {
+							f.kind = v
+						}
+					})
+					switch f.kind {
+					case "daily", "weekdays":
+						ui.Column(c).Width(90).Shrink(0).Children(func() {
+							g4Input(c.Key("cron-ed-clock"), p, &f.clock, "09:00")
+						})
+					case "every":
+						ui.Column(c).Width(64).Shrink(0).Children(func() {
+							g4Input(c.Key("cron-ed-n"), p, &f.n, "30")
+						})
+						units := []selOpt{
+							{"m", T("settings.cron.minutes", "minutes")},
+							{"h", T("settings.cron.hours", "hours")},
+							{"d", T("settings.cron.days", "days")},
+						}
+						ui.Column(c).Width(100).Shrink(0).Children(func() {
+							if v, ok := a.sw.sSelect(c, p, "cron-ed-unit", f.unit, units); ok && open {
+								f.unit = v
+							}
+						})
+					case "at":
+						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+							g4Input(c.Key("cron-ed-at"), p, &f.at, "2026-12-04 09:00")
+						})
+					default:
+						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+							mcMonoInput(c.Key("cron-ed-expr"), p, &f.expr, "0 9 * * 1-5")
+						})
+					}
+				})
+				_, _, bad := f.schedule(time.Now())
+				switch {
+				case bad != "":
+					g4Xs(c, bad, p.Destructive).Margin(sgStep4, 0, 0, 0)
+				case f.kind == "cron":
+					g4Xs(c, T("settings.cron.exprHint", "minute hour day month weekday"), p.MutedForeground).Margin(sgStep4, 0, 0, 0)
+				}
+			})
+			mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
+				g4Input(c.Key("cron-ed-name"), p, &f.name, cronAutoName(f.prompt))
+			})
+		})
+		g4AlertFooter(c, func() {
+			if g4Btn(c.Key("cron-ed-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {
+				st.edit.open = false
+			}
+			_, ok := f.body(time.Now())
+			o := g4B{v: g4Primary, px: 13, label: T("common.save", "Save"), disabled: !ok || st.saving}
+			if st.saving {
+				o.icon, o.spin = siLoaderCircle, true
+			}
+			if g4Btn(c.Key("cron-ed-ok"), p, o).Clicked() && open && ok {
+				a.cronEditSave(st)
+			}
+		})
+	})
+}

@@ -41,6 +41,14 @@ func (c *Client) CronUpdate(ctx context.Context, id string, patch map[string]any
 	return c.do(ctx, "PUT", "/api/cron/jobs/"+url.PathEscape(id), patch, nil)
 }
 
+// CronCreate is POST /api/cron/jobs: a task made by hand in Settings
+// rather than by asking the agent (Discord: SongRenShuo).
+func (c *Client) CronCreate(ctx context.Context, body map[string]any) (CronJob, error) {
+	var r CronJob
+	err := c.do(ctx, "POST", "/api/cron/jobs", body, &r)
+	return r, err
+}
+
 // CronJobs is GET /api/cron/jobs.
 func (c *Client) CronJobs(ctx context.Context) ([]CronJob, error) {
 	var r []CronJob
