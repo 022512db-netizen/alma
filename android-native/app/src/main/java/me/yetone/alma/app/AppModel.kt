@@ -963,10 +963,18 @@ class AppModel {
         }
     }
 
+    /**
+     * The name goes on the pairing this connection was made for, and only
+     * while it is still the one in use: read from `pairing` after a
+     * bootstrap that outlived a switch, it named the newly chosen computer
+     * after the one left (Discord: Been: two computers both "公司电脑").
+     */
     private fun learnMacName(api: AlmaApi) {
-        val id = pairing?.id ?: return
+        if (this.api !== api) return
+        val id = api.scope ?: pairing?.id ?: return
         scope.launch {
             val identity = runCatching { api.macIdentity() }.getOrNull() ?: return@launch
+            if (this@AppModel.api !== api) return@launch
             learnIdentity(identity, id)
             retireSuperseded(id)
         }

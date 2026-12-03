@@ -918,10 +918,15 @@ final class AppModel {
 
     /// Label the pairing with the Mac's own name; every relay pairing
     /// shares the relay's host, so the host alone cannot tell two apart.
+    ///
+    /// The name goes on the pairing this connection was made for, and only
+    /// while it is still the one in use: read from `pairing` after a
+    /// bootstrap that outlived a switch, it named the newly chosen computer
+    /// after the one left (Discord: Been: two computers both "公司电脑").
     private func learnMacName(_ api: AlmaAPI) {
-        guard let id = pairing?.id else { return }
+        guard let id = api.scope ?? pairing?.id, self.api === api else { return }
         Task { [weak self] in
-            guard let identity = try? await api.macIdentity(), let self else { return }
+            guard let identity = try? await api.macIdentity(), let self, self.api === api else { return }
             self.learnIdentity(identity, for: id)
         }
     }
