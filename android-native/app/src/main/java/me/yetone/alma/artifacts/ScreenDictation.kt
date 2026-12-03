@@ -107,6 +107,12 @@ class Dictation {
         val anyActive: Boolean get() = live.any { it.isActive }
         /** How long the engine may take to start listening before it's a failure. */
         const val START_TIMEOUT_MS = 12_000L
+        /** What a pipe reports when the phone's recognizer can't go on. */
+        const val RECOGNIZER_FAILED = "Speech recognition isn't available right now."
+        /** The phone's recognizer failed Alma's engine once (a service that
+         *  is there but doesn't work, as on some phones sold in China):
+         *  until the app restarts, Alma's engine is SenseVoice alone. */
+        @Volatile private var recognizerFailed = false
         /** How long to wait for the last words to settle after letting go;
          *  past it, the words shown are the words sent. */
         const val SETTLE_TIMEOUT_MS = 3_000L
@@ -187,7 +193,10 @@ class Dictation {
                 }
                 DoubaoPipe(keys)
             }
-            DictationEngine.System, DictationEngine.Alma -> if (!SpeechRecognizer.isRecognitionAvailable(Platform.context)) {
+            DictationEngine.System, DictationEngine.Alma -> if (
+                !SpeechRecognizer.isRecognitionAvailable(Platform.context) ||
+                (engine == DictationEngine.Alma && recognizerFailed && ASRModel.senseVoice.isInstalled)
+            ) {
                 // A phone with no recognizer service (many sold in China
                 // ship none): Alma's engine is SenseVoice alone, its words
                 // read again every 600 ms as the reader talks.
@@ -261,7 +270,18 @@ class Dictation {
                                 this@Dictation.pipe = null
                                 dropRecording()
                                 pipe.stop()
-                                state = State.Failed(message)
+                                // Alma's engine on a recognizer that fails
+                                // before any words: start again on SenseVoice.
+                                if (message == RECOGNIZER_FAILED && engine == DictationEngine.Alma && pipe is AudioPipe &&
+                                    transcript.isEmpty() && ASRModel.senseVoice.isInstalled && !recognizerFailed
+                                ) {
+                                    Log.app.error("dictation: the phone's recognizer failed; Alma's engine uses SenseVoice alone from now on")
+                                    recognizerFailed = true
+                                    state = State.Idle
+                                    start(record)
+                                } else {
+                                    state = State.Failed(message)
+                                }
                             }
                         }
                     },
@@ -524,7 +544,7 @@ private class AudioPipe : DictationPipe {
                     onError("Allow Alma to use the microphone and speech recognition in Settings.")
                 SpeechRecognizer.ERROR_AUDIO -> onError("No microphone input.")
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {}
-                else -> onError("Speech recognition isn't available right now.")
+                else -> onError(Dictation.RECOGNIZER_FAILED)
             }
         }
 
