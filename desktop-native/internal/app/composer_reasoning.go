@@ -20,6 +20,23 @@ type cmpHover struct {
 	pres presence
 	h    float32 // the card's measured height, for the side it opens on
 	top  bool    // side="top": over the anchor unless there is no room there
+	// owner is the composer (its thread key) the card belongs to: split
+	// panes build one composer each over these shared cards.
+	owner string
+}
+
+// claim tells whether the composer key holds the card, which goes to the
+// composer whose trigger the pointer is on. The others leave its state
+// alone: with a side chat open, the main thread's composer said "not
+// hovered" every frame after the side chat's said "hovered", and its
+// Reasoning card never opened (Discord: Kayphoon).
+func (h *cmpHover) claim(key string, hovered bool) bool {
+	if hovered && h.owner != key {
+		h.owner = key
+		h.open, h.want = false, false
+		h.gen++
+	}
+	return h.owner == key
 }
 
 // track feeds the frame's hover; timers wake the loop through a.update.
@@ -135,6 +152,9 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 		}
 	})
 	h := &a.cmp.effortP
+	if !h.claim(key, b.Hovered() && !disabled) {
+		return
+	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.effortIn)
 	h.track(a, in, 80*time.Millisecond, 120*time.Millisecond)
 	panel := a.cmpCard(c, p, b, h, 208, 10, func(panel ui.Element) {

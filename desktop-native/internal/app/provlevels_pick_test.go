@@ -38,7 +38,7 @@ func TestProvLevelsPickInComposer(t *testing.T) {
 		}
 		for _, e := range want {
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
-			a.cmp.effortP.want, a.cmp.effortP.open = true, true // the hover delay runs on a real timer
+			a.cmp.effortP.want, a.cmp.effortP.open, a.cmp.effortP.owner = true, true, "t1" // the hover delay runs on a real timer
 			for range 6 {
 				tt.Advance(60 * time.Millisecond)
 				tt.Frame()

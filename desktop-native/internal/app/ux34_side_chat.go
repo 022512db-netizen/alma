@@ -158,6 +158,15 @@ func (a *App) ux34OpenThen(parentID string, then func(sideID string)) {
 				a.pushToast(toastError, i18n.T("chat.sideChat.failed", "Couldn't open the side chat"), err.Error())
 				return
 			}
+			// The side chat asks the way its thread does: the level and
+			// Fast picked there (the server copies the saved ones too).
+			if e, ok := a.cmp.effort[parentID]; ok {
+				a.cmp.effort[tw.ID] = e
+			}
+			if f := a.cmp.fast[parentID]; f != nil {
+				v := *f
+				a.cmp.fast[tw.ID] = &v
+			}
 			ux34Load()[tw.ID] = &ux34Side{Parent: parentID, Base: len(tw.Messages)}
 			ux34Save()
 			a.fetchThreads()

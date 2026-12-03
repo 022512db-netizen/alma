@@ -51,7 +51,7 @@ func (a *App) cmpSetAspect(v string) {
 
 // cmpImageAspect is the Proportions action (with the ratio once it is not
 // auto) and its HoverCard (openDelay 80, closeDelay 120, w-56, sideOffset 10).
-func (a *App) cmpImageAspect(c *ui.Context, p *theme.Palette, m *api.CmpModel, disabled bool) {
+func (a *App) cmpImageAspect(c *ui.Context, p *theme.Palette, key string, m *api.CmpModel, disabled bool) {
 	cur := a.cmpAspect()
 	active := cur != "auto"
 	opts := cmpAspectOptions
@@ -75,6 +75,9 @@ func (a *App) cmpImageAspect(c *ui.Context, p *theme.Palette, m *api.CmpModel, d
 		}
 	})
 	h := &a.cmp.aspectP
+	if !h.claim(key, b.Hovered() && !disabled) {
+		return
+	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.aspectIn)
 	h.track(a, in, 80*time.Millisecond, 120*time.Millisecond)
 	panel := a.cmpCard(c, p, b, h, 182, 10, func(panel ui.Element) {

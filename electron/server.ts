@@ -15836,6 +15836,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 undefined,
                 sourceThreadId,
             );
+            // ...and its reasoning level and Fast mode: a side chat asks
+            // beside its thread the way that thread was asking (Discord:
+            // Kayphoon), not at the column's 'medium' default.
+            if (sourceThread.reasoningEffort || sourceThread.fastMode != null) {
+                databaseService.updateThread(
+                    newThread.id,
+                    {
+                        ...(sourceThread.reasoningEffort ? { reasoningEffort: sourceThread.reasoningEffort } : {}),
+                        ...(sourceThread.fastMode != null ? { fastMode: sourceThread.fastMode } : {}),
+                    },
+                    { skipUpdatedAt: true },
+                );
+            }
 
             // Copy messages up to and including target message
             const messagesToCopy = sourceThread.messages.slice(0, targetIndex + 1);

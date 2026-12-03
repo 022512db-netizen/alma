@@ -108,6 +108,9 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 		}
 	}
 	trigger := total > 0 && !a.cmp.capsPinned
+	if !h.claim(key, trigger && b.Hovered() && !disabled) {
+		return
+	}
 
 	if trigger {
 		in := (b.Hovered() && !disabled) || (h.open && a.cmp.capsIn)

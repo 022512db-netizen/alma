@@ -134,6 +134,9 @@ func (a *App) qwQcTools(c *ui.Context, p *theme.Palette, key string, disabled bo
 	// The same hover state as the main composer's popover, so the panel's
 	// blur-to-hide check (qwQcBlur: capsIn) keeps working.
 	h := &a.cmp.capsP
+	if !h.claim(key, b.Hovered() && !disabled) {
+		return
+	}
 	in := (b.Hovered() && !disabled) || (h.open && a.cmp.capsIn)
 	enter := in && !h.want
 	h.track(a, in, 0, 150*time.Millisecond)

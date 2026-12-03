@@ -326,7 +326,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpReasoning(c, p, key, m, busy)
 				}
 				if m != nil && m.Capabilities.ImageOutput && !qc {
-					a.cmpImageAspect(c, p, m, busy)
+					a.cmpImageAspect(c, p, key, m, busy)
 				}
 				a.cmpModelChip(c, p, key, cur, showLabel)
 				if !home && !qc {

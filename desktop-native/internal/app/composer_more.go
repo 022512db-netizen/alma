@@ -72,7 +72,7 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, too
 		}
 		if cmpMoreItem(c, p, luSlidersHorizontal, i18n.T("chat.capabilities.button", "Tools & Skills"), n, false, disabled).Clicked() && !disabled {
 			a.cmpMoreClose()
-			a.cmp.capsP.open, a.cmp.capsP.want = true, false
+			a.cmp.capsP.open, a.cmp.capsP.want, a.cmp.capsP.owner = true, false, key
 			a.cmp.capsP.gen++
 			a.cmp.capsPinned = true
 		}
