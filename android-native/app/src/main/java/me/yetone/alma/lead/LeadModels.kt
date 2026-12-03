@@ -184,7 +184,6 @@ object LeadL {
     val leadMode get() = p("Lead mode", "Lead 模式", "リードモード")
     val newLead get() = p("New lead", "新建 Lead", "新しいリード")
     val handOff get() = p("Hand off…", "交接…", "引き継ぐ…")
-    val handOffTitle get() = p("Hand off", "交接", "引き継ぐ")
     val handOffAction get() = p("Hand off", "交接", "引き継ぐ")
     val cancel get() = p("Cancel", "取消", "キャンセル")
     val agentHeader get() = p("Agent", "Agent", "エージェント")

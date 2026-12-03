@@ -84,7 +84,6 @@ import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.NavTextButton
-import me.yetone.alma.design.NavTitle
 import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
@@ -467,10 +466,9 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
     IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped) {
         Box(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 16.dp)) {
             Box(Modifier.align(Alignment.CenterStart)) { NavTextButton(LeadL.cancel) { onDismiss() } }
-            Box(Modifier.align(Alignment.Center)) { NavTitle(LeadL.handOffTitle) }
             Box(Modifier.align(Alignment.CenterEnd)) {
                 if (sending) Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) { Spinner(18.dp) }
-                else NavTextButton(LeadL.handOffAction, enabled = t != null && chosen != null, weight = FontWeight.SemiBold) { submit() }
+                else NavTextButton(LeadL.handOffAction, prominent = true, enabled = t != null && chosen != null, weight = FontWeight.SemiBold) { submit() }
             }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(top = 12.dp)) {
