@@ -30,6 +30,8 @@ data class AppSettings(
     val favoriteModels: List<String>,
     /** Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened. */
     val autoCollapseReasoning: Boolean = false,
+    /** The Mac sidebar's workspaces: named groups of its projects. */
+    val spaces: List<SidebarSpace> = emptyList(),
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -41,7 +43,22 @@ data class AppSettings(
             projectOrder = json?.get("ui")?.get("projectSidebarOrder")?.array?.mapNotNull { it.string } ?: emptyList(),
             favoriteModels = json?.get("favoriteModels")?.array?.mapNotNull { it.string } ?: emptyList(),
             autoCollapseReasoning = json?.get("chat")?.get("autoCollapseReasoning")?.bool ?: false,
+            spaces = SidebarSpace.decode(json?.get("ui")?.get("sidebarSpaces")),
         )
+    }
+}
+
+/**
+ * One of the Mac sidebar's workspaces (desktop ux72_spaces.go): a name over
+ * a set of projects, kept in settings.ui.sidebarSpaces as [{id, name,
+ * projects}]. Port of iOS SidebarSpace.
+ */
+data class SidebarSpace(val id: String, val name: String, val projects: List<String>) {
+    companion object {
+        fun decode(json: JsonValue?): List<SidebarSpace> = json?.array.orEmpty().mapNotNull { v ->
+            val id = v.get("id")?.string?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            SidebarSpace(id, v.get("name")?.string ?: "", v.get("projects")?.array?.mapNotNull { it.string?.takeIf { s -> s.isNotEmpty() } } ?: emptyList())
+        }
     }
 }
 

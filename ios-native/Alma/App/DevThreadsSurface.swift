@@ -54,6 +54,17 @@ struct DevThreadsSurface: View {
                                     "capabilities": ["reasoning": true]]
                 app.devSeedModels([m].compactMap(ModelInfo.init), selected: "openai:gpt-6.2-astra", effort: "medium")
             }
+            // ALMA_DEV_THREADS_SPACES=1: the Mac's sidebar has three
+            // workspaces (one still empty); ALMA_DEV_THREADS_SPACE=<id> is
+            // the one picked.
+            UserDefaults.standard.set(ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_SPACE"] ?? "", forKey: MacScope.active("threads.space"))
+            if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_SPACES"] == "1" {
+                app.devSeedSettings(["ui": ["sidebarSpaces": [
+                    ["id": "s1", "name": "Work", "projects": ["w1", "m0", "m1"]],
+                    ["id": "s2", "name": "Side projects", "projects": ["w2", "m2", "m3", "__uncategorized__"]],
+                    ["id": "s3", "name": "Writing", "projects": []],
+                ]]])
+            }
             // ALMA_DEV_THREADS_HERDR=1: the Mac runs herdr (the bar's Agents button).
             if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_HERDR"] == "1" {
                 app.devUseAgents(AgentsModel(backend: FakeHerdrBackend(reachable: true)), snapshot: nil)

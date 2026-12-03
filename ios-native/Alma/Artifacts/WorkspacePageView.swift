@@ -150,6 +150,18 @@ private final class WorkspaceSchemeHandler: NSObject, WKURLSchemeHandler {
 struct WorkspacePageView: UIViewRepresentable {
     let source: any FileSource
     let path: String
+    /// Laid out as on a computer: a desktop browser's user agent and a
+    /// 1280-point-wide viewport whatever the page's own viewport tag asks,
+    /// fitted to the screen and zoomable (Discord: EC, a generated page
+    /// was only wanted the way the PC shows it).
+    var desktop = false
+
+    /// Replaces the page's viewport tag, or adds one, once it has parsed.
+    static let desktopViewport = """
+    (function(){var m=document.querySelector('meta[name="viewport"]');\
+    if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}\
+    m.setAttribute('content','width=1280');})();
+    """
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         /// Links between the workspace's own pages stay in the preview;
@@ -182,6 +194,10 @@ struct WorkspacePageView: UIViewRepresentable {
         config.setURLSchemeHandler(WorkspaceSchemeHandler(source: source), forURLScheme: WorkspacePage.scheme)
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
+        if desktop {
+            config.defaultWebpagePreferences.preferredContentMode = .desktop
+            config.userContentController.addUserScript(WKUserScript(source: Self.desktopViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         // A page with no background of its own is drawn on white, as in a browser.

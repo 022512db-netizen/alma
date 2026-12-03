@@ -1266,3 +1266,11 @@
 "This message is long; showing the first %@ of %@." = "消息过长，仅显示前 %1$@（共 %2$@）。";
 "Couldn't bring %@ here" = "没能把 %@ 切换到这里";
 "Update Alma on the computer to open apps from here" = "电脑上的 Alma 需要更新，才能从这里打开应用";
+"Desktop Layout" = "以电脑版显示";
+"Mobile Layout" = "以手机版显示";
+"Couldn't Read Aloud" = "无法朗读";
+"Another app is using the audio." = "另一个应用正在使用音频。";
+"The computer's voice didn't answer." = "电脑那边的语音没有回应。";
+"The computer's voice took too long." = "电脑那边的语音太久没有回应。";
+"Not connected to the computer." = "没有连上电脑。";
+"This phone has no text-to-speech voice for this language to read it instead." = "这台手机也没有这种语言的系统朗读语音可以代读（可在系统设置 → 文字转语音里安装）。";

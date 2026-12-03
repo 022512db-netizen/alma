@@ -49,6 +49,8 @@ import me.yetone.alma.support.DevFlags
 import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.app.AppModel
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.boundsInWindow
@@ -164,6 +166,17 @@ fun ThreadsView(app: AppModel) {
     var placedLayout by remember { mutableStateOf(layout) }
     var projectScope by remember { mutableStateOf(Defaults.string("threads.projectScope").orEmpty().split(',').filter { it.isNotEmpty() }.toSet()) }
     var scopeMenu by remember { mutableStateOf(false) }
+    // The Mac sidebar's workspace the Projects layout keeps to ("" for
+    // all): the strip under the layout switch (Discord: EC).
+    var spaceId by remember { mutableStateOf(Defaults.string("threads.space").orEmpty()) }
+    val spacesNow = app.settings.spaces
+    val currentSpace = spacesNow.firstOrNull { it.id == spaceId }
+    val pickSpace = { id: String ->
+        Haptics.selection()
+        spaceId = id; Defaults.set("threads.space", id)
+        // A workspace replaces any one-off pick from the menu, as on the desktop.
+        projectScope = emptySet(); Defaults.set("threads.projectScope", "")
+    }
     // Cards unfolded past the recent five, for this look at the list only.
     var revealed by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
@@ -296,7 +309,12 @@ fun ThreadsView(app: AppModel) {
         if (searching) 0 else threadsNow.count { BackgroundSessions.tucked(it, app.isFavorited(it)) }
     }
     // Starred chats lead their own project (568790d2), counting a star still on its way.
-    val scopeNow = if (searching) emptySet() else projectScope
+    // A picked workspace's projects still on this computer (none left keeps
+    // the list to nothing, as the desktop does), else the menu's.
+    val scopeNow = if (searching) emptySet() else currentSpace?.let { sp ->
+        val known = workspacesNow.mapTo(HashSet()) { it.id } + ThreadGrouping.UNCATEGORIZED
+        sp.projects.filter { it in known }.toSet().ifEmpty { setOf("\u0000none") }
+    } ?: projectScope
     val groups = remember(filtered, workspacesNow, orderNow, scopeNow) {
         ThreadGrouping.groups(filtered, workspacesNow, orderNow) { app.isFavorited(it) }
             .filter { scopeNow.isEmpty() || it.id in scopeNow }
@@ -315,7 +333,7 @@ fun ThreadsView(app: AppModel) {
     val gtd = remember(layout, filtered, labelsNow, app.threads) {
         if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow) { app.isFavorited(it) } else emptyList()
     }
-    val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && anyProjectChat)
+    val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (anyProjectChat || scopeNow.isNotEmpty()))
     // Replies that ended while their chat was closed, newest on top.
     val replies = remember(threadsNow, unseenNow, searching) { NewReplies.section(threadsNow, unseenNow, searching) }
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
@@ -424,14 +442,17 @@ fun ThreadsView(app: AppModel) {
                                     val known = projects.map { it.id }.toSet() + ThreadGrouping.UNCATEGORIZED
                                     val toggle = { id: String ->
                                         Haptics.selection()
+                                        // A one-off pick steps out of the workspace, as on the desktop.
+                                        spaceId = ""; Defaults.set("threads.space", "")
                                         var n = (if (id in projectScope) projectScope - id else projectScope + id).intersect(known)
                                         if (n == known) n = emptySet()
                                         projectScope = n
                                         Defaults.set("threads.projectScope", n.sorted().joinToString(","))
                                     }
                                     IosMenu(scopeMenu, { scopeMenu = false },
-                                        listOf(MenuItem("All Projects", checked = projectScope.isEmpty()) {
+                                        listOf(MenuItem("All Projects", checked = projectScope.isEmpty() && currentSpace == null) {
                                             projectScope = emptySet(); Defaults.set("threads.projectScope", "")
+                                            spaceId = ""; Defaults.set("threads.space", "")
                                         }, MenuItem.Divider) +
                                             projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope) { toggle(ws.id) } } +
                                             MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope) { toggle(ThreadGrouping.UNCATEGORIZED) },
@@ -440,6 +461,9 @@ fun ThreadsView(app: AppModel) {
                                 },
                                 onReselect = { if (it == ThreadsLayout.Projects && scoping) scopeMenu = true },
                             )
+                        }
+                        AnimatedVisibility(layout == ThreadsLayout.Projects && spacesNow.isNotEmpty() && !searching, enter = fadeIn(), exit = fadeOut()) {
+                            SpaceStrip(spacesNow, currentSpace?.id ?: "", gutter, pickSpace)
                         }
                     }
                     AnimatedVisibility(refreshing, enter = fadeIn(), exit = fadeOut()) {
@@ -1511,4 +1535,34 @@ private fun ListSearchBar(
 internal fun agentsPath(ids: List<String>, overList: Boolean): List<String> {
     val list = me.yetone.alma.personal.PersonalRoute.THREADS
     return if (overList && ids.firstOrNull() == list) listOf(list, AgentRoute.HOME) else listOf(AgentRoute.HOME)
+}
+
+
+/**
+ * The Mac's workspaces, All first, in a strip that scrolls sideways: a tap
+ * keeps the Projects list to that workspace's projects. Port of iOS
+ * ThreadsView.spaceStrip.
+ */
+@Composable
+private fun SpaceStrip(spaces: List<me.yetone.alma.networking.SidebarSpace>, picked: String, gutter: Dp, pick: (String) -> Unit) {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp).height(30.dp)
+            .horizontalScroll(scroll).padding(horizontal = gutter)
+            .semantics { contentDescription = "threadsSpaces" },
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        (listOf("" to me.yetone.alma.support.L10n.tr("All")) + spaces.map { it.id to it.name.ifEmpty { me.yetone.alma.support.L10n.tr("Workspace") } }).forEach { (id, title) ->
+            val on = id == picked
+            Column(
+                Modifier.clickable(interactionSource = null, indication = null) { if (!on) pick(id) }.padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(title, style = IosFont.subheadline, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (on) Theme.Text.primary else Theme.Text.secondary, maxLines = 1)
+                Box(Modifier.padding(top = 2.dp).height(2.dp).width(if (on) 16.dp else 0.dp).clip(CircleShape).background(Theme.Text.primary))
+            }
+        }
+    }
 }

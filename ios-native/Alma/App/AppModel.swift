@@ -1606,6 +1606,10 @@ extension AppModel {
         unseenReplies = unseen
     }
 
+    func devSeedSettings(_ json: JSONValue) {
+        settings = AppSettings(json)
+    }
+
     /// Design mockups: agents from a stand-in Mac, no pairing.
     /// A fixed chat list with no Mac behind it (DevThreadsSurface).
     func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace], labels: [ThreadLabel] = []) {

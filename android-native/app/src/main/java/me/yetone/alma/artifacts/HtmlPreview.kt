@@ -39,6 +39,15 @@ import me.yetone.alma.networking.ApiError
 
 /** Serves workspace files under [HtmlPreview.HOST]. */
 object HtmlPreview {
+    /** Replaces the page's viewport tag, or adds one (iOS WorkspacePageView.desktopViewport). */
+    const val DESKTOP_VIEWPORT = "(function(){var m=document.querySelector('meta[name=viewport]');" +
+        "if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}" +
+        "m.setAttribute('content','width=1280');})();"
+
+    /** A desktop browser's user agent from the WebView's own: no "Mobile", no Android device. */
+    fun desktopUserAgent(ua: String): String =
+        ua.replace(Regex("\\([^)]*Android[^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile", "")
+
     const val HOST = "alma-workspace.local"
 
     /** The page's URL: the workspace-relative path under the private origin. */
@@ -137,7 +146,13 @@ private class HtmlPreviewClient(
     private val onGone: () -> Unit,
     /** The page itself could not be read: shown as an error, not a blank page. */
     private val onPageFailed: (String) -> Unit,
+    /** Laid out as on a computer: the page's viewport tag gives way to a 1280-wide one. */
+    private val desktop: Boolean = false,
 ) : WebViewClient() {
+    override fun onPageFinished(view: WebView, url: String?) {
+        if (desktop) view.evaluateJavascript(HtmlPreview.DESKTOP_VIEWPORT, null)
+    }
+
     /**
      * The renderer died (memory pressure, or the page crashed it). Unless
      * every WebView it served answers true, Android kills the app with it;
@@ -203,7 +218,7 @@ private class HtmlPreviewClient(
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: Modifier = Modifier) {
+fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: Modifier = Modifier, desktop: Boolean = false) {
     val target = remember { WorkspaceTarget(ws.api, ws.workspaceId) }
     target.api = ws.api
     target.workspaceId = ws.workspaceId
@@ -223,7 +238,7 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
         }
         return
     }
-    key(generation) {
+    key(generation, desktop) {
     val loaded = remember { arrayOfNulls<Any>(2) }
     AndroidView(
         modifier = modifier.fillMaxSize(),
@@ -240,10 +255,14 @@ fun HtmlDocumentView(ws: WorkspaceModel, path: String, revision: Int, modifier: 
                 settings.loadWithOverviewMode = true
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
+                // Laid out as on a computer (Discord: EC): a desktop user
+                // agent and a 1280-wide viewport, fitted and zoomable.
+                if (desktop) settings.userAgentString = HtmlPreview.desktopUserAgent(settings.userAgentString)
                 webViewClient = HtmlPreviewClient(
                     target,
                     onGone = { if (++crashes >= 2) pageError = "The page stopped the viewer." else generation++ },
                     onPageFailed = { pageError = it },
+                    desktop = desktop,
                 )
                 HtmlPreview.keepDrags(this)
             }

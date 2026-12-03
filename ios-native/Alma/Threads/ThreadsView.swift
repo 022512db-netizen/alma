@@ -150,12 +150,28 @@ struct ThreadsView: View {
     /// desktop sidebar's footer filter, Discord: EC); empty shows them all.
     @AppStorage(MacScope.active("threads.projectScope")) private var projectScopeRaw = ""
     private var projectScope: Set<String> { Set(projectScopeRaw.split(separator: ",").map(String.init)) }
+    /// The Mac sidebar's workspace the Projects layout keeps to (its id,
+    /// "" for all), per paired computer: the strip under the layout switch
+    /// (Discord: EC, the desktop's workspaces were missing on the phone).
+    @AppStorage(MacScope.active("threads.space")) private var spaceRaw = ""
+    private var currentSpace: SidebarSpace? { spaceRaw.isEmpty ? nil : app.settings.spaces.first { $0.id == spaceRaw } }
+    /// The projects the list keeps to: a picked workspace's that are still
+    /// on this computer (none left keeps it to nothing, as the desktop
+    /// does, rather than reading as All), else the projects menu's.
+    private var listScope: Set<String> {
+        guard let sp = currentSpace else { return projectScope }
+        let known = Set(app.workspaces.map(\.id) + [ThreadGrouping.uncategorized])
+        let ids = Set(sp.projects).intersection(known)
+        return ids.isEmpty ? [Self.noProjects] : ids
+    }
+    private static let noProjects = "\u{0}none"
     /// Where Projects was scrolled to: its cards are a list of their own,
     /// built anew on each switch, and came back at the top (Discord: Been).
     @State private var projectsScroll = ListScrollMemory()
     /// The layout switch's width, for whether the projects menu fits in
     /// its Projects segment.
     @State private var layoutBarWidth: CGFloat = 0
+    @Namespace private var spaceMark
     /// The switch's own selection while its glass thumb is on the move.
     /// Swapping the list rebuilds it (plain to grouped and back), and the
     /// thumb's slide runs on the main thread: swapped at the tap, a long
@@ -1085,6 +1101,10 @@ struct ThreadsView: View {
                     .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
                     .padding(.top, 2)
                     .padding(.bottom, 6)
+                    if (layoutPick ?? layout) == .projects && !app.settings.spaces.isEmpty && !searching {
+                        spaceStrip
+                            .transition(.opacity)
+                    }
                 }
                 if refreshing {
                     ProgressView().controlSize(.small).tint(Theme.Text.secondary)
@@ -1134,7 +1154,7 @@ struct ThreadsView: View {
         let shown = filtered
         let replies = newReplies
         let firstId = replies.isEmpty ? shown.first?.id : nil
-        let scope = searching ? [] : projectScope
+        let scope = searching ? [] : listScope
         let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited)
             .filter { scope.isEmpty || scope.contains($0.id) } : []
         let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited) : []
@@ -1163,7 +1183,7 @@ struct ThreadsView: View {
             .listRowBackground(Color.clear)
         } else if layout == .gtd {
             gtdCards(gtd, firstProbe: !personalOnTop && replies.isEmpty)
-        } else if grouped.contains(where: \.isProject) {
+        } else if grouped.contains(where: \.isProject) || (layout == .projects && !scope.isEmpty) {
             // Each group is its own card: a title row, and while open, its
             // chats inside the same card. Collapsed, the page reads as a
             // short list of places, not as a few headlines floating over
@@ -1657,8 +1677,8 @@ extension ThreadsView {
     private func projectScopeMenu(segment: CGFloat?) -> some View {
         let scope = projectScope
         return Menu {
-            Button { projectScopeRaw = "" } label: {
-                if scope.isEmpty { Label("All Projects", systemImage: "checkmark") } else { Text("All Projects") }
+            Button { projectScopeRaw = ""; spaceRaw = "" } label: {
+                if scope.isEmpty && currentSpace == nil { Label("All Projects", systemImage: "checkmark") } else { Text("All Projects") }
             }
             Divider()
             ForEach(projects) { ws in
@@ -1726,8 +1746,61 @@ extension ThreadsView {
         return (layoutBarWidth / 3 - title) / 2
     }
 
+    /// The Mac's workspaces, All first, in a strip that scrolls sideways:
+    /// a tap keeps the list to that workspace's projects.
+    private var spaceStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 18) {
+                    spaceTab(id: "", title: String(localized: "All"))
+                    ForEach(app.settings.spaces) { sp in
+                        spaceTab(id: sp.id, title: sp.name.isEmpty ? String(localized: "Workspace") : sp.name)
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+            }
+            .scrollClipDisabled()
+            .onAppear { if currentSpace != nil { proxy.scrollTo(spaceRaw, anchor: .center) } }
+            .onChange(of: spaceRaw) { _, id in withAnimation(Motion.snappy) { proxy.scrollTo(id, anchor: .center) } }
+        }
+        .frame(height: 30)
+        .padding(.bottom, 6)
+        .accessibilityIdentifier("threadsSpaces")
+    }
+
+    private func spaceTab(id: String, title: String) -> some View {
+        let on = (currentSpace?.id ?? "") == id
+        return Button {
+            guard !on else { return }
+            Haptics.selection()
+            withAnimation(Motion.snappy) {
+                spaceRaw = id
+                // A workspace replaces any one-off pick from the menu, as on the desktop.
+                projectScopeRaw = ""
+            }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.Text.primary : Theme.Text.secondary)
+                .lineLimit(1)
+                .padding(.vertical, 5)
+                .overlay(alignment: .bottom) {
+                    if on {
+                        Capsule().fill(Theme.Text.primary).frame(height: 2)
+                            .matchedGeometryEffect(id: "spaceMark", in: spaceMark)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(id)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
     private func toggleProjectScope(_ id: String) {
         Haptics.selection()
+        // A one-off pick steps out of the workspace, as on the desktop.
+        spaceRaw = ""
         var s = projectScope
         if s.contains(id) { s.remove(id) } else { s.insert(id) }
         // Only ids still on this computer; picking every one is All.

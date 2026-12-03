@@ -47,6 +47,9 @@ struct FilePreviewView: View {
     private var isMedia: Bool { FileKind.isMedia(name) }
     /// Bumped per load so a rewritten page or clip loads again.
     @State private var pageRevision = 0
+    /// HTML pages laid out as on a computer (WorkspacePageView.desktop);
+    /// kept, so every page opens the way it was last read.
+    @AppStorage("filePreview.desktopSite") private var desktopSite = false
 
     var body: some View {
         Group {
@@ -78,8 +81,8 @@ struct FilePreviewView: View {
                 // The page reads its own bytes (whole, with its assets),
                 // so a file too large for the text preview still renders.
                 if isPage && !showSource {
-                    WorkspacePageView(source: ws, path: path)
-                        .id(pageRevision)
+                    WorkspacePageView(source: ws, path: path, desktop: desktopSite && FileKind.isHTML(name))
+                        .id("\(pageRevision)-\(desktopSite)")
                         .ignoresSafeArea(edges: .bottom)
                 } else if content.tooLarge {
                     ContentUnavailableView("Too large to preview", systemImage: "doc.zipper",
@@ -110,6 +113,17 @@ struct FilePreviewView: View {
                     } label: { Image(systemName: "text.quote") }
                     .accessibilityLabel("Quote selection")
                     .accessibilityIdentifier("fileQuote.open")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if FileKind.isHTML(name), content != nil, !showSource {
+                    Button {
+                        Haptics.selection()
+                        desktopSite.toggle()
+                    } label: { Image(systemName: desktopSite ? "iphone" : "desktopcomputer") }
+                    .contentTransition(.symbolEffect(.replace))
+                    .accessibilityLabel(desktopSite ? "Mobile Layout" : "Desktop Layout")
+                    .accessibilityIdentifier("filePreview.desktopSite")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

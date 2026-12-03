@@ -104,6 +104,7 @@ import me.yetone.alma.markdown.MarkdownDocument
 import me.yetone.alma.markdown.expandTabs
 import me.yetone.alma.markdown.fitLines
 import me.yetone.alma.networking.ApiError
+import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import java.io.File
 import kotlin.math.max
@@ -131,6 +132,8 @@ fun FilePreviewView(
     var error by remember(path) { mutableStateOf<String?>(null) }
     var loading by remember(path) { mutableStateOf(true) }
     var showSource by remember(path) { mutableStateOf(false) }
+    // HTML pages laid out as on a computer; kept, so every page opens the way it was last read (Discord: EC).
+    var desktopSite by remember { mutableStateOf(Defaults.bool("filePreview.desktopSite")) }
     var copied by remember(path) { mutableStateOf(false) }
     /** A temp copy under the file's own name, so the share sheet can hand
      *  it to another app (e.g. a `.conf` straight into Surge). */
@@ -217,8 +220,16 @@ fun FilePreviewView(
             val showsCopy = c != null && !c.tooLarge
             val showsImageShare = !showsCopy && img != null && imageFile != null
             val showsBrowser = onOpenInBrowser != null && isHTML && c != null
-            if (showsBrowser || showsMarkdownToggle || showsShare || showsCopy || showsImageShare) {
+            val showsDesktop = isHTML && c != null && !showSource
+            if (showsDesktop || showsBrowser || showsMarkdownToggle || showsShare || showsCopy || showsImageShare) {
                 NavButtonGroup {
+                    if (showsDesktop) {
+                        NavGroupIcon(if (desktopSite) "iphone" else "desktopcomputer", contentDescription = if (desktopSite) "Mobile Layout" else "Desktop Layout") {
+                            Haptics.selection()
+                            desktopSite = !desktopSite
+                            Defaults.set("filePreview.desktopSite", desktopSite)
+                        }
+                    }
                     if (showsBrowser && onOpenInBrowser != null) {
                         NavGroupIcon("safari", enabled = !openingInBrowser, contentDescription = "Open in built-in browser") {
                             Haptics.selection()
@@ -298,7 +309,7 @@ fun FilePreviewView(
                 c != null -> when {
                     // The page reads its own bytes (whole, with its assets),
                     // so a file too large for the text preview still renders.
-                    isPage && !showSource -> HtmlDocumentView(ws, path, version ?: 0)
+                    isPage && !showSource -> HtmlDocumentView(ws, path, version ?: 0, desktop = desktopSite && isHTML)
                     c.tooLarge -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         ContentUnavailable("Too large to preview", "doc.zipper", me.yetone.alma.support.ByteCount.file(c.size.toLong()))
                     }

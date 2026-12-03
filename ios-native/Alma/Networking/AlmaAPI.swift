@@ -17,6 +17,8 @@ struct AppSettings: Sendable, Equatable {
     var favoriteModels: [String]
     /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
     var autoCollapseReasoning: Bool
+    /// The Mac sidebar's workspaces: named groups of its projects.
+    var spaces: [SidebarSpace]
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -27,6 +29,25 @@ struct AppSettings: Sendable, Equatable {
         projectOrder = json?["ui"]?["projectSidebarOrder"]?.array?.compactMap(\.string) ?? []
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
+        spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
+    }
+}
+
+/// One of the Mac sidebar's workspaces (desktop ux72_spaces.go): a name
+/// over a set of projects, kept in settings.ui.sidebarSpaces as
+/// [{id, name, projects}]. A project sits in one workspace at most.
+struct SidebarSpace: Sendable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    /// Workspace ids, and "__uncategorized__" for chats in no project.
+    let projects: [String]
+
+    static func decode(_ json: JSONValue?) -> [SidebarSpace] {
+        (json?.array ?? []).compactMap { v in
+            guard let id = v["id"]?.string, !id.isEmpty else { return nil }
+            return SidebarSpace(id: id, name: v["name"]?.string ?? "",
+                                projects: v["projects"]?.array?.compactMap(\.string).filter { !$0.isEmpty } ?? [])
+        }
     }
 }
 

@@ -1498,3 +1498,5 @@
 "%lld More" = "更多 %lld 个";
 "All Workspaces" = "全部工作区";
 "needs you" = "等你处理";
+"Desktop Layout" = "以电脑版显示";
+"Mobile Layout" = "以手机版显示";
