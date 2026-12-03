@@ -299,7 +299,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			qc := a.qwQuickChat() // QuickChat's toolbar: attach, tools, model
 			// PromptInputTools: min-w-0 overflow-hidden, so a narrow composer
 			// gives up the tools' room and keeps the buttons on the right.
-			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Gap(3.2).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom).Gap(3.2).AlignItems(ui.Center).Children(func() {
 				attDisabled := noModel || busy
 				clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
 				if clip.Clicked() && !attDisabled {
@@ -619,6 +619,12 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 }
 
 // contextGauge is ContextGauge: a 14px ring and the used percentage.
+// cmpRingRoom is the room the tools row keeps inside its clip, given back
+// by as much margin: a focus ring sits 3px outside its control, and the
+// clip cut a toolbar button's ring short, a different piece on each
+// (Discord DM: Been).
+const cmpRingRoom = 4
+
 // cmpFieldName is the composer field's accessible name, whatever its
 // placeholder says at the moment.
 func cmpFieldName(home bool) string {
