@@ -11,13 +11,6 @@ constant float kShade = 0.15;        // how much a crest lightens and a trough d
 constant float kCollar = 26.0;       // pt from the finger to the ring that rides with it
 constant float kCollarWidth = 7.0;   // pt, that ring's width
 constant float kBlend = 4.0;         // pt over which two fronts cross-fade
-// A touch (TouchRipples.Table): the slope table's samples and their spacing.
-constant int kTableWidth = 768;
-constant float kTableStep = 480.0 / 768.0;
-constant float kDropBend = 2.0;      // pt the text moves per unit of a touch's slope
-constant float kDropShift = 1.2;     // pt, the most a touch's rings move it
-constant float kDropLight = 0.35;    // how much a ring's slope catches the light
-constant float3 kLight = float3(-0.5, -0.7, 1.0);   // from the upper left
 
 struct Water {
     float h;        // height, -1...1
@@ -121,44 +114,15 @@ static Water water(float2 p, device const float *wake, int count, float4 box, fl
     return w;
 }
 
-/// The slope of the water at `p` from the touches (x, y, strength, 0 each)
-/// and their rows of the slope table (`profiles`): a gradient, pointing
-/// uphill.
-static float2 dropTilt(float2 p, device const float *drops, int dropCount, device const float *profiles, int profileCount) {
-    float2 tilt = float2(0.0);
-    for (int i = 0; i + 3 < dropCount; i += 4) {
-        int base = (i / 4) * kTableWidth;
-        if (base + kTableWidth > profileCount) break;
-        float2 away = p - float2(drops[i], drops[i + 1]);
-        float r = length(away);
-        float x = r / kTableStep;
-        if (x >= float(kTableWidth - 1)) continue;
-        int j = int(x);
-        float s = mix(profiles[base + j], profiles[base + j + 1], x - float(j));
-        tilt += drops[i + 2] * s * (away / max(r, 0.5));
-    }
-    return tilt;
-}
-
 /// Text seen through the water: it bends with the swell of the wake as a
 /// whole and only a little with each crest. `origin` is this view's top
 /// left in global space.
 [[ stitchable ]] half4 touchRipple(float2 position, SwiftUI::Layer layer, float2 origin,
-                                   device const float *wake, int count, float4 box, float4 head, float2 heading,
-                                   device const float *drops, int dropCount,
-                                   device const float *profiles, int profileCount) {
+                                   device const float *wake, int count, float4 box, float4 head, float2 heading) {
     Water w = water(position + origin, wake, count, box, head, heading);
     float2 shift = -(w.swell * kSwell + w.slope * kRipple);
     float len = length(shift);
     if (len > kShift) shift *= kShift / len;
-    // Through a touch's rings, as through a lens: gently, never tearing a word.
-    float2 bend = -kDropBend * dropTilt(position + origin, drops, dropCount, profiles, profileCount);
-    float bl = length(bend);
-    if (bl > 1e-4) {
-        shift += bend * (kDropShift * tanh(bl / kDropShift) / bl);
-        len = length(shift);
-        if (len > kShift) shift *= kShift / len;
-    }
     return layer.sample(position + shift);
 }
 
@@ -166,16 +130,8 @@ static float2 dropTilt(float2 p, device const float *drops, int dropCount, devic
 /// touch and a trough darkens it, as light gathers under a wave; still
 /// water is clear.
 [[ stitchable ]] half4 touchRippleShade(float2 position, half4 color, float2 origin,
-                                        device const float *wake, int count, float4 box, float4 head, float2 heading,
-                                        device const float *drops, int dropCount,
-                                        device const float *profiles, int profileCount) {
+                                        device const float *wake, int count, float4 box, float4 head, float2 heading) {
     float h = clamp(water(position + origin, wake, count, box, head, heading).h, -1.0, 1.0);
-    // A touch's rings catch the light where they face it and shade where
-    // they turn away, as real ripples under a lamp do.
-    float2 tilt = dropTilt(position + origin, drops, dropCount, profiles, profileCount);
-    float3 l = normalize(kLight);
-    float lit = ((-dot(tilt, l.xy) + l.z) * rsqrt(1.0 + dot(tilt, tilt)) - l.z) * kDropLight;
-    float s = clamp(kShade * h + lit, -1.0, 1.0);
-    half a = half(abs(s));
-    return s < 0.0 ? half4(0.0, 0.0, 0.0, a) : half4(a, a, a, a);
+    half a = half(kShade * abs(h));
+    return h < 0.0 ? half4(0.0, 0.0, 0.0, a) : half4(a, a, a, a);
 }

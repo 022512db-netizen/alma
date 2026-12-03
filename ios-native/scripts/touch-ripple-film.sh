@@ -9,8 +9,7 @@ NAME=touch-ripple
 mkdir -p "$OUT"
 SIM=$(xcrun simctl list devices available | awk -v n="$NAME" '$0 ~ "    "n" \\(" {gsub(/[()]/,"",$2); print $2; exit}')
 if [ -z "$SIM" ]; then
-  # A plain iOS runtime (not one made for a single device, as mac2's iPhone Duo).
-  RT=$(xcrun simctl list runtimes | awk '/iOS 27/ && $NF !~ /-iPhone/ {print $NF}' | tail -1)
+  RT=$(xcrun simctl list runtimes | awk '/iOS 27/ {print $NF}' | tail -1)
   SIM=$(xcrun simctl create "$NAME" "iPhone 17 Pro" "$RT")
 fi
 xcrun simctl boot "$SIM" 2>/dev/null; xcrun simctl bootstatus "$SIM" -b >/dev/null

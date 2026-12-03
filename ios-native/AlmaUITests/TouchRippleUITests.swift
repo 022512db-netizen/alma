@@ -26,24 +26,6 @@ final class TouchRippleUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    /// A fingertip touching the middle of a still page every 1.6s and
-    /// lifting after a short hold (ALMA_DEV_TOUCH_TAP), for the film: rings
-    /// as a touch leaves on a pond, and softer ones as it comes out.
-    func testTapsOnAStillPage() throws {
-        let app = launch(["ALMA_DEV_TOUCH_TAP": "1.6", "ALMA_DEV_TOUCH_HOLD": "0.3"])
-        let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 20), "no chat")
-        sleep(6)
-        // Real taps and a hold too: the app keeps answering under them.
-        let window = app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
-        sleep(1)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35)).press(forDuration: 0.4)
-        sleep(2)
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.state, .runningForeground)
-    }
-
     func testSwipesScrollAndLeaveTheAppAnswering() throws {
         let app = launch()
         let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
