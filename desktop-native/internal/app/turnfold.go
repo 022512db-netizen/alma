@@ -89,10 +89,21 @@ func turnFoldFor(m *api.Message, d *msgDerived) *turnFold {
 // turnFoldAnyOpen is whether any of the turn's blocks shows open: a rail
 // (the timeline or one phase), or a reasoning block. A row's detail inside
 // a folded rail doesn't show, so it doesn't count.
-func (a *App) turnFoldAnyOpen(fs []turnFold) bool {
+//
+// While the turn streams, its rails hold themselves open, so what counts is
+// what each one showed last frame; one held by an approval can't fold, so it
+// doesn't count, or the button would read Collapse all for good.
+func (a *App) turnFoldAnyOpen(fs []turnFold, live bool) bool {
 	s := a.msgState()
+	segs := a.w5().act.segs
 	for _, f := range fs {
 		for _, seg := range f.segs {
+			if sg := segs[seg.key]; live && sg != nil {
+				if sg.shown && !sg.pinned {
+					return true
+				}
+				continue
+			}
 			if st := s.segs[seg.key]; st != nil && (st.timeline || st.selected >= 0) {
 				return true
 			}
@@ -122,6 +133,15 @@ func (a *App) turnFoldSet(fs []turnFold, open bool, now time.Time) {
 				s.segs[seg.key] = st
 			}
 			st.timeline, st.selected = open, -1
+			// A rail of the streaming turn holds itself open: folding ends
+			// the hold, as its own header does, and opening resumes it.
+			sg := a.w5ActSeg(seg.key)
+			if open {
+				a.w5ActResume(seg.key)
+			} else {
+				a.w5ActLeave(seg.key, true, true)
+			}
+			sg.shown = open
 			for _, r := range seg.rows {
 				s.rows[r] = open
 			}
@@ -183,16 +203,17 @@ func (a *App) userTurnFold(ts *threadState, msgs []api.Message, i int) (fs []tur
 }
 
 // turnFoldButton is the user toolbar's fold-all / open-all button for the
-// replies to that message, nothing while they stream or when they have no
-// tool call or thinking to fold. A lone call has it too: it opens the rail
-// and the call's detail in one click, and a turn without it read as a bug
-// (Discord: lxcontract).
+// replies to that message, nothing when they have no tool call or thinking
+// to fold. A lone call has it too: it opens the rail and the call's detail
+// in one click, and a turn without it read as a bug (Discord: lxcontract).
+// It shows while the replies stream as well, so a long run can be folded
+// as it goes (Discord: lxcontract).
 func (a *App) turnFoldButton(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, i int, btn ghostIcon) {
 	fs, units, live := a.userTurnFold(ts, msgs, i)
-	if units == 0 || live {
+	if units == 0 {
 		return
 	}
-	open := a.turnFoldAnyOpen(fs)
+	open := a.turnFoldAnyOpen(fs, live)
 	icon, label := tfChevronsUpDown, i18n.T("activity.expandAll", "Expand all")
 	if open {
 		icon, label = tfChevronsDownUp, i18n.T("activity.collapseAll", "Collapse all")

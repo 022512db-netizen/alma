@@ -239,3 +239,51 @@ func TestTurnFoldUserBar(t *testing.T) {
 		t.Fatalf("Collapse all left something open: %q", tt.Texts())
 	}
 }
+
+// TestTurnFoldWhileStreaming: the button is there while the reply streams,
+// so a long run folds as it goes (Discord: lxcontract): its live rail holds
+// itself open, Collapse all folds it and keeps it folded as the run goes on,
+// and Expand all opens it again.
+func TestTurnFoldWhileStreaming(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, ts := liveApp()
+	asst := mustMsg("a1", "assistant", "", 1)
+	asst.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"step-start"}`),
+		rfPart(t, `{"type":"reasoning","text":"`+tfThought1+`","state":"done"}`),
+		rfPart(t, `{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"`+tfCmd+`"},"output":"ok"}`),
+		rfPart(t, `{"type":"tool-Read","toolCallId":"c2","state":"input-available","input":{"file_path":"/repo/internal/cache/cache.go"}}`),
+	}
+	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Fix the flaky cache test", 0), asst}
+	a.generating[ts.id] = true
+	tt := ui.NewTester(a.View, 1100, 900)
+	tt.Move(1, 1)
+	rfFrames(tt, 30)
+
+	if !tt.HasText(tfCmd) {
+		t.Fatalf("the live rail isn't laid out: %q", tt.Texts())
+	}
+	if err := tt.Click("Collapse all"); err != nil {
+		t.Fatalf("no Collapse all while streaming: %v; %q", err, tt.Texts())
+	}
+	rfFrames(tt, 30)
+	if tt.HasText(tfCmd) {
+		t.Fatalf("Collapse all left the live rail open: %q", tt.Texts())
+	}
+	// The run goes on: the next call lands, and the rail stays folded.
+	ts.data.Messages[1].Message.Parts = append(ts.data.Messages[1].Message.Parts,
+		rfPart(t, `{"type":"tool-Bash","toolCallId":"c3","state":"input-available","input":{"command":"go vet ./internal/cache"}}`))
+	rfFrames(tt, 30)
+	if tt.HasText(tfCmd) || tt.HasText("go vet ./internal/cache") {
+		t.Fatalf("a new call opened the folded rail again: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand all"); err != nil {
+		t.Fatalf("no Expand all after folding: %v; %q", err, tt.Texts())
+	}
+	rfFrames(tt, 30)
+	if !tt.HasText("Collapse all") {
+		t.Fatalf("Expand all didn't open the live rail: %q", tt.Texts())
+	}
+}

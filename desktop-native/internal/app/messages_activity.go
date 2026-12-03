@@ -625,10 +625,11 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 		openIdx = last
 	}
 	// A phase holding a tool that waits for approval stays open.
+	pinned := false
 	for i := range phases {
 		for _, it := range phases[i].items {
 			if a.msgApprovalFor(m.Message.Parts[it].ToolCallID) != nil {
-				openIdx, held = i, true
+				openIdx, held, pinned = i, true, true
 			}
 		}
 	}
@@ -660,6 +661,8 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	}
 	timelineOpen := held || st.timeline
 	railOpen := timelineOpen || openIdx >= 0
+	sg := a.w5ActSeg(key) // turnfold.go reads it while the turn streams
+	sg.shown, sg.pinned = railOpen, pinned
 	toggleRail := func() {
 		a.w5ActToggle(c, key, held, live) // w5_activity.go: anchorBeforeToggle, leaveHold
 		st.timeline = !held && !railOpen

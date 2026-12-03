@@ -41,6 +41,8 @@ type w5ActSeg struct {
 	dismissed bool // the reader ended the hold by hand
 	opened    bool // the reader opened it by hand (Auto-collapse reasoning)
 	wasHeld   bool
+	shown     bool // the rail showed open last frame, held or not
+	pinned    bool // a call in it waits for approval: it can't fold
 	top       float32   // the segment's top on screen, last frame
 	orbAt     time.Time // when the gap row mounted, zero when it is not
 }
