@@ -269,6 +269,19 @@ object VoiceOut {
             Defaults.set(AUTO_READ_KEY, value)
         }
 
+    /** Settings → Voice: read with the phone's own voice first; the Mac's
+     *  only when the phone has none for the language. Off (never set): Alma's
+     *  voice from the Mac, the phone's when the Mac can't. */
+    const val PHONE_FIRST_KEY = "voiceOut.phoneFirst"
+    private val phoneFirstState by lazy { mutableStateOf(Defaults.bool(PHONE_FIRST_KEY)) }
+    var phoneFirst: Boolean
+        get() = phoneFirstState.value
+        set(value) {
+            phoneFirstState.value = value
+            Defaults.set(PHONE_FIRST_KEY, value)
+            if (value) forgetMacFailure()
+        }
+
     /** The message being read (the last one of a turn read as one). */
     var activeId by mutableStateOf<String?>(null); private set
     var phase by mutableStateOf(Phase.Idle); private set
@@ -344,7 +357,7 @@ object VoiceOut {
         // dropped for silence, and a reply neither can read says why.
         val phone = sink.canSay(SpeechText.language(pieces.joinToString(" ")))
         if (mine != generation) return
-        var mac = macSource ?: if (!phone) lastSource else null
+        var mac = if (phone && phoneFirst) null else macSource ?: if (!phone) lastSource else null
         val timeout = if (phone) PIECE_TIMEOUT_MS else PIECE_TIMEOUT_ALONE_MS
         val fetches = mutableMapOf<Int, Deferred<ByteArray?>>()
         try {

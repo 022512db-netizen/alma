@@ -358,9 +358,13 @@ private fun SettingsRoot(
 
             IosSection(header = "Voice", footer = "When you hold to talk, she answers out loud. Her speaker reads any reply.") {
                 Labeled("Engine", DictationEngine.current.title, disclosure = true) { push(SettingsPage.VOICE) }
-                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Read Alma's replies aloud", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.chat.VoiceOut.autoRead, { me.yetone.alma.chat.VoiceOut.autoRead = it })
+                }
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Read with the phone's voice", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.chat.VoiceOut.phoneFirst, { me.yetone.alma.chat.VoiceOut.phoneFirst = it })
                 }
             }
 

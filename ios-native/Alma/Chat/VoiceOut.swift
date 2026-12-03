@@ -217,6 +217,11 @@ final class VoiceOut {
         defaults.object(forKey: autoReadKey) as? Bool ?? false
     }
 
+    /// Settings → Voice: read with the phone's own voice, not the Mac's.
+    /// Off (never set) means Alma's voice from the Mac, the phone's when the
+    /// Mac can't.
+    static let phoneFirstKey = "voiceOut.phoneFirst"
+
     /// The message being read (the last one of a turn read as one).
     private(set) var activeId: String?
     private(set) var phase: Phase = .idle
@@ -226,6 +231,7 @@ final class VoiceOut {
     @ObservationIgnored private let sink: any VoiceSink
     @ObservationIgnored var micBusy: @MainActor () -> Bool = { Dictation.anyActive }
     @ObservationIgnored var autoRead: @MainActor () -> Bool = { VoiceOut.autoReadSetting }
+    @ObservationIgnored var phoneFirst: @MainActor () -> Bool = { UserDefaults.standard.bool(forKey: VoiceOut.phoneFirstKey) }
     @ObservationIgnored var now: () -> Date = Date.init
     /// How long one piece may take on the Mac before the phone reads it.
     @ObservationIgnored var pieceTimeout: Duration = .seconds(12)
@@ -291,7 +297,7 @@ final class VoiceOut {
         let mine = generation
         activeId = id
         phase = .loading
-        let mac = macQuietUntil.map { now() < $0 } == true ? nil : source
+        let mac = phoneFirst() || macQuietUntil.map { now() < $0 } == true ? nil : source
         job = Task { [weak self] in await self?.run(pieces, mac: mac, generation: mine) }
         return true
     }

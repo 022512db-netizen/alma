@@ -141,6 +141,17 @@ final class VoiceOutTests: XCTestCase {
         XCTAssertEqual(Array(sink.log.suffix(2)), ["say:三。", "end"])
     }
 
+    func testThePhonesVoiceSettingNeverWaitsOnTheMac() async {
+        let (voice, sink) = make()
+        voice.phoneFirst = { true }
+        let mac = FakeMac()
+        voice.speak(id: "m1", text: "一。二。", source: mac)
+        await finished(voice)
+        XCTAssertEqual(sink.log, ["begin", "say:一。", "say:二。", "end"])
+        let calls = await mac.calls
+        XCTAssertEqual(calls, 0)
+    }
+
     func testAMacFailingMidwayHandsTheRestToThePhone() async {
         let (voice, sink) = make()
         voice.speak(id: "m1", text: "一。二。三。", source: FakeMac(failOn: ["二。"]))
@@ -278,6 +289,7 @@ final class VoiceOutTests: XCTestCase {
         let voice = VoiceOut(sink: sink)
         voice.micBusy = { false }
         voice.autoRead = { true }
+        voice.phoneFirst = { false }
         return (voice, sink)
     }
 

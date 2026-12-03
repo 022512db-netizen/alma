@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.alma.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
+    @AppStorage(VoiceOut.phoneFirstKey) private var voiceOutPhoneFirst = false
     @AppStorage(ScreenLiveModel.naturalScrollKey) private var screenNaturalScroll = true
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var screenFitPhone = ScreenLiveModel.fitPhoneDefault
     @AppStorage(ScreenLiveModel.fitSizeKey) private var screenFitSize = ScreenFitSize.balanced.rawValue
@@ -234,6 +235,8 @@ struct SettingsView: View {
                         LabeledContent("Engine", value: (DictationEngine(rawValue: dictationEngineRaw) ?? .alma).title)
                     }
                     Toggle("Read Alma's replies aloud", isOn: $voiceOutAutoRead)
+                        .tint(Theme.accent)
+                    Toggle("Read with the phone's voice", isOn: $voiceOutPhoneFirst)
                         .tint(Theme.accent)
                 } header: {
                     Text("Voice")
