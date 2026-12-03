@@ -292,6 +292,7 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 	b := ui.ButtonBase(c.Key("bd-dock-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(4).Padding(7.5, 9.75).Radius(8).
 		AlignItems(ui.Stretch).Label(cd.Title)
 	b.Drag(bdTextDrag{cd.ID, bdCardText(cd)})
+	b.ContextMenu(func(m *ui.Menu) { a.bdCardMenu(m, st, cd.ID) })
 	bg, edge := p.Background, p.Border.Alpha(.8)
 	if p.Dark {
 		bg, edge = p.Foreground.Alpha(.06), p.Foreground.Alpha(.07)
@@ -345,6 +346,18 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCar
 	if b.Clicked() && !ran {
 		id := cd.ID
 		a.bdDockWith(st, func() { a.bdOpenCard(id) })
+	}
+}
+
+// bdCardMenu is a card's right-click menu, on the board and in the dock:
+// Edit opens its details, Delete card asks first (Discord: Sloan, "左键右键
+// 都没法去修改内容").
+func (a *App) bdCardMenu(m *ui.Menu, st *bdState, id string) {
+	if m.Item(i18n.T("common.edit", "Edit")).Chosen() {
+		a.bdDockWith(st, func() { a.bdOpenCard(id) })
+	}
+	if m.Item(i18n.T("board.deleteCard", "Delete card")).Chosen() {
+		st.detail, st.detFor, st.delCard = "", id, true
 	}
 }
 

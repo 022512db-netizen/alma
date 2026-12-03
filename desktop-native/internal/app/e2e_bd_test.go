@@ -716,6 +716,32 @@ func bdE2E(t *testing.T, dark bool) {
 	if a.cvRoute() != route {
 		t.Fatalf("closing the details left the chat: %q", a.cvRoute())
 	}
+
+	// Right-clicked, a card offers Edit, which opens the same details
+	// (Discord: Sloan, "左键右键都没法去修改内容").
+	at = ui.Rect{}
+	for _, r := range tt.FindAll(edited) {
+		if r.X > at.X {
+			at = r
+		}
+	}
+	tt.RightClickAt(at.X+at.W/2, at.Y+at.H/2)
+	e.idle(200 * time.Millisecond)
+	if m := tt.Menu(); !apHas(m, i18n.T("common.edit", "Edit")) || !apHas(m, i18n.T("board.deleteCard", "Delete card")) {
+		tt.CloseMenu()
+		t.Fatalf("a dock card's right-click menu: %v", m)
+	}
+	if err := tt.ChooseMenuItem(i18n.T("common.edit", "Edit")); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(400 * time.Millisecond)
+	if a.cvRoute() != route || a.bdDockSt().detail != tile.ID {
+		t.Fatalf("Edit from a dock card's menu: route %q (was %q), details %q", a.cvRoute(), route, a.bdDockSt().detail)
+	}
+	shot(t, tt, name("16-dock-menu-edit"))
+	tt.Key(0, ui.KeyEscape)
+	e.drain()
+
 	fb.mu.Lock()
 	t.Logf("moves: %v", fb.moves)
 	fb.mu.Unlock()

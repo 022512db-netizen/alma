@@ -406,6 +406,7 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 	b := ui.ButtonBase(c.Key("bd-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(6.5).Padding(9.75, 11.375).Radius(9).
 		AlignItems(ui.Stretch).Label(cd.Title)
 	b.Drag(bdDrag{cd.ID})
+	b.ContextMenu(func(m *ui.Menu) { a.bdCardMenu(m, st, cd.ID) })
 	if st.dropped == cd.ID && cd.Column != "" {
 		st.dropped = "" // shown in its new place this frame, from the next one it moves again
 	} else if !b.Dragging() {
