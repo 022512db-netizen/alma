@@ -216,6 +216,13 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 						w = 0
 					}
 					b := a.hdsSegment(c, p, side, d.side, d.key, d.label, d.icon, d.glyph, d.badge, w, hug)
+					if hug && n == 2 {
+						// Two tabs (no Desktop tab yet, or Herdr off) share the
+						// row in halves, each from its left edge: hugging, they
+						// left the room Desktop's tab had standing empty
+						// (Discord: Alex).
+						b.Grow(1).Basis(0).Justify(ui.Start)
+					}
 					lb := b.LayoutBounds()
 					lb.X -= ox
 					if rects[i] != lb {

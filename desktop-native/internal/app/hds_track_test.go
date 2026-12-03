@@ -154,3 +154,40 @@ func TestHdsDesktopTabNeedsAnotherComputer(t *testing.T) {
 		t.Fatalf("a toggle with Alma alone; texts %v", tt.Texts())
 	}
 }
+
+// Alex: with no Desktop tab, Alma and Herdr hugging their words left the
+// room the third tab had standing empty. Two tabs share the row in halves,
+// each from its left edge, and the thumb covers the half shown.
+func TestHdsTwoTabsShareTheRow(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	tt := ui.NewTester(func(c *ui.Context) {
+		pl := a.palette(c)
+		ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+	}, 280, 60)
+	for range 4 {
+		tt.Frame()
+	}
+	alma, ok1 := tt.Find("Alma")
+	herd, ok2 := tt.Find("Herdr")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing tabs; texts %v", tt.Texts())
+	}
+	if alma.X+6 != 16 {
+		t.Errorf("Alma's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
+	}
+	if d := herd.W - alma.W; d > 1 || d < -1 {
+		t.Errorf("tabs not even halves: Alma %v, Herdr %v", alma, herd)
+	}
+	if end := herd.X + herd.W; end < 280-10-1 {
+		t.Errorf("Herdr ends at %v: room left empty on the right", end)
+	}
+	if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {
+		var buf bytes.Buffer
+		_ = png.Encode(&buf, tt.Image())
+		_ = os.WriteFile(filepath.Join(dir, "switcher-two-tabs.png"), buf.Bytes(), 0o644)
+	}
+}
