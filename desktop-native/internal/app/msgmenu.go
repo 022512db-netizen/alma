@@ -164,6 +164,13 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	if entering {
 		a.msgMenuLast, a.msgFlash, a.msgMenuH = m.ID, "", 0
 	}
+	// The panel's size is known only once it has been laid out, a frame
+	// after it is built. Its first frame is drawn unseen and the reveal
+	// starts on the second, placed by the measured height: placed by the
+	// fallback, a tall menu (ten rows, near the composer) showed for a
+	// frame at the wrong height, or under the button, and then jumped to
+	// its place mid-animation (Discord: Been, on Windows).
+	measured := !entering
 	now := c.Now()
 	flash := ""
 	if a.msgFlash != "" {
@@ -178,24 +185,28 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	}
 	ww, wh := c.Size()
 	ab := anchor.Bounds()
-	h := a.msgMenuH
-	if h == 0 {
-		h = msgMenuFallback
+	// place puts the panel by its height h, as the menu's positioning
+	// effect does: under the button, or over it when it fits better there.
+	place := func(h float32) (top, left, offset float32, up bool) {
+		if h <= 0 {
+			h = msgMenuFallback
+		}
+		below, above := wh-(ab.Y+ab.H), ab.Y
+		up = below < h && above > below
+		top = ab.Y + ab.H + msgMenuGap
+		offset = float32(msgMenuOffset)
+		if up {
+			top, offset = ab.Y-h-msgMenuGap, -msgMenuOffset
+		}
+		top = min(max(top, msgMenuGap), max(msgMenuGap, wh-h-msgMenuGap))
+		left = max(msgMenuGap, ab.X)
+		left = a.a1MenuClampX(left, ww) // a1_main.go: Radix avoidCollisions
+		// Chrome puts the positioned popup on whole device pixels.
+		dpr := c.DeviceScale()
+		top = float32(math.Round(float64(top*dpr))) / dpr
+		left = float32(math.Round(float64(left*dpr))) / dpr
+		return
 	}
-	below, above := wh-(ab.Y+ab.H), ab.Y
-	up := below < h && above > below
-	top := ab.Y + ab.H + msgMenuGap
-	offset := float32(msgMenuOffset)
-	if up {
-		top, offset = ab.Y-h-msgMenuGap, -msgMenuOffset
-	}
-	top = min(max(top, msgMenuGap), max(msgMenuGap, wh-h-msgMenuGap))
-	left := max(msgMenuGap, ab.X)
-	left = a.a1MenuClampX(left, ww) // a1_main.go: Radix avoidCollisions
-	// Chrome puts the positioned popup on whole device pixels.
-	dpr := c.DeviceScale()
-	top = float32(math.Round(float64(top*dpr))) / dpr
-	left = float32(math.Round(float64(left*dpr))) / dpr
 
 	usedMem, tools, skills := metaList(m, "usedMemories"), metaList(m, "autoSelectedTools"), metaList(m, "autoSelectedSkills")
 	counts := a1CountLabels(usedMem, tools, skills) // a1_main.go
@@ -213,18 +224,30 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	}
 
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("message-menu")).Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
+		panel := ui.Column(c.Key("message-menu"))
+		// Bounds is the frame before's layout: another message's menu on
+		// the frame this one opens, so it is read only after that.
+		if b := panel.Bounds(); measured && b.H > 0 {
+			if a.msgMenuH == 0 {
+				panel.Jump(msgMenuKey{}, 0) // the reveal starts now, in place
+			}
+			a.msgMenuH, a.a1().menuW = b.H, b.W // a1_main.go
+		} else {
+			measured = false
+		}
+		top, left, offset, up := place(a.msgMenuH)
+		panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip().
 			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
-		if b := panel.Bounds(); b.H > 0 {
-			a.msgMenuH, a.a1().menuW = b.H, b.W // a1_main.go
-		}
 		// messageMenuReveal, 320ms, its curve per keyframe interval.
-		if entering {
+		if !measured {
 			panel.Jump(msgMenuKey{}, 0)
 		}
 		u := panel.AnimateWith(msgMenuKey{}, 1, msgMenuPop, func(t float32) float32 { return t })
 		op, y, sc, blur := messageMenuReveal(u, offset)
+		if !measured {
+			op = 0 // laid out unseen, to be measured
+		}
 		oy := float32(0)
 		if up {
 			oy = 1

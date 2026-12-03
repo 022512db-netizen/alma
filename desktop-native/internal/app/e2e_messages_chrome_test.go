@@ -94,6 +94,21 @@ func TestE2EMsgChrome(t *testing.T) {
 			} else {
 				a.msgMenu = mid
 			}
+			if row == "Usage" {
+				// The menu shows where it rests from its first visible
+				// frame: it is placed by its measured height, not the
+				// fallback, and only rides the reveal's small offset.
+				tt.Advance(16 * time.Millisecond)
+				tt.Advance(16 * time.Millisecond)
+				if early, ok := tt.Find("Copy as Markdown"); ok {
+					tt.Advance(400 * time.Millisecond)
+					if late, ok := tt.Find("Copy as Markdown"); ok {
+						if d := late.Y - early.Y; d > msgMenuOffset+2 || d < -msgMenuOffset-2 {
+							t.Errorf("%s: the menu moved %.0fpx after it showed (%.0f → %.0f)", scheme, d, early.Y, late.Y)
+						}
+					}
+				}
+			}
 			tt.Advance(400 * time.Millisecond)
 			for i := 0; i < 20; i++ {
 				if _, ok := tt.Find(row); ok {
