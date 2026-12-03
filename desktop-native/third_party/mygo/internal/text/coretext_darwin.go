@@ -429,6 +429,8 @@ type coreText struct {
 	// attrs are the attributes of strings in a font of primary, in each
 	// direction, without tracking or kerning, owned.
 	attrs map[attrsKey]uintptr
+	// ts keeps the typesetters of paragraphs broken at a width.
+	ts tsCache
 	// seg and breaks find where lines may break (lineBreaks).
 	seg    segmenter.Segmenter
 	breaks []bool
@@ -1008,16 +1010,47 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 	}
 	e.u16, e.index = appendUTF16(e.u16[:0], e.index[:0], text)
 	u16, index := e.u16, e.index
+	lang := style.Lang
+	if ct.languageName == 0 {
+		lang = ""
+	}
+	// A paragraph broken at a width is broken at others as its pane
+	// resizes: its typesetter and where it may break are kept
+	// (coretext_ts_darwin.go).
+	if width > 0 && tsKeep {
+		tk := tsKey{text: string(text), style: style, font: font, rtl: rtl, lang: lang, spans: EncodeSpans(spans)}
+		kept := e.ts.get(tk)
+		if kept == nil {
+			t := e.typesetter(u16, font, style, spans, text, rtl, lang)
+			if t == 0 {
+				return nil
+			}
+			kept = &tsEntry{t: t, breaks: slices.Clone(e.lineBreaks(text))}
+			e.ts.put(tk, kept)
+		}
+		return e.breakShape(kept.t, kept.breaks, u16, index, style, width, wholeWords)
+	}
+	typesetter := e.typesetter(u16, font, style, spans, text, rtl, lang)
+	if typesetter == 0 {
+		return nil
+	}
+	defer ct.release(typesetter)
+	var breaks []bool
+	if width > 0 {
+		breaks = e.lineBreaks(text)
+	}
+	return e.breakShape(typesetter, breaks, u16, index, style, width, wholeWords)
+}
+
+// typesetter makes the typesetter of a text, owned by the caller; 0 when
+// Core Text makes none.
+func (e *coreText) typesetter(u16 []uint16, font uintptr, style Style, spans []Span, text []rune, rtl bool, lang string) uintptr {
 	n := len(u16)
 	str := ct.stringWithCharacters(0, &u16[0], n)
 	defer ct.release(str)
 	paragraph := e.styles[0]
 	if rtl {
 		paragraph = e.styles[1]
-	}
-	lang := style.Lang
-	if ct.languageName == 0 {
-		lang = ""
 	}
 	key := attrsKey{font, rtl, lang}
 	attrs, cached := e.attrs[key]
@@ -1060,23 +1093,27 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 		defer ct.release(styled)
 		attributed = styled
 	}
-	typesetter := ct.typesetterCreate(attributed)
-	if typesetter == 0 {
-		return nil
-	}
-	defer ct.release(typesetter)
-	var breaks []bool
-	if width > 0 {
-		e.breaks = lineBreaks(&e.seg, e.breaks, text)
-		breaks = e.breaks
-		// Chrome breaks after a hyphen-minus that starts a word, as the
-		// "-" of " -> ", which Unicode 15.1's rule LB20a forbids.
-		for i := 1; i < len(text); i++ {
-			if text[i-1] == '-' && (i < 2 || text[i-2] == ' ') && text[i] != ' ' && !unicode.IsDigit(text[i]) {
-				breaks[i] = true
-			}
+	return ct.typesetterCreate(attributed)
+}
+
+// lineBreaks is where a text may break, in e.breaks.
+func (e *coreText) lineBreaks(text []rune) []bool {
+	e.breaks = lineBreaks(&e.seg, e.breaks, text)
+	breaks := e.breaks
+	// Chrome breaks after a hyphen-minus that starts a word, as the
+	// "-" of " -> ", which Unicode 15.1's rule LB20a forbids.
+	for i := 1; i < len(text); i++ {
+		if text[i-1] == '-' && (i < 2 || text[i-2] == ' ') && text[i] != ' ' && !unicode.IsDigit(text[i]) {
+			breaks[i] = true
 		}
 	}
+	return breaks
+}
+
+// breakShape breaks a typesetter's text into lines of at most width (one
+// line when 0), where breaks allows, and reads them.
+func (e *coreText) breakShape(typesetter uintptr, breaks []bool, u16 []uint16, index []int, style Style, width float32, wholeWords bool) []shapedLine {
+	n := len(u16)
 	var lines []shapedLine
 	mark := len(e.shapeScratch.lines)
 	for start := 0; start < n; {
@@ -1655,6 +1692,7 @@ func (e *coreText) forgetPrimary() {
 		ct.release(a)
 	}
 	clear(e.attrs)
+	e.ts.clear()
 }
 
 func (e *coreText) fontCount() int {
@@ -1678,4 +1716,5 @@ func (e *coreText) forgetFonts() {
 	clear(e.oblique)
 	clear(e.heavy)
 	clear(e.color)
+	e.ts.clear()
 }
