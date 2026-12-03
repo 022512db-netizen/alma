@@ -33,16 +33,41 @@ func (a *App) ntFollowThread(id string) {
 // of the agent path opens, when it keeps to another one.
 func (a *App) ntFollowAgent(path string) {
 	host, pane, ok := herdr.AgentsRoute(path)
-	if !ok || a.hds.reg == nil {
+	if !ok {
+		return
+	}
+	a.hdsFollowPane(host, pane)
+}
+
+// hdsFollowPane is the same for a pane opened from anywhere, the sidebar's
+// rows included (Discord: Sloan): with the filter on workspace A, a chat
+// of workspace B opened on the right while the left stayed on A.
+func (a *App) hdsFollowPane(host, pane string) {
+	if a.hds.reg == nil || host == "" || pane == "" {
 		return
 	}
 	cur := a.hdsProject(host)
 	if cur == "" {
 		return
 	}
-	p := a.hds.reg.Store(host).State().Snapshot.FindPane(pane)
-	if p == nil || p.WorkspaceID == "" || p.WorkspaceID == cur {
-		return
+	if id, ok := hdsFollowSpace(a.hds.reg.Store(host).State().Snapshot, cur, pane); ok {
+		a.hdsSetProject(host, id)
 	}
-	a.hdsSetProject(host, p.WorkspaceID)
+}
+
+// hdsFollowSpace is the space to show for pane when the filter is on cur:
+// the space holding the pane's workspace (it may be folded into another),
+// and false when cur already shows it or the pane is unknown.
+func hdsFollowSpace(snap herdr.Snapshot, cur, pane string) (string, bool) {
+	p := snap.FindPane(pane)
+	if p == nil || p.WorkspaceID == "" {
+		return "", false
+	}
+	if sp := snap.SpaceOf(cur); sp != nil && sp.Has(p.WorkspaceID) || p.WorkspaceID == cur {
+		return "", false
+	}
+	if sp := snap.SpaceOf(p.WorkspaceID); sp != nil {
+		return sp.ID, true
+	}
+	return p.WorkspaceID, true
 }

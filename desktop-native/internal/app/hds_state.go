@@ -401,6 +401,7 @@ func (a *App) hdsOpenPane(hostID, paneID string) {
 	}
 	n3bRequestPaneFocus(paneID, time.Now()) // n3b: picked here, so it opens ready to type into
 	a.navigate(herdr.PaneRoute(hostID, paneID))
+	a.hdsFollowPane(hostID, paneID) // nt_follow.go: the filter moves to its workspace
 }
 
 // hdsReplace shows route in place of the current one (navigate with

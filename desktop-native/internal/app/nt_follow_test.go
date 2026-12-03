@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
 
 // TestQwNtStaySetting: with Settings > General's "Keep notifications on
 // screen", a card has no auto-dismiss; a newer one takes its place when
@@ -41,5 +45,28 @@ func TestQwNtStaySetting(t *testing.T) {
 	a.qwNtNotify(qwNtNotification{Title: "Later"})
 	if ask.exiting {
 		t.Fatal("a card that waits for an answer was pushed out")
+	}
+}
+
+func TestHdsFollowSpace(t *testing.T) {
+	snap := herdr.Snapshot{
+		Workspaces: []herdr.Workspace{{ID: "a", Label: "A"}, {ID: "b", Label: "B", Also: []string{"b2"}}},
+		Panes:      []herdr.Pane{{ID: "pa", WorkspaceID: "a"}, {ID: "pb", WorkspaceID: "b"}, {ID: "pb2", WorkspaceID: "b2"}},
+	}
+	for _, tc := range []struct {
+		cur, pane, want string
+		ok              bool
+	}{
+		{"a", "pa", "", false},   // already shown
+		{"a", "pb", "b", true},   // Sloan: a Working row of B, the filter on A
+		{"a", "pb2", "b", true},  // folded into B: B, not the folded id
+		{"b", "pb2", "", false},  // B shows its folded workspaces' tabs
+		{"b2", "pb", "", false},  // a stale folded id stands for B
+		{"a", "gone", "", false}, // unknown pane
+	} {
+		got, ok := hdsFollowSpace(snap, tc.cur, tc.pane)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("cur %s pane %s: %q %v, want %q %v", tc.cur, tc.pane, got, ok, tc.want, tc.ok)
+		}
 	}
 }
