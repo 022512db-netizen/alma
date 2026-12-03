@@ -247,6 +247,12 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		op, y, sc, blur := messageMenuReveal(u, offset)
 		if !measured {
 			op = 0 // laid out unseen, to be measured
+			// and out of the pointer's way: placed by the fallback height
+			// but laid out at its own, a menu opening upward covered the
+			// button for that frame, the button lost the hover, and its
+			// tip, hidden by the press, came back under the menu as the
+			// menu moved up (Discord: Been).
+			panel.PassThrough().IgnoreInput(true)
 		}
 		oy := float32(0)
 		if up {
