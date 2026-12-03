@@ -217,6 +217,30 @@ describe('herdr-core machines', () => {
         ]);
     });
 
+    it('keeps a woken remote pi in the session Alma started it on, written since or not, until it begins a later one', async () => {
+        const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
+        let t = 1_800_000_000_000;
+        const piDir = '/home/u/.pi/agent/sessions/--srv-app--';
+        const slept = '01a1dd56-0000-7000-8000-0000000000c1';
+        const later = '01a1dd56-0000-7000-8000-0000000000c2';
+        // Last written an hour ago; the pi woken on it came up 20 s ago.
+        const piFiles = [`S ${(t - 3_600_000) / 1000} 10 ${piDir}/${at(t - 7_200_000)}_${slept}.jsonl`];
+        const look = () => ['now ' + t / 1000, 'home /home/u', 'real /home/u', 'tmp /tmp', 'E 41 00:20', ...piFiles].join('\n');
+        const { exec } = fakeMachine(new Map(), look);
+        const machine = new RemoteMachine('box', exec, dir, () => t);
+        await machine.refresh([], [41]);
+        const pi = { pane_id: 'box/t1', agent: 'pi', cwd: '/srv/app', pid: 41, argv: ['pi'], agent_session: { value: slept }, launched: slept };
+        expect(machine.piFind([pi])).toEqual([]);
+        // Without it the label went.
+        expect(machine.piFind([{ ...pi, launched: null }])).toEqual([{ paneId: 'box/t1', value: '' }]);
+        expect(machine.piFind([{ ...pi, agent_session: null }])).toEqual([{ paneId: 'box/t1', value: `pi:id:${slept}` }]);
+        // `/new`, and a message in it.
+        piFiles.push(`S ${t / 1000} 10 ${piDir}/${at(t - 5_000)}_${later}.jsonl`);
+        t += 6_000;
+        await machine.refresh([], [41]);
+        expect(machine.piFind([pi])).toEqual([{ paneId: 'box/t1', value: `pi:id:${later}` }]);
+    });
+
     it('says so when hc cannot run anything on the machine', async () => {
         const machine = new RemoteMachine('win', async () => ({ code: 1, stdout: Buffer.from("'export' is not recognized") }), dir);
         await machine.refresh();

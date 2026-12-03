@@ -163,6 +163,8 @@ export interface RemotePiPane {
     pid?: number | null;
     argv?: readonly string[] | null;
     agent_session?: { value?: string } | null;
+    /** The session Alma started this pi on (a sleeping chat woken), which its command line no longer says. */
+    launched?: string | null;
 }
 
 /** `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; null when it isn't that. */
@@ -404,6 +406,16 @@ export class RemoteMachine {
                 return owner?.pane ?? null;
             };
             const free = files.filter(f => f.id === had || !claimed.has(f.id));
+            // Started here on a session, it is in that one, written since or
+            // not, until it begins a later one (`/new`).
+            if (p.launched && (!had || had === p.launched)) {
+                const from = files.find(f => f.id === p.launched)?.at ?? -Infinity;
+                const later = free.filter(f => f.at > from && f.at >= since && (!others.length || (ownerOf(f.at) ?? p) === p));
+                const id = later.reduce<(typeof later)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null)?.id ?? p.launched;
+                claimed.add(id);
+                if (id !== had) out.push({ paneId: p.pane_id, value: `${kindOf(p)}:id:${id}` });
+                continue;
+            }
             const fits = others.length
                 ? free.filter(f => f.at >= since && (ownerOf(f.at) ?? p) === p)
                 : free.filter(f => resumes || start === null || f.at >= since || f.mtime >= since);

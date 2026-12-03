@@ -1094,19 +1094,22 @@ export class HerdrCoreSource {
             const under = isPiAgent(agent) && this.shellHidesChildren && isShell(t) ? this.agentUnderShell(t) : null;
             const pid = under?.pid ?? t.foreground?.pid ?? null;
             const unchecked = agent === 'codex' && t.labels?.[FOUND_BY_LABEL] !== FOUND_BY;
+            const session = unchecked ? null : this.sessionOf(t, agent);
             return {
                 pane_id: t.address,
                 pid,
                 argv: under?.argv ?? t.foreground?.argv,
                 cwd: t.foreground?.cwd || t.cwd || null,
                 agent,
-                agent_session: unchecked ? null : this.sessionOf(t, agent),
+                agent_session: session,
                 agent_status: t.status?.state ?? null,
+                launched: isPiAgent(agent) ? this.piLaunchedAs(t.address, pid, session?.value) : null,
             };
         };
         // Each machine's terminals are matched with its own processes and
         // files: matched here, a remote Codex never found its thread, or
         // took one of this machine's in a folder of the same name.
+        for (const id of this.piLaunched.keys()) if (!all.some(t => t.address === id)) this.piLaunched.delete(id);
         const live = all.filter(t => !machineOf(t.address));
         const panes = live.map(paneOf);
         // A Codex thread a terminal shows stays its own while its Codex is not
@@ -1141,10 +1144,6 @@ export class HerdrCoreSource {
         for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
         for (const id of this.piScreens.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piScreens.delete(id);
         for (const id of this.piLeft.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piLeft.delete(id);
-        for (const [id, l] of this.piLaunched) {
-            // Up as another program, or never up at all.
-            if (l.pid !== null ? !piPanes.some(p => p.pane_id === id && p.pid === l.pid) : now - l.at > PI_LAUNCH_MS) this.piLaunched.delete(id);
-        }
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         // With two pis in a folder, a session begun as one of them started
         // is that one's: the other, seen first, took it, so one chat showed
@@ -1175,9 +1174,8 @@ export class HerdrCoreSource {
             // One Alma started on a session is too: its command line reads
             // plain `pi` once it is up, and a woken chat lost its talk every
             // other look, dropped as a pi run anew and found again.
-            const launched = this.piLaunchedAs(p.pane_id, p.pid, had);
-            const named =
-                piArgvSession(p.argv) ?? (launched ? { id: launched.id, at: piSessionBeganAt(this.home, p.cwd!, launched.id, kind) ?? Infinity } : null);
+            const launched = p.launched;
+            const named = piArgvSession(p.argv) ?? (launched ? { id: launched, at: piSessionBeganAt(this.home, p.cwd!, launched, kind) ?? Infinity } : null);
             if (named) {
                 const value = `${kind}:id:${named.id}`;
                 const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
@@ -1820,11 +1818,13 @@ export class HerdrCoreSource {
      * that came up then and still in it: once it moves on (`/new`, or its
      * label moved), the files say where it is.
      */
-    private piLaunchedAs(pane: string, pid: number | null, had: string | undefined): { id: string } | null {
+    private piLaunchedAs(pane: string, pid: number | null, had: string | undefined): string | null {
         const l = this.piLaunched.get(pane);
-        if (!l || !pid) return null;
+        if (!l) return null;
         if (l.pid === null) {
-            if (pid === l.shell) return null;
+            // Never up at all.
+            if (Date.now() - l.at > PI_LAUNCH_MS) this.piLaunched.delete(pane);
+            if (!pid || pid === l.shell) return null;
             l.pid = pid;
         }
         if (had === l.id) l.held = true;
@@ -1832,7 +1832,7 @@ export class HerdrCoreSource {
             this.piLaunched.delete(pane);
             return null;
         }
-        return { id: l.id };
+        return l.id;
     }
 
     /**
