@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ func resolvePathClean(raw any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	p = strings.TrimSpace(p)
+	p = winLongPath(strings.TrimSpace(p))
 	if p == "" || strings.ContainsRune(p, 0) || !nodepath.IsAbs(p) {
 		return "", false
 	}
@@ -48,9 +49,34 @@ func (s *Service) resolvePath(w http.ResponseWriter, r *http.Request, raw []byte
 		}
 		return nil
 	}
+	ctx := r.Context()
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		httpx.Error(w, r, 404, "Folder not found")
-		return nil
+		// Not a folder here: the remote workspace it is in, or on Windows
+		// the same folder inside WSL (wsl_path.go).
+		posix := posixFolder(v.(string))
+		found := false
+		if posix != "" {
+			rows, err := queryAll(ctx, db, ` WHERE "remote_host_id" IS NOT NULL`)
+			if err != nil {
+				return err
+			}
+			if ws := remoteRowFor(posix, rows); ws != nil {
+				httpx.JSON(w, r, 200, ws.obj)
+				return nil
+			}
+			if runtime.GOOS == "windows" {
+				for _, d := range wslUNCDirs(posix, listWslDistros()) {
+					if statDirWithin(d, 4*time.Second) {
+						dir, found = d, true
+						break
+					}
+				}
+			}
+		}
+		if !found {
+			httpx.Error(w, r, 404, "Folder not found")
+			return nil
+		}
 	}
 	root := dir
 	if up, err := (&git{cwd: dir}).runTimeout(5*time.Second, "rev-parse", "--show-cdup"); err == nil {
@@ -58,7 +84,6 @@ func (s *Service) resolvePath(w http.ResponseWriter, r *http.Request, raw []byte
 			root = filepath.Clean(filepath.Join(dir, up))
 		}
 	}
-	ctx := r.Context()
 	existing, err := queryOne(ctx, db, `"path" = ? AND "remote_host_id" IS NULL`, root)
 	if err != nil {
 		return err

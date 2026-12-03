@@ -46,7 +46,7 @@ func (g *git) runAllowed(allowed []int, timeout time.Duration, args ...string) (
 	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = g.cwd
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = wslGitEnv(g.cwd, append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {

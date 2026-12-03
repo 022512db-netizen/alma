@@ -3,7 +3,7 @@
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
 import { afterActive, userWaitState, type UserWaitState } from './user-wait';
 import { parseThreadWindow } from './threadWindow';
-import { ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin } from './workspaceResolvePath';
+import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
 import { fatalProviderError } from './retry-classify';
@@ -4505,6 +4505,7 @@ export class APIServer {
     private phoneSockets = new Set<WebSocket>();
     /** go-bridge(terminal): set when the Go server owns the terminal sessions. */
     private goTerminal: GoTerminalBridge | null = null;
+    private wslDistros: { at: number; names: string[] } | null = null;
     /** Second tunnel: relay → team host port, so members outside the LAN can join. */
     private teamRelay: MobileRelayClient | null = null;
     private teamRelayAppliedConfig: string | null = null;
@@ -36122,7 +36123,7 @@ ${memoryList}`;
     // this computer belongs to (electron/workspaceResolvePath.ts).
     private async resolveWorkspacePath(req: express.Request, res: express.Response) {
         try {
-            const { execFile } = await import('child_process');
+            const { execFile, execFileSync } = await import('child_process');
             const { promisify } = await import('util');
             const run = promisify(execFile);
             const ws = await resolveWorkspaceForPath(req.body?.path, {
@@ -36135,7 +36136,7 @@ ${memoryList}`;
                 },
                 gitCdup: async p => {
                     try {
-                        const { stdout } = await run('git', ['-C', p, 'rev-parse', '--show-cdup'], { timeout: 5000, windowsHide: true });
+                        const { stdout } = await run('git', ['-C', p, 'rev-parse', '--show-cdup'], { timeout: 5000, windowsHide: true, env: wslGitEnv(p, process.env) });
                         return String(stdout).trim();
                     } catch {
                         return null;
@@ -36143,6 +36144,21 @@ ${memoryList}`;
                 },
                 byPath: p => databaseService.getWorkspaceByPath(p, null),
                 create: data => databaseService.createWorkspace({ ...data, remoteHostId: null }),
+                // A pane in WSL or on an SSH computer: the remote workspace
+                // added for it, or the same folder inside WSL (Discord: tovelo).
+                remoteRows: () => databaseService.getAllWorkspaces({ includeHiddenTemporary: true, includeWorktrees: true, includeArchived: true }).filter(w => w.remoteHostId),
+                wslDirs: posix => {
+                    if (process.platform !== 'win32') return [];
+                    const now = Date.now();
+                    if (!this.wslDistros || now - this.wslDistros.at > 60_000) {
+                        let names: string[] = [];
+                        try {
+                            names = parseWslList(execFileSync('wsl.exe', ['-l', '-v'], { timeout: 5000, windowsHide: true }));
+                        } catch {}
+                        this.wslDistros = { at: now, names };
+                    }
+                    return wslUncDirs(posix, this.wslDistros.names);
+                },
             });
             res.json(ws);
         } catch (error) {

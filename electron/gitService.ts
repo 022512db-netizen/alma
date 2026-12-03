@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { resolveHostIdForPath, buildRemoteGitArgs } from './remote/remoteHostService';
 import { realPathWithin } from './pathContainment';
+import { wslGitEnv } from './workspaceResolvePath';
 
 // Types
 export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'untracked' | 'ignored' | 'conflicted';
@@ -80,7 +81,7 @@ async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedEx
         const spawnPlan = remoteHostId ? buildRemoteGitArgs(remoteHostId, cwd, args) : { file: 'git', args };
         const gitProcess = spawn(spawnPlan.file, spawnPlan.args, {
             cwd: remoteHostId ? undefined : cwd,
-            env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+            env: remoteHostId ? { ...process.env, GIT_TERMINAL_PROMPT: '0' } : wslGitEnv(cwd, { ...process.env, GIT_TERMINAL_PROMPT: '0' }),
         });
 
         let stdout = '';
