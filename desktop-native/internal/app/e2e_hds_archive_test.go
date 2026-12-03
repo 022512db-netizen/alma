@@ -30,7 +30,7 @@ func hdsArchiveCase(t *testing.T, dark bool) {
 	e := hdcE2ESetup(t, dark)
 	tt := e.tt
 	tt.Frame()
-	e.until(t, "archived row", func() bool { _, ok := tt.Find("Archived chats"); return ok })
+	e.until(t, "archived row", func() bool { _, ok := tt.Find("Past chats"); return ok })
 	mode := map[bool]string{false: "light", true: "dark"}[dark]
 	shot(t, tt, "hds-archive-row-"+mode)
 
@@ -45,7 +45,7 @@ func hdsArchiveCase(t *testing.T, dark bool) {
 	tt.Key(0, ui.KeyEscape)
 	e.idle(300 * time.Millisecond)
 
-	if err := tt.Click("Archived chats"); err != nil {
+	if err := tt.Click("Past chats"); err != nil {
 		t.Fatal(err)
 	}
 	e.until(t, "archived list", func() bool { _, ok := tt.Find("Pricing page copy"); return ok })

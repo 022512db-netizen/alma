@@ -26,7 +26,8 @@ import { HerdrCoreSource, isCoreCall } from './core-source';
 import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
-import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
+import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-session';
+import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
@@ -1605,7 +1606,54 @@ export class HerdrService {
 
     /** Tells every client how many chats are archived. */
     archiveChanged(): void {
-        this.hub.notify({ type: 'archived', count: this.archive.count() });
+        this.pastCache = null;
+        this.hub.notify({ type: 'archived', count: this.archivedCount() });
+    }
+
+    private pastCache: { at: number; chats: ArchivedChat[] } | null = null;
+    /** Past sessions just opened again: off the list until their tab's snapshot holds them. */
+    private reopenedPast = new Map<string, number>();
+
+    notePastReopened(chat: ArchivedChat): void {
+        this.reopenedPast.set(`${chat.agent}\n${chat.session}`, Date.now());
+        this.pastCache = null;
+    }
+
+    /**
+     * The sessions on disk for the workspaces' folders that no tab holds and
+     * that aren't on the list (past-sessions.ts), cached for half a minute.
+     * Only this computer's folders: a remote workspace's sessions are on its host.
+     */
+    pastChats(): ArchivedChat[] {
+        const now = Date.now();
+        if (this.pastCache && now - this.pastCache.at < 30_000) return this.pastCache.chats;
+        let chats: ArchivedChat[] = [];
+        try {
+            const snap = this.hub.currentSnapshot();
+            const skip = this.archive.knownSessions();
+            for (const [key, at] of this.reopenedPast) {
+                if (now - at > 120_000) this.reopenedPast.delete(key);
+                else skip.add(key);
+            }
+            for (const p of (snap as { panes?: ArchivePane[] } | null)?.panes ?? []) {
+                const agent = resumableAgentOf(p);
+                if (agent && p.agent_session?.value) skip.add(`${agent}\n${p.agent_session.value}`);
+            }
+            const workspaces = listWorkspaces(snap)
+                .filter(w => !!w.folder && path.isAbsolute(w.folder) && fs.existsSync(w.folder))
+                .map(w => ({ workspace_id: w.workspace_id, workspace: w.label, folder: w.folder as string }));
+            const dirs = this.claudeConfigDirsNow();
+            chats = pastChats(workspaces, { claude: f => claudePastSessions(dirs, f, now), codex: fs_ => codexPastSessions(codexHomes(), fs_, now) }, skip);
+        } catch (err) {
+            console.warn(`[herdr] past sessions: ${err instanceof Error ? err.message : err}`);
+        }
+        this.pastCache = { at: now, chats };
+        return chats;
+    }
+
+    /** What the archived list holds: the archived chats and the past sessions. */
+    archivedCount(): number {
+        return this.archive.count() + this.pastChats().length;
     }
 
     /**
@@ -2906,7 +2954,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/archive', (_req: Request, res: Response) => {
         // `enabled: false`: apps from before auto-archive was removed read a
         // missing switch as on.
-        res.json({ settings: { ...svc.archive.settings(), enabled: false }, chats: svc.archive.list() });
+        res.json({ settings: { ...svc.archive.settings(), enabled: false }, chats: [...svc.archive.list(), ...svc.pastChats()] });
     });
 
     app.put('/api/herdr/archive/settings', (req: Request, res: Response) => {
@@ -2962,7 +3010,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // workspace (opened again for its folder when it is gone): {id}.
     app.post('/api/herdr/archive/reopen', async (req: Request, res: Response) => {
         const id = typeof req.body?.id === 'string' ? req.body.id : '';
-        const chat = id ? svc.archive.get(id) : undefined;
+        const chat = id ? (svc.archive.get(id) ?? (isPastId(id) ? svc.pastChats().find(c => c.id === id) : undefined)) : undefined;
         if (!chat) return res.status(404).json({ error: { code: 'not_found', message: 'no such archived chat' } });
         if (!isResumable(chat.agent)) return res.json({ error: { code: 'unsupported_agent', message: `${chat.agent} can't be opened again` } });
         if (!(await svc.ensureOnline()))
@@ -2991,7 +3039,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     args: resumeArgs(chat.agent, chat.args, chat.session),
                 }
             );
-            svc.archive.remove(chat.id);
+            if (isPastId(chat.id)) svc.notePastReopened(chat);
+            else svc.archive.remove(chat.id);
             svc.archiveChanged();
             svc.used(result.pane_id);
             res.json({ ok: true, id: chat.id, pane_id: result.pane_id, tab_id: result.tab_id, workspace_id: result.workspace_id, workspace: result.workspace });
@@ -3002,7 +3051,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 
     // Forgets an archived chat (its session stays on disk).
     app.delete('/api/herdr/archive/:id', (req: Request, res: Response) => {
-        const removed = svc.archive.remove(String(req.params.id));
+        const id = String(req.params.id);
+        const past = isPastId(id) ? svc.pastChats().find(c => c.id === id) : undefined;
+        if (past) svc.archive.hide(past.agent, past.session);
+        const removed = svc.archive.remove(id) || !!past;
         if (removed) svc.archiveChanged();
         res.json({ ok: removed });
     });
@@ -3696,7 +3748,7 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     const { initial, leave } = svc.hub.join(send);
     initial.forEach(send);
     send({ type: 'pins', tabs: svc.pins.list() });
-    send({ type: 'archived', count: svc.archive.count() });
+    send({ type: 'archived', count: svc.archivedCount() });
     send(svc.migrateMessage());
     svc.hub.kick();
     const stopPing = keepAlive(ws);

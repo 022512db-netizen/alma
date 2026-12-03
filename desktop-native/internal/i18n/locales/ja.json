@@ -2612,7 +2612,31 @@
             "chatId": "チャット ID",
             "noChats": "まだチャットがありません。ボットに一度メッセージを送るか、チャット ID を入力してください。",
             "weixin": "WeChat",
-            "saved": "保存しました"
+            "saved": "保存しました",
+            "new": "新規タスク",
+            "edit": "編集",
+            "newTitle": "新しいスケジュールタスク",
+            "editTitle": "スケジュールタスクを編集",
+            "prompt": "やること",
+            "promptPlaceholder": "未読メールを要約して",
+            "when": "タイミング",
+            "daily": "毎日",
+            "weekdays": "平日",
+            "interval": "繰り返し間隔",
+            "once": "1回のみ",
+            "cronExpr": "Cron 式",
+            "minutes": "分",
+            "hours": "時間",
+            "days": "日",
+            "name": "名前",
+            "exprHint": "分 時 日 月 曜日",
+            "badInterval": "整数を入力してください",
+            "badClock": "09:00 のように時刻を入力してください",
+            "badAt": "2026-12-04 09:00 のように日時を入力してください",
+            "pastAt": "その時刻は過ぎています",
+            "badExpr": "Cron 式は5つのフィールドです：分 時 日 月 曜日",
+            "dailyAt": "毎日 {{time}}",
+            "weekdaysAt": "平日 {{time}}"
         },
         "hooks": {
             "title": "フック",
@@ -3764,7 +3788,8 @@
         },
         "status": {
             "running": "実行中",
-            "needsYou": "対応待ち"
+            "needsYou": "対応待ち",
+            "unread": "未読の返信"
         },
         "pinned": {
             "title": "ピン留め",
@@ -6004,9 +6029,9 @@
             "name": "名前順"
         },
         "archive": {
-            "title": "アーカイブしたチャット",
-            "menu": "アーカイブしたチャット…",
-            "empty": "アーカイブしたチャットはありません",
+            "title": "過去のチャット",
+            "menu": "過去のチャット…",
+            "empty": "過去のチャットはありません",
             "reopen": "再度開く",
             "forget": "リストから削除",
             "failed": "アーカイブできませんでした: {{error}}",

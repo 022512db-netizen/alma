@@ -20,8 +20,12 @@ import { isResumable } from './restart';
 export interface ArchivedChat {
     id: string;
     archived_at: number;
-    /** 'manual': the user archived it; 'auto': the old idle sweep did, waiting to be opened again asleep. */
-    reason: 'auto' | 'manual';
+    /**
+     * 'manual': the user archived it; 'auto': the old idle sweep did, waiting
+     * to be opened again asleep; 'past': a session on disk for the
+     * workspace's folder that no tab holds (past-sessions.ts), never stored.
+     */
+    reason: 'auto' | 'manual' | 'past';
     workspace_id: string;
     workspace: string;
     /** The workspace's folder, to open it again if it is gone. */
@@ -57,16 +61,33 @@ export const DEFAULT_ARCHIVE_SETTINGS: ArchiveSettings = { sleep_enabled: true, 
 interface ArchiveFile {
     settings?: Partial<ArchiveSettings>;
     chats?: unknown[];
+    /** Past sessions removed from the list (`agent\nsession`). */
+    hidden?: unknown[];
 }
 
 export class HerdrArchive {
     private chats: ArchivedChat[];
     private prefs: ArchiveSettings;
+    private hiddenKeys: string[];
 
     constructor(private readonly file: string) {
         const f = HerdrArchive.read(file);
         this.prefs = HerdrArchive.cleanSettings(f.settings);
         this.chats = (f.chats ?? []).map(HerdrArchive.cleanChat).filter((c): c is ArchivedChat => !!c);
+        this.hiddenKeys = (Array.isArray(f.hidden) ? f.hidden : []).filter((k): k is string => typeof k === 'string');
+    }
+
+    /** The sessions on the list, and the past ones removed from it: what the past sessions leave out. */
+    knownSessions(): Set<string> {
+        return new Set([...this.chats.map(c => `${c.agent}\n${c.session}`), ...this.hiddenKeys]);
+    }
+
+    /** Takes a past session off the list for good (its session stays on disk). */
+    hide(agent: string, session: string): void {
+        const key = `${agent}\n${session}`;
+        if (this.hiddenKeys.includes(key)) return;
+        this.hiddenKeys = [key, ...this.hiddenKeys].slice(0, 2_000);
+        this.save();
     }
 
     list(): ArchivedChat[] {
@@ -121,7 +142,7 @@ export class HerdrArchive {
     private save(): void {
         try {
             fs.mkdirSync(path.dirname(this.file), { recursive: true });
-            fs.writeFileSync(this.file, JSON.stringify({ settings: this.prefs, chats: this.chats }));
+            fs.writeFileSync(this.file, JSON.stringify({ settings: this.prefs, chats: this.chats, hidden: this.hiddenKeys }));
         } catch {
             /* the list only lasts this run */
         }

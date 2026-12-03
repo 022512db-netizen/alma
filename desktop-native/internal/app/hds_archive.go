@@ -239,7 +239,7 @@ func (a *App) hdsArchivedRow(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			return
 		}
 	}
-	label := i18n.T("herdr.archive.title", "Archived chats")
+	label := i18n.T("herdr.archive.title", "Past chats")
 	h := ui.ButtonBase(c.Key("hds-archived")).FillWidth().Gap(6).Radius(6).Padding(3, 8).Margin(7, 0, 0, 0).AlignItems(ui.Center).Label(label)
 	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 	if h.Hovered() {
@@ -281,7 +281,7 @@ func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if w != nil {
 			desc = w.Label
 		}
-		g4DlgHeader(c, p, i18n.T("herdr.archive.title", "Archived chats"), desc)
+		g4DlgHeader(c, p, i18n.T("herdr.archive.title", "Past chats"), desc)
 		ui.Column(c).Gap(9.75).Padding(0, 16.25).Children(func() {
 			a.hdsArchiveList(c, p, open, w, &sel.State.Snapshot)
 			if s.err != "" {
@@ -306,7 +306,7 @@ func (a *App) hdsArchiveList(c *ui.Context, p *theme.Palette, open bool, w *herd
 	}
 	groups := hdsArchiveGroups(s.list, w, snap)
 	if len(groups) == 0 {
-		g4Sm(c, i18n.T("herdr.archive.empty", "No archived chats"), p.MutedForeground).Padding(9.75, 0)
+		g4Sm(c, i18n.T("herdr.archive.empty", "No past chats"), p.MutedForeground).Padding(9.75, 0)
 		return
 	}
 	now := time.Now().UnixMilli()

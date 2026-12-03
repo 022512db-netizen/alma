@@ -683,7 +683,7 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 		}
 		hdsPopSep(c, p)
 		if sel.State.CanArchive && sel.Store != nil {
-			if hdsPopItem(c, p, "archived", artGIArchive, i18n.T("herdr.archive.menu", "Archived chats…"), p.Foreground, false).Clicked() && s.moreMenu {
+			if hdsPopItem(c, p, "archived", artGIArchive, i18n.T("herdr.archive.menu", "Past chats…"), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
 				a.hdsOpenArchive(sel)
 			}

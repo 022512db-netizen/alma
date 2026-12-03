@@ -6093,9 +6093,9 @@
             "name": "By name"
         },
         "archive": {
-            "title": "Archived chats",
-            "menu": "Archived chats…",
-            "empty": "No archived chats",
+            "title": "Past chats",
+            "menu": "Past chats…",
+            "empty": "No past chats",
             "reopen": "Reopen",
             "forget": "Remove from list",
             "failed": "Couldn't archive it: {{error}}",

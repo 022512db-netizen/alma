@@ -25,8 +25,8 @@ func TestE2EHdsArchiveByWorkspace(t *testing.T) {
 		e := hdcE2ESetup(t, dark)
 		tt := e.tt
 		e.a.hdsSetProject("local", "")
-		e.until(t, "archived row", func() bool { _, ok := tt.Find("Archived chats"); return ok })
-		if err := tt.Click("Archived chats"); err != nil {
+		e.until(t, "archived row", func() bool { _, ok := tt.Find("Past chats"); return ok })
+		if err := tt.Click("Past chats"); err != nil {
 			t.Fatal(err)
 		}
 		e.until(t, "archived list", func() bool { _, ok := tt.Find("Pricing page copy"); return ok })
@@ -48,7 +48,7 @@ func TestE2EHdsArchiveByWorkspace(t *testing.T) {
 			t.Errorf("the row doesn't count alma's 2; texts: %v", tt.Texts())
 		}
 		shot(t, tt, "hds-archive-ws-row-"+mode)
-		if err := tt.Click("Archived chats"); err != nil {
+		if err := tt.Click("Past chats"); err != nil {
 			t.Fatal(err)
 		}
 		e.until(t, "alma's list", func() bool { _, ok := tt.Find("release notes"); return ok })
