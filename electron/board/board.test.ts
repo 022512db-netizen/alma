@@ -134,6 +134,15 @@ describe('BoardService', () => {
         expect(changed).toContain(b.id);
     });
 
+    it('runs a card on agy, Antigravity (Discord: tovelo)', async () => {
+        const b = board({ agent: 'agy' });
+        const card = (await svc.addCard(b.id, { title: 'Fix login' })).card;
+        const { error } = await svc.updateCard(card.id, { column: 'doing' });
+        expect(error).toBeUndefined();
+        expect(herdr.started[0]).toMatchObject({ workspace: 'alma', agent: 'agy' });
+        expect(() => svc.createBoard({ name: 'Other', agent: 'gemini' })).toThrow(/claude, codex, pi or agy/);
+    });
+
     it("starts a card's chat on the card's model, else the board's while the card keeps the board's agent (Discord: minori)", async () => {
         const b = board({ agent: 'claude', model: 'opus' });
         expect(b.model).toBe('opus');

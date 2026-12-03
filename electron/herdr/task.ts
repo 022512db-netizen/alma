@@ -14,7 +14,7 @@ import { trustPrompt } from './prompt';
 import { isCoreId, fromCoreId } from './core-snapshot';
 import { noteCodexPrompt } from './codex-session';
 
-export type TaskAgent = 'claude' | 'codex' | 'pi';
+export type TaskAgent = 'claude' | 'codex' | 'pi' | 'agy';
 
 export interface TaskDeps {
     call(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;

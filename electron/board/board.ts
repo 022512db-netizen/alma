@@ -18,8 +18,8 @@ import type { BoardHerdrHost } from '../herdr';
 
 export const COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
 export type Column = (typeof COLUMNS)[number];
-export type BoardAgent = 'claude' | 'codex' | 'pi';
-const AGENTS: readonly string[] = ['claude', 'codex', 'pi'];
+export type BoardAgent = 'claude' | 'codex' | 'pi' | 'agy';
+const AGENTS: readonly string[] = ['claude', 'codex', 'pi', 'agy'];
 /** Auto-run is on for a new board: clients show it as a switch, not a count, so this is the cap. */
 export const DEFAULT_PARALLEL = 5;
 
@@ -242,7 +242,7 @@ function optional(v: unknown, field: string): string | null | undefined {
 
 function agentOf(v: unknown): BoardAgent | null | undefined {
     const a = optional(v, 'agent');
-    if (a && !AGENTS.includes(a)) throw new BoardError(400, 'bad_request', 'agent is claude, codex or pi');
+    if (a && !AGENTS.includes(a)) throw new BoardError(400, 'bad_request', 'agent is claude, codex, pi or agy');
     return a as BoardAgent | null | undefined;
 }
 

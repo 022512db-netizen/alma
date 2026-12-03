@@ -209,7 +209,7 @@ func TestCtHerdrTaskAnswerRestart(t *testing.T) {
 	c := newClient(t)
 	// route: POST /api/herdr/task
 	r := c.post("/api/herdr/task", map[string]any{"text": "x", "agent": "gemini"}).Want(400).Obj()
-	assertShape(t, "task bad agent", r, obj{"error": obj{"code": "bad_request", "message": "agent is claude, codex or pi"}})
+	assertShape(t, "task bad agent", r, obj{"error": obj{"code": "bad_request", "message": "agent is claude, codex, pi or agy"}})
 	for _, body := range []any{map[string]any{"text": "hello"}, map[string]any{"text": "hello", "agent": "codex", "workspace": "w"}, map[string]any{}} {
 		herdrErr(t, "task offline", c.post("/api/herdr/task", body).Want(502), "herdr_unavailable")
 	}

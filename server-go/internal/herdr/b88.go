@@ -559,8 +559,8 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 		return httpx.ErrDefer
 	}
 	agent := trimmedStr(b.Val("agent"))
-	if agent != "" && agent != "claude" && agent != "codex" && agent != "pi" {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex or pi")
+	if agent != "" && agent != "claude" && agent != "codex" && agent != "pi" && agent != "agy" {
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi or agy")
 		return nil
 	}
 	h := s.session(r)

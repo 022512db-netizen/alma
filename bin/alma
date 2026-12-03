@@ -765,7 +765,7 @@ Usage:
   alma herdr computers                 The user's other computers whose herdr can take work (add --computer <name> to any herdr command)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--model M] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it); --model starts the agent on that model
+  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi|agy] [--model M] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it); --model starts the agent on that model
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
@@ -5463,7 +5463,7 @@ Environment:
             const parallel = flag('--parallel');
             const body = { ...placeOpts(), follow: has('--follow') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
             if (!body.name) {
-                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi] [--model M] [--parallel N] [--follow]');
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi|agy] [--model M] [--parallel N] [--follow]');
                 process.exit(1);
             }
             const { board } = await call('POST', '/api/boards', body);
@@ -5731,7 +5731,7 @@ Environment:
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi] [--model M] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi|agy] [--model M] [--title T] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && body.args) {

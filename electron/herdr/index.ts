@@ -3115,8 +3115,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const b = (req.body ?? {}) as Record<string, unknown>;
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const agent = str(b.agent);
-        if (agent && agent !== 'claude' && agent !== 'codex' && agent !== 'pi') {
-            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex or pi' } });
+        if (agent && agent !== 'claude' && agent !== 'codex' && agent !== 'pi' && agent !== 'agy') {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi or agy' } });
         }
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });

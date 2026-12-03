@@ -753,14 +753,14 @@ func bdModelField(c *ui.Context, p *theme.Palette, key string, v *string) {
 }
 
 // bdAgentChips picks the agent: the setting's (none), or one of the
-// three boards run.
+// four boards run (agy since Discord: tovelo).
 func bdAgentChips(c *ui.Context, p *theme.Palette, key string, v *string) {
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, i18n.T("board.agent", "Agent"))
 		ui.Row(c).Gap(4.875).Wrap().Children(func() {
 			kinds := []herdr.AgentKindInfo{{Kind: "", Title: i18n.T("board.agentDefault", "Default")}}
 			for _, k := range herdr.AgentKinds {
-				if k.Kind == "claude" || k.Kind == "codex" || k.Kind == "pi" {
+				if k.Kind == "claude" || k.Kind == "codex" || k.Kind == "pi" || k.Kind == "agy" {
 					kinds = append(kinds, k)
 				}
 			}
