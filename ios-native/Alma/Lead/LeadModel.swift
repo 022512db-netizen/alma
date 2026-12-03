@@ -1,0 +1,264 @@
+// A conversation's lead links, polled while its chat is on screen
+// (docs/lead.md): the threads it leads, the lead that leads it, and where
+// it was handed off from and to. The words the strip, cards and banners
+// use live here too, so tests can read them.
+
+import Foundation
+import Observation
+
+/// Which conversation a chat is, to the lead endpoints: its ref, and the
+/// paired computer whose server is asked (nil: the one on screen).
+struct LeadContext: Equatable, Hashable, Sendable {
+    let ref: String
+    let scope: String?
+
+    static func alma(_ threadId: String) -> LeadContext? {
+        guard !threadId.isEmpty, !threadId.hasPrefix("draft-") else { return nil }
+        return LeadContext(ref: "alma:\(threadId)", scope: nil)
+    }
+
+    /// A herdr chat, asked of its own computer: the pane is that one's.
+    static func herdr(pane: String, scope: String?) -> LeadContext? {
+        guard !pane.isEmpty else { return nil }
+        return LeadContext(ref: "herdr:\(HerdrScope.local(pane))", scope: scope)
+    }
+}
+
+@MainActor
+@Observable
+final class LeadModel {
+    /// The last links the server sent; nil before the first answer or for
+    /// a chat that has none.
+    private(set) var links: LeadLinks?
+    /// The last action's failure, for the sheet.
+    var error: String?
+    private(set) var busy = false
+    @ObservationIgnored private(set) var backend: (any Backend)?
+    @ObservationIgnored private(set) var ref = ""
+    @ObservationIgnored private var kicked = false
+
+    /// The strip shows once one thread isn't archived.
+    var showsStrip: Bool { !(links?.shown.isEmpty ?? true) }
+
+    /// Polls `ref`'s links every 2 s (with the etag) until cancelled: the
+    /// chat's `.task`, so only while it is on screen.
+    func run(_ backend: any Backend, ref: String) async {
+        if ref != self.ref { links = nil }
+        self.backend = backend
+        self.ref = ref
+        var etag = ""
+        while !Task.isCancelled {
+            var wait: Double = 2
+            do {
+                if let l = try await LeadAPI(backend: backend).links(ref: ref, etag: etag) {
+                    if Task.isCancelled { return }
+                    etag = l.etag
+                    if l != links { links = l }
+                }
+            } catch let e as APIError where e.status == 404 {
+                // A server without leads yet: ask again now and then.
+                if Task.isCancelled { return }
+                links = nil
+                wait = 30
+            } catch {
+                if Task.isCancelled { return }
+                wait = 10
+            }
+            let until = Date().addingTimeInterval(wait)
+            while Date() < until, !kicked, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+            if kicked { kicked = false; etag = "" }
+        }
+    }
+
+    /// Fetches again at once.
+    func refresh() { kicked = true }
+
+    private var api: LeadAPI? { backend.map(LeadAPI.init) }
+
+    private func act(_ work: (LeadAPI) async throws -> Void) async -> Bool {
+        guard let api else { return false }
+        busy = true
+        defer { busy = false }
+        do {
+            try await work(api)
+            error = nil
+            refresh()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    func setGoal(_ goal: String) async -> Bool {
+        let ref = links?.lead?.ref ?? self.ref
+        return await act { try await $0.setGoal(ref: ref, goal: goal) }
+    }
+
+    /// Lead mode on or off (Alma chats).
+    @discardableResult
+    func setLeadMode(_ on: Bool) async -> Bool {
+        let ref = self.ref
+        return await act { api in
+            if on { try await api.start(ref: ref) } else { try await api.stop(ref: ref) }
+        }
+    }
+
+    @discardableResult
+    func archive(_ child: LeadChild, _ archived: Bool = true) async -> Bool {
+        let lead = links?.lead?.ref ?? ref
+        return await act { try await $0.archive(lead: lead, child: child.ref, archived: archived) }
+    }
+}
+
+// MARK: - Words and places
+
+enum Lead {
+    /// Entering, and what the person started: a strong ease-out.
+    static let enter = Swarm.enter
+
+    /// A time as the server sends it: ms since 1970, or an ISO string.
+    static func date(_ j: JSONValue?) -> Date {
+        if let ms = j?.double { return Date(timeIntervalSince1970: ms / 1000) }
+        if let d = Swarm.date(j?.string) { return d }
+        return .distantPast
+    }
+
+    static func agentTitle(_ agent: String) -> String {
+        switch agent {
+        case "alma": "Alma"
+        default: AgentKind(rawValue: agent)?.title ?? agent
+        }
+    }
+
+    static func stateLabel(_ s: LeadState) -> String {
+        switch s {
+        case .starting: String(localized: "lead.state.starting", defaultValue: "Starting")
+        case .working: String(localized: "lead.state.working", defaultValue: "Working")
+        case .needsYou: String(localized: "lead.state.needsYou", defaultValue: "Needs you")
+        case .done: String(localized: "lead.state.done", defaultValue: "Done")
+        case .idle: String(localized: "lead.state.idle", defaultValue: "Idle")
+        case .error: String(localized: "lead.state.error", defaultValue: "Error")
+        case .stopped: String(localized: "lead.state.stopped", defaultValue: "Stopped")
+        case .missing: String(localized: "lead.state.missing", defaultValue: "Gone")
+        }
+    }
+
+    static func untitled(_ title: String) -> String {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? String(localized: "lead.untitled", defaultValue: "Untitled") : t
+    }
+
+    /// `3 threads`, the strip's count.
+    static func threads(_ n: Int) -> String {
+        n == 1 ? String(localized: "lead.thread.one", defaultValue: "1 thread")
+            : String(localized: "lead.threads", defaultValue: "\(n) threads")
+    }
+
+    static func needsYou(_ n: Int) -> String {
+        String(localized: "lead.nNeedsYou", defaultValue: "\(n) needs you")
+    }
+
+    /// The strip's words: `3 threads · 1 needs you`.
+    static func summary(_ links: LeadLinks) -> String {
+        let n = links.shown.count, ask = links.needsYou
+        return ask > 0 ? "\(threads(n)) · \(needsYou(ask))" : threads(n)
+    }
+
+    /// `3m`: how long ago, in the card's few characters.
+    static func ago(_ date: Date, now: Date = .now) -> String {
+        let s = max(0, Int(now.timeIntervalSince(date)))
+        if date == .distantPast { return "" }
+        if s < 60 { return String(localized: "lead.ago.now", defaultValue: "now") }
+        if s < 3600 { return String(localized: "lead.ago.m", defaultValue: "\(s / 60)m") }
+        if s < 86_400 { return String(localized: "lead.ago.h", defaultValue: "\(s / 3600)h") }
+        return String(localized: "lead.ago.d", defaultValue: "\(s / 86_400)d")
+    }
+
+    /// A card's second line: `Claude Code · Mac mini · Working · 3m`. The
+    /// computer only when it is another one.
+    static func meta(_ c: LeadChild, now: Date = .now) -> String {
+        var parts = [agentTitle(c.agent)]
+        if let computer = c.computer { parts.append(computer.label) }
+        parts.append(stateLabel(c.state))
+        let t = ago(c.updatedAt, now: now)
+        if !t.isEmpty { parts.append(t) }
+        return parts.joined(separator: " · ")
+    }
+
+    static func ledBy(_ lead: LeadInfo) -> String {
+        let title = untitled(lead.title)
+        return String(localized: "lead.ledBy", defaultValue: "Led by \(title)")
+    }
+
+    static func continuedFrom(_ link: LeadLinkRef) -> String {
+        let title = untitled(link.title)
+        return String(localized: "lead.continuedFrom", defaultValue: "Continued from \(title)")
+    }
+
+    /// `Continued in Fix CI · Claude Code on Mac mini`.
+    static func continuedIn(_ link: LeadLinkRef) -> String {
+        let title = untitled(link.title)
+        let agent = agentTitle(link.agent)
+        let place: String
+        if let computer = link.computer {
+            let label = computer.label
+            place = String(localized: "lead.agentOn", defaultValue: "\(agent) on \(label)")
+        } else {
+            place = agent
+        }
+        return String(localized: "lead.continuedIn", defaultValue: "Continued in \(title)") + " · " + place
+    }
+
+    static let placeholder = String(localized: "lead.placeholder", defaultValue: "Describe the goal — the lead splits it into threads")
+
+    // MARK: Places
+
+    /// Where a lead computer is on this phone, seen from a chat on
+    /// `context` (a pairing id; nil: the computer on screen).
+    enum Place: Equatable {
+        /// A pairing id, nil for the computer on screen.
+        case scope(String?)
+        /// A computer this phone isn't paired with.
+        case unpaired
+    }
+
+    /// `computer` (nil: the server's own, which is `context`'s) as a
+    /// pairing. A lead computer's id is the hash of its connect code, as a
+    /// pairing's push key.
+    static func place(of computer: String?, context: String?, current: String?, peers: [(id: String, pushKey: String?)]) -> Place {
+        guard let computer else { return .scope(context) }
+        if current == computer { return .scope(nil) }
+        if let p = peers.first(where: { $0.pushKey == computer }) { return .scope(p.id) }
+        return .unpaired
+    }
+
+    /// Opens a lead's conversation; the reason it can't, otherwise.
+    @MainActor
+    static func open(_ open: LeadOpen, context: String?, app: AppModel) -> String? {
+        let peers = app.peerPairings.map { (id: $0.id, pushKey: $0.pushKey) }
+        let current = app.pairing?.pushKey
+        let place = place(of: open.computer?.id, context: context, current: current, peers: peers)
+        guard case .scope(let scope) = place else {
+            let label = open.computer?.label ?? ""
+            return String(localized: "lead.unpaired", defaultValue: "Pair \(label) with this phone to open it.")
+        }
+        if let pane = open.pane {
+            app.requestedPush = true
+            app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(pane, scope))
+            return nil
+        }
+        guard let threadId = open.threadId else { return nil }
+        if let scope {
+            // Another computer's Alma chat: switch to it.
+            guard let key = app.peerPairings.first(where: { $0.id == scope })?.pushKey else {
+                return String(localized: "lead.unpaired", defaultValue: "Pair \(open.computer?.label ?? "") with this phone to open it.")
+            }
+            app.open(threadId: threadId, mac: key, push: true)
+        } else {
+            app.open(threadId: threadId, push: true)
+        }
+        return nil
+    }
+}

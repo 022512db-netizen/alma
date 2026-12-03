@@ -1,0 +1,457 @@
+// What a chat shows of its lead links (docs/lead.md, Clients): the strip
+// over the composer of a chat that leads threads, the sheet it opens (the
+// goal, Lead mode, a card per thread), and the one-line banners at the top
+// of a conversation that is led or was handed off. Monochrome: the accent
+// only for what waits on the person.
+
+import SwiftUI
+
+/// A thread's state: a dot (breathing while it works), a check once done.
+struct LeadDot: View {
+    let state: LeadState
+    var size: CGFloat = 6.5
+    var phase: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            switch state {
+            case .done:
+                Image(systemName: "checkmark")
+                    .font(.system(size: size + 1.5, weight: .bold))
+                    .foregroundStyle(Theme.Text.secondary)
+            case .error:
+                Circle().strokeBorder(Theme.Text.primary, lineWidth: 1.5).frame(width: size + 1, height: size + 1)
+            default:
+                if state == .working && !reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
+                        let v = Swarm.pulse(tl.date, phase)
+                        Circle()
+                            .fill(Theme.Text.primary.opacity(0.2 * (1 - v)))
+                            .frame(width: size + 6 * v, height: size + 6 * v)
+                    }
+                }
+                Circle().fill(Self.color(state)).frame(width: size, height: size)
+            }
+        }
+        .frame(width: size + 6, height: size + 6)
+        .accessibilityHidden(true)
+    }
+
+    static func color(_ s: LeadState) -> Color {
+        switch s {
+        case .working: Theme.Text.primary
+        case .needsYou: Theme.accent
+        case .starting: Theme.Text.secondary
+        case .stopped, .missing: Theme.Text.secondary.opacity(0.35)
+        default: Theme.Text.secondary.opacity(0.55)
+        }
+    }
+}
+
+/// An agent's mark: Alma's sparkle, or the coding agent's own.
+struct LeadAgentMark: View {
+    let agent: String
+    var size: CGFloat = 13
+
+    var body: some View {
+        Group {
+            if let kind = AgentKind(rawValue: agent) {
+                Image(kind.image).resizable().scaledToFit()
+            } else {
+                Image(systemName: agent == "alma" ? "sparkle" : "terminal")
+                    .resizable().scaledToFit()
+                    .fontWeight(.medium)
+                    .padding(size * 0.06)
+            }
+        }
+        .foregroundStyle(Theme.Text.primary)
+        .frame(width: size, height: size)
+        .accessibilityLabel(Lead.agentTitle(agent))
+    }
+}
+
+// MARK: - Strip
+
+struct LeadStrip: View {
+    let links: LeadLinks
+    let open: () -> Void
+
+    var body: some View {
+        let shown = links.shown
+        let ask = links.needsYou
+        HStack(spacing: 8) {
+            HStack(spacing: -1) {
+                ForEach(Array(shown.prefix(8).enumerated()), id: \.element.ref) { i, c in
+                    LeadDot(state: c.state, size: 6, phase: Double(i) * 0.17)
+                }
+                if shown.count > 8 {
+                    Text("+\(shown.count - 8)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Theme.Text.secondary)
+                        .padding(.leading, 2)
+                }
+            }
+            .fixedSize()
+            Text(Lead.threads(shown.count))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+            if ask > 0 {
+                Text("· " + Lead.needsYou(ask))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .lineLimit(1)
+                    .transition(.opacity)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.up")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Theme.Text.tertiary)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .frame(height: 38)
+        .floatingChrome(Capsule(), interactive: false)
+        // The dots animate every frame; inside a Button's label that churn
+        // can cancel the press (SubagentPill), so the tap is the strip's own.
+        .contentShape(Capsule())
+        .onTapGesture {
+            Haptics.selection()
+            open()
+        }
+        .animation(Lead.enter, value: ask)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Lead.summary(links))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(String(localized: "lead.open", defaultValue: "Show the threads"))
+        .accessibilityAction { open() }
+        .accessibilityIdentifier("leadStrip")
+    }
+}
+
+// MARK: - Banners
+
+/// `Led by …`, `Continued from …`, `Continued in …`: one muted line each,
+/// at the top of the conversation.
+struct LeadBanners: View {
+    let links: LeadLinks
+    let open: (LeadOpen) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let lead = links.ledBy {
+                line(Lead.ledBy(lead), symbol: "arrow.up.left") { open(lead.open) }
+            }
+            if let from = links.handoffFrom {
+                line(Lead.continuedFrom(from), symbol: "arrow.turn.left.up") { open(from.open) }
+            }
+            if let to = links.latestHandoff {
+                line(Lead.continuedIn(to), symbol: "arrow.turn.right.down") { open(to.open) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Spacing.gutter)
+    }
+
+    private func line(_ text: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.Text.tertiary)
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .floatingChrome(Capsule(), interactive: false)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityIdentifier("leadBanner")
+    }
+}
+
+// MARK: - Sheet
+
+struct LeadSheet: View {
+    let model: LeadModel
+    /// Lead mode is an Alma chat's.
+    let allowsLeadMode: Bool
+    /// Opens a thread; the sheet goes first.
+    let open: (LeadChild) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var goal = ""
+    @State private var goalLoaded = false
+    @FocusState private var goalFocused: Bool
+    @State private var archivedShown = false
+    /// Lead mode as last switched here, until the server agrees.
+    @State private var modeOverride: Bool?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                goalSection
+                if allowsLeadMode, model.links?.lead != nil || modeOverride != nil {
+                    Section {
+                        Toggle(String(localized: "lead.mode", defaultValue: "Lead mode"), isOn: modeBinding)
+                            .tint(Theme.Text.primary)
+                            .listRowBackground(Theme.Surface.background)
+                    }
+                }
+                if let links = model.links {
+                    Section {
+                        ForEach(links.shown) { c in card(c) }
+                    }
+                    if !links.archived.isEmpty {
+                        Section {
+                            Button {
+                                Haptics.selection()
+                                withAnimation(Lead.enter) { archivedShown.toggle() }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(String(localized: "lead.archived", defaultValue: "Archived (\(links.archived.count))"))
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(Theme.Text.secondary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Theme.Text.tertiary)
+                                        .rotationEffect(.degrees(archivedShown ? 90 : 0))
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Theme.Surface.background)
+                            .listRowSeparator(.hidden, edges: .top)
+                            if archivedShown {
+                                ForEach(links.archived) { c in card(c).opacity(0.6) }
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.Surface.background)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(Lead.untitled(model.links?.lead?.title ?? ""))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done")) { saveGoal(); dismiss() }
+                }
+            }
+            .alert(String(localized: "lead.failed", defaultValue: "Couldn't change the lead"),
+                   isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+                Button(String(localized: "OK"), role: .cancel) { model.error = nil }
+            } message: {
+                Text(model.error ?? "")
+            }
+        }
+        .onAppear { loadGoal() }
+        .onChange(of: model.links?.lead?.goal) { _, _ in if !goalFocused { loadGoal(force: true) } }
+        .onChange(of: goalFocused) { _, focused in if !focused { saveGoal() } }
+        .onDisappear { saveGoal() }
+        .onChange(of: model.links?.lead?.active) { _, _ in modeOverride = nil }
+    }
+
+    private var goalSection: some View {
+        Section {
+            TextField(String(localized: "lead.goalPlaceholder", defaultValue: "What should the threads get done?"),
+                      text: $goal, axis: .vertical)
+                .font(.body)
+                .lineLimit(1...8)
+                .focused($goalFocused)
+                .listRowBackground(Theme.Surface.background)
+        } header: {
+            Text(String(localized: "lead.goal", defaultValue: "Goal"))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.secondary)
+                .textCase(nil)
+        }
+    }
+
+    private var modeBinding: Binding<Bool> {
+        Binding(get: { modeOverride ?? model.links?.lead?.active ?? false }, set: { on in
+            Haptics.selection()
+            modeOverride = on
+            Task {
+                if await !model.setLeadMode(on) { modeOverride = nil }
+            }
+        })
+    }
+
+    private func loadGoal(force: Bool = false) {
+        guard force || !goalLoaded, let lead = model.links?.lead else { return }
+        goal = lead.goal
+        goalLoaded = true
+    }
+
+    private func saveGoal() {
+        let trimmed = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard goalLoaded, let lead = model.links?.lead, trimmed != lead.goal.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        Task { await model.setGoal(trimmed) }
+    }
+
+    private func card(_ c: LeadChild) -> some View {
+        Button {
+            Haptics.selection()
+            open(c)
+        } label: {
+            LeadCard(child: c)
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(Theme.Surface.background)
+        .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
+        .swipeActions(edge: .trailing) {
+            Button {
+                Task { await model.archive(c, !c.archived) }
+            } label: {
+                c.archived
+                    ? Label(String(localized: "lead.unarchive", defaultValue: "Unarchive"), systemImage: "tray.and.arrow.up")
+                    : Label(String(localized: "Archive"), systemImage: "archivebox")
+            }
+            .tint(Theme.Text.secondary)
+        }
+        .contextMenu {
+            Button { open(c) } label: { Label(String(localized: "Open"), systemImage: "arrow.up.right") }
+            Button { Task { await model.archive(c, !c.archived) } } label: {
+                c.archived
+                    ? Label(String(localized: "lead.unarchive", defaultValue: "Unarchive"), systemImage: "tray.and.arrow.up")
+                    : Label(String(localized: "Archive"), systemImage: "archivebox")
+            }
+        }
+    }
+}
+
+/// A thread: its agent and title; `agent · computer · state · 3m`; its
+/// last reply in two muted lines.
+struct LeadCard: View {
+    let child: LeadChild
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            LeadAgentMark(agent: child.agent, size: 14)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Lead.untitled(child.title))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    LeadDot(state: child.state, size: 6)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                }
+                TimelineView(.periodic(from: .now, by: 30)) { tl in
+                    Text(meta(tl.date))
+                        .font(.caption)
+                        .lineLimit(1)
+                }
+                if let reply = child.lastReply {
+                    Text(reply)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .lineLimit(2)
+                        .padding(.top, 1)
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The state stands out when it waits on the person.
+    private func meta(_ now: Date) -> AttributedString {
+        var s = AttributedString(Lead.meta(child, now: now))
+        s.foregroundColor = Theme.Text.secondary
+        if child.state == .needsYou, let r = s.range(of: Lead.stateLabel(.needsYou)) {
+            s[r].foregroundColor = Theme.accent
+        }
+        return s
+    }
+}
+
+// MARK: - Hosting
+
+extension View {
+    /// A chat's lead links: polled while it is on screen, the banners at its
+    /// top, and the sheet the strip opens (`sheetShown`). The strip itself
+    /// sits with the composer, where each chat puts it.
+    func leadLinks(_ model: LeadModel, context: LeadContext?, allowsLeadMode: Bool, sheetShown: Binding<Bool>) -> some View {
+        modifier(LeadLinksHost(model: model, context: context, allowsLeadMode: allowsLeadMode, sheetShown: sheetShown))
+    }
+}
+
+private struct LeadLinksHost: ViewModifier {
+    @AppEnvironment private var app
+    let model: LeadModel
+    let context: LeadContext?
+    let allowsLeadMode: Bool
+    @Binding var sheetShown: Bool
+    @State private var picked: LeadChild?
+    @State private var openError: String?
+
+    func body(content: Content) -> some View {
+        content
+            // A bar, not an overlay: the conversation starts below the
+            // lines and blurs out under them, as under the header.
+            .topBand {
+                if let links = model.links, context != nil,
+                   links.ledBy != nil || links.handoffFrom != nil || !links.handoffTo.isEmpty {
+                    LeadBanners(links: links, open: go)
+                        .readableColumn()
+                        .padding(.top, 6)
+                        .padding(.bottom, 4)
+                        .transition(.opacity)
+                }
+            }
+            .animation(Lead.enter, value: model.links?.ledBy?.ref)
+            .task(id: taskKey) {
+                guard let context, let backend = app.backend(on: context.scope) else { return }
+                await model.run(backend, ref: context.ref)
+            }
+            .sheet(isPresented: $sheetShown, onDismiss: {
+                guard let c = picked else { return }
+                picked = nil
+                go(c.open)
+            }) {
+                LeadSheet(model: model, allowsLeadMode: allowsLeadMode) { c in
+                    picked = c
+                    sheetShown = false
+                }
+                .presentationDetents([.large])
+                .swarmFormSizing()
+            }
+            .alert(String(localized: "lead.cantOpen", defaultValue: "Couldn't open it"),
+                   isPresented: Binding(get: { openError != nil }, set: { if !$0 { openError = nil } })) {
+                Button(String(localized: "OK"), role: .cancel) { openError = nil }
+            } message: {
+                Text(openError ?? "")
+            }
+            #if DEBUG
+            .onChange(of: model.showsStrip) { _, shows in
+                if shows, DevLeadFixture.autoOpen == "lead" { sheetShown = true }
+            }
+            #endif
+    }
+
+    private var taskKey: String { "\(app.connectionGeneration)|\(context?.ref ?? "")|\(context?.scope ?? "")" }
+
+    private func go(_ open: LeadOpen) {
+        if let reason = Lead.open(open, context: context?.scope, app: app) { openError = reason }
+    }
+}

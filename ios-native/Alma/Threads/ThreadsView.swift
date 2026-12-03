@@ -214,6 +214,10 @@ struct ThreadsView: View {
             }
             Button { newChat(in: nil, noProject: true) } label: { Label("No project", systemImage: "tray") }
             Divider()
+            Button { newLead() } label: {
+                Label(String(localized: "lead.new", defaultValue: "New Lead"), systemImage: "point.3.connected.trianglepath.dotted")
+            }
+            .accessibilityIdentifier("threadsNewLead")
             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
         } label: {
             Image(systemName: "square.and.pencil")
@@ -370,6 +374,15 @@ struct ThreadsView: View {
         // Whatever was open beside the list on an iPad gives way; on a
         // phone the list only shows with nothing open.
         path = overList(app.newDraftThread(workspaceId: workspaceId, noProject: noProject))
+    }
+
+    /// A new lead: a chat in Lead mode, which splits the goal it is given
+    /// into threads. Lead mode goes on as its row is made.
+    private func newLead() {
+        Haptics.impact(.light)
+        let id = app.newDraftThread()
+        app.openThreadModel(id)?.startsLead = true
+        path = overList(id)
     }
 
     /// A new chat in a group's card: its project, or no project at all.

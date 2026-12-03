@@ -79,6 +79,18 @@ struct DevThreadsSurface: View {
                     app.requestedThreadId = PersonalRoute.trash
                 }
             }
+            // ALMA_DEV_LEAD: lead links from a stand-in server.
+            if DevLeadFixture.enabled, ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TRASH"] == nil {
+                app.useBackendForTesting(FakeLeadBackend())
+            }
+            if DevLeadFixture.opensNewLead {
+                let id = app.newDraftThread()
+                app.openThreadModel(id)?.startsLead = true
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    app.requestedThreadId = id
+                }
+            }
             // ALMA_DEV_THREADS_OPEN=<id>: that chat open beside the list,
             // a conversation long enough to pass under the composer's band.
             if let id = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_OPEN"],

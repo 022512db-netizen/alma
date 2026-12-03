@@ -52,6 +52,10 @@ struct ChatView: View {
     @State private var rename = RenameDraft()
     @State private var showWorkspace = false
     @State private var showSubagents = false
+    /// The threads this chat leads, the lead leading it, its handoffs.
+    @State private var lead = LeadModel()
+    @State private var leadShown = false
+    @State private var handOffShown = false
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
     /// The floating Mac-screen thumbnail was closed for this turn.
     @State private var screenPIPDismissed = false
@@ -194,7 +198,35 @@ struct ChatView: View {
             Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
                 .disabled(!app.status.isOnline || model.thread == nil)
             Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
+            if !personalChat {
+                Divider()
+                Toggle(isOn: leadMode) {
+                    Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
+                }
+                .disabled(!app.status.isOnline)
+                Button { handOffShown = true } label: {
+                    Label(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right")
+                }
+                .disabled(!app.status.isOnline || leadContext == nil)
+            }
         }
+    }
+
+    /// The chat to the lead endpoints; none for a draft or Alma's own.
+    private var leadContext: LeadContext? { personalChat ? nil : LeadContext.alma(model.threadId) }
+
+    /// A lead chat: Lead mode on, or a new lead not yet sent.
+    /// The server's word once it has answered; till then the draft's.
+    private var isLead: Bool { !personalChat && (lead.links.map { $0.lead?.active == true } ?? model.startsLead) }
+
+    private var leadMode: Binding<Bool> {
+        Binding(get: { isLead }, set: { on in
+            Haptics.selection()
+            model.startsLead = on && leadContext == nil
+            if leadContext != nil {
+                Task { await lead.setLeadMode(on) }
+            }
+        })
     }
 
     /// The header drawn in the page (`headerInPage`): back, the New
@@ -1159,16 +1191,27 @@ struct ChatView: View {
         .onChange(of: agentInBrowser) { _, now in
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
+        .leadLinks(lead, context: leadContext, allowsLeadMode: true, sheetShown: $leadShown)
+        .leadHandOff(context: leadContext, isPresented: $handOffShown)
         .bottomBand(page: Theme.Personal.page) {
-            // Sunk (a negative gap), the composer rests on a shallower safe
-            // area (below) with nothing under it.
-            ComposerView(model: model, bottomGap: max(0, composerBottomGap))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
-                .readableColumn()
-                // On the band, not the scroll view: there the band's fade
-                // is drawn over it and dims its lower half.
-                .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
-                .overlay(alignment: .topLeading) { statusRow(inBand: true) }
+            VStack(spacing: 8) {
+                // The threads this chat leads, over the composer.
+                if !personalChat, lead.showsStrip, let links = lead.links {
+                    LeadStrip(links: links) { leadShown = true }
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .transition(.floatUp)
+                }
+                // Sunk (a negative gap), the composer rests on a shallower safe
+                // area (below) with nothing under it.
+                ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
+            }
+            .animation(Lead.enter, value: lead.showsStrip)
+            .readableColumn()
+            // On the band, not the scroll view: there the band's fade
+            // is drawn over it and dims its lower half.
+            .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
+            .overlay(alignment: .topLeading) { statusRow(inBand: true) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }

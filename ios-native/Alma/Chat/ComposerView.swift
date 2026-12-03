@@ -15,6 +15,8 @@ struct ComposerView: View {
     /// Space under the field: 8pt on the keyboard, none over the home
     /// indicator's safe area (the chat decides; see ChatView).
     var bottomGap: CGFloat = 8
+    /// The field's own placeholder (a lead chat's), over "Message Alma".
+    var placeholder: String? = nil
     @AppEnvironment private var app
     @State private var text = ""
     @State private var attachments: [ComposerAttachment] = []
@@ -288,7 +290,7 @@ struct ComposerView: View {
                         .accessibilityIdentifier("composerField")
                         .overlay(alignment: .topLeading) {
                             if text.isEmpty {
-                                Text(model.editing != nil ? String(localized: "Edit message") : holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
+                                Text(model.editing != nil ? String(localized: "Edit message") : placeholder ?? (holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma")))
                                     .font(.message)
                                     .foregroundStyle(Color(uiColor: .placeholderText))
                                     .lineLimit(1)

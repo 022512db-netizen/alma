@@ -55,6 +55,8 @@ struct AgentPaneView: View {
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
     @State private var lastPane: HerdrPane?
+    /// Hand off…: the chat goes on with another agent (docs/lead.md).
+    @State private var handOffShown = false
 
     enum Mode { case chat, screen }
 
@@ -69,6 +71,7 @@ struct AgentPaneView: View {
 
     var body: some View {
         content
+            .leadHandOff(context: LeadContext.herdr(pane: paneID, scope: computer), isPresented: $handOffShown)
             .onChange(of: agentsHere?.snapshot.pane(paneID), initial: true) { _, p in
                 if let p { lastPane = p }
                 // Open on screen, a finished agent has been read.
@@ -304,6 +307,12 @@ extension AgentPaneView {
             }
             if let pr = agents.prs[pane.id] {
                 PRMenuItems(target: PRTarget(pr: pr, pane: pane), agents: agents, merging: $merging)
+            }
+            Section {
+                Button(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right") {
+                    handOffShown = true
+                }
+                .disabled(!agents.connected)
             }
         }
         .tint(Theme.Text.primary)
@@ -795,6 +804,9 @@ private struct AgentChatView: View {
     @State private var findCache = AgentFind.ShownCache()
     /// The swarm this pane is in (AgentSwarm*.swift), and its sheet.
     @State private var swarm = SwarmModel()
+    /// The threads this chat leads, and the lead leading it.
+    @State private var lead = LeadModel()
+    @State private var leadShown = false
     @State private var swarmShown = !(ProcessInfo.processInfo.environment["ALMA_DEV_SWARM_TAB"] ?? "").isEmpty
     /// A member's pane picked in the sheet, opened once the sheet is gone.
     @State private var swarmPane: String?
@@ -839,6 +851,21 @@ private struct AgentChatView: View {
         #endif
     }
 
+    /// The swarm's and the lead's strips over the composer, each when
+    /// there is one.
+    @ViewBuilder private var strips: some View {
+        if let snap = swarm.snap {
+            AgentSwarmStrip(snap: snap) { swarmShown = true }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .transition(.floatUp)
+        }
+        if lead.showsStrip, let links = lead.links {
+            LeadStrip(links: links) { leadShown = true }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .transition(.floatUp)
+        }
+    }
+
     var body: some View {
         Group {
             switch model.phase {
@@ -879,6 +906,7 @@ private struct AgentChatView: View {
         .onGeometryChange(for: CGFloat.self) { max($0.frame(in: .global).minY, $0.safeAreaInsets.top).rounded() } action: {
             headerBottom = $0
         }
+        .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: false, sheetShown: $leadShown)
         .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
             VStack(spacing: 0) {
@@ -892,11 +920,7 @@ private struct AgentChatView: View {
                     if !model.queued.isEmpty {
                         AgentQueuedStack(queued: model.queued).transition(.floatUp)
                     }
-                    if let snap = swarm.snap, !finding {
-                        AgentSwarmStrip(snap: snap) { swarmShown = true }
-                            .padding(.horizontal, Theme.Spacing.gutter)
-                            .transition(.floatUp)
-                    }
+                    if !finding { strips }
                     if let restart, restart.phase != .done {
                         RestartBar(restart: restart, showScreen: showScreen, dismiss: { agents.dismissRestart(pane.id) }) {
                             agents.dismissRestart(pane.id)
@@ -968,6 +992,7 @@ private struct AgentChatView: View {
                 .animation(Motion.settle, value: subagents.isEmpty)
                 .animation(Motion.settle, value: showsWorking)
                 .animation(Swarm.enter, value: swarm.snap == nil)
+                .animation(Lead.enter, value: lead.showsStrip)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
                 .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
                 // Finding, the bar stands in the composer's place. The composer

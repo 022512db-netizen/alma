@@ -20,6 +20,10 @@ final class ThreadModel {
     private var draftTitle = ChatThread.untitled
     /// A draft's row was made on the Mac.
     @ObservationIgnored var onCreated: (@MainActor (ChatThread) -> Void)?
+    /// A new lead (New Lead, or Lead mode switched on in the draft): its
+    /// row turns Lead mode on before the first message goes, so the first
+    /// turn already leads.
+    var startsLead = false
     private unowned let app: AppModel
     /// The paired computer this conversation is on. A model can outlive a
     /// switch to another computer (a send awaiting its upload, an ack
@@ -166,6 +170,15 @@ final class ThreadModel {
             activePath = t.activePath
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)
+            if startsLead, let api {
+                // Not fatal: the chat exists, and Lead mode can be switched
+                // on from its menu.
+                do {
+                    try await LeadAPI(backend: api.backend).start(ref: "alma:\(t.id)")
+                } catch {
+                    Log.chat.error("lead start failed \(t.id): \(error.localizedDescription)")
+                }
+            }
             lastError = nil
             onCreated?(t)
             return true
