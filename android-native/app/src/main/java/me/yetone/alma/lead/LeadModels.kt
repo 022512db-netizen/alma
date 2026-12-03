@@ -188,6 +188,7 @@ object LeadL {
     val cancel get() = p("Cancel", "取消", "キャンセル")
     val agentHeader get() = p("Agent", "Agent", "エージェント")
     val computerHeader get() = p("Computer", "电脑", "コンピューター")
+    val thisComputer get() = p("This computer", "这台电脑", "このコンピューター")
     val folder get() = p("Folder", "文件夹", "フォルダー")
     val note get() = p("Note", "备注", "メモ")
     val notePlaceholder get() = p("What should it pick up?", "接手后要做什么？", "何を引き継ぎますか？")

@@ -488,13 +488,13 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
                     }
                 }
             }
-            if (t.computers.size > 1) IosSection(header = LeadL.computerHeader) {
-                t.computers.forEachIndexed { i, c ->
-                    // The first is the computer that answered (this one) until another is picked.
-                    val on = if (computer == null) i == 0 else computer == c.id
-                    IosRow(onClick = { computer = if (i == 0) null else c.id }, separator = i < t.computers.lastIndex) {
-                        T(c.label, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
-                        if (on) Sym("checkmark", 15.dp, Sys.label)
+            // The paired computers (targets lists only the others); null is the one that answered.
+            if (t.computers.isNotEmpty()) IosSection(header = LeadL.computerHeader) {
+                val choices = listOf<Pair<String?, String>>(null to LeadL.thisComputer) + t.computers.map { it.id to it.label }
+                choices.forEachIndexed { i, (id, label) ->
+                    IosRow(onClick = { computer = id }, separator = i < choices.lastIndex) {
+                        T(label, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (computer == id) Sym("checkmark", 15.dp, Sys.label)
                     }
                 }
             }
