@@ -376,6 +376,8 @@ export interface HerdrOptions {
     defaultAgent?: () => TaskAgent;
     /** Settings → General: Alma writes its skills into the coding agents' folders (send-skill.ts) unless this says no. */
     agentSkills?: () => boolean;
+    /** Settings → General → Use Herdr: off, Herdr Core is not started with Alma (Discord: OverStep). */
+    herdrEnabled?: () => boolean;
     /** The personal agent's main conversation: it follows the chats of boards set to `follow`. */
     mainThread?: () => string | null;
 }
@@ -702,12 +704,21 @@ export class HerdrService {
         this.hub.start();
         // Herdr Core installed but not running: started once with Alma.
         // Stopped later, it starts again when coding work needs it.
-        if (this.setup && process.env.ALMA_HERDR_AUTOSTART !== '0') {
+        if (this.setup && process.env.ALMA_HERDR_AUTOSTART !== '0' && this.herdrWanted()) {
             void this.hub.check().then(online => {
                 if (!online && this.setup!.binary()) void this.ensureOnline();
                 // A core left from before a logout can't run git over ssh (repairLostSession).
                 else if (online && this.hub.backends().core) void this.setup!.repairLostSession();
             });
+        }
+    }
+
+    /** Settings → General → Use Herdr, on unless it says no (or can't be read). */
+    private herdrWanted(): boolean {
+        try {
+            return this.options.herdrEnabled?.() ?? true;
+        } catch {
+            return true;
         }
     }
 

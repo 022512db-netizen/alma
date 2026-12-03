@@ -283,7 +283,10 @@ func (a *App) hdsBadge(n int) {
 // only working stays out of it, as it does out of the sidebar's list
 // (ux_inbox.go). Run each frame; it sets the badge only on a change.
 func (a *App) hdsBadgeSync() {
-	n := a.hds.herdrBadge + hdsWaitingThreads(a)
+	n := hdsWaitingThreads(a)
+	if a.hdsHerdrOn() {
+		n += a.hds.herdrBadge
+	}
 	if n == a.hds.shownBadge || a.win == nil || !mygo.App.IsReady() {
 		return
 	}
@@ -455,6 +458,12 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 	}
 	r := a.rcRoot() // a remote chat's ⌘⇧A goes to this computer's herdr
 	if r.hds.reg == nil {
+		return
+	}
+	if !a.hdsHerdrOn() { // hds_off.go: no Herdr side to go to
+		if agents && !hdsOnScreen(route) {
+			a.navigate(a.hdsSidePath(false))
+		}
 		return
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyA) || (ui.Cmd != ui.Ctrl && c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA)) {

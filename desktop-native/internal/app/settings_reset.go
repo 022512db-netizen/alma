@@ -57,7 +57,7 @@ var settingsResetPaths = map[string][]string{
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound", "general.notificationsStay",
 		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions",
-		"general.installAgentSkills",
+		"general.installAgentSkills", "general.herdrEnabled",
 	},
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode",

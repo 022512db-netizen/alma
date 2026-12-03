@@ -58,7 +58,9 @@ import (
 
 // bootNeedMore is the rest of lazyBootNeed: C1, C2, C4 and C7.
 func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) string {
-	if r := herdrBootNeed(s.nodeGetenv, s.nodeHome()); r != "" {
+	if !herdrEnabledStored(ctx, db) {
+		// Use Herdr off: neither herdr on the machine nor its core wakes Node.
+	} else if r := herdrBootNeed(s.nodeGetenv, s.nodeHome()); r != "" {
 		return r
 	}
 	if r := s.herdrSkillsNeed(ctx, db); r != "" {
@@ -275,7 +277,9 @@ func (s *Server) lazyBootWork(ctx context.Context, db *sql.DB) {
 	}
 	s.registerComputerUse()
 	s.installHerdrSkills(ctx, db)
-	go s.watchHerdr(ctx)
+	if herdrEnabledStored(ctx, db) { // Use Herdr off: no core start, no wake for herdr
+		go s.watchHerdr(ctx)
+	}
 	if os.Getenv("ALMA_NODE_GEN_LAZY_IMAGESWEEP") != "1" {
 		go s.legacyImageProbe(ctx, db, legacyImageDelay)
 	}
@@ -475,6 +479,16 @@ func (s *Server) nodeHome() string {
 // agentSkillsOn(parseStoredSettings(getSettings())): on when there is no
 // row, and when the row can't be read or isn't a JSON object (its catch).
 func agentSkillsStored(ctx context.Context, db *sql.DB) bool {
+	return storedSettingOn(ctx, db, herdr.AgentSkillsOn)
+}
+
+// herdrEnabledStored is the herdrEnabled option, herdrEnabledOn of the
+// stored settings, on in the same cases.
+func herdrEnabledStored(ctx context.Context, db *sql.DB) bool {
+	return storedSettingOn(ctx, db, herdr.Enabled)
+}
+
+func storedSettingOn(ctx context.Context, db *sql.DB, on func(*jsonx.Object) bool) bool {
 	if db == nil {
 		return true
 	}
@@ -490,7 +504,7 @@ func agentSkillsStored(ctx context.Context, db *sql.DB) bool {
 	if !ok {
 		return true
 	}
-	return herdr.AgentSkillsOn(o)
+	return on(o)
 }
 
 // herdrSkillsNeed: with the kill switch set, a skill file Node's boot would

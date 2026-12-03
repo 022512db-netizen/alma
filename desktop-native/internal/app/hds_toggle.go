@@ -44,7 +44,8 @@ func hdsSideOf(route string) int {
 	return hdsSideHerdr
 }
 
-// hdsThumbAt is where the thumb is now, 0 on Alma to 2 on Remote Desktop.
+// hdsThumbAt is where the thumb is now, 0 on the first tab (Alma) to the
+// last (Remote Desktop); side is the tab's place.
 // Kept on the app, not the element: each sidebar builds its own toggle,
 // and the one a switch mounts slides on from where the last one was.
 func (a *App) hdsThumbAt(c *ui.Context, side int) float32 {
@@ -110,7 +111,6 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	if side != hdsSideAlma {
 		almaUnread = r.rcUnread(r.rc.sel)
 	}
-	thumbAt := r.hdsThumbAt(c, side)
 	// 8 + the group's 2 + a tab's 6 puts the first picture on the 16pt
 	// line the header's name, Boards and the group labels start on.
 	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8, 4.875, 8).Children(func() {
@@ -126,12 +126,23 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
 			{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
 		}
+		if !a.hdsHerdrOn() { // hds_off.go: Alma and Remote Desktop only
+			segs = append(segs[:1], segs[2:]...)
+		}
+		n := len(segs)
+		pos := 0 // the shown side's place among the tabs
+		for i, d := range segs {
+			if d.side == side {
+				pos = i
+			}
+		}
+		thumbAt := r.hdsThumbAt(c, pos)
 		// Without the capsule, the tabs hug their words from the left
 		// edge, as the rows under them; the capsule (or a sidebar too
 		// narrow for every word) shares the width out in thirds.
 		hug := !track && gw > 0
 		if hug {
-			need := float32(hdsSegGap * (hdsSides - 1))
+			need := float32(hdsSegGap * (n - 1))
 			for _, d := range segs {
 				need += hdsSegRoom(d.label, d.iconW()) + 4 // 6 a side, not hdsSegRoom's 8 in all
 				if d.badge > 0 {
@@ -146,10 +157,10 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			// above the ones in flow, so they are a layer of their own
 			// over a spacer that gives the group its height.
 			ui.Box(c.Key("room")).FillWidth().Height(22.75)
-			tw := max((gw-4)/hdsSides, 0)
+			tw := max((gw-4)/float32(n), 0)
 			tx, tW := thumbAt*tw, tw
 			if hug {
-				tx, tW = hdsThumbSpan(rects, thumbAt)
+				tx, tW = hdsThumbSpan(rects, n, thumbAt)
 			}
 			thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
 			switch {
@@ -176,7 +187,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			}
 			ox := row.LayoutBounds().X
 			row.Children(func() {
-				for _, d := range segs {
+				for i, d := range segs {
 					w := tw
 					if hug {
 						w = 0
@@ -184,8 +195,8 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 					b := a.hdsSegment(c, p, side, d.side, d.key, d.label, d.icon, d.glyph, d.badge, w, hug)
 					lb := b.LayoutBounds()
 					lb.X -= ox
-					if rects[d.side] != lb {
-						rects[d.side] = lb
+					if rects[i] != lb {
+						rects[i] = lb
 						c.Invalidate()
 					}
 				}
@@ -215,13 +226,16 @@ func (d hdsSegDef) iconW() float32 {
 	return 18
 }
 
-// hdsThumbSpan is the thumb's x and width at at (0 on the first tab to
-// hdsSides-1 on the last), between the measured tabs on either side.
-func hdsThumbSpan(rects *[hdsSides]ui.Rect, at float32) (x, w float32) {
-	at = min(max(at, 0), hdsSides-1)
+// hdsThumbSpan is the thumb's x and width at at (0 on the first of the n
+// tabs to n-1 on the last), between the measured tabs on either side.
+func hdsThumbSpan(rects *[hdsSides]ui.Rect, n int, at float32) (x, w float32) {
+	if n < 2 {
+		return rects[0].X, rects[0].W
+	}
+	at = min(max(at, 0), float32(n-1))
 	i := int(at)
-	if i >= hdsSides-1 {
-		i = hdsSides - 2
+	if i >= n-1 {
+		i = n - 2
 	}
 	t := at - float32(i)
 	a, b := rects[i], rects[i+1]

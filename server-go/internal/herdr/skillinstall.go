@@ -127,6 +127,22 @@ func AgentSkillsOn(settings *jsonx.Object) bool {
 	return v != false
 }
 
+// Enabled is send-skill.ts herdrEnabledOn: Settings → General → "Use
+// Herdr" is on unless general.herdrEnabled is false. Off, Alma does not
+// start Herdr Core nor wake Node for herdr (Discord: OverStep).
+func Enabled(settings *jsonx.Object) bool {
+	if settings == nil {
+		return true
+	}
+	gv, _ := settings.Get("general")
+	g, ok := jsonx.AsObject(gv)
+	if !ok {
+		return true
+	}
+	v, _ := g.Get("herdrEnabled")
+	return v != false
+}
+
 // RemoveManagedSkill is removeManagedSkill: takes away the copies of name
 // Alma wrote (those with Marker) from each folder, and the skill's folder
 // when that leaves it empty; the user's own copies stay. Returns the files

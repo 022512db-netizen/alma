@@ -306,3 +306,29 @@ func TestSyncAgentSkills(t *testing.T) {
 		t.Fatalf("off again: %v", got)
 	}
 }
+
+// send-skill.ts herdrEnabledOn: Settings → General → Use Herdr, on unless
+// general.herdrEnabled is false (Discord: OverStep).
+func TestEnabled(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{}`:                                   true,
+		`{"general":{}}`:                       true,
+		`{"general":{"herdrEnabled":true}}`:    true,
+		`{"general":{"herdrEnabled":false}}`:   false,
+		`{"general":{"herdrEnabled":null}}`:    true,
+		`{"general":{"herdrEnabled":"false"}}`: true,
+		`{"general":null}`:                     true,
+	} {
+		v, err := jsonx.Parse([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, _ := jsonx.AsObject(v)
+		if got := Enabled(o); got != want {
+			t.Errorf("%s: %v, want %v", in, got, want)
+		}
+	}
+	if !Enabled(nil) {
+		t.Error("nil (no row): off")
+	}
+}

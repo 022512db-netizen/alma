@@ -82,8 +82,13 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					T("settings.general.permissionRequest.highRiskOnly", "Ask only for high-risk commands"),
 					T("settings.generalShort.highRiskOnly", "Commands the tool model rates low or medium risk run without asking"), false)
 			}
-			s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
-				T("settings.general.herdrSkipPermissions", "Start Claude Code and Codex without permission prompts"), "", false)
+			// hds_off.go: off, Alma leaves Herdr alone (Discord: OverStep).
+			s.toggleRow(c, p, "settings-general-herdr", "general.herdrEnabled",
+				T("settings.general.herdrEnabled", "Use Herdr"), "", false)
+			if s.on("general.herdrEnabled") {
+				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
+					T("settings.general.herdrSkipPermissions", "Start Claude Code and Codex without permission prompts"), "", false)
+			}
 			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
 			s.toggleRow(c, p, "settings-general-agent-skills", "general.installAgentSkills",
 				T("settings.general.installAgentSkills", "Install Alma's skills for coding agents"), "", false)

@@ -132,7 +132,7 @@ import {
     syncAgentSkills,
     type HerdrAgentAlert,
 } from './herdr';
-import { agentSkillsOn } from './herdr/send-skill';
+import { agentSkillsOn, herdrEnabledOn } from './herdr/send-skill';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
 import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
@@ -9080,6 +9080,8 @@ export class APIServer {
                 ),
             // Settings → General: Alma's skills in the coding agents' folders (send-skill.ts).
             agentSkills: () => agentSkillsOn(parseStoredSettings(databaseService.getSettings())),
+            // Settings → General → Use Herdr: off, Herdr Core is not started with Alma.
+            herdrEnabled: () => herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
                 const toolModelResult = await getEffectiveToolModel();

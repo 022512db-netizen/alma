@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agentSkillDirs, agentSkillsOn, installSendSkill, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
+import { agentSkillDirs, agentSkillsOn, herdrEnabledOn, installSendSkill, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
 
 describe('send skill', () => {
     const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'send-skill-'));
@@ -37,6 +37,13 @@ describe('send skill', () => {
         expect(agentSkillsOn({ general: {} })).toBe(true);
         expect(agentSkillsOn({ general: { installAgentSkills: true } })).toBe(true);
         expect(agentSkillsOn({ general: { installAgentSkills: false } })).toBe(false);
+    });
+
+    it('Use Herdr is on unless Settings → General turned it off (Discord: OverStep)', () => {
+        expect(herdrEnabledOn({})).toBe(true);
+        expect(herdrEnabledOn(undefined)).toBe(true);
+        expect(herdrEnabledOn({ general: { herdrEnabled: true } })).toBe(true);
+        expect(herdrEnabledOn({ general: { herdrEnabled: false } })).toBe(false);
     });
 
     it("turned off, takes away the copies Alma wrote and leaves the user's own", () => {

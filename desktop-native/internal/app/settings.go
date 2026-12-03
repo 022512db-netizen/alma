@@ -382,6 +382,7 @@ var settingsDefaults = map[string]any{
 
 	"general.keepAwakeWhileAgentsWork": true, // ux22_awake.go: default on
 	"general.installAgentSkills":       true, // electron/herdr/send-skill.ts: default on
+	"general.herdrEnabled":             true, // hds_off.go: default on
 }
 
 // saveSettings writes the changed top-level sections back, and the main
@@ -489,6 +490,7 @@ const (
 	swSidebarW    = 212 // Magpie's side-nav
 	swGutter      = 0
 	swNavH        = mgRowH
+	swNavSeam     = 1      // half the gap between nav rows
 	swNavIcon     = 15     // .side-nav button svg
 	swSearchH     = 26     // .sess-filter
 	swTitleSize   = 14.625 // text-lg
@@ -628,7 +630,9 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	s := &a.sw
 	active := s.tab == t.id
 	name := t.name()
-	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(swNavH).Margin(0, sgStep10).Padding(0, sgStep8).Radius(mgRowRadius).
+	// 1 above and below: the open row and the one under the pointer keep a
+	// 2pt seam between their fills instead of merging (Discord DM: Been).
+	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(swNavH).Margin(swNavSeam, sgStep10).Padding(0, sgStep8).Radius(mgRowRadius).
 		Gap(mgNavGap).AlignItems(ui.Center).Label(name)
 	fg, ic := p.SidebarForeground, p.MutedForeground
 	switch {

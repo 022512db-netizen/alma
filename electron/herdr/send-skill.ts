@@ -102,6 +102,12 @@ export function installManagedSkill(name: string, text: string, dirs = agentSkil
     return written;
 }
 
+/** Settings → General → "Use Herdr" (general.herdrEnabled), on unless turned off: off, Alma does not start Herdr Core. */
+export function herdrEnabledOn(settings: unknown): boolean {
+    const general = (settings as { general?: { herdrEnabled?: unknown } } | null | undefined)?.general;
+    return general?.herdrEnabled !== false;
+}
+
 /** Settings → General → "Install Alma's skills for coding agents" (general.installAgentSkills), on unless turned off. */
 export function agentSkillsOn(settings: unknown): boolean {
     const general = (settings as { general?: { installAgentSkills?: unknown } } | null | undefined)?.general;
