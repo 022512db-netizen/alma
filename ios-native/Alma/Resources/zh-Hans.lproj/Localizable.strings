@@ -1548,7 +1548,6 @@
 "lead.cantOpen" = "没能打开";
 "lead.new" = "新建 Lead";
 "lead.handoff.menu" = "交接…";
-"lead.handoff.title" = "交接";
 "lead.handoff.go" = "交接";
 "lead.handoff.unavailable" = "这里无法交接";
 "lead.handoff.agent" = "Agent";

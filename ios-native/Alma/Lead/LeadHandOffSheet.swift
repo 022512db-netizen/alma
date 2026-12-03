@@ -37,7 +37,6 @@ struct LeadHandOffSheet: View {
                 }
             }
             .background(Theme.Surface.background)
-            .navigationTitle(String(localized: "lead.handoff.title", defaultValue: "Hand Off"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
