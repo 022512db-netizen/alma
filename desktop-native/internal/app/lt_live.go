@@ -494,6 +494,7 @@ func (st *ltStore) optsFor(o *markdown.Options, p *theme.Palette) *ltOpts {
 	for _, dst := range []*markdown.Options{&lo.plain, &lo.muted} {
 		msgCopyOptions(dst, o)
 		dst.HardBreaks, dst.LinkIcon, dst.LinkLabel, dst.LinkObject = o.HardBreaks, o.LinkIcon, o.LinkLabel, o.LinkObject
+		dst.InlineEmoji = o.InlineEmoji // Twemoji, as the text it translates
 		dst.Reveal = nil
 	}
 	if o.Theme != nil {
