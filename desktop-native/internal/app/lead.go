@@ -1,0 +1,718 @@
+package app
+
+// Lead (docs/lead.md): a conversation that directs threads — Alma chats
+// and herdr agents. This file keeps what the client knows about each
+// conversation on screen (GET /api/lead/links, polled while it shows) and
+// the pure reading of it: the dots, the counts, the banners' text. The
+// views are lead_ui.go; the Hand off dialog is lead_handoff.go.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// leadRef is one conversation's lead links and its panel (UI thread).
+type leadRef struct {
+	ref    string
+	links  *api.LeadLinks // the last full answer, nil until one came
+	want   uint64         // the frame that last showed it
+	wantAt time.Time
+	poll   *leadPoll
+
+	// The panel.
+	open         bool
+	pres         presence
+	goalEdit     bool
+	goalDraft    string
+	goalBusy     bool
+	modeBusy     bool
+	showArchived bool
+	menu         string // the child whose menu is up
+	menuX, menuY float32
+	menuShown    string
+	menuPres     presence
+}
+
+type leadPoll struct {
+	cancel context.CancelFunc
+	kick   chan struct{}
+}
+
+// leadHub is the App's lead state (UI thread).
+type leadHub struct {
+	frame uint64
+	refs  map[string]*leadRef
+	// all is GET /api/lead/all by ref: the sidebar's marks, Lead mode's
+	// check in the chat's menu.
+	all     map[string]api.LeadSummary
+	allAt   time.Time
+	allBusy bool
+	// unsupported: the server has no /api/lead (an older Alma); asked
+	// again after a while.
+	unsupportedAt time.Time
+
+	// The panel: the ref whose strip opened it, the one drawn while it
+	// leaves.
+	panelRef   string
+	panelShown *leadRef
+	panelPres  presence
+
+	handoff leadHandoff
+	newMenu struct {
+		open bool
+		x, y float32
+		pres presence
+	}
+}
+
+var (
+	leadHubsMu sync.Mutex
+	leadHubs   = map[*App]*leadHub{}
+)
+
+func (a *App) leadHub() *leadHub {
+	leadHubsMu.Lock()
+	defer leadHubsMu.Unlock()
+	h := leadHubs[a]
+	if h == nil {
+		h = &leadHub{refs: map[string]*leadRef{}, all: map[string]api.LeadSummary{}}
+		leadHubs[a] = h
+	}
+	return h
+}
+
+// ---- Refs ----
+
+// leadAlmaRef is an Alma chat's ref.
+func leadAlmaRef(threadID string) string {
+	if threadID == "" {
+		return ""
+	}
+	return "alma:" + threadID
+}
+
+// leadHerdrRef is a herdr chat's ref: herdr:<pane> on this computer,
+// herdr:<computerId>/<pane> on another.
+func leadHerdrRef(hostID string, remote bool, pane string) string {
+	if pane == "" {
+		return ""
+	}
+	if remote && hostID != "" && hostID != herdr.LocalHostID {
+		return "herdr:" + hostID + "/" + pane
+	}
+	return "herdr:" + pane
+}
+
+// leadSelRef is the herdr chat view's ref.
+func leadSelRef(sel *hdcSel) string {
+	if sel == nil {
+		return ""
+	}
+	return leadHerdrRef(sel.HostID, sel.Remote, sel.Pane.ID)
+}
+
+// leadOpenTarget is where Open goes: an Alma thread, or a herdr pane on a
+// host (this computer's when the answer names none).
+func leadOpenTarget(o api.LeadOpen) (threadID, hostID, pane string) {
+	if o.ThreadID != "" {
+		return o.ThreadID, "", ""
+	}
+	if o.Pane == "" {
+		return "", "", ""
+	}
+	hostID = herdr.LocalHostID
+	if o.Computer != nil && o.Computer.ID != "" {
+		hostID = o.Computer.ID
+	}
+	return "", hostID, o.Pane
+}
+
+// leadOpen opens what o names.
+func (a *App) leadOpen(o api.LeadOpen) {
+	tid, host, pane := leadOpenTarget(o)
+	switch {
+	case tid != "":
+		a.navigate(tid)
+	case pane != "":
+		a.hdsOpenPane(host, pane)
+	}
+}
+
+// ---- Polling ----
+
+// leadWant marks ref as on screen this frame and keeps its links coming:
+// every 2 s, with the etag, while it shows (leadFrame stops what no longer
+// does).
+func (a *App) leadWant(ref string) *leadRef {
+	if ref == "" {
+		return nil
+	}
+	h := a.leadHub()
+	r := h.refs[ref]
+	if r == nil {
+		r = &leadRef{ref: ref}
+		h.refs[ref] = r
+	}
+	r.want, r.wantAt = h.frame, time.Now()
+	if r.poll == nil && a.client != nil && !h.unsupported() {
+		a.leadPollStart(r)
+	}
+	return r
+}
+
+// leadPeek is ref's state when it has one, without asking for it.
+func (a *App) leadPeek(ref string) *leadRef {
+	if ref == "" {
+		return nil
+	}
+	return a.leadHub().refs[ref]
+}
+
+func (h *leadHub) unsupported() bool {
+	return !h.unsupportedAt.IsZero() && time.Since(h.unsupportedAt) < time.Minute
+}
+
+// leadFrame runs once a frame (view.go): it stops polling what has not
+// shown for a while, and keeps the sidebar's list of leads fresh.
+func (a *App) leadFrame() {
+	h := a.leadHub()
+	h.frame++
+	for _, r := range h.refs {
+		if r.poll != nil && r.want+1 < h.frame && time.Since(r.wantAt) > 3*time.Second {
+			r.poll.cancel()
+			r.poll = nil
+		}
+	}
+	if a.client != nil && !h.allBusy && !h.unsupported() && time.Since(h.allAt) > 20*time.Second {
+		a.leadFetchAll()
+	}
+}
+
+func (a *App) leadPollStart(r *leadRef) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	pl := &leadPoll{cancel: cancel, kick: make(chan struct{}, 1)}
+	r.poll = pl
+	c, ref := a.client, r.ref
+	go func() {
+		etag := ""
+		for ctx.Err() == nil {
+			if !a.leadWindowShown(ctx) {
+				// Hidden: stop, quietly (no redraw); the next frame that
+				// shows the chat starts again.
+				a.onUI(func() {
+					if r.poll == pl {
+						r.poll = nil
+					}
+				})
+				cancel()
+				return
+			}
+			l, err := c.LeadLinks(ctx, ref, etag)
+			if ctx.Err() != nil {
+				return
+			}
+			wait := 2 * time.Second
+			var ae *api.Error
+			switch {
+			case errors.As(err, &ae) && ae.Status == http.StatusNotFound && !strings.Contains(ae.Message, "lead"):
+				// No such route: an Alma without leads.
+				a.update(func() { a.leadHub().unsupportedAt = time.Now() })
+				wait = time.Minute
+			case err != nil:
+				wait = 10 * time.Second
+			case l.Unchanged:
+			default:
+				etag = l.Etag
+				a.update(func() {
+					if r.poll == pl || r.poll == nil {
+						r.links = l
+					}
+				})
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-pl.kick:
+				etag = ""
+			case <-time.After(wait):
+			}
+		}
+	}()
+}
+
+// leadRefresh asks for ref's links now.
+func (a *App) leadRefresh(ref string) {
+	if r := a.leadPeek(ref); r != nil && r.poll != nil {
+		select {
+		case r.poll.kick <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// leadWindowShown reports whether the main window shows (no window: a
+// test, shown).
+func (a *App) leadWindowShown(ctx context.Context) bool {
+	if a.win == nil {
+		return true
+	}
+	ch := make(chan bool, 1)
+	a.onUI(func() { ch <- a.win.IsVisible() && !a.win.IsMinimized() })
+	select {
+	case v := <-ch:
+		return v
+	case <-ctx.Done():
+		return false
+	case <-time.After(3 * time.Second):
+		return true
+	}
+}
+
+func (a *App) leadFetchAll() {
+	h := a.leadHub()
+	h.allBusy = true
+	c := a.client
+	go func() {
+		leads, err := c.LeadAll(a.ctx)
+		a.update(func() {
+			h.allBusy, h.allAt = false, time.Now()
+			var ae *api.Error
+			if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+				h.unsupportedAt = time.Now()
+				return
+			}
+			if err != nil {
+				return
+			}
+			h.all = map[string]api.LeadSummary{}
+			for _, l := range leads {
+				h.all[l.Ref] = l
+			}
+		})
+	}()
+}
+
+// leadRefreshAll fetches the list of leads on the next frame.
+func (a *App) leadRefreshAll() { a.leadHub().allAt = time.Time{} }
+
+// leadSummary is ref in the list of leads.
+func (a *App) leadSummary(ref string) (api.LeadSummary, bool) {
+	s, ok := a.leadHub().all[ref]
+	return s, ok
+}
+
+// leadActive reports whether ref is in lead mode: from its own links when
+// they came, else from the list of leads.
+func (a *App) leadActive(ref string) bool {
+	if r := a.leadPeek(ref); r != nil && r.links != nil {
+		return r.links.Lead != nil && r.links.Lead.Active
+	}
+	s, ok := a.leadSummary(ref)
+	return ok && s.Active
+}
+
+// leadSetInfo keeps an answer's LeadInfo for ref at once, before the next
+// poll brings it.
+func (a *App) leadSetInfo(ref string, li *api.LeadInfo) {
+	if li == nil {
+		return
+	}
+	h := a.leadHub()
+	r := h.refs[ref]
+	if r == nil {
+		r = &leadRef{ref: ref}
+		h.refs[ref] = r
+	}
+	if r.links == nil {
+		r.links = &api.LeadLinks{Ref: ref}
+	}
+	l := *r.links
+	l.Lead = li
+	r.links = &l
+	s := h.all[ref]
+	s.Ref, s.Title, s.Goal, s.Active, s.Open = li.Ref, li.Title, li.Goal, li.Active, li.Open
+	h.all[ref] = s
+	a.leadRefresh(ref)
+	a.leadRefreshAll()
+}
+
+// ---- Actions ----
+
+// leadSetMode turns lead mode on or off for an Alma chat.
+func (a *App) leadSetMode(ref string, on bool) {
+	c := a.client
+	if c == nil || ref == "" {
+		return
+	}
+	r := a.leadWant(ref)
+	r.modeBusy = true
+	go func() {
+		var li *api.LeadInfo
+		var err error
+		if on {
+			li, err = c.LeadStart(a.ctx, ref, "", "")
+		} else {
+			li, err = c.LeadStop(a.ctx, ref)
+		}
+		a.update(func() {
+			r.modeBusy = false
+			if err != nil {
+				a.showError(leadErrText(err))
+				return
+			}
+			a.leadSetInfo(ref, li)
+		})
+	}()
+}
+
+// leadSaveGoal sets a lead's goal.
+func (a *App) leadSaveGoal(r *leadRef, goal string) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	r.goalBusy = true
+	ref := r.ref
+	go func() {
+		li, err := c.LeadGoal(a.ctx, ref, strings.TrimSpace(goal))
+		a.update(func() {
+			r.goalBusy = false
+			if err != nil {
+				a.showError(leadErrText(err))
+				return
+			}
+			r.goalEdit = false
+			a.leadSetInfo(ref, li)
+		})
+	}()
+}
+
+// leadArchive hides (or shows again) a lead's thread.
+func (a *App) leadArchive(r *leadRef, child string, archived bool) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	// At once on screen; the next poll confirms.
+	if r.links != nil {
+		l := *r.links
+		l.Children = append([]api.LeadChild(nil), l.Children...)
+		for i := range l.Children {
+			if l.Children[i].Ref == child {
+				l.Children[i].Archived = archived
+			}
+		}
+		r.links = &l
+	}
+	ref := r.ref
+	go func() {
+		_, err := c.LeadArchive(a.ctx, ref, child, archived)
+		a.update(func() {
+			if err != nil {
+				a.showError(leadErrText(err))
+			}
+			a.leadRefresh(ref)
+		})
+	}()
+}
+
+// leadNewLead is New lead: a new Alma chat in lead mode, opened.
+func (a *App) leadNewLead() {
+	c := a.client
+	if c == nil {
+		a.showToast("Not connected to the Alma server yet")
+		return
+	}
+	scope := a.ux39Active()
+	if a.sidebarMode == "project" {
+		if proj := a.ux53OpenProject(); proj != "" {
+			scope = proj
+		}
+	}
+	model := a.pickModelFor("")
+	go func() {
+		body := map[string]any{"title": api.NewThreadTitle}
+		if scope != "" {
+			body["workspaceId"] = scope
+		}
+		if model != "" {
+			body["model"] = model
+		}
+		t, err := c.CreateThread(a.ctx, body)
+		var li *api.LeadInfo
+		if err == nil {
+			li, err = c.LeadStart(a.ctx, leadAlmaRef(t.ID), "", "")
+		}
+		a.update(func() {
+			if t == nil {
+				a.showError(leadErrText(err))
+				return
+			}
+			a.mergeThreadMeta(*t)
+			a.sbTouch()
+			ts := a.state(t.ID)
+			if ts.data == nil {
+				ts.data = &api.ThreadWithMessages{Thread: *t}
+			}
+			a.pushNav(t.ID)
+			a.current = t.ID
+			ts.entryFence = nowMs()
+			if err != nil {
+				a.showError(leadErrText(err))
+				return
+			}
+			a.leadSetInfo(leadAlmaRef(t.ID), li)
+		})
+	}()
+}
+
+// leadErrText is an error as the person reads it: the server's own words.
+func leadErrText(err error) string {
+	var ae *api.Error
+	if errors.As(err, &ae) && ae.Message != "" {
+		return ae.Message
+	}
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// ---- Reading the links (pure) ----
+
+// leadKids splits a lead's threads into those shown and those archived,
+// in the server's order.
+func leadKids(l *api.LeadLinks) (live, archived []api.LeadChild) {
+	if l == nil {
+		return nil, nil
+	}
+	for _, ch := range l.Children {
+		if ch.Archived {
+			archived = append(archived, ch)
+		} else {
+			live = append(live, ch)
+		}
+	}
+	return live, archived
+}
+
+// leadStripShown: the strip shows over a chat that leads a thread not
+// archived.
+func leadStripShown(l *api.LeadLinks) bool {
+	live, _ := leadKids(l)
+	return l != nil && l.Lead != nil && len(live) > 0
+}
+
+// leadCounts are the threads shown, by what they are doing.
+type leadCounts struct{ total, working, needsYou, done, stopped int }
+
+func leadCount(kids []api.LeadChild) leadCounts {
+	var n leadCounts
+	for _, ch := range kids {
+		n.total++
+		switch ch.State {
+		case "working", "starting":
+			n.working++
+		case "needs_you":
+			n.needsYou++
+		case "done":
+			n.done++
+		case "error", "stopped", "missing":
+			n.stopped++
+		}
+	}
+	return n
+}
+
+// leadStripText is the strip's summary — "3 threads · 2 working" — and,
+// apart (it is drawn in the primary color), "1 needs you".
+func leadStripText(n leadCounts) (summary, needs string) {
+	parts := []string{hdcPlural("lead.threads", "{{count}} thread", "{{count}} threads", n.total)}
+	switch {
+	case n.working > 0:
+		parts = append(parts, i18n.T("lead.nWorking", "{{count}} working", "count", strconv.Itoa(n.working)))
+	case n.done == n.total && n.total > 0:
+		parts = append(parts, i18n.T("lead.allDone", "all done"))
+	case n.done > 0:
+		parts = append(parts, i18n.T("lead.nDone", "{{count}} done", "count", strconv.Itoa(n.done)))
+	}
+	if n.needsYou > 0 {
+		needs = i18n.T("lead.nNeedsYou", "{{count}} needs you", "count", strconv.Itoa(n.needsYou))
+	}
+	return strings.Join(parts, " · "), needs
+}
+
+// leadDot is how a thread's state draws: its color's role, whether it
+// breathes, a check for done, a ring for a thread that went wrong.
+type leadDot struct {
+	role    string // fg | primary | muted | faint
+	breathe bool
+	check   bool
+	ring    bool
+}
+
+func leadDotFor(state string) leadDot {
+	switch state {
+	case "working":
+		return leadDot{role: "fg", breathe: true}
+	case "starting":
+		return leadDot{role: "muted", breathe: true}
+	case "needs_you":
+		return leadDot{role: "primary"}
+	case "done":
+		return leadDot{role: "muted", check: true}
+	case "error":
+		return leadDot{role: "fg", ring: true}
+	case "stopped", "missing":
+		return leadDot{role: "faint"}
+	}
+	return leadDot{role: "muted"} // idle
+}
+
+func leadDotColor(p *theme.Palette, role string) ui.Color {
+	switch role {
+	case "fg":
+		return p.Foreground
+	case "primary":
+		return p.Primary
+	case "faint":
+		return p.MutedForeground.Alpha(.35)
+	}
+	return p.MutedForeground.Alpha(.7)
+}
+
+// leadStateLabel is a state in words.
+func leadStateLabel(state string) string {
+	switch state {
+	case "starting":
+		return i18n.T("lead.state.starting", "Starting")
+	case "working":
+		return i18n.T("lead.state.working", "Working")
+	case "needs_you":
+		return i18n.T("lead.state.needsYou", "Needs you")
+	case "done":
+		return i18n.T("lead.state.done", "Done")
+	case "idle":
+		return i18n.T("lead.state.idle", "Idle")
+	case "error":
+		return i18n.T("lead.state.error", "Error")
+	case "stopped":
+		return i18n.T("lead.state.stopped", "Stopped")
+	case "missing":
+		return i18n.T("lead.state.missing", "Gone")
+	}
+	return state
+}
+
+// leadAgentLabel is an agent's name.
+func leadAgentLabel(agent string) string {
+	switch agent {
+	case "alma":
+		return "Alma"
+	case "claude":
+		return "Claude Code"
+	case "codex":
+		return "Codex"
+	case "pi":
+		return "pi"
+	case "agy":
+		return "agy"
+	}
+	return agent
+}
+
+// leadCoding reports whether agent works in a folder (a coding agent).
+func leadCoding(agent string) bool { return agent != "" && agent != "alma" }
+
+// leadAgo is a short relative time: now, 3m, 2h, 5d.
+func leadAgo(now time.Time, ms int64) string {
+	if ms <= 0 {
+		return ""
+	}
+	d := now.Sub(time.UnixMilli(ms))
+	switch {
+	case d < time.Minute:
+		return i18n.T("lead.ago.now", "now")
+	case d < time.Hour:
+		return i18n.T("lead.ago.m", "{{count}}m", "count", strconv.Itoa(int(d/time.Minute)))
+	case d < 24*time.Hour:
+		return i18n.T("lead.ago.h", "{{count}}h", "count", strconv.Itoa(int(d/time.Hour)))
+	}
+	return i18n.T("lead.ago.d", "{{count}}d", "count", strconv.Itoa(int(d/(24*time.Hour))))
+}
+
+// leadMeta is a card's second line: agent · computer · state · 3m (no
+// computer for this one). The state is returned apart too, so it can take
+// its own color.
+func leadMeta(ch api.LeadChild, now time.Time) (before, state, after string) {
+	var b []string
+	b = append(b, leadAgentLabel(ch.Agent))
+	if ch.Computer != nil && ch.Computer.Label != "" {
+		b = append(b, ch.Computer.Label)
+	}
+	before = strings.Join(b, " · ") + " · "
+	state = leadStateLabel(ch.State)
+	if t := leadAgo(now, ch.UpdatedAt); t != "" {
+		after = " · " + t
+	}
+	return before, state, after
+}
+
+// leadTitle is a title, or Untitled.
+func leadTitle(s string) string {
+	if s = strings.TrimSpace(s); s != "" {
+		return s
+	}
+	return i18n.T("lead.untitled", "Untitled")
+}
+
+// leadBanner is one line at the top of a conversation.
+type leadBanner struct {
+	key  string
+	kind string // ledBy | from | to
+	text string
+	open api.LeadOpen
+}
+
+// leadBanners are the conversation's banners: who leads it, where it was
+// continued from, where it was continued in.
+func leadBanners(l *api.LeadLinks) []leadBanner {
+	if l == nil {
+		return nil
+	}
+	var out []leadBanner
+	if l.LedBy != nil && l.LedBy.Ref != l.Ref {
+		out = append(out, leadBanner{key: "led", kind: "ledBy", open: l.LedBy.Open,
+			text: i18n.T("lead.banner.ledBy", "Led by {{title}}", "title", leadTitle(l.LedBy.Title))})
+	}
+	if f := l.HandoffFrom; f != nil {
+		out = append(out, leadBanner{key: "from", kind: "from", open: f.Open,
+			text: i18n.T("lead.banner.from", "Continued from {{title}}", "title", leadTitle(f.Title))})
+	}
+	for i, t := range l.HandoffTo {
+		out = append(out, leadBanner{key: "to" + strconv.Itoa(i), kind: "to", open: t.Open, text: leadContinuedIn(t)})
+	}
+	return out
+}
+
+// leadContinuedIn is "Continued in <title> · Claude Code on Mac mini" (no
+// computer for this one).
+func leadContinuedIn(t api.LeadLinkRef) string {
+	where := leadAgentLabel(t.Agent)
+	if t.Computer != nil && t.Computer.Label != "" {
+		where = i18n.T("lead.banner.agentOn", "{{agent}} on {{computer}}", "agent", where, "computer", t.Computer.Label)
+	}
+	return i18n.T("lead.banner.to", "Continued in {{title}}", "title", leadTitle(t.Title)) + " · " + where
+}

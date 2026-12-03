@@ -280,6 +280,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				}
 				a.sbProjectTag(c, p, t) // sidebar_projname.go
 			}
+			a.leadSidebarMark(c, p, id) // lead_ui.go
 			m := sbThreadMeta(t)
 			if m.TeamShared != nil && m.TeamShared != false {
 				ui.Icon(c, sbIUsers).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)

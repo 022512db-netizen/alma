@@ -6634,5 +6634,63 @@
     "streamdown": {
         "copyTable": "Copy table",
         "downloadTable": "Download table"
+    },
+    "lead": {
+        "title": "Lead",
+        "openPanel": "Open the lead",
+        "mode": "Lead mode",
+        "newLead": "New lead",
+        "placeholder": "Describe the goal — the lead splits it into threads",
+        "threads_one": "{{count}} thread",
+        "threads_other": "{{count}} threads",
+        "nWorking": "{{count}} working",
+        "nDone": "{{count}} done",
+        "allDone": "all done",
+        "nNeedsYou": "{{count}} needs you",
+        "state": {
+            "starting": "Starting",
+            "working": "Working",
+            "needsYou": "Needs you",
+            "done": "Done",
+            "idle": "Idle",
+            "error": "Error",
+            "stopped": "Stopped",
+            "missing": "Gone"
+        },
+        "ago": {
+            "now": "now",
+            "m": "{{count}}m",
+            "h": "{{count}}h",
+            "d": "{{count}}d"
+        },
+        "untitled": "Untitled",
+        "banner": {
+            "ledBy": "Led by {{title}}",
+            "from": "Continued from {{title}}",
+            "to": "Continued in {{title}}",
+            "agentOn": "{{agent}} on {{computer}}"
+        },
+        "addGoal": "Add a goal",
+        "editGoal": "Edit the goal",
+        "goalPlaceholder": "What should the threads get done?",
+        "noThreads": "No threads yet",
+        "archived": "Archived ({{count}})",
+        "archive": "Archive",
+        "unarchive": "Unarchive",
+        "openThread": "Open",
+        "more": "More",
+        "handoff": {
+            "menu": "Hand off…",
+            "title": "Hand off",
+            "agent": "Agent",
+            "computer": "Computer",
+            "thisComputer": "This computer",
+            "folder": "Folder",
+            "note": "Note",
+            "notePlaceholder": "Anything the next agent should know",
+            "advanced": "Advanced",
+            "submit": "Hand off",
+            "noAgents": "No agents installed"
+        }
     }
 }

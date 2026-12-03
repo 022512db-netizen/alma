@@ -234,9 +234,11 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	r := a.rcRoot()
 	if r.hds.reg == nil || !herdr.IsAgentsPath(r.cvRoute()) {
-		if a.sbPenButton(c, p, "New Chat", false, true).Clicked() {
+		pen := a.sbPenButton(c, p, "New Chat", false, true)
+		if pen.Clicked() {
 			a.newChat()
 		}
+		a.leadNewMenu(c, p, pen) // lead_ui.go: right click, New chat / New lead
 		return
 	}
 	s := &r.hds

@@ -194,6 +194,21 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
 				close()
 			}
+			if !sbIsCron(t) {
+				check := func(key string, icon *ui.SVG, label string, on bool) bool {
+					b := sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
+						if on {
+							ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+						}
+					})
+					a.ux20MenuItemFocus(b, key, &first)
+					if b.Hovered() && s.subOpen != "" {
+						s.subOpen = ""
+					}
+					return b.Clicked() && open
+				}
+				a.leadThreadMenuItems(c, p, t, item, check, close) // lead_ui.go: Hand off…, Lead mode
+			}
 			if a.sb.teamHosting && !sbIsCron(t) {
 				shared := sbThreadMeta(t).TeamShared
 				on := shared != nil && shared != false

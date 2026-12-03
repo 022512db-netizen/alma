@@ -119,6 +119,8 @@ func (a *App) View(c *ui.Context) {
 	a.uiSApply(c)
 	a.mpFrame(c) // mp_messages.go: the thread panes' fades
 	a.ltFrame()  // lt_live.go: live translation's queue
+	// lead.go: lead links' polls, the list of leads
+	a.leadFrame()
 	a.polDenSync()
 	a.shortcuts(c)
 	a.sbShortcuts(c)
@@ -133,6 +135,8 @@ func (a *App) View(c *ui.Context) {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.sbLayer(c, p)
 			a.main(c, canvasPalette(p))
+			// lead_ui.go: the Lead panel
+			a.leadPanel(c, canvasPalette(p))
 			a.apPanel(c, p) // ap_panel.go
 			a.artDock(c, p)
 		})
@@ -164,6 +168,7 @@ func (a *App) View(c *ui.Context) {
 	a.themePicker(c, p)   // ux19_theme.go
 	a.cvAppOverlays(c, p)
 	a.pjOverlays(c, p)
+	a.leadHandoffDialog(c, p)
 	a.polOverlays(c, p)  // mermaid expand panel (pol_mermaid_ui.go)
 	a.azIgOverlay(c, p)  // infographic fullscreen (az_infographic.go)
 	a.qwPlOverlays(c, p) // plugin input box, quick pick, confirm (qw_pl_dialogs.go)

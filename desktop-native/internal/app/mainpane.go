@@ -80,6 +80,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
 				a.cvIndAbove(c, p, ts)       // chatview_indicators.go
 				a.msgAboveComposer(c, p, ts)
+				a.leadStrip(c, p, leadAlmaRef(ts.id), 0) // lead_ui.go
 				a.composer(c, p, false)
 			})
 		})
@@ -149,6 +150,8 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId
 	generating := a.generating[ts.id]
 	a.fa7RetroListGap(c, ts) // fa7_retro.go
+	// lead_ui.go: Led by, Continued from / in
+	a.leadBannersView(c, p, leadAlmaRef(ts.id), 9.75, 9.75)
 	pane := ui.Box(c.Key("cv-list-pane")).Grow(1)
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go: the 120ms content fade
 	pane.Children(func() {

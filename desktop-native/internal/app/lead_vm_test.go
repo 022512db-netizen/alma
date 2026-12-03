@@ -1,0 +1,217 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+func leadTestKid(ref, state string, archived bool) api.LeadChild {
+	return api.LeadChild{Ref: ref, Agent: "claude", Kind: "herdr", State: state, Archived: archived}
+}
+
+func TestLeadRefs(t *testing.T) {
+	if got := leadAlmaRef("t1"); got != "alma:t1" {
+		t.Fatalf("alma ref %q", got)
+	}
+	if leadAlmaRef("") != "" || leadHerdrRef("local", false, "") != "" || leadSelRef(nil) != "" {
+		t.Fatal("empty refs")
+	}
+	if got := leadHerdrRef("local", false, "w1:p3"); got != "herdr:w1:p3" {
+		t.Fatalf("local herdr ref %q", got)
+	}
+	if got := leadHerdrRef("ab12", true, "w1:p3"); got != "herdr:ab12/w1:p3" {
+		t.Fatalf("remote herdr ref %q", got)
+	}
+	sel := &hdcSel{HostID: "ab12", Remote: true}
+	sel.Pane.ID = "w2:p1"
+	if got := leadSelRef(sel); got != "herdr:ab12/w2:p1" {
+		t.Fatalf("sel ref %q", got)
+	}
+
+	if tid, host, pane := leadOpenTarget(api.LeadOpen{ThreadID: "t2"}); tid != "t2" || host != "" || pane != "" {
+		t.Fatalf("open thread: %q %q %q", tid, host, pane)
+	}
+	if _, host, pane := leadOpenTarget(api.LeadOpen{Pane: "w1:p3"}); host != "local" || pane != "w1:p3" {
+		t.Fatalf("open local pane: %q %q", host, pane)
+	}
+	if _, host, pane := leadOpenTarget(api.LeadOpen{Pane: "w1:p3", Computer: &api.LeadComputer{ID: "ab12"}}); host != "ab12" || pane != "w1:p3" {
+		t.Fatalf("open remote pane: %q %q", host, pane)
+	}
+	if tid, _, pane := leadOpenTarget(api.LeadOpen{}); tid != "" || pane != "" {
+		t.Fatal("open nothing")
+	}
+}
+
+func TestLeadStripModel(t *testing.T) {
+	i18n.SetLanguage("en")
+	l := &api.LeadLinks{Lead: &api.LeadInfo{Ref: "alma:t1", Active: true}, Children: []api.LeadChild{
+		leadTestKid("a", "working", false),
+		leadTestKid("b", "needs_you", false),
+		leadTestKid("c", "done", false),
+		leadTestKid("d", "starting", false),
+		leadTestKid("e", "done", true),
+	}}
+	live, archived := leadKids(l)
+	if len(live) != 4 || len(archived) != 1 || archived[0].Ref != "e" || live[3].Ref != "d" {
+		t.Fatalf("kids: %v / %v", live, archived)
+	}
+	if !leadStripShown(l) {
+		t.Fatal("strip hidden over a lead with threads")
+	}
+	if leadStripShown(&api.LeadLinks{Children: l.Children}) {
+		t.Fatal("strip shown without a lead")
+	}
+	if leadStripShown(&api.LeadLinks{Lead: l.Lead, Children: archived}) {
+		t.Fatal("strip shown with every thread archived")
+	}
+	if leadStripShown(nil) {
+		t.Fatal("strip shown with no links")
+	}
+
+	n := leadCount(live)
+	if n != (leadCounts{total: 4, working: 2, needsYou: 1, done: 1}) {
+		t.Fatalf("counts %+v", n)
+	}
+	cases := []struct {
+		n              leadCounts
+		summary, needs string
+	}{
+		{n, "4 threads · 2 working", "1 needs you"},
+		{leadCounts{total: 1, done: 1}, "1 thread · all done", ""},
+		{leadCounts{total: 3, done: 1, needsYou: 2}, "3 threads · 1 done", "2 needs you"},
+		{leadCounts{total: 2, stopped: 2}, "2 threads", ""},
+	}
+	for _, tc := range cases {
+		s, nd := leadStripText(tc.n)
+		if s != tc.summary || nd != tc.needs {
+			t.Fatalf("%+v: %q / %q, want %q / %q", tc.n, s, nd, tc.summary, tc.needs)
+		}
+	}
+}
+
+func TestLeadDots(t *testing.T) {
+	want := map[string]leadDot{
+		"working":   {role: "fg", breathe: true},
+		"starting":  {role: "muted", breathe: true},
+		"needs_you": {role: "primary"},
+		"done":      {role: "muted", check: true},
+		"error":     {role: "fg", ring: true},
+		"stopped":   {role: "faint"},
+		"missing":   {role: "faint"},
+		"idle":      {role: "muted"},
+	}
+	for state, d := range want {
+		if got := leadDotFor(state); got != d {
+			t.Fatalf("%s: %+v, want %+v", state, got, d)
+		}
+	}
+	// Only needs-you takes the primary color.
+	for state := range want {
+		if (leadDotFor(state).role == "primary") != (state == "needs_you") {
+			t.Fatalf("%s in primary", state)
+		}
+	}
+}
+
+func TestLeadCardText(t *testing.T) {
+	i18n.SetLanguage("en")
+	now := time.UnixMilli(1_700_000_000_000)
+	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+	for _, tc := range []struct {
+		ms   int64
+		want string
+	}{
+		{0, ""}, {ago(20 * time.Second), "now"}, {ago(3 * time.Minute), "3m"},
+		{ago(2*time.Hour + 5*time.Minute), "2h"}, {ago(50 * time.Hour), "2d"},
+	} {
+		if got := leadAgo(now, tc.ms); got != tc.want {
+			t.Fatalf("ago %d: %q, want %q", tc.ms, got, tc.want)
+		}
+	}
+
+	ch := api.LeadChild{Agent: "claude", State: "needs_you", UpdatedAt: ago(3 * time.Minute), Computer: &api.LeadComputer{ID: "ab12", Label: "Mac mini"}}
+	if b, s, a := leadMeta(ch, now); b != "Claude Code · Mac mini · " || s != "Needs you" || a != " · 3m" {
+		t.Fatalf("meta %q %q %q", b, s, a)
+	}
+	ch = api.LeadChild{Agent: "alma", State: "working"}
+	if b, s, a := leadMeta(ch, now); b != "Alma · " || s != "Working" || a != "" {
+		t.Fatalf("meta here %q %q %q", b, s, a)
+	}
+	if leadTitle("  ") != "Untitled" || leadTitle(" Fix ") != "Fix" {
+		t.Fatal("title")
+	}
+	if !leadCoding("claude") || leadCoding("alma") || leadCoding("") {
+		t.Fatal("coding")
+	}
+}
+
+func TestLeadBanners(t *testing.T) {
+	i18n.SetLanguage("en")
+	l := &api.LeadLinks{
+		Ref:         "alma:t2",
+		LedBy:       &api.LeadInfo{Ref: "alma:t1", Title: "Ship 1.2", Open: api.LeadOpen{ThreadID: "t1"}},
+		HandoffFrom: &api.LeadLinkRef{Agent: "codex", Title: "", Open: api.LeadOpen{Pane: "w2:p7"}},
+		HandoffTo: []api.LeadLinkRef{
+			{Agent: "claude", Title: "Fix build", Computer: &api.LeadComputer{ID: "ab12", Label: "Mac mini"}, Open: api.LeadOpen{Pane: "w1:p4"}},
+			{Agent: "alma", Title: "Notes", Open: api.LeadOpen{ThreadID: "t9"}},
+		},
+	}
+	bs := leadBanners(l)
+	want := []string{"Led by Ship 1.2", "Continued from Untitled", "Continued in Fix build · Claude Code on Mac mini", "Continued in Notes · Alma"}
+	if len(bs) != len(want) {
+		t.Fatalf("banners %+v", bs)
+	}
+	for i, b := range bs {
+		if b.text != want[i] {
+			t.Fatalf("banner %d: %q, want %q", i, b.text, want[i])
+		}
+	}
+	if bs[0].open.ThreadID != "t1" || bs[2].open.Pane != "w1:p4" || bs[2].key == bs[3].key {
+		t.Fatalf("banner targets %+v", bs)
+	}
+	// A lead is not "Led by" itself.
+	if got := leadBanners(&api.LeadLinks{Ref: "alma:t1", LedBy: &api.LeadInfo{Ref: "alma:t1"}}); len(got) != 0 {
+		t.Fatalf("self banner %+v", got)
+	}
+	if leadBanners(nil) != nil {
+		t.Fatal("nil links")
+	}
+}
+
+func TestLeadHandoffChoices(t *testing.T) {
+	cwd := "/src/app"
+	tg := &api.LeadTargets{
+		Agents: []api.LeadTargetAgent{{ID: "alma", Installed: true}, {ID: "codex", Installed: false}, {ID: "claude", Installed: true}},
+		Computers: []api.LeadTargetComputer{
+			{ID: "local", Label: "This Mac"}, {ID: "", Label: "?"}, {ID: "ab12", Label: "Mac mini"},
+		},
+		Cwd:          &cwd,
+		DefaultAgent: "codex", // not installed: the first installed one is chosen
+	}
+	ags := leadHandoffAgents(tg)
+	if len(ags) != 2 || ags[0].ID != "alma" || ags[1].ID != "claude" {
+		t.Fatalf("agents %+v", ags)
+	}
+	if pcs := leadHandoffComputers(tg); len(pcs) != 1 || pcs[0].ID != "ab12" {
+		t.Fatalf("computers %+v", pcs)
+	}
+	if got := leadHandoffDefault(tg); got != "alma" {
+		t.Fatalf("default %q", got)
+	}
+	tg.DefaultAgent = "claude"
+	if got := leadHandoffDefault(tg); got != "claude" {
+		t.Fatalf("default %q", got)
+	}
+	if to := leadHandoffTo("claude", "ab12", " /src/app "); to.Agent != "claude" || to.Computer != "ab12" || to.Cwd != "/src/app" {
+		t.Fatalf("to %+v", to)
+	}
+	if to := leadHandoffTo("alma", "", "/src/app"); to.Cwd != "" {
+		t.Fatalf("alma takes no folder: %+v", to)
+	}
+	if leadHandoffAgents(nil) != nil || leadHandoffComputers(nil) != nil {
+		t.Fatal("nil targets")
+	}
+}

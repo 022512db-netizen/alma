@@ -108,6 +108,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 
 	placeholder = a.hbPlaceholder(placeholder) // hb_chip.go
 	placeholder = a.ux30Placeholder(placeholder, home)
+	// lead_ui.go: a lead chat asks for the goal
+	placeholder = a.leadPlaceholder(placeholder, key, home)
 	placeholder = a.ux64Placeholder(placeholder, key) // ux64_enter_continue.go
 	submit := func(s string) bool {
 		if a.ux64EnterContinue(key, s) {

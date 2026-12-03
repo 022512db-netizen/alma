@@ -50,6 +50,11 @@ type hdsCtxMenu struct {
 	// split is the tab's pane when it can open beside the chat on screen
 	// (hdc_split.go).
 	split string
+	// handoff is the tab's agent pane, which Hand off… hands to another
+	// agent (lead_handoff.go); remote: on another computer.
+	handoff       string
+	handoffHost   string
+	handoffRemote bool
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).

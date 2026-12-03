@@ -1,0 +1,332 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+// Lead (docs/lead.md): a conversation that directs threads. Refs are
+// alma:<threadId>, herdr:<pane> (this computer) and
+// herdr:<computerId>/<pane> (another of the user's computers).
+
+// LeadComputer is where a thread runs; nil is this computer.
+type LeadComputer struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// LeadOpen is what a client opens for a ref: an Alma thread, or a herdr
+// pane on a computer (nil = this one).
+type LeadOpen struct {
+	ThreadID string        `json:"threadId,omitempty"`
+	Pane     string        `json:"pane,omitempty"`
+	Computer *LeadComputer `json:"computer,omitempty"`
+}
+
+// LeadChild is one thread a lead directs.
+type LeadChild struct {
+	Ref       string        `json:"ref"`
+	N         int           `json:"n"`
+	Agent     string        `json:"agent"` // alma | claude | codex | pi | agy
+	Kind      string        `json:"kind"`  // alma | herdr
+	Computer  *LeadComputer `json:"computer"`
+	Title     string        `json:"title"`
+	Origin    string        `json:"origin"` // spawn | handoff | attach
+	State     string        `json:"state"`  // starting | working | needs_you | done | idle | error | stopped | missing
+	LastReply *string       `json:"lastReply"`
+	UpdatedAt int64         `json:"updatedAt"` // ms
+	Archived  bool          `json:"archived"`
+	Open      LeadOpen      `json:"open"`
+}
+
+// LeadInfo is a lead conversation.
+type LeadInfo struct {
+	Ref       string   `json:"ref"`
+	Title     string   `json:"title"`
+	Goal      string   `json:"goal"`
+	Active    bool     `json:"active"`
+	CreatedAt int64    `json:"createdAt"`
+	Open      LeadOpen `json:"open"`
+}
+
+// LeadLinkRef is the other end of a handoff.
+type LeadLinkRef struct {
+	Ref      string        `json:"ref"`
+	Agent    string        `json:"agent"`
+	Kind     string        `json:"kind"`
+	Computer *LeadComputer `json:"computer"`
+	Title    string        `json:"title"`
+	At       int64         `json:"at"`
+	Open     LeadOpen      `json:"open"`
+}
+
+// LeadLinks is everything a chat view shows about a ref. Unchanged: the
+// etag sent still holds and nothing else is set.
+type LeadLinks struct {
+	Unchanged   bool          `json:"unchanged"`
+	Etag        string        `json:"etag"`
+	Ref         string        `json:"ref"`
+	Lead        *LeadInfo     `json:"lead"`
+	Children    []LeadChild   `json:"children"`
+	LedBy       *LeadInfo     `json:"ledBy"`
+	HandoffFrom *LeadLinkRef  `json:"handoffFrom"`
+	HandoffTo   []LeadLinkRef `json:"handoffTo"`
+}
+
+// LeadCounts are a lead's thread counts in GET /api/lead/all.
+type LeadCounts struct {
+	Total    int `json:"total"`
+	Working  int `json:"working"`
+	NeedsYou int `json:"needs_you"`
+	Done     int `json:"done"`
+}
+
+// LeadSummary is one lead in GET /api/lead/all.
+type LeadSummary struct {
+	Ref    string     `json:"ref"`
+	Title  string     `json:"title"`
+	Goal   string     `json:"goal"`
+	Active bool       `json:"active"`
+	Open   LeadOpen   `json:"open"`
+	Counts LeadCounts `json:"counts"`
+}
+
+// LeadTargetAgent is an agent the Hand off dialog offers.
+type LeadTargetAgent struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Installed bool   `json:"installed"`
+}
+
+// LeadTargetComputer is a computer the Hand off dialog offers.
+type LeadTargetComputer struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	State string `json:"state"`
+}
+
+// LeadTargets is GET /api/lead/targets: the Hand off dialog's choices,
+// prefilled from the source.
+type LeadTargets struct {
+	Agents       []LeadTargetAgent    `json:"agents"`
+	Computers    []LeadTargetComputer `json:"computers"`
+	Cwd          *string              `json:"cwd"`
+	ProjectID    *string              `json:"projectId"`
+	DefaultAgent string               `json:"defaultAgent"`
+}
+
+// LeadTo is where a handoff (or a spawn) goes.
+type LeadTo struct {
+	Agent     string `json:"agent"`
+	Computer  string `json:"computer,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Model     string `json:"model,omitempty"`
+}
+
+// LeadHandoffResult is POST /api/lead/handoff's answer.
+type LeadHandoffResult struct {
+	Target LeadLinkRef `json:"target"`
+	Child  *LeadChild  `json:"child"`
+}
+
+// LeadSpawn is POST /api/lead/spawn's body.
+type LeadSpawn struct {
+	Lead      string `json:"lead"`
+	Agent     string `json:"agent,omitempty"`
+	Title     string `json:"title"`
+	Brief     string `json:"brief"`
+	Computer  string `json:"computer,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Model     string `json:"model,omitempty"`
+}
+
+// LeadSendResult is POST /api/lead/send's answer.
+type LeadSendResult struct {
+	OK      bool `json:"ok"`
+	Steered bool `json:"steered"`
+}
+
+// LeadWaitResult is POST /api/lead/wait's answer.
+type LeadWaitResult struct {
+	Children []LeadChild `json:"children"`
+	TimedOut bool        `json:"timedOut"`
+}
+
+// LeadReadResult is GET /api/lead/read's answer.
+type LeadReadResult struct {
+	Ref   string `json:"ref"`
+	Title string `json:"title"`
+	State string `json:"state"`
+	Text  string `json:"text"`
+}
+
+// LeadLinks is GET /api/lead/links; with the last etag an unchanged
+// answer comes back as {Unchanged: true}.
+func (c *Client) LeadLinks(ctx context.Context, ref, etag string) (*LeadLinks, error) {
+	q := url.Values{"ref": {ref}}
+	if etag != "" {
+		q.Set("etag", etag)
+	}
+	var out LeadLinks
+	if err := c.do(ctx, http.MethodGet, "/api/lead/links?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadAll lists every lead with its thread counts.
+func (c *Client) LeadAll(ctx context.Context) ([]LeadSummary, error) {
+	var out struct {
+		Leads []LeadSummary `json:"leads"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/lead/all", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Leads, nil
+}
+
+func (c *Client) leadInfo(ctx context.Context, path string, body any) (*LeadInfo, error) {
+	var out LeadInfo
+	if err := c.do(ctx, http.MethodPost, path, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadStart makes ref a lead (lead mode on for an Alma chat); goal and
+// title are left out when empty.
+func (c *Client) LeadStart(ctx context.Context, ref, goal, title string) (*LeadInfo, error) {
+	body := map[string]any{"ref": ref}
+	if goal != "" {
+		body["goal"] = goal
+	}
+	if title != "" {
+		body["title"] = title
+	}
+	return c.leadInfo(ctx, "/api/lead/start", body)
+}
+
+// LeadStop turns lead mode off; the threads stay listed.
+func (c *Client) LeadStop(ctx context.Context, ref string) (*LeadInfo, error) {
+	return c.leadInfo(ctx, "/api/lead/stop", map[string]any{"ref": ref})
+}
+
+// LeadGoal sets a lead's goal.
+func (c *Client) LeadGoal(ctx context.Context, ref, goal string) (*LeadInfo, error) {
+	return c.leadInfo(ctx, "/api/lead/goal", map[string]any{"ref": ref, "goal": goal})
+}
+
+// LeadSpawn starts a thread for a lead.
+func (c *Client) LeadSpawn(ctx context.Context, s LeadSpawn) (*LeadChild, error) {
+	var out LeadChild
+	if err := c.do(ctx, http.MethodPost, "/api/lead/spawn", s, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadSend sends a thread a follow-up; a herdr chat mid-turn answers 409.
+func (c *Client) LeadSend(ctx context.Context, child, text, lead string) (*LeadSendResult, error) {
+	body := map[string]any{"child": child, "text": text}
+	if lead != "" {
+		body["lead"] = lead
+	}
+	var out LeadSendResult
+	if err := c.do(ctx, http.MethodPost, "/api/lead/send", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadWait waits for all (or, with any, one) of children to stop, up to
+// timeout (0 = the server's default; at most 280 s).
+func (c *Client) LeadWait(ctx context.Context, children []string, anyOne bool, timeout time.Duration, lead string) (*LeadWaitResult, error) {
+	body := map[string]any{"children": children}
+	if anyOne {
+		body["any"] = true
+	}
+	if timeout > 0 {
+		body["timeoutMs"] = timeout.Milliseconds()
+	}
+	if lead != "" {
+		body["lead"] = lead
+	}
+	// The wait outlives the client's own 60 s timeout.
+	cc := *c
+	if c.HTTP != nil {
+		h := *c.HTTP
+		h.Timeout = 0
+		cc.HTTP = &h
+	}
+	var out LeadWaitResult
+	if err := cc.do(ctx, http.MethodPost, "/api/lead/wait", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadRead reads a thread's latest messages as plain text (limit 0 = the
+// server's 20).
+func (c *Client) LeadRead(ctx context.Context, child string, limit int) (*LeadReadResult, error) {
+	q := url.Values{"child": {child}}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	var out LeadReadResult
+	if err := c.do(ctx, http.MethodGet, "/api/lead/read?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadAttach adds an existing thread to a lead.
+func (c *Client) LeadAttach(ctx context.Context, lead, child string) (*LeadChild, error) {
+	var out LeadChild
+	if err := c.do(ctx, http.MethodPost, "/api/lead/attach", map[string]any{"lead": lead, "child": child}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadArchive hides (or, archived false, shows again) a lead's thread.
+func (c *Client) LeadArchive(ctx context.Context, lead, child string, archived bool) (*LeadChild, error) {
+	var out LeadChild
+	if err := c.do(ctx, http.MethodPost, "/api/lead/archive", map[string]any{"lead": lead, "child": child, "archived": archived}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadHandoff hands the conversation from off to another agent, with an
+// optional note.
+func (c *Client) LeadHandoff(ctx context.Context, from string, to LeadTo, note string) (*LeadHandoffResult, error) {
+	body := map[string]any{"from": from, "to": to}
+	if note != "" {
+		body["note"] = note
+	}
+	var out LeadHandoffResult
+	if err := c.do(ctx, http.MethodPost, "/api/lead/handoff", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LeadTargets is what the Hand off dialog offers for ref ("" = none).
+func (c *Client) LeadTargets(ctx context.Context, ref string) (*LeadTargets, error) {
+	p := "/api/lead/targets"
+	if ref != "" {
+		p += "?" + url.Values{"ref": {ref}}.Encode()
+	}
+	var out LeadTargets
+	if err := c.do(ctx, http.MethodGet, p, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

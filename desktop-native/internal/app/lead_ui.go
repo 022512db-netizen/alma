@@ -1,0 +1,532 @@
+package app
+
+// Lead's views (docs/lead.md, Clients): the strip over the composer, the
+// panel on the right, the banners at the top of a conversation, the mark
+// on a lead chat's sidebar row, and the menus' items.
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+var (
+	// leadIcMark is Lucide's network: a lead and its threads.
+	leadIcMark = lucide(`<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>`)
+	// leadIcForward (Lucide's forward): Hand off, Continued in.
+	leadIcForward = lucide(`<polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>`)
+	// leadIcFrom (Lucide's corner-down-left): Continued from.
+	leadIcFrom = lucide(`<polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>`)
+	// leadIcAlma (Lucide's message-circle): an Alma chat among agents.
+	leadIcAlma     = lucide(`<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>`)
+	leadIcArchive  = lucide(`<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>`)
+	leadIcOpen     = lucide(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
+	leadIcChevronR = lucide(`<path d="m9 18 6-6-6-6"/>`)
+)
+
+// leadEaseOut is the strong ease-out every lead view enters on.
+var leadEaseOut = ui.CubicBezier(.23, 1, .32, 1)
+
+const (
+	leadPanelW   = 340
+	leadEnterDur = 240 * time.Millisecond
+	leadLeaveDur = 180 * time.Millisecond
+)
+
+type (
+	leadPanelWKey struct{}
+	leadChevKey   struct{}
+)
+
+// ---- Dots ----
+
+// leadDotView draws a thread's state as a dot: working ones breathe,
+// needs-you in the primary color, done a small check, error a ring.
+func leadDotView(c *ui.Context, p *theme.Palette, state string, size float32, phase float64) {
+	d := leadDotFor(state)
+	col := leadDotColor(p, d.role)
+	ui.Box(c).Size(size+6, size+6).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		switch {
+		case d.check:
+			s := size * .62
+			path := new(ui.Path).MoveTo(cx-s, cy+.05*s).LineTo(cx-.3*s, cy+.72*s).LineTo(cx+s, cy-.62*s)
+			pt.StrokePath(path, 1.5, col)
+		case d.ring:
+			pt.StrokePath(new(ui.Path).Circle(cx, cy, size/2-.6), 1.25, col)
+		default:
+			if d.breathe {
+				v := hdcSwarmPulse(pt.Now(), phase)
+				hdcSwarmCircle(pt, cx, cy, size/2+3*v, col.Alpha(.18*(1-v)))
+				pt.AnimationFrameRate(30)
+			}
+			hdcSwarmCircle(pt, cx, cy, size/2, col)
+		}
+	})
+}
+
+// leadAgentMark is an agent's mark, in one quiet tone.
+func leadAgentMark(c *ui.Context, p *theme.Palette, agent string, box float32) {
+	if agent == "alma" || agent == "" {
+		ui.Box(c).Size(box, box).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, leadIcAlma).Size(box-2, box-2).TextColor(p.Foreground.Alpha(.45))
+		})
+		return
+	}
+	hdsAgentMarkSized(c, p, agent, box, true)
+}
+
+// ---- The strip over the composer ----
+
+// leadStrip is the strip over a composer whose chat leads threads: a dot a
+// thread, then "3 threads · 2 working", "1 needs you"; a click opens the
+// panel. side pads it as the composer it sits on.
+func (a *App) leadStrip(c *ui.Context, p *theme.Palette, ref string, side float32) {
+	r := a.leadWant(ref)
+	var l *api.LeadLinks
+	if r != nil {
+		l = r.links
+	}
+	shown := leadStripShown(l)
+	hdcReveal(c, "lead-strip", shown, func() {
+		if !shown {
+			return
+		}
+		ui.Column(c.Key("lead-strip-pad")).FillWidth().Padding(0, side, 4.875, side).Children(func() {
+			a.leadStripBody(c, p, r)
+		})
+	})
+}
+
+func (a *App) leadStripBody(c *ui.Context, p *theme.Palette, r *leadRef) {
+	live, _ := leadKids(r.links)
+	n := leadCount(live)
+	summary, needs := leadStripText(n)
+	h := a.leadHub()
+	open := h.panelRef == r.ref
+	b := ui.ButtonBase(c.Key("lead-strip")).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(8.125).Radius(12).
+		Padding(4.875, 9.75, 4.875, 9.75).Border(1, p.Border.Alpha(.7)).BackdropBlur(8).Label(i18n.T("lead.openPanel", "Open the lead")).
+		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .06))
+	bg := p.Background.Alpha(.95)
+	if b.Hovered() || open {
+		bg = p.Muted.Alpha(.6)
+	}
+	b.Background(bg).Transition(colorFade(hoverDuration))
+	if b.Pressed() {
+		b.Scale(.985, .985)
+	}
+	b.Children(func() {
+		ui.Row(c.Key("dots")).Shrink(0).AlignItems(ui.Center).Children(func() {
+			for i, ch := range live {
+				if i == 10 {
+					ui.Text(c, "+"+strconv.Itoa(len(live)-10)).FontSize(11).FontFeatures("tnum").TextColor(p.MutedForeground).Margin(0, 0, 0, 2)
+					break
+				}
+				leadDotView(c.Key("d"+ch.Ref), p, ch.State, 6.5, float64(i)*.17)
+			}
+		})
+		ui.Text(c.Key("s"), summary).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		if needs != "" {
+			ui.Text(c.Key("n"), "·").FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c.Key("y"), needs).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(p.Primary).SingleLine().Shrink(0)
+		}
+		ui.Box(c.Key("sp")).Grow(1)
+		ui.Icon(c, leadIcChevronR).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
+	})
+	if b.Clicked() {
+		if open {
+			h.panelRef = ""
+		} else {
+			h.panelRef = r.ref
+			a.leadRefresh(r.ref)
+		}
+	}
+}
+
+// ---- Banners ----
+
+// leadBannersView draws the conversation's banners, one muted line each,
+// each opening what it names. padL/padR line them up with the messages.
+func (a *App) leadBannersView(c *ui.Context, p *theme.Palette, ref string, padL, padR float32) {
+	r := a.leadWant(ref)
+	if r == nil {
+		return
+	}
+	bs := leadBanners(r.links)
+	if len(bs) == 0 {
+		return
+	}
+	ui.Column(c.Key("lead-banners")).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(4.875, padR, 0, padL).Children(func() {
+		for _, bn := range bs {
+			a.leadBannerRow(c.Key("lb-"+bn.key), p, bn)
+		}
+	})
+}
+
+func (a *App) leadBannerRow(c *ui.Context, p *theme.Palette, bn leadBanner) {
+	icon := leadIcMark
+	switch bn.kind {
+	case "from":
+		icon = leadIcFrom
+	case "to":
+		icon = leadIcForward
+	}
+	b := ui.ButtonBase(c.Key("b")).Height(24).MaxWidth(560).MinWidth(0).Shrink(1).Padding(0, 8.125).Radius(radiusMd).
+		AlignItems(ui.Center).Gap(6.5).Label(bn.text)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+		b.Background(p.Muted.Alpha(.5))
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Transition(colorFade(hoverDuration))
+	b.Children(func() {
+		ui.Icon(c, icon).Size(12, 12).TextColor(fg).Shrink(0)
+		ui.Text(c, bn.text).FontSize(textSm).LineHeight(lhSm).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+	})
+	if b.Clicked() {
+		a.leadOpen(bn.open)
+	}
+}
+
+// ---- The panel ----
+
+// leadPanel is the right panel of the conversation whose strip was
+// clicked: the goal, Lead mode (Alma chats), a card a thread, the archived
+// ones folded. It closes with its X, Esc, the strip, or when its
+// conversation leaves the screen.
+func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
+	h := a.leadHub()
+	r := h.refs[h.panelRef]
+	open := r != nil && r.want == h.frame && r.links != nil && r.links.Lead != nil
+	if h.panelRef != "" && !open {
+		h.panelRef = ""
+	}
+	if open {
+		h.panelShown = r
+	}
+	if !h.panelPres.shown(open) || h.panelShown == nil {
+		return
+	}
+	r = h.panelShown
+	if open && c.Shortcut(0, ui.KeyEscape) {
+		h.panelRef = ""
+	}
+	box := ui.Column(c.Key("lead-panel")).FillHeight().Shrink(0).Clip()
+	if h.panelPres.entering {
+		box.Jump(leadPanelWKey{}, 0)
+	}
+	target, d := float32(0), leadLeaveDur
+	if open {
+		target, d = leadPanelW, leadEnterDur
+	}
+	w := box.AnimateWith(leadPanelWKey{}, target, d, leadEaseOut)
+	if !open && box.Settled(leadPanelWKey{}) {
+		h.panelPres.leaving = false
+	}
+	box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
+	if p == paletteLightCanvas || vbMica {
+		box.Background(p.Background)
+	}
+	box.Children(func() {
+		inner := ui.Column(c.Key("in")).Width(leadPanelW).FillHeight().Shrink(0)
+		inner.Opacity(min(1, w/leadPanelW*1.4))
+		inner.Children(func() { a.leadPanelBody(c, p, r) })
+	})
+}
+
+func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
+	h := a.leadHub()
+	l := r.links
+	li := l.Lead
+	ui.Row(c.Key("head")).Height(topBarH).Shrink(0).Padding(chromeTop, 9.75, 0, 16.25).AlignItems(ui.Center).Gap(6.5).DragWindow().Children(func() {
+		ui.Icon(c, leadIcMark).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, i18n.T("lead.title", "Lead")).FontSize(mgText).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
+		if g3GhostIcon(c, p, luX, 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {
+			h.panelRef = ""
+		}
+	})
+	live, archived := leadKids(l)
+	ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c.Key("col")).FillWidth().Padding(0, 9.75, 19.5, 9.75).Children(func() {
+			a.leadGoalView(c, p, r, li)
+			if strings.HasPrefix(r.ref, "alma:") {
+				ui.Row(c.Key("mode")).Height(36).Padding(0, 6.5).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, i18n.T("lead.mode", "Lead mode")).FontSize(mgText).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
+					if sSwitch(c, p, i18n.T("lead.mode", "Lead mode"), li.Active) && !r.modeBusy {
+						a.leadSetMode(r.ref, !li.Active)
+					}
+				})
+			}
+			ui.Column(c.Key("hair")).FillWidth().Padding(6.5).Children(func() {
+				ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(.7))
+			})
+			if len(live) == 0 {
+				ui.Text(c.Key("none"), i18n.T("lead.noThreads", "No threads yet")).FontSize(textSm).LineHeight(lhSm).
+					TextColor(p.MutedForeground).Padding(9.75, 6.5).TextAlign(ui.Start)
+			}
+			now := c.Now()
+			for i, ch := range live {
+				a.leadCard(c.Key("c-"+ch.Ref), p, r, ch, now, float64(i)*.17, false)
+			}
+			if len(archived) > 0 {
+				a.leadArchivedFold(c, p, r, archived, now)
+			}
+		})
+	})
+	a.leadCardMenu(c, p, r)
+}
+
+// leadGoalView is the goal: its text, a click edits it in place.
+func (a *App) leadGoalView(c *ui.Context, p *theme.Palette, r *leadRef, li *api.LeadInfo) {
+	if r.goalEdit {
+		ui.Column(c.Key("goal-edit")).FillWidth().Gap(6.5).Padding(3.25, 3.25, 6.5, 3.25).Children(func() {
+			ta := g3Textarea(c, p, &r.goalDraft, i18n.T("lead.goalPlaceholder", "What should the threads get done?"), 8).FillWidth()
+			if g3Mounted(ta) {
+				ta.Focus()
+			}
+			ui.Row(c).Justify(ui.End).Gap(6.5).Children(func() {
+				if mgBtn(c, p, btnOpt{V: btnGhost, Sm: true, Label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+					r.goalEdit = false
+				}
+				if mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("common.save", "Save"), Spin: r.goalBusy, Disabled: r.goalBusy}).Clicked() {
+					a.leadSaveGoal(r, r.goalDraft)
+				}
+			})
+		})
+		return
+	}
+	goal := strings.TrimSpace(li.Goal)
+	b := ui.ButtonBase(c.Key("goal")).FillWidth().Padding(6.5, 6.5).Radius(radiusMd).Label(i18n.T("lead.editGoal", "Edit the goal"))
+	if b.Hovered() {
+		b.Background(p.Muted.Alpha(.5))
+	}
+	b.Transition(colorFade(hoverDuration))
+	b.Children(func() {
+		if goal == "" {
+			ui.Text(c, i18n.T("lead.addGoal", "Add a goal")).FontSize(mgText).LineHeight(1.5).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			return
+		}
+		ui.Text(c, goal).FontSize(mgText).LineHeight(1.5).TextColor(p.Foreground).MaxLines(6).Ellipsis("…").TextAlign(ui.Start)
+	})
+	if b.Clicked() {
+		r.goalEdit, r.goalDraft = true, li.Goal
+	}
+}
+
+// leadCard is one thread: agent mark and title; agent · computer · state
+// · 3m; the last reply in two muted lines. A click opens it; ⋯ or a right
+// click, its menu.
+func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadChild, now time.Time, phase float64, dim bool) {
+	wrap := ui.Box(c.Key("w")).FillWidth()
+	hover := wrap.Hovered() || r.menu == ch.Ref
+	wrap.Children(func() {
+		b := ui.ButtonBase(c.Key("card")).FillWidth().Padding(8.125, 9.75, 8.125, 9.75).Radius(10).Gap(3.25).Label(leadTitle(ch.Title))
+		if hover {
+			b.Background(p.Muted.Alpha(.5))
+		}
+		b.Transition(colorFade(hoverDuration))
+		if dim {
+			b.Opacity(.72)
+		}
+		b.Children(func() {
+			ui.Row(c.Key("t")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
+				leadAgentMark(c, p, ch.Agent, 14)
+				ui.Text(c, leadTitle(ch.Title)).FontSize(mgText).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).
+					SingleLine().Ellipsis("…").MinWidth(0).Grow(1).TextAlign(ui.Start)
+				if hover {
+					ui.Box(c.Key("slot")).Size(22, 18).Shrink(0) // where ⋯ sits
+				} else {
+					leadDotView(c.Key("dot"), p, ch.State, 6, phase)
+				}
+			})
+			before, state, after := leadMeta(ch, now)
+			stCol := p.MutedForeground
+			if ch.State == "needs_you" {
+				stCol = p.Primary
+			}
+			ui.RichText(c.Key("m"),
+				ui.Span{Text: before, Color: p.MutedForeground},
+				ui.Span{Text: state, Color: stCol},
+				ui.Span{Text: after, Color: p.MutedForeground},
+			).FontSize(textXs).LineHeight(lhXs).SingleLine().Ellipsis("…").Padding(0, 0, 0, 20.5).TextAlign(ui.Start)
+			if ch.LastReply != nil {
+				if s := strings.Join(strings.Fields(*ch.LastReply), " "); s != "" {
+					ui.Text(c.Key("r"), s).FontSize(12).LineHeight(1.45).TextColor(p.MutedForeground.Alpha(.85)).MaxLines(2).Ellipsis("…").
+						Padding(1.625, 0, 0, 20.5).TextAlign(ui.Start)
+				}
+			}
+		})
+		if b.Clicked() {
+			a.leadOpen(ch.Open)
+		}
+		if b.RightClicked() {
+			bb := b.Bounds()
+			x, y, _ := b.PointerPosition()
+			r.menu, r.menuX, r.menuY = ch.Ref, bb.X+x, bb.Y+y
+		}
+		if hover {
+			m := ui.ButtonBase(c.Key("more")).Absolute().Top(6.5).Right(6.5).Size(22, 22).Radius(6).Justify(ui.Center).AlignItems(ui.Center).
+				Label(i18n.T("lead.more", "More"))
+			if m.Hovered() || r.menu == ch.Ref {
+				m.Background(p.Muted)
+			}
+			m.Children(func() { ui.Icon(c, luEllipsis).Size(14, 14).TextColor(p.MutedForeground) })
+			if m.Clicked() {
+				mb := m.Bounds()
+				r.menu, r.menuX, r.menuY = ch.Ref, mb.X, mb.Y+mb.H+4
+			}
+		}
+	})
+}
+
+// leadArchivedFold is "Archived (n)", folded until clicked.
+func (a *App) leadArchivedFold(c *ui.Context, p *theme.Palette, r *leadRef, archived []api.LeadChild, now time.Time) {
+	b := ui.ButtonBase(c.Key("arch")).FillWidth().Height(30).Padding(0, 6.5).Margin(9.75, 0, 0, 0).Radius(radiusMd).AlignItems(ui.Center).Gap(4.875)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		ic := ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg).Shrink(0)
+		ic.Rotate(ic.AnimateWith(leadChevKey{}, 90*boolf(r.showArchived), 180*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1)))
+		ui.Text(c, i18n.T("lead.archived", "Archived ({{count}})", "count", strconv.Itoa(len(archived)))).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+	})
+	if b.Clicked() {
+		r.showArchived = !r.showArchived
+	}
+	hdcReveal(c, "arch-list", r.showArchived, func() {
+		for _, ch := range archived {
+			a.leadCard(c.Key("a-"+ch.Ref), p, r, ch, now, 0, true)
+		}
+	})
+}
+
+// leadCardMenu is a card's menu: Open, Archive (Unarchive).
+func (a *App) leadCardMenu(c *ui.Context, p *theme.Palette, r *leadRef) {
+	open := r.menu != ""
+	if open {
+		r.menuShown = r.menu
+	}
+	if !r.menuPres.shown(open) {
+		return
+	}
+	var ch *api.LeadChild
+	for i := range r.links.Children {
+		if r.links.Children[i].Ref == r.menuShown {
+			ch = &r.links.Children[i]
+		}
+	}
+	if ch == nil {
+		r.menu, r.menuPres = "", presence{}
+		return
+	}
+	const w = 156
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("lead-card-menu")), p, w)
+		x, y, dx := mrCtxPosC(c, r.menuX, r.menuY, w, panel.LayoutBounds().H)
+		panel.Absolute().Left(x).Top(y)
+		r.menuPres.radix(panel, open, dx, 0, .5, .5)
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			r.menu = ""
+		}
+		panel.FocusGroup(ui.Vertical)
+		panel.Children(func() {
+			if sbMenuItem(c, p, "open", leadIcOpen, p.Foreground, i18n.T("lead.openThread", "Open"), p.Foreground, nil).Clicked() && open {
+				r.menu = ""
+				a.leadOpen(ch.Open)
+			}
+			label := i18n.T("lead.archive", "Archive")
+			if ch.Archived {
+				label = i18n.T("lead.unarchive", "Unarchive")
+			}
+			if sbMenuItem(c, p, "archive", leadIcArchive, p.Foreground, label, p.Foreground, nil).Clicked() && open {
+				r.menu = ""
+				a.leadArchive(r, ch.Ref, !ch.Archived)
+			}
+		})
+	})
+}
+
+// ---- The composer, the sidebar, the menus ----
+
+// leadPlaceholder is a lead chat's empty composer.
+func (a *App) leadPlaceholder(ph, key string, home bool) string {
+	if home || key == "" || !a.leadActive(leadAlmaRef(key)) {
+		return ph
+	}
+	return i18n.T("lead.placeholder", "Describe the goal — the lead splits it into threads")
+}
+
+// leadSidebarMark is the small mark on a lead chat's row; in the primary
+// color while one of its threads needs the person.
+func (a *App) leadSidebarMark(c *ui.Context, p *theme.Palette, threadID string) {
+	s, ok := a.leadSummary(leadAlmaRef(threadID))
+	if !ok || !s.Active && s.Counts.Total == 0 {
+		return
+	}
+	col := p.MutedForeground.Alpha(.75)
+	if s.Counts.NeedsYou > 0 {
+		col = p.Primary
+	}
+	ui.Icon(c.Key("lead-mark"), leadIcMark).Size(12, 12).TextColor(col).Shrink(0)
+}
+
+// leadNewMenu is the Alma pen's right-click menu: New chat, New lead.
+func (a *App) leadNewMenu(c *ui.Context, p *theme.Palette, pen ui.Element) {
+	m := &a.leadHub().newMenu
+	if pen.RightClicked() {
+		bb := pen.Bounds()
+		m.open, m.x, m.y = true, bb.X, bb.Y+bb.H+4
+	}
+	if !m.pres.shown(m.open) {
+		return
+	}
+	open := m.open
+	const w = 156
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("lead-new-menu")), p, w)
+		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H)
+		panel.Absolute().Left(x).Top(y)
+		m.pres.radix(panel, open, dx, 0, 0, 0)
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			m.open = false
+		}
+		panel.FocusGroup(ui.Vertical)
+		panel.Children(func() {
+			if sbMenuItem(c, p, "chat", icNewChat, p.Foreground, i18n.T("sidebar.newChat", "New Chat"), p.Foreground, nil).Clicked() && open {
+				m.open = false
+				a.newChat()
+			}
+			if sbMenuItem(c, p, "lead", leadIcMark, p.Foreground, i18n.T("lead.newLead", "New lead"), p.Foreground, nil).Clicked() && open {
+				m.open = false
+				a.leadNewLead()
+			}
+		})
+	})
+}
+
+// leadThreadMenuItems are an Alma chat's menu's Lead items: Hand off…,
+// and Lead mode with its check.
+func (a *App) leadThreadMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, item func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool, check func(key string, icon *ui.SVG, label string, on bool) bool, close func()) {
+	if t == nil || t.IsIncognito || a.client == nil {
+		return
+	}
+	ref := leadAlmaRef(t.ID)
+	if item("lead-handoff", leadIcForward, p.Foreground, i18n.T("lead.handoff.menu", "Hand off…"), p.Foreground) {
+		close()
+		a.leadHandoffOpen(ref)
+	}
+	on := a.leadActive(ref)
+	if check("lead-mode", leadIcMark, i18n.T("lead.mode", "Lead mode"), on) {
+		close()
+		a.leadSetMode(ref, !on)
+	}
+}

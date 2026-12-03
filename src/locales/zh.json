@@ -6611,5 +6611,63 @@
     "streamdown": {
         "copyTable": "复制表格",
         "downloadTable": "下载表格"
+    },
+    "lead": {
+        "title": "统筹",
+        "openPanel": "打开统筹",
+        "mode": "统筹模式",
+        "newLead": "新建统筹",
+        "placeholder": "说说目标，统筹会把它拆成几个线程",
+        "threads_one": "{{count}} 个线程",
+        "threads_other": "{{count}} 个线程",
+        "nWorking": "{{count}} 个进行中",
+        "nDone": "{{count}} 个已完成",
+        "allDone": "全部完成",
+        "nNeedsYou": "{{count}} 个等你处理",
+        "state": {
+            "starting": "启动中",
+            "working": "进行中",
+            "needsYou": "等你处理",
+            "done": "已完成",
+            "idle": "空闲",
+            "error": "出错",
+            "stopped": "已停止",
+            "missing": "已不在"
+        },
+        "ago": {
+            "now": "刚刚",
+            "m": "{{count}} 分钟",
+            "h": "{{count}} 小时",
+            "d": "{{count}} 天"
+        },
+        "untitled": "未命名",
+        "banner": {
+            "ledBy": "由「{{title}}」统筹",
+            "from": "接续自「{{title}}」",
+            "to": "已在「{{title}}」继续",
+            "agentOn": "{{computer}} 上的 {{agent}}"
+        },
+        "addGoal": "添加目标",
+        "editGoal": "编辑目标",
+        "goalPlaceholder": "这些线程要完成什么？",
+        "noThreads": "还没有线程",
+        "archived": "已归档（{{count}}）",
+        "archive": "归档",
+        "unarchive": "取消归档",
+        "openThread": "打开",
+        "more": "更多",
+        "handoff": {
+            "menu": "交接…",
+            "title": "交接",
+            "agent": "智能体",
+            "computer": "电脑",
+            "thisComputer": "这台电脑",
+            "folder": "文件夹",
+            "note": "备注",
+            "notePlaceholder": "有什么要交代给下一位智能体的",
+            "advanced": "高级",
+            "submit": "交接",
+            "noAgents": "没有已安装的智能体"
+        }
     }
 }

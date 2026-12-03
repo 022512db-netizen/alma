@@ -6561,5 +6561,63 @@
     "streamdown": {
         "copyTable": "表をコピー",
         "downloadTable": "表をダウンロード"
+    },
+    "lead": {
+        "title": "リード",
+        "openPanel": "リードを開く",
+        "mode": "リードモード",
+        "newLead": "新しいリード",
+        "placeholder": "目標を書いてください。リードがスレッドに分けて進めます",
+        "threads_one": "{{count}} スレッド",
+        "threads_other": "{{count}} スレッド",
+        "nWorking": "{{count}} 件作業中",
+        "nDone": "{{count}} 件完了",
+        "allDone": "すべて完了",
+        "nNeedsYou": "{{count}} 件があなたを待っています",
+        "state": {
+            "starting": "開始中",
+            "working": "作業中",
+            "needsYou": "対応待ち",
+            "done": "完了",
+            "idle": "待機中",
+            "error": "エラー",
+            "stopped": "停止",
+            "missing": "見つかりません"
+        },
+        "ago": {
+            "now": "たった今",
+            "m": "{{count}}分",
+            "h": "{{count}}時間",
+            "d": "{{count}}日"
+        },
+        "untitled": "無題",
+        "banner": {
+            "ledBy": "「{{title}}」がリード中",
+            "from": "「{{title}}」からの続き",
+            "to": "「{{title}}」で続行",
+            "agentOn": "{{computer}} の {{agent}}"
+        },
+        "addGoal": "目標を追加",
+        "editGoal": "目標を編集",
+        "goalPlaceholder": "スレッドで何を達成しますか？",
+        "noThreads": "スレッドはまだありません",
+        "archived": "アーカイブ済み（{{count}}）",
+        "archive": "アーカイブ",
+        "unarchive": "アーカイブを解除",
+        "openThread": "開く",
+        "more": "その他",
+        "handoff": {
+            "menu": "引き継ぐ…",
+            "title": "引き継ぎ",
+            "agent": "エージェント",
+            "computer": "コンピュータ",
+            "thisComputer": "このコンピュータ",
+            "folder": "フォルダ",
+            "note": "メモ",
+            "notePlaceholder": "次のエージェントに伝えておきたいこと",
+            "advanced": "詳細設定",
+            "submit": "引き継ぐ",
+            "noAgents": "インストール済みのエージェントがありません"
+        }
     }
 }

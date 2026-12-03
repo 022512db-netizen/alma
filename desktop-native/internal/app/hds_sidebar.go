@@ -1665,6 +1665,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			if anchor := a.hdcSplitAnchor(); anchor != "" && cv.Pane.ID != "" && anchor != hdcSplitID(sel.Host.ID, cv.Pane.ID) {
 				m.split = cv.Pane.ID
 			}
+			if cv.Pane.ID != "" && cv.Pane.Agent != "" && a.client != nil {
+				m.handoff, m.handoffHost, m.handoffRemote = cv.Pane.ID, sel.Host.ID, sel.Host.Remote
+			}
 		}
 		a.hdsOpenCtx(m)
 	}
@@ -1774,6 +1777,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					} else if a.hds.reg != nil {
 						a.hds.reg.Activity(sel.Host.ID).MarkUnread(m.pane)
 					}
+				}
+			}
+			if m.handoff != "" {
+				if sbMenuItem(c, p, "handoff", leadIcForward, p.Foreground, i18n.T("lead.handoff.menu", "Hand off…"), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.leadHandoffOpen(leadHerdrRef(m.handoffHost, m.handoffRemote, m.handoff)) // lead_handoff.go
 				}
 			}
 			if sbMenuItem(c, p, "rename", hdsIPencil, p.Foreground, renameL, p.Foreground, nil).Clicked() && open {
