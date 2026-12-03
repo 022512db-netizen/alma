@@ -450,3 +450,20 @@ func TestMCPDirectAbort(t *testing.T) {
 		t.Fatalf("handled=%v err=%v", handled, err)
 	}
 }
+
+// An output cut below the old 2,000-char spill floor keeps its original too
+// (Discord: kenton: a 1,500-char result trimmed to its limit kept no copy).
+func TestCleanerSpillsSmallCuts(t *testing.T) {
+	dir := t.TempDir()
+	c := &resultCleaner{tool: "srv__echo", dir: dir, spill: true}
+	out := c.clean(decodeJS(t, `{"content":[{"type":"text","text":"`+strings.Repeat("k", 1500)+`"}]}`), "compact")
+	if c.fallback {
+		t.Fatal("unexpected fallback")
+	}
+	if s := jsjson.MarshalString(out); !strings.Contains(s, "Full output (1 lines, 1500 bytes) saved to") {
+		t.Fatalf("no spill pointer: %.400s", s)
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 1 {
+		t.Fatalf("spilled %d files", len(files))
+	}
+}

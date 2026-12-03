@@ -879,7 +879,6 @@ func (c *resultCleaner) u16slice(u []uint16, a, b int) string {
 // ---- spillOverflow (overflowStore.ts) ----
 
 const (
-	minSpillChars     = 2000
 	maxOverflowFiles  = 200
 	maxOverflowBytes  = 100 * 1024 * 1024
 	overflowNameLimit = 40
@@ -909,7 +908,7 @@ func overflowExt(field string) string {
 }
 
 func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult {
-	if !c.spill || content == "" || n < minSpillChars {
+	if !c.spill || content == "" { // no size floor (overflowStore.ts)
 		return nil
 	}
 	if c.dir == "" {

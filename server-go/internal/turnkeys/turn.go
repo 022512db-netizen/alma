@@ -299,9 +299,9 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 	for _, k := range toolanalysis.Keys {
 		analyzable[k] = true
 	}
-	merged := newOrderedSet()
-	loaded := newOrderedSet()
-	selected := map[string]bool{}
+	type row struct{ picks, loaded []string }
+	var rowsRead []row
+	pickedMCP, loadedMCP := false, false
 	rows, err := db.QueryContext(ctx, `SELECT metadata FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC`, req.ThreadID)
 	if err != nil {
 		return nil, nil, errNode
@@ -325,34 +325,30 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 			}
 			continue
 		}
+		var r row
 		if l, ok := o.Val("loadedTools").([]any); ok {
 			for _, x := range l {
 				if t, ok := x.(string); ok {
-					loaded.add(t)
+					r.loaded = append(r.loaded, t)
+					loadedMCP = loadedMCP || strings.Contains(t, "__")
 				}
 			}
 		}
-		v := o.Val("autoSelectedTools")
-		if !truthy(v) {
-			continue
-		}
-		list, ok := v.([]any)
-		if !ok {
-			return nil, nil, errNode
-		}
-		for _, x := range list {
-			t, ok := x.(string)
+		if v := o.Val("autoSelectedTools"); truthy(v) {
+			list, ok := v.([]any)
 			if !ok {
 				return nil, nil, errNode
 			}
-			if analyzable[t] {
-				merged.add(t)
-			} else if strings.Contains(t, "__") {
-				if dns := strings.Split(t, "__")[0]; enabledDNS[dns] {
-					selected[dns] = true
+			for _, x := range list {
+				t, ok := x.(string)
+				if !ok {
+					return nil, nil, errNode
 				}
+				r.picks = append(r.picks, t)
+				pickedMCP = pickedMCP || (strings.Contains(t, "__") && enabledDNS[strings.Split(t, "__")[0]])
 			}
 		}
+		rowsRead = append(rowsRead, r)
 	}
 	if rows.Err() != nil {
 		return nil, nil, errNode
@@ -361,39 +357,87 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, t := range cur {
-		merged.add(t)
-	}
 	mcpPicks, err := strs(req.AnalysisMcpTools)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, t := range mcpPicks {
-		selected[strings.Split(t, "__")[0]] = true
+	enabled := map[string]bool{}
+	for _, id := range enabledIDs {
+		enabled[id] = true
 	}
-	eff := merged.list
-	if len(selected) > 0 {
-		snap, err := s.mcpView(req.MCPSeq)
-		if err != nil {
+	// The enabled servers' tools (mcpToolsForAnalysis: getAllTools(),
+	// every server, initialized or not): needed for an MCP pick; for MCP
+	// tools only loaded, when there (they only drop old whole-server rows).
+	var servers []mcpServer
+	var snap *mcpclient.Snapshot
+	if pickedMCP || len(mcpPicks) > 0 {
+		if snap, err = s.mcpView(req.MCPSeq); err != nil {
 			return nil, nil, err
 		}
-		enabled := map[string]bool{}
-		for _, id := range enabledIDs {
-			enabled[id] = true
-		}
-		acc := newOrderedSet()
-		// mcpToolsForAnalysis: getAllTools() (every server, initialized
-		// or not) of the enabled servers.
+	} else if loadedMCP {
+		snap, _ = s.mcpView(req.MCPSeq)
+	}
+	if snap != nil {
 		for _, sv := range snap.Servers {
-			if !enabled[sv.Name] || !selected[mcpclient.ToDNSFormat(sv.Name)] {
+			if !enabled[sv.Name] {
 				continue
 			}
+			ms := mcpServer{dns: mcpclient.ToDNSFormat(sv.Name)}
 			for _, t := range sv.Tools {
 				name, ok := t.Val("name").(string)
 				if !ok {
 					return nil, nil, errNode
 				}
-				acc.add(mcpclient.ToolID(sv.Name, name))
+				ms.tools = append(ms.tools, mcpclient.ToolID(sv.Name, name))
+			}
+			servers = append(servers, ms)
+		}
+	}
+	idx := indexServers(servers)
+	merged := newOrderedSet()
+	loaded := newOrderedSet()
+	selected := map[string]bool{}
+	pickedLarge := map[string]bool{}
+	// A pick from a small server brings the whole server; from a large one
+	// only the tool picked (Discord: kenton).
+	addPick := func(t string) {
+		if sv := idx[t]; sv != nil && sv.large() {
+			pickedLarge[t] = true
+			return
+		} else if sv != nil {
+			selected[sv.dns] = true
+			return
+		}
+		selected[strings.Split(t, "__")[0]] = true
+	}
+	for _, r := range rowsRead {
+		for _, t := range withoutExpandedLargeServers(r.loaded, idx) {
+			loaded.add(t)
+		}
+		for _, t := range withoutExpandedLargeServers(r.picks, idx) {
+			if analyzable[t] {
+				merged.add(t)
+			} else if strings.Contains(t, "__") {
+				if dns := strings.Split(t, "__")[0]; enabledDNS[dns] {
+					addPick(t)
+				}
+			}
+		}
+	}
+	for _, t := range cur {
+		merged.add(t)
+	}
+	for _, t := range mcpPicks {
+		addPick(t)
+	}
+	eff := merged.list
+	if len(selected) > 0 || len(pickedLarge) > 0 {
+		acc := newOrderedSet()
+		for _, sv := range servers {
+			for _, t := range sv.tools {
+				if selected[sv.dns] || pickedLarge[t] {
+					acc.add(t)
+				}
 			}
 		}
 		eff = append(eff, acc.list...)
@@ -402,6 +446,57 @@ func (s *Service) autoSelection(ctx context.Context, db *sql.DB, req KeysRequest
 		eff = []string{}
 	}
 	return eff, loaded.list, nil
+}
+
+// WholeServerMaxTools: an MCP server with more tools than this has only the
+// tools picked for the thread sent, not all of them; ToolSearch finds the
+// rest (Discord: kenton: one pick from a 150-tool server put 161 tool
+// definitions on every request). turn-tool-keys.ts WHOLE_SERVER_MAX_TOOLS.
+const WholeServerMaxTools = 12
+
+type mcpServer struct {
+	dns   string
+	tools []string
+}
+
+func (m *mcpServer) large() bool { return len(m.tools) > WholeServerMaxTools }
+
+func indexServers(servers []mcpServer) map[string]*mcpServer {
+	idx := map[string]*mcpServer{}
+	for i := range servers {
+		for _, t := range servers[i].tools {
+			idx[t] = &servers[i]
+		}
+	}
+	return idx
+}
+
+// withoutExpandedLargeServers is a row's tool list without the large
+// servers it names (nearly) whole: rows written under the whole-server rule
+// list every tool of the server, which were never picks.
+func withoutExpandedLargeServers(list []string, idx map[string]*mcpServer) []string {
+	counts := map[*mcpServer]int{}
+	for _, t := range list {
+		if sv := idx[t]; sv != nil && sv.large() {
+			counts[sv]++
+		}
+	}
+	expanded := map[*mcpServer]bool{}
+	for sv, n := range counts {
+		if n > WholeServerMaxTools && float64(n) >= float64(len(sv.tools))*0.8 {
+			expanded[sv] = true
+		}
+	}
+	if len(expanded) == 0 {
+		return list
+	}
+	var out []string
+	for _, t := range list {
+		if sv := idx[t]; sv == nil || !expanded[sv] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (s *Service) mcpView(seq int64) (*mcpclient.Snapshot, error) {

@@ -19,9 +19,10 @@ import { createHash } from 'node:crypto';
 
 export const OVERFLOW_DIR = path.join(os.homedir(), '.config', 'alma', 'tool-overflow');
 
-// Don't bother spilling unless the full content is meaningfully larger than what
-// survives compaction — tiny fields aren't worth a file + a path the model must read.
-const MIN_SPILL_CHARS = 2_000;
+// No size floor: a spill is asked for only when content is being dropped, and a
+// floor (it was 2,000 chars) lost exactly the output the cleaner cut below it —
+// a 1,500-char result trimmed to 900, or 101 short lines cut to 100, kept no
+// original (Discord: kenton).
 
 // Directory growth caps. Pruned oldest-first when either is exceeded.
 const MAX_FILES = 200;
@@ -77,13 +78,13 @@ function countLines(content: string): number {
 }
 
 /**
- * Spill `content` to a file and return a pointer, or `null` if it's too small,
+ * Spill `content` to a file and return a pointer, or `null` if it's empty,
  * disabled, or the write failed. Never throws — a spill failure must not break
  * the tool result it's annotating.
  */
 export function spillOverflow(opts: { toolName: string; fieldKey?: string; content: string }): SpillResult | null {
     const { toolName, fieldKey, content } = opts;
-    if (!ENABLED || !content || content.length < MIN_SPILL_CHARS) {
+    if (!ENABLED || !content) {
         return null;
     }
 

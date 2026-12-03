@@ -70,3 +70,31 @@ describe('turnToolKeys: tools loaded on earlier turns stay active (prompt cache)
         expect(res.initialActiveTools).not.toContain('plugin_deploy');
     });
 });
+
+describe('turnToolKeys: a large MCP server sends only its picked tools (Discord: kenton)', () => {
+    const big = Array.from({ length: 150 }, (_, i) => ({ id: `big__t${i}`, serverName: 'big' }));
+    const small = Array.from({ length: 5 }, (_, i) => ({ id: `small__s${i}`, serverName: 'small' }));
+    const catalog = [...CATALOG, ...big.map(t => t.id), ...small.map(t => t.id)];
+    const base = { enabledMCPServerIds: ['big', 'small'], mcpToolsForAnalysis: [...big, ...small], catalog };
+
+    it('brings the picked tool of a large server and the whole of a small one', () => {
+        const res = turnToolKeys(req({ ...base, analysisMcpTools: ['big__t7', 'small__s1'] }));
+        expect(res.effectiveToolKeys.filter(t => t.startsWith('big__'))).toEqual(['big__t7']);
+        expect(res.effectiveToolKeys.filter(t => t.startsWith('small__'))).toHaveLength(5);
+        expect(res.initialActiveTools!.filter(t => t.startsWith('big__'))).toEqual(['big__t7']);
+    });
+
+    it('keeps earlier picks of a large server on later turns', () => {
+        const res = turnToolKeys(req({ ...base, analysisMcpTools: ['big__t2'], metadata: [{ autoSelectedTools: ['Bash', 'big__t7'], loadedTools: ['Bash', 'big__t7'] }] }));
+        expect(res.effectiveToolKeys.filter(t => t.startsWith('big__'))).toEqual(['big__t2', 'big__t7']);
+        expect(res.initialActiveTools!.filter(t => t.startsWith('big__')).sort()).toEqual(['big__t2', 'big__t7']);
+    });
+
+    it('drops a large server a row named whole under the old rule', () => {
+        const all = big.map(t => t.id);
+        const res = turnToolKeys(req({ ...base, metadata: [{ autoSelectedTools: ['Bash', ...all], loadedTools: ['Bash', 'ToolSearch', ...all] }] }));
+        expect(res.effectiveToolKeys.some(t => t.startsWith('big__'))).toBe(false);
+        expect(res.initialActiveTools!.some(t => t.startsWith('big__'))).toBe(false);
+        expect(res.initialActiveTools).toContain('Bash');
+    });
+});

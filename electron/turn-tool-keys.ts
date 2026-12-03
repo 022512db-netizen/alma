@@ -47,6 +47,63 @@ export type TurnToolKeysRequest = {
     ptc: () => boolean;
 };
 
+/**
+ * An MCP server with more tools than this has only the tools picked for the
+ * thread sent, not all of them; ToolSearch finds the rest (Discord: kenton:
+ * one pick from a 150-tool server put 161 tool definitions, ~58k tokens, on
+ * every request of the thread). A smaller server comes whole, as before.
+ * Mirrored in server-go/internal/turnkeys (WholeServerMaxTools).
+ */
+export const WHOLE_SERVER_MAX_TOOLS = 12;
+
+type McpServer = { dns: string; tools: Set<string> };
+type McpServers = { byTool: Map<string, McpServer> };
+
+function mcpServers(mcpTools: Array<{ id: string; serverName: string }>, toDns: (name: string) => string): McpServers {
+    const byDns = new Map<string, McpServer>();
+    const byTool = new Map<string, McpServer>();
+    for (const t of mcpTools) {
+        const dns = toDns(t.serverName);
+        let server = byDns.get(dns);
+        if (!server) byDns.set(dns, (server = { dns, tools: new Set() }));
+        server.tools.add(t.id);
+        byTool.set(t.id, server);
+    }
+    return { byTool };
+}
+
+function isLargeServer(server: McpServer): boolean {
+    return server.tools.size > WHOLE_SERVER_MAX_TOOLS;
+}
+
+/**
+ * A row's tool list without the large servers it names (nearly) whole: rows
+ * written under the whole-server rule list every tool of the server, which
+ * were never picks, and carrying them on would keep the thread's list at
+ * full size.
+ */
+export function withoutExpandedLargeServers(list: string[], servers: McpServers): string[] {
+    const counts = new Map<McpServer, number>();
+    for (const t of list) {
+        const server = servers.byTool.get(t);
+        if (server && isLargeServer(server)) counts.set(server, (counts.get(server) ?? 0) + 1);
+    }
+    const expanded = new Set([...counts].filter(([server, n]) => n > WHOLE_SERVER_MAX_TOOLS && n >= server.tools.size * 0.8).map(([server]) => server));
+    if (expanded.size === 0) return list;
+    return list.filter(t => {
+        const server = servers.byTool.get(t);
+        return !server || !expanded.has(server);
+    });
+}
+
+function withoutExpandedLoadedTools(metadata: unknown, servers: McpServers): unknown {
+    const loaded = (metadata as { loadedTools?: unknown } | null | undefined)?.loadedTools;
+    if (!Array.isArray(loaded)) return metadata;
+    const strings = loaded.filter((t): t is string => typeof t === 'string');
+    const kept = withoutExpandedLargeServers(strings, servers);
+    return kept === strings ? metadata : { loadedTools: kept };
+}
+
 export type TurnToolKeys = { effectiveToolKeys: string[]; initialActiveTools: string[] | undefined };
 
 let keysURL = '';
@@ -192,32 +249,37 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
         const earlierBuiltInTools: AnalyzableToolKey[] = [];
         const accumulatedMcpTools = new Set<string>();
         const selectedMcpServerNames = new Set<string>();
+        const pickedLargeServerTools = new Set<string>();
+        const servers = mcpServers(req.mcpToolsForAnalysis, req.toDnsFormat);
+        // A pick from a small server brings the whole server; from a large
+        // one only the tool picked (Discord: kenton).
+        const addMcpPick = (tool: string): void => {
+            const server = servers.byTool.get(tool);
+            if (server && isLargeServer(server)) pickedLargeServerTools.add(tool);
+            else selectedMcpServerNames.add(server?.dns ?? tool.split('__')[0]);
+        };
 
         for (const raw of earlierMetadata) {
             const metadata = raw as { autoSelectedTools?: string[] } | undefined;
             if (metadata?.autoSelectedTools) {
-                for (const tool of metadata.autoSelectedTools) {
+                for (const tool of withoutExpandedLargeServers(metadata.autoSelectedTools, servers)) {
                     if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
                         earlierBuiltInTools.push(tool as AnalyzableToolKey);
                     } else if (tool.includes('__')) {
                         // MCP tool format: dnsServerName__toolName
                         const dnsServerName = tool.split('__')[0];
-                        if (enabledServerIdDnsSet.has(dnsServerName)) {
-                            // Add server to selected servers so all its tools get included
-                            selectedMcpServerNames.add(dnsServerName);
-                        }
+                        if (enabledServerIdDnsSet.has(dnsServerName)) addMcpPick(tool);
                     }
                 }
             }
         }
 
         const accumulatedBuiltInTools = mergeAutoSelection(earlierBuiltInTools, req.analysisTools);
-        // When any MCP tool is selected, we'll include ALL tools from that server
-        for (const toolId of req.analysisMcpTools ?? []) selectedMcpServerNames.add(toolId.split('__')[0]);
+        for (const toolId of req.analysisMcpTools ?? []) addMcpPick(toolId);
 
-        // Expand accumulated MCP tools to include all tools from selected servers
+        // Expand accumulated MCP tools: every tool of a selected (small) server, the picked tools of a large one
         for (const mcpTool of req.mcpToolsForAnalysis) {
-            if (selectedMcpServerNames.has(req.toDnsFormat(mcpTool.serverName))) {
+            if (selectedMcpServerNames.has(req.toDnsFormat(mcpTool.serverName)) || pickedLargeServerTools.has(mcpTool.id)) {
                 accumulatedMcpTools.add(mcpTool.id);
             }
         }
@@ -287,7 +349,8 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     let initialActiveTools: string[] | undefined;
     if (req.catalog) {
         const catalog = new Set(req.catalog);
-        const loaded = earlierLoadedTools(earlierMetadata, catalog).filter(name => !effectiveToolKeys.includes(name));
+        const servers = mcpServers(req.mcpToolsForAnalysis, req.toDnsFormat);
+        const loaded = earlierLoadedTools(earlierMetadata.map(m => withoutExpandedLoadedTools(m, servers)), catalog).filter(name => !effectiveToolKeys.includes(name));
         if (loaded.length > 0) console.log('[AutoToolSelection] Tools loaded on earlier turns kept active:', loaded);
         initialActiveTools = buildInitialActiveTools([...effectiveToolKeys, ...loaded], catalog, req.ptc(), { headless: req.headless });
     }

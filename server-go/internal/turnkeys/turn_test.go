@@ -294,3 +294,46 @@ func TestTurnChildEnv(t *testing.T) {
 		t.Fatalf("env = %v", env)
 	}
 }
+
+// A large MCP server sends only its picked tools; a small one comes whole;
+// a row that named a large server whole (the old rule) carries none of it
+// (Discord: kenton).
+func TestKeysLargeServerPicksOnly(t *testing.T) {
+	e := newTurnEnv(t)
+	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{}')`)
+	var big []*jsonx.Object
+	var all []string
+	for i := 0; i < 150; i++ {
+		n := "t" + strings.Repeat("x", i%3) + string(rune('a'+i%26)) + strings.Repeat("y", i/26)
+		big = append(big, tool(n))
+		all = append(all, mcpclient.ToolID("big", n))
+	}
+	old, _ := json.Marshal(map[string]any{"autoSelectedTools": append([]string{"Bash"}, all...), "loadedTools": append([]string{"Bash"}, all...)})
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m1','t1',1,?)`, string(old))
+	e.exec(t, `INSERT INTO chat_messages VALUES ('m2','t1',2,?)`, `{"autoSelectedTools":["`+all[7]+`"],"loadedTools":["`+all[7]+`"]}`)
+	e.snap = &mcpclient.Snapshot{Seq: 3, Servers: []mcpclient.ServerState{
+		{Name: "big", Tools: big},
+		{Name: "small", Tools: []*jsonx.Object{tool("a"), tool("b")}},
+	}}
+	catalog := append([]string{"Bash", "BashOutput", "KillShell", "ToolSearch", "small__a", "small__b"}, all...)
+	res, err := e.svc.Keys(context.Background(), KeysRequest{
+		ThreadID: "t1", ToolKeys: anys("__auto__"), Auto: true, AnalysisTools: anys(),
+		AnalysisMcpTools: anys(all[2], "small__a"), EnabledMCPServerIDs: anys("big", "small"), MCPSeq: 3, Catalog: catalog,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Bash", all[2], all[7], "small__a", "small__b"}
+	if !reflect.DeepEqual(res.EffectiveToolKeys, want) {
+		t.Fatalf("eff = %v\nwant %v", res.EffectiveToolKeys, want)
+	}
+	n := 0
+	for _, a := range res.InitialActiveTools {
+		if strings.HasPrefix(a, "big__") {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d big tools active: %v", n, res.InitialActiveTools)
+	}
+}
