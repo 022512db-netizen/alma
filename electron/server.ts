@@ -9149,6 +9149,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 .trim();
         const leads = new LeadService({
             file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json'),
+            apiUrl: () => (this.port ? this.getApiBaseUrl() : ''),
             host: {
                 thread: threadId => {
                     const t = databaseService.getThreadById(threadId);

@@ -523,7 +523,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					flip.Done()
 				})
 			})
-			ph := i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName())
+			ph := a.leadHerdrPlaceholder(i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName()), sel) // lead_ui.go
 			ta := ui.TextAreaBase(c.Key("ta"), &d.text).Lines(1, 9).MinHeight(44).FillWidth().
 				Placeholder(ph).Label(ph).
 				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5). // Alma's message size; Font Size zooms both

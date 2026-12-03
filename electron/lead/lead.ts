@@ -33,6 +33,7 @@ import {
     type LeadOpen,
     type ParsedRef,
 } from './core';
+import { installLeadHooks, leadHookRefusal, leadModeNote, syncPaneMarkers } from './hook';
 
 export class LeadError extends Error {
     constructor(
@@ -112,7 +113,7 @@ interface HandoffRec {
 }
 
 interface Store {
-    version: 1;
+    version: 2;
     leads: Record<string, LeadRec>;
     handoffs: HandoffRec[];
 }
@@ -173,10 +174,19 @@ export interface LeadServiceOptions {
     host: LeadHost;
     now?: () => number;
     tickMs?: number;
+    /** This Alma's API URL, which a herdr lead's tool-call hook asks (hook.ts). Without it herdr chats have no lead mode gate. */
+    apiUrl?: () => string;
+    /** Where the hook and the lead-mode markers live (default: beside `file`). */
+    hookDir?: string;
+    /** The home whose Claude Code and Codex get the hook (default: the user's); null = do not install. */
+    hookHome?: string | null;
 }
 
 export class LeadService {
-    private store: Store = { version: 1, leads: {}, handoffs: [] };
+    private store: Store = { version: 2, leads: {}, handoffs: [] };
+    /** Lead mode notes waiting for a herdr chat to be idle (ref → text). */
+    private pendingNotes = new Map<string, string>();
+    private hooksInstalled = false;
     private live = new Map<string, Live>();
     /** When a herdr thread was last asked to start or given a message. */
     private freshAt = new Map<string, number>();
@@ -201,8 +211,11 @@ export class LeadService {
     private load(): void {
         try {
             const raw = JSON.parse(fs.readFileSync(this.options.file, 'utf8')) as Partial<Store>;
-            if (raw && typeof raw === 'object' && raw.leads && typeof raw.leads === 'object')
-                this.store = { version: 1, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };
+            if (raw && typeof raw === 'object' && raw.leads && typeof raw.leads === 'object') {
+                this.store = { version: 2, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };
+                // Version 1 marked every lead active, herdr chats included, before a herdr chat had lead mode.
+                if ((raw.version as number) !== 2) for (const l of Object.values(this.store.leads)) if (l.ref.startsWith('herdr:')) l.active = false;
+            }
         } catch (err) {
             if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') console.warn('[lead] load:', err instanceof Error ? err.message : err);
         }
@@ -229,6 +242,7 @@ export class LeadService {
 
     start(): void {
         if (this.tick) return;
+        this.syncHerdrLeadMode();
         this.tick = setInterval(() => void this.sweep(), this.options.tickMs ?? TICK_MS);
         this.tick.unref?.();
     }
@@ -303,7 +317,8 @@ export class LeadService {
         let l = this.store.leads[ref];
         if (!l) {
             const d = this.describe(p);
-            l = { ref, title: title || d.title, goal: '', active: true, createdAt: this.now(), updatedAt: this.now(), children: [] };
+            // Lead mode is switched on only by start; a chat that just starts threads keeps its tools.
+            l = { ref, title: title || d.title, goal: '', active: false, createdAt: this.now(), updatedAt: this.now(), children: [] };
             this.store.leads[ref] = l;
         }
         return l;
@@ -350,25 +365,99 @@ export class LeadService {
     startLead(b: Record<string, unknown>): LeadInfo {
         const { ref, p } = this.ref(b.ref);
         if (p.kind === 'alma' && !this.host.thread(p.threadId)) throw new LeadError(404, 'Thread not found');
+        if (p.kind === 'herdr' && p.computerId) throw new LeadError(400, "a chat on another computer is put in lead mode by that computer's Alma");
         const l = this.ensureLead(ref, p, typeof b.title === 'string' ? b.title.trim() : undefined);
+        const was = l.active;
         l.active = true;
         if (typeof b.goal === 'string' && b.goal.trim()) l.goal = b.goal.trim().slice(0, 4000);
         l.updatedAt = this.now();
         this.save();
+        if (p.kind === 'herdr' && !was) this.herdrLeadModeChanged(ref, true, b.self === true);
         this.changed(ref);
         return this.info(l);
     }
 
+    /** Lead mode off: the chat has all its tools again; its threads stay listed and keep reporting. */
     stopLead(b: Record<string, unknown>): LeadInfo {
-        const { ref } = this.ref(b.ref);
+        const { ref, p } = this.ref(b.ref);
         const l = this.leadOf(ref);
         if (!l) throw new LeadError(404, 'not a lead');
+        const was = l.active;
         l.active = false;
         l.updatedAt = this.now();
-        this.pendingReports.delete(ref);
         this.save();
+        if (p.kind === 'herdr' && was) this.herdrLeadModeChanged(ref, false, b.self === true);
         this.changed(ref);
         return this.info(l);
+    }
+
+    // ── Lead mode in herdr chats (hook.ts) ───────────────────────────
+
+    private get hookDir(): string {
+        return this.options.hookDir ?? path.dirname(this.options.file);
+    }
+
+    /** The local herdr chats in lead mode get markers; the hook is installed once one does. */
+    private syncHerdrLeadMode(): void {
+        const url = this.options.apiUrl?.();
+        if (!url) return;
+        const want = new Map<string, string>();
+        for (const l of Object.values(this.store.leads)) {
+            const p = l.active ? parseRef(l.ref) : null;
+            if (p?.kind === 'herdr' && !p.computerId) want.set(p.pane, url);
+        }
+        try {
+            if (want.size && !this.hooksInstalled && this.options.hookHome !== null) {
+                installLeadHooks(this.hookDir, this.options.hookHome ?? undefined);
+                this.hooksInstalled = true;
+            }
+            syncPaneMarkers(this.hookDir, want);
+        } catch (err) {
+            console.warn('[lead] lead mode markers:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    private herdrLeadModeChanged(ref: string, on: boolean, self: boolean): void {
+        this.syncHerdrLeadMode();
+        if (self) return;
+        // On then off before the chat heard either: it needs neither.
+        if (this.pendingNotes.has(ref)) this.pendingNotes.delete(ref);
+        else this.pendingNotes.set(ref, leadModeNote(on));
+        void this.deliverNotes();
+    }
+
+    private notesInFlight: Promise<void> | null = null;
+
+    /** One delivery at a time: a sweep during startLead's send must not type the note twice. */
+    private deliverNotes(): Promise<void> {
+        if (!this.notesInFlight)
+            this.notesInFlight = this.deliverNotesOnce().finally(() => {
+                this.notesInFlight = null;
+            });
+        return this.notesInFlight;
+    }
+
+    private async deliverNotesOnce(): Promise<void> {
+        for (const [ref, text] of [...this.pendingNotes]) {
+            const l = this.leadOf(ref);
+            if (!l) {
+                this.pendingNotes.delete(ref);
+                continue;
+            }
+            if (await this.tellLead(l, text)) {
+                if (this.pendingNotes.get(ref) === text) this.pendingNotes.delete(ref);
+            }
+        }
+    }
+
+    /**
+     * The PreToolUse hook's question for a herdr chat (`pane` on this
+     * computer): null when the call may run, else why not. Only a chat in
+     * lead mode is limited.
+     */
+    gate(pane: string, payload: unknown): string | null {
+        if (!pane || this.store.leads[herdrRef(pane)]?.active !== true) return null;
+        return leadHookRefusal(payload);
     }
 
     setGoal(b: Record<string, unknown>): LeadInfo {
@@ -684,7 +773,7 @@ export class LeadService {
         this.setLive(ref, state, reply, pane?.turn_title || undefined);
     }
 
-    /** Refreshes every listed thread's state; reports stops to active leads. */
+    /** Refreshes every listed thread's state; reports stops to their leads. */
     async sweep(): Promise<void> {
         if (this.ticking) return;
         this.ticking = true;
@@ -710,6 +799,8 @@ export class LeadService {
             }
             for (const ref of touched) this.changed(ref);
             await this.deliverReports();
+            this.syncHerdrLeadMode();
+            if (this.pendingNotes.size) await this.deliverNotes();
         } finally {
             this.ticking = false;
         }
@@ -724,7 +815,6 @@ export class LeadService {
         if (finishedClass(state) === finishedClass(c.reportedState)) return;
         if (c.reportedState && state === 'idle') return; // a told "done" that the user looked at
         c.reportedState = state;
-        if (!l.active) return;
         const pend = this.pendingReports.get(l.ref) ?? { refs: new Set<string>(), since: this.now() };
         pend.refs.add(c.ref);
         this.pendingReports.set(l.ref, pend);
@@ -734,7 +824,7 @@ export class LeadService {
         let dirty = false;
         for (const [leadRef, pend] of this.pendingReports) {
             const l = this.leadOf(leadRef);
-            if (!l || !l.active) {
+            if (!l) {
                 this.pendingReports.delete(leadRef);
                 continue;
             }

@@ -176,6 +176,10 @@ fun AgentPaneView(paneID: String) {
     val feed = remember(paneID) { AgentScreenFeed() }
 
     val agents = app.agents(computer)
+    // Leads (docs/lead.md): the chat polls it; the title menu switches Lead mode.
+    val lead = remember(paneID) { me.yetone.alma.lead.LeadLinksModel("herdr:" + paneID) }
+    // Lead mode as last switched in the menu, until the server agrees.
+    var leadOverride by remember(paneID) { mutableStateOf<Boolean?>(null) }
     val live = agents?.snapshot?.pane(paneID)
     LaunchedEffect(live) { if (live != null) lastPane = live }
     // A chat a card started: its title menu opens the board.
@@ -259,7 +263,7 @@ fun AgentPaneView(paneID: String) {
                                     me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer,
                                     androidx.compose.ui.platform.LocalUriHandler provides uris,
                                 ) {
-                                    AgentChatView(app, agents, pane, lightbox, findRequest, fileQuote, onFileQuote = { fileQuote = it }) { mode = AgentPaneMode.Screen }
+                                    AgentChatView(app, agents, pane, lead, lightbox, findRequest, fileQuote, onFileQuote = { fileQuote = it }) { mode = AgentPaneMode.Screen }
                                 }
                             }
                             AgentPaneMode.Screen -> AgentScreenView(
@@ -387,6 +391,18 @@ fun AgentPaneView(paneID: String) {
                                     if (pane.opensInChat) {
                                         add(MenuItem.Divider)
                                         add(MenuItem(me.yetone.alma.lead.LeadL.handOff, "arrow.uturn.forward", enabled = agents.connected) { handOff = true })
+                                        // The agent is told, and its tools that do the work are refused while it is on.
+                                        val leadOn = leadOverride ?: (lead.links?.lead?.active == true)
+                                        add(MenuItem(me.yetone.alma.lead.LeadL.leadMode, "arrow.triangle.branch", checked = leadOn, enabled = agents.connected) {
+                                            val b = agents.backend
+                                            val on = !leadOn
+                                            leadOverride = on
+                                            prScope.launch {
+                                                val api = me.yetone.alma.networking.LeadApi(b)
+                                                lead.call { if (on) api.start(lead.ref) else api.stop(lead.ref) }
+                                                leadOverride = null
+                                            }
+                                        })
                                     }
                                 },
                                 alignment = Alignment.TopEnd,
@@ -532,7 +548,10 @@ private const val bottomSlackDp = 60
 
 @Composable
 private fun AgentChatView(
-    app: AppModel, agents: AgentsModel, pane: HerdrPane, lightbox: Lightbox, findRequest: Int = 0,
+    app: AppModel, agents: AgentsModel, pane: HerdrPane,
+    /** The page's lead links ("herdr:<pane>"), polled here while the chat is up. */
+    lead: me.yetone.alma.lead.LeadLinksModel,
+    lightbox: Lightbox, findRequest: Int = 0,
     /** A passage picked in the pane's Files (AgentFileQuote): a quote goes
      *  over the composer, a reference beside its files. */
     fileQuote: AgentFileQuote? = null,
@@ -543,7 +562,6 @@ private fun AgentChatView(
     val computer = LocalHerdrComputer.current
     // Leads (docs/lead.md): the threads this chat leads, who led it, where
     // it was handed off; asked of the computer the pane is on.
-    val lead = remember(pane.id) { me.yetone.alma.lead.LeadLinksModel("herdr:" + pane.id) }
     me.yetone.alma.lead.LeadPoll(lead, agents.backend)
     val openLead: (me.yetone.alma.networking.LeadOpen) -> Unit = { o -> me.yetone.alma.lead.leadOpen(app, o, computer) }
     val latestPane by rememberUpdatedState(pane)
@@ -1001,7 +1019,7 @@ private fun AgentChatView(
             val swarm = remember(pane.id) { AgentSwarmModel(pane.id) }
             AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter))
             // The threads this chat leads, if any: a strip that opens the lead's panel.
-            me.yetone.alma.lead.LeadBar(lead, agents.backend, alma = false, onOpen = openLead, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
+            me.yetone.alma.lead.LeadBar(lead, agents.backend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
             // The agent's last message, when the turn ended on it: what the
             // reply chips offer to answer.
             val lastReply = model.items.let { items ->
@@ -1014,7 +1032,7 @@ private fun AgentChatView(
                 AgentComposer(
                     agents, pane, model, lightbox,
                     offline = !agents.connected,
-                    placeholder = "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
+                    placeholder = if (lead.links?.lead?.active == true) me.yetone.alma.lead.LeadL.placeholder else "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
                     replies = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) emptyList() else AgentReplies.chips(suggestion, lastReply),
                     ships = pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
                     focusRequest = composerFocus,

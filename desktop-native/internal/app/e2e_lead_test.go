@@ -309,8 +309,8 @@ func TestE2ELeadAlma(t *testing.T) {
 }
 
 // TestE2ELeadHerdr: a herdr chat that leads threads and was continued
-// from an Alma chat: banners and strip, the panel (no Lead mode), Hand
-// off… from the sidebar's menu.
+// from an Alma chat: banners and strip, the panel with Lead mode (it is a
+// chat on this computer), Hand off… and Lead mode in the sidebar's menu.
 func TestE2ELeadHerdr(t *testing.T) {
 	t.Setenv("ALMA_E2E_URL", "") // the fake herdr host only
 	for _, dark := range []bool{false, true} {
@@ -343,8 +343,12 @@ func TestE2ELeadHerdr(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.until(t, "the panel", func() bool { return tt.HasText("Fix the flaky upload test") && tt.HasText("Archived (1)") })
-			if tt.HasText("Lead mode") {
-				t.Errorf("Lead mode on a herdr chat's panel")
+			if !tt.HasText("Lead mode") {
+				t.Errorf("no Lead mode on a herdr chat's panel")
+			}
+			// In lead mode: the composer asks for the goal.
+			if !tt.HasText("Describe the goal — the lead splits it into threads") {
+				t.Errorf("no lead placeholder in the herdr composer")
 			}
 			// A card hovered: its ⋯.
 			if r, ok := tt.Find("Bump dependencies"); ok {
@@ -371,6 +375,9 @@ func TestE2ELeadHerdr(t *testing.T) {
 				e.idle(500 * time.Millisecond)
 			}
 			if tt.HasText("Hand off…") {
+				if !tt.HasText("Lead mode") {
+					t.Errorf("no Lead mode in the herdr chat's menu")
+				}
 				shot(t, tt, "lead-herdr-menu-"+scheme)
 				if err := tt.Click("Hand off…"); err != nil {
 					t.Fatal(err)

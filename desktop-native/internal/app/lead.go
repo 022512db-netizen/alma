@@ -115,6 +115,16 @@ func leadHerdrRef(hostID string, remote bool, pane string) string {
 	return "herdr:" + pane
 }
 
+// leadModeRef reports whether ref can have lead mode: an Alma chat, or a
+// herdr chat on this computer (one on another is switched by that one's Alma).
+func leadModeRef(ref string) bool {
+	if strings.HasPrefix(ref, "alma:") {
+		return true
+	}
+	rest, ok := strings.CutPrefix(ref, "herdr:")
+	return ok && rest != "" && !strings.Contains(rest, "/")
+}
+
 // leadSelRef is the herdr chat view's ref.
 func leadSelRef(sel *hdcSel) string {
 	if sel == nil {
@@ -350,7 +360,7 @@ func (a *App) leadSetInfo(ref string, li *api.LeadInfo) {
 
 // ---- Actions ----
 
-// leadSetMode turns lead mode on or off for an Alma chat.
+// leadSetMode turns lead mode on or off for an Alma chat or a herdr chat here.
 func (a *App) leadSetMode(ref string, on bool) {
 	c := a.client
 	if c == nil || ref == "" {

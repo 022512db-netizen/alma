@@ -27,8 +27,10 @@ self-hosted workers):
 - In the CLI a lead's threads can also be named `#n` (their number in that lead).
 
 A lead is any conversation: an Alma chat (`alma:<id>`) or a herdr chat
-(`herdr:<pane>`, e.g. Claude Code leading Codex workers). Only an Alma chat
-has **lead mode** (`active`): the tool limits and the lead instructions.
+(`herdr:<pane>`, e.g. Claude Code leading Codex workers). Starting threads
+does not change the conversation; **lead mode** (`active`) is a switch, for
+Alma chats and herdr chats on this computer: the tool limits and the lead
+instructions. Reports reach every lead, in lead mode or not.
 
 ## Storage
 
@@ -36,13 +38,16 @@ has **lead mode** (`active`): the tool limits and the lead instructions.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "leads": { "<leadRef>": { "ref": "", "title": "", "goal": "", "active": true, "createdAt": 0, "updatedAt": 0,
                              "children": [ { "ref": "", "n": 1, "agent": "claude", "computer": null, "title": "", "origin": "spawn",
                                               "brief": "", "createdAt": 0, "archived": false, "lastState": "", "reportedState": "" } ] } },
   "handoffs": [ { "from": "<ref>", "to": "<ref>", "agent": "claude", "computer": null, "title": "", "note": "", "at": 0 } ]
 }
 ```
+
+Version 1 put every lead in lead mode; reading it takes herdr chats out
+(herdr chats had no lead mode then).
 
 ## HTTP API (Node, `electron/lead/`; Go proxies, rows in `noderoutes.json`)
 
@@ -73,8 +78,9 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 |---|---|---|---|
 | GET | `/api/lead/links` | `ref`, `etag?` | `{unchanged:true}` or `{etag, ref, lead: LeadInfo\|null, children: Child[], ledBy: LeadInfo\|null, handoffFrom: LinkRef\|null, handoffTo: LinkRef[]}` — everything a chat view shows. Poll every 2 s while the chat is open. `children` includes archived ones (clients hide them unless asked). |
 | GET | `/api/lead/all` | | `{leads: [{ref, title, goal, active, open, counts:{total, working, needs_you, done}}]}` |
-| POST | `/api/lead/start` | `{ref, goal?, title?}` | `LeadInfo` (turns lead mode on for an Alma chat) |
-| POST | `/api/lead/stop` | `{ref}` | `LeadInfo` (lead mode off; its threads stay listed) |
+| POST | `/api/lead/start` | `{ref, goal?, title?, self?}` | `LeadInfo` (lead mode on, for an Alma chat or a herdr chat on this computer; 400 for one on another computer). A herdr chat is told (typed once it is idle) unless `self` (the chat switched itself, `alma lead start`). |
+| POST | `/api/lead/stop` | `{ref, self?}` | `LeadInfo` (lead mode off; its threads stay listed and keep reporting) |
+| POST | `/api/lead/gate` | header `x-lead-pane`, query `agent`, body: the agent's PreToolUse hook input | text: `allow`, or `deny` and the reason on the next lines. The herdr lead mode hook's question (below). |
 | POST | `/api/lead/goal` | `{ref, goal}` | `LeadInfo` |
 | POST | `/api/lead/spawn` | `{lead, agent?, title, brief, computer?, cwd?, workspace?, projectId?, model?}` | `Child` (201). `agent` defaults to the user's coding agent when a folder is given, else `alma`. |
 | POST | `/api/lead/send` | `{child, text, lead?}` | `{ok:true, steered?:bool}`; 409 when the herdr chat is mid-turn. |
@@ -92,7 +98,7 @@ State mapping:
 
 ### Report back
 
-A monitor checks the active leads' unarchived threads every 5 s. When one
+A monitor checks every lead's unarchived threads every 5 s. When one
 moves into `done`, `needs_you`, `error` or `stopped` and that state was not
 already handed to the lead (by `wait`), the lead gets one message listing the
 threads that stopped and their last replies (several stops within 8 s go in
@@ -124,6 +130,34 @@ alma lead handoff [--to alma|claude|codex|pi|agy] [--computer <name>] [--cwd <di
 - The `lead` skill is always loaded; it tells the model to plan, delegate, follow up and report, never to do the work itself.
 - Its threads start in the lead's project (folder) unless told otherwise.
 
+## Lead mode (herdr chats)
+
+Alma cannot take tools away from Claude Code or Codex, so lead mode there is
+a note plus a gate (`electron/lead/hook.ts`):
+
+- **Note.** Switching it from a client types a short note into the chat once
+  it is idle: lead mode on (start threads with `alma lead spawn`, follow
+  up, report; do not edit files or run programs) or off. A switch and its
+  undo before the chat heard either send nothing.
+- **Gate.** `<userData>/leads/lead-gate.sh` is registered once as a
+  PreToolUse hook (`matcher: "*"`) in `~/.claude/settings.json` and
+  `~/.codex/hooks.json`, when those agents are set up. It is inert in every
+  chat but those in lead mode: it finds the chat's pane (`HERDR_PANE_ID`,
+  or `hc:$HC_TERMINAL_ID`), looks for `<userData>/leads/panes/<pane>` (the
+  pane id with bytes outside `[A-Za-z0-9._-]` as `_`, holding this Alma's
+  URL) and exits 0 at once when there is none. Otherwise it asks
+  `/api/lead/gate`; on `deny` it prints the reason and exits 2, which
+  refuses the call. Alma unreachable → allowed (a chat is never stuck).
+- **Allowed** in lead mode: the shell, for `alma …` and text filters (as
+  for an Alma lead), `Skill`, `WebSearch`, `WebFetch`, `AskUserQuestion`,
+  `TodoWrite`, `Task*`, `ToolSearch`, plan mode; Codex's `shell` /
+  `exec_command` (checked the same way), `web_search`, `update_plan`.
+  Everything else (edits, writes, MCP tools, subagents) is refused.
+- Agents read their hooks when a session starts: a chat already running
+  when the hook is first installed has only the note until it restarts.
+  Codex runs a new hook once the user trusts it (its `/hooks` review);
+  Alma does not trust it for them. pi and agy get the note only.
+
 ## Clients
 
 All three clients (desktop `desktop-native`, iOS, Android) show the same:
@@ -133,7 +167,8 @@ All three clients (desktop `desktop-native`, iOS, Android) show the same:
    needs-you in the primary color, done a small check), then
    `3 threads · 1 needs you`. Click opens the Lead panel.
 2. **Lead panel** (desktop: the right panel; mobile: a sheet): the goal
-   (editable), Lead mode switch (Alma chats), then one card per thread:
+   (editable), Lead mode switch (Alma chats and herdr chats on this
+   computer), then one card per thread:
    agent mark and title; `agent · computer · state · 3m`; the last reply in
    two muted lines. Click opens the thread; menu: Open, Archive. Archived
    ones fold under "Archived (n)".
@@ -144,8 +179,9 @@ All three clients (desktop `desktop-native`, iOS, Android) show the same:
    real modal with Agent (Alma, Claude Code, Codex, pi, agy — the installed
    ones), Computer (this one and the paired ones), Folder (prefilled; only
    for coding agents), and a note. Hand off opens the new conversation.
-5. **New lead**: in the new-chat menu (Alma chats) and **Lead mode** in an
-   Alma chat's menu. A lead chat's composer placeholder: "Describe the
-   goal — the lead splits it into threads".
+5. **New lead**: in the new-chat menu (Alma chats), and **Lead mode** in
+   the menu of an Alma chat and of a herdr chat on this computer. A chat in
+   lead mode has the composer placeholder "Describe the goal — the lead
+   splits it into threads".
 
 Monochrome; the primary color only for what is about the person (needs you).

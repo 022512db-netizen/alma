@@ -876,7 +876,7 @@ fun ChatView(
             ) {
                 Column {
                     // The threads this chat leads: a strip that opens the lead's panel.
-                    if (lead != null) LeadBar(lead, leadBackend, alma = true, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
+                    if (lead != null) LeadBar(lead, leadBackend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
                     ComposerView(model)
                 }
             }

@@ -1791,6 +1791,17 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					s.ctxMenu = nil
 					a.leadHandoffOpen(leadHerdrRef(m.handoffHost, m.handoffRemote, m.handoff)) // lead_handoff.go
 				}
+				if ref := leadHerdrRef(m.handoffHost, m.handoffRemote, m.handoff); leadModeRef(ref) {
+					on := a.leadActive(ref)
+					if sbMenuItem(c, p, "lead-mode", leadIcMark, p.Foreground, i18n.T("lead.mode", "Lead mode"), p.Foreground, func() {
+						if on {
+							ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+						}
+					}).Clicked() && open {
+						s.ctxMenu = nil
+						a.leadSetMode(ref, !on)
+					}
+				}
 			}
 			if sbMenuItem(c, p, "rename", hdsIPencil, p.Foreground, renameL, p.Foreground, nil).Clicked() && open {
 				s.ctxMenu = nil

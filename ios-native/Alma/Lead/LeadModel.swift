@@ -96,7 +96,7 @@ final class LeadModel {
         return await act { try await $0.setGoal(ref: ref, goal: goal) }
     }
 
-    /// Lead mode on or off (Alma chats).
+    /// Lead mode on or off (Alma chats, herdr chats).
     @discardableResult
     func setLeadMode(_ on: Bool) async -> Bool {
         let ref = self.ref
@@ -104,6 +104,22 @@ final class LeadModel {
             if on { try await api.start(ref: ref) } else { try await api.stop(ref: ref) }
         }
     }
+
+    /// Lead mode for `ref` from a menu, when the chat may not be on screen
+    /// (a herdr chat showing its terminal): the model takes the chat's
+    /// server and ref if it has none yet.
+    @discardableResult
+    func setLeadMode(_ on: Bool, ref: String, backend: any Backend) async -> Bool {
+        if self.backend == nil || self.ref != ref {
+            if ref != self.ref { links = nil }
+            self.backend = backend
+            self.ref = ref
+        }
+        return await setLeadMode(on)
+    }
+
+    /// Lead mode as the server last said.
+    var leadModeOn: Bool { links?.lead?.active == true }
 
     @discardableResult
     func archive(_ child: LeadChild, _ archived: Bool = true) async -> Bool {

@@ -89,7 +89,7 @@ class LeadShotTest {
                         Spacer(Modifier.height(8.dp))
                         LeadBanners(model.links, {})
                         Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { LeadStrip(model.links!!) {} }
-                        LeadPanel(model, LeadApi(Computer), alma = true, onOpen = {}, Modifier.fillMaxWidth().weight(1f))
+                        LeadPanel(model, LeadApi(Computer), modeSwitch = true, onOpen = {}, Modifier.fillMaxWidth().weight(1f))
                     }
                 }
             }

@@ -35,4 +35,14 @@ export function registerLeadRoutes(app: Application, leads: LeadService): void {
     route('post', '/api/lead/attach', req => leads.attach(body(req)));
     route('post', '/api/lead/archive', req => leads.archive(body(req)));
     route('post', '/api/lead/handoff', req => leads.handoff(body(req)));
+    // A herdr chat's PreToolUse hook (hook.ts): plain `allow`, or `deny` and the reason on the next line.
+    app.post('/api/lead/gate', (req: Request, res: Response) => {
+        let why: string | null = null;
+        try {
+            why = leads.gate(String(req.get('x-lead-pane') ?? '').trim(), req.body);
+        } catch (err) {
+            console.warn('[lead] gate', err);
+        }
+        res.type('text/plain').send(why ? `deny\n${why}\n` : 'allow\n');
+    });
 }

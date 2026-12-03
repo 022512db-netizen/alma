@@ -6,6 +6,9 @@ import { almaState, herdrState, leadBashRefusal, leadContext, parseRef, reportTe
 import { LeadError, LeadService, type LeadHost } from './lead';
 import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
 import { LEAD_SKILL_BODY } from './skill';
+import { gateScript, installLeadHooks, leadHookRefusal, paneMarkerName, syncPaneMarkers } from './hook';
+import { spawn, spawnSync } from 'child_process';
+import http from 'http';
 
 describe('lead core', () => {
     it('parses references', () => {
@@ -352,5 +355,130 @@ describe('LeadService', () => {
         expect(t.agents.find(a => a.id === 'pi')!.installed).toBe(false);
         expect(t.cwd).toBe('/code/app');
         expect(t.defaultAgent).toBe('claude');
+    });
+
+    it('starts threads from a chat without putting it in lead mode, and still reports to it', async () => {
+        const { f, svc } = make();
+        const child = await svc.spawn({ lead: 'alma:lead1', title: 'Research', brief: 'Find the docs' });
+        expect(svc.isLeadThread('lead1')).toBe(false);
+        f.threads.get(child.open.threadId!)!.state = 'done';
+        await svc.sweep();
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+    });
+
+    it('puts a herdr chat in lead mode: marker, hooks in Claude Code and Codex, a note, and the gate', async () => {
+        const f = fakeHost();
+        f.panes.push({ pane_id: 'w1:p5', agent: 'claude', agent_status: 'idle' });
+        const home = path.join(dir, 'home');
+        fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+        fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+        const other = { matcher: '*', hooks: [{ type: 'command', command: 'other-hook' }] };
+        fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'x', hooks: { PreToolUse: [other], Stop: [other] } }));
+        const hookDir = path.join(dir, 'hooks');
+        const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now, apiUrl: () => 'http://127.0.0.1:1', hookDir, hookHome: home });
+
+        expect(() => svc.startLead({ ref: 'herdr:0123456789abcdef/w9:p1' })).toThrow(LeadError);
+        const info = svc.startLead({ ref: 'herdr:w1:p5' });
+        expect(info.active).toBe(true);
+        expect(fs.readFileSync(path.join(hookDir, 'panes', paneMarkerName('w1:p5')), 'utf8')).toBe('http://127.0.0.1:1\n');
+        const claude = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+        expect(claude.model).toBe('x');
+        expect(claude.hooks.Stop).toEqual([other]);
+        expect(claude.hooks.PreToolUse).toHaveLength(2);
+        expect(claude.hooks.PreToolUse[1].hooks[0].command).toContain('lead-gate.sh');
+        expect(claude.hooks.PreToolUse[1].hooks[0].command).toMatch(/ claude$/);
+        const codex = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
+        expect(codex.hooks.PreToolUse[0].hooks[0].command).toMatch(/lead-gate\.sh' codex$/);
+        await svc.sweep();
+        expect(f.herdrStarts.filter(b => b.pane === 'w1:p5').map(b => String(b.text))).toEqual([expect.stringContaining('Lead mode is on')]);
+
+        expect(svc.gate('w1:p5', { tool_name: 'Edit', tool_input: { file_path: '/a' } })).toContain('not available to a lead');
+        expect(svc.gate('w1:p5', { tool_name: 'Bash', tool_input: { command: 'rm -rf build' } })).toContain('Refused');
+        expect(svc.gate('w1:p5', { tool_name: 'Bash', tool_input: { command: 'alma lead status | head -5' } })).toBeNull();
+        expect(svc.gate('w1:p6', { tool_name: 'Edit' })).toBeNull();
+
+        // Again after a restart: one hook entry each, the marker kept.
+        const again = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now, apiUrl: () => 'http://127.0.0.1:2', hookDir, hookHome: home });
+        again.start();
+        again.stop();
+        expect(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse).toHaveLength(2);
+        expect(fs.readFileSync(path.join(hookDir, 'panes', paneMarkerName('w1:p5')), 'utf8')).toBe('http://127.0.0.1:2\n');
+
+        again.stopLead({ ref: 'herdr:w1:p5' });
+        expect(fs.readdirSync(path.join(hookDir, 'panes'))).toEqual([]);
+        expect(again.gate('w1:p5', { tool_name: 'Edit' })).toBeNull();
+        await again.sweep();
+        expect(f.herdrStarts.filter(b => b.pane === 'w1:p5').map(b => String(b.text)).at(-1)).toContain('Lead mode is off');
+
+        // The chat switching itself (alma lead start) needs no note.
+        const n = f.herdrStarts.length;
+        again.startLead({ ref: 'herdr:w1:p5', self: true });
+        await again.sweep();
+        expect(f.herdrStarts).toHaveLength(n);
+    });
+
+    it('takes herdr chats out of lead mode when reading a version 1 store', () => {
+        const f = fakeHost();
+        const lead = (ref: string) => ({ ref, title: 't', goal: '', active: true, createdAt: 1, updatedAt: 1, children: [] });
+        fs.writeFileSync(path.join(dir, 'leads.json'), JSON.stringify({ version: 1, leads: { 'herdr:w1:p1': lead('herdr:w1:p1'), 'alma:lead1': lead('alma:lead1') }, handoffs: [] }));
+        f.threads.set('lead1', { title: 'L', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+        const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now });
+        expect(svc.isLeadThread('lead1')).toBe(true);
+        expect(svc.gate('w1:p1', { tool_name: 'Edit' })).toBeNull();
+    });
+});
+
+describe('lead mode hook', () => {
+    it('refuses a lead agent the tools that do the work', () => {
+        expect(leadHookRefusal({ tool_name: 'Write', tool_input: {} })).toContain('`Write` is not available');
+        expect(leadHookRefusal({ tool_name: 'mcp__x__y', tool_input: {} })).toContain('not available');
+        expect(leadHookRefusal({ tool_name: 'Skill', tool_input: { skill: 'alma-lead' } })).toBeNull();
+        expect(leadHookRefusal({ tool_name: 'WebSearch', tool_input: {} })).toBeNull();
+        expect(leadHookRefusal({ tool_name: 'Bash', tool_input: { command: 'alma lead spawn "Fix" "fix it"' } })).toBeNull();
+        expect(leadHookRefusal({ tool_name: 'Bash', tool_input: { command: 'echo hi > a.txt' } })).toContain('Refused');
+        // Codex's shell, as an argv.
+        expect(leadHookRefusal({ tool_name: 'shell', tool_input: { command: ['bash', '-lc', 'alma lead wait'] } })).toBeNull();
+        expect(leadHookRefusal({ tool_name: 'shell', tool_input: { command: ['bash', '-lc', 'cargo build'] } })).toContain('`cargo`');
+        expect(leadHookRefusal({ tool_name: 'apply_patch', tool_input: {} })).toContain('not available');
+    });
+
+    it('runs: inert without a marker, refuses with the reason when Alma says deny', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lead hook '));
+        try {
+            const seen: { pane?: string; agent?: string; body?: string }[] = [];
+            const server = http.createServer((req, res) => {
+                let body = '';
+                req.on('data', c => (body += c));
+                req.on('end', () => {
+                    seen.push({ pane: req.headers['x-lead-pane'] as string, agent: new URL(req.url!, 'http://x').searchParams.get('agent') ?? '', body });
+                    res.end(JSON.parse(body).tool_name === 'Edit' ? 'deny\nRefused: no.\nSecond line.\n' : 'allow\n');
+                });
+            });
+            await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+            const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+            const script = installLeadHooks(dir, path.join(dir, 'nohome')).script;
+            expect(fs.readFileSync(script, 'utf8')).toBe(gateScript(dir));
+            const run = (env: Record<string, string>, payload: unknown) =>
+                new Promise<{ status: number | null; stderr: string }>(resolve => {
+                    // spawnSync would block the server answering in this process.
+                    const cp = spawn('sh', [script, 'codex'], { env: { PATH: process.env.PATH!, ...env } as unknown as NodeJS.ProcessEnv });
+                    let stderr = '';
+                    cp.stderr.on('data', (d: Buffer) => (stderr += d));
+                    cp.on('close', status => resolve({ status, stderr }));
+                    cp.stdin.end(JSON.stringify(payload));
+                });
+            expect(await run({ HERDR_PANE_ID: 'w1:p5' }, { tool_name: 'Edit' })).toEqual({ status: 0, stderr: '' });
+            expect(seen).toHaveLength(0);
+            syncPaneMarkers(dir, new Map([['hc:t7', url]]));
+            expect(await run({ HC_TERMINAL_ID: 't7' }, { tool_name: 'Edit' })).toEqual({ status: 2, stderr: 'Refused: no.\nSecond line.\n' });
+            expect(await run({ HC_TERMINAL_ID: 't7' }, { tool_name: 'Skill' })).toEqual({ status: 0, stderr: '' });
+            expect(seen[0]).toMatchObject({ pane: 'hc:t7', agent: 'codex' });
+            server.close();
+            // Alma gone: the chat is not stuck.
+            expect(spawnSync('sh', [script], { env: { PATH: process.env.PATH!, HC_TERMINAL_ID: 't7' } as unknown as NodeJS.ProcessEnv, input: '{"tool_name":"Edit"}' }).status).toBe(0);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

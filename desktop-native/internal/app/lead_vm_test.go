@@ -43,6 +43,12 @@ func TestLeadRefs(t *testing.T) {
 	if tid, _, pane := leadOpenTarget(api.LeadOpen{}); tid != "" || pane != "" {
 		t.Fatal("open nothing")
 	}
+
+	for ref, want := range map[string]bool{"alma:t1": true, "herdr:w1:p3": true, "herdr:hc:7": true, "herdr:ab12/w1:p3": false, "herdr:": false, "": false} {
+		if leadModeRef(ref) != want {
+			t.Errorf("leadModeRef(%q) = %v", ref, !want)
+		}
+	}
 }
 
 func TestLeadStripModel(t *testing.T) {

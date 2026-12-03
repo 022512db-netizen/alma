@@ -175,12 +175,13 @@ fun LeadDot(state: String, size: Dp = 7.dp) {
 // ---- The strip ----
 
 /** The strip and its panel, over a chat's composer, while the chat leads a
- *  thread that isn't archived. [alma]: an Alma chat, which has Lead mode. */
+ *  thread that isn't archived. [modeSwitch]: the panel has the Lead mode
+ *  switch (Alma chats, herdr chats). */
 @Composable
 fun LeadBar(
     model: LeadLinksModel,
     backend: Backend?,
-    alma: Boolean,
+    modeSwitch: Boolean,
     onOpen: (LeadOpen) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -195,7 +196,7 @@ fun LeadBar(
     }
     if (open && backend != null) {
         IosSheet(onDismiss = { open = false }, page = true) {
-            LeadPanel(model, LeadApi(backend), alma, onOpen = { o -> open = false; onOpen(o) }, Modifier.fillMaxWidth().fillMaxHeight(0.94f))
+            LeadPanel(model, LeadApi(backend), modeSwitch, onOpen = { o -> open = false; onOpen(o) }, Modifier.fillMaxWidth().fillMaxHeight(0.94f))
         }
     }
 }
@@ -233,7 +234,7 @@ fun LeadStrip(links: LeadLinks, onOpen: () -> Unit) {
 // ---- The panel ----
 
 @Composable
-fun LeadPanel(model: LeadLinksModel, api: LeadApi, alma: Boolean, onOpen: (LeadOpen) -> Unit, modifier: Modifier = Modifier) {
+fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: (LeadOpen) -> Unit, modifier: Modifier = Modifier) {
     val l = model.links ?: return
     val scope = rememberCoroutineScope()
     val leadRef = l.lead?.ref ?: model.ref
@@ -243,7 +244,7 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, alma: Boolean, onOpen: (LeadO
         Unit
     }
     LazyColumn(modifier.imePadding()) {
-        item("head") { LeadPanelHead(model, l, api, alma) }
+        item("head") { LeadPanelHead(model, l, api, modeSwitch) }
         items(l.shown, key = { it.ref }) { c -> LeadCard(c, onOpen = { onOpen(c.open) }, onArchive = { archive(c) }) }
         val archived = l.archived
         if (archived.isNotEmpty()) {
@@ -275,7 +276,7 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, alma: Boolean, onOpen: (LeadO
 }
 
 @Composable
-private fun LeadPanelHead(model: LeadLinksModel, l: LeadLinks, api: LeadApi, alma: Boolean) {
+private fun LeadPanelHead(model: LeadLinksModel, l: LeadLinks, api: LeadApi, modeSwitch: Boolean) {
     val scope = rememberCoroutineScope()
     val lead = l.lead
     val muted = Theme.Palette.mutedForeground
@@ -312,7 +313,7 @@ private fun LeadPanelHead(model: LeadLinksModel, l: LeadLinks, api: LeadApi, alm
                 }
             }
         }
-        if (alma) {
+        if (modeSwitch) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                 T(LeadL.leadMode, sysFont(15), Theme.Palette.foreground, modifier = Modifier.weight(1f))
                 val on = lead?.active == true

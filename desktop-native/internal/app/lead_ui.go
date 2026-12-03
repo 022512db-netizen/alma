@@ -198,7 +198,7 @@ func (a *App) leadBannerRow(c *ui.Context, p *theme.Palette, bn leadBanner) {
 // ---- The panel ----
 
 // leadPanel is the right panel of the conversation whose strip was
-// clicked: the goal, Lead mode (Alma chats), a card a thread, the archived
+// clicked: the goal, Lead mode (Alma chats, herdr chats here), a card a thread, the archived
 // ones folded. It closes with its X, Esc, the strip, or when its
 // conversation leaves the screen.
 func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
@@ -256,7 +256,7 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c.Key("col")).FillWidth().Padding(0, 9.75, 19.5, 9.75).Children(func() {
 			a.leadGoalView(c, p, r, li)
-			if strings.HasPrefix(r.ref, "alma:") {
+			if leadModeRef(r.ref) {
 				ui.Row(c.Key("mode")).Height(36).Padding(0, 6.5).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, i18n.T("lead.mode", "Lead mode")).FontSize(mgText).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).TextAlign(ui.Start)
 					if sSwitch(c, p, i18n.T("lead.mode", "Lead mode"), li.Active) && !r.modeBusy {
@@ -460,6 +460,14 @@ func (a *App) leadCardMenu(c *ui.Context, p *theme.Palette, r *leadRef) {
 // leadPlaceholder is a lead chat's empty composer.
 func (a *App) leadPlaceholder(ph, key string, home bool) string {
 	if home || key == "" || !a.leadActive(leadAlmaRef(key)) {
+		return ph
+	}
+	return i18n.T("lead.placeholder", "Describe the goal — the lead splits it into threads")
+}
+
+// leadHerdrPlaceholder is a herdr chat's empty composer in lead mode.
+func (a *App) leadHerdrPlaceholder(ph string, sel *hdcSel) string {
+	if !a.leadActive(leadSelRef(sel)) {
 		return ph
 	}
 	return i18n.T("lead.placeholder", "Describe the goal — the lead splits it into threads")

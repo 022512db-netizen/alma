@@ -184,7 +184,7 @@ struct LeadBanners: View {
 
 struct LeadSheet: View {
     let model: LeadModel
-    /// Lead mode is an Alma chat's.
+    /// Lead mode: Alma chats and herdr chats.
     let allowsLeadMode: Bool
     /// Opens a thread; the sheet goes first.
     let open: (LeadChild) -> Void

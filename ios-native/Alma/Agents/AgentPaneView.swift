@@ -57,6 +57,10 @@ struct AgentPaneView: View {
     @State private var lastPane: HerdrPane?
     /// Hand off…: the chat goes on with another agent (docs/lead.md).
     @State private var handOffShown = false
+    /// The threads this chat leads, and its Lead mode (the chat polls it).
+    @State private var lead = LeadModel()
+    /// Lead mode as last switched in the menu, until the server agrees.
+    @State private var leadModeOverride: Bool?
 
     enum Mode { case chat, screen }
 
@@ -94,7 +98,7 @@ struct AgentPaneView: View {
             Group {
                 switch current {
                 case .chat:
-                    AgentChatView(agents: agents, pane: pane, findRequest: findRequest, fileQuote: $fileQuote) { withAnimation(Motion.snappy) { mode = .screen } }
+                    AgentChatView(agents: agents, pane: pane, lead: lead, findRequest: findRequest, fileQuote: $fileQuote) { withAnimation(Motion.snappy) { mode = .screen } }
                         .id(pane.id).transition(.blurReplace)
                         // A tapped link opens in the phone's browser; the
                         // message's long-press menu can open it on the
@@ -313,9 +317,27 @@ extension AgentPaneView {
                     handOffShown = true
                 }
                 .disabled(!agents.connected)
+                Toggle(isOn: leadMode) {
+                    Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
+                }
+                .disabled(!agents.connected)
             }
         }
         .tint(Theme.Text.primary)
+    }
+
+    /// Lead mode (docs/lead.md, herdr chats): the agent is told, and its
+    /// tools that do the work are refused while it is on.
+    private var leadMode: Binding<Bool> {
+        Binding(get: { leadModeOverride ?? lead.leadModeOn }, set: { on in
+            Haptics.selection()
+            guard let context = LeadContext.herdr(pane: paneID, scope: computer), let backend = app.backend(on: computer) else { return }
+            leadModeOverride = on
+            Task {
+                await lead.setLeadMode(on, ref: context.ref, backend: backend)
+                leadModeOverride = nil
+            }
+        })
     }
 
     /// Amp's apps button: one grid for everything that opens beside the
@@ -804,8 +826,8 @@ private struct AgentChatView: View {
     @State private var findCache = AgentFind.ShownCache()
     /// The swarm this pane is in (AgentSwarm*.swift), and its sheet.
     @State private var swarm = SwarmModel()
-    /// The threads this chat leads, and the lead leading it.
-    @State private var lead = LeadModel()
+    /// The threads this chat leads, and the lead leading it (the page's).
+    let lead: LeadModel
     @State private var leadShown = false
     @State private var swarmShown = !(ProcessInfo.processInfo.environment["ALMA_DEV_SWARM_TAB"] ?? "").isEmpty
     /// A member's pane picked in the sheet, opened once the sheet is gone.
@@ -834,9 +856,10 @@ private struct AgentChatView: View {
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
 
-    init(agents: AgentsModel, pane: HerdrPane, findRequest: Int = 0, fileQuote: Binding<AgentFileQuote?> = .constant(nil), showScreen: @escaping () -> Void) {
+    init(agents: AgentsModel, pane: HerdrPane, lead: LeadModel, findRequest: Int = 0, fileQuote: Binding<AgentFileQuote?> = .constant(nil), showScreen: @escaping () -> Void) {
         self.agents = agents
         self.pane = pane
+        self.lead = lead
         self.findRequest = findRequest
         self._fileQuote = fileQuote
         self.showScreen = showScreen
@@ -906,7 +929,7 @@ private struct AgentChatView: View {
         .onGeometryChange(for: CGFloat.self) { max($0.frame(in: .global).minY, $0.safeAreaInsets.top).rounded() } action: {
             headerBottom = $0
         }
-        .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: false, sheetShown: $leadShown)
+        .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: true, sheetShown: $leadShown)
         .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
             VStack(spacing: 0) {
@@ -975,7 +998,7 @@ private struct AgentChatView: View {
                         .padding(.horizontal, Theme.Spacing.gutter)
                         .transition(.floatUp)
                     }
-                    AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
+                    AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
                                   rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }) { message in

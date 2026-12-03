@@ -5280,12 +5280,12 @@ Environment:
             return Number(m[1]) * { ms: 1, s: 1000, m: 60000, h: 3600000 }[m[2] || 's'];
         };
         if (sub === 'start') {
-            const o = await call('POST', '/api/lead/start', { ref: needLead(), goal: flag('--goal') });
+            const o = await call('POST', '/api/lead/start', { ref: needLead(), goal: flag('--goal'), self: true });
             console.log(`Leading: ${o.title} (${o.ref})${o.goal ? `\nGoal: ${o.goal}` : ''}`);
             return;
         }
         if (sub === 'stop') {
-            await call('POST', '/api/lead/stop', { ref: needLead() });
+            await call('POST', '/api/lead/stop', { ref: needLead(), self: true });
             console.log('Lead mode off.');
             return;
         }

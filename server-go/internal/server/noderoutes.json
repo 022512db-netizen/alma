@@ -335,6 +335,7 @@
 {"method":"GET","path":"/api/lead/all"},
 {"method":"POST","path":"/api/lead/archive"},
 {"method":"POST","path":"/api/lead/attach"},
+{"method":"POST","path":"/api/lead/gate"},
 {"method":"POST","path":"/api/lead/goal"},
 {"method":"POST","path":"/api/lead/handoff"},
 {"method":"GET","path":"/api/lead/links"},
