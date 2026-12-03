@@ -154,7 +154,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		// rather than on a row of its own under the strip: the
 		// conversation gets that height back. Its middle is the strip's
 		// line (chromeMid), level with the traffic lights and the cluster.
-		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).DragWindow()
+		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).PaddingEnd(a.hdcHeadEnd(p.Dark)).DragWindow()
 	}
 	head.Children(func() {
 		onBoard := a.hdcBoardCrumb(c, p, sel, ps) // a card's chat: its board, in the workspace's place
@@ -231,6 +231,18 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		}
 		a.hdcStripTools(c, p, spacer, titleEl) // tb_strip.go: the dock's tools, as a conversation's strip has them
 	})
+}
+
+// hdcHeadEnd is the room the herdr header leaves at its end once it is up
+// in the window's top strip: on Windows and Linux the window's own buttons
+// sit there, unless the dock (which pads its tab bar for them) is open.
+// Its tools ran under minimize and maximize (Discord: 羡鱼).
+func (a *App) hdcHeadEnd(dark bool) float32 {
+	room := a.gwmChromeRightPadding(dark)
+	if room == 0 || a.artS().open {
+		return 18
+	}
+	return room + 18
 }
 
 type hdcSegSt struct {

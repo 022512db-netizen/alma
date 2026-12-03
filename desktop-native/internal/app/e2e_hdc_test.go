@@ -395,6 +395,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 					a.hdcPane(c, pl)
 				})
 			}
+			if hdcE2EChrome {
+				a.gwmChrome(c, pl) // the window's own buttons, as view.go draws them
+			}
 			// The herdr sidebar, on the chat shown: the whole window.
 			if sel := a.hdsSelected(); sel.Host != nil && hdsActivePane(sel, a.cvRoute()) != e.cur {
 				route := herdr.PaneRoute(sel.Host.ID, e.cur)
