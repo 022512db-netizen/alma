@@ -461,7 +461,7 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 		return
 	}
 	if !a.hdsHerdrOn() { // hds_off.go: no Herdr side to go to
-		if agents && !hdsOnScreen(route) {
+		if agents && !hdsOnScreen(route) && route != bdRoute { // boards stay (hdsOn)
 			a.navigate(a.hdsSidePath(false))
 		}
 		return
@@ -510,4 +510,10 @@ func (a *App) hdsSetProject(host, id string) {
 }
 
 // hdsOn reports whether the window shows the herdr side (an /agents route).
-func (a *App) hdsOn() bool { return herdr.IsAgentsPath(a.cvRoute()) }
+// With Use Herdr off, Boards is a page of Alma's side: Alma's sidebar
+// beside it, rather than bounced back the moment it opened (Discord:
+// tovelo, "关掉 herdr 后看板完全打不开").
+func (a *App) hdsOn() bool {
+	r := a.cvRoute()
+	return herdr.IsAgentsPath(r) && (r != bdRoute || a.hdsHerdrOn())
+}
