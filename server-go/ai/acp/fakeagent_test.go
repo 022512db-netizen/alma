@@ -24,6 +24,8 @@ type fakeAgent struct {
 	onPrompt func(ctx context.Context, a *fakeAgent, params *jsjson.Object) (any, error)
 	// newSession answers session/new (default {sessionId: "sess-1"}).
 	newSession func(params *jsjson.Object) any
+	// onLoad answers session/load and session/resume (default {}).
+	onLoad     func(a *fakeAgent, method string, params *jsjson.Object) (any, error)
 	initResult any
 }
 
@@ -77,7 +79,13 @@ func (a *fakeAgent) serve(r io.Reader, w io.Writer) {
 				return a.newSession(p), nil
 			}
 			return jsjson.Obj("sessionId", "sess-1"), nil
-		case MethodSessionLoad:
+		case MethodSessionLoad, MethodSessionResume:
+			if a.onLoad != nil {
+				return a.onLoad(a, method, p)
+			}
+			if method == MethodSessionResume {
+				return jsjson.NewObject(), nil
+			}
 			return nil, nil
 		case MethodAuthenticate, MethodSessionSetMode, MethodSessionSetModel:
 			return jsjson.NewObject(), nil

@@ -100,6 +100,10 @@ type SpawnRequest struct {
 	Cwd     string
 	Env     map[string]string
 	Config  SessionConfig
+	// ResumeSessionID is the agent session the reaper parked for this key:
+	// the new agent picks it up (session/resume or session/load) rather
+	// than starting over.
+	ResumeSessionID string
 }
 
 // ManagerDeps are the manager's effects; tests fake them.
@@ -124,7 +128,26 @@ type ManagerDeps struct {
 	OnPendingCleanup  func(threadID string) // cancelPendingQuestionsForThread
 	Log               func(format string, a ...any)
 	DisableAutoReaper bool
+	// IdleLimits is how long an idle agent lives and how many idle agents
+	// are kept (settings acp.idleTimeoutMinutes / acp.maxIdleSessions);
+	// nil or a zero part is AcpIdleTTL / AcpMaxIdleSessions.
+	IdleLimits func() (ttl time.Duration, maxIdle int)
 }
+
+// parkedSession is an agent session the idle reaper ended: the thread's
+// next agent resumes it.
+type parkedSession struct {
+	id                   string
+	threadID, providerID string
+	cfg                  SessionConfig
+	at                   time.Time
+}
+
+// maxParked bounds the reaped sessions remembered.
+const maxParked = 256
+
+// sessionIDer is an Agent that knows its ACP session id.
+type sessionIDer interface{ AgentSessionID() string }
 
 // Manager is ACPSessionManager's lifecycle half.
 type Manager struct {
@@ -138,6 +161,7 @@ type Manager struct {
 	passthrough map[string][]string
 	reapStop    chan struct{}
 	tracked     *tracking
+	parked      map[string]parkedSession
 }
 
 // NewManager fills unset deps with the real ones.
@@ -186,7 +210,7 @@ func NewManager(d ManagerDeps) *Manager {
 		}
 	}
 	return &Manager{d: d, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
-		linkedModel: map[string]string{}, passthrough: map[string][]string{}}
+		linkedModel: map[string]string{}, passthrough: map[string][]string{}, parked: map[string]parkedSession{}}
 }
 
 // SessionKey is getSessionKey.
@@ -248,8 +272,13 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	for k, v := range ThreadEnv(alma, turnFile, m.d.APIPort) {
 		env[k] = v
 	}
-	m.d.Log("[ACP] Creating new session for thread %s, provider %s (command %s)", threadID, providerID, cfg.Command)
-	agent, err := m.d.Spawn(SpawnRequest{Key: key, Command: cfg.Command, Args: cfg.Args, Cwd: cfg.Cwd, Env: env, Config: cfg})
+	resume := m.unparkFor(key, cfg)
+	if resume != "" {
+		m.d.Log("[ACP] Resuming reaped session %s for thread %s, provider %s (command %s)", resume, threadID, providerID, cfg.Command)
+	} else {
+		m.d.Log("[ACP] Creating new session for thread %s, provider %s (command %s)", threadID, providerID, cfg.Command)
+	}
+	agent, err := m.d.Spawn(SpawnRequest{Key: key, Command: cfg.Command, Args: cfg.Args, Cwd: cfg.Cwd, Env: env, Config: cfg, ResumeSessionID: resume})
 	if err != nil {
 		m.d.RemoveTurnFile(turnFile)
 		return nil, err
@@ -379,6 +408,86 @@ func (m *Manager) dropLocked(key string, s *Session) {
 		delete(m.sessions, key)
 	}
 	delete(m.listeners, key)
+	delete(m.parked, key)
+}
+
+func agentSessionID(s *Session) string {
+	if a, ok := s.Agent.(sessionIDer); ok {
+		return a.AgentSessionID()
+	}
+	return ""
+}
+
+// park remembers a reaped session's agent session id for its key.
+func (m *Manager) park(s *Session, id string, now time.Time) {
+	if id == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessions[s.Key] != nil {
+		return // a new agent took the key meanwhile
+	}
+	m.parked[s.Key] = parkedSession{id: id, threadID: s.ThreadID, providerID: s.ProviderID, cfg: s.Config, at: now}
+	for len(m.parked) > maxParked {
+		oldest := ""
+		for k, p := range m.parked {
+			if oldest == "" || p.at.Before(m.parked[oldest].at) {
+				oldest = k
+			}
+		}
+		delete(m.parked, oldest)
+	}
+}
+
+// unparkFor takes key's parked session id when it ran the same agent
+// (command, cwd, API-provider env); "" otherwise.
+func (m *Manager) unparkFor(key string, cfg SessionConfig) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.parked[key]
+	if !ok {
+		return ""
+	}
+	delete(m.parked, key)
+	if p.cfg.Command != cfg.Command || !p.cfg.sameAgent(cfg) {
+		return ""
+	}
+	return p.id
+}
+
+// unpark forgets the parked sessions match picks (a thread deleted, a
+// provider switched).
+func (m *Manager) unpark(match func(p parkedSession) bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, p := range m.parked {
+		if match(p) {
+			delete(m.parked, k)
+		}
+	}
+}
+
+// Parked is the agent session id the reaper left for key ("" when none).
+func (m *Manager) Parked(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.parked[key].id
+}
+
+// idleLimits is IdleLimits with the defaults filled in.
+func (m *Manager) idleLimits() (time.Duration, int) {
+	ttl, n := AcpIdleTTL, AcpMaxIdleSessions
+	if m.d.IdleLimits != nil {
+		t, c := m.d.IdleLimits()
+		if t > 0 {
+			ttl = t
+		}
+		if c > 0 {
+			n = c
+		}
+	}
+	return ttl, n
 }
 
 func (m *Manager) dispose(s *Session, immediate bool) {
@@ -439,10 +548,11 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		return idle[i].last.Before(idle[j].last)
 	})
 	reaped := []string{}
+	ttl, maxIdle := m.idleLimits()
 	for i, e := range idle {
 		idleFor := now.Sub(e.last)
-		overCap := len(idle)-i > AcpMaxIdleSessions && idleFor >= AcpMinIdleForCap
-		if !overCap && idleFor < AcpIdleTTL {
+		overCap := len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap
+		if !overCap && idleFor < ttl {
 			continue
 		}
 		note := ""
@@ -450,7 +560,9 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 			note = ", over idle cap"
 		}
 		m.d.Log("[ACP] Reaping idle agent %s (idle %ds%s)", e.s.Key, int(idleFor.Round(time.Second)/time.Second), note)
+		id := agentSessionID(e.s) // before dispose: cleanup forgets it
 		m.dispose(e.s, false)
+		m.park(e.s, id, now)
 		reaped = append(reaped, e.s.Key)
 	}
 	return reaped
@@ -484,18 +596,21 @@ func (m *Manager) CleanupThread(threadID string) {
 		m.d.OnPendingCleanup(threadID)
 	}
 	m.disposeAll(m.take(func(s *Session) bool { return s.ThreadID == threadID }), false)
+	m.unpark(func(p parkedSession) bool { return p.threadID == threadID })
 }
 
 // CleanupForProvider is cleanupSessionForProvider.
 func (m *Manager) CleanupForProvider(threadID, providerID string) {
 	key := SessionKey(threadID, providerID)
 	m.disposeAll(m.take(func(s *Session) bool { return s.Key == key }), false)
+	m.unpark(func(p parkedSession) bool { return p.threadID == threadID && p.providerID == providerID })
 }
 
 // CleanupOtherProviders is cleanupOtherProvidersForThread.
 func (m *Manager) CleanupOtherProviders(threadID, keepProviderID string) int {
 	ss := m.take(func(s *Session) bool { return s.ThreadID == threadID && s.ProviderID != keepProviderID })
 	m.disposeAll(ss, false)
+	m.unpark(func(p parkedSession) bool { return p.threadID == threadID && p.providerID != keepProviderID })
 	return len(ss)
 }
 
@@ -613,4 +728,37 @@ func (m *Manager) PassthroughModelsForLinkedProvider(id string) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]string{}, m.passthrough[id]...)
+}
+
+// Idle-limit bounds for chat.acpIdleTimeoutMinutes / chat.acpMaxIdleSessions.
+const (
+	MinIdleTimeoutMinutes = 1
+	MaxIdleTimeoutMinutes = 24 * 60
+	MinMaxIdleSessions    = 1
+	MaxMaxIdleSessions    = 32
+)
+
+// IdleLimitsFromSettings reads chat.acpIdleTimeoutMinutes and
+// chat.acpMaxIdleSessions from the app settings JSON, clamped; a missing or
+// junk value is 0 (the default).
+func IdleLimitsFromSettings(raw []byte) (time.Duration, int) {
+	var v struct {
+		Chat struct {
+			Timeout any `json:"acpIdleTimeoutMinutes"`
+			MaxIdle any `json:"acpMaxIdleSessions"`
+		} `json:"chat"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return 0, 0
+	}
+	num := func(x any, lo, hi int) int {
+		f, ok := x.(float64)
+		if !ok || f != f || f <= 0 {
+			return 0
+		}
+		n := int(f + 0.5)
+		return min(max(n, lo), hi)
+	}
+	mins := num(v.Chat.Timeout, MinIdleTimeoutMinutes, MaxIdleTimeoutMinutes)
+	return time.Duration(mins) * time.Minute, num(v.Chat.MaxIdle, MinMaxIdleSessions, MaxMaxIdleSessions)
 }

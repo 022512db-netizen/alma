@@ -79,6 +79,34 @@ type Host struct {
 	targets map[*acp.Model]acpsession.ModelTarget
 	// effortLevels is what was last reported to Node per provider/model.
 	effortLevels map[string]string
+
+	limitsMu  sync.Mutex
+	limitsAt  time.Time
+	limitsTTL time.Duration
+	limitsMax int
+}
+
+// idleLimits is the reaper's settings, re-read at most every 15s.
+func (h *Host) idleLimits() (time.Duration, int) {
+	h.limitsMu.Lock()
+	defer h.limitsMu.Unlock()
+	if !h.limitsAt.IsZero() && time.Since(h.limitsAt) < 15*time.Second {
+		return h.limitsTTL, h.limitsMax
+	}
+	h.limitsAt = time.Now()
+	h.limitsTTL, h.limitsMax = 0, 0
+	db := h.d.DB()
+	if db == nil {
+		return 0, 0
+	}
+	var raw string
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); err != nil {
+		return 0, 0
+	}
+	h.limitsTTL, h.limitsMax = acpsession.IdleLimitsFromSettings([]byte(raw))
+	return h.limitsTTL, h.limitsMax
 }
 
 const hookTimeout = 30 * time.Second
@@ -109,6 +137,9 @@ func New(d Deps) *Host {
 	}
 	if md.Log == nil {
 		md.Log = d.Log
+	}
+	if md.IdleLimits == nil && d.DB != nil {
+		md.IdleLimits = h.idleLimits
 	}
 	h.mgr = acpsession.NewManager(md)
 	return h

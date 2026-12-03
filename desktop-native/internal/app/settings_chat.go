@@ -22,6 +22,8 @@ func init() {
 		"chat.maxTokens":                      2048.0,
 		"chat.maxTurnMinutes":                 0.0,
 		"chat.maxTurnCostUsd":                 0.0,
+		"chat.acpIdleTimeoutMinutes":          10.0,
+		"chat.acpMaxIdleSessions":             4.0,
 		"chat.streamResponse":                 true,
 		"chat.showTokenUsage":                 true,
 		"chat.enableMarkdown":                 true,
@@ -104,6 +106,8 @@ var chatAdvancedAnchors = map[string]bool{
 	"settings-chat-max-tokens":       true,
 	"settings-chat-max-turn-minutes": true,
 	"settings-chat-max-turn-cost":    true,
+	"settings-chat-acp-idle-timeout": true,
+	"settings-chat-acp-max-idle":     true,
 	"settings-chat-single-dollar":    true,
 	"settings-chat-infographic":      true,
 	"settings-chat-browser-pip":      true,
@@ -253,6 +257,26 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 			ui.Box(c).Width(104).Children(func() {
 				if v, ok := g2DecimalField(s, c, p, "maxTurnCostUsd", chatNum(s, "chat.maxTurnCostUsd", 0), 0, 10000); ok {
 					s.set("chat.maxTurnCostUsd", v)
+				}
+			})
+		}}))
+	// ACP agents' idle reaper (server-go acpsession, Discord: zkliang).
+	a2Mark(c, p, "settings-chat-acp-idle-timeout", sRowOf(c.Key("acp-idle-timeout"), p, sRowSpec{
+		title: T("settings.chat.acpIdleTimeoutMinutes", "ACP agent idle timeout (minutes)"), desc: T("settings.chat.acpIdleTimeoutDesc", ""),
+		reset: s.resetFor("chat.acpIdleTimeoutMinutes"),
+		control: func() {
+			ui.Box(c).Width(104).Children(func() {
+				if v, ok := g2NumberField(s, c, p, "acpIdleTimeoutMinutes", int(chatNum(s, "chat.acpIdleTimeoutMinutes", 10)), 1, 1440); ok {
+					s.set("chat.acpIdleTimeoutMinutes", float64(v))
+				}
+			})
+		}}))
+	a2Mark(c, p, "settings-chat-acp-max-idle", sRowOf(c.Key("acp-max-idle"), p, sRowSpec{
+		title: T("settings.chat.acpMaxIdleSessions", "Idle ACP agents kept"), reset: s.resetFor("chat.acpMaxIdleSessions"),
+		control: func() {
+			ui.Box(c).Width(104).Children(func() {
+				if v, ok := g2NumberField(s, c, p, "acpMaxIdleSessions", int(chatNum(s, "chat.acpMaxIdleSessions", 4)), 1, 32); ok {
+					s.set("chat.acpMaxIdleSessions", float64(v))
 				}
 			})
 		}}))

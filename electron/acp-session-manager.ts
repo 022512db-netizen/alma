@@ -230,6 +230,23 @@ export const ACP_MIN_IDLE_FOR_CAP_MS = 2 * 60_000;
 const ACP_REAP_INTERVAL_MS = 60_000;
 
 /**
+ * Settings chat.acpIdleTimeoutMinutes / chat.acpMaxIdleSessions (Discord:
+ * zkliang): how long an idle agent lives and how many idle agents are kept.
+ * A missing or junk value is the default. Mirrors server-go
+ * acpsession.IdleLimitsFromSettings.
+ */
+export function acpIdleLimitsFromSettings(settings: unknown): { ttlMs: number; maxIdle: number } {
+    const chat = (settings as { chat?: Record<string, unknown> } | null | undefined)?.chat;
+    const num = (v: unknown, lo: number, hi: number): number | null =>
+        typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), lo), hi) : null;
+    const minutes = num(chat?.acpIdleTimeoutMinutes, 1, 24 * 60);
+    return {
+        ttlMs: minutes === null ? ACP_IDLE_TTL_MS : minutes * 60_000,
+        maxIdle: num(chat?.acpMaxIdleSessions, 1, 32) ?? ACP_MAX_IDLE_SESSIONS,
+    };
+}
+
+/**
  * MCP server configuration types for ACP provider
  */
 type ACPMcpStdioServer = {
@@ -303,6 +320,20 @@ class ACPSessionManager {
     // Callback for the agent's own compaction status (shown with Alma's indicator)
     private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
     private reapTimer: ReturnType<typeof setInterval> | null = null;
+    private settingsSource: (() => unknown) | null = null;
+
+    /** Where the idle limits' settings come from (the app settings row). */
+    useSettings(read: () => unknown): void {
+        this.settingsSource = read;
+    }
+
+    private idleLimits(): { ttlMs: number; maxIdle: number } {
+        let settings: unknown = null;
+        try {
+            settings = this.settingsSource?.() ?? null;
+        } catch {}
+        return acpIdleLimitsFromSettings(settings);
+    }
 
     setCompactionStatusCallback(callback: ACPCompactionStatusCallback | null): void {
         this.compactionStatusCallback = callback;
@@ -1034,12 +1065,13 @@ class ACPSessionManager {
      * Returns the keys it reaped.
      */
     reapIdleSessions(now: number = Date.now()): string[] {
+        const { ttlMs, maxIdle } = this.idleLimits();
         const idle = [...this.sessions.entries()].filter(([, s]) => s.activePrompts === 0).sort((a, b) => a[1].lastActiveAt - b[1].lastActiveAt);
         const reaped: string[] = [];
         idle.forEach(([key, session], index) => {
             const idleFor = now - session.lastActiveAt;
-            const overCap = idle.length - index > ACP_MAX_IDLE_SESSIONS && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
-            if (!overCap && idleFor < ACP_IDLE_TTL_MS) return;
+            const overCap = idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
+            if (!overCap && idleFor < ttlMs) return;
             console.log(`[ACP] Reaping idle agent ${key} (idle ${Math.round(idleFor / 1000)}s${overCap ? ', over idle cap' : ''})`);
             this.disposeSession(key, session);
             reaped.push(key);

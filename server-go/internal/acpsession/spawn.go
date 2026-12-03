@@ -63,6 +63,14 @@ func (a *ModelAgent) Pid() int {
 	return 0
 }
 
+// AgentSessionID is the agent's ACP session id ("" before one starts).
+func (a *ModelAgent) AgentSessionID() string {
+	if m := a.Provider.Model(); m != nil {
+		return m.SessionID()
+	}
+	return ""
+}
+
 // SessionCancel implements Agent.
 func (a *ModelAgent) SessionCancel(sessionID string) {
 	if m := a.Provider.Model(); m != nil {
@@ -100,6 +108,7 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		Session:         jsjson.Obj("cwd", req.Cwd, "mcpServers", mcp),
 		Initialize:      jsjson.Obj("clientCapabilities", ClientCapabilities()),
 		AuthMethodID:    req.Config.AuthMethodID,
+		ResumeSessionID: req.ResumeSessionID,
 		PersistSession:  true,
 		Stderr:          o.Stderr,
 		Spawn:           o.Spawn,

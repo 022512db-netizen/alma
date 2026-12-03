@@ -3779,6 +3779,7 @@ if (GO_MEMORY_RETRIEVAL_URL) useGoMemoryRetrieval(GO_MEMORY_RETRIEVAL_URL, GO_BR
 const GO_ACP_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_ACP_URL) || '';
 delete process.env.ALMA_GO_ACP_URL;
 if (GO_ACP_URL) acpSessionManager.useGoServer(body => goBridgePost(GO_ACP_URL, '/__alma_go/acp-node', body));
+acpSessionManager.useSettings(() => parseStoredSettings(databaseService.getSettings()));
 // The Go server owns the Chrome Relay's socket, token and extension folder
 // (server-go/PLAN.md "B37"); the element tools here send their requests
 // through it and mirror its connection state.

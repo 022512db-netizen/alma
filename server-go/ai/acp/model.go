@@ -35,6 +35,11 @@ type Settings struct {
 	// ExistingSessionID loads that session (session/load) instead of
 	// creating one.
 	ExistingSessionID string
+	// ResumeSessionID picks up a session an earlier agent process left
+	// (Alma's idle reaper): session/resume when the agent offers it, else
+	// session/load; any failure, or an agent offering neither, starts a new
+	// session (fresh, so the next prompt carries the history).
+	ResumeSessionID string
 	// PersistSession keeps the agent and session alive after a call;
 	// Cleanup is then a no-op and only ForceCleanup ends them.
 	PersistSession bool
@@ -105,6 +110,10 @@ type Model struct {
 	currentModelID  string
 	currentModeID   string
 	isFresh         bool
+	resumed         bool // ResumeSessionID was picked up
+	canLoad         bool // agentCapabilities.loadSession
+	canResume       bool // agentCapabilities.sessionCapabilities.resume
+	loading         bool // a session/load is replaying the conversation
 	toolProxy       *ToolProxyHost
 	emitter         emitter
 
@@ -330,8 +339,13 @@ func (m *Model) newClient() *AISDKClient {
 // running call's stream handler.
 func (m *Model) dispatch(notification *jsjson.Object) {
 	m.mu.Lock()
-	obs, em := m.observer, m.emitter
+	obs, em, loading := m.observer, m.emitter, m.loading
 	m.mu.Unlock()
+	// session/load replays the whole conversation as updates before it
+	// answers (notifications are handled in order): none of it is news.
+	if loading && isReplayUpdate(notification) {
+		return
+	}
 	if obs != nil {
 		if notification = obs(notification); notification == nil {
 			return
@@ -418,6 +432,13 @@ func (m *Model) connectClient(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	caps, _ := mustGet(initResult, "agentCapabilities").(*jsjson.Object)
+	canLoad, _ := mustGet(caps, "loadSession").(bool)
+	sc, _ := mustGet(caps, "sessionCapabilities").(*jsjson.Object)
+	_, canResume := mustGet(sc, "resume").(*jsjson.Object)
+	m.mu.Lock()
+	m.canLoad, m.canResume = canLoad, canResume
+	m.mu.Unlock()
 	methods, _ := mustGet(initResult, "authMethods").([]any)
 	methodID := offeredAuthMethod(methods, m.settings.AuthMethodID)
 	if len(methods) > 0 {
@@ -536,6 +557,15 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		mcpServers = append(mcpServers, cfg)
 	}
 	if sessionID != "" && toolsAdded {
+		// A resumed session (slash commands opened it without tools) is
+		// resumed again with the tool proxy, not replaced by a new one.
+		m.mu.Lock()
+		resumed := m.resumed
+		m.mu.Unlock()
+		if resumed && m.resumeSession(ctx, conn, sessionID, mcpServers) {
+			m.applySessionDelay()
+			return nil
+		}
 		resp, err := conn.NewSession(ctx, m.sessionParams(mcpServers))
 		if err != nil {
 			return err
@@ -544,6 +574,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		m.sessionResponse = resp
 		m.sessionID = resp.GetString("sessionId")
 		m.isFresh = true
+		m.resumed = false
 		m.mu.Unlock()
 		m.applySessionDelay()
 		return nil
@@ -560,6 +591,8 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		m.sessionResponse = jsjson.Obj("sessionId", id)
 		m.isFresh = false
 		m.mu.Unlock()
+	} else if id := m.settings.ResumeSessionID; id != "" && m.resumeSession(ctx, conn, id, mcpServers) {
+		// picked up where the reaped agent left off
 	} else {
 		resp, err := conn.NewSession(ctx, m.sessionParams(mcpServers))
 		if err != nil {
@@ -597,6 +630,64 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 	}
 	m.applySessionDelay()
 	return nil
+}
+
+// resumeSession tries ResumeSessionID: session/resume, else session/load
+// with its replay dropped. False when the agent offers neither or refuses.
+func (m *Model) resumeSession(ctx context.Context, conn *ClientSideConnection, id string, mcpServers []any) bool {
+	m.mu.Lock()
+	canLoad, canResume := m.canLoad, m.canResume
+	m.mu.Unlock()
+	params := jsjson.Obj("sessionId", id, "cwd", m.sessionCwd(false), "mcpServers", mcpServers)
+	var resp *jsjson.Object
+	var err error
+	switch {
+	case canResume:
+		resp, err = conn.ResumeSession(ctx, params)
+	case canLoad:
+		m.mu.Lock()
+		m.loading = true
+		m.mu.Unlock()
+		resp, err = conn.LoadSession(ctx, params)
+		m.mu.Lock()
+		m.loading = false
+		m.mu.Unlock()
+	default:
+		logf("[acp-ai-provider] Agent cannot load sessions; starting a new one instead of %s", id)
+		return false
+	}
+	if err != nil {
+		logf("[acp-ai-provider] Resuming session %s failed, starting a new one: %v", id, err)
+		return false
+	}
+	if resp == nil {
+		resp = jsjson.NewObject()
+	} else {
+		resp = resp.Clone()
+	}
+	resp.Set("sessionId", id)
+	m.mu.Lock()
+	m.sessionID = id
+	m.sessionResponse = resp
+	m.isFresh = false
+	m.resumed = true
+	m.mu.Unlock()
+	logf("[acp-ai-provider] Resumed session %s", id)
+	return true
+}
+
+// Resumed reports whether the session is ResumeSessionID picked up.
+func (m *Model) Resumed() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.resumed }
+
+// isReplayUpdate is a session/update that is conversation content, which
+// session/load replays; state updates (commands, mode, config) still count.
+func isReplayUpdate(n *jsjson.Object) bool {
+	u, _ := mustGet(n, "update").(*jsjson.Object)
+	switch u.GetString("sessionUpdate") {
+	case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan":
+		return true
+	}
+	return false
 }
 
 func (m *Model) applySessionDelay() {

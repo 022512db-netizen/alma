@@ -88,7 +88,7 @@ function fakeProvider() {
 vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fakeProvider()) }));
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
-import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
+import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpIdleLimitsFromSettings, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 
 const config = (cwd = '/tmp/w'): ACPSessionConfig => ({ command: 'codex-acp', args: [], cwd, mcpServers: [] });
 
@@ -148,6 +148,35 @@ describe('idle reaping', () => {
         vi.advanceTimersByTime(1000);
         acpSessionManager.reapIdleSessions();
         expect(acpSessionManager.hasSession('long', 'codex')).toBe(false);
+    });
+
+    it('follows chat.acpIdleTimeoutMinutes / chat.acpMaxIdleSessions (Discord: zkliang)', async () => {
+        let settings: unknown = { chat: { acpIdleTimeoutMinutes: 30, acpMaxIdleSessions: 1 } };
+        acpSessionManager.useSettings(() => settings);
+        try {
+            await acpSessionManager.getOrCreateSession('a', 'codex', config());
+            vi.advanceTimersByTime(60_000);
+            await acpSessionManager.getOrCreateSession('b', 'codex', config());
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS);
+            // Past the default TTL, inside 30 minutes: only the cap of 1 reaps, the older first
+            // (the periodic sweep may get there before this call does).
+            acpSessionManager.reapIdleSessions();
+            expect(acpSessionManager.hasSession('a', 'codex')).toBe(false);
+            expect(acpSessionManager.hasSession('b', 'codex')).toBe(true);
+            vi.advanceTimersByTime(20 * 60_000);
+            acpSessionManager.reapIdleSessions();
+            expect(acpSessionManager.hasSession('b', 'codex')).toBe(false);
+        } finally {
+            settings = null;
+            acpSessionManager.useSettings(() => null);
+        }
+    });
+
+    it('reads the idle limits clamped, junk as the default', () => {
+        expect(acpIdleLimitsFromSettings(null)).toEqual({ ttlMs: ACP_IDLE_TTL_MS, maxIdle: ACP_MAX_IDLE_SESSIONS });
+        expect(acpIdleLimitsFromSettings({ chat: { acpIdleTimeoutMinutes: 60, acpMaxIdleSessions: 8 } })).toEqual({ ttlMs: 3_600_000, maxIdle: 8 });
+        expect(acpIdleLimitsFromSettings({ chat: { acpIdleTimeoutMinutes: 'x', acpMaxIdleSessions: 0 } })).toEqual({ ttlMs: ACP_IDLE_TTL_MS, maxIdle: ACP_MAX_IDLE_SESSIONS });
+        expect(acpIdleLimitsFromSettings({ chat: { acpIdleTimeoutMinutes: 1e9, acpMaxIdleSessions: 1e9 } })).toEqual({ ttlMs: 1440 * 60_000, maxIdle: 32 });
     });
 
     it('reusing a session restarts its idle clock', async () => {
