@@ -138,7 +138,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return r.isOK && r.json?.get("status")?.string == "ok"
     }
 
-    suspend fun macName(): String? = check(backend.get("/api/health")).json?.get("name")?.string?.trim()?.ifEmpty { null }
+    suspend fun macIdentity(): me.yetone.alma.pairing.MacIdentity? = me.yetone.alma.pairing.MacIdentity.of(check(backend.get("/api/health")).json)
 
     /** The computer's own Alma update: what it runs, and what its updater has. */
     suspend fun desktopUpdate(): DesktopUpdate = DesktopUpdate.from(check(backend.get("/api/update/status")).json)

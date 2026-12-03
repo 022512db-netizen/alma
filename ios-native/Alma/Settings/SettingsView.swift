@@ -46,12 +46,18 @@ struct SettingsView: View {
     private func watchPresence() async {
         while !Task.isCancelled {
             let others = app.pairings.filter { $0.id != app.pairing?.id }
-            await withTaskGroup(of: (String, PairingPresence?).self) { group in
+            await withTaskGroup(of: (String, PairingPresence?, MacIdentity?).self) { group in
                 for p in others {
-                    group.addTask { (p.id, await PairingPresenceProbe.probe(p.link)) }
+                    group.addTask {
+                        let r = await PairingPresenceProbe.probeWithIdentity(p.link)
+                        return (p.id, r.presence, r.identity)
+                    }
                 }
-                for await (id, state) in group {
+                for await (id, state, identity) in group {
                     presence[id] = state
+                    // A LAN pairing names its computer here: one reached
+                    // over the relay too folds into a single row.
+                    if let identity { app.learnIdentity(identity, for: id) }
                 }
             }
             try? await Task.sleep(for: .seconds(20))

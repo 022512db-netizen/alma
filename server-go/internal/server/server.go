@@ -481,7 +481,7 @@ func New(cfg Config) *Server {
 		return s.Bridge.PluginProvidersEmpty(ctx)
 	})
 
-	s.Health = &health.Service{DB: s.DB, Ready: health.Ready(s.Child.Ready, func() bool { return s.DB() != nil })}
+	s.Health = &health.Service{DB: s.DB, Ready: health.Ready(s.Child.Ready, func() bool { return s.DB() != nil }), DataDir: s.cfg.DataDir}
 	s.SettingsW = &wshub.Channel{
 		Name:      "settings",
 		WaitReady: s.waitReady,

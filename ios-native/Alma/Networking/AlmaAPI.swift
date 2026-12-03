@@ -105,9 +105,8 @@ final class AlmaAPI: Sendable {
 
     /// The Mac's own name, for telling paired Macs apart. Nil from a Mac
     /// too old to say.
-    func macName() async throws -> String? {
-        let name = try check(await backend.get("/api/health")).json?["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name?.isEmpty == false ? name : nil
+    func macIdentity() async throws -> MacIdentity {
+        MacIdentity(health: try check(await backend.get("/api/health")).json)
     }
 
     /// The computer's own Alma update (GET /api/update/status): what it

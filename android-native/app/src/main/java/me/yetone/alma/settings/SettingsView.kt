@@ -172,8 +172,14 @@ private fun SettingsRoot(
     LaunchedEffect(pairings.map { it.id }, current?.id) {
         while (isActive) {
             val others = pairings.filter { it.id != current?.id }
-            val answers = coroutineScope { others.map { p -> async { p.id to PairingPresenceProbe.probe(p.link) } }.awaitAll() }
-            for ((id, state) in answers) if (state == null) presence.remove(id) else presence[id] = state
+            val answers = coroutineScope { others.map { p -> async { p.id to PairingPresenceProbe.probeWithIdentity(p.link) } }.awaitAll() }
+            for ((id, r) in answers) {
+                val (state, identity) = r
+                if (state == null) presence.remove(id) else presence[id] = state
+                // A LAN pairing names its computer here: one reached over
+                // the relay too folds into a single row.
+                if (identity != null) app.learnIdentity(identity, id)
+            }
             delay(20_000)
         }
     }

@@ -33,7 +33,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName } from './mobile-identity';
+import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName, stableDeviceId } from './mobile-identity';
 import imageSize from 'image-size';
 import JSZip from 'jszip';
 import { Readable } from 'stream';
@@ -7088,8 +7088,17 @@ export class APIServer {
             // `name` labels this Mac on a phone paired with several. `uid` is
             // whose server this is: the desktop app of another user signed in
             // on the same Mac must not attach to it (sidecar fa6Claim).
+            // `deviceId` tells one computer reached two ways from two
+            // computers with the same name (mobile-identity stableDeviceId).
             const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
-            res.json({ status: 'ok', timestamp: new Date().toISOString(), name: macDisplayName(), ...(uid !== undefined ? { uid } : {}) });
+            const deviceId = stableDeviceId(app?.getPath ? app.getPath('userData') : process.cwd());
+            res.json({
+                status: 'ok',
+                timestamp: new Date().toISOString(),
+                name: macDisplayName(),
+                ...(deviceId ? { deviceId } : {}),
+                ...(uid !== undefined ? { uid } : {}),
+            });
         });
 
         // The phone's Screen tab, every number at once (screen-live.ts):

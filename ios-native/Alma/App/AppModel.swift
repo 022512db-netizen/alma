@@ -255,6 +255,12 @@ final class AppModel {
         Log.app.info("launch \(Log.deviceLine)")
         pairings = PairingStore.loadAll()
         pairing = pairings.first { $0.id == PairingStore.activeId } ?? pairings.first
+        // Pairings saved before one computer was known by its id.
+        let folded = PairingStore.duplicates(in: pairings, active: pairing?.id)
+        if !folded.isEmpty {
+            folded.forEach(PairingStore.remove)
+            pairings = PairingStore.loadAll()
+        }
         pendingIntent = IntentInbox.takeEarly()
         #if DEBUG
         if pairing == nil, let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BASE_URL"], let link = PairingLink.parse("alma://connect?u=\(dev)") {
@@ -915,12 +921,40 @@ final class AppModel {
     private func learnMacName(_ api: AlmaAPI) {
         guard let id = pairing?.id else { return }
         Task { [weak self] in
-            guard let name = try? await api.macName(), let self else { return }
-            guard let i = self.pairings.firstIndex(where: { $0.id == id }), self.pairings[i].name != name else { return }
-            PairingStore.setName(name, for: id)
-            self.pairings[i].name = name
-            if self.pairing?.id == id { self.pairing?.name = name }
+            guard let identity = try? await api.macIdentity(), let self else { return }
+            self.learnIdentity(identity, for: id)
         }
+    }
+
+    /// Keep what /api/health said about a pairing's computer, then fold the
+    /// pairings that reach the same computer into one row (Discord: Been).
+    func learnIdentity(_ identity: MacIdentity, for id: String) {
+        guard let i = pairings.firstIndex(where: { $0.id == id }) else { return }
+        let name = identity.name ?? pairings[i].name
+        let deviceId = identity.deviceId ?? pairings[i].deviceId
+        if pairings[i].name != name || pairings[i].deviceId != deviceId {
+            PairingStore.setIdentity(name: name, deviceId: deviceId, for: id)
+            pairings[i].name = name
+            pairings[i].deviceId = deviceId
+            if pairing?.id == id {
+                pairing?.name = name
+                pairing?.deviceId = deviceId
+            }
+        }
+        foldSameComputers()
+    }
+
+    /// One row per computer: drop the other pairings of the computer on
+    /// screen (or of one not on screen, all but the newest).
+    private func foldSameComputers() {
+        let drop = PairingStore.duplicates(in: pairings, active: pairing?.id)
+        guard !drop.isEmpty else { return }
+        for id in drop {
+            Log.app.info("pairing \(id) reaches a computer already paired; folded")
+            PairingStore.remove(id)
+        }
+        pairings = PairingStore.loadAll()
+        syncPeerAgents()
     }
 
     func refreshThreads() async {

@@ -3,6 +3,7 @@ package me.yetone.alma.pairing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.yetone.alma.relay.RelayCrypto
+import me.yetone.alma.support.JsonValue
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URI
@@ -17,6 +18,16 @@ import java.util.concurrent.TimeUnit
  * pairing is asked for /api/health directly.
  */
 enum class PairingPresence { Online, Offline }
+
+/** What /api/health says about the computer behind a pairing: its name and its own id (servers from 0.4.1540 on). */
+data class MacIdentity(val name: String?, val deviceId: String?) {
+    companion object {
+        fun of(json: JsonValue?): MacIdentity? {
+            json ?: return null
+            return MacIdentity(json["name"]?.string?.trim()?.ifEmpty { null }, json["deviceId"]?.string?.trim()?.ifEmpty { null })
+        }
+    }
+}
 
 object PairingPresenceProbe {
     const val OFFLINE_HEADER = "x-alma-tunnel-offline"
@@ -48,14 +59,23 @@ object PairingPresenceProbe {
         return if (status in 200..299) PairingPresence.Online else PairingPresence.Offline
     }
 
-    suspend fun probe(link: PairingLink): PairingPresence? = withContext(Dispatchers.IO) {
-        val url = url(link) ?: return@withContext null
+    suspend fun probe(link: PairingLink): PairingPresence? = probeWithIdentity(link).first
+
+    /** The probe, with what a LAN pairing's /api/health said about the computer (a relay probe never reaches it). */
+    suspend fun probeWithIdentity(link: PairingLink): Pair<PairingPresence?, MacIdentity?> = withContext(Dispatchers.IO) {
+        val url = url(link) ?: return@withContext null to null
         try {
             client.newCall(Request.Builder().url(url).get().build()).execute().use { r ->
-                classify(link.e2e, r.code, r.header(OFFLINE_HEADER) != null)
+                val state = classify(link.e2e, r.code, r.header(OFFLINE_HEADER) != null)
+                val identity = if (!link.e2e && state == PairingPresence.Online) {
+                    runCatching { MacIdentity.of(JsonValue.parse(r.body?.string() ?: "")) }.getOrNull()
+                } else {
+                    null
+                }
+                state to identity
             }
         } catch (_: Exception) {
-            classify(link.e2e, null, false)
+            classify(link.e2e, null, false) to null
         }
     }
 }

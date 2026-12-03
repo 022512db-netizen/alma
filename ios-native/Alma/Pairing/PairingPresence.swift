@@ -13,6 +13,32 @@ enum PairingPresence: Equatable, Sendable {
     case online, offline
 }
 
+/// What /api/health says about the computer behind a pairing: its name and
+/// its own id (`deviceId`, servers from 0.4.1540 on).
+struct MacIdentity: Equatable, Sendable {
+    var name: String?
+    var deviceId: String?
+
+    init(name: String?, deviceId: String?) {
+        self.name = Self.clean(name)
+        self.deviceId = Self.clean(deviceId)
+    }
+
+    init(health json: JSONValue?) {
+        self.init(name: json?["name"]?.string, deviceId: json?["deviceId"]?.string)
+    }
+
+    init?(healthBody data: Data) {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        self.init(name: o["name"] as? String, deviceId: o["deviceId"] as? String)
+    }
+
+    private static func clean(_ s: String?) -> String? {
+        let t = s?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t?.isEmpty == false ? t : nil
+    }
+}
+
 enum PairingPresenceProbe {
     static let offlineHeader = "x-alma-tunnel-offline"
     static let timeout: TimeInterval = 8
@@ -40,7 +66,13 @@ enum PairingPresenceProbe {
     }
 
     static func probe(_ link: PairingLink) async -> PairingPresence? {
-        guard let url = url(for: link) else { return nil }
+        await probeWithIdentity(link).presence
+    }
+
+    /// The probe, with what a LAN pairing's /api/health said about the
+    /// computer (a relay probe never reaches it, so there is none).
+    static func probeWithIdentity(_ link: PairingLink) async -> (presence: PairingPresence?, identity: MacIdentity?) {
+        guard let url = url(for: link) else { return (nil, nil) }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         req.httpMethod = "GET"
         let config = URLSessionConfiguration.ephemeral
@@ -49,11 +81,12 @@ enum PairingPresenceProbe {
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
         do {
-            let (_, resp) = try await session.data(for: req)
+            let (data, resp) = try await session.data(for: req)
             let http = resp as? HTTPURLResponse
-            return classify(e2e: link.e2e, status: http?.statusCode, offlineHeader: http?.value(forHTTPHeaderField: offlineHeader) != nil)
+            let state = classify(e2e: link.e2e, status: http?.statusCode, offlineHeader: http?.value(forHTTPHeaderField: offlineHeader) != nil)
+            return (state, !link.e2e && state == .online ? MacIdentity(healthBody: data) : nil)
         } catch {
-            return classify(e2e: link.e2e, status: nil, offlineHeader: false)
+            return (classify(e2e: link.e2e, status: nil, offlineHeader: false), nil)
         }
     }
 }

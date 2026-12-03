@@ -41,6 +41,9 @@ struct Pairing: Equatable, Sendable, Identifiable {
     let pairedAt: Date
     /// The Mac's own name, learned from /api/health once it answers.
     var name: String?
+    /// The computer's own id, learned from /api/health (`deviceId`): the
+    /// same computer reached two ways answers with the same one.
+    var deviceId: String?
 
     /// What the phone calls this Mac: its name, else the host it dials.
     var title: String { name ?? link.host }
@@ -58,6 +61,14 @@ struct Pairing: Equatable, Sendable, Identifiable {
     func isSameMac(as other: PairingLink) -> Bool {
         link.target == other.target && link.code == other.code
     }
+
+    /// Two pairings reach the same computer: /api/health gave both the same
+    /// id, or both carry its connect code (a random secret of one desktop)
+    /// through a relay, whatever address the relay was dialled at.
+    func isSameComputer(as other: Pairing) -> Bool {
+        if let a = deviceId, a == other.deviceId { return true }
+        return link.e2e && other.link.e2e && !link.code.isEmpty && link.code == other.link.code
+    }
 }
 
 /// The saved pairings and which one is on screen.
@@ -68,6 +79,7 @@ enum PairingStore {
         let e2e: Bool
         let pairedAt: Date
         var name: String?
+        var deviceId: String?
     }
 
     private static let listKey = "pairings.v2"
@@ -91,7 +103,7 @@ enum PairingStore {
             guard let target = URL(string: row.target) else { return nil }
             let code = row.e2e ? (Keychain.get(codeKey(row.id)) ?? "") : ""
             if row.e2e && code.isEmpty { return nil }
-            return Pairing(id: row.id, link: PairingLink(target: target, e2e: row.e2e, code: code), pairedAt: row.pairedAt, name: row.name)
+            return Pairing(id: row.id, link: PairingLink(target: target, e2e: row.e2e, code: code), pairedAt: row.pairedAt, name: row.name, deviceId: row.deviceId)
         }
     }
 
@@ -111,17 +123,33 @@ enum PairingStore {
             Keychain.remove(codeKey(id))
         }
         let now = Date()
-        let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name)
+        let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId)
         if let i = all.firstIndex(where: { $0.id == id }) { all[i] = row } else { all.append(row) }
         write(all)
-        return Pairing(id: id, link: link, pairedAt: now, name: existing?.name)
+        return Pairing(id: id, link: link, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId)
     }
 
-    static func setName(_ name: String, for id: String) {
+    static func setIdentity(name: String?, deviceId: String?, for id: String) {
         var all = rows()
-        guard let i = all.firstIndex(where: { $0.id == id }), all[i].name != name else { return }
+        guard let i = all.firstIndex(where: { $0.id == id }), all[i].name != name || all[i].deviceId != deviceId else { return }
         all[i].name = name
+        all[i].deviceId = deviceId
         write(all)
+    }
+
+    /// The pairings to drop so each computer has one row (Discord: Been: one
+    /// computer paired over the relay and the LAN showed twice under its
+    /// name). The one on screen stays, else the newest.
+    static func duplicates(in pairings: [Pairing], active: String?) -> [String] {
+        var drop: [String] = []
+        var seen = Set<String>()
+        for p in pairings where !seen.contains(p.id) {
+            let group = pairings.filter { $0.id == p.id || ($0.isSameComputer(as: p) && !seen.contains($0.id)) }
+            group.forEach { seen.insert($0.id) }
+            guard group.count > 1, let keep = group.first(where: { $0.id == active }) ?? group.max(by: { $0.pairedAt < $1.pairedAt }) else { continue }
+            drop += group.filter { $0.id != keep.id }.map(\.id)
+        }
+        return drop
     }
 
     static func remove(_ id: String) {

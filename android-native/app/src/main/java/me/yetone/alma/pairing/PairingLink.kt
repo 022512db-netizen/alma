@@ -44,7 +44,7 @@ data class PairingLink(val target: URI, val e2e: Boolean, val code: String) {
 }
 
 /** One Mac this phone is paired with. */
-data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant, val name: String? = null) {
+data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant, val name: String? = null, val deviceId: String? = null) {
     val title: String get() = name ?: link.host
 
     /** Matches the `mac` field of a push notification (electron/mobile-identity.ts). */
@@ -56,6 +56,16 @@ data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant,
         }
 
     fun isSameMac(other: PairingLink) = link.target == other.target && link.code == other.code
+
+    /**
+     * Two pairings reach the same computer: /api/health gave both the same
+     * `deviceId`, or both carry its connect code (a random secret of one
+     * desktop) through a relay, whatever address the relay was dialled at.
+     */
+    fun isSameComputer(other: Pairing): Boolean {
+        if (deviceId != null && deviceId == other.deviceId) return true
+        return link.e2e && other.link.e2e && link.code.isNotEmpty() && link.code == other.link.code
+    }
 
     /**
      * Whether this pairing is a re-pair of the computer [older] was paired
@@ -75,14 +85,14 @@ data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant,
 
 /** The saved pairings and which one is on screen. */
 object PairingStore {
-    private data class Row(val id: String, val target: String, val e2e: Boolean, val pairedAt: Instant, val name: String?) {
-        fun json() = JsonValue.of("id" to id, "target" to target, "e2e" to e2e, "pairedAt" to Iso.format(pairedAt), "name" to name)
+    private data class Row(val id: String, val target: String, val e2e: Boolean, val pairedAt: Instant, val name: String?, val deviceId: String? = null) {
+        fun json() = JsonValue.of("id" to id, "target" to target, "e2e" to e2e, "pairedAt" to Iso.format(pairedAt), "name" to name, "deviceId" to deviceId)
 
         companion object {
             fun from(j: JsonValue): Row? {
                 val id = j["id"]?.string ?: return null
                 val t = j["target"]?.string ?: return null
-                return Row(id, t, j["e2e"]?.bool ?: false, Iso.parse(j["pairedAt"]?.string) ?: Instant.now(), j["name"]?.string)
+                return Row(id, t, j["e2e"]?.bool ?: false, Iso.parse(j["pairedAt"]?.string) ?: Instant.now(), j["name"]?.string, j["deviceId"]?.string)
             }
         }
     }
@@ -104,7 +114,7 @@ object PairingStore {
         val target = try { URI(r.target) } catch (_: Throwable) { return@mapNotNull null }
         val code = if (r.e2e) Keychain.get(codeKey(r.id)) ?: "" else ""
         if (r.e2e && code.isEmpty()) return@mapNotNull null
-        Pairing(r.id, PairingLink(target, r.e2e, code), r.pairedAt, r.name)
+        Pairing(r.id, PairingLink(target, r.e2e, code), r.pairedAt, r.name, r.deviceId)
     }
 
     var activeId: String?
@@ -117,19 +127,39 @@ object PairingStore {
         val id = existing?.id ?: UUID.randomUUID().toString().uppercase()
         if (link.e2e) Keychain.set(link.code, codeKey(id)) else Keychain.remove(codeKey(id))
         val now = Instant.now()
-        val row = Row(id, link.target.toString(), link.e2e, now, existing?.name)
+        val row = Row(id, link.target.toString(), link.e2e, now, existing?.name, existing?.deviceId)
         val i = all.indexOfFirst { it.id == id }
         if (i >= 0) all[i] = row else all.add(row)
         write(all)
-        return Pairing(id, link, now, existing?.name)
+        return Pairing(id, link, now, existing?.name, existing?.deviceId)
     }
 
-    fun setName(name: String, id: String) {
+    fun setIdentity(name: String?, deviceId: String?, id: String) {
         val all = rows().toMutableList()
         val i = all.indexOfFirst { it.id == id }
-        if (i < 0 || all[i].name == name) return
-        all[i] = all[i].copy(name = name)
+        if (i < 0 || (all[i].name == name && all[i].deviceId == deviceId)) return
+        all[i] = all[i].copy(name = name, deviceId = deviceId)
         write(all)
+    }
+
+    /**
+     * The pairings to drop so each computer has one row, each with the one
+     * it folds into (Discord: Been: one computer paired over the relay and
+     * the LAN showed twice under its name). The one on screen stays, else
+     * the newest.
+     */
+    fun duplicates(pairings: List<Pairing>, active: String?): List<Pair<String, String>> {
+        val drop = mutableListOf<Pair<String, String>>()
+        val seen = mutableSetOf<String>()
+        for (p in pairings) {
+            if (p.id in seen) continue
+            val group = pairings.filter { it.id == p.id || (it.id !in seen && it.isSameComputer(p)) }
+            seen += group.map { it.id }
+            if (group.size < 2) continue
+            val keep = group.firstOrNull { it.id == active } ?: group.maxBy { it.pairedAt }
+            group.filter { it.id != keep.id }.forEach { drop += it.id to keep.id }
+        }
+        return drop
     }
 
     /** The pairings [newer] is a re-pair of (see [Pairing.supersedes]). */

@@ -13,7 +13,9 @@
 
 import crypto from 'crypto';
 import { execFileSync } from 'child_process';
+import fs from 'fs';
 import os from 'os';
+import path from 'path';
 
 export function mobilePairingKey(connectCode: string | null | undefined): string | null {
     const code = connectCode?.trim();
@@ -62,4 +64,45 @@ export function setCustomDeviceName(name: unknown): void {
 /** The name phones and other devices see for this computer. */
 export function macDisplayName(): string {
     return customName ?? autoDeviceName();
+}
+
+/** The file beside chat_threads.db that keeps this computer's device id. */
+export const DEVICE_ID_FILE = 'device-id';
+const DEVICE_ID_RE = /^[0-9a-f-]{16,64}$/i;
+const cachedDeviceIds = new Map<string, string>();
+
+function readDeviceId(file: string): string | null {
+    try {
+        const v = fs.readFileSync(file, 'utf8').trim();
+        return DEVICE_ID_RE.test(v) ? v : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * A random id for this computer's Alma, made once and kept in its data
+ * directory (served by /api/health as `deviceId`). A phone that reaches the
+ * same computer two ways (the relay and the LAN, or a pairing link opened
+ * twice) sees one id and keeps one row for it, where the name alone cannot
+ * tell two computers called "公司电脑" from one (Discord: Been). Go reads and
+ * makes the same file (server-go/internal/health). Null when the directory
+ * cannot be written.
+ */
+export function stableDeviceId(dataDir: string): string | null {
+    const file = path.join(dataDir, DEVICE_ID_FILE);
+    const cached = cachedDeviceIds.get(file);
+    if (cached) return cached;
+    let id = readDeviceId(file);
+    if (!id) {
+        try {
+            // 'wx': whichever of Node and Go writes first wins; the other reads it.
+            fs.writeFileSync(file, crypto.randomUUID(), { flag: 'wx' });
+        } catch {
+            // Already there (written just now by the other server), or not writable.
+        }
+        id = readDeviceId(file);
+    }
+    if (id) cachedDeviceIds.set(file, id);
+    return id;
 }

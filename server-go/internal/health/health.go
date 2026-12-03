@@ -5,10 +5,13 @@ package health
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -45,8 +48,11 @@ func Ready(nodeUp, dbOpen func() bool) func() bool {
 
 // Service answers /api/health.
 type Service struct {
-	DB    func() *sql.DB // nil until the database is open
-	Ready func() bool    // the server is ready (Ready)
+	DB      func() *sql.DB // nil until the database is open
+	Ready   func() bool    // the server is ready (Ready)
+	DataDir string         // where chat_threads.db and the device id live
+
+	deviceID string
 
 	mu        sync.Mutex
 	auto      string
@@ -75,6 +81,9 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	o.Set("status", "ok")
 	o.Set("timestamp", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
 	o.Set("name", s.name(r.Context()))
+	if id := s.DeviceID(); id != "" {
+		o.Set("deviceId", id)
+	}
 	if uid := os.Getuid(); uid >= 0 { // -1 on Windows
 		// Whose server this is: another user's desktop app on the same
 		// computer must not attach to it (desktop sidecar fa6Claim).
@@ -82,6 +91,53 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	}
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
+}
+
+// DeviceIDFile is mobile-identity.ts DEVICE_ID_FILE.
+const DeviceIDFile = "device-id"
+
+var deviceIDRe = regexp.MustCompile(`^[0-9a-fA-F-]{16,64}$`)
+
+func readDeviceID(file string) string {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return ""
+	}
+	if v := strings.TrimSpace(string(b)); deviceIDRe.MatchString(v) {
+		return v
+	}
+	return ""
+}
+
+// DeviceID is stableDeviceId: this computer's random id, made once in
+// DataDir (Node and Go share the file; whichever writes first wins), so a
+// phone reaching it two ways keeps one row for it (Discord: Been). "" when
+// it cannot be kept.
+func (s *Service) DeviceID() string {
+	if s.DataDir == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.deviceID != "" {
+		return s.deviceID
+	}
+	file := filepath.Join(s.DataDir, DeviceIDFile)
+	id := readDeviceID(file)
+	if id == "" {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err == nil {
+			b[6] = b[6]&0x0f | 0x40
+			b[8] = b[8]&0x3f | 0x80
+			if f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
+				_, _ = fmt.Fprintf(f, "%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+				_ = f.Close()
+			}
+		}
+		id = readDeviceID(file)
+	}
+	s.deviceID = id
+	return id
 }
 
 // Name is macDisplayName(): the device name setting, else the automatic

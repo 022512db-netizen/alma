@@ -38,6 +38,7 @@ import me.yetone.alma.networking.RelayBackend
 import me.yetone.alma.networking.ThreadEvent
 import me.yetone.alma.networking.ThreadSocket
 import me.yetone.alma.pairing.DeviceIdentity
+import me.yetone.alma.pairing.MacIdentity
 import me.yetone.alma.pairing.Pairing
 import me.yetone.alma.pairing.PairingLink
 import me.yetone.alma.pairing.PairingStore
@@ -345,6 +346,10 @@ class AppModel {
             scope.launch { kotlinx.coroutines.delay(3000); switchTo(id) }
         }
         PairingScoped.migrate(pairing?.id)
+        // Pairings saved before one computer was known by its id.
+        for ((old, into) in PairingStore.duplicates(pairings, pairing?.id)) {
+            pairings.firstOrNull { it.id == old }?.let { retire(it, into = into) }
+        }
         loadComposerPicks()
         if (pairing != null) connect()
     }
@@ -961,15 +966,30 @@ class AppModel {
     private fun learnMacName(api: AlmaApi) {
         val id = pairing?.id ?: return
         scope.launch {
-            val name = runCatching { api.macName() }.getOrNull() ?: return@launch
-            val i = pairings.indexOfFirst { it.id == id }
-            if (i < 0) return@launch
-            if (pairings[i].name != name) {
-                PairingStore.setName(name, id)
-                pairings = pairings.toMutableList().also { it[i] = it[i].copy(name = name) }
-                if (pairing?.id == id) pairing = pairing?.copy(name = name)
-            }
+            val identity = runCatching { api.macIdentity() }.getOrNull() ?: return@launch
+            learnIdentity(identity, id)
             retireSuperseded(id)
+        }
+    }
+
+    /**
+     * Keep what /api/health said about a pairing's computer, then fold the
+     * pairings that reach the same computer into one row (Discord: Been).
+     */
+    fun learnIdentity(identity: MacIdentity, id: String) {
+        val i = pairings.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val name = identity.name ?: pairings[i].name
+        val deviceId = identity.deviceId ?: pairings[i].deviceId
+        if (pairings[i].name != name || pairings[i].deviceId != deviceId) {
+            PairingStore.setIdentity(name, deviceId, id)
+            pairings = pairings.toMutableList().also { it[i] = it[i].copy(name = name, deviceId = deviceId) }
+            if (pairing?.id == id) pairing = pairing?.copy(name = name, deviceId = deviceId)
+        }
+        for ((old, into) in PairingStore.duplicates(pairings, pairing?.id)) {
+            val p = pairings.firstOrNull { it.id == old } ?: continue
+            Log.app.info("pairing $old reaches the computer of $into; folded")
+            retire(p, into = into)
         }
     }
 
