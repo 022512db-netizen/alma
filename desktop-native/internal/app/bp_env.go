@@ -467,19 +467,25 @@ func (a *App) bpImportProfile(w *bpWs, t *bpTab, pr api.BpProfile) {
 	}()
 }
 
+// bpOpenDiskAccess opens Full Disk Access in System Settings; the e2e
+// test swaps it to see the click land without leaving the app.
+var bpOpenDiskAccess = func() { openExternal(permPrivacyPaneURL("Privacy_AllFiles")) }
+
 // bpMissingRow is a browser on this Mac with nothing to import, dimmed,
-// saying why, where its profiles would be.
+// saying why, where its profiles would be. One macOS won't let Alma read
+// (macOS 27 keeps Chrome's data from other apps, without asking) is a
+// button to Full Disk Access instead, the one way past it.
 func bpMissingRow(c *ui.Context, p *theme.Palette, m bpMissing) {
 	var why string
 	switch m.Why {
 	case bpNeverOpened:
 		why = i18n.T("artifactsUi.profileNeverOpened", "Not opened on this Mac yet")
 	case bpUnreadable:
-		why = i18n.T("artifactsUi.profileUnreadable", "Alma can't read its profiles")
+		why = i18n.T("artifactsUi.profileUnreadable", "Allow Full Disk Access to import")
 	default:
 		why = i18n.T("artifactsUi.profileNoCookies", "No sign-ins to import yet")
 	}
-	ui.Row(c.Key("bp-pr-missing-"+m.AppName)).FillWidth().Padding(6.5, 9.75).Gap(8.125).AlignItems(ui.Center).Opacity(0.6).Children(func() {
+	body := func(link bool) {
 		ui.Row(c).Size(22.75, 22.75).Shrink(0).Radius(11.375).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, bpIUserRound).Size(11.375, 11.375).TextColor(p.MutedForeground)
 		})
@@ -487,5 +493,21 @@ func bpMissingRow(c *ui.Context, p *theme.Palette, m bpMissing) {
 			ui.Text(c, m.AppName).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground).SingleLine()
 			ui.Text(c, why).FontSize(8.9375).TextColor(p.MutedForeground).SingleLine()
 		})
-	})
+		if link {
+			ui.Icon(c, bpIExternalLink).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground)
+		}
+	}
+	if m.Why != bpUnreadable {
+		ui.Row(c.Key("bp-pr-missing-"+m.AppName)).FillWidth().Padding(6.5, 9.75).Gap(8.125).AlignItems(ui.Center).Opacity(0.6).Children(func() { body(false) })
+		return
+	}
+	row := ui.ButtonBase(c.Key("bp-pr-missing-"+m.AppName)).FillWidth().Padding(6.5, 9.75).Gap(8.125).AlignItems(ui.Center).
+		Label(m.AppName + " — " + why)
+	if row.Hovered() {
+		row.Background(p.Muted)
+	}
+	if row.Clicked() {
+		bpOpenDiskAccess()
+	}
+	row.Children(func() { body(true) })
 }

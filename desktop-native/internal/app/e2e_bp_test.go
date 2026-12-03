@@ -53,6 +53,23 @@ func TestE2EBpBrowser(t *testing.T) {
 			b.profLoaded = true
 			e.idle(800 * time.Millisecond)
 			shot(t, tt, name("b5-cookies"))
+			// A browser macOS won't let Alma read is a button to Full
+			// Disk Access; one with nothing to import stays dimmed text.
+			b.profMissing = []bpMissing{{"Google Chrome", bpUnreadable}, {"Google Chrome Beta", bpNoCookies}}
+			opened := 0
+			prevOpen := bpOpenDiskAccess
+			bpOpenDiskAccess = func() { opened++ }
+			e.idle(600 * time.Millisecond)
+			shot(t, tt, name("b5b-cookies-unreadable"))
+			if err := tt.Click("Google Chrome — Allow Full Disk Access to import"); err != nil {
+				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+			}
+			e.idle(300 * time.Millisecond)
+			if opened != 1 {
+				t.Fatalf("clicking the unreadable row opened Full Disk Access %d times, want 1", opened)
+			}
+			bpOpenDiskAccess = prevOpen
+			b.profMissing = nil
 			b.cookieOpen = false
 			e.idle(600 * time.Millisecond)
 

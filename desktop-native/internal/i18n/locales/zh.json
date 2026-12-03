@@ -5159,7 +5159,7 @@
         "findingProfiles": "正在查找浏览器配置文件…",
         "noProfilesFound": "未找到基于 Chromium 的浏览器配置文件。",
         "profileNeverOpened": "还没在这台 Mac 上打开过",
-        "profileUnreadable": "Alma 读不到它的配置文件",
+        "profileUnreadable": "允许「完全磁盘访问权限」后即可导入",
         "profileNoCookies": "还没有可导入的登录",
         "closePip": "关闭悬浮画中画镜像",
         "openPip": "画中画——将此浏览器标签页悬浮置顶，随处可见",

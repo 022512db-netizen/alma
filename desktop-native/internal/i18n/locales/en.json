@@ -5167,7 +5167,7 @@
         "findingProfiles": "Finding browser profiles…",
         "noProfilesFound": "No Chromium-based browser profiles found.",
         "profileNeverOpened": "Not opened on this Mac yet",
-        "profileUnreadable": "Alma can't read its profiles",
+        "profileUnreadable": "Allow Full Disk Access to import",
         "profileNoCookies": "No sign-ins to import yet",
         "closePip": "Close the floating Picture-in-Picture mirror",
         "openPip": "Picture in Picture — float this browser tab on top so you can watch it anywhere",

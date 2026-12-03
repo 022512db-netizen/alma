@@ -5081,7 +5081,7 @@
         "findingProfiles": "ブラウザプロファイルを検索中…",
         "noProfilesFound": "Chromium ベースのブラウザプロファイルが見つかりません。",
         "profileNeverOpened": "このMacではまだ開かれていません",
-        "profileUnreadable": "Alma がプロファイルを読み取れません",
+        "profileUnreadable": "フルディスクアクセスを許可すると読み込めます",
         "profileNoCookies": "読み込めるログインがまだありません",
         "closePip": "フローティングのピクチャーインピクチャーを閉じる",
         "openPip": "ピクチャーインピクチャー——このタブを最前面にフロート表示",
