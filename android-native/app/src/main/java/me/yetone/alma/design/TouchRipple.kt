@@ -28,9 +28,12 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * The wake a finger leaves as it slides over the chat, as on iOS
- * (TouchRipple.swift): the list lies under a thin sheet of water and the
- * finger drags through it. Every few dp of its path sends out a ring; swept
+ * The water a finger stirs on the chat, as on iOS (TouchRipple.swift): the
+ * list lies under a thin sheet of water. Where a fingertip dips in, rings
+ * run out as they do on a pond (a group of them, long low waves in front and
+ * short ones behind, widening as it goes), and again, more softly, where it
+ * leaves after a hold. As it slides it drags through the water: every few
+ * dp of its path sends out a ring; swept
  * from point to point the rings make a V behind the finger, its arms
  * carrying a few crests that are born at the back and run out to the front,
  * and once the finger lifts the V rounds into rings that spread and settle.
@@ -54,7 +57,14 @@ internal class TouchRipples {
         var linked: Boolean,
     )
 
+    private class Drop(val x: Float, val y: Float, val born: Long, val strength: Float)
+
     private val path = ArrayList<Point>()
+    private val dropList = ArrayList<Drop>()
+    /** Where and when the finger went in (dp), and whether it has slid since. */
+    private var pressAt = Offset.Zero
+    private var pressNanos = 0L
+    private var slid = false
     /** Where the finger is (dp), while it is down. */
     private var finger: Offset? = null
     /** dp/s. */
@@ -69,6 +79,10 @@ internal class TouchRipples {
     val box = FloatArray(4)
     val head = FloatArray(4)
     val heading = FloatArray(2)
+    /** x, y, age (s), strength per touch's rings. */
+    val drops = FloatArray(MAX_DROPS * 4)
+    var dropCount = 0
+        private set
 
     /** Bumped whenever the water changes; the layer redraws on it. */
     var frame by mutableIntStateOf(0)
@@ -78,13 +92,22 @@ internal class TouchRipples {
         private set
 
     fun down(at: Offset) {
+        val now = System.nanoTime()
         finger = at
         velocity = Offset.Zero
-        // The touch itself: a small ring where the finger went in.
-        path += Point(at.x, at.y, System.nanoTime(), 60f, 0.4f, false)
+        pressAt = at; pressNanos = now; slid = false
+        // The touch itself: rings from where the fingertip dipped in, and
+        // the start of its wake should it slide (still, so it adds nothing).
+        addDrop(at, now, 1f)
+        path += point(at, now, 0f, linked = false)
         trim()
         start()
         publish()
+    }
+
+    private fun addDrop(at: Offset, now: Long, strength: Float) {
+        dropList += Drop(at.x, at.y, now, strength)
+        while (dropList.size > MAX_DROPS) dropList.removeAt(0)
     }
 
     fun slide(to: Offset, v: Offset) {
@@ -92,6 +115,7 @@ internal class TouchRipples {
         finger = to
         velocity = v
         val now = System.nanoTime()
+        if (!slid && hypot(to.x - pressAt.x, to.y - pressAt.y) >= STILL) slid = true
         val last = path.lastOrNull()
         if (last != null && now - last.born >= INTERVAL_NANOS) {
             val gone = hypot(to.x - last.x, to.y - last.y)
@@ -107,12 +131,19 @@ internal class TouchRipples {
     fun lift(at: Offset?) {
         val f = finger ?: return
         val end = at ?: f
-        // Where the finger left the water, so the V closes there and rounds out.
         val now = System.nanoTime()
-        val speed = path.lastOrNull()?.let { hypot(end.x - it.x, end.y - it.y) / max(0.008f, (now - it.born) / 1e9f) }
-        path += point(end, now, speed ?: 0f, linked = path.isNotEmpty())
-        trim()
+        if (!slid && hypot(end.x - pressAt.x, end.y - pressAt.y) < STILL) {
+            // A tap or a hold: after a hold, the water the finger held down
+            // springs back as it comes out, in softer rings of its own.
+            if (now - pressNanos >= HOLD_NANOS) addDrop(end, now, 0.5f)
+        } else {
+            // Where the finger left the water, so the V closes there and rounds out.
+            val speed = path.lastOrNull()?.let { hypot(end.x - it.x, end.y - it.y) / max(0.008f, (now - it.born) / 1e9f) }
+            path += point(end, now, speed ?: 0f, linked = path.isNotEmpty())
+            trim()
+        }
         finger = null
+        start()
         publish()
     }
 
@@ -138,12 +169,13 @@ internal class TouchRipples {
         lastNanos = now
         // The finger's ring comes in quickly and leaves a little slower.
         val speed = hypot(velocity.x, velocity.y)
-        val target = if (finger == null) 0f else 0.25f + 0.75f * min(1f, speed / 600f)
+        val target = if (finger == null) 0f else 0.15f + 0.85f * min(1f, speed / 600f)
         val rate = if (target > collar) 12f else 7f
         collar += (target - collar) * (1f - exp(-rate * dt))
         path.removeAll { (now - it.born) / 1e9f >= LIFE }
+        dropList.removeAll { (now - it.born) / 1e9f >= DROP_LIFE }
         trim()
-        if (finger == null && path.isEmpty() && collar < 0.01f) calm() else publish()
+        if (finger == null && path.isEmpty() && dropList.isEmpty() && collar < 0.01f) calm() else publish()
     }
 
     private fun publish() {
@@ -190,15 +222,27 @@ internal class TouchRipples {
             hiX = max(hiX, head[0] + reach); hiY = max(hiY, head[1] + reach)
         }
         count = n
-        if (n == 0) { loX = 1f; loY = 1f; hiX = 0f; hiY = 0f }
+        var m = 0
+        for (d in dropList) {
+            val age = max(0f, (now - d.born) / 1e9f)
+            drops[m * 4] = d.x; drops[m * 4 + 1] = d.y; drops[m * 4 + 2] = age; drops[m * 4 + 3] = d.strength
+            m++
+            val reach = DROP_REACH * DROP_SPEED * age + 4f
+            loX = min(loX, d.x - reach); loY = min(loY, d.y - reach)
+            hiX = max(hiX, d.x + reach); hiY = max(hiY, d.y + reach)
+        }
+        dropCount = m
+        if (n == 0 && m == 0) { loX = 1f; loY = 1f; hiX = 0f; hiY = 0f }
         box[0] = loX; box[1] = loY; box[2] = hiX; box[3] = hiY
         frame++
     }
 
     private fun calm() {
         path.clear()
+        dropList.clear()
         collar = 0f
         count = 0
+        dropCount = 0
         head.fill(0f)
         moving = false
         frame++
@@ -216,6 +260,12 @@ internal class TouchRipples {
         const val LEAD = 0.012f           // s the finger's ring leads the pointer by
         const val MAX_POINTS = 48
         const val SLOTS = MAX_POINTS + 1  // the path, and the finger
+        const val DROP_SPEED = 280f       // dp/s a touch's rings travel at
+        const val DROP_LIFE = 1.6f        // s
+        const val DROP_REACH = 3.6f       // how far out a ring still shows, in speed × age
+        const val MAX_DROPS = 6
+        const val HOLD_NANOS = 120_000_000L  // a hold this long leaves rings as the finger comes out
+        const val STILL = 10f             // dp a tap or a hold may wander
 
         private fun strength(speed: Float) = min(1f, speed / 700f).pow(0.6f)
 
@@ -231,6 +281,8 @@ internal class TouchRipples {
             uniform float4 box;
             uniform float4 head;
             uniform float2 heading;
+            uniform float4 drops[6];
+            uniform int dropCount;
             uniform float density;
 
             const float WAVE = 14.0;
@@ -241,6 +293,11 @@ internal class TouchRipples {
             const float COLLAR = 26.0;
             const float COLLAR_WIDTH = 7.0;
             const float BLEND = 4.0;
+            const float DROP_SIZE = 3.0;
+            const float DROP_SPEED = 280.0;
+            const float DROP_LIFE = 1.6;
+            const float DROP_FADE = 1.0;
+            const float DROP_DRAG = 2.5;
 
             // Signed distance from p to the discs swept from a (radius ra) to
             // b (radius rb), which way it grows, and how far from a to b the
@@ -323,6 +380,34 @@ internal class TouchRipples {
                     }
                     if (sum > 0.0) { h /= sum; slope /= sum; swell /= sum; }
                 }
+                // A touch: the rings a fingertip sends out where it dips into
+                // still water (the Cauchy-Poisson packet). Long low waves run
+                // out in front, short ones trail behind, and each crest is
+                // born at the back of the group and runs through it to the
+                // front. Short waves die first.
+                for (int i = 0; i < 6; i++) {
+                    if (i >= dropCount) break;
+                    float4 dr = drops[i];
+                    float t = dr.z;
+                    if (t <= 0.0 || t >= DROP_LIFE) continue;
+                    float2 away = p - dr.xy;
+                    float r = max(length(away), 0.5);
+                    float q = DROP_SPEED * t / r;
+                    float kap = q * q;
+                    if (kap < 0.08 || kap > 9.0) continue;
+                    float kl = kap / DROP_SIZE;
+                    float theta = kap * r / DROP_SIZE;
+                    float env = kap * kap * exp(1.0 - kap * kap);
+                    float fade = dr.w * exp(-DROP_FADE * t) * (1.0 - smoothstep(DROP_LIFE * 0.7, DROP_LIFE, t))
+                        * exp(-DROP_DRAG * kl * kl * t) / sqrt(1.0 + r / 60.0);
+                    float cs = cos(theta);
+                    float sn = sin(theta);
+                    float2 dir = away / r;
+                    float denv = env * (-(4.0 - 4.0 * kap * kap) / r);
+                    h += fade * env * cs;
+                    slope += fade * (denv * cs + env * kl * sn) / k * dir;
+                    swell += fade * denv * dir;
+                }
                 if (head.z > 0.0) {
                     float2 away = p - head.xy;
                     float r = length(away);
@@ -371,6 +456,8 @@ fun Modifier.touchRipple(): Modifier = composed {
                 // Watched on the way in and never consumed: the list's own
                 // scroll sees every event as before.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                // The fingertip dips in: rings from here at once.
+                ripples.down(down.position / density)
                 var sliding = false
                 var last: Offset? = null
                 // The finger's velocity (px/s), smoothed over the last few
@@ -391,13 +478,12 @@ fun Modifier.touchRipple(): Modifier = composed {
                             prev = p; prevAt = change.uptimeMillis
                         }
                         if (!sliding) {
-                            // A tap leaves nothing; the wake starts once it slides.
+                            // The wake starts once it slides.
                             if (hypot(p.x - down.position.x, p.y - down.position.y) < viewConfiguration.touchSlop) {
                                 if (!change.pressed) break
                                 continue
                             }
                             sliding = true
-                            ripples.down(down.position / density)
                         }
                         if (!change.pressed) break
                         ripples.slide(p / density, v / density)
@@ -415,6 +501,8 @@ fun Modifier.touchRipple(): Modifier = composed {
                 shader.setFloatUniform("box", ripples.box)
                 shader.setFloatUniform("head", ripples.head)
                 shader.setFloatUniform("heading", ripples.heading)
+                shader.setFloatUniform("drops", ripples.drops)
+                shader.setIntUniform("dropCount", ripples.dropCount)
                 shader.setFloatUniform("density", density)
                 RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
             } else {

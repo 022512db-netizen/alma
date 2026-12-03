@@ -1,8 +1,12 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
-/// The wake a finger leaves as it slides over the chat: the page lies under a
-/// thin sheet of water, and the finger drags through it. Every few points of
+/// The water a finger stirs on the chat: the page lies under a thin sheet of
+/// water. Where a fingertip dips in, rings run out as they do on a pond (a
+/// group of them, long low waves in front and short ones behind, widening
+/// as it goes), and again, more softly, where it leaves after a hold. As it
+/// slides it drags through the water: every few points of
 /// its path sends out a ring; swept from point to point the rings make a V
 /// behind the finger, its arms carrying a few crests that are born at the
 /// back and run out to the front, and once the finger lifts the V rounds
@@ -13,9 +17,10 @@ import UIKit
 /// swell of the wake, little with each crest (`TouchRippleLeaf`, on the same
 /// text and bubble leaves the send's wave passes through, so no scroller,
 /// table or web view ever sits under a layer effect), and the crests shade
-/// the page faintly (`TouchRippleSurface`). The finger is read off the
-/// scroll view's own pan, never a gesture of ours, so the scroll is exactly
-/// as it was. Reduce Motion: none of it.
+/// the page faintly (`TouchRippleSurface`). The finger is only watched, by a
+/// recognizer on the scroll view that never recognizes and never stands in
+/// another's way, so the scroll, taps and long presses are exactly as they
+/// were. Reduce Motion: none of it.
 @Observable
 @MainActor
 final class TouchRipples {
@@ -30,6 +35,8 @@ final class TouchRipples {
         var head = SIMD4<Float>(0, 0, 0, 0)
         /// Which way, and how much, that ring leans.
         var heading = SIMD2<Float>(0, 0)
+        /// x, y, age (s), strength per touch's rings.
+        var drops: [Float] = [0, 0, -1, 0]
         var moving = false
     }
 
@@ -54,6 +61,17 @@ final class TouchRipples {
     /// when the frame shows.
     static let lead: CGFloat = 0.012
     static let maxPoints = 48
+    /// A touch's rings: how fast (pt/s) and how long (s) they run, and how
+    /// far out a ring still shows, in units of speed × age.
+    static let dropSpeed: Float = 280
+    static let dropLife: CFTimeInterval = 1.6
+    static let dropReach: Float = 3.6
+    static let maxDrops = 6
+    /// A hold at least this long (s) leaves rings of its own as the finger
+    /// comes out.
+    static let hold: CFTimeInterval = 0.12
+    /// pt a finger may wander and still be a tap or a hold.
+    static let still: CGFloat = 10
 
     private struct Point {
         var at: CGPoint
@@ -65,28 +83,25 @@ final class TouchRipples {
         var linked: Bool
     }
 
+    private struct Drop {
+        var at: CGPoint
+        var born: CFTimeInterval
+        var strength: Float
+    }
+
     @ObservationIgnored private var path: [Point] = []
+    @ObservationIgnored private var drops: [Drop] = []
     @ObservationIgnored private var finger: CGPoint?
+    /// Where and when the finger went in, and whether it has slid since.
+    @ObservationIgnored private var pressed: (at: CGPoint, time: CFTimeInterval, slid: Bool)?
     @ObservationIgnored private var velocity = CGPoint.zero
     @ObservationIgnored private var collarStrength: Float = 0
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var lastTick: CFTimeInterval = 0
     #if DEBUG
     @ObservationIgnored private var stroke: (from: CGPoint, to: CGPoint, at: CFTimeInterval)?
+    @ObservationIgnored private var tap: (at: CGPoint, lift: CFTimeInterval)?
     #endif
-
-    /// One step of the scroll view's pan, in window space.
-    func track(_ pan: UIPanGestureRecognizer) {
-        let at = pan.location(in: nil)
-        switch pan.state {
-        case .began:
-            down(at)
-        case .changed:
-            move(at, velocity: pan.velocity(in: nil))
-        default:
-            up(at)
-        }
-    }
 
     #if DEBUG
     /// `ALMA_DEV_TOUCH_RIPPLE=<seconds>`: a finger sliding across the middle
@@ -96,23 +111,39 @@ final class TouchRipples {
         stroke = (CGPoint(x: bounds.width * 0.12, y: y), CGPoint(x: bounds.width * 0.88, y: y), CACurrentMediaTime())
         down(CGPoint(x: bounds.width * 0.12, y: y))
     }
+
+    /// `ALMA_DEV_TOUCH_TAP=<seconds>`: a finger touching the middle of the
+    /// window on that beat and lifting after `hold` s.
+    func devTap(in bounds: CGRect, hold: CFTimeInterval) {
+        let at = CGPoint(x: bounds.midX, y: bounds.minY + bounds.height * 0.42)
+        tap = (at, CACurrentMediaTime() + hold)
+        down(at)
+    }
     #endif
 
-    private func down(_ at: CGPoint) {
+    /// The finger went in at `at` (window space).
+    func down(_ at: CGPoint) {
+        let now = CACurrentMediaTime()
         finger = at
         velocity = .zero
-        // The touch itself: a small ring where the finger went in.
-        path.append(Point(at: at, born: CACurrentMediaTime(), spread: 60, strength: 0.4, linked: false))
+        pressed = (at, now, false)
+        // The touch itself: rings from where the fingertip dipped in, and
+        // the start of its wake should it slide (still, so it adds nothing).
+        drops.append(Drop(at: at, born: now, strength: 1))
+        if drops.count > Self.maxDrops { drops.removeFirst(drops.count - Self.maxDrops) }
+        path.append(point(at, now, speed: 0, linked: false))
         trim()
         wake()
         publish()
     }
 
-    private func move(_ at: CGPoint, velocity v: CGPoint) {
+    /// The finger is at `at`, going `v` (pt/s).
+    func move(_ at: CGPoint, velocity v: CGPoint) {
         guard finger != nil else { return down(at) }
         finger = at
         velocity = v
         let now = CACurrentMediaTime()
+        if let p = pressed, !p.slid, hypot(at.x - p.at.x, at.y - p.at.y) >= Self.still { pressed?.slid = true }
         if let last = path.last, now - last.born >= Self.interval {
             let gone = hypot(at.x - last.at.x, at.y - last.at.y)
             if gone >= Self.spacing {
@@ -124,14 +155,26 @@ final class TouchRipples {
         publish()
     }
 
-    private func up(_ at: CGPoint) {
+    /// The finger came out at `at`.
+    func up(_ at: CGPoint) {
         guard finger != nil else { return }
-        // Where the finger left the water, so the V closes there and rounds out.
         let now = CACurrentMediaTime()
-        let speed = path.last.map { Float(hypot(at.x - $0.at.x, at.y - $0.at.y) / max(0.008, now - $0.born)) }
-        path.append(point(at, now, speed: speed ?? 0, linked: !path.isEmpty))
-        trim()
+        if let p = pressed, !p.slid, hypot(at.x - p.at.x, at.y - p.at.y) < Self.still {
+            // A tap or a hold: after a hold, the water the finger held down
+            // springs back as it comes out, in softer rings of its own.
+            if now - p.time >= Self.hold {
+                drops.append(Drop(at: at, born: now, strength: 0.5))
+                if drops.count > Self.maxDrops { drops.removeFirst(drops.count - Self.maxDrops) }
+            }
+        } else {
+            // Where the finger left the water, so the V closes there and rounds out.
+            let speed = path.last.map { Float(hypot(at.x - $0.at.x, at.y - $0.at.y) / max(0.008, now - $0.born)) }
+            path.append(point(at, now, speed: speed ?? 0, linked: !path.isEmpty))
+            trim()
+        }
         finger = nil
+        pressed = nil
+        wake()
         publish()
     }
 
@@ -174,17 +217,22 @@ final class TouchRipples {
                 move(at, velocity: CGPoint(x: 500, y: 0))
             }
         }
+        if let t = tap, now >= t.lift {
+            tap = nil
+            up(t.at)
+        }
         #endif
         // The finger's ring comes in quickly and leaves a little slower.
         let dt = Float(min(0.05, now - lastTick))
         lastTick = now
         let speed = Float(hypot(velocity.x, velocity.y))
-        let target: Float = finger == nil ? 0 : 0.25 + 0.75 * min(1, speed / 600)
+        let target: Float = finger == nil ? 0 : 0.15 + 0.85 * min(1, speed / 600)
         let rate: Float = target > collarStrength ? 12 : 7
         collarStrength += (target - collarStrength) * (1 - exp(-rate * dt))
         path.removeAll { Float(now - $0.born) >= Self.life }
+        drops.removeAll { now - $0.born >= Self.dropLife }
         trim()
-        if finger == nil && path.isEmpty && collarStrength < 0.01 {
+        if finger == nil && path.isEmpty && drops.isEmpty && collarStrength < 0.01 {
             calm()
         } else {
             publish()
@@ -235,9 +283,19 @@ final class TouchRipples {
             lo = pointwiseMin(lo, p - reach)
             hi = pointwiseMax(hi, p + reach)
         }
+        var rings: [Float] = []
+        for d in drops {
+            let age = Float(max(0, now - d.born))
+            rings += [Float(d.at.x), Float(d.at.y), age, d.strength]
+            let p = SIMD2<Float>(Float(d.at.x), Float(d.at.y))
+            let reach = Self.dropReach * Self.dropSpeed * age + 4
+            lo = pointwiseMin(lo, p - reach)
+            hi = pointwiseMax(hi, p + reach)
+        }
         if wake.isEmpty { wake = [0, 0, 0, -1] }
+        if rings.isEmpty { rings = [0, 0, -1, 0] }
         state = State(wake: wake, box: SIMD4<Float>(lo.x, lo.y, hi.x, hi.y), head: head, heading: heading,
-                      moving: true)
+                      drops: rings, moving: true)
     }
 
     private func smoothstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
@@ -249,6 +307,7 @@ final class TouchRipples {
         link?.invalidate()
         link = nil
         path.removeAll()
+        drops.removeAll()
         collarStrength = 0
         if state.moving { state = State() }
     }
@@ -281,7 +340,7 @@ extension TouchRipples.State {
     /// The shader's arguments after `origin`, in TouchRipple.metal's order.
     var arguments: [Shader.Argument] {
         [.floatArray(wake), .float4(box.x, box.y, box.z, box.w), .float4(head.x, head.y, head.z, head.w),
-         .float2(heading.x, heading.y)]
+         .float2(heading.x, heading.y), .floatArray(drops)]
     }
 
     /// Whether the water moves anywhere in `frame` (global points).
@@ -313,7 +372,7 @@ private struct TouchRippleSurface: View {
     }
 }
 
-/// Text the finger's wake bends (applied by `sendRippleLeaf()`).
+/// Text the water a finger stirs bends (applied by `sendRippleLeaf()`).
 struct TouchRippleLeaf: ViewModifier {
     @Environment(\.touchRipples) private var ripples
 
@@ -334,8 +393,9 @@ struct TouchRippleLeaf: ViewModifier {
     }
 }
 
-/// Sits inside the scroll content and listens to the scroll view's own pan
-/// (an extra target on it: nothing to win or lose against the scroll).
+/// Sits inside the scroll content and watches the fingers on its scroll view
+/// (`TouchWatch`: nothing to win or lose against the scroll, a tap or a
+/// long press).
 struct TouchRippleProbe: View {
     @Environment(\.touchRipples) private var ripples
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -362,8 +422,10 @@ struct TouchRippleProbe: View {
     }
 
     final class ProbeView: UIView {
-        weak var ripples: TouchRipples?
-        private weak var pan: UIPanGestureRecognizer?
+        weak var ripples: TouchRipples? {
+            didSet { watch.ripples = ripples }
+        }
+        private let watch = TouchWatch()
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -375,7 +437,7 @@ struct TouchRippleProbe: View {
         // time it is laid out.
         override func layoutSubviews() {
             super.layoutSubviews()
-            if pan == nil { attach() }
+            if watch.view == nil { attach() }
         }
 
         private func attach() {
@@ -383,15 +445,24 @@ struct TouchRippleProbe: View {
             var v = superview
             while let s = v, !(s is UIScrollView) { v = s.superview }
             guard let scroll = v as? UIScrollView else { return }
-            scroll.panGestureRecognizer.addTarget(self, action: #selector(moved(_:)))
-            pan = scroll.panGestureRecognizer
+            scroll.addGestureRecognizer(watch)
             #if DEBUG
             NSLog("TouchRipple: listening to %@", String(describing: type(of: scroll)))
-            if dev == nil, let beat = ProcessInfo.processInfo.environment["ALMA_DEV_TOUCH_RIPPLE"].flatMap(Double.init) {
+            let env = ProcessInfo.processInfo.environment
+            if dev == nil, let beat = env["ALMA_DEV_TOUCH_RIPPLE"].flatMap(Double.init) {
                 dev = Timer.scheduledTimer(withTimeInterval: beat, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated {
                         guard let self, let w = self.window else { return }
                         self.ripples?.devStroke(across: w.bounds)
+                    }
+                }
+            }
+            if dev == nil, let beat = env["ALMA_DEV_TOUCH_TAP"].flatMap(Double.init) {
+                let hold = env["ALMA_DEV_TOUCH_HOLD"].flatMap(Double.init) ?? 0.3
+                dev = Timer.scheduledTimer(withTimeInterval: beat, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let w = self.window else { return }
+                        self.ripples?.devTap(in: w.bounds, hold: hold)
                     }
                 }
             }
@@ -404,15 +475,74 @@ struct TouchRippleProbe: View {
         #endif
 
         func detach() {
-            pan?.removeTarget(self, action: #selector(moved(_:)))
-            pan = nil
+            watch.view?.removeGestureRecognizer(watch)
         }
+    }
+}
 
-        @objc private func moved(_ g: UIPanGestureRecognizer) {
-            #if DEBUG
-            if g.state == .began { NSLog("TouchRipple: pan began") }
-            #endif
-            ripples?.track(g)
+/// Watches one finger on the scroll view for the water, from the moment it
+/// touches down: it never recognizes, never delays or cancels a touch, and
+/// can neither stop another gesture nor be stopped by one, so the scroll,
+/// taps, long presses and text selection go on exactly as without it.
+final class TouchWatch: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    weak var ripples: TouchRipples?
+    private weak var touch: UITouch?
+    private var last: (at: CGPoint, time: TimeInterval) = (.zero, 0)
+    /// pt/s, smoothed over the last few moves.
+    private var velocity = CGPoint.zero
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touch == nil, let t = touches.first else { return }
+        touch = t
+        let at = t.location(in: nil)
+        last = (at, t.timestamp)
+        velocity = .zero
+        ripples?.down(at)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let t = touch, touches.contains(t) else { return }
+        let at = t.location(in: nil)
+        let dt = t.timestamp - last.time
+        if dt > 0 {
+            let v = CGPoint(x: (at.x - last.at.x) / dt, y: (at.y - last.at.y) / dt)
+            velocity = CGPoint(x: velocity.x * 0.4 + v.x * 0.6, y: velocity.y * 0.4 + v.y * 0.6)
+            last = (at, t.timestamp)
+        }
+        ripples?.move(at, velocity: velocity)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+
+    private func lift(_ touches: Set<UITouch>) {
+        guard let t = touch, touches.contains(t) else { return }
+        ripples?.up(t.location(in: nil))
+        touch = nil
+        // Done with this sequence: ready for the next touch.
+        state = .failed
+    }
+
+    override func reset() {
+        super.reset()
+        if let t = touch {
+            ripples?.up(t.location(in: nil))
+            touch = nil
         }
     }
 }

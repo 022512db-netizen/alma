@@ -346,8 +346,7 @@ private struct UserRow: View {
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)
                         .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .light, shadow: false)
-                        .textSelection(.enabled)
-                        .sendRippleLeaf()
+                        .sendRippleLeaf(selectable: true)
                 }
                 ReactionChips(message: message, alignment: .trailing)
                 if (message.metadata.versionCount ?? 1) > 1 {

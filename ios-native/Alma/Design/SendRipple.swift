@@ -51,8 +51,13 @@ extension View {
     /// effect draws a UIKit view (a scroller, a web view, a field) blank or
     /// as a "no entry" sign even while it is off, so the effect sits on the
     /// paragraphs and bubbles, never on a row that holds a table or code.
-    func sendRippleLeaf() -> some View {
-        modifier(SendRippleLeaf())
+    ///
+    /// Text under the water is never selectable: selectable text inside a
+    /// layer effect (even one switched off) keeps a long press for itself
+    /// and then lifts nothing, so its row's menu (Copy, Select Text) never
+    /// came. `selectable` text selects as before wherever the water is off.
+    func sendRippleLeaf(selectable: Bool = false) -> some View {
+        modifier(SendRippleLeaf(selectable: selectable))
     }
 }
 
@@ -124,6 +129,7 @@ private struct SendRippleHost: ViewModifier {
 }
 
 private struct SendRippleLeaf: ViewModifier {
+    let selectable: Bool
     @Environment(\.sendRipple) private var ripple
     @Environment(\.sendRippleLeaves) private var leaves
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -136,7 +142,8 @@ private struct SendRippleLeaf: ViewModifier {
             let origin = ripple.origin
             let idle = ripple.id == 0
             content
-                // A finger sliding over the chat leaves its wake here too (TouchRipple.swift).
+                .textSelection(.disabled)
+                // A finger on the chat stirs the water here too (TouchRipple.swift).
                 .modifier(TouchRippleLeaf())
                 .keyframeAnimator(initialValue: SendRipple.duration, trigger: ripple.id) { line, time in
                     line.visualEffect { line, proxy in
@@ -161,6 +168,8 @@ private struct SendRippleLeaf: ViewModifier {
                     // held the effect on for good.
                     MoveKeyframe(-1)
                 }
+        } else if selectable {
+            content.textSelection(.enabled)
         } else {
             content
         }

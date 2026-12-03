@@ -5,7 +5,9 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
@@ -67,7 +69,7 @@ class TouchRippleShotTest {
                 inst.sendPointerSync(e); e.recycle()
             }
             val dir = inst.targetContext.getExternalFilesDir("touch-ripple-shots")!!
-            dir.listFiles()?.forEach { it.delete() }
+            dir.listFiles()?.filter { it.name.startsWith("wake-") }?.forEach { it.delete() }
             fun save(name: String, b: Bitmap) = File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             save("wake-still", still)
             send(MotionEvent.ACTION_DOWN, w * 0.12f)
@@ -107,6 +109,110 @@ class TouchRippleShotTest {
                 if (settled) save("wake-settled-%04d".format(SystemClock.uptimeMillis() - start), b)
             }
             assertTrue("the rows did not settle back after the wake", settled)
+        }
+    }
+
+    /** A fingertip touching the list and lifting after a short hold: rings
+     *  run out from where it went in, move, and settle back to still. */
+    @Test fun tap() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val lines = List(30) { "Line $it — the linker skips the iOS 15 slice once the deployment target is 17." }
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            var w = 0; var h = 0
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    CompositionLocalProvider(LocalDark provides false) {
+                        Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+                            LazyColumn(
+                                Modifier.fillMaxSize().touchRipple(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 120.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(lines.size) { Text(lines[it], fontSize = 16.sp, color = Theme.Text.primary) }
+                            }
+                        }
+                    }
+                }
+            }
+            inst.waitForIdleSync()
+            SystemClock.sleep(800)
+            scenario.onActivity { w = it.window.decorView.width; h = it.window.decorView.height }
+            val ui = inst.uiAutomation
+            val still = ui.takeScreenshot()
+            val dir = inst.targetContext.getExternalFilesDir("touch-ripple-shots")!!
+            fun save(name: String, b: Bitmap) = File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val x = w * 0.5f; val y = h * 0.45f
+            val downAt = SystemClock.uptimeMillis()
+            fun send(action: Int) {
+                val e = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
+                inst.sendPointerSync(e); e.recycle()
+            }
+            send(MotionEvent.ACTION_DOWN)
+            val shots = mutableListOf<Bitmap>()
+            SystemClock.sleep(150)
+            shots += ui.takeScreenshot()
+            SystemClock.sleep(100)
+            send(MotionEvent.ACTION_UP)
+            SystemClock.sleep(250)
+            shots += ui.takeScreenshot()
+            shots.forEachIndexed { i, b -> save("tap-$i", b) }
+            fun same(a: Bitmap, b: Bitmap): Boolean {
+                val top = a.height / 8; val n = a.height * 3 / 4
+                return Bitmap.createBitmap(a, 0, top, a.width, n).sameAs(Bitmap.createBitmap(b, 0, top, b.width, n))
+            }
+            assertTrue("a touch stirred no rings", !same(shots[0], still))
+            assertTrue("the rings did not move", !same(shots[0], shots[1]))
+            val start = SystemClock.uptimeMillis()
+            var settled = false
+            while (!settled && SystemClock.uptimeMillis() - start < 10_000) {
+                SystemClock.sleep(250)
+                settled = same(ui.takeScreenshot(), still)
+            }
+            assertTrue("the rows did not settle back after the rings", settled)
+        }
+    }
+
+    /** A long press on a row under the water still reaches the row (its
+     *  menu: Copy, Select Text), with the touch's rings stirring meanwhile. */
+    @OptIn(ExperimentalFoundationApi::class)
+    @Test fun longPress() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        var longPressed = -1
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            var w = 0; var h = 0
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    CompositionLocalProvider(LocalDark provides false) {
+                        Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+                            LazyColumn(
+                                Modifier.fillMaxSize().touchRipple(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 120.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(30) { i ->
+                                    Text("Line $i — the linker skips the iOS 15 slice once the deployment target is 17.",
+                                        Modifier.fillMaxWidth().combinedClickable(onLongClick = { longPressed = i }) {},
+                                        fontSize = 16.sp, color = Theme.Text.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            inst.waitForIdleSync()
+            SystemClock.sleep(800)
+            scenario.onActivity { w = it.window.decorView.width; h = it.window.decorView.height }
+            val x = w * 0.5f; val y = h * 0.45f
+            val downAt = SystemClock.uptimeMillis()
+            fun send(action: Int) {
+                val e = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
+                inst.sendPointerSync(e); e.recycle()
+            }
+            send(MotionEvent.ACTION_DOWN)
+            SystemClock.sleep(900)
+            send(MotionEvent.ACTION_UP)
+            inst.waitForIdleSync()
+            assertTrue("a long press under the water never reached its row", longPressed >= 0)
         }
     }
 }
