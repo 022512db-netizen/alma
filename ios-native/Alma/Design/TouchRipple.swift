@@ -2,89 +2,84 @@ import SwiftUI
 import UIKit
 
 /// The wake a finger leaves as it slides over the chat: the page lies under a
-/// thin sheet of water, and the finger drags through it. Every few points of
-/// its path sends out a ring; swept from point to point the rings make a V
-/// behind the finger, its arms carrying a few crests that are born at the
-/// back and run out to the front, and once the finger lifts the V rounds
-/// into rings that spread and settle. A ring rides with the finger itself,
-/// leaning the way it goes, so the water answers where the finger is, not
-/// where it was. It is all worked out per point on the GPU from the path
-/// (`TouchRipple.metal`), and shows twice: the text under it bends with the
-/// swell of the wake, little with each crest (`TouchRippleLeaf`, on the same
-/// text and bubble leaves the send's wave passes through, so no scroller,
-/// table or web view ever sits under a layer effect), and the crests shade
-/// the page faintly (`TouchRippleSurface`). The finger is read off the
-/// scroll view's own pan, never a gesture of ours, so the scroll is exactly
-/// as it was. Reduce Motion: none of it.
+/// thin sheet of water, and the finger drags through it. The water is a
+/// small wave simulation over the window (a height per 6pt cell): where the
+/// finger passes it is pushed down, and from there swells spread, run into
+/// each other into a wake behind the finger, and settle. The swell shows
+/// twice: the text under it bends with the surface (`TouchRippleLeaf`, on
+/// the same text and bubble leaves the send's wave passes through, so no
+/// scroller, table or web view ever sits under a layer effect), and a faint
+/// shade of the surface lies over the page (`TouchRippleSurface`). The
+/// finger is read off the scroll view's own pan, never a gesture of ours,
+/// so the scroll is exactly as it was. Reduce Motion: none of it.
 @Observable
 @MainActor
 final class TouchRipples {
-    /// The water as the shaders read it, in global points.
+    /// The surface as the shaders read it: heights in an image's alpha, one
+    /// pixel per cell. nil while the water is still.
     struct State {
-        /// x, y, ring radius, strength per point of the path; the strength
-        /// is stored as -1 - strength where a new stroke starts.
-        var wake: [Float] = [0, 0, 0, -1]
-        /// The wake's bounds: min x, min y, max x, max y.
-        var box = SIMD4<Float>(1, 1, 0, 0)
-        /// The finger: x, y, strength of the ring riding with it.
-        var head = SIMD4<Float>(0, 0, 0, 0)
-        /// Which way, and how much, that ring leans.
-        var heading = SIMD2<Float>(0, 0)
-        var moving = false
+        var heights: Image?
+        var grid = CGSize(width: 1, height: 1)
     }
 
     private(set) var state = State()
 
     // Keep in step with TouchRipple.metal and TouchRipple.kt.
-    nonisolated static let maxShift: CGFloat = 3
-    /// pt between crests.
-    static let wave: Float = 14
-    /// s a point of the path lasts.
-    static let life: Float = 1.1
-    /// How fast a ring dies away, per second.
-    static let decay: Float = 2.2
-    /// The finger's ring: radius and width, pt.
-    static let collar: Float = 26
-    static let collarWidth: Float = 7
-    /// A new point of the path once the finger has gone this far (pt) and
-    /// this long (s) since the last.
-    static let spacing: CGFloat = 12
-    static let interval: CFTimeInterval = 1.0 / 40
-    /// s the finger's ring leads the pan by, to land where the finger is
-    /// when the frame shows.
-    static let lead: CGFloat = 0.012
-    static let maxPoints = 48
+    static let cell: CGFloat = 6
+    static let maxShift: CGFloat = 3
+    /// Steps a second, whatever the display runs at.
+    static let rate: Double = 120
+    /// pt/s a swell runs.
+    static let speed: Float = 130
+    /// How fast the water calms, per second (on its motion and its height).
+    static let damping: Float = 1.4
+    /// pt, the finger's width in the water.
+    static let radius: Float = 12
+    /// How deep the finger pushes, per pt it slides.
+    static let push: Float = 0.0045
 
-    private struct Point {
-        var at: CGPoint
-        var born: CFTimeInterval
-        /// pt/s its ring spreads: a third of the finger's speed, which
-        /// opens the V to the angle of a real wake.
-        var spread: Float
-        var strength: Float
-        var linked: Bool
-    }
-
-    @ObservationIgnored private var path: [Point] = []
+    @ObservationIgnored private var cols = 0
+    @ObservationIgnored private var rows = 0
+    @ObservationIgnored private var height: [Float] = []
+    @ObservationIgnored private var before: [Float] = []
+    @ObservationIgnored private var after: [Float] = []
+    @ObservationIgnored private var pixels: [UInt8] = []
     @ObservationIgnored private var finger: CGPoint?
-    @ObservationIgnored private var velocity = CGPoint.zero
-    @ObservationIgnored private var collarStrength: Float = 0
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var lastTick: CFTimeInterval = 0
+    @ObservationIgnored private var owed: Double = 0
+    @ObservationIgnored private var peak: Float = 0
     #if DEBUG
     @ObservationIgnored private var stroke: (from: CGPoint, to: CGPoint, at: CFTimeInterval)?
     #endif
+
+    /// The window the water covers, in points.
+    func cover(_ size: CGSize) {
+        let c = Int((size.width / Self.cell).rounded(.up)) + 2
+        let r = Int((size.height / Self.cell).rounded(.up)) + 2
+        guard c != cols || r != rows, c > 2, r > 2 else { return }
+        cols = c
+        rows = r
+        height = Array(repeating: 0, count: c * r)
+        before = height
+        after = height
+        pixels = Array(repeating: 0, count: c * r * 4)
+        calm()
+    }
 
     /// One step of the scroll view's pan, in window space.
     func track(_ pan: UIPanGestureRecognizer) {
         let at = pan.location(in: nil)
         switch pan.state {
         case .began:
-            down(at)
+            finger = at
         case .changed:
-            move(at, velocity: pan.velocity(in: nil))
+            if let from = finger { press(from, at) }
+            finger = at
+            wake()
         default:
-            up(at)
+            if let from = finger { press(from, at) }
+            finger = nil
         }
     }
 
@@ -94,67 +89,42 @@ final class TouchRipples {
     func devStroke(across bounds: CGRect) {
         let y = bounds.minY + bounds.height * 0.42
         stroke = (CGPoint(x: bounds.width * 0.12, y: y), CGPoint(x: bounds.width * 0.88, y: y), CACurrentMediaTime())
-        down(CGPoint(x: bounds.width * 0.12, y: y))
+        finger = stroke?.from
+        wake()
     }
     #endif
 
-    private func down(_ at: CGPoint) {
-        finger = at
-        velocity = .zero
-        // The touch itself: a small ring where the finger went in.
-        path.append(Point(at: at, born: CACurrentMediaTime(), spread: 60, strength: 0.4, linked: false))
-        trim()
-        wake()
-        publish()
-    }
-
-    private func move(_ at: CGPoint, velocity v: CGPoint) {
-        guard finger != nil else { return down(at) }
-        finger = at
-        velocity = v
-        let now = CACurrentMediaTime()
-        if let last = path.last, now - last.born >= Self.interval {
-            let gone = hypot(at.x - last.at.x, at.y - last.at.y)
-            if gone >= Self.spacing {
-                path.append(point(at, now, speed: Float(gone / (now - last.born)), linked: true))
-                trim()
+    /// Pushes the water down along the finger's path from `a` to `b`.
+    private func press(_ a: CGPoint, _ b: CGPoint) {
+        guard cols > 0 else { return }
+        let ax = Float(a.x), ay = Float(a.y), bx = Float(b.x), by = Float(b.y)
+        let length = hypot(bx - ax, by - ay)
+        guard length > 0 else { return }
+        let cell = Float(Self.cell), r = Self.radius
+        let reach = Int((3 * r / cell).rounded(.up))
+        let n = max(1, Int((length / 2).rounded(.up)))
+        let depth = Self.push * length / Float(n)
+        let spread = 1 / (2 * r * r)
+        height.withUnsafeMutableBufferPointer { h in
+            for s in 1...n {
+                let f = Float(s) / Float(n)
+                let cx = ax + (bx - ax) * f, cy = ay + (by - ay) * f
+                let gx = Int(cx / cell), gy = Int(cy / cell)
+                for y in max(1, gy - reach)...max(1, min(rows - 2, gy + reach + 1)) {
+                    let dy = Float(y) * cell - cy
+                    for x in max(1, gx - reach)...max(1, min(cols - 2, gx + reach + 1)) {
+                        let dx = Float(x) * cell - cx
+                        h[y * cols + x] -= depth * exp(-(dx * dx + dy * dy) * spread)
+                    }
+                }
             }
         }
-        wake()
-        publish()
-    }
-
-    private func up(_ at: CGPoint) {
-        guard finger != nil else { return }
-        // Where the finger left the water, so the V closes there and rounds out.
-        let now = CACurrentMediaTime()
-        let speed = path.last.map { Float(hypot(at.x - $0.at.x, at.y - $0.at.y) / max(0.008, now - $0.born)) }
-        path.append(point(at, now, speed: speed ?? 0, linked: !path.isEmpty))
-        trim()
-        finger = nil
-        publish()
-    }
-
-    /// A point of the path, its ring as strong and as quick as the finger
-    /// was getting there (`speed`, pt/s).
-    private func point(_ at: CGPoint, _ now: CFTimeInterval, speed: Float, linked: Bool) -> Point {
-        return Point(at: at, born: now, spread: min(500, max(40, speed / 3)),
-                     strength: Self.strength(speed), linked: linked)
-    }
-
-    /// How high a ring stands for a finger this fast (pt/s).
-    private static func strength(_ speed: Float) -> Float {
-        pow(min(1, speed / 700), 0.6)
-    }
-
-    private func trim() {
-        if path.count > Self.maxPoints { path.removeFirst(path.count - Self.maxPoints) }
-        if let first = path.first, first.linked { path[0].linked = false }
     }
 
     private func wake() {
-        guard link == nil else { return }
+        guard link == nil, cols > 0 else { return }
         lastTick = CACurrentMediaTime()
+        owed = 0
         let l = CADisplayLink(target: Tick(self), selector: #selector(Tick.fire))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
@@ -167,90 +137,80 @@ final class TouchRipples {
         if let s = stroke {
             let t = CGFloat(now - s.at) * 500 / max(1, s.to.x - s.from.x)
             let at = CGPoint(x: s.from.x + (s.to.x - s.from.x) * min(1, t), y: s.from.y)
-            if t >= 1 {
-                stroke = nil
-                up(at)
-            } else {
-                move(at, velocity: CGPoint(x: 500, y: 0))
-            }
+            if let from = finger { press(from, at) }
+            finger = at
+            if t >= 1 { stroke = nil; finger = nil }
         }
         #endif
-        // The finger's ring comes in quickly and leaves a little slower.
-        let dt = Float(min(0.05, now - lastTick))
+        owed += min(0.05, now - lastTick)
         lastTick = now
-        let speed = Float(hypot(velocity.x, velocity.y))
-        let target: Float = finger == nil ? 0 : 0.25 + 0.75 * min(1, speed / 600)
-        let rate: Float = target > collarStrength ? 12 : 7
-        collarStrength += (target - collarStrength) * (1 - exp(-rate * dt))
-        path.removeAll { Float(now - $0.born) >= Self.life }
-        trim()
-        if finger == nil && path.isEmpty && collarStrength < 0.01 {
+        let dt = 1 / Self.rate
+        var steps = 0
+        while owed >= dt && steps < 6 {
+            step()
+            owed -= dt
+            steps += 1
+        }
+        if finger == nil && peak < 0.004 {
             calm()
         } else {
             publish()
         }
     }
 
-    private func publish() {
-        let now = CACurrentMediaTime()
-        var wake: [Float] = []
-        wake.reserveCapacity((path.count + 1) * 4)
-        var lo = SIMD2<Float>(repeating: .greatestFiniteMagnitude)
-        var hi = SIMD2<Float>(repeating: -.greatestFiniteMagnitude)
-        func add(_ at: CGPoint, _ r: Float, _ a: Float, _ linked: Bool) {
-            let p = SIMD2<Float>(Float(at.x), Float(at.y))
-            wake += [p.x, p.y, r, linked ? a : -1 - a]
-            let reach = r + 2 * Self.wave + 1
-            lo = pointwiseMin(lo, p - reach)
-            hi = pointwiseMax(hi, p + reach)
-        }
-        for p in path {
-            let age = Float(now - p.born)
-            let r = p.spread * max(0, age)
-            let fade = 1 - smoothstep(Self.life * 0.6, Self.life, age)
-            let a = p.strength * exp(-Self.decay * max(0, age)) / (1 + r / 30).squareRoot() * fade
-            add(p.at, r, a, p.linked)
-        }
-        var head = SIMD4<Float>(0, 0, 0, 0)
-        var heading = SIMD2<Float>(0, 0)
-        if let f = finger {
-            // Where the finger will be when this frame shows.
-            var lead = CGPoint(x: velocity.x * Self.lead, y: velocity.y * Self.lead)
-            let l = hypot(lead.x, lead.y)
-            if l > 24 { lead = CGPoint(x: lead.x * 24 / l, y: lead.y * 24 / l) }
-            let at = CGPoint(x: f.x + lead.x, y: f.y + lead.y)
-            let speed = Float(hypot(velocity.x, velocity.y))
-            add(at, 0, Self.strength(speed), !path.isEmpty)
-            head = SIMD4<Float>(Float(at.x), Float(at.y), collarStrength, 0)
-            if speed > 1 {
-                let lean = 0.6 * min(1, speed / 800) / speed
-                heading = SIMD2<Float>(Float(velocity.x) * lean, Float(velocity.y) * lean)
+    /// One step of the wave equation, the border held still.
+    private func step() {
+        let c2 = pow(Self.speed / Float(Self.rate) / Float(Self.cell), 2)
+        let keep = exp(-Self.damping / Float(Self.rate))
+        let cols = cols, rows = rows
+        var top: Float = 0
+        height.withUnsafeBufferPointer { h in
+            before.withUnsafeBufferPointer { p in
+                after.withUnsafeMutableBufferPointer { n in
+                    for y in 1..<(rows - 1) {
+                        for x in 1..<(cols - 1) {
+                            let i = y * cols + x
+                            let here = h[i]
+                            let around = h[i - 1] + h[i + 1] + h[i - cols] + h[i + cols] - 4 * here
+                            let v = (here + (here - p[i]) * keep + c2 * around) * keep
+                            n[i] = v
+                            top = max(top, abs(v))
+                        }
+                    }
+                }
             }
-        } else if collarStrength > 0.01, let last = path.last {
-            head = SIMD4<Float>(Float(last.at.x), Float(last.at.y), collarStrength, 0)
         }
-        if head.z > 0 {
-            let p = SIMD2<Float>(head.x, head.y)
-            let reach = Self.collar + 3 * Self.collarWidth + 1
-            lo = pointwiseMin(lo, p - reach)
-            hi = pointwiseMax(hi, p + reach)
-        }
-        if wake.isEmpty { wake = [0, 0, 0, -1] }
-        state = State(wake: wake, box: SIMD4<Float>(lo.x, lo.y, hi.x, hi.y), head: head, heading: heading,
-                      moving: true)
+        peak = top
+        swap(&before, &height)
+        swap(&height, &after)
     }
 
-    private func smoothstep(_ a: Float, _ b: Float, _ x: Float) -> Float {
-        let t = min(1, max(0, (x - a) / (b - a)))
-        return t * t * (3 - 2 * t)
+    private func publish() {
+        let count = cols * rows
+        height.withUnsafeBufferPointer { h in
+            pixels.withUnsafeMutableBufferPointer { px in
+                for i in 0..<count {
+                    px[i * 4 + 3] = UInt8(min(1, max(0, 0.5 + h[i] * 0.5)) * 255 + 0.5)
+                }
+            }
+        }
+        // Black with the height in its alpha: no colour to manage, the
+        // alpha reaches the shader as it is.
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let image = CGImage(width: cols, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: cols * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return }
+        state = State(heights: Image(decorative: image, scale: 1), grid: CGSize(width: cols, height: rows))
     }
 
     private func calm() {
         link?.invalidate()
         link = nil
-        path.removeAll()
-        collarStrength = 0
-        if state.moving { state = State() }
+        for i in height.indices { height[i] = 0; before[i] = 0; after[i] = 0 }
+        peak = 0
+        if state.heights != nil { state = State() }
     }
 
     /// CADisplayLink holds its target strongly; this holds the ripples
@@ -277,35 +237,20 @@ extension View {
     }
 }
 
-extension TouchRipples.State {
-    /// The shader's arguments after `origin`, in TouchRipple.metal's order.
-    var arguments: [Shader.Argument] {
-        [.floatArray(wake), .float4(box.x, box.y, box.z, box.w), .float4(head.x, head.y, head.z, head.w),
-         .float2(heading.x, heading.y)]
-    }
-
-    /// Whether the water moves anywhere in `frame` (global points).
-    func touches(_ frame: CGRect) -> Bool {
-        guard moving else { return false }
-        let pad = Float(TouchRipples.maxShift)
-        return Float(frame.maxX) >= box.x - pad && Float(frame.minX) <= box.z + pad
-            && Float(frame.maxY) >= box.y - pad && Float(frame.minY) <= box.w + pad
-    }
-}
-
 /// The water's own shade over the page, only while it moves.
 private struct TouchRippleSurface: View {
     let ripples: TouchRipples
 
     var body: some View {
         let state = ripples.state
-        if state.moving {
+        if let heights = state.heights {
+            let grid = state.grid
             Rectangle()
                 .fill(.white)
                 .visualEffect { surface, proxy in
                     let origin = proxy.frame(in: .global).origin
-                    return surface.colorEffect(Shader(function: ShaderFunction(library: .default, name: "touchRippleShade"),
-                                                      arguments: [.float2(origin)] + state.arguments))
+                    return surface.colorEffect(ShaderLibrary.touchRippleShade(
+                        .float2(origin), .float(TouchRipples.cell), .float2(grid), .image(heights)))
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -320,18 +265,27 @@ struct TouchRippleLeaf: ViewModifier {
     func body(content: Content) -> some View {
         // Read here, so only the leaves redraw on each tick, never the chat.
         let state = ripples?.state ?? TouchRipples.State()
+        let heights = state.heights
+        let grid = state.grid
         content.visualEffect { line, proxy in
             let frame = proxy.frame(in: .global)
-            // Only text the wake reaches; past a GPU texture's side the text
-            // would draw blank.
-            let on = state.touches(frame) && frame.height < 4000
+            // Past a GPU texture's side the text would draw blank.
+            let on = heights != nil && frame.height < 4000
             return line.layerEffect(
-                Shader(function: ShaderFunction(library: .default, name: "touchRipple"),
-                       arguments: [.float2(frame.origin)] + state.arguments),
+                ShaderLibrary.touchRipple(.float2(frame.origin), .float(TouchRipples.cell), .float2(grid),
+                                          .image(heights ?? TouchRippleLeaf.still)),
                 maxSampleOffset: CGSize(width: TouchRipples.maxShift, height: TouchRipples.maxShift),
                 isEnabled: on)
         }
     }
+
+    /// Stands in while the water is still (the effect is off then).
+    private static let still: Image = {
+        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        return Image(decorative: context.makeImage()!, scale: 1)
+    }()
 }
 
 /// Sits inside the scroll content and listens to the scroll view's own pan
@@ -373,14 +327,16 @@ struct TouchRippleProbe: View {
         }
 
         // As ScrollViewFinder: the scroll view may only be above it by the
-        // time it is laid out.
+        // time it is laid out. The window may also have turned.
         override func layoutSubviews() {
             super.layoutSubviews()
             if pan == nil { attach() }
+            if let window { ripples?.cover(window.bounds.size) }
         }
 
         private func attach() {
-            guard window != nil else { return }
+            guard let window else { return }
+            ripples?.cover(window.bounds.size)
             var v = superview
             while let s = v, !(s is UIScrollView) { v = s.superview }
             guard let scroll = v as? UIScrollView else { return }
