@@ -609,13 +609,18 @@ func supCJKStrong(s string) string {
 		return s
 	}
 	lines := strings.Split(s, "\n")
-	fence := false
+	fence := ""
 	for i, ln := range lines {
-		if t := strings.TrimSpace(ln); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = !fence
+		if fence != "" {
+			if mdFenceCloses(ln, fence) {
+				fence = ""
+			}
 			continue
 		}
-		if fence || !strings.Contains(ln, "**") {
+		if fence = mdFenceOpen(ln); fence != "" { // md_fence.go
+			continue
+		}
+		if !strings.Contains(ln, "**") {
 			continue
 		}
 		parts := strings.Split(ln, "`")

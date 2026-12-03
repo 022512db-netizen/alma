@@ -38,13 +38,13 @@ func mzBlockEnds(text string) string {
 		t := strings.TrimSpace(l)
 		if fence != "" {
 			out = append(out, l)
-			if strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
+			if mdFenceCloses(l, fence) {
 				fence = ""
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = t[:3]
+		if open := mdFenceOpen(l); open != "" { // md_fence.go
+			fence = open
 			out = append(out, l)
 			ctx = none
 			continue

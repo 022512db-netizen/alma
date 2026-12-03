@@ -140,13 +140,12 @@ func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
 	for i, line := range lines {
 		t := strings.TrimLeft(line, " ")
 		if fence != "" {
-			if strings.HasPrefix(t, fence) {
+			if mdFenceCloses(t, fence) {
 				fence = ""
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = t[:3]
+		if fence = mdFenceOpen(t); fence != "" { // md_fence.go
 			continue
 		}
 		if !strings.Contains(line, "`") {

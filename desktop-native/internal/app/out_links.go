@@ -39,7 +39,7 @@ func outReplyLinks(text, cwd, home string) []string {
 	for _, line := range strings.Split(text, "\n") {
 		t := strings.TrimLeft(line, " ")
 		if fence != "" {
-			if strings.HasPrefix(t, fence) {
+			if mdFenceCloses(t, fence) {
 				fence = ""
 				// A block that is one path hands that file over.
 				if len(block) == 1 && hdcLoosePath(block[0]) {
@@ -50,8 +50,8 @@ func outReplyLinks(text, cwd, home string) []string {
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence, block = t[:3], nil
+		if open := mdFenceOpen(t); open != "" { // md_fence.go
+			fence, block = open, nil
 			continue
 		}
 		// So does a line that is one path.

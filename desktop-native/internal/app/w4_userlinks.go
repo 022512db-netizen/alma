@@ -103,14 +103,15 @@ func (a *App) w4UserLinks(m *api.Message, src string) string {
 		return src
 	}
 	lines := strings.Split(src, "\n")
-	fence := false
+	fence := ""
 	for i, l := range lines {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = !fence
+		if fence != "" {
+			if mdFenceCloses(l, fence) {
+				fence = ""
+			}
 			continue
 		}
-		if fence {
+		if fence = mdFenceOpen(l); fence != "" { // md_fence.go
 			continue
 		}
 		var b strings.Builder

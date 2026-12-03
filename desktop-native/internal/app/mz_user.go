@@ -296,14 +296,19 @@ func mzBreaks(text string) string {
 		return text
 	}
 	lines := strings.Split(text, "\n")
-	fence := false
+	fence := ""
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = !fence
+		if fence != "" {
+			if mdFenceCloses(l, fence) {
+				fence = ""
+			}
 			continue
 		}
-		if fence || t == "" || i == len(lines)-1 || strings.HasSuffix(l, "  ") || strings.HasSuffix(l, "\\") {
+		if fence = mdFenceOpen(l); fence != "" { // md_fence.go
+			continue
+		}
+		if t == "" || i == len(lines)-1 || strings.HasSuffix(l, "  ") || strings.HasSuffix(l, "\\") {
 			continue
 		}
 		lines[i] = l + "  "

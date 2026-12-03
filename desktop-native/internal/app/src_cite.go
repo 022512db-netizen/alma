@@ -108,17 +108,13 @@ func srcRewriteCites(text, msgID string, known map[int]*srcResult) string {
 		t := strings.TrimLeft(line, " ")
 		switch {
 		case fence != "":
-			if strings.HasPrefix(t, fence) {
+			if mdFenceCloses(t, fence) {
 				fence = ""
 			}
 			b.WriteString(line)
 			continue
-		case strings.HasPrefix(t, "```"):
-			fence = "```"
-			b.WriteString(line)
-			continue
-		case strings.HasPrefix(t, "~~~"):
-			fence = "~~~"
+		case mdFenceOpen(t) != "": // md_fence.go
+			fence = mdFenceOpen(t)
 			b.WriteString(line)
 			continue
 		}
