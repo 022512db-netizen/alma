@@ -511,8 +511,9 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				return
 			}
+			cols := d6RunCols(c, shown)
 			d6Divided(c, p, len(shown), func(i int, first bool) {
-				a.d6RunRow(c.Key("d6-run-"+shown[i].ID), p, &shown[i], first)
+				a.d6RunRow(c.Key("d6-run-"+shown[i].ID), p, &shown[i], first, cols)
 			})
 		})
 	})
@@ -563,7 +564,29 @@ func d6SwitchRow(c *ui.Context, p *theme.Palette, label, hint string, on bool) b
 
 // d6RunRow is one background run: a button (disabled without a thread)
 // that opens the run's thread.
-func (a *App) d6RunRow(c *ui.Context, p *theme.Palette, r *api.D6BackgroundRun, first bool) {
+// d6RunMeta is the width of the runs list's right-hand columns: the
+// kind, and the time with the cost under it. Every row takes the widest
+// of the list, so the kinds, the dots and the times line up from row to
+// row instead of each row's text hanging off the right edge.
+type d6RunMeta struct{ kind, when float32 }
+
+func d6RunCols(c *ui.Context, runs []api.D6BackgroundRun) d6RunMeta {
+	var m d6RunMeta
+	w := func(s string) float32 {
+		x, _ := c.MeasureText(0, ui.Span{Text: s, Size: textXs, Features: "tnum"})
+		return float32(math.Ceil(float64(x)))
+	}
+	for i := range runs {
+		m.kind = max(m.kind, w(d6KindLabel(runs[i].Kind)))
+		m.when = max(m.when, w(d6When(runs[i].StartedAt)))
+		if runs[i].CostUsd > 0 {
+			m.when = max(m.when, w(d6Money(runs[i].CostUsd)))
+		}
+	}
+	return m
+}
+
+func (a *App) d6RunRow(c *ui.Context, p *theme.Palette, r *api.D6BackgroundRun, first bool, cols d6RunMeta) {
 	disabled := r.ThreadID == ""
 	b := ui.ButtonBase(c).AlignItems(ui.Start).Gap(sgRowGapX).Padding(sgListItemPad, 0).Radius(radiusMd).Label(r.Title)
 	if !first {
@@ -590,11 +613,15 @@ func (a *App) d6RunRow(c *ui.Context, p *theme.Palette, r *api.D6BackgroundRun, 
 				d6Xs(c, p, detail).MaxLines(2).Ellipsis("…").Margin(sgTextY, 0, 0, 0)
 			}
 		})
-		ui.Column(c).Shrink(0).AlignItems(ui.End).Children(func() {
-			d6Xs(c, p, d6KindLabel(r.Kind)+" · "+d6When(r.StartedAt)).FontFeatures("tnum")
-			if r.CostUsd > 0 {
-				d6Xs(c, p, d6Money(r.CostUsd)).FontFeatures("tnum")
-			}
+		ui.Row(c).Shrink(0).AlignItems(ui.Start).Children(func() {
+			d6Xs(c, p, d6KindLabel(r.Kind)).Width(cols.kind).MaxLines(1)
+			d6Xs(c, p, " · ").Shrink(0)
+			ui.Column(c).Width(cols.when).AlignItems(ui.End).Children(func() {
+				d6Xs(c, p, d6When(r.StartedAt)).FontFeatures("tnum").TextAlign(ui.End).MaxLines(1)
+				if r.CostUsd > 0 {
+					d6Xs(c, p, d6Money(r.CostUsd)).FontFeatures("tnum").TextAlign(ui.End).MaxLines(1)
+				}
+			})
 		})
 	})
 	if b.Clicked() && !disabled {
