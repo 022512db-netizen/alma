@@ -15,6 +15,8 @@ enum TurnFold {
         let waitsOnApproval: Bool
         /// Its tool calls and thinking blocks.
         var units: Int = 1
+        /// The turn still streams: the segment shows open until folded.
+        var openByDefault: Bool = false
     }
 
     struct Control {
@@ -36,7 +38,7 @@ enum TurnFold {
     /// What ActivitySegment shows: the reader's choice, else its default
     /// (open while the turn streams), always open while it waits on approval.
     static func isOpen(_ s: Segment, choices: [String: Bool], defaultOpen: Bool) -> Bool {
-        s.waitsOnApproval || (choices[s.id] ?? defaultOpen)
+        s.waitsOnApproval || (choices[s.id] ?? (defaultOpen || s.openByDefault))
     }
 
     /// A segment held open by an approval can't fold, so it doesn't count:

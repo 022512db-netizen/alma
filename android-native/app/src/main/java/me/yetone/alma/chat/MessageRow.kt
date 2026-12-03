@@ -969,8 +969,9 @@ private fun foldedActivity(groups: List<Group>, cut: Int? = null): List<Group> {
 
 /**
  * Each user message's turn: the activity segments of every reply up to the
- * next user message, keyed as the replies key their folds. None for the
- * turn still streaming: its segments hold themselves open.
+ * next user message, keyed as the replies key their folds. The turn still
+ * streaming has its button too (Discord: lxcontract): its segments show
+ * open until the reader folds them.
  */
 fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String, List<TurnFold.Segment>> {
     val out = HashMap<String, List<TurnFold.Segment>>()
@@ -989,12 +990,9 @@ fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String
             }
             MessageRole.Assistant -> {
                 if (user == null) return@forEachIndexed
-                if (generating && i == messages.lastIndex && !m.isPostedWhole) {
-                    user = null // live
-                    return@forEachIndexed
-                }
+                val live = generating && i == messages.lastIndex && !m.isPostedWhole
                 for (g in foldedActivity(groupedParts(m))) {
-                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size))
+                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size, live))
                 }
             }
             MessageRole.System -> {}

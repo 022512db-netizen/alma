@@ -33,8 +33,11 @@ import me.yetone.alma.support.L10n
  * segments it folds are all below it and it stays where it was tapped.
  */
 object TurnFold {
-    /** [waitsOnApproval]: a call waits on the reader's OK, so the segment stays open. */
-    data class Segment(val id: String, val waitsOnApproval: Boolean, val units: Int = 1)
+    /**
+     * [waitsOnApproval]: a call waits on the reader's OK, so the segment stays open.
+     * [openByDefault]: the turn still streams, so it shows open until folded.
+     */
+    data class Segment(val id: String, val waitsOnApproval: Boolean, val units: Int = 1, val openByDefault: Boolean = false)
 
     /** [anyOpen]: something of the turn shows open, so the tap folds it all. */
     class Control(val anyOpen: Boolean, val toggle: () -> Unit)
@@ -51,7 +54,7 @@ object TurnFold {
 
     /** What ActivitySegment shows: the reader's choice, else its default (open while the turn streams). */
     fun isOpen(s: Segment, choices: Map<String, Boolean>, defaultOpen: Boolean): Boolean =
-        s.waitsOnApproval || (choices[s.id] ?: defaultOpen)
+        s.waitsOnApproval || (choices[s.id] ?: (defaultOpen || s.openByDefault))
 
     /** A segment held open by an approval can't fold, so it doesn't count. */
     fun anyOpen(segments: List<Segment>, choices: Map<String, Boolean>, defaultOpen: Boolean): Boolean =

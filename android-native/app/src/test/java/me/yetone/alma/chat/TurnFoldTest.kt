@@ -90,10 +90,15 @@ class TurnFoldTest {
         assertTrue(TurnFold.shows(turns["u2"].orEmpty()))
     }
 
-    /** The turn still streaming has no button: its rails hold themselves. */
-    @Test fun theLiveTurnHasNone() {
+    /** The turn still streaming has its button (Discord: lxcontract): open until folded, and the fold holds. */
+    @Test fun theLiveTurnFolds() {
         val ms = listOf(msg("u1", MessageRole.User, say), msg("a1", MessageRole.Assistant, think, say, bash))
-        assertNull(TurnFold.turns(ms, generating = true)["u1"])
-        assertNotNull(TurnFold.turns(ms, generating = false)["u1"])
+        val live = TurnFold.turns(ms, generating = true)["u1"].orEmpty()
+        assertTrue(TurnFold.shows(live))
+        assertTrue(live.all { it.openByDefault })
+        assertTrue(TurnFold.anyOpen(live, emptyMap(), defaultOpen = false))
+        val folded = TurnFold.toggled(live, emptyMap(), defaultOpen = false)
+        assertFalse(TurnFold.anyOpen(live, folded, defaultOpen = false))
+        assertTrue(TurnFold.turns(ms, generating = false)["u1"].orEmpty().none { it.openByDefault })
     }
 }

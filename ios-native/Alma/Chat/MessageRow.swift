@@ -2200,8 +2200,9 @@ private struct SessionChipList: View {
 
 extension TurnFold {
     /// Each user message's turn: the activity segments of every reply up to
-    /// the next user message, keyed as the replies key their folds. None
-    /// for the turn still streaming: its segments hold themselves open.
+    /// the next user message, keyed as the replies key their folds. The
+    /// turn still streaming has its button too (Discord: lxcontract): its
+    /// segments show open until the reader folds them.
     static func turns(_ messages: [ChatMessage], generating: Bool) -> [String: [Segment]] {
         var out: [String: [Segment]] = [:]
         var user: String?
@@ -2216,13 +2217,10 @@ extension TurnFold {
                 (user, segs) = (m.id, [])
             case .assistant:
                 guard user != nil else { continue }
-                if generating && i == messages.count - 1 && !m.isPostedWhole {
-                    user = nil // live
-                    continue
-                }
+                let live = generating && i == messages.count - 1 && !m.isPostedWhole
                 for g in AssistantRow.foldedActivity(AssistantRow.groupedParts(m.parts)) {
                     guard case .activity(let ps) = g else { continue }
-                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }, units: ps.count))
+                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }, units: ps.count, openByDefault: live))
                 }
             case .system:
                 continue

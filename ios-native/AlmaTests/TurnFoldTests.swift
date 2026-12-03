@@ -78,10 +78,16 @@ final class TurnFoldTests: XCTestCase {
         XCTAssertTrue(TurnFold.shows(turn))
     }
 
-    /// The turn still streaming has no button: its rails hold themselves.
-    func testTheLiveTurnHasNone() {
+    /// The turn still streaming has its button (Discord: lxcontract): its
+    /// segments read open until folded, and a fold holds.
+    func testTheLiveTurnFolds() {
         let ms = [msg("u1", "user", [say]), msg("a1", "assistant", [think, say, bash])]
-        XCTAssertNil(TurnFold.turns(ms, generating: true)["u1"])
-        XCTAssertNotNil(TurnFold.turns(ms, generating: false)["u1"])
+        let live = TurnFold.turns(ms, generating: true)["u1"] ?? []
+        XCTAssertTrue(TurnFold.shows(live))
+        XCTAssertTrue(live.allSatisfy(\.openByDefault))
+        XCTAssertTrue(TurnFold.anyOpen(live, choices: [:], defaultOpen: false))
+        let folded = TurnFold.toggled(live, choices: [:], defaultOpen: false)
+        XCTAssertFalse(TurnFold.anyOpen(live, choices: folded, defaultOpen: false))
+        XCTAssertFalse((TurnFold.turns(ms, generating: false)["u1"] ?? []).contains(where: \.openByDefault))
     }
 }
