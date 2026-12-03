@@ -264,9 +264,12 @@ private object StepsSummary {
     }
 }
 
-/** A question to the person stands on its own, as in Alma's chat. */
+/** A question to the person stands on its own, as in Alma's chat; so does
+ *  the agent's thinking, read between its calls, not counted in with them
+ *  (Orz_C on X: an hour of DeepSeek's thinking in omp showed as "ran 120
+ *  commands" and the answer). */
 val HerdrChatItem.isStep: Boolean
-    get() = kind == HerdrChatItem.Kind.Thinking || (kind == HerdrChatItem.Kind.Tool && tool?.askPart == null)
+    get() = kind == HerdrChatItem.Kind.Tool && tool?.askPart == null
 
 /** The row's images in the order it shows them, for paging in the lightbox. */
 val HerdrChatItem.imageURLs: List<String>
@@ -487,6 +490,17 @@ private fun ThinkingView(text: String) {
             T("Thinking", IosFont.footnote, Theme.Text.secondary)
             Chevron(open, Theme.Text.secondary)
         }
+        // Folded, its first lines still read.
+        val preview = remember(text) { thinkingPreview(text) }
+        if (!open && preview.isNotEmpty()) {
+            T(
+                preview,
+                IosFont.footnote.italic,
+                Theme.Text.tertiary,
+                Modifier.clickable(remember { MutableInteractionSource() }, null) { open = true },
+                maxLines = 2,
+            )
+        }
         if (open) {
             val bar = Theme.Surface.separator
             SelectionContainer {
@@ -502,6 +516,10 @@ private fun ThinkingView(text: String) {
         }
     }
 }
+
+/** The thinking on a line: its lines run together, bold marks dropped. */
+internal fun thinkingPreview(text: String): String =
+    text.replace("**", "").lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
 /**
  * A quick tap, watched without taking it: the long press that selects text

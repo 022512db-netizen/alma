@@ -85,7 +85,7 @@ struct AgentChatGroupView: View {
     }
 }
 
-/// A run of tool calls and thinking, folded to one quiet line ("Ran 4
+/// A run of tool calls, folded to one quiet line ("Ran 4
 /// commands, edited 2 files"); open, it shows each call as before. The
 /// desktop's StepsGroup.
 private struct AgentStepsGroup: View {
@@ -204,8 +204,11 @@ private struct AgentStepsGroup: View {
 }
 
 extension HerdrChatItem {
-    /// A question to the person stands on its own, as in Alma's chat.
-    var isStep: Bool { kind == .thinking || (kind == .tool && tool?.askPart == nil) }
+    /// A question to the person stands on its own, as in Alma's chat; so
+    /// does the agent's thinking, read between its calls, not counted in
+    /// with them (Orz_C on X: an hour of DeepSeek's thinking in omp showed as
+    /// "ran 120 commands" and the answer).
+    var isStep: Bool { kind == .tool && tool?.askPart == nil }
 
     /// The row's images in the order it shows them, for paging in the lightbox.
     var imageURLs: [String] {
@@ -399,14 +402,28 @@ private struct ThinkingView: View {
             Button {
                 withAnimation(Motion.snappy) { open.toggle() }
             } label: {
-                HStack(spacing: 5) {
-                    Text("Thinking")
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(open ? 90 : 0))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text("Thinking")
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                    .foregroundStyle(Theme.Text.secondary)
+                    // Folded, its first lines still read.
+                    if !open {
+                        let preview = Self.preview(text)
+                        if !preview.isEmpty {
+                            Text(preview)
+                                .italic()
+                                .foregroundStyle(Theme.Text.tertiary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
                 }
                 .font(.footnote)
-                .foregroundStyle(Theme.Text.secondary)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if open {
@@ -423,6 +440,15 @@ private struct ThinkingView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The thinking on a line: its lines run together, bold marks dropped.
+    static func preview(_ text: String) -> String {
+        text.replacingOccurrences(of: "**", with: "")
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 }
 

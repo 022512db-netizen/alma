@@ -28,10 +28,27 @@ class AgentStepsHeldTest {
 
     @Test
     fun theTurnStillGoingKeepsEveryStepsGroup() {
-        assertEquals(setOf("t1", "k2", "t3"), AgentChatGroup.held(codexTurn, working = true))
+        assertEquals(setOf("t1", "t2", "t3"), AgentChatGroup.held(codexTurn, working = true))
         // The ids are the groups' ids.
         val groups = AgentChatGroup.grouping(codexTurn).filter { it.isSteps }.map { it.id }
-        assertEquals(listOf("t0", "t1", "k2", "t3"), groups)
+        assertEquals(listOf("t0", "t1", "t2", "t3"), groups)
+    }
+
+    /** Thinking stands between the calls, not folded in with them (Orz_C on X). */
+    @Test
+    fun thinkingIsNotFoldedIntoTheCalls() {
+        val turn = listOf(
+            item("u0", HerdrChatItem.Kind.User),
+            item("k0", HerdrChatItem.Kind.Thinking),
+            item("t0", HerdrChatItem.Kind.Tool),
+            item("t1", HerdrChatItem.Kind.Tool),
+            item("k1", HerdrChatItem.Kind.Thinking),
+            item("t2", HerdrChatItem.Kind.Tool),
+            item("a0", HerdrChatItem.Kind.Assistant),
+        )
+        assertEquals(listOf("u0", "k0", "t0", "k1", "t2", "a0"), AgentChatGroup.grouping(turn).map { it.id })
+        assertEquals(listOf(listOf("t0", "t1"), listOf("t2")), AgentChatGroup.grouping(turn).filter { it.isSteps }.map { g -> g.items.map { it.id } })
+        assertEquals("Reading the diff first. Then the tests.", thinkingPreview("**Reading** the diff first.\n\n  Then the tests.\n"))
     }
 
     @Test

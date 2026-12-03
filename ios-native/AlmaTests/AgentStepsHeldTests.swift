@@ -18,8 +18,15 @@ final class AgentStepsHeldTests: XCTestCase {
     }
 
     func testTheTurnStillGoingKeepsEveryStepsGroup() {
-        XCTAssertEqual(AgentChatGroup.held(codexTurn, working: true), ["t1", "k2", "t3"])
-        XCTAssertEqual(AgentChatGroup.grouping(codexTurn).filter(\.isSteps).map(\.id), ["t0", "t1", "k2", "t3"])
+        XCTAssertEqual(AgentChatGroup.held(codexTurn, working: true), ["t1", "t2", "t3"])
+        XCTAssertEqual(AgentChatGroup.grouping(codexTurn).filter(\.isSteps).map(\.id), ["t0", "t1", "t2", "t3"])
+    }
+
+    /// Thinking stands between the calls, not folded in with them (Orz_C on X).
+    func testThinkingIsNotFoldedIntoTheCalls() {
+        let turn = [item("u0", .user), item("k0", .thinking), item("t0", .tool), item("t1", .tool), item("k1", .thinking), item("t2", .tool), item("a0", .assistant)]
+        XCTAssertEqual(AgentChatGroup.grouping(turn).map(\.id), ["u0", "k0", "t0", "k1", "t2", "a0"])
+        XCTAssertEqual(AgentChatGroup.grouping(turn).filter(\.isSteps).map { $0.items.map(\.id) }, [["t0", "t1"], ["t2"]])
     }
 
     func testNothingIsHeldOnceTheTurnEnds() {

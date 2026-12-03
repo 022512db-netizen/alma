@@ -165,6 +165,11 @@ func TestReasoningAutoCollapseSetting(t *testing.T) {
 
 // An agent's thinking in a herdr chat: open while it is what the agent is
 // on, "Thought for Ns" once anything follows, and its line toggles it.
+const (
+	hfThought = "Sketching the layout first.\nThen the palette."
+	hfPreview = "Sketching the layout first. Then the palette."
+)
+
 func TestHdcThinkingFolds(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -172,7 +177,7 @@ func TestHdcThinkingFolds(t *testing.T) {
 
 	t0 := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 	user := herdr.ChatItem{ID: "u1", Kind: herdr.KindUser, Text: "Fix the build", Time: t0}
-	think := herdr.ChatItem{ID: "k1", Kind: herdr.KindThinking, Text: rfThought, Time: t0.Add(7 * time.Second)}
+	think := herdr.ChatItem{ID: "k1", Kind: herdr.KindThinking, Text: hfThought, Time: t0.Add(7 * time.Second)}
 	reply := herdr.ChatItem{ID: "r1", Kind: herdr.KindAssistant, Text: "Done.", Time: t0.Add(9 * time.Second)}
 
 	for _, dark := range []bool{false, true} {
@@ -191,7 +196,7 @@ func TestHdcThinkingFolds(t *testing.T) {
 		tt.SetScale(2)
 		tt.SetDark(dark)
 		rfFrames(tt, 20)
-		if !tt.HasText("Thinking") || !tt.HasText(rfThought) {
+		if !tt.HasText("Thinking") || !tt.HasText(hfThought) {
 			t.Fatalf("%s: the live thinking is not open: %q", scheme, tt.Texts())
 		}
 		rfSave(t, tt, "herdr-thinking-live-expanded-"+scheme)
@@ -199,15 +204,16 @@ func TestHdcThinkingFolds(t *testing.T) {
 		// The reply came: folded, with its time.
 		ps.citeItems = []herdr.ChatItem{user, think, reply}
 		rfFrames(tt, 90)
-		if !tt.HasText("Thought for 7s") || tt.HasText(rfThought) {
-			t.Fatalf("%s: not folded to \"Thought for 7s\": %q", scheme, tt.Texts())
+		// Folded, its first lines still read (Orz_C on X), the whole of it not.
+		if !tt.HasText("Thought for 7s") || tt.HasText(hfThought) || !tt.HasText(hfPreview) {
+			t.Fatalf("%s: not folded to \"Thought for 7s\" and its first lines: %q", scheme, tt.Texts())
 		}
 		rfSave(t, tt, "herdr-thought-collapsed-"+scheme)
 		if err := tt.Click("Thought for 7s"); err != nil {
 			t.Fatal(err)
 		}
 		rfFrames(tt, 90)
-		if !tt.HasText(rfThought) {
+		if !tt.HasText(hfThought) {
 			t.Fatalf("%s: the line did not open the thinking", scheme)
 		}
 		rfSave(t, tt, "herdr-thought-expanded-"+scheme)
@@ -215,7 +221,7 @@ func TestHdcThinkingFolds(t *testing.T) {
 			t.Fatal(err)
 		}
 		rfFrames(tt, 90)
-		if tt.HasText(rfThought) {
+		if tt.HasText(hfThought) {
 			t.Fatalf("%s: the line did not close the thinking", scheme)
 		}
 
@@ -228,7 +234,7 @@ func TestHdcThinkingFolds(t *testing.T) {
 			t.Fatal(err)
 		}
 		rfFrames(tt, 90)
-		if tt.HasText(rfThought) {
+		if tt.HasText(hfThought) {
 			t.Fatalf("%s: the live thinking did not close by hand", scheme)
 		}
 	}

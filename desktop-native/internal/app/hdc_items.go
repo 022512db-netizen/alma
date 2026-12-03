@@ -535,6 +535,10 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 		if b.Clicked() {
 			ps.open[id] = !open
 		}
+		// Folded, its first lines still read.
+		if pv := hdcThinkingPreview(it.Text); !open && pv != "" {
+			ui.Text(c.Key("preview"), pv).FontSize(12.5).LineHeight(1.625).Italic().TextColor(p.MutedForeground.Alpha(.75)).MaxLines(2).Ellipsis("…").Padding(1.625, 0, 0, 0)
+		}
 		hdcReveal(c, "reveal", open, func() {
 			ui.Column(c).Padding(4.875, 0, 0, 0).Children(func() {
 				ui.Column(c).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Padding(0, 0, 0, 8.125).Children(func() {
@@ -543,6 +547,18 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 			})
 		})
 	})
+}
+
+// hdcThinkingPreview is the thinking on a line: its lines run together,
+// bold marks dropped.
+func hdcThinkingPreview(text string) string {
+	var parts []string
+	for _, l := range strings.Split(strings.ReplaceAll(text, "**", ""), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			parts = append(parts, l)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
@@ -1130,7 +1146,10 @@ func hdcIsStep(it herdr.ChatItem) bool {
 	if it.Kind == herdr.KindTool && hdcIsAsk(it.Tool) && hdcAskPart(it.Tool) != nil {
 		return false
 	}
-	return it.Kind == herdr.KindTool || it.Kind == herdr.KindThinking
+	// The agent's thinking stands between its calls, read, not counted in
+	// with them (Orz_C on X: an hour of DeepSeek's thinking in omp showed as
+	// "Ran 120 commands" and the answer).
+	return it.Kind == herdr.KindTool
 }
 
 // hdcStepGroups folds the tool calls and thinking between two messages
@@ -1147,8 +1166,8 @@ func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
 	return groups
 }
 
-// hdcStepsGroup is StepsGroup: a run of tool calls and thinking folded to
-// one quiet line.
+// hdcStepsGroup is StepsGroup: a run of tool calls folded to one quiet
+// line.
 func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items []herdr.ChatItem) {
 	var tools []*herdr.ToolCall
 	for i := range items {
