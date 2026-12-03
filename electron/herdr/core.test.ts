@@ -1458,6 +1458,63 @@ describe('HerdrCoreSource', () => {
             for (let i = 0; i < 3; i++) expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'after-new' });
         });
 
+        // A sleeping chat woken: Alma types `pi --session <id>` at the shell,
+        // and the pi that comes up renames its process to plain `pi`.
+        const wake = async () => {
+            core.terminals.set(
+                't1',
+                term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' }, foreground: { pid: 10, name: 'zsh', argv: ['-zsh'], cwd: '/work/app' } })
+            );
+            core.readText = 'me@mac app % ';
+            await expect(source.call('agent.start', { kind: 'pi', pane_id: 'hc:t1', args: ['--session', 'old-one'], timeout_ms: 300 }, 5_000)).rejects.toThrow(
+                /didn't start/
+            );
+            pi(['pi']);
+            core.readText = 'hello\n';
+        };
+
+        it('keeps a woken chat in the session it was started on, though nothing was written to it since (its talk vanished every other look)', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now() - 30_000);
+            await wake();
+            for (let i = 0; i < 4; i++) expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
+            expect(labels()).toEqual([]);
+            // With another pi in the folder too.
+            core.terminals.set('t2', term('t2', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 5151, name: 'pi', argv: ['pi'], cwd: '/work/app' } }));
+            for (let i = 0; i < 3; i++) {
+                const snap = await source.snapshot();
+                expect((snap.panes as { pane_id: string; agent_session?: unknown }[]).find(p => p.pane_id === 'hc:t1')?.agent_session).toEqual({
+                    agent: 'pi',
+                    kind: 'id',
+                    value: 'old-one',
+                });
+            }
+            expect(labels().filter(l => (l as { terminal: string }).terminal === 't1')).toEqual([]);
+        });
+
+        it('lets a woken pi move on with /new, and not back', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now() - 30_000);
+            await wake();
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
+            core.readText = afterNew;
+            await expect.poll(session).toBeNull();
+            expect(await session()).toBeNull();
+            write(Date.now(), 'after-new');
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'after-new' });
+        });
+
+        it('forgets the session once another program runs in the pane', async () => {
+            write(Date.now() - 600_000, 'old-one', Date.now() - 30_000);
+            await wake();
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
+            // That pi quit and a new one (not Alma's) came up.
+            (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(4343, Date.now() - 500);
+            core.terminals.set(
+                't1',
+                term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' }, foreground: { pid: 4343, name: 'pi', argv: ['pi'], cwd: '/work/app' } })
+            );
+            await expect.poll(session).toBeNull();
+        });
+
         it('keeps a session written to since the screen showed /new: talk already under way in it', async () => {
             write(Date.now() - 600_000, 'old-one', Date.now() + 60_000);
             pi(['pi'], Date.now() - 700_000);

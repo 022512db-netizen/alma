@@ -55,6 +55,8 @@ const SESSION_LABEL = 'alma.session';
 const PI_START_SLACK_MS = 2_000;
 // How long after its process starts a pi begins its first session.
 const PI_BOOT_MS = 30_000;
+/** How long a pi started on a session has to come up before that is forgotten. */
+const PI_LAUNCH_MS = 60_000;
 /**
  * Set beside a Codex session label found by the current rules. A label
  * without it came from an older Alma, whose finder could take a leftover
@@ -394,6 +396,13 @@ export class HerdrCoreSource {
     private piLeft = new Map<string, { pid: number | null; id: string; from: number }>();
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
+    /**
+     * The session a pi or omp was started on here (`agent.start` with
+     * `--session <id>`: a sleeping chat woken, a restart), by pane: the pid it
+     * came up as, once seen, and the shell's before it. pi renames its process
+     * to plain `pi`, so its command line no longer says.
+     */
+    private piLaunched = new Map<string, { id: string; at: number; shell: number | null; pid: number | null; held: boolean }>();
     /** When Alma first looked at the pi panes: one seen after that came up since. */
     private piWatchFrom: number | null = null;
     /** Claude session files read, by path. */
@@ -1132,6 +1141,10 @@ export class HerdrCoreSource {
         for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
         for (const id of this.piScreens.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piScreens.delete(id);
         for (const id of this.piLeft.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piLeft.delete(id);
+        for (const [id, l] of this.piLaunched) {
+            // Up as another program, or never up at all.
+            if (l.pid !== null ? !piPanes.some(p => p.pane_id === id && p.pid === l.pid) : now - l.at > PI_LAUNCH_MS) this.piLaunched.delete(id);
+        }
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         // With two pis in a folder, a session begun as one of them started
         // is that one's: the other, seen first, took it, so one chat showed
@@ -1159,7 +1172,12 @@ export class HerdrCoreSource {
             const alone = piPanes.filter(q => q.cwd === p.cwd).length === 1;
             // A pi run with `--session <file>` is in that session, written yet
             // or not, until it begins a later one (`/new`), looked for below.
-            const named = piArgvSession(p.argv);
+            // One Alma started on a session is too: its command line reads
+            // plain `pi` once it is up, and a woken chat lost its talk every
+            // other look, dropped as a pi run anew and found again.
+            const launched = this.piLaunchedAs(p.pane_id, p.pid, had);
+            const named =
+                piArgvSession(p.argv) ?? (launched ? { id: launched.id, at: piSessionBeganAt(this.home, p.cwd!, launched.id, kind) ?? Infinity } : null);
             if (named) {
                 const value = `${kind}:id:${named.id}`;
                 const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
@@ -1180,7 +1198,7 @@ export class HerdrCoreSource {
             // folder's last-written session, and kept it).
             const seen = this.pi.get(p.pane_id)!;
             const known = start ?? (this.piWatchFrom !== null && seen > this.piWatchFrom ? seen - 60_000 : null);
-            const ownSince = known && !piResumes(p.argv) ? known - PI_START_SLACK_MS : null;
+            const ownSince = known && !piResumes(p.argv) && !launched ? known - PI_START_SLACK_MS : null;
             let drop = false;
             if (had && ownSince !== null && !piSessionTouchedSince(this.home, p.cwd!, had, ownSince, kind)) {
                 had = undefined;
@@ -1798,6 +1816,26 @@ export class HerdrCoreSource {
     }
 
     /**
+     * The session the pi in `pane` was started on here, while it is the pi
+     * that came up then and still in it: once it moves on (`/new`, or its
+     * label moved), the files say where it is.
+     */
+    private piLaunchedAs(pane: string, pid: number | null, had: string | undefined): { id: string } | null {
+        const l = this.piLaunched.get(pane);
+        if (!l || !pid) return null;
+        if (l.pid === null) {
+            if (pid === l.shell) return null;
+            l.pid = pid;
+        }
+        if (had === l.id) l.held = true;
+        if (l.pid !== pid || this.piLeft.get(pane)?.id === l.id || (l.held && had !== l.id)) {
+            this.piLaunched.delete(pane);
+            return null;
+        }
+        return { id: l.id };
+    }
+
+    /**
      * Types the agent's command at the pane's shell and waits until the
      * agent is up, as herdr's `agent.start` does. The name it is given
      * answers `agent.prompt` afterwards.
@@ -1810,6 +1848,9 @@ export class HerdrCoreSource {
         if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
         await this.waitForShellPrompt(pane);
+        const session = isPiAgent(kind) ? args[args.indexOf('--session') + 1] : undefined;
+        if (session && args.includes('--session')) this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });
+        else this.piLaunched.delete(pane);
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
 
