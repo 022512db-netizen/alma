@@ -244,7 +244,7 @@ export interface GoTurnHost {
         ctx: { prepared: PreparedTurnRequest; threadId: string },
         apply: {
             staleSignatures: string[];
-            persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number };
+            persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number; toolOutputsClearedThrough?: string };
         }
     ): void | Promise<void>;
     /**
@@ -2095,6 +2095,7 @@ export class GoTurnBridge {
                       compactedMessageIds: p.compactedMessageIds.filter((id): id is string => typeof id === 'string'),
                       originalTokenCount: p.originalTokenCount,
                       compactedTokenCount: p.compactedTokenCount,
+                      ...(typeof p.toolOutputsClearedThrough === 'string' && p.toolOutputsClearedThrough ? { toolOutputsClearedThrough: p.toolOutputsClearedThrough } : {}),
                   }
                 : undefined;
         await this.host.applyStepCompaction({ prepared: bt.prepared, threadId: bt.turn.threadId }, { staleSignatures, ...(persist ? { persist } : {}) });

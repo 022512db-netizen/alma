@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -320,7 +321,32 @@ func rebuildCompacted(msgs []any, res *UICompactResult) ([]any, error) {
 	if k.From < 0 || k.From > len(msgs) {
 		return nil, errors.New("presend: keep from")
 	}
-	return append(out, msgs[k.From:]...), nil
+	out = append(out, msgs[k.From:]...)
+	if res.ToolOutputsClearedThrough != "" {
+		out = clearedMessages(out, res.ToolOutputsClearedThrough)
+	}
+	return out, nil
+}
+
+// clearedMessages is applyToolOutputsCleared over UIMessages.
+func clearedMessages(msgs []any, through string) []any {
+	parts := make([][]any, len(msgs))
+	for i, m := range msgs {
+		if o, ok := jsonx.AsObject(m); ok {
+			parts[i], _ = o.Val("parts").([]any)
+		}
+	}
+	cleared := compaction.ApplyToolOutputsCleared(parts, through)
+	out := append([]any(nil), msgs...)
+	for i := range msgs {
+		if len(cleared[i]) > 0 && len(parts[i]) > 0 && &cleared[i][0] != &parts[i][0] {
+			c, _ := jsonx.AsObject(msgs[i])
+			c = c.Clone()
+			c.Set("parts", cleared[i])
+			out[i] = c
+		}
+	}
+	return out
 }
 
 // uiThinkingSignatures is signaturesInUIMessages (turnprep's, which the
@@ -455,6 +481,9 @@ func (t *turn) presendPersist(ctx context.Context, threadID string, res *UICompa
 	meta.Set("compactedTokens", comp)
 	if truncated {
 		meta.Set("compactionTruncated", true)
+	}
+	if res.ToolOutputsClearedThrough != "" {
+		meta.Set(compaction.ToolOutputsClearedKey, res.ToolOutputsClearedThrough)
 	}
 	indicatorID, _ := indicator.Val("id").(string)
 	rowID := threadID + "--" + indicatorID

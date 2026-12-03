@@ -248,3 +248,47 @@ func TestB49ContextUsage(t *testing.T) {
 	svc.Node = nil
 	isDefer(t, reg, "GET", p+"?model=a:b", "")
 }
+
+// TestB49ToolOutputsCleared: the boundary the newest indicator row carries
+// clears every clearable tool output up to it (Discord: kenton).
+func TestB49ToolOutputsCleared(t *testing.T) {
+	meta := func(s string) *jsonx.Object {
+		v, _ := jsonx.Parse([]byte(s))
+		return v.(*jsonx.Object)
+	}
+	var parts []any
+	for i := 0; i < 6; i++ {
+		p := jsonx.NewObject()
+		p.Set("type", "tool-Bash")
+		p.Set("toolCallId", "c"+string(rune('0'+i)))
+		p.Set("state", "output-available")
+		p.Set("output", strings.Repeat("x", 20000))
+		parts = append(parts, p)
+	}
+	at := "2026-01-01T00:00:00.000Z"
+	text := func(s string) []any { return []any{textPart(s)} }
+	rows := []effRow{
+		{id: "u", role: "user", createdAt: at, meta: meta(`{}`), parts: text("go"), hasParts: true},
+		{id: "a", role: "assistant", createdAt: at, meta: meta(`{}`), parts: parts, hasParts: true},
+		{id: "i", role: "assistant", createdAt: at, meta: meta(`{"isCompactionIndicator":true,"compactionSummary":"earlier","toolOutputsClearedThrough":"c2"}`), parts: text("Compacted"), hasParts: true},
+	}
+	msgs, err := buildEffective(rows, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []bool
+	for _, m := range msgs {
+		for _, p := range m.parts {
+			o := p.(*jsonx.Object)
+			if _, ok := o.Val("toolCallId").(string); ok {
+				got = append(got, strings.HasPrefix(o.Val("output").(string), "[Output cleared"))
+			}
+		}
+	}
+	if want := []bool{true, true, true, false, false, false}; len(got) != 6 || got[0] != want[0] || got[2] != want[2] || got[3] != want[3] || got[5] != want[5] {
+		t.Fatalf("cleared %v", got)
+	}
+	if parts[0].(*jsonx.Object).Val("output") != strings.Repeat("x", 20000) {
+		t.Fatal("stored parts changed")
+	}
+}

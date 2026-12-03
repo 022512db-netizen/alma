@@ -61,6 +61,9 @@ type UICompactResult struct {
 	Head                  []json.RawMessage     `json:"head"`
 	HasSummaryMessage     bool                  `json:"hasSummaryMessage"`
 	Keep                  UIKeep                `json:"keep"`
+	// Old tool outputs in the kept messages read as notes through this call
+	// (compaction.ApplyToolOutputsCleared on head + keep).
+	ToolOutputsClearedThrough string `json:"toolOutputsClearedThrough,omitempty"`
 }
 
 // UICompactInput is one compactContext call.
@@ -641,6 +644,9 @@ type uiPlan struct {
 	count     int
 	foldAll   bool
 	archive   *archivePlan
+	// Old tool outputs in the kept tail cleared through this call ("": none).
+	cleared      string
+	clearedSaved int
 
 	previousSummary string
 	request         *compaction.Request // nil: reuse previousSummary
@@ -754,7 +760,28 @@ func planUICompaction(in *UICompactInput) (*uiPlan, error) {
 		pl.partial = []UIPartialCompaction{{MessageID: id, KeepFromPart: partialBaseOffset(target) + split.partIndex}}
 		pl.count = len(pl.ids) + 1
 	}
-	if pl.archive, err = planArchive(in, pl.toCompact); err != nil {
+	// Old tool outputs in the kept tail become short notes; their originals
+	// go into this compaction's archive (compaction/toolclear.go).
+	archived := pl.toCompact
+	if !pl.foldAll && in.ThreadID != "" && in.Archive.Enabled {
+		kept, err := pl.keptMessages(msgs)
+		if err != nil {
+			return nil, err
+		}
+		if c := compaction.ClearOldUIToolOutputs(kept, compaction.ToolOutputProtectTokens(in.Target), estimateTextTokens); c.Through != "" {
+			pl.cleared, pl.clearedSaved = c.Through, c.Saved
+			pl.keptToks = 0
+			for _, m := range c.Messages {
+				t, err := estimateUIMessageTokens(m)
+				if err != nil {
+					return nil, err
+				}
+				pl.keptToks += t
+			}
+			archived = append(append([]any(nil), pl.toCompact...), c.Originals...)
+		}
+	}
+	if pl.archive, err = planArchive(in, archived); err != nil {
 		return nil, err
 	}
 	prev, rest, err := extractPreviousSummary(pl.toCompact, firstTextOfUIMessageAny)
@@ -793,6 +820,26 @@ func planUICompaction(in *UICompactInput) (*uiPlan, error) {
 	smaller.Source = req.Source
 	pl.request, pl.smaller = &req, &smaller
 	return pl, nil
+}
+
+// keptMessages is compactContext's messagesToKeep: the turn's user message
+// when it stays, the split row's tail, then the rows from keep.From.
+func (pl *uiPlan) keptMessages(msgs []any) ([]any, error) {
+	var kept []any
+	if pl.keep.TurnUser != nil {
+		kept = append(kept, msgs[*pl.keep.TurnUser])
+	}
+	if sp := pl.keep.Split; sp != nil {
+		target, ok := jsonx.AsObject(msgs[sp.Index])
+		if !ok {
+			return nil, errEstimate{}
+		}
+		parts, _ := uiParts(target)
+		tail := target.Clone()
+		tail.Set("parts", append([]any(nil), parts[sp.FromPart:]...))
+		kept = append(kept, tail)
+	}
+	return append(kept, msgs[pl.keep.From:]...), nil
 }
 
 // foldedIDs is the ids of msgs, without the turn's user message when it stays.
@@ -870,6 +917,9 @@ func (pl *uiPlan) run(ctx context.Context, sum uiSummarizer) *UICompactResult {
 	if pl.foldAll {
 		pl.progress("preparing", "The latest exchange alone exceeds the window; folding the whole conversation into the summary")
 	}
+	if pl.cleared != "" {
+		pl.progress("preparing", "Clearing old tool outputs in the kept messages (~"+strconv.Itoa(pl.clearedSaved)+" tokens)")
+	}
 	pl.progress("summarizing", "Summarizing "+strconv.Itoa(len(pl.toCompact))+" messages...")
 	refs := pl.archive.write(pl.in)
 	summary := pl.previousSummary
@@ -898,6 +948,7 @@ func (pl *uiPlan) run(ctx context.Context, sum uiSummarizer) *UICompactResult {
 		CompactedTokenCount:   st + at + pl.keptToks + estimateTextTokens(pl.in.SystemPrompt),
 		CompactedMessageCount: pl.count, CompactedMessageIDs: pl.ids, PartialCompactions: pl.partial,
 		Success: true, Head: []json.RawMessage{rawJSON(sm), rawJSON(ack)}, HasSummaryMessage: true, Keep: pl.keep,
+		ToolOutputsClearedThrough: pl.cleared,
 	}
 }
 

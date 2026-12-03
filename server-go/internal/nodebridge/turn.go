@@ -1819,6 +1819,8 @@ type TurnCompactPersist struct {
 	CompactedMessageIDs []string `json:"compactedMessageIds"`
 	OriginalTokenCount  float64  `json:"originalTokenCount"`
 	CompactedTokenCount float64  `json:"compactedTokenCount"`
+	// Old tool outputs in the kept tail were cleared through this call.
+	ToolOutputsClearedThrough string `json:"toolOutputsClearedThrough,omitempty"`
 }
 
 // TurnCompactSummary answers a "summarize": Text is the summary, Node true

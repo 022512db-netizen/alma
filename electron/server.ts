@@ -398,6 +398,7 @@ import {
     recordReportedContextWindow,
 } from './contextLimits';
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
+import { applyToolOutputsCleared } from './tool-output-clearing';
 import { memoryAnchorsFromMessages } from './memory-chronology';
 import {
     regenerateRetryTarget,
@@ -16125,6 +16126,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 originalTokens: compactionResult.originalTokenCount,
                 compactedTokens: compactionResult.compactedTokenCount,
                 ...(truncated ? { compactionTruncated: true } : {}),
+                // Old tool outputs cleared up to here (buildEffectiveMessages applies it).
+                ...(compactionResult.toolOutputsClearedThrough ? { toolOutputsClearedThrough: compactionResult.toolOutputsClearedThrough } : {}),
             }
         );
 
@@ -16336,6 +16339,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     compactedTokens: live.compactedTokens,
                     liveTurnMessageId: bubbleDbId,
                     ...(liveTruncated ? { compactionTruncated: true } : {}),
+                    ...(live.toolOutputsClearedThrough ? { toolOutputsClearedThrough: live.toolOutputsClearedThrough } : {}),
                 },
             }
         );
@@ -21993,15 +21997,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             head: UIMessage[];
             hasSummaryMessage: boolean;
             keep: { turnUser?: number; split?: { index: number; fromPart: number }; from: number };
+            toolOutputsClearedThrough?: string;
         };
         const { keep } = w;
         const split = keep.split ? messages[keep.split.index] : undefined;
-        const compactedMessages = [
-            ...w.head,
-            ...(keep.turnUser !== undefined ? [messages[keep.turnUser]] : []),
-            ...(split && keep.split ? [{ ...split, parts: split.parts.slice(keep.split.fromPart) }] : []),
-            ...messages.slice(keep.from),
-        ];
+        const compactedMessages = applyToolOutputsCleared(
+            [
+                ...w.head,
+                ...(keep.turnUser !== undefined ? [messages[keep.turnUser]] : []),
+                ...(split && keep.split ? [{ ...split, parts: split.parts.slice(keep.split.fromPart) }] : []),
+                ...messages.slice(keep.from),
+            ],
+            w.toolOutputsClearedThrough
+        );
         const result: CompactionResult = {
             summary: w.summary,
             compactedMessages,
@@ -22014,6 +22022,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (w.partialCompactions) result.partialCompactions = w.partialCompactions;
         if (w.hasSummaryMessage) result.summaryMessage = w.head[0];
         if (w.error !== undefined) result.error = w.error;
+        if (w.toolOutputsClearedThrough) result.toolOutputsClearedThrough = w.toolOutputsClearedThrough;
         return result;
     }
 
@@ -29277,7 +29286,7 @@ ${memoryList}`;
         threadId: string,
         apply: {
             staleSignatures: string[];
-            persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number };
+            persist?: { summary: string; compactedMessageIds: string[]; originalTokenCount: number; compactedTokenCount: number; toolOutputsClearedThrough?: string };
         }
     ): Promise<void> {
         thinkingBindingLedger.invalidate(apply.staleSignatures);
@@ -29293,6 +29302,7 @@ ${memoryList}`;
                 originalTokenCount: persist.originalTokenCount,
                 compactedTokenCount: persist.compactedTokenCount,
                 compactedMessages: [],
+                toolOutputsClearedThrough: persist.toolOutputsClearedThrough,
             };
             await this.persistCompactionResult(threadId, compatResult, currentDbMessages);
             console.log(`[AutoCompact:prepareStep] Persisted compaction: ${persist.compactedMessageIds.length} messages marked`);
@@ -29528,6 +29538,8 @@ ${memoryList}`;
                             compactedCount: compactionResult.compactedCount,
                             anchorToolCallId: firstToolCallIdOfKeptTail(compactionResult.messages),
                             keepFromStep: Math.max(0, state.turnStepsBeforeThisCall + input.stepCount - keptAssistantStepCount(compactionResult.messages)),
+                            // An earlier compaction of this turn may have cleared tool outputs this one kept as they were.
+                            toolOutputsClearedThrough: compactionResult.toolOutputsClearedThrough ?? state.liveCompaction?.toolOutputsClearedThrough,
                         };
                         console.log(
                             `[AutoCompact:prepareStep] Active-turn compaction is live-only (call ${state.streamCallIndex}, kept tail anchored at ${state.liveCompaction.anchorToolCallId ?? 'no tool call'}, step ${state.liveCompaction.keepFromStep}); persisting at turn end`
@@ -29553,6 +29565,7 @@ ${memoryList}`;
                         originalTokenCount: originalTokens,
                         compactedTokenCount: compactedTokens,
                         compactedMessages: [], // Not needed for persistence
+                        toolOutputsClearedThrough: compactionResult.toolOutputsClearedThrough,
                     };
 
                     await this.persistCompactionResult(threadId, compatResult, currentDbMessages);

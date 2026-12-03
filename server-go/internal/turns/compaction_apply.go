@@ -96,6 +96,8 @@ type compactPlan struct {
 	originalTokenCount     int
 	previousRefs           []compaction.ArchiveRef
 	archiveBody            *compaction.ArchiveBody
+	cleared                string // old tool outputs in toKeep cleared through this call
+	clearedSaved           int
 	previousSummary        string // "" = null
 	formatted              string
 	fullFormatted          string // uncapped, for completeActiveWork
@@ -191,6 +193,15 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 		return nil, false // Node broadcasts the start, then answers none
 	}
 	pl.toKeep, pl.toCompact = all[keepStart:], all[:keepStart]
+	// Old tool outputs in the kept tail become short notes, their originals
+	// archived (compaction/toolclear.go).
+	archived := pl.toCompact
+	if a.archive.Enabled && a.threadID != "" {
+		if c := compaction.ClearOldModelToolOutputs(pl.toKeep, compaction.ToolOutputProtectTokens(pl.target), estimateTextTokens); c.Through != "" {
+			pl.toKeep, pl.cleared, pl.clearedSaved = c.Messages, c.Through, c.Saved
+			archived = append(append([]any(nil), pl.toCompact...), c.Originals...)
+		}
+	}
 	if pl.objective, err = latestUserObjective(all); err != nil {
 		return nil, false
 	}
@@ -236,7 +247,7 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 		return nil, false
 	}
 	if a.archive.Enabled {
-		if pl.archiveBody, err = compaction.RenderModelArchive(pl.toCompact); err != nil {
+		if pl.archiveBody, err = compaction.RenderModelArchive(archived); err != nil {
 			return nil, false
 		}
 	}
@@ -366,6 +377,9 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 
 	progress := func(stage, msg string) { log.Printf("[AutoCompact:prepareStep] %s: %s", stage, msg) }
 	progress("preparing", "Preparing messages for summarization...")
+	if pl.cleared != "" {
+		progress("preparing", "Clearing old tool outputs in the kept messages (~"+strconv.Itoa(pl.clearedSaved)+" tokens)")
+	}
 	refs := pl.previousRefs
 	if a.archive.Enabled {
 		if ref := compaction.WriteArchive(a.archive.Root, a.threadID, pl.archiveBody, pl.previousRefs); ref != nil {
@@ -450,6 +464,13 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		live.Set("compactedCount", float64(len(pl.toCompact)))
 		live.Set("anchorToolCallId", firstToolCallIDOfKeptTail(fitted))
 		live.Set("keepFromStep", float64(keepFrom))
+		// An earlier compaction of this turn may have cleared tool outputs
+		// this one kept as they were.
+		if through := pl.cleared; through != "" {
+			live.Set(compaction.ToolOutputsClearedKey, through)
+		} else if through := previousClearedThrough(c.state.LiveCompaction); through != "" {
+			live.Set(compaction.ToolOutputsClearedKey, through)
+		}
 		c.state.LiveCompaction = json.RawMessage(jsonx.Marshal(live))
 	}
 	callIndex := c.state.StreamCallIndex
@@ -477,7 +498,7 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 			callIndex, anchor, f(live.Val("keepFromStep").(float64)))
 	} else {
 		apply.Persist = &nodebridge.TurnCompactPersist{Summary: summary, CompactedMessageIDs: pl.persistIDs,
-			OriginalTokenCount: originalTokens, CompactedTokenCount: compactedTokens}
+			OriginalTokenCount: originalTokens, CompactedTokenCount: compactedTokens, ToolOutputsClearedThrough: pl.cleared}
 	}
 	// Node's ledger and rows follow the broadcasts above, as in its own order.
 	if err := a.threads.Fence(ctx); err != nil {
@@ -516,4 +537,21 @@ func (g *compactGate) reserve() float64 {
 		limit = *g.outputLimit
 	}
 	return math.Min(limit, outputTokenMax)
+}
+
+// previousClearedThrough is state.liveCompaction?.toolOutputsClearedThrough.
+func previousClearedThrough(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	v, err := jsonx.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return ""
+	}
+	s, _ := o.Val(compaction.ToolOutputsClearedKey).(string)
+	return s
 }

@@ -12,9 +12,10 @@ import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens, 
 import { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 import { hasAssistantContentParts } from './assistant-content';
 import { activeWorkBlockOf, ensureActiveWork, loadActiveWorkState, persistedActiveWorkPrompt, resumeHint, writeActiveWorkFile, type ActiveWorkTodo } from './active-work';
-import { parseArchiveRefs, stripArchiveBlocks, withArchiveBlock, writeCompactionArchive, type CompactionArchiveRef } from './compaction-archive';
+import { compactionArchiveEnabled, parseArchiveRefs, stripArchiveBlocks, withArchiveBlock, writeCompactionArchive, type CompactionArchiveRef } from './compaction-archive';
 import { finalizeSummary, isCheckpoint } from './compaction-checkpoint';
 import { identifierChecklist } from './compaction-identifiers';
+import { clearOldModelToolOutputs, clearOldUIToolOutputs, toolOutputProtectTokens } from './tool-output-clearing';
 import { GAP_SYSTEM, gapBackstop, gapCandidates, gapRequest, gapVerdict, markIdentifiers } from './compaction-gaps';
 
 // <compaction-prompts> (server-go/scripts/gen-compaction-prompts.sh evaluates this block)
@@ -649,6 +650,11 @@ export interface CompactionResult {
     partialCompactions?: PartialCompaction[];
     /** The summary message that was created */
     summaryMessage?: UIMessage;
+    /**
+     * Old tool outputs in the kept tail were cleared through this tool call
+     * (tool-output-clearing.ts): persist it on the compaction's indicator row.
+     */
+    toolOutputsClearedThrough?: string;
     /** Whether compaction was successful */
     success: boolean;
     /** Error message if compaction failed */
@@ -701,6 +707,15 @@ function archiveCompactedMessages(
     const written = writeCompactionArchive({ threadId, messages: messagesToCompact, previous });
     if (written?.truncated) console.warn(`[ContextCompactor] Compaction archive hit its size caps (marked in file): ${written.path}`);
     return written ? [...previous, { path: written.path, messageCount: written.messageCount }] : previous;
+}
+
+/**
+ * How much of the newest tool output a compaction keeps whole. Old outputs are
+ * only cleared when their originals can go into an archive: the note says
+ * where to find them.
+ */
+function clearingProtectTokens(options: Pick<CompactionOptions, 'archiveThreadId' | 'targetTokenLimit'>): number {
+    return options.archiveThreadId && compactionArchiveEnabled() ? toolOutputProtectTokens(options.targetTokenLimit) : Infinity;
 }
 
 function textsOfUIMessage(message: UIMessage | ModelMessage): string[] {
@@ -1406,10 +1421,16 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
         compactedMessageCount = messagesToCompact.length;
     }
 
+    // Old tool outputs in the kept tail become short notes; their originals go
+    // into this compaction's archive (tool-output-clearing.ts).
+    const clearing = clearOldUIToolOutputs(messagesToKeep, clearingProtectTokens(options));
+    messagesToKeep = clearing.messages;
+    if (clearing.through) onProgress?.('preparing', `Clearing old tool outputs in the kept messages (~${clearing.savedTokens} tokens)`);
+
     onProgress?.('summarizing', `Summarizing ${messagesToCompact.length} messages...`);
 
     // Before anything is folded: dump the originals, keep every earlier archive path.
-    const archiveRefs = archiveCompactedMessages(options.archiveThreadId, messagesToCompact, textsOfUIMessage);
+    const archiveRefs = archiveCompactedMessages(options.archiveThreadId, [...messagesToCompact, ...clearing.originals], textsOfUIMessage);
 
     try {
         // Iterative update (pi / Hermes): if the compactable history begins with a previous
@@ -1473,6 +1494,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             compactedMessageIds,
             partialCompactions,
             summaryMessage,
+            ...(clearing.through ? { toolOutputsClearedThrough: clearing.through } : {}),
             success: true,
         };
     } catch (error) {
@@ -1589,6 +1611,8 @@ export interface LiveTurnCompaction {
      * auto-continue nudge) and cross-checked against the tool-call anchor.
      */
     keepFromStep: number;
+    /** Old tool outputs were cleared through this tool call (tool-output-clearing.ts). */
+    toolOutputsClearedThrough?: string;
 }
 
 /** Number of assistant messages (= completed steps) in a compacted message list. */
@@ -1628,6 +1652,8 @@ export interface ModelMessageCompactionResult {
     compactedTokenCount: number;
     /** True when completed tool steps inside the active user turn were summarized. */
     splitWithinTurn: boolean;
+    /** As CompactionResult's: old tool outputs in the kept tail were cleared through this call. */
+    toolOutputsClearedThrough?: string;
 }
 
 /**
@@ -1715,14 +1741,19 @@ export async function compactModelMessages(
         return null;
     }
 
-    const messagesToKeep = messages.slice(keepStartIndex);
     const messagesToCompact = messages.slice(0, keepStartIndex);
     const latestObjective = extractLatestUserObjective(messages);
     const originalTokenCount = messages.reduce((sum, m) => sum + estimate(m), 0);
 
     onProgress?.('preparing', 'Preparing messages for summarization...');
 
-    const archiveRefs = archiveCompactedMessages(options.archiveThreadId, messagesToCompact, textsOfModelMessage);
+    // Old tool outputs in the kept tail become short notes, their originals archived (tool-output-clearing.ts).
+    const clearing = clearOldModelToolOutputs(messages.slice(keepStartIndex), clearingProtectTokens(options));
+    const messagesToKeep = clearing.messages;
+    const cleared = clearing.through ? { toolOutputsClearedThrough: clearing.through } : {};
+    if (clearing.through) onProgress?.('preparing', `Clearing old tool outputs in the kept messages (~${clearing.savedTokens} tokens)`);
+
+    const archiveRefs = archiveCompactedMessages(options.archiveThreadId, [...messagesToCompact, ...clearing.originals], textsOfModelMessage);
     const activeState = loadActiveWorkState(options.archiveThreadId);
     let previousSummary: string | null = null;
 
@@ -1769,6 +1800,7 @@ export async function compactModelMessages(
             originalTokenCount,
             compactedTokenCount,
             splitWithinTurn,
+            ...cleared,
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';
@@ -1805,6 +1837,7 @@ export async function compactModelMessages(
             originalTokenCount,
             compactedTokenCount,
             splitWithinTurn,
+            ...cleared,
         };
     }
 }

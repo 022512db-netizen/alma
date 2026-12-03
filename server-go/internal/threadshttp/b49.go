@@ -169,6 +169,28 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 			}
 		}
 	}
+	// Old tool outputs a compaction cleared (compaction/toolclear.go): the
+	// last row that carries a boundary has the one in force.
+	through := ""
+	for _, row := range rows {
+		if s, ok := row.meta.Val(compaction.ToolOutputsClearedKey).(string); ok && s != "" {
+			through = s
+		}
+	}
+	if through != "" {
+		parts := make([][]any, len(messages))
+		for i, m := range messages {
+			parts[i] = m.parts
+		}
+		cleared := compaction.ApplyToolOutputsCleared(parts, through)
+		for i, m := range messages {
+			if len(cleared[i]) > 0 && len(parts[i]) > 0 && &cleared[i][0] != &parts[i][0] {
+				c := *m
+				c.parts = cleared[i]
+				messages[i] = &c
+			}
+		}
+	}
 	return messages, nil
 }
 

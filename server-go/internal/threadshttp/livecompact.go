@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
@@ -271,6 +272,10 @@ func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marke
 	meta.Set("liveTurnMessageId", in.BubbleID)
 	if in.Truncated {
 		meta.Set("compactionTruncated", true)
+	}
+	// Old tool outputs this turn's compaction cleared (compaction/toolclear.go).
+	if through, ok := live.Val(compaction.ToolOutputsClearedKey).(string); ok && through != "" {
+		meta.Set(compaction.ToolOutputsClearedKey, through)
 	}
 	indicatorID = in.ThreadID + "--" + uiID
 	err = msgtree.InsertTx(ctx, tx, msgtree.Request{
