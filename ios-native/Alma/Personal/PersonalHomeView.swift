@@ -463,43 +463,46 @@ private extension VerticalAlignment {
     static let personalFace = VerticalAlignment(PersonalFace.self)
 }
 
-/// Chat | Today | Routines: one frosted capsule, the current page a raised chip.
+/// Chat | Today | Routines: the system's segmented switch, as Recents |
+/// Projects | GTD on the list, so it answers a touch the same way: the
+/// glass lens swells under the finger and slides along with it, and the
+/// page follows where it lets go (Discord: Been, "Chat Today Routines 的
+/// 触碰逻辑没有参考 Recents Projects GTD 的玻璃触碰逻辑"). Floating over
+/// the conversation, it sits on a frosted capsule of its own.
 private struct PersonalTabSwitch: View {
     @Binding var tab: PersonalTab
-    @Namespace private var chip
+    /// Where the lens went, until it has settled and the page follows.
+    @State private var pick: PersonalTab?
+    @State private var commit: Task<Void, Never>?
+    /// About the system thumb's slide and settle (ThreadsView's layoutThumbTravel).
+    private static let thumbTravel: Duration = .milliseconds(240)
 
     var body: some View {
-        HStack(spacing: 2) {
-            item(.chat, "Chat")
-            item(.today, LocalizedStringKey(PersonalTab.todayTitle))
-            item(.routines, "Routines")
+        Picker("Page", selection: selection) {
+            Text("Chat").tag(PersonalTab.chat)
+            Text(LocalizedStringKey(PersonalTab.todayTitle)).tag(PersonalTab.today)
+            Text("Routines").tag(PersonalTab.routines)
         }
-        .padding(2)
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .padding(3)
         .personalGlass(Capsule())
+        .accessibilityIdentifier("personal.tabSwitch")
     }
 
-    private func item(_ t: PersonalTab, _ title: LocalizedStringKey) -> some View {
-        Button {
-            guard tab != t else { return }
+    private var selection: Binding<PersonalTab> {
+        Binding(get: { pick ?? tab }, set: { new in
+            guard new != (pick ?? tab) else { return }
             Haptics.selection()
-            withAnimation(Motion.snappy) { tab = t }
-        } label: {
-            Text(title)
-                .font(.system(size: 14, weight: tab == t ? .semibold : .medium))
-                .foregroundStyle(tab == t ? Theme.Personal.ink : Theme.Personal.muted)
-                .padding(.horizontal, 14)
-                .frame(height: 30)
-                .background {
-                    if tab == t {
-                        Capsule().fill(Theme.Personal.chip)
-                            .overlay { Capsule().strokeBorder(Theme.Personal.chipEdge, lineWidth: 0.5) }
-                            .matchedGeometryEffect(id: "chip", in: chip)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(tab == t ? .isSelected : [])
+            pick = new
+            commit?.cancel()
+            commit = Task { @MainActor in
+                try? await Task.sleep(for: Self.thumbTravel)
+                guard !Task.isCancelled else { return }
+                withAnimation(Motion.snappy) { tab = new }
+                pick = nil
+            }
+        })
     }
 }
 
