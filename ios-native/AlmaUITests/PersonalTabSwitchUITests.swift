@@ -87,5 +87,36 @@ final class PersonalTabSwitchUITests: XCTestCase {
         XCTAssertEqual(opened["still"], 5, "the menu on a still page")
         XCTAssertEqual(opened["moving"], 5, "the menu while the water moves")
     }
+
+    /// As a finger really does it: a short drag over the conversation starts
+    /// the water, and a long press comes at a beat after, so on some the
+    /// water calms (and the leaves' effect goes off) while the finger holds.
+    func testLongPressRightAfterADrag() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_PERSONAL_FILL": "run"]
+        app.launch()
+        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Push it'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the conversation never showed")
+        sleep(2)
+        var missed: [Double] = []
+        for (i, after) in [0.3, 0.8, 1.3, 1.8, 2.4, 3.0, 3.6, 4.5].enumerated() {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: i % 2 == 0 ? 0.53 : 0.37)))
+            Thread.sleep(forTimeInterval: after)
+            row.press(forDuration: 1.0)
+            let copy = app.buttons["Copy"].firstMatch
+            if copy.waitForExistence(timeout: 3) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+                _ = copy.waitForNonExistence(timeout: 3)
+            } else {
+                missed.append(after)
+                shot("personal-longpress-after-drag-\(after)-missed")
+            }
+            sleep(1)
+        }
+        print("LONGPRESS after drag missed at \(missed)")
+        XCTAssertEqual(missed, [], "a long press after a drag opens the menu")
+    }
 }
 
