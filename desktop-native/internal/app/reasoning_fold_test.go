@@ -189,7 +189,7 @@ func TestHdcThinkingFolds(t *testing.T) {
 			c.SetTheme(p.UI())
 			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
 				it := ps.citeItems[1]
-				hdcThinking(c, p, ps, &it)
+				hdcThinking(c, p, ps, &it, nil)
 			})
 		}
 		tt := ui.NewTester(view, 420, 160)

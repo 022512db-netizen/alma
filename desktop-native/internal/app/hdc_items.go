@@ -47,6 +47,7 @@ type hdcMd struct {
 	note      markdown.Options
 	user      markdown.Options
 	dialogRes markdown.Options
+	think     markdown.Options
 	// codeURLs are the addresses code links to (codeurl.go).
 	codeURLs sync.Map
 }
@@ -134,6 +135,13 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	}
 	derive(&m.note, body, 1.6, p.Foreground.Alpha(.9))
 	derive(&m.dialogRes, body, 1.6, p.Foreground)
+	// The thinking reads as Alma's does (s.think): Markdown, muted, its
+	// bold a shade up ("Reasoning 内容没有Markdown渲染": its **headings**
+	// showed their asterisks). Written for a terminal, as a reply is.
+	derive(&m.think, 12.5, 1.625, p.MutedForeground)
+	m.think.Theme.BlockSpacing = 6.5 / 12.5
+	m.think.Theme.Strong = p.Foreground.Alpha(.78)
+	m.think.HardBreaks = true
 	ufg := p.Foreground
 	if w3On() {
 		ufg = w3UserFg(p) // the retro bubble is a light field
@@ -308,7 +316,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 		growing, _ := hdcThinkLive(ps, it)
 		a.ltHolding(growing, func() { a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcStreaming(ps, it) || hdcRevealing(ps, it.ID)) })
 	case herdr.KindThinking:
-		hdcThinking(c, p, ps, it)
+		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think)
 	case herdr.KindTool:
 		if it.Tool != nil {
 			a.hdcToolCard(c, p, ps, it.Tool)
@@ -506,7 +514,8 @@ func hdcThinkLive(ps *hdcPaneSt, it *herdr.ChatItem) (live bool, secs int) {
 // hdcThinking is the agent's thinking as T3Code shows it: open while the
 // agent is on it, then folded to one "Thought for Ns" line once anything
 // follows; the line opens and closes it, and a toggle by hand stays.
-func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+// md renders its body; nil leaves it plain text.
+func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, md *markdown.Options) {
 	id := "think:" + it.ID
 	live, secs := hdcThinkLive(ps, it)
 	open := live
@@ -537,12 +546,16 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 		}
 		// Folded, its first lines still read.
 		if pv := hdcThinkingPreview(it.Text); !open && pv != "" {
-			ui.Text(c.Key("preview"), pv).FontSize(12.5).LineHeight(1.625).Italic().TextColor(p.MutedForeground.Alpha(.75)).MaxLines(2).Ellipsis("…").Padding(1.625, 0, 0, 0)
+			ui.Text(c.Key("preview"), pv).FontSize(12.5).LineHeight(1.625).TextColor(p.MutedForeground.Alpha(.75)).MaxLines(2).Ellipsis("…").Padding(1.625, 0, 0, 0)
 		}
 		hdcReveal(c, "reveal", open, func() {
 			ui.Column(c).Padding(4.875, 0, 0, 0).Children(func() {
 				ui.Column(c).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Padding(0, 0, 0, 8.125).Children(func() {
-					ui.Text(c, it.Text).FontSize(12.5).LineHeight(1.625).Italic().TextColor(p.MutedForeground).Selectable()
+					if md != nil {
+						markdown.View(c, it.Text, md)
+					} else {
+						ui.Text(c, it.Text).FontSize(12.5).LineHeight(1.625).TextColor(p.MutedForeground).Selectable()
+					}
 				})
 			})
 		})
