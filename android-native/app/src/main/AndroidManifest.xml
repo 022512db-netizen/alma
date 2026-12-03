@@ -16,6 +16,18 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Android 11+ hides other apps' services unless they are named here:
+         without these the phone's own text-to-speech engine and speech
+         recognizer cannot be bound, and Alma reads as if the phone had none. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".app.AlmaApplication"
         android:allowBackup="false"

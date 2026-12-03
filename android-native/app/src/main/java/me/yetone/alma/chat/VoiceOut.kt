@@ -579,8 +579,15 @@ private class SystemVoiceSink : VoiceSink {
 
     override suspend fun canSay(locale: Locale): Boolean {
         val t = engine() ?: return false
-        return try { t.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE } catch (_: Throwable) { false }
+        return voiceLocale(t, locale) != null
     }
+
+    /** The locale the engine speaks for [locale]: as asked, or just its
+     *  language (an engine may know "zh" but not "zh-CN"). */
+    private fun voiceLocale(t: TextToSpeech, locale: Locale): Locale? =
+        listOf(locale, Locale(locale.language)).firstOrNull { l ->
+            try { t.isLanguageAvailable(l) >= TextToSpeech.LANG_AVAILABLE } catch (_: Throwable) { false }
+        }
 
     override suspend fun say(text: String) {
         val t = engine() ?: return
@@ -596,7 +603,7 @@ private class SystemVoiceSink : VoiceSink {
             override fun onStop(utteranceId: String?, interrupted: Boolean) { if (utteranceId == id) done.complete(Unit) }
         })
         val locale = SpeechText.language(text)
-        if (t.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) t.language = locale
+        voiceLocale(t, locale)?.let { t.language = it }
         if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
             if (waiting === done) waiting = null
             return
