@@ -166,6 +166,8 @@ struct AgentsHomeView: View {
     @State private var simulatorsShown = false
     /// The computer's desktop, driven from the phone.
     @State private var desktop: ScreenLiveModel?
+    /// Over a phone's chat list: the switch back to the chats (SideSwitch.swift).
+    @Environment(\.sidebarSidePick) private var sidePick
     @State private var simulator: SimulatorDevice?
     @State private var editMode = EditMode.inactive
     /// The sidebar's heading has scrolled up out of sight.
@@ -264,7 +266,20 @@ struct AgentsHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await fleet?.loadAgents() } }
             }
         }
-        .headerInPage(headerInPage) { pageHeader(snapshot, agents) }
+        .headerInPage(headerInPage) {
+            VStack(spacing: 8) {
+                pageHeader(snapshot, agents)
+                sideSwitch(agents)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !headerInPage, sidePick != nil {
+                sideSwitch(agents)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
+            }
+        }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .pageSheet(item: $desktop) { desktop in
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
@@ -1274,6 +1289,21 @@ struct AgentsHomeView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
+    }
+
+    /// Alma | herdr | Remote Desktop, as over the chat list (Discord: Alex).
+    @ViewBuilder
+    private func sideSwitch(_ agents: AgentFleet?) -> some View {
+        if let sidePick, workspaceID == nil {
+            SideSwitch(side: .herdr) { side in
+                if side == .screen {
+                    guard app.status.isOnline else { return }
+                    desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
+                } else {
+                    sidePick(side)
+                }
+            }
+        }
     }
 
     /// The indexes and the rarer actions, out of the way of the

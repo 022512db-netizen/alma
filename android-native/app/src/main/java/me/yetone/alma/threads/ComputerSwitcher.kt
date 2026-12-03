@@ -41,13 +41,13 @@ internal fun computerMenuItems(app: AppModel, add: () -> Unit): List<MenuItem> =
 
 /** The bar's title. With more than one computer it names the one on screen. */
 @Composable
-fun ComputerTitle(app: AppModel, title: String) {
+fun ComputerTitle(app: AppModel, title: String, device: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val several = app.pairings.size > 1
     Box {
         RouteTitle(
-            app, if (several) app.pairing?.title ?: title else title, chevron = app.pairing != null,
+            app, if (several || device) app.pairing?.title ?: title else title, chevron = app.pairing != null,
             modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = app.pairing != null) {
                 Haptics.selection()
                 open = true

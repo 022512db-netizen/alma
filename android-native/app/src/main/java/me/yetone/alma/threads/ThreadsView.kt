@@ -13,6 +13,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -372,6 +374,25 @@ fun ThreadsView(app: AppModel) {
     // The keyboard (KeyCommands.kt): Ctrl+N, Ctrl+K, Ctrl+F, Ctrl+1–9.
     var palette by remember { mutableStateOf(false) }
     var searchFocusPending by remember { mutableStateOf(false) }
+    /** On a phone the search field waits above the list until the list is
+     *  pulled down past its top (Discord: Alex). */
+    var searchShown by remember { mutableStateOf(false) }
+
+    /** Goes to a side of the switch over a phone's list (SideSwitch.kt):
+     *  herdr's list over the chats' (so Back returns to them, Discord:
+     *  tangcuyu), the chats, or the computer's screen. */
+    fun pickSide(side: SidebarSide) {
+        val list = me.yetone.alma.personal.PersonalRoute.THREADS
+        when (side) {
+            SidebarSide.Screen -> if (app.status.isOnline) desktop = ScreenLiveModel(app)
+            SidebarSide.Herdr -> path.set(agentsPath(path.ids, overList = personalHome))
+            SidebarSide.Alma -> {
+                val ids = path.ids
+                if (ids.lastOrNull() == AgentRoute.HOME && ids.size >= 2 && ids[ids.size - 2] == list) path.pop()
+                else path.set(if (personalHome) listOf(list) else emptyList())
+            }
+        }
+    }
     fun keyCommand(command: me.yetone.alma.app.KeyRequest.Command) {
         val listPage = me.yetone.alma.personal.PersonalRoute.THREADS
         when (command) {
@@ -386,6 +407,7 @@ fun ThreadsView(app: AppModel) {
                     if (path.ids.firstOrNull() != listPage) path.set(listOf(listPage))
                 } else if (path.ids.firstOrNull() == AgentRoute.HOME) path.set(emptyList())
                 if (wide && listPutAway) putAwayList(false)
+                if (!wide) searchShown = true
                 searchFocusPending = true
             }
             is me.yetone.alma.app.KeyRequest.Command.Open -> {
@@ -408,6 +430,29 @@ fun ThreadsView(app: AppModel) {
         copyReference = ::copyReference,
     )
 
+    /** The Projects layout's menu of projects to show. */
+    @Composable
+    fun projectScopeMenu() {
+        val known = projects.map { it.id }.toSet() + ThreadGrouping.UNCATEGORIZED
+        val toggle = { id: String ->
+            Haptics.selection()
+            // A one-off pick steps out of the workspace, as on the desktop.
+            spaceId = ""; Defaults.set("threads.space", "")
+            var n = (if (id in projectScope) projectScope - id else projectScope + id).intersect(known)
+            if (n == known) n = emptySet()
+            projectScope = n
+            Defaults.set("threads.projectScope", n.sorted().joinToString(","))
+        }
+        IosMenu(scopeMenu, { scopeMenu = false },
+            listOf(MenuItem("All Projects", checked = projectScope.isEmpty() && currentSpace == null) {
+                projectScope = emptySet(); Defaults.set("threads.projectScope", "")
+                spaceId = ""; Defaults.set("threads.space", "")
+            }, MenuItem.Divider) +
+                projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope) { toggle(ws.id) } } +
+                MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope) { toggle(ThreadGrouping.UNCATEGORIZED) },
+            offset = DpOffset(0.dp, 24.dp), alignment = Alignment.TopEnd)
+    }
+
     val listColumn: @Composable () -> Unit = {
             // In a sidebar the panel behind is the background (iOS's sidebar glass).
             val sidebar = LocalInSidebar.current
@@ -420,7 +465,51 @@ fun ThreadsView(app: AppModel) {
                     // the spinner. Search floats along the bottom (60a7e7e2).
                     Spacer(Modifier.height(5.5.dp))
                     if (sidebar) ComputerRow(app, Modifier.padding(horizontal = gutter))
-                    if (app.threads.isNotEmpty()) {
+                    if (!sidebar) {
+                        // A phone, as the desktop sidebar (Discord: Alex): Alma | herdr |
+                        // Remote Desktop; the layout went to the foot.
+                        Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SideSwitch(SidebarSide.Alma, Modifier.weight(1f), herdr = app.agents?.available == true) { pickSide(it) }
+                            if (layout == ThreadsLayout.Projects && projects.size > 1 && app.threads.isNotEmpty()) Box {
+                                Box(Modifier.padding(start = 8.dp).size(31.dp).clip(CircleShape).pressable { Haptics.selection(); scopeMenu = true }
+                                    .semantics { contentDescription = "Show Projects" }, contentAlignment = Alignment.Center) {
+                                    Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease" else "line.3.horizontal.decrease.circle.fill",
+                                        size = 17.dp, tint = if (projectScope.isEmpty()) Theme.Text.secondary else Theme.accent)
+                                }
+                                projectScopeMenu()
+                            }
+                        }
+                        val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+                        var hadFocus by remember { mutableStateOf(false) }
+                        LaunchedEffect(searchFocusPending, searchShown) {
+                            if (!searchFocusPending || !searchShown) return@LaunchedEffect
+                            androidx.compose.runtime.withFrameNanos { }
+                            runCatching { requester.requestFocus() }
+                            searchFocusPending = false
+                        }
+                        // Pulled down past the top the field shows; scrolled away from
+                        // unused, it goes again.
+                        LaunchedEffect(Unit) {
+                            androidx.compose.runtime.snapshotFlow { pull.distanceFraction }.collect {
+                                if (it > 0.42f && !searchShown) { Haptics.selection(); searchShown = true }
+                            }
+                        }
+                        LaunchedEffect(Unit) {
+                            androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex > 1 }.collect { away ->
+                                if (away && !hadFocus && query.isEmpty()) searchShown = false
+                            }
+                        }
+                        AnimatedVisibility(searchShown || searching, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                            SearchField(query, { query = it }, height = 40.dp,
+                                onFocus = { f ->
+                                    searchFocused = f
+                                    if (hadFocus && !f && query.isEmpty()) searchShown = false
+                                    hadFocus = f
+                                },
+                                modifier = Modifier.padding(horizontal = gutter).padding(bottom = 6.dp), focusRequester = requester)
+                        }
+                    }
+                    if (sidebar && app.threads.isNotEmpty()) {
                         val scoping = projects.size > 1
                         Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp), verticalAlignment = Alignment.CenterVertically) {
                             SegmentedPicker(
@@ -439,24 +528,7 @@ fun ThreadsView(app: AppModel) {
                                                 size = 13.dp, tint = if (projectScope.isEmpty()) Theme.Text.secondary else Theme.accent,
                                                 contentDescription = "Show Projects")
                                         }
-                                    val known = projects.map { it.id }.toSet() + ThreadGrouping.UNCATEGORIZED
-                                    val toggle = { id: String ->
-                                        Haptics.selection()
-                                        // A one-off pick steps out of the workspace, as on the desktop.
-                                        spaceId = ""; Defaults.set("threads.space", "")
-                                        var n = (if (id in projectScope) projectScope - id else projectScope + id).intersect(known)
-                                        if (n == known) n = emptySet()
-                                        projectScope = n
-                                        Defaults.set("threads.projectScope", n.sorted().joinToString(","))
-                                    }
-                                    IosMenu(scopeMenu, { scopeMenu = false },
-                                        listOf(MenuItem("All Projects", checked = projectScope.isEmpty() && currentSpace == null) {
-                                            projectScope = emptySet(); Defaults.set("threads.projectScope", "")
-                                            spaceId = ""; Defaults.set("threads.space", "")
-                                        }, MenuItem.Divider) +
-                                            projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope) { toggle(ws.id) } } +
-                                            MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope) { toggle(ThreadGrouping.UNCATEGORIZED) },
-                                        offset = DpOffset(0.dp, 24.dp), alignment = Alignment.TopEnd)
+                                    projectScopeMenu()
                                     }
                                 },
                                 onReselect = { if (it == ThreadsLayout.Projects && scoping) scopeMenu = true },
@@ -668,26 +740,44 @@ fun ThreadsView(app: AppModel) {
                 // A phone's list: the search field along the bottom with the
                 // new-chat circle beside it, as Mail does (iOS bottomBar), so
                 // the bar up top keeps one circle a side of the title.
-                ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
-                    focusPending = searchFocusPending, onFocusTaken = { searchFocusPending = false },
-                    trailing = if (sidebar) null else ({
-                        Box {
-                            NavCircleButton("square.and.pencil", "New Chat", enabled = app.status.isOnline,
-                                onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
-                            newChatMenu(true)
+                // The computer has an Alma update: a dot on Settings, where it is.
+                val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
+                if (sidebar) {
+                    ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
+                        focusPending = searchFocusPending, onFocusTaken = { searchFocusPending = false })
+                } else {
+                    // A phone's foot, as the desktop sidebar's (Discord: Alex):
+                    // Settings and the layout on the left, a new chat on the right.
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .windowInsetsPadding(iosBottomInsets)
+                            .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalToolbarGlass provides true) {
+                            SidebarFootTools(layout, updateDot, settings = { app.settingsOpen = true }) {
+                                if (layout == ThreadsLayout.Projects) projectsPlace = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                                layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Box {
+                                NavCircleButton("square.and.pencil", "New Chat", enabled = app.status.isOnline,
+                                    onLongClick = { Haptics.impact(Haptics.Impact.Medium); newMenu = true }) { newChat(null) }
+                                newChatMenu(true)
+                            }
                         }
-                    }))
+                    }
+                }
                 // The navigation bar: settings, the title with its route glyph, agents and new chat.
                 // A sidebar narrower than its two glass groups side by side (a
                 // foldable's inner screen: the list is 40% of ~650dp) packs the
                 // groups' glyphs tighter, or the two groups overlap.
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val tight = sidebar && maxWidth < 312.dp
-                // The computer has an Alma update: a dot on Settings, where it is.
-                val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
-                    title = if (sidebar) null else ({ ComputerTitle(app, if (personalHome) "Chats" else "Alma") }),
+                    // A phone names the computer whose chats these are (Discord: Alex).
+                    title = if (sidebar) null else ({ ComputerTitle(app, if (personalHome) "Chats" else "Alma", device = true) }),
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
                     // A phone: one circle a side of the title, so it sits in the
@@ -718,8 +808,6 @@ fun ThreadsView(app: AppModel) {
                                     RouteBadge(app) { Sym("display", toolbarSymbolSize("display"), tint) }
                                 }
                             }
-                        } else {
-                            NavCircleButton("gearshape", "Settings", badge = updateDot) { app.settingsOpen = true }
                         }
                     },
                     trailing = {
@@ -736,21 +824,8 @@ fun ThreadsView(app: AppModel) {
                             }
                         }
                         val openAgents = { path.set(agentsPath(path.ids, overList = personalHome)) }
-                        if (!sidebar) {
-                            // No road glyph on the screen: the title beside it shows the road.
-                            NavCircleButton("display", "Control Computer", enabled = app.status.isOnline) {
-                                Haptics.selection()
-                                desktop = ScreenLiveModel(app)
-                            }
-                            if (app.agents?.available == true) {
-                                // Its own circle, a step apart (iOS's fixed ToolbarSpacer).
-                                Spacer(Modifier.width(4.dp))
-                                Box(Modifier.size(44.dp).floatingChrome(CircleShape).pressable { openAgents() }
-                                    .semantics { contentDescription = "Agents" }, contentAlignment = Alignment.Center) {
-                                    agentsMark(Theme.Text.primary)
-                                }
-                            }
-                        } else {
+                        // A phone: the screen and herdr are on the switch under the title.
+                        if (sidebar) {
                             // iOS: 104pt with both buttons, glyphs 56pt apart (equal-size shots).
                             NavButtonGroup(spacing = if (tight) 0.dp else 8.dp) {
                                 if (app.agents?.available == true) {
@@ -782,7 +857,12 @@ fun ThreadsView(app: AppModel) {
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
         else if (id == BackgroundSessions.ROUTE) BackgroundSessionsView(app, actions)
         else if (id == RecentlyDeleted.ROUTE) RecentlyDeletedView(app)
-        else if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
+        else if (AgentRoute.isAgentPage(id)) {
+            // herdr's list over a phone's chats keeps the side switch (Discord: Alex).
+            androidx.compose.runtime.CompositionLocalProvider(LocalSidePick provides (if (!wide && id == AgentRoute.HOME) ({ s: SidebarSide -> pickSide(s) }) else null)) {
+                AgentRoute.Page(app, id)
+            }
+        }
         else ChatView(app, app.threadModel(id))
     }
 

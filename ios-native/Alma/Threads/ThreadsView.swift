@@ -35,6 +35,9 @@ struct ThreadsView: View {
     @State private var palette = false
     /// Bumped by ⌘F: the search field takes the keyboard.
     @State private var searchFocus = 0
+    /// On a phone the search field waits above the list until the list is
+    /// pulled down past its top (Discord: Alex).
+    @State private var searchShown = false
     /// Settings is shown by RootView, above this view's per-computer
     /// identity: another computer picked in it leaves Settings open.
     private var showSettings: Bool {
@@ -204,6 +207,53 @@ struct ThreadsView: View {
     @State private var refreshing = false
     @State private var refreshRound = 0
     private let pullThreshold: CGFloat = 84
+    /// How far past the list's top a pull shows a phone's search field:
+    /// well short of a refresh, which a longer pull still starts.
+    private static let searchRevealPull: CGFloat = 36
+    @FocusState private var phoneSearchFocused: Bool
+
+    /// A phone's search field, over the list once pulled down to.
+    private var phoneSearchField: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search", text: $query)
+                    .focused($phoneSearchFocused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onSubmit { phoneSearchFocused = false }
+                    .accessibilityIdentifier("threadsSearch")
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear Search")
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+            .contentShape(Capsule())
+            .onTapGesture { phoneSearchFocused = true }
+            if phoneSearchFocused || !query.isEmpty {
+                Button("Cancel") {
+                    query = ""
+                    phoneSearchFocused = false
+                    withAnimation(Motion.snappy) { searchShown = false }
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.snappy, value: phoneSearchFocused)
+        .onChange(of: phoneSearchFocused) { _, focused in
+            if !focused, query.isEmpty { withAnimation(Motion.snappy) { searchShown = false } }
+        }
+        .onChange(of: path.last) { _, _ in if phoneSearchFocused { phoneSearchFocused = false } }
+    }
     private let refreshRoom: CGFloat = 36
 
     /// Tap: a new chat. Hold: a new chat in a project.
@@ -240,34 +290,14 @@ struct ThreadsView: View {
     private var listHeader: some View {
         HStack(spacing: 8) {
             headerButton("Back", symbol: "chevron.left") { if !path.isEmpty { path.removeLast() } }
-            headerButton("Settings") { showSettings = true } glyph: {
-                Image(systemName: "gearshape").desktopUpdateDot()
-            }
-            RouteTitleMenu(title: app.switcherTitle ?? String(localized: "Chats")) {
+            // The computer whose chats these are, by name; a tap switches
+            // to another (Discord: Alex). Settings, the screen and herdr
+            // went to the foot and to the switch under this.
+            RouteTitleMenu(title: deviceTitle) {
                 MacSwitcherItems { addingMac = true }
             }
             .padding(.leading, 4)
             Spacer(minLength: 8)
-            headerButton("Control Computer", symbol: "display") { desktop = ScreenLiveModel(app: app) }
-                .disabled(!app.status.isOnline)
-                .opacity(app.status.isOnline ? 1 : 0.45)
-            if app.agents?.available == true {
-                headerButton("Agents") { path = Self.agentsPath(path, overList: personalHomeShown) } glyph: {
-                    Image("HerdrMark")
-                        .overlay(alignment: .topTrailing) {
-                            if app.agentFleet()?.snapshot.anyBlocked == true {
-                                Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
-                            }
-                        }
-                }
-            }
-            if !bottomBar {
-                composeMenu
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(Theme.Personal.ink)
-                    .frame(width: 44, height: 44)
-                    .personalGlass(Circle())
-            }
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
@@ -299,6 +329,45 @@ struct ThreadsView: View {
     private var bottomBar: Bool {
         if #available(iOS 26.0, *) { return !usesSplit }
         return false
+    }
+
+    /// A phone's list is laid out as the desktop's sidebar (Discord: Alex,
+    /// SideSwitch.swift): the computer's name on top and the side switch
+    /// under it, Settings and the layout at the foot on the left, the new
+    /// chat on the right, and the search field only once pulled down to.
+    private var sidebarLike: Bool { !usesSplit }
+
+    /// The computer whose chats these are.
+    private var deviceTitle: String { app.switcherTitle ?? app.pairing?.title ?? "Alma" }
+
+    /// Alma | herdr | Remote Desktop, over the list.
+    private var sideSwitch: some View {
+        SideSwitch(side: .alma, herdr: app.agents?.available == true) { pickSide($0) }
+    }
+
+    /// Goes to a side of the switch: herdr's list over the chats' (so
+    /// Back still returns to the chats, Discord: tangcuyu), or the
+    /// computer's screen. A switch, not a push: no slide.
+    private func pickSide(_ side: SidebarSide) {
+        switch side {
+        case .screen:
+            guard app.status.isOnline else { return }
+            desktop = ScreenLiveModel(app: app)
+        case .herdr:
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { path = Self.agentsPath(path, overList: personalHomeShown) }
+        case .alma:
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) {
+                if path.last == AgentRoute.home, path.count >= 2, path[path.count - 2] == PersonalRoute.threads {
+                    path.removeLast()
+                } else {
+                    path = personalHomeShown ? [PersonalRoute.threads] : []
+                }
+            }
+        }
     }
 
     /// Projects a new chat can be started in: root, durable workspaces.
@@ -404,8 +473,21 @@ struct ThreadsView: View {
     }
 
     private func pulled(to y: CGFloat) {
-        guard !refreshing, listTop > 0 else { return }
+        guard listTop > 0 else { return }
         let d = y - listTop
+        // A phone's search field: pulled down to past the list's top it
+        // shows; scrolled away from unused, it goes again (Discord: Alex).
+        if sidebarLike {
+            if !searchShown, d > Self.searchRevealPull {
+                Haptics.selection()
+                withAnimation(Motion.snappy) { searchShown = true }
+                return
+            }
+            if searchShown, !phoneSearchFocused, query.isEmpty, d < -Self.searchRevealPull {
+                withAnimation(Motion.snappy) { searchShown = false }
+            }
+        }
+        guard !refreshing else { return }
         if !pullArmed, d > pullThreshold {
             pullArmed = true
             Haptics.impact(.light)
@@ -540,6 +622,7 @@ struct ThreadsView: View {
             // a bar of their own came in apart from the page.
             AgentRoute.page(for: id)
                 .environment(\.chatHeaderInPage, headerInPage)
+                .environment(\.sidebarSidePick, sidebarLike && id == AgentRoute.home ? { pickSide($0) } : nil)
         } else {
             ChatView(model: app.threadModel(for: id))
                 .environment(\.chatHeaderInPage, headerInPage)
@@ -907,7 +990,7 @@ struct ThreadsView: View {
         // On a phone an open page covers the list, whether or not the root
         // of the stack hears about it.
         .onChange(of: path.isEmpty) { _, empty in if !empty, !usesSplit { forgetRevealed() } }
-        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar, focusRequest: searchFocus))
+        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar && !sidebarLike, focusRequest: searchFocus))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
@@ -918,7 +1001,7 @@ struct ThreadsView: View {
         // Over Alma's home the list has a back button: the title stands
         // beside it and the gear so a swipe back from a chat brings them
         // in as one (see RouteTitle.leading).
-        .routeTitle(app.switcherTitle ?? (personalHomeShown ? String(localized: "Chats") : "Alma"), menuShown: true, inHeading: split,
+        .routeTitle(sidebarLike ? deviceTitle : app.switcherTitle ?? (personalHomeShown ? String(localized: "Chats") : "Alma"), menuShown: true, inHeading: split,
                     leading: personalHomeShown && !split) {
             MacSwitcherItems { addingMac = true }
         }
@@ -982,7 +1065,7 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarLeading) { desktopButton }
                 // The sidebar's bar has no title to open it from.
                 ToolbarItem(placement: .topBarLeading) { deviceMenu }
-            } else if !split {
+            } else if !split, !sidebarLike {
                 // A phone: one circle a side of the title, so it sits in
                 // the middle. Settings and the computer in one capsule on
                 // the left, beside the back button, pushed the title off
@@ -1006,7 +1089,7 @@ struct ThreadsView: View {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
             }
-            if app.agents?.available == true {
+            if app.agents?.available == true, !sidebarLike {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
                         // The herdr ram (herdr.dev logo), cut to a circle.
@@ -1020,7 +1103,7 @@ struct ThreadsView: View {
                     .accessibilityLabel("Agents")
                 }
             }
-            if !bottomBar {
+            if !bottomBar, !sidebarLike {
                 ToolbarItem(placement: .topBarTrailing) { composeMenu }
             }
         }
@@ -1030,7 +1113,8 @@ struct ThreadsView: View {
         .toolbar(headerInPage ? .hidden : .automatic, for: .navigationBar)
         // …and a hidden bar takes the edge swipe back with it: keep it.
         .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
-        .modifier(BottomBarSearch(on: bottomBar, query: $query, compose: composeMenu))
+        .modifier(BottomBarSearch(on: bottomBar && !sidebarLike, query: $query, compose: composeMenu))
+        .modifier(SidebarFoot(on: sidebarLike, layout: layoutSelection, compose: composeMenu) { showSettings = true })
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { t in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
                 Button(choice.title) { setLater(t, choice.date) }
@@ -1072,7 +1156,27 @@ struct ThreadsView: View {
             // moves the list underneath, not this.
             VStack(spacing: 0) {
                 if headerInPage { listHeader }
-                if !app.threads.isEmpty {
+                if sidebarLike {
+                    HStack(spacing: 8) {
+                        sideSwitch
+                        if layout == .projects && projects.count > 1 && !app.threads.isEmpty {
+                            projectScopeMenu(segment: nil)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
+                    if searchShown || searching {
+                        phoneSearchField
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .padding(.bottom, 6)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    if layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
+                        spaceStrip
+                            .transition(.opacity)
+                    }
+                } else if !app.threads.isEmpty {
                     let scoping = layout == .projects && projects.count > 1
                     let inSegment = scoping && scopeFitsInSegment
                     HStack(spacing: 8) {
@@ -1456,6 +1560,10 @@ struct ThreadsView: View {
             closePalette()
             if inAgents { path = [] }
             searchFocus &+= 1
+            if sidebarLike {
+                withAnimation(Motion.snappy) { searchShown = true }
+                phoneSearchFocused = true
+            }
         case .open(let i):
             closePalette()
             let chats = app.recentChats
@@ -2252,6 +2360,31 @@ private struct BottomBarSearch<Compose: View>: ViewModifier {
                     ToolbarSpacer(.fixed, placement: .bottomBar)
                     ToolbarItem(placement: .bottomBar) { compose }
                 }
+        } else {
+            content
+        }
+    }
+}
+
+/// A phone's foot, as the desktop sidebar's: Settings and the layout on
+/// the left, a new chat on the right (SideSwitch.swift).
+private struct SidebarFoot<Compose: View>: ViewModifier {
+    let on: Bool
+    let layout: Binding<ThreadsLayout>
+    let compose: Compose
+    let settings: () -> Void
+
+    func body(content: Content) -> some View {
+        if on {
+            content.toolbar {
+                ToolbarItem(placement: .bottomBar) { SidebarFootTools(layout: layout, settings: settings) }
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                } else {
+                    ToolbarItem(placement: .bottomBar) { Spacer() }
+                }
+                ToolbarItem(placement: .bottomBar) { compose }
+            }
         } else {
             content
         }

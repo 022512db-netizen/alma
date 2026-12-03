@@ -1287,3 +1287,4 @@
 "%lld can't be updated from the phone" = "%lld 台无法从手机更新";
 "%lld couldn't be reached" = "%lld 台连接不上";
 "%lld couldn't update" = "%lld 台更新失败";
+"Remote Desktop" = "远程桌面";

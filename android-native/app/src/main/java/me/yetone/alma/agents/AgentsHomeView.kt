@@ -177,6 +177,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
     val simulators = rememberSimulatorLaunch()
     /** The computer's desktop, driven from the phone. */
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
+    /** Over a phone's chat list: the switch back to the chats (SideSwitch.kt). */
+    val sidePick = me.yetone.alma.threads.LocalSidePick.current
     /** "chats" or "spaces" while that sort picker is open. */
     var newTabMenu by remember { mutableStateOf(false) }
     /** The agent whose workspace list is open, when no workspace is shown. */
@@ -819,6 +821,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     IosLabel("herdr isn't running on this computer", "exclamationmark.triangle.fill", IosFont.body, Sys.orange)
                     agents.herdrOfflineReason?.let { T(it, IosFont.footnote, Theme.Text.secondary) }
                 }
+            }
+        }
+        // Over a phone's chats: the switch back to them, or to the screen,
+        // as over the chat list (Discord: Alex).
+        if (sidePick != null && workspaceID == null) item("side") {
+            me.yetone.alma.threads.SideSwitch(me.yetone.alma.threads.SidebarSide.Herdr, Modifier.padding(horizontal = HomeMargin).padding(top = 2.dp, bottom = 4.dp)) { side ->
+                if (side == me.yetone.alma.threads.SidebarSide.Screen) {
+                    if (app.status.isOnline) desktop = ScreenLiveModel(app, agents?.primary?.scope)
+                } else sidePick(side)
             }
         }
         // The workspace bar sits in a header, never a row, so the glass is
