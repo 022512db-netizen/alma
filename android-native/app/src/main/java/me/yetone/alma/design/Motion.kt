@@ -221,9 +221,16 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     // blur radius 37dp (Skia sigma = 0.577 * radius, ~21pt), dropped 12dp.
     // Magpie's light look casts no shadow: a hairline in --line (below) parts it.
     val clipped = this.clip(shape)
+    // No blur source: the colour the blurred page would have given.
+    val plain = tint ?: if (!dark) base.copy(alpha = if (unsourced) 1f else 0.94f)
+        else if (base == Color(0xFF1F1F23)) Color(0xFF1F1F23) else Color(0xFF26262B)
     when {
         tint != null && tint.alpha >= 0.99f -> clipped.background(tint)
-        state != null && !unsourced -> clipped.hazeEffect(
+        // The plain fill goes under the blur too: where Haze draws nothing
+        // (the agents list in a foldable's left panel, keyboard up) the
+        // glass was clear and the rows read straight through the search
+        // field (X: @Orz_C). Where it does draw, its opaque backdrop hides it.
+        state != null && !unsourced -> clipped.background(plain).hazeEffect(
             state,
             HazeStyle(
                 // Where nothing was drawn behind (a chip inside the scrolling
@@ -240,11 +247,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
                 noiseFactor = 0f,
             ),
         )
-        // No blur source: the colour the blurred page would have given.
-        else -> clipped.background(
-            tint ?: if (!dark) base.copy(alpha = if (unsourced) 1f else 0.94f)
-            else if (base == Color(0xFF1F1F23)) Color(0xFF1F1F23) else Color(0xFF26262B),
-        )
+        else -> clipped.background(plain)
     }.then(
         // The rim: toolbar glass's reads (63,72,93) across its middle; content
         // glass (chips, cards) a dimmer, greyer (50,56,65).

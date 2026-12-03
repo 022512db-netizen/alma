@@ -308,7 +308,10 @@ internal fun AgentListPage(
                 state = state,
                 contentPadding = PaddingValues(
                     top = top + 8.dp,
-                    bottom = 24.dp + iosBottomInset + (if (bottomBar != null) 60.dp else 0.dp),
+                    // With the keyboard up the search field rides on it, and
+                    // so must the list's end: rows under the keyboard could
+                    // not be scrolled up into sight (X: @Orz_C).
+                    bottom = 24.dp + (if (bottomBar != null) WindowInsets.ime.union(iosBottomInsets).asPaddingValues().calculateBottomPadding() + 60.dp else iosBottomInset),
                 ),
                 content = content,
             )
