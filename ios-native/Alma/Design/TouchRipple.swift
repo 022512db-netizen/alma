@@ -339,9 +339,10 @@ struct TouchRippleLeaf: ViewModifier {
 struct TouchRippleProbe: View {
     @Environment(\.touchRipples) private var ripples
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(ChatWater.key) private var water = ChatWater.defaultOn
 
     var body: some View {
-        if let ripples, !reduceMotion {
+        if let ripples, !reduceMotion, water {
             Probe(ripples: ripples)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)

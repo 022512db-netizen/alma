@@ -358,7 +358,7 @@ internal class TouchRipples {
 
 /** The chat's list: a finger sliding over it leaves a wake in the water over its rows. */
 fun Modifier.touchRipple(): Modifier = composed {
-    if (Build.VERSION.SDK_INT < 33 || LocalReduceMotion.current) return@composed this
+    if (Build.VERSION.SDK_INT < 33 || LocalReduceMotion.current || !ChatWater.on) return@composed this
     val density = LocalDensity.current.density
     val ripples = remember { TouchRipples() }
     val shader = remember { RuntimeShader(TouchRipples.SHADER) }

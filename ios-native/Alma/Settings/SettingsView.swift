@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(ScreenLiveModel.fitSizeKey) private var screenFitSize = ScreenFitSize.balanced.rawValue
     @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var screenFitPhoneError: String?
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
+    @AppStorage(ChatWater.key) private var chatWater = ChatWater.defaultOn
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
     @State private var showsAdvanced = false
     /// The Mac a Forget is waiting to be confirmed for.
@@ -204,6 +205,8 @@ struct SettingsView: View {
                         Text("Dark").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                    Toggle("Water effects", isOn: $chatWater)
+                        .accessibilityIdentifier("settings.chatWater")
                 }
                 Section {
                     // Chat/LiveTranslate.swift: agents' English replies, in

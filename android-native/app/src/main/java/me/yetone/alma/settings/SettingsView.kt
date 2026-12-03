@@ -322,6 +322,10 @@ private fun SettingsRoot(
                         { Appearance.set(it) },
                     )
                 }
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Water effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.design.ChatWater.on, { me.yetone.alma.design.ChatWater.set(it) })
+                }
             }
 
             IosSection(header = "Language") {
