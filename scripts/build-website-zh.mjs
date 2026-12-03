@@ -82,6 +82,7 @@ html = html.replace(/(<meta\s+name="keywords"\s+content=")[^"]*(")/, `$1${attr(K
 html = html.replace(/(<meta\s+(?:property="og:title"|name="twitter:title")\s+content=")[^"]*(")/g, `$1${attr(TITLE)}$2`);
 html = html.replace(/(<meta\s+(?:property="og:description"|name="twitter:description")\s+content=")[^"]*(")/g, `$1${attr(SHORT)}$2`);
 html = html.replace(/(<meta\s+(?:property="og:image:alt"|name="twitter:image:alt")\s+content=")[^"]*(")/g, `$1Alma，herdr 图形客户端$2`);
+html = html.replace(/(<meta\s+(?:property="og:image"|name="twitter:image")\s+content="https:\/\/alma\.now\/assets\/)og-alma\.png(")/g, '$1og-alma-zh.png$2');
 replaceOnce('<link rel="canonical" href="https://alma.now/" />', '<link rel="canonical" href="https://alma.now/zh/" />', 'canonical');
 html = html.replace(/(<meta\s+(?:property="og:url"|name="twitter:url")\s+content=")https:\/\/alma\.now\/(")/g, '$1https://alma.now/zh/$2');
 replaceOnce('<meta property="og:locale" content="en_US" />', '<meta property="og:locale" content="zh_CN" />', 'og:locale');

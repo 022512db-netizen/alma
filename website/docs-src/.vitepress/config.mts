@@ -119,9 +119,9 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', href: '/docs/logo.png' }],
     ['meta', { property: 'og:site_name', content: 'Alma' }],
-    ['meta', { property: 'og:image', content: 'https://alma.now/assets/og-herdr.png' }],
+    ['meta', { property: 'og:image', content: 'https://alma.now/assets/og-alma.png' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-    ['meta', { name: 'twitter:image', content: 'https://alma.now/assets/og-herdr.png' }],
+    ['meta', { name: 'twitter:image', content: 'https://alma.now/assets/og-alma.png' }],
   ],
 
   locales: {

@@ -22,7 +22,7 @@
         <meta property="og:url" content="https://alma.now/" />
         <meta property="og:title" content="Alma — The best herdr GUI client for Mac, Windows, Linux, iPhone &amp; Android" />
         <meta property="og:description" content="The best GUI for herdr: every coding agent as a clean chat, on Mac, Windows, Linux, iPhone and Android." />
-        <meta property="og:image" content="https://alma.now/assets/og-herdr.png" />
+        <meta property="og:image" content="https://alma.now/assets/og-alma.png" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content="Alma, the herdr GUI client" />
@@ -35,7 +35,7 @@
         <meta name="twitter:url" content="https://alma.now/" />
         <meta name="twitter:title" content="Alma — The best herdr GUI client for Mac, Windows, Linux, iPhone &amp; Android" />
         <meta name="twitter:description" content="The best GUI for herdr: every coding agent as a clean chat, on Mac, Windows, Linux, iPhone and Android." />
-        <meta name="twitter:image" content="https://alma.now/assets/og-herdr.png" />
+        <meta name="twitter:image" content="https://alma.now/assets/og-alma.png" />
         <meta name="twitter:image:alt" content="Alma, the herdr GUI client" />
 
         <!-- Structured data -->
@@ -49,7 +49,7 @@
                 "Alma for herdr"
             ],
             "url": "https://alma.now/",
-            "image": "https://alma.now/assets/og-herdr.png",
+            "image": "https://alma.now/assets/og-alma.png",
             "description": "Alma is a powerful AI agent harness of its own (every model, skills, MCP, a built-in browser, artifacts, memory) and a GUI client for herdr, the runtime your coding agents live on, for macOS, Windows, Linux, iPhone and Android. It shows Claude Code, Codex and pi agents as clean chats, surfaces the ones that need you, and lets you answer from the desktop or the phone.",
             "applicationCategory": "DeveloperApplication",
             "applicationSubCategory": "herdr GUI client",
@@ -518,8 +518,9 @@
             }
 
             /* ---- Sections ---- */
+            /* Top only: these sit on .wrap, whose side padding keeps the text off a phone's edges */
             .section {
-                padding: 112px 0 0;
+                padding-top: 112px;
             }
             .head {
                 display: grid;
@@ -909,7 +910,8 @@
                 flex-wrap: wrap;
                 align-items: center;
                 gap: 16px 28px;
-                padding: 28px 0 40px;
+                padding-top: 28px;
+                padding-bottom: 40px;
             }
             .foot .links {
                 display: flex;
