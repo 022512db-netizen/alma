@@ -28,7 +28,8 @@ type skState struct {
 	path          string
 	refreshing    bool
 	query         string
-	focus         int // FocusBind: 1 asks for the search box
+	src           string // the source chip picked; "" is All (Discord DM: Been)
+	focus         int    // FocusBind: 1 asks for the search box
 	expanded      string
 	content       map[string]string
 	loading       string
@@ -221,10 +222,24 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 
 	q := strings.ToLower(strings.TrimSpace(st.query))
 	groups := make([][]api.SKSkill, len(skSources))
+	have := make([]int, len(skSources)) // per source, before the search
+	shown := 0                          // sources that have skills
+	for i, src := range skSources {
+		for _, sk := range st.skills {
+			if sk.Source == src.src && a.n1SkillFolderOn(sk.Source) {
+				have[i]++
+			}
+		}
+		if have[i] > 0 {
+			shown++
+		} else if st.src == src.src {
+			st.src = "" // its folder went away or was switched off
+		}
+	}
 	total := 0
 	for _, sk := range st.skills {
 		for i, src := range skSources {
-			if sk.Source == src.src && a.n1SkillFolderOn(sk.Source) && (q == "" || skMatch(sk, q)) {
+			if sk.Source == src.src && a.n1SkillFolderOn(sk.Source) && (st.src == "" || st.src == src.src) && (q == "" || skMatch(sk, q)) {
 				groups[i] = append(groups[i], sk)
 				total++
 			}
@@ -262,9 +277,27 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 				_ = in
 				ui.Icon(c, siSKSearch).Size(14, 14).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 14) / 2)
 				if st.query != "" {
-					g4Xs(c, fmt.Sprintf("%d/%d", total, len(st.skills)), p.MutedForeground).Absolute().Right(sgInputPadX).Top((swControlH - 13) / 2)
+					g4Xs(c, fmt.Sprintf("%d/%d", total, skPool(st, have)), p.MutedForeground).Absolute().Right(sgInputPadX).Top((swControlH - 13) / 2)
 				}
 			})
+		}
+
+		// The sources as one row of chips, like the Plugins page's
+		// categories: one picked shows only its skills (Discord DM: Been).
+		if shown > 1 {
+			sgToolbar(c, func() {
+				if plChip(c.Key("sk-src-all"), p, T("settings.plugins.categoryAll", "All"), st.src == "") {
+					st.src = ""
+				}
+				for i, src := range skSources {
+					if have[i] == 0 {
+						continue
+					}
+					if plChip(c.Key("sk-src-"+src.src), p, T(src.key, src.fb)+" "+strconv.Itoa(have[i]), st.src == src.src) {
+						st.src = src.src
+					}
+				}
+			}).Wrap().Gap(sgChipGap).Shrink(0)
 		}
 
 		if len(st.skills) == 0 {
@@ -543,4 +576,16 @@ func g4Slider(c *ui.Context, p *theme.Palette, value, lo, hi, step float64) (flo
 		}
 	})
 	return out, changed
+}
+
+// skPool is how many skills the search looks through: the picked
+// source's, or every listed one.
+func skPool(st *skState, have []int) int {
+	n := 0
+	for i, src := range skSources {
+		if st.src == "" || st.src == src.src {
+			n += have[i]
+		}
+	}
+	return n
 }

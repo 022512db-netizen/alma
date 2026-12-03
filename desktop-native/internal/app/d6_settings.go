@@ -43,6 +43,52 @@ type d6State struct {
 	budgetBind   int // FocusBind: 1 while the field has focus; 0 blurs it (Enter)
 
 	deciding string // the approval id being decided
+
+	// The runs list's filter (Discord DM: Been): quiet hides the runs that
+	// had nothing to report; runQ matches title, summary, error and kind.
+	runQuiet bool
+	runQ     string
+}
+
+// d6RunsFetch is how many runs the page asks for: more than it shows, so
+// hiding the quiet ones still leaves a page of runs.
+const (
+	d6RunsFetch = 200
+	d6RunsShown = 60
+)
+
+// d6QuietRun is a run that ended with nothing to say (personalAgent.ts
+// finishes such a run "done" with "Nothing to report").
+func d6QuietRun(r *api.D6BackgroundRun) bool {
+	if r.Status != "done" || r.Error != "" {
+		return false
+	}
+	t := strings.TrimSpace(r.Summary)
+	return t == "" || strings.EqualFold(t, "Nothing to report")
+}
+
+// d6FilterRuns is the runs the filter lets through, newest first as they
+// came, at most d6RunsShown.
+func d6FilterRuns(runs []api.D6BackgroundRun, quiet bool, q string) []api.D6BackgroundRun {
+	q = strings.ToLower(strings.TrimSpace(q))
+	out := make([]api.D6BackgroundRun, 0, min(len(runs), d6RunsShown))
+	for i := range runs {
+		r := &runs[i]
+		if quiet && d6QuietRun(r) {
+			continue
+		}
+		if q != "" {
+			hay := strings.ToLower(r.Title + "\n" + r.Summary + "\n" + r.Error + "\n" + r.Kind + "\n" + d6KindLabel(r.Kind) + "\n" + d6StatusLabel(r.Status))
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		out = append(out, *r)
+		if len(out) == d6RunsShown {
+			break
+		}
+	}
+	return out
 }
 
 // d6Fetch is the two useSWR hooks: revalidate on mount (past the dedupe),
@@ -70,7 +116,7 @@ func (a *App) d6Fetch(st *d6State, mounted bool) {
 	if !st.runsIn && (st.runsAt.IsZero() || st.runsStal || mounted && now.Sub(st.runsAt) >= d6Dedupe) {
 		st.runsIn, st.runsAt, st.runsStal = true, now, false
 		go func() {
-			d, err := client.PersonalRuns(a.ctx, 60)
+			d, err := client.PersonalRuns(a.ctx, d6RunsFetch)
 			a.update(func() {
 				st.runsIn = false
 				if err == nil {
@@ -448,8 +494,25 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				return
 			}
-			d6Divided(c, p, len(runs), func(i int, first bool) {
-				a.d6RunRow(c.Key("d6-run-"+runs[i].ID), p, &runs[i], first)
+			// All, or only the runs that said something; and a search.
+			ui.Row(c).Wrap().Gap(sgChipGap).AlignItems(ui.Center).Children(func() {
+				if plChip(c.Key("d6-runs-all"), p, T("settings.personal.runsAll", "All"), !st.runQuiet) {
+					st.runQuiet = false
+				}
+				if plChip(c.Key("d6-runs-said"), p, T("settings.personal.runsHideQuiet", "Hide “Nothing to report”"), st.runQuiet) {
+					st.runQuiet = true
+				}
+				ui.Box(c).Grow(1)
+				g4Input(c.Key("d6-runs-q"), p, &st.runQ, T("settings.personal.runsSearch", "Search runs")).Width(200).Shrink(1).MinWidth(120)
+			})
+			shown := d6FilterRuns(runs, st.runQuiet, st.runQ)
+			if len(shown) == 0 {
+				ui.Text(c, T("settings.personal.runsNoMatch", "No runs match.")).
+					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				return
+			}
+			d6Divided(c, p, len(shown), func(i int, first bool) {
+				a.d6RunRow(c.Key("d6-run-"+shown[i].ID), p, &shown[i], first)
 			})
 		})
 	})

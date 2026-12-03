@@ -1062,6 +1062,10 @@
             "notificationApps": "アプリ（オフでミュート）",
             "runs": "バックグラウンド実行",
             "noRuns": "まだバックグラウンド実行はありません。",
+            "runsAll": "すべて",
+            "runsHideQuiet": "「Nothing to report」を隠す",
+            "runsSearch": "実行を検索",
+            "runsNoMatch": "一致する実行はありません。",
             "title": "パーソナルエージェント"
         },
         "plugins": {
@@ -1426,6 +1430,7 @@
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
             "herdrSkipPermissions": "Claude Code と Codex を権限確認なしで起動",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
+            "herdrEnabled": "Herdr を使う",
             "confirmThreadDelete": "会話を削除する前に確認する",
             "logs": "ログ",
             "openLogFolder": "ログフォルダを開く",

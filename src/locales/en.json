@@ -957,6 +957,10 @@
             "notificationApps": "Apps (switch off to mute)",
             "runs": "Background runs",
             "noRuns": "Nothing has run in the background yet.",
+            "runsAll": "All",
+            "runsHideQuiet": "Hide “Nothing to report”",
+            "runsSearch": "Search runs",
+            "runsNoMatch": "No runs match.",
             "title": "Personal agent"
         },
         "plugins": {
@@ -1326,6 +1330,7 @@
             "keepAwake": "Keep the computer awake while agents work",
             "herdrSkipPermissions": "Start Claude Code and Codex without permission prompts",
             "installAgentSkills": "Install Alma's skills for coding agents",
+            "herdrEnabled": "Use Herdr",
             "confirmThreadDelete": "Ask before deleting a chat",
             "logs": "Logs",
             "openLogFolder": "Open Log Folder",
