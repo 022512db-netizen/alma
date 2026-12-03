@@ -4,6 +4,7 @@ import SwiftUI
 /// The model sheet with no pairing (ALMA_DEV_SCREEN=models): a fixed list
 /// of models, the sheet open over an empty page.
 /// ALMA_DEV_MODELS_EFFORT=1: on the thinking-level page.
+/// ALMA_DEV_MODELS_MANY=1: three dozen more, so the list outgrows the sheet.
 struct DevModelsSurface: View {
     @AppEnvironment private var app
     @State private var open = false
@@ -12,7 +13,7 @@ struct DevModelsSurface: View {
         Theme.Personal.page.ignoresSafeArea()
             .sheet(isPresented: $open) { ModelPickerView() }
             .onAppear {
-                let m: [JSONValue] = [
+                var m: [JSONValue] = [
                     ["providerId": "anthropic", "providerName": "Anthropic", "id": "claude-opus-5-5", "name": "Claude Opus 5.5",
                      "capabilities": ["reasoning": true, "vision": true, "reasoningLevels": ["low", "medium", "high", "xhigh", "max"]]],
                     ["providerId": "anthropic", "providerName": "Anthropic", "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5",
@@ -26,6 +27,13 @@ struct DevModelsSurface: View {
                     ["providerId": "google", "providerName": "Google", "id": "gemini-3-pro", "name": "Gemini 3 Pro",
                      "capabilities": ["reasoning": true, "vision": true]],
                 ]
+                if ProcessInfo.processInfo.environment["ALMA_DEV_MODELS_MANY"] == "1" {
+                    for p in ["Grok", "Z.AI", "Moonshot", "DeepSeek"] {
+                        for i in 1...9 {
+                            m.append(["providerId": .string(p.lowercased()), "providerName": .string(p), "id": .string("\(p.lowercased())-\(i)"), "name": .string("\(p) \(i)")])
+                        }
+                    }
+                }
                 app.devSeedModels(m.compactMap(ModelInfo.init), selected: "anthropic:claude-opus-5-5", effort: "medium")
                 open = true
             }

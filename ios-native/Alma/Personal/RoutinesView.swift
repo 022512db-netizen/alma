@@ -190,7 +190,7 @@ private struct RoutineCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressableRow)
-            Toggle(routine.name, isOn: Binding(get: { routine.enabled }, set: toggle))
+            Toggle(routine.name, isOn: Binding(get: { routine.enabled }, set: { toggle($0) }))
                 .labelsHidden()
                 .tint(Color(uiColor: .systemGreen))
         }

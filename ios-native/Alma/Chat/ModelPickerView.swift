@@ -85,6 +85,10 @@ struct ModelPickerView: View {
             await app.refreshSettings()
         }
         .presentationDetents([.medium, .large])
+        // A swipe up on the list at half height grows the sheet rather
+        // than scrolling the list under a sheet that springs back
+        // (Discord: Been, "往上滑…弹一下").
+        .presentationContentInteraction(.resizes)
         .presentationDragIndicator(.visible)
         #if DEBUG
         .onAppear {

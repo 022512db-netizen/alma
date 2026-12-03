@@ -171,6 +171,7 @@ struct ThreadsView: View {
     /// The layout switch's width, for whether the projects menu fits in
     /// its Projects segment.
     @State private var layoutBarWidth: CGFloat = 0
+    @State private var layoutBarHeight: CGFloat = 0
     @Namespace private var spaceMark
     /// The switch's own selection while its glass thumb is on the move.
     /// Swapping the list rebuilds it (plain to grouped and back), and the
@@ -1089,7 +1090,7 @@ struct ThreadsView: View {
                             projectScopeMenu(segment: nil)
                         }
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { layoutBarWidth = $0 }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutBarWidth = $0.width; layoutBarHeight = $0.height }
                     // Beside a page the band is see-through: the switch is
                     // glass of its own, like the search field over it.
                     .padding(split ? 3 : 0)
@@ -1120,7 +1121,12 @@ struct ThreadsView: View {
             // column by the rail too: there the system's scroll edge
             // effect, left showing around the band, came out a lighter
             // grey than the list, with rows blurring through it.
-            .background(split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background, ignoresSafeAreaEdges: rail && !split ? [.top, .trailing] : [])
+            // Under Alma's home the bar is hidden and the band holds the
+            // header: it fills the status bar strip too, or the edge
+            // effect showed there, scrolled, as a lighter block above it
+            // (Discord: Been, "上滑之后…明显的区块分隔").
+            .background(split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background,
+                        ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
@@ -1691,12 +1697,18 @@ extension ThreadsView {
             }
         } label: {
             if let segment {
+                // The label reaches past the lens above and to the right:
+                // the menu grows out of it and rounds its corner there,
+                // so a label the lens's size left the lens's corner
+                // showing past the menu's (Discord: Been, "漏出了背后的一点
+                // 不同色块"). Touches still take only the segment's end.
+                let reach = Self.segmentMenuReach
                 Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(scope.isEmpty ? Theme.Text.secondary : Theme.accent)
-                    .padding(.trailing, Self.segmentGlyphInset)
-                    .frame(width: segment, height: 30, alignment: .trailing)
-                    .contentShape(Rectangle())
+                    .padding(.trailing, Self.segmentGlyphInset + reach)
+                    .frame(width: segment + reach, height: max(30, layoutBarHeight) + 2 * reach, alignment: .trailing)
+                    .contentShape(InsetHitShape(trailing: reach, vertical: reach))
             } else {
                 Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     .font(.title3)
@@ -1730,6 +1742,9 @@ extension ThreadsView {
     /// How much of the Projects segment's end opens the menu: the glyph
     /// and its inset, padded out to a fingertip.
     private static let segmentGlyphHit: CGFloat = 44
+    /// How far the menu's label runs past the switch, above and to the
+    /// right, so the menu's rounder corner lands outside the lens's.
+    private static let segmentMenuReach: CGFloat = 6
 
     /// Whether the Projects segment has room for the glyph beside its
     /// title, at this text size; else the menu stays beside the switch.
@@ -2674,5 +2689,16 @@ final class ListScrollMemory {
         let top = -s.adjustedContentInset.top
         let bottom = max(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
         s.setContentOffset(CGPoint(x: s.contentOffset.x, y: min(max(target, top), bottom)), animated: false)
+    }
+}
+
+/// A rectangle short of its frame by the given insets: a view drawn
+/// larger than it should answer touches keeps its old hit area.
+private struct InsetHitShape: Shape {
+    var trailing: CGFloat
+    var vertical: CGFloat
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY + vertical,
+                    width: max(0, rect.width - trailing), height: max(0, rect.height - 2 * vertical)))
     }
 }

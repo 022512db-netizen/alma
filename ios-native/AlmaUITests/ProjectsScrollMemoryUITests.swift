@@ -35,7 +35,7 @@ final class ProjectsScrollMemoryUITests: XCTestCase {
         let menu = app.buttons["threadsProjectScope"].firstMatch
         XCTAssertTrue(menu.exists, "projects menu")
         print("SEGMENT \(seg.frame) MENU \(menu.frame)")
-        XCTAssertLessThanOrEqual(menu.frame.width, 46, "the menu takes only the glyph's end")
+        XCTAssertLessThanOrEqual(menu.frame.width, 52, "the menu takes only the glyph's end (its label reaches 6pt past the switch)")
 
         for side in ["GTD", "Recents"] {
             if !seg.isSelected {
@@ -132,5 +132,30 @@ final class ProjectsScrollMemoryUITests: XCTestCase {
         sleep(1)
         shot("projects-top-zh")
         zh.terminate()
+    }
+
+    /// Scrolled, the rows pass under the switch's band without a block of
+    /// another grey around it (Discord: Been, "对话列表上滑之后…区块分隔").
+    func testScrolledBandShots() throws {
+        for (look, name) in [("dark", "dark"), ("light", "light")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-AppleInterfaceStyle", look == "dark" ? "Dark" : "Light"]
+            app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_APPEARANCE": look,
+                                     "ALMA_DEV_THREADS_LAYOUT": "projects", "ALMA_DEV_THREADS_MANY": "1", "ALMA_DEV_THREADS_PERSONAL": "1"]
+            app.launch()
+            // Been's way in: Alma's home, then its Chats button. There the
+            // list draws its own header and the bar above it is hidden.
+            let chats = app.buttons.matching(NSPredicate(format: "label IN {'Chats and search', '对话和搜索'}")).firstMatch
+            XCTAssertTrue(chats.waitForExistence(timeout: 30), "no Chats button on Alma's home")
+            chats.tap()
+            XCTAssertTrue(app.staticTexts["alma"].firstMatch.waitForExistence(timeout: 30))
+            sleep(1)
+            shot("band-\(name)-0")
+            let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            mid.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(2)
+            shot("band-\(name)-1")
+            app.terminate()
+        }
     }
 }
