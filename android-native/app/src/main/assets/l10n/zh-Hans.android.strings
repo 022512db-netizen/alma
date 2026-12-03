@@ -24,6 +24,8 @@
 "Pause voice message" = "暂停语音消息";
 "Your phone's own recognizer, in its language. Nothing to set up." = "使用手机自带的识别器和它的语言，无需设置。";
 "Frees %@. Voice input switches back to System until you download it again." = "释放 %@。重新下载前，语音输入会改回系统识别。";
+"No speech recognizer on this phone. SenseVoice is downloading for Alma's engine." = "手机没有系统语音识别，正在为 Alma 下载 SenseVoice。";
+"No speech recognizer on this phone. Pick Alma in Settings → Voice Input." = "手机没有系统语音识别，请在 设置 → 语音输入 中选 Alma。";
 
 /* Personal */
 "Your computer is offline" = "你的电脑已离线";

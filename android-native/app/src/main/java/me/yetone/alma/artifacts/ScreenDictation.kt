@@ -187,11 +187,25 @@ class Dictation {
                 }
                 DoubaoPipe(keys)
             }
-            DictationEngine.System, DictationEngine.Alma -> {
-                if (!SpeechRecognizer.isRecognitionAvailable(Platform.context)) {
-                    state = State.Failed("Speech recognition isn't available right now.")
+            DictationEngine.System, DictationEngine.Alma -> if (!SpeechRecognizer.isRecognitionAvailable(Platform.context)) {
+                // A phone with no recognizer service (many sold in China
+                // ship none): Alma's engine is SenseVoice alone, its words
+                // read again every 600 ms as the reader talks.
+                if (engine == DictationEngine.Alma && ASRModel.senseVoice.isInstalled) {
+                    Log.app.info("dictation: no system recognizer; Alma's engine uses SenseVoice alone")
+                    OfflinePipe.senseVoice()
+                } else {
+                    state = State.Failed(
+                        if (engine == DictationEngine.Alma) {
+                            ASRDownloads.start(ASRModel.senseVoice)
+                            "No speech recognizer on this phone. SenseVoice is downloading for Alma's engine."
+                        } else {
+                            "No speech recognizer on this phone. Pick Alma in Settings → Voice Input."
+                        }
+                    )
                     return
                 }
+            } else {
                 if (engine == DictationEngine.Alma && android.os.Build.VERSION.SDK_INT >= 33 && AlmaEngine.canRescore) {
                     AlmaPipe(Rescorer.senseVoice())
                 } else {
