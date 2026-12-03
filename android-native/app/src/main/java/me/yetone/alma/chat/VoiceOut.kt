@@ -60,6 +60,7 @@ import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 import java.io.File
 import java.util.Locale
+import me.yetone.alma.support.L10n
 import java.util.UUID
 
 // MARK: - Text
@@ -225,6 +226,9 @@ interface VoiceSink {
     suspend fun play(audio: ByteArray): Boolean
     /** The phone's own voice, to the end of the text. */
     suspend fun say(text: String)
+    /** Whether the phone has a voice for [locale]: many phones sold in
+     *  China ship no text-to-speech engine, or one without Chinese. */
+    suspend fun canSay(locale: Locale): Boolean
     /** Cuts off what is playing; a pending play or say returns at once. */
     fun halt()
     /** Done for now: lets the focus go so other audio comes back up. */
@@ -275,6 +279,12 @@ object VoiceOut {
     private val scope = MainScope()
     /** How long one piece may take on the Mac before the phone reads it. */
     private const val PIECE_TIMEOUT_MS = 12_000L
+    /** With no voice on the phone to hand over to, the Mac gets this long:
+     *  its first sentence loads the voice model. */
+    private const val PIECE_TIMEOUT_ALONE_MS = 60_000L
+
+    /** Why the last reading made no sound, for the reader (null when it did). */
+    var failure by mutableStateOf<String?>(null)
     /** Pieces fetched ahead of the one playing. */
     private const val LOOKAHEAD = 2
     /** After the Mac fails, how long to go straight to the phone's voice. */
@@ -302,7 +312,12 @@ object VoiceOut {
         // One voice at a time: reading aloud stops a voice message playing.
         VoicePlayback.stop()
         val pieces = SpeechText.chunks(SpeechText.spoken(text))
-        if (pieces.isEmpty() || Dictation.anyActive || !sink.begin()) return false
+        if (pieces.isEmpty() || Dictation.anyActive) return false
+        if (!sink.begin()) {
+            failure = L10n.tr("Another app is using the audio.")
+            return false
+        }
+        failure = null
         generation += 1
         val mine = generation
         activeId = id
@@ -324,7 +339,13 @@ object VoiceOut {
     }
 
     private suspend fun run(pieces: List<String>, macSource: VoiceSource?, mine: Int) {
-        var mac = macSource
+        // The phone's voice for this reply's language, if it has one. Without
+        // it, the Mac is the only voice: it is waited for longer and never
+        // dropped for silence, and a reply neither can read says why.
+        val phone = sink.canSay(SpeechText.language(pieces.joinToString(" ")))
+        if (mine != generation) return
+        var mac = macSource ?: if (!phone) lastSource else null
+        val timeout = if (phone) PIECE_TIMEOUT_MS else PIECE_TIMEOUT_ALONE_MS
         val fetches = mutableMapOf<Int, Deferred<ByteArray?>>()
         try {
             for (i in pieces.indices) {
@@ -332,7 +353,7 @@ object VoiceOut {
                     for (j in i..minOf(i + LOOKAHEAD, pieces.lastIndex)) {
                         if (fetches[j] == null) {
                             val text = pieces[j]
-                            fetches[j] = scope.async { fetch(text, source) }
+                            fetches[j] = scope.async { fetch(text, source, timeout) }
                         }
                     }
                 }
@@ -346,6 +367,11 @@ object VoiceOut {
                         played = sink.play(audio)
                         if (mine != generation) return
                     }
+                    if (!played && !phone) {
+                        failure = (macError ?: L10n.tr("The computer's voice didn't answer.")) + " " + L10n.tr(NO_PHONE_VOICE)
+                        Log.chat.error("voice out: no voice left: $failure")
+                        break
+                    }
                     if (!played) {
                         // One voice for the whole reply: the phone's from here on.
                         mac = null
@@ -355,6 +381,10 @@ object VoiceOut {
                     }
                 }
                 if (!played) {
+                    if (!phone) {
+                        failure = L10n.tr("Not connected to the computer.") + " " + L10n.tr(NO_PHONE_VOICE)
+                        break
+                    }
                     phase = Phase.Speaking
                     sink.say(pieces[i])
                     if (mine != generation) return
@@ -370,13 +400,24 @@ object VoiceOut {
         }
     }
 
+    const val NO_PHONE_VOICE = "This phone has no text-to-speech voice for this language to read it instead."
+
+    /** The Mac's voice from the last reading, for a reading started without one. */
+    private var lastSource: VoiceSource? = null
+    /** Why the Mac's voice last failed. */
+    private var macError: String? = null
+
     /** One piece from the Mac, or null when it fails or takes too long. */
-    private suspend fun fetch(text: String, source: VoiceSource): ByteArray? = try {
-        withTimeoutOrNull(PIECE_TIMEOUT_MS) { source.audio(text) }
+    private suspend fun fetch(text: String, source: VoiceSource, timeout: Long): ByteArray? = try {
+        lastSource = source
+        withTimeoutOrNull(timeout) { source.audio(text) }.also {
+            macError = if (it == null) L10n.tr("The computer's voice took too long.") else null
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
         Log.chat.info("voice out: Mac voice failed: ${e.message}")
+        macError = e.message
         null
     }
 
@@ -521,6 +562,11 @@ private class SystemVoiceSink : VoiceSink {
         }
         t.setAudioAttributes(attributes)
         return t
+    }
+
+    override suspend fun canSay(locale: Locale): Boolean {
+        val t = engine() ?: return false
+        return try { t.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE } catch (_: Throwable) { false }
     }
 
     override suspend fun say(text: String) {

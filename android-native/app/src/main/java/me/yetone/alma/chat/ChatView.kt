@@ -588,6 +588,15 @@ fun ChatView(
         DisposableEffect(model) {
             onDispose { VoiceOut.leave(model.threadId) }
         }
+        // A reading that made no sound says why, rather than a speaker that
+        // just goes back to idle (Discord: tangcuyu).
+        VoiceOut.failure?.let { why ->
+            me.yetone.alma.design.IosAlert(
+                "Couldn't Read Aloud", why,
+                listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+                onDismiss = { VoiceOut.failure = null },
+            )
+        }
     }
 
     // MARK: lifecycle
