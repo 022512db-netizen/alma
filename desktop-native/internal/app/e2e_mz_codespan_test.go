@@ -40,6 +40,11 @@ func TestE2EMzCodeSpan(t *testing.T) {
 		tt.Scroll(800, 400, 0, -100000)
 		tt.Advance(400 * time.Millisecond)
 		shot(t, tt, scheme+"-codespan")
+		// The bubble's fence hovered: its copy button sits on the
+		// block's own colour.
+		tt.Move(1076, 164)
+		tt.Advance(400 * time.Millisecond)
+		shot(t, tt, scheme+"-codehover")
 	}
 	if got := a.mzUserSource(u, ask); got != mzBreaks(mzBlockEnds(ask)) {
 		t.Logf("source: %q", got)

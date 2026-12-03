@@ -399,6 +399,15 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	o.OnLink, o.OnLinkClick = s.prose.OnLink, s.prose.OnLinkClick
 	o.Reveal = nil
 	o.Block = nil
+	// w5_codeblock.go: a fence is the reply's code block, over the bubble.
+	ubg := p.ChatUserBg
+	o.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
+		cp := paletteLight
+		if a.mdDark {
+			cp = paletteDark
+		}
+		a.w5CodeBlockOn(c, b, cp, ubg)
+	}
 	a.x1TxReplace(p, o, a.x1TxOwnerID) // x1_translate.go: translations in place
 	th := *a.md.Theme
 	const none = 1e-4 // a zero takes the theme default

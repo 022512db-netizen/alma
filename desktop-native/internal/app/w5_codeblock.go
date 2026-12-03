@@ -33,6 +33,13 @@ func (a *App) w5CodeBlock(c *ui.Context, b *markdown.CodeBlockView) bool {
 	if a.mdDark {
 		p = paletteDark
 	}
+	return a.w5CodeBlockOn(c, b, p, p.Background)
+}
+
+// w5CodeBlockOn builds b over bg: the page in a reply, the bubble in a
+// user message, so that the copy button's patch is the block's own colour
+// there too and not a lighter square cut into it.
+func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.Palette, bg ui.Color) bool {
 	key := fmt.Sprintf("code:%p:%d", &a.md, b.Index)
 	copied := !a.copiedAt[key].IsZero() && c.Now().Sub(a.copiedAt[key]) < 2*time.Second
 	fill := w5CodeFill(p)
@@ -55,7 +62,7 @@ func (a *App) w5CodeBlock(c *ui.Context, b *markdown.CodeBlockView) bool {
 			size = textSm // classic: a step under the 13px text, as before
 		}
 		body.Children(func() { b.Body(c).FontSize(size) })
-		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(p.Background))
+		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(bg))
 	})
 	return true
 }
