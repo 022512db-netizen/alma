@@ -1545,7 +1545,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	switch {
 	case !w3On(): // .nav-sub > button: --ctl-fg, --fg hovered or open; no ground but .nav-hl
 		fg = mgCtlFg(p)
-		if active || hov && s.drag == nil {
+		if active || hov && s.drag == nil && !a.sbLampOn(c) { // sidebar_lamp.go: the torch lights it instead
 			fg = p.Foreground
 		}
 	case active:
@@ -1588,6 +1588,13 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 				t.TextColor(fg)
 			default:
 				t.TextColor(fg)
+			}
+			if !w3On() {
+				ink := fg
+				if cv.Unread {
+					ink = p.Foreground
+				}
+				a.sbLamp(c, p, b, t, "hds:"+cv.RowID(), ink, active || s.drag != nil || s.ctxMenu != nil) // sidebar_lamp.go: Magpie's nav lamp, as Alma's rows
 			}
 			if snip.text != "" {
 				hdsSnippetText(c, p, snip)
