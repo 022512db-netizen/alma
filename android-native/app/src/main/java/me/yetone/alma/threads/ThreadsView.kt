@@ -355,11 +355,11 @@ fun ThreadsView(app: AppModel) {
 
     /** `noProject`: start it in the "No project" group. A plain null lets
      *  the computer's default project take it. */
-    fun newChat(workspaceId: String?, noProject: Boolean = false) {
+    fun newChat(workspaceId: String?, noProject: Boolean = false, lead: Boolean = false) {
         Haptics.impact(Haptics.Impact.Light)
         // The draft replaces whatever was open, over the list when the list
         // is a page (as iOS's `overList`).
-        path.set(overList(app.newDraftThread(workspaceId, noProject)))
+        path.set(overList(app.newDraftThread(workspaceId, noProject, lead)))
     }
 
     fun copyReference(t: ChatThread) {
@@ -657,6 +657,8 @@ fun ThreadsView(app: AppModel) {
                 // bar, up from the search row.
                 val newChatMenu = @Composable { up: Boolean ->
                     IosMenu(newMenu, { newMenu = false },
+                        // A chat that splits a goal into threads (docs/lead.md).
+                        listOf(MenuItem(me.yetone.alma.lead.LeadL.newLead, "arrow.triangle.branch") { newChat(null, lead = true) }, MenuItem.Divider) +
                         projects.map { ws -> MenuItem(ws.displayName, "folder") { newChat(ws.id) } } +
                             MenuItem("No project", "tray") { newChat(null, noProject = true) } +
                             MenuItem.Divider +

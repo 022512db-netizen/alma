@@ -52,6 +52,12 @@ class ThreadModel private constructor(
 ) {
     /** A draft's row was made on the computer (on the main thread). */
     var onCreated: ((ChatThread) -> Unit)? = null
+    /** A new lead (docs/lead.md): the row, once made, is put in lead mode
+     *  before anything is sent, so the first message is the goal. */
+    var startsLead = false; private set
+    /** In lead mode, as the chat's links last said (or a new lead): the
+     *  composer asks for a goal. */
+    var leading by mutableStateOf(false)
     /** The computer this conversation lives on. Everything it sends, fetches
      *  or keeps goes there: once the phone has switched away, the model's
      *  late work finds no connection rather than another computer's. */
@@ -158,9 +164,11 @@ class ThreadModel private constructor(
             noProject: Boolean = false,
             title: String = ChatThread.UNTITLED,
             lazy: Boolean = false,
+            lead: Boolean = false,
         ): ThreadModel {
             val m = ThreadModel(draftId, draftId, workspaceId, app, noProject, title)
             m.loaded = true
+            if (lead) { m.startsLead = true; m.leading = true }
             if (!lazy) m.startCreation()
             return m
         }
@@ -193,6 +201,7 @@ class ThreadModel private constructor(
         takeServerPath(t.activePath)
         workspace.rebind(t.id)
         app.adoptDraft(this, t.id)
+        if (startsLead) startLead(t.id)
         lastError = null
         onCreated?.invoke(t)
         true
@@ -201,6 +210,19 @@ class ThreadModel private constructor(
     } catch (e: Throwable) {
         lastError = e.message
         false
+    }
+
+    /** Lead mode on for the new row; a computer without leads leaves it a plain chat. */
+    private suspend fun startLead(id: String) {
+        val backend = liveApi?.backend ?: return
+        try {
+            me.yetone.alma.networking.LeadApi(backend).start("alma:$id")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            leading = false
+            Log.app.error("lead start failed: ${e.message}")
+        }
     }
 
     private suspend fun ensureCreated(): Boolean {

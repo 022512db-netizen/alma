@@ -143,6 +143,8 @@ fun AgentPaneView(paneID: String) {
     var fileQuote by remember { mutableStateOf<AgentFileQuote?>(null) }
     var titleMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    /** The Hand off dialog (docs/lead.md) is up. */
+    var handOff by remember { mutableStateOf(false) }
     var appsMenu by remember { mutableStateOf(false) }
     /** The pull request asked about before a merge. */
     var merging by remember { mutableStateOf<PRTarget?>(null) }
@@ -381,6 +383,11 @@ fun AgentPaneView(paneID: String) {
                                         add(MenuItem.Divider)
                                         addAll(prMenuItems(PRTarget(pr, pane), agents, prScope, uri) { merging = it })
                                     }
+                                    // To another agent or computer, with what was said so far.
+                                    if (pane.opensInChat) {
+                                        add(MenuItem.Divider)
+                                        add(MenuItem(me.yetone.alma.lead.LeadL.handOff, "arrow.uturn.forward", enabled = agents.connected) { handOff = true })
+                                    }
                                 },
                                 alignment = Alignment.TopEnd,
                                 // Grown out of the button, over it, as iOS does;
@@ -413,6 +420,12 @@ fun AgentPaneView(paneID: String) {
             }
             SimulatorLauncher(simulators)
             PRMergeDialog(agents, merging) { merging = it }
+            if (handOff) {
+                me.yetone.alma.lead.HandOffSheet(agents.backend, "herdr:" + pane.id, onDismiss = { handOff = false }) { target ->
+                    handOff = false
+                    me.yetone.alma.lead.leadOpen(app, target.open, computer)
+                }
+            }
             dock?.let { d ->
                 IosSheet({ dock = null }, page = true) {
                     // Only a pane with a chat has a composer to take it.
@@ -528,6 +541,11 @@ private fun AgentChatView(
 ) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
     val computer = LocalHerdrComputer.current
+    // Leads (docs/lead.md): the threads this chat leads, who led it, where
+    // it was handed off; asked of the computer the pane is on.
+    val lead = remember(pane.id) { me.yetone.alma.lead.LeadLinksModel("herdr:" + pane.id) }
+    me.yetone.alma.lead.LeadPoll(lead, agents.backend)
+    val openLead: (me.yetone.alma.networking.LeadOpen) -> Unit = { o -> me.yetone.alma.lead.leadOpen(app, o, computer) }
     val latestPane by rememberUpdatedState(pane)
     /** The find bar (AgentFind.kt): open, what it looks for, the matches in
      *  the loaded chat and the current one. Open for a headless run:
@@ -816,7 +834,13 @@ private fun AgentChatView(
             .focusTarget(),
     ) {
         val phase = model.phase
-        val top = navBarHeight()
+        val barBottom = navBarHeight()
+        val leadRoom by animateDpAsState(
+            me.yetone.alma.lead.leadBannersRoom(lead.links),
+            if (me.yetone.alma.design.LocalReduceMotion.current) androidx.compose.animation.core.snap() else tween(220, easing = Motion.enter),
+            label = "lead-banners",
+        )
+        val top = barBottom + leadRoom
         val insetDp = with(density) { insetHeight.toDp() }
         when {
             phase is AgentChatModel.Phase.Loading && model.items.isEmpty() && model.sending.isEmpty() ->
@@ -862,6 +886,8 @@ private fun AgentChatView(
                 )
             }
         }
+
+        me.yetone.alma.lead.LeadBanners(lead.links, openLead, Modifier.padding(top = barBottom + 4.dp))
 
         // Glass that floats over the transcript, as in Alma's own chats.
         Column(
@@ -974,6 +1000,8 @@ private fun AgentChatView(
             // The swarm this chat is in, if any: a strip that opens its panel.
             val swarm = remember(pane.id) { AgentSwarmModel(pane.id) }
             AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter))
+            // The threads this chat leads, if any: a strip that opens the lead's panel.
+            me.yetone.alma.lead.LeadBar(lead, agents.backend, alma = false, onOpen = openLead, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
             // The agent's last message, when the turn ended on it: what the
             // reply chips offer to answer.
             val lastReply = model.items.let { items ->

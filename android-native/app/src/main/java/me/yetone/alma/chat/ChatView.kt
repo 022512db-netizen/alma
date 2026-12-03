@@ -61,6 +61,15 @@ import me.yetone.alma.artifacts.WorkspaceRoute
 import me.yetone.alma.artifacts.artifactWorkspace
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.ApiError
+import me.yetone.alma.networking.LeadApi
+import me.yetone.alma.lead.HandOffSheet
+import me.yetone.alma.lead.LeadBanners
+import me.yetone.alma.lead.LeadBar
+import me.yetone.alma.lead.LeadL
+import me.yetone.alma.lead.LeadLinksModel
+import me.yetone.alma.lead.LeadPoll
+import me.yetone.alma.lead.leadBannersRoom
+import me.yetone.alma.lead.leadOpen
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -166,6 +175,17 @@ fun ChatView(
     var titleMenu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(RenameDraft()) }
     var showWorkspace by remember { mutableStateOf(false) }
+    // Leads (docs/lead.md): the threads this chat leads, who led it, where
+    // it was handed off. Read while the chat is on screen.
+    val leadRef = model.thread?.id?.let { "alma:$it" }
+    val lead = remember(leadRef) { leadRef?.let { LeadLinksModel(it) } }
+    val leadBackend = app.apiFor(model.pairingId)?.backend
+    if (lead != null) LeadPoll(lead, leadBackend)
+    LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
+    var handOff by remember { mutableStateOf(false) }
+    val openLead: (me.yetone.alma.networking.LeadOpen) -> Unit = { o ->
+        if (!leadOpen(app, o, null)) Log.app.info("lead: ${o.threadId ?: o.pane} is on a computer this phone isn't paired with")
+    }
     val lightbox = remember { Lightbox() }
     // Headless screenshot runs (iOS parity): ALMA_DEV_SCREEN=models|workspace|lightbox.
     LaunchedEffect(Unit) {
@@ -656,7 +676,10 @@ fun ChatView(
             Modifier.fillMaxSize().background(Theme.Personal.page)
                 .onSizeChanged { paneWidth = with(density) { it.width.toDp().value } },
         ) {
-            val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)
+            val barBottom = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)
+            // Room under the bar for the lead banners, when there are any.
+            val leadRoom by animateDpAsState(leadBannersRoom(lead?.links), if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(220, easing = Motion.enter), label = "lead-banners")
+            val topPad = barBottom + leadRoom
             // Over the home-indicator strip (or a 3-button bar, under 50dp)
             // the composer's field rests on the safe area itself rather than
             // 8dp above it; on the keyboard it keeps its 8dp.
@@ -830,6 +853,8 @@ fun ChatView(
                 }
             }
 
+            LeadBanners(lead?.links, openLead, Modifier.padding(top = barBottom + 4.dp))
+
             // No fade under the composer: rows run on under its glass, as in
             // Messages, instead of a washed-out band that took the last lines
             // of the conversation.
@@ -848,7 +873,13 @@ fun ChatView(
                         devKeyboard?.let { Modifier.windowInsetsPadding(WindowInsets(bottom = (it + 34f).dp)) } ?: Modifier.imePadding(),
                     ).iosBottomSafeArea()
                     .offset(y = if (restOnSafeArea) 8.dp else 0.dp),
-            ) { ComposerView(model) }
+            ) {
+                Column {
+                    // The threads this chat leads: a strip that opens the lead's panel.
+                    if (lead != null) LeadBar(lead, leadBackend, alma = true, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
+                    ComposerView(model)
+                }
+            }
 
             if (header != null) {
                 // Rows slide under the header and fade out beneath it, except
@@ -900,6 +931,19 @@ fun ChatView(
                                     rename = RenameDraft.begin(model.threadId, model.title)
                                 },
                                 MenuItem("Change Model", "cpu") { showModelPicker = true },
+                                MenuItem.Divider,
+                                // The chat directs threads instead of doing the work.
+                                MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {
+                                    val l = lead ?: return@MenuItem
+                                    val b = leadBackend ?: return@MenuItem
+                                    val on = !model.leading
+                                    model.leading = on
+                                    scope.launch {
+                                        l.call { if (on) LeadApi(b).start(l.ref) else LeadApi(b).stop(l.ref) }
+                                        if (l.error != null) model.leading = !on
+                                    }
+                                },
+                                MenuItem(LeadL.handOff, "arrow.uturn.forward", enabled = app.status.isOnline && leadRef != null && leadBackend != null) { handOff = true },
                             ),
                             // iOS hangs it under the lifted title, from the title's leading edge.
                             alignment = Alignment.TopStart,
@@ -949,6 +993,13 @@ fun ChatView(
             ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort) { showModelPicker = false }
         }
         RenameThreadSheet(app, rename) { rename = it }
+        if (handOff && leadRef != null && leadBackend != null) {
+            HandOffSheet(leadBackend, leadRef, onDismiss = { handOff = false }) { target ->
+                handOff = false
+                lead?.refresh()
+                openLead(target.open)
+            }
+        }
         if (showSubagents) SubagentListSheet(model.threadId) { showSubagents = false }
         if (showWorkspace) {
             val close = {

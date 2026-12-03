@@ -1158,7 +1158,7 @@ fun ComposerView(model: ThreadModel) {
             ) {
                 if (text.isEmpty() && hold == null) {
                     T(
-                        if (model.editing != null) "Edit message" else if (holdAvailable) HoldToTalk.Words.placeholder else "Message Alma",
+                        if (model.editing != null) "Edit message" else if (model.leading) me.yetone.alma.lead.LeadL.placeholder else if (holdAvailable) HoldToTalk.Words.placeholder else "Message Alma",
                         IosFont.message, Sys.tertiaryLabel, maxLines = 1,
                     )
                 }

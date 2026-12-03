@@ -1,0 +1,142 @@
+package me.yetone.alma.lead
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.ProvideGlass
+import me.yetone.alma.design.Theme
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.networking.LeadApi
+import me.yetone.alma.networking.LeadJson
+import me.yetone.alma.networking.LeadLinksReply
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** The Lead strip, panel and banners from a fixture, and the Hand off
+ *  dialog over a computer that offers three agents and two computers;
+ *  light and dark. */
+@RunWith(AndroidJUnit4::class)
+class LeadShotTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val dir: File
+        get() = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("lead-shots")!!
+
+    private fun save(name: String) {
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        Thread.sleep(900)
+        val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private object Computer : Backend {
+        override val displayName = "test"
+        override val isEncrypted = false
+        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            val json = when {
+                path.startsWith("/api/lead/targets") -> """
+                    {"agents":[{"id":"alma","label":"Alma","installed":true},{"id":"claude","label":"Claude Code","installed":true},
+                      {"id":"codex","label":"Codex","installed":true},{"id":"pi","label":"pi","installed":false},{"id":"agy","label":"agy","installed":false}],
+                     "computers":[{"id":"a1b2c3d4e5f60718","label":"MacBook Pro","state":"online"},{"id":"ffff000011112222","label":"Mac mini","state":"online"}],
+                     "cwd":"/Users/me/src/site","projectId":null,"defaultAgent":"claude"}
+                """
+                else -> return HttpResponse(404, emptyMap(), "{}".toByteArray())
+            }
+            return HttpResponse(200, mapOf("content-type" to "application/json"), json.toByteArray())
+        }
+        override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = throw IllegalStateException("offline")
+        override suspend fun socket(path: String): BackendSocket = throw IllegalStateException("offline")
+        override suspend fun shutdown() {}
+    }
+
+    @Test fun stripPanelBanners() {
+        val now = System.currentTimeMillis()
+        val reply = LeadJson.links(me.yetone.alma.support.JsonValue.parse(leadFixture(now))) as LeadLinksReply.Full
+        val model = LeadLinksModel("alma:t1")
+        model.apply(reply.links)
+        val app = AppModel()
+        var dark by mutableStateOf(false)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark, LocalApp provides app) {
+                ProvideGlass {
+                    Column(Modifier.fillMaxSize().background(Theme.Surface.background).statusBarsPadding()) {
+                        Spacer(Modifier.height(8.dp))
+                        LeadBanners(model.links, {})
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { LeadStrip(model.links!!) {} }
+                        LeadPanel(model, LeadApi(Computer), alma = true, onOpen = {}, Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+            }
+        }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-panel-$scheme")
+        }
+    }
+
+    @Test fun handOff() {
+        val app = AppModel()
+        var dark by mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark, LocalApp provides app) {
+                ProvideGlass {
+                    Box(Modifier.fillMaxSize().background(Theme.Surface.background))
+                    HandOffSheet(Computer, "herdr:p1", onDismiss = {}, onDone = {})
+                }
+            }
+        }
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Claude Code")).fetchSemanticsNodes().isNotEmpty() }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-handoff-$scheme")
+        }
+    }
+}
+
+internal fun leadFixture(now: Long): String = """
+{"etag":"e7","ref":"alma:t1",
+ "lead":{"ref":"alma:t1","title":"Ship the v2 site","goal":"Move the marketing site to the new design, with pricing and docs, and keep the old links working.","active":true,"createdAt":${now - 3_600_000},"open":{"threadId":"t1"}},
+ "children":[
+   {"ref":"alma:t2","n":1,"agent":"alma","kind":"alma","computer":null,"title":"Pricing page copy","origin":"spawn","state":"working",
+    "lastReply":"Drafting the three tiers. The Team tier needs a seat count; I used 5 for now.","updatedAt":${now - 60_000},"archived":false,"open":{"threadId":"t2"}},
+   {"ref":"herdr:ffff000011112222/p9","n":2,"agent":"claude","kind":"herdr","computer":{"id":"ffff000011112222","label":"Mac mini"},
+    "title":"Redirects for old docs URLs","origin":"spawn","state":"needs_you","lastReply":"Should /docs/v1/* go to the new docs home, or to the matching page where one exists? The second needs a map of 140 pages.",
+    "updatedAt":${now - 180_000},"archived":false,"open":{"pane":"p9","computer":{"id":"ffff000011112222","label":"Mac mini"}}},
+   {"ref":"herdr:p4","n":3,"agent":"codex","kind":"herdr","computer":null,"title":"Port the header to the new tokens","origin":"spawn","state":"done",
+    "lastReply":"Done. The header uses the new tokens; the old CSS variables are gone and the visual diff is clean.","updatedAt":${now - 1_500_000},"archived":false,"open":{"pane":"p4"}},
+   {"ref":"herdr:p5","n":4,"agent":"pi","kind":"herdr","computer":null,"title":"Lighthouse pass","origin":"attach","state":"starting",
+    "lastReply":null,"updatedAt":${now - 5_000},"archived":false,"open":{"pane":"p5"}},
+   {"ref":"herdr:p3","n":5,"agent":"claude","kind":"herdr","computer":null,"title":"Old spike","origin":"spawn","state":"stopped",
+    "lastReply":"Stopped.","updatedAt":${now - 86_400_000},"archived":true,"open":{"pane":"p3"}}
+ ],
+ "ledBy":null,
+ "handoffFrom":{"ref":"herdr:p0","agent":"claude","kind":"herdr","computer":null,"title":"Site redesign notes","at":${now - 7_200_000},"open":{"pane":"p0"}},
+ "handoffTo":[]
+}
+""".trimIndent()

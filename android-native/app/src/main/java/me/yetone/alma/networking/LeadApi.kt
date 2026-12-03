@@ -1,0 +1,252 @@
+// Leads (docs/lead.md): a conversation that directs threads — Alma chats
+// and herdr agents, here or on another computer — instead of doing the work.
+// The typed surface of /api/lead/* over a Backend: the computer a chat is on
+// answers for it (a herdr chat on a paired computer asks that computer).
+// Every field is read leniently; a server without leads answers 404.
+
+package me.yetone.alma.networking
+
+import me.yetone.alma.support.JsonValue
+
+/** A computer as the server knows it; null in [LeadOpen]/[LeadChild] is the server's own. */
+data class LeadComputer(val id: String, val label: String)
+
+/** What a client opens: an Alma chat, or a herdr chat on [computer]. */
+data class LeadOpen(val threadId: String? = null, val pane: String? = null, val computer: LeadComputer? = null)
+
+data class LeadChild(
+    val ref: String,
+    val n: Int,
+    /** alma, claude, codex, pi, agy. */
+    val agent: String,
+    /** alma or herdr. */
+    val kind: String,
+    val computer: LeadComputer?,
+    val title: String,
+    /** spawn, handoff, attach. */
+    val origin: String,
+    /** starting, working, needs_you, done, idle, error, stopped, missing. */
+    val state: String,
+    val lastReply: String?,
+    /** ms, the last state change. */
+    val updatedAt: Long,
+    val archived: Boolean,
+    val open: LeadOpen,
+)
+
+data class LeadInfo(val ref: String, val title: String, val goal: String, val active: Boolean, val createdAt: Long, val open: LeadOpen)
+
+data class LeadLinkRef(val ref: String, val agent: String, val kind: String, val computer: LeadComputer?, val title: String, val at: Long, val open: LeadOpen)
+
+/** Everything a chat view shows: GET /api/lead/links. */
+data class LeadLinks(
+    val etag: String,
+    val ref: String,
+    val lead: LeadInfo?,
+    val children: List<LeadChild>,
+    val ledBy: LeadInfo?,
+    val handoffFrom: LeadLinkRef?,
+    val handoffTo: List<LeadLinkRef>,
+) {
+    val shown: List<LeadChild> get() = children.filter { !it.archived }
+    val archived: List<LeadChild> get() = children.filter { it.archived }
+    /** Something to show at all: threads, or a banner. */
+    val isEmpty: Boolean get() = lead == null && children.isEmpty() && ledBy == null && handoffFrom == null && handoffTo.isEmpty()
+}
+
+sealed class LeadLinksReply {
+    data object Unchanged : LeadLinksReply()
+    data class Full(val links: LeadLinks) : LeadLinksReply()
+}
+
+data class LeadSummary(val ref: String, val title: String, val goal: String, val active: Boolean, val open: LeadOpen, val total: Int, val working: Int, val needsYou: Int, val done: Int)
+
+data class LeadAgentOption(val id: String, val label: String, val installed: Boolean)
+data class LeadComputerOption(val id: String, val label: String, val state: String)
+
+/** What the Hand off dialog offers, prefilled from the source. */
+data class LeadTargets(
+    val agents: List<LeadAgentOption>,
+    val computers: List<LeadComputerOption>,
+    val cwd: String?,
+    val projectId: String?,
+    val defaultAgent: String,
+)
+
+data class LeadHandoffResult(val target: LeadLinkRef, val child: LeadChild?)
+
+/** Where a handoff goes: POST /api/lead/handoff's `to`. */
+data class LeadHandoffTo(
+    val agent: String,
+    val computer: String? = null,
+    val cwd: String? = null,
+    val workspace: String? = null,
+    val projectId: String? = null,
+    val model: String? = null,
+)
+
+object LeadJson {
+    private fun JsonValue?.str(): String? = this?.string?.takeIf { it.isNotEmpty() }
+
+    fun computer(j: JsonValue?): LeadComputer? {
+        if (j?.obj == null) return null
+        val id = j["id"].str() ?: return null
+        return LeadComputer(id, j["label"].str() ?: id)
+    }
+
+    fun open(j: JsonValue?): LeadOpen =
+        if (j?.obj == null) LeadOpen() else LeadOpen(j["threadId"].str(), j["pane"].str(), computer(j["computer"]))
+
+    fun child(j: JsonValue?): LeadChild? {
+        if (j?.obj == null) return null
+        val ref = j["ref"].str() ?: return null
+        return LeadChild(
+            ref = ref,
+            n = j["n"]?.int ?: 0,
+            agent = j["agent"].str() ?: if (ref.startsWith("alma:")) "alma" else "claude",
+            kind = j["kind"].str() ?: if (ref.startsWith("alma:")) "alma" else "herdr",
+            computer = computer(j["computer"]),
+            title = j["title"]?.string ?: "",
+            origin = j["origin"].str() ?: "spawn",
+            state = j["state"].str() ?: "idle",
+            lastReply = j["lastReply"].str(),
+            updatedAt = j["updatedAt"]?.long ?: 0L,
+            archived = j["archived"]?.bool ?: false,
+            open = open(j["open"]),
+        )
+    }
+
+    fun info(j: JsonValue?): LeadInfo? {
+        if (j?.obj == null) return null
+        val ref = j["ref"].str() ?: return null
+        return LeadInfo(ref, j["title"]?.string ?: "", j["goal"]?.string ?: "", j["active"]?.bool ?: false, j["createdAt"]?.long ?: 0L, open(j["open"]))
+    }
+
+    fun linkRef(j: JsonValue?): LeadLinkRef? {
+        if (j?.obj == null) return null
+        val ref = j["ref"].str() ?: return null
+        return LeadLinkRef(
+            ref, j["agent"].str() ?: "alma", j["kind"].str() ?: if (ref.startsWith("alma:")) "alma" else "herdr",
+            computer(j["computer"]), j["title"]?.string ?: "", j["at"]?.long ?: 0L, open(j["open"]),
+        )
+    }
+
+    /** An answer of GET /api/lead/links; null when it isn't one. */
+    fun links(j: JsonValue?): LeadLinksReply? {
+        if (j?.obj == null) return null
+        if (j["unchanged"]?.bool == true) return LeadLinksReply.Unchanged
+        return LeadLinksReply.Full(
+            LeadLinks(
+                etag = j["etag"].str() ?: "",
+                ref = j["ref"].str() ?: "",
+                lead = info(j["lead"]),
+                children = j["children"]?.array.orEmpty().mapNotNull { child(it) }.sortedBy { it.n },
+                ledBy = info(j["ledBy"]),
+                handoffFrom = linkRef(j["handoffFrom"]),
+                handoffTo = j["handoffTo"]?.array.orEmpty().mapNotNull { linkRef(it) },
+            )
+        )
+    }
+
+    fun all(j: JsonValue?): List<LeadSummary> = j?.get("leads")?.array.orEmpty().mapNotNull { l ->
+        val ref = l["ref"].str() ?: return@mapNotNull null
+        val c = l["counts"]
+        LeadSummary(
+            ref, l["title"]?.string ?: "", l["goal"]?.string ?: "", l["active"]?.bool ?: false, open(l["open"]),
+            c?.get("total")?.int ?: 0, c?.get("working")?.int ?: 0, c?.get("needs_you")?.int ?: 0, c?.get("done")?.int ?: 0,
+        )
+    }
+
+    fun targets(j: JsonValue?): LeadTargets = LeadTargets(
+        agents = j?.get("agents")?.array.orEmpty().mapNotNull { a ->
+            val id = a["id"].str() ?: return@mapNotNull null
+            LeadAgentOption(id, a["label"].str() ?: id, a["installed"]?.bool ?: true)
+        },
+        computers = j?.get("computers")?.array.orEmpty().mapNotNull { c ->
+            val id = c["id"].str() ?: return@mapNotNull null
+            LeadComputerOption(id, c["label"].str() ?: id, c["state"].str() ?: "")
+        },
+        cwd = j?.get("cwd").str(),
+        projectId = j?.get("projectId").str(),
+        defaultAgent = j?.get("defaultAgent").str() ?: "alma",
+    )
+
+    fun handoffBody(from: String, to: LeadHandoffTo, note: String?): JsonValue {
+        val target = buildList<Pair<String, Any?>> {
+            add("agent" to to.agent)
+            to.computer?.let { add("computer" to it) }
+            to.cwd?.takeIf { it.isNotBlank() }?.let { add("cwd" to it.trim()) }
+            to.workspace?.let { add("workspace" to it) }
+            to.projectId?.let { add("projectId" to it) }
+            to.model?.let { add("model" to it) }
+        }
+        val pairs = mutableListOf<Pair<String, Any?>>("from" to from, "to" to JsonValue.of(*target.toTypedArray()))
+        note?.trim()?.takeIf { it.isNotEmpty() }?.let { pairs += "note" to it }
+        return JsonValue.of(*pairs.toTypedArray())
+    }
+}
+
+/** The lead endpoints (/api/lead/...) on one computer. Calls throw [ApiError] on a non-2xx answer
+ *  (its `{error}` as the message). */
+class LeadApi(val backend: Backend) {
+    private fun q(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    private fun check(r: HttpResponse): JsonValue? {
+        if (!r.isOK) {
+            val e = r.json?.get("error")
+            throw ApiError(r.status, e?.string ?: e?.get("message")?.string ?: "HTTP ${r.status}")
+        }
+        return r.json
+    }
+
+    /** null: the server has no leads (404), or the answer wasn't one. */
+    suspend fun links(ref: String, etag: String? = null): LeadLinksReply? {
+        val r = backend.get("/api/lead/links?ref=" + q(ref) + (etag?.takeIf { it.isNotEmpty() }?.let { "&etag=" + q(it) } ?: ""))
+        if (r.status == 404) return null
+        return LeadJson.links(check(r))
+    }
+
+    suspend fun all(): List<LeadSummary> = LeadJson.all(check(backend.get("/api/lead/all")))
+
+    suspend fun start(ref: String, goal: String? = null, title: String? = null): LeadInfo? =
+        LeadJson.info(check(backend.post("/api/lead/start", JsonValue.of("ref" to ref, "goal" to goal, "title" to title).dropNulls())))
+
+    suspend fun stop(ref: String): LeadInfo? = LeadJson.info(check(backend.post("/api/lead/stop", JsonValue.of("ref" to ref))))
+
+    suspend fun goal(ref: String, goal: String): LeadInfo? = LeadJson.info(check(backend.post("/api/lead/goal", JsonValue.of("ref" to ref, "goal" to goal))))
+
+    suspend fun spawn(
+        lead: String, title: String, brief: String, agent: String? = null, computer: String? = null,
+        cwd: String? = null, workspace: String? = null, projectId: String? = null, model: String? = null,
+    ): LeadChild? = LeadJson.child(check(backend.post("/api/lead/spawn", JsonValue.of(
+        "lead" to lead, "title" to title, "brief" to brief, "agent" to agent, "computer" to computer,
+        "cwd" to cwd, "workspace" to workspace, "projectId" to projectId, "model" to model,
+    ).dropNulls())))
+
+    /** false: the herdr chat is mid-turn (409). */
+    suspend fun send(child: String, text: String, lead: String? = null): Boolean {
+        val r = backend.post("/api/lead/send", JsonValue.of("child" to child, "text" to text, "lead" to lead).dropNulls())
+        if (r.status == 409) return false
+        check(r)
+        return true
+    }
+
+    suspend fun read(child: String, limit: Int = 20): String =
+        check(backend.get("/api/lead/read?child=" + q(child) + "&limit=$limit"))?.get("text")?.string ?: ""
+
+    suspend fun attach(lead: String, child: String): LeadChild? = LeadJson.child(check(backend.post("/api/lead/attach", JsonValue.of("lead" to lead, "child" to child))))
+
+    suspend fun archive(lead: String, child: String, archived: Boolean = true): LeadChild? =
+        LeadJson.child(check(backend.post("/api/lead/archive", JsonValue.of("lead" to lead, "child" to child, "archived" to archived))))
+
+    suspend fun handoff(from: String, to: LeadHandoffTo, note: String? = null): LeadHandoffResult {
+        val j = check(backend.post("/api/lead/handoff", LeadJson.handoffBody(from, to, note)))
+        val target = LeadJson.linkRef(j?.get("target")) ?: throw ApiError(0, "The computer didn't say where the conversation went.")
+        return LeadHandoffResult(target, LeadJson.child(j?.get("child")))
+    }
+
+    suspend fun targets(ref: String? = null): LeadTargets =
+        LeadJson.targets(check(backend.get("/api/lead/targets" + (ref?.let { "?ref=" + q(it) } ?: ""))))
+}
+
+private fun JsonValue.dropNulls(): JsonValue = obj?.let { m -> JsonValue.Obj(m.filterValues { !it.isNull }) } ?: this

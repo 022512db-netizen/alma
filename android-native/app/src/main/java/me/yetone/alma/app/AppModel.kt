@@ -1100,9 +1100,9 @@ class AppModel {
 
     /** `noProject`: a chat in the "No project" group, which the computer's
      *  default project must not claim. */
-    fun newDraftThread(workspaceId: String? = null, noProject: Boolean = false): String {
+    fun newDraftThread(workspaceId: String? = null, noProject: Boolean = false, lead: Boolean = false): String {
         val id = "draft-${UUID.randomUUID().toString().uppercase()}"
-        threadModels[id] = ThreadModel.draft(id, workspaceId, this, noProject)
+        threadModels[id] = ThreadModel.draft(id, workspaceId, this, noProject, lead = lead)
         return id
     }
 

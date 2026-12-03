@@ -1,0 +1,233 @@
+// A conversation's leads (docs/lead.md): what GET /api/lead/links says about
+// it, read every two seconds while it is on screen, and how the strip, the
+// panel and the banners read that. The views are in LeadViews.kt.
+
+package me.yetone.alma.lead
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
+import me.yetone.alma.networking.LeadApi
+import me.yetone.alma.networking.LeadChild
+import me.yetone.alma.networking.LeadLinkRef
+import me.yetone.alma.networking.LeadLinks
+import me.yetone.alma.networking.LeadLinksReply
+import me.yetone.alma.networking.LeadOpen
+import me.yetone.alma.support.ErrorText
+import me.yetone.alma.support.L10n
+import java.util.Locale
+
+/** The links of one conversation ([ref]: `alma:<id>` or `herdr:<pane>`), as
+ *  the computer it is on tells them. */
+class LeadLinksModel(val ref: String) {
+    var links by mutableStateOf<LeadLinks?>(null); private set
+    var error by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false); private set
+    private val kick = Channel<Unit>(Channel.CONFLATED)
+
+    fun apply(l: LeadLinks) { links = l }
+
+    fun refresh() { kick.trySend(Unit) }
+
+    /** Every two seconds while there is a computer that answers; every ten
+     *  when it doesn't, or its Alma has no leads yet (404). */
+    suspend fun run(api: LeadApi) {
+        var etag = ""
+        while (currentCoroutineContext().isActive) {
+            var wait = 2_000L
+            try {
+                when (val reply = api.links(ref, etag)) {
+                    null -> { wait = 10_000; etag = "" }
+                    LeadLinksReply.Unchanged -> if (links == null) etag = ""
+                    is LeadLinksReply.Full -> { etag = reply.links.etag; apply(reply.links) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                wait = 10_000
+            }
+            if (withTimeoutOrNull(wait) { kick.receive() } != null) etag = ""
+        }
+    }
+
+    /** An action on the computer, then a fresh read. */
+    suspend fun call(block: suspend () -> Unit) {
+        busy = true
+        error = null
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            error = ErrorText.of(e, e.message ?: e.toString())
+        }
+        busy = false
+        refresh()
+    }
+}
+
+/** How a thread's state reads: what its dot and label wear. */
+enum class LeadTone { NeedsYou, Working, Starting, Done, Quiet, Gone }
+
+/** Where a card or banner goes: a chat id for `AppModel.open` (an Alma
+ *  thread id, or `herdr:<pane>`) and the computer it is on (a pairing's
+ *  pushKey; null for the one on screen). */
+data class LeadTarget(val id: String, val mac: String?)
+
+object Lead {
+    fun tone(state: String): LeadTone = when (state) {
+        "needs_you" -> LeadTone.NeedsYou
+        "working" -> LeadTone.Working
+        "starting" -> LeadTone.Starting
+        "done" -> LeadTone.Done
+        "stopped", "missing" -> LeadTone.Gone
+        else -> LeadTone.Quiet // idle, error
+    }
+
+    fun needsYou(children: List<LeadChild>) = children.count { !it.archived && it.state == "needs_you" }
+
+    /** Whether a chat shows the strip: a lead with a thread not archived. */
+    fun showsStrip(l: LeadLinks?) = l != null && l.shown.isNotEmpty()
+
+    /** `3 threads · 1 needs you`. */
+    fun counts(children: List<LeadChild>): String {
+        val shown = children.filter { !it.archived }
+        val n = needsYou(shown)
+        val head = LeadL.threads(shown.size)
+        return if (n > 0) head + " · " + LeadL.needsYouCount(n) else head
+    }
+
+    /** `Claude Code · Mac mini · Working · 3m`; the computer only when it
+     *  isn't the one the lead is on. */
+    fun meta(c: LeadChild, now: Long = System.currentTimeMillis()): String = buildList {
+        add(LeadL.agent(c.agent))
+        c.computer?.label?.takeIf { it.isNotBlank() }?.let { add(it) }
+        add(LeadL.state(c.state))
+        if (c.updatedAt > 0) add(ago(c.updatedAt, now))
+    }.joinToString(" · ")
+
+    /** `3m`, `2h`, `4d`: the age of the last change, short as on a card. */
+    fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
+        val s = ((now - at) / 1000).coerceAtLeast(0)
+        return when {
+            s < 60 -> LeadL.now
+            s < 3600 -> "${s / 60}m"
+            s < 86_400 -> "${s / 3600}h"
+            else -> "${s / 86_400}d"
+        }
+    }
+
+    /** One muted line per link at the top of the conversation, in the
+     *  contract's order: led by, continued from, continued in. */
+    sealed class Banner(val text: String, val open: LeadOpen) {
+        class LedBy(title: String, open: LeadOpen) : Banner(LeadL.ledBy(title), open)
+        class From(title: String, open: LeadOpen) : Banner(LeadL.continuedFrom(title), open)
+        class To(r: LeadLinkRef) : Banner(LeadL.continuedIn(titleOf(r.title), LeadL.agent(r.agent), r.computer?.label), r.open)
+    }
+
+    fun banners(l: LeadLinks?): List<Banner> {
+        l ?: return emptyList()
+        return buildList {
+            l.ledBy?.let { add(Banner.LedBy(titleOf(it.title), it.open)) }
+            l.handoffFrom?.let { add(Banner.From(titleOf(it.title), it.open)) }
+            l.handoffTo.forEach { add(Banner.To(it)) }
+        }
+    }
+
+    fun titleOf(t: String) = t.trim().ifEmpty { LeadL.untitled }
+
+    /** Where [open] goes from a chat served by the computer [served] (its
+     *  pushKey; null when that pairing has none): `open.computer` is a
+     *  computer as the server knows it, and null is the server itself.
+     *  Null when it is on a computer this phone isn't paired with
+     *  ([known]: the pairings' pushKeys) or names nothing to open. */
+    fun target(open: LeadOpen, served: String?, known: Set<String>): LeadTarget? {
+        val id = open.threadId?.takeIf { it.isNotEmpty() }
+            ?: open.pane?.takeIf { it.isNotEmpty() }?.let { "herdr:$it" }
+            ?: return null
+        val mac = open.computer?.id ?: served
+        if (open.computer != null && mac !in known) return null
+        return LeadTarget(id, mac)
+    }
+
+    /** Agents a conversation can be handed to, in the contract's order. */
+    val agents = listOf("alma", "claude", "codex", "pi", "agy")
+
+    /** Coding agents take a folder; Alma takes the source's project. */
+    fun takesFolder(agent: String) = agent != "alma"
+}
+
+// ---- Words (en, zh, ja) ----
+
+object LeadL {
+    private val lang: Int get() = when {
+        L10n.chinese -> 1
+        L10n.choice == L10n.SYSTEM && Locale.getDefault().language == "ja" -> 2
+        else -> 0
+    }
+    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> zh; 2 -> ja; else -> en }
+
+    val lead get() = p("Lead", "Lead", "リード")
+    val untitled get() = p("Untitled", "未命名", "無題")
+    val open get() = p("Open", "打开", "開く")
+    val openLead get() = p("Open the lead", "打开 Lead", "リードを開く")
+    val archive get() = p("Archive", "归档", "アーカイブ")
+    val unarchive get() = p("Unarchive", "取消归档", "アーカイブ解除")
+    fun archived(n: Int) = p("Archived ($n)", "已归档（$n）", "アーカイブ済み（$n）")
+    val goal get() = p("Goal", "目标", "ゴール")
+    val save get() = p("Save", "保存", "保存")
+    val leadMode get() = p("Lead mode", "Lead 模式", "リードモード")
+    val newLead get() = p("New lead", "新建 Lead", "新しいリード")
+    val handOff get() = p("Hand off…", "交接…", "引き継ぐ…")
+    val handOffTitle get() = p("Hand off", "交接", "引き継ぐ")
+    val handOffAction get() = p("Hand off", "交接", "引き継ぐ")
+    val cancel get() = p("Cancel", "取消", "キャンセル")
+    val agentHeader get() = p("Agent", "Agent", "エージェント")
+    val computerHeader get() = p("Computer", "电脑", "コンピューター")
+    val folder get() = p("Folder", "文件夹", "フォルダー")
+    val note get() = p("Note", "备注", "メモ")
+    val notePlaceholder get() = p("What should it pick up?", "接手后要做什么？", "何を引き継ぎますか？")
+    val advanced get() = p("Advanced", "高级", "詳細")
+    val noAgents get() = p("No agents are installed on this computer.", "这台电脑上没有装好的 Agent。", "このコンピューターにはエージェントがありません。")
+    val unreachable get() = p("That computer isn't paired with this phone.", "这台手机没有配对那台电脑。", "このスマートフォンはそのコンピューターとペアリングされていません。")
+    val placeholder get() = p(
+        "Describe the goal — the lead splits it into threads",
+        "描述目标——Lead 会把它拆成几条线程",
+        "ゴールを書いてください — リードがスレッドに分けます",
+    )
+    val now get() = p("now", "刚刚", "今")
+
+    fun threads(n: Int) = p(if (n == 1) "1 thread" else "$n threads", "$n 条线程", "スレッド $n")
+    fun needsYouCount(n: Int) = p("$n needs you", "$n 条等你", "$n 件あなた待ち")
+    fun ledBy(t: String) = p("Led by $t", "由「$t」带领", "$t がリード")
+    fun continuedFrom(t: String) = p("Continued from $t", "接续自「$t」", "$t から引き継ぎ")
+    fun continuedIn(t: String, agent: String, computer: String?) =
+        if (computer.isNullOrBlank()) p("Continued in $t · $agent", "已在「$t」继续 · $agent", "$t で続行 · $agent")
+        else p("Continued in $t · $agent on $computer", "已在「$t」继续 · $computer 上的 $agent", "$t で続行 · $computer の $agent")
+
+    fun agent(id: String) = when (id) {
+        "alma" -> "Alma"
+        "claude" -> "Claude Code"
+        "codex" -> "Codex"
+        "pi" -> "pi"
+        "agy" -> "agy"
+        else -> id
+    }
+
+    fun state(s: String) = when (s) {
+        "starting" -> p("Starting", "启动中", "起動中")
+        "working" -> p("Working", "进行中", "作業中")
+        "needs_you" -> p("Needs you", "等你回复", "あなた待ち")
+        "done" -> p("Done", "已完成", "完了")
+        "idle" -> p("Idle", "空闲", "待機中")
+        "error" -> p("Error", "出错", "エラー")
+        "stopped" -> p("Stopped", "已停止", "停止")
+        "missing" -> p("Gone", "已关闭", "終了")
+        else -> s
+    }
+}
