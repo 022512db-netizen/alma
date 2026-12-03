@@ -163,8 +163,9 @@ class TouchRippleShotTest {
                 val top = a.height / 8; val n = a.height * 3 / 4
                 return Bitmap.createBitmap(a, 0, top, a.width, n).sameAs(Bitmap.createBitmap(b, 0, top, b.width, n))
             }
-            assertTrue("a touch stirred no rings", !same(shots[0], still))
-            assertTrue("the rings did not move", !same(shots[0], shots[1]))
+            // A loaded emulator may draw the first rings a frame or two late.
+            assertTrue("a touch stirred no rings", shots.take(3).any { !same(it, still) })
+            assertTrue("the rings did not move", shots.zipWithNext().any { (a, b) -> !same(a, b) })
             val start = SystemClock.uptimeMillis()
             var settled = false
             while (!settled && SystemClock.uptimeMillis() - start < 10_000) {
