@@ -1,0 +1,151 @@
+# Lead
+
+A **lead** is a conversation that directs work instead of doing it. It
+thinks, splits the goal, starts **threads** that do the pieces, sends them
+follow-ups, waits for them, reads their results and reports to the person.
+Each thread runs where its work is: an Alma chat on this server, or a coding
+agent (Claude Code, Codex, pi, agy) in herdr on this computer or on another
+of the user's computers.
+
+It follows the shape the agent products converged on in 2026 (Amp's Spaces
+and Puck, Anthropic's Managed Agents "brain and hands", Cursor's
+self-hosted workers):
+
+| Idea | In Alma |
+|---|---|
+| Reasoning apart from execution | The lead keeps the plan and the conversation; it has no tools that touch files or run programs (its Bash runs only `alma` and text filters). The work runs in the threads, each with its own context window and working copy, on the machine that has the code. |
+| One owner of each conversation's state | Every thread's transcript stays where it lives (Alma's database, the agent's session file). The lead holds **references** (`alma:<id>`, `herdr:<pane>`, `herdr:<computer>/<pane>`), never copies. |
+| Context by reference | `alma lead read <thread>` reads any thread's latest messages on demand; a handoff brief names the source so the next agent can read more. |
+| Live cards | Every client shows a lead's threads as live cards (state, last reply), the chat a thread belongs to, and where a conversation was handed off. |
+| Report back | When a thread stops (done, needs the person, error) the lead is told, as a message, unless it was already waiting on it. |
+
+## References
+
+- `alma:<threadId>`: an Alma chat.
+- `herdr:<pane>`: a herdr chat on this computer (`w2:p7`, `hc:…`).
+- `herdr:<computerId>/<pane>`: a herdr chat on another computer (16 hex id, as `alma herdr computers` lists).
+- In the CLI a lead's threads can also be named `#n` (their number in that lead).
+
+A lead is any conversation: an Alma chat (`alma:<id>`) or a herdr chat
+(`herdr:<pane>`, e.g. Claude Code leading Codex workers). Only an Alma chat
+has **lead mode** (`active`): the tool limits and the lead instructions.
+
+## Storage
+
+`<userData>/leads/leads.json` (one file, atomic writes):
+
+```json
+{
+  "version": 1,
+  "leads": { "<leadRef>": { "ref": "", "title": "", "goal": "", "active": true, "createdAt": 0, "updatedAt": 0,
+                             "children": [ { "ref": "", "n": 1, "agent": "claude", "computer": null, "title": "", "origin": "spawn",
+                                              "brief": "", "createdAt": 0, "archived": false, "lastState": "", "reportedState": "" } ] } },
+  "handoffs": [ { "from": "<ref>", "to": "<ref>", "agent": "claude", "computer": null, "title": "", "note": "", "at": 0 } ]
+}
+```
+
+## HTTP API (Node, `electron/lead/`; Go proxies, rows in `noderoutes.json`)
+
+All bodies are JSON. Errors are `{error: string}` with 400/404/409/503.
+
+### Types
+
+```ts
+type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'agy';
+type State = 'starting' | 'working' | 'needs_you' | 'done' | 'idle' | 'error' | 'stopped' | 'missing';
+type Computer = { id: string; label: string } | null;           // null = this computer
+type Open = { threadId?: string; pane?: string; computer?: Computer };  // what a client opens
+
+type Child = {
+  ref: string; n: number; agent: Agent; kind: 'alma' | 'herdr'; computer: Computer;
+  title: string; origin: 'spawn' | 'handoff' | 'attach';
+  state: State; lastReply: string | null;      // ≤ 600 chars, the thread's last answer
+  updatedAt: number;                           // ms, last state change
+  archived: boolean; open: Open;
+};
+type LeadInfo = { ref: string; title: string; goal: string; active: boolean; createdAt: number; open: Open };
+type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Computer; title: string; at: number; open: Open };
+```
+
+### Endpoints
+
+| Method | Path | Body / query | Answer |
+|---|---|---|---|
+| GET | `/api/lead/links` | `ref`, `etag?` | `{unchanged:true}` or `{etag, ref, lead: LeadInfo\|null, children: Child[], ledBy: LeadInfo\|null, handoffFrom: LinkRef\|null, handoffTo: LinkRef[]}` — everything a chat view shows. Poll every 2 s while the chat is open. `children` includes archived ones (clients hide them unless asked). |
+| GET | `/api/lead/all` | | `{leads: [{ref, title, goal, active, open, counts:{total, working, needs_you, done}}]}` |
+| POST | `/api/lead/start` | `{ref, goal?, title?}` | `LeadInfo` (turns lead mode on for an Alma chat) |
+| POST | `/api/lead/stop` | `{ref}` | `LeadInfo` (lead mode off; its threads stay listed) |
+| POST | `/api/lead/goal` | `{ref, goal}` | `LeadInfo` |
+| POST | `/api/lead/spawn` | `{lead, agent?, title, brief, computer?, cwd?, workspace?, projectId?, model?}` | `Child` (201). `agent` defaults to the user's coding agent when a folder is given, else `alma`. |
+| POST | `/api/lead/send` | `{child, text, lead?}` | `{ok:true, steered?:bool}`; 409 when the herdr chat is mid-turn. |
+| POST | `/api/lead/wait` | `{children: string[], any?: bool, timeoutMs?: number ≤ 280000, lead?}` | `{children: Child[], timedOut: bool}` — returns when all (or, with `any`, one) of them stopped. Marks the returned states reported. |
+| GET | `/api/lead/read` | `child`, `limit?` (messages, default 20) | `{ref, title, state, text}` — plain text transcript excerpt, newest last. |
+| POST | `/api/lead/attach` | `{lead, child}` | `Child` (an existing thread joins the lead) |
+| POST | `/api/lead/archive` | `{lead, child, archived?: bool=true}` | `Child` (hidden from the cards; nothing is stopped) |
+| POST | `/api/lead/handoff` | `{from, to: {agent, computer?, cwd?, workspace?, projectId?, model?}, note?}` | `{target: LinkRef, child: Child\|null}` — starts the target with a brief made from the source and the note, records the handoff (source ↔ target), and when the source belongs to a lead, the target joins that lead (origin `handoff`). |
+| GET | `/api/lead/targets` | `ref?` | `{agents: [{id: Agent, label, installed}], computers: [{id, label, state}], cwd: string\|null, projectId: string\|null, defaultAgent: Agent}` — what the Hand off dialog offers, prefilled from the source. |
+
+State mapping:
+
+- Alma chat: run-status `running` → `working` (`starting` before its first reply), `done` → `done`, `idle` → `idle`, `error` → `error`, `stopped` → `stopped`; a pending tool approval or AskUserQuestion → `needs_you`.
+- herdr chat: `working` → `working`, `blocked` → `needs_you`, `done` → `done`, `idle` → `idle` (or `starting` right after spawn), pane gone → `missing`.
+
+### Report back
+
+A monitor checks the active leads' unarchived threads every 5 s. When one
+moves into `done`, `needs_you`, `error` or `stopped` and that state was not
+already handed to the lead (by `wait`), the lead gets one message listing the
+threads that stopped and their last replies (several stops within 8 s go in
+one message):
+
+- an Alma lead: a turn started with that message (`alma thread send`'s path, `fromThreadId` the thread), only while the lead is not mid-turn;
+- a herdr lead: typed into its chat once it is idle.
+
+## CLI: `alma lead`
+
+```
+alma lead start [--goal <text>]                 # this conversation leads (ALMA_THREAD_ID or HERDR_PANE_ID)
+alma lead spawn [--agent alma|claude|codex|pi|agy] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
+                [--model <m>] <title> (<brief> | --file <path|->)      # prints the thread's ref
+alma lead send <thread> (<text> | --file <path|->)
+alma lead wait [<thread>...] [--any] [--timeout 30m]                  # all unfinished threads by default
+alma lead status [--json]
+alma lead read <thread> [--limit 20]
+alma lead attach <ref> | archive <thread>
+alma lead handoff [--to alma|claude|codex|pi|agy] [--computer <name>] [--cwd <dir>] [<note>]   # hand this conversation off
+```
+
+`<thread>` is a ref or `#n`. The lead is the calling conversation unless
+`--lead <ref>` is given.
+
+## Lead mode (Alma chats)
+
+- Tools: `Bash` (only `alma …` and text filters: `head tail grep jq wc sort cat echo printf sed -n date sleep`; no redirection into files), `Skill`, `WebSearch`, `WebFetch`, `AskUserQuestion`. Everything else is off for the lead's turns.
+- The `lead` skill is always loaded; it tells the model to plan, delegate, follow up and report, never to do the work itself.
+- Its threads start in the lead's project (folder) unless told otherwise.
+
+## Clients
+
+All three clients (desktop `desktop-native`, iOS, Android) show the same:
+
+1. **Lead strip** over the composer of a chat that leads threads (Alma chat
+   or herdr chat): a dot per unarchived thread (working ones breathe,
+   needs-you in the primary color, done a small check), then
+   `3 threads · 1 needs you`. Click opens the Lead panel.
+2. **Lead panel** (desktop: the right panel; mobile: a sheet): the goal
+   (editable), Lead mode switch (Alma chats), then one card per thread:
+   agent mark and title; `agent · computer · state · 3m`; the last reply in
+   two muted lines. Click opens the thread; menu: Open, Archive. Archived
+   ones fold under "Archived (n)".
+3. **Banners** at the top of a conversation, one line each, muted:
+   `Led by <lead title>` (opens the lead), `Continued from <title>`,
+   `Continued in <title> · Claude Code on Mac mini`.
+4. **Hand off…** in the conversation menu of Alma chats and herdr chats: a
+   real modal with Agent (Alma, Claude Code, Codex, pi, agy — the installed
+   ones), Computer (this one and the paired ones), Folder (prefilled; only
+   for coding agents), and a note. Hand off opens the new conversation.
+5. **New lead**: in the new-chat menu (Alma chats) and **Lead mode** in an
+   Alma chat's menu. A lead chat's composer placeholder: "Describe the
+   goal — the lead splits it into threads".
+
+Monochrome; the primary color only for what is about the person (needs you).
