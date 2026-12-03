@@ -112,8 +112,8 @@ class TouchRippleShotTest {
         }
     }
 
-    /** A fingertip touching the list and lifting after a short hold: rings
-     *  run out from where it went in, move, and settle back to still. */
+    /** A fingertip tapping the list: rings run out from where it touched,
+     *  move, and settle back to still. */
     @Test fun tap() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val lines = List(30) { "Line $it — the linker skips the iOS 15 slice once the deployment target is 17." }
@@ -147,14 +147,17 @@ class TouchRippleShotTest {
                 val e = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
                 inst.sendPointerSync(e); e.recycle()
             }
+            // A quick tap: the fingertip touches the water as it lifts.
             send(MotionEvent.ACTION_DOWN)
-            val shots = mutableListOf<Bitmap>()
-            SystemClock.sleep(150)
-            shots += ui.takeScreenshot()
-            SystemClock.sleep(100)
+            SystemClock.sleep(60)
             send(MotionEvent.ACTION_UP)
-            SystemClock.sleep(250)
-            shots += ui.takeScreenshot()
+            val start0 = SystemClock.uptimeMillis()
+            val shots = mutableListOf<Bitmap>()
+            for (ms in listOf(80L, 200L, 400L, 700L)) {
+                val wait = ms - (SystemClock.uptimeMillis() - start0)
+                if (wait > 0) SystemClock.sleep(wait)
+                shots += ui.takeScreenshot()
+            }
             shots.forEachIndexed { i, b -> save("tap-$i", b) }
             fun same(a: Bitmap, b: Bitmap): Boolean {
                 val top = a.height / 8; val n = a.height * 3 / 4
