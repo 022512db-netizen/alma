@@ -36,6 +36,14 @@ func (a *App) sbProjectTag(c *ui.Context, p *theme.Palette, t *api.Thread) (ui.E
 		return ui.Element{}, false
 	}
 	fg := p.MutedForeground.Alpha(0.6)
-	return a.gwcRedact(ui.Text(c.Key("sbProjTag"), name).Shrink(0).MaxWidth(96).MaxLines(1).Ellipsis("…").
+	// A narrow sidebar takes the room from the tag before the title (its
+	// shrink outweighs the title's), down to a stub of the name: neither
+	// holds its min-content width, which pushed the row's end buttons
+	// past its end.
+	floor := float32(40)
+	if w, _ := c.MeasureText(0, ui.Span{Text: name, Size: sbProjSubFs, Weight: 500}); w > 0 && w < floor {
+		floor = w
+	}
+	return a.gwcRedact(ui.Text(c.Key("sbProjTag"), name).Shrink(8).MinWidth(floor).MaxWidth(96).MaxLines(1).Ellipsis("…").
 		FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(fg), fg, gwcBar), true
 }

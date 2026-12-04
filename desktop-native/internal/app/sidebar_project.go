@@ -1406,11 +1406,20 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	split := !a.generating[id] && a.sbInSplit(id)
 	// What stands at the line's end over the time: it gives way to them.
 	over := renaming || show || split || a.generating[id] || a.unread[id]
+	// The hover × and the armed Delete stand in the row's flow, at its end:
+	// laid over it they covered the title's end (the armed Delete half of
+	// it), and the title, no shorter for them, ran on under them.
+	inflow := show && !renaming && !split && !a.generating[id]
+	if inflow {
+		row.PaddingEnd(4.875)
+	}
 	row.Children(func() {
-		col := ui.Column(c).Grow(1)
-		if w3On() {
+		col := ui.Column(c).Grow(1).MinWidth(0)
+		switch {
+		case inflow:
+		case w3On():
 			col.PaddingEnd(9.75)
-		} else if over {
+		case over:
 			col.PaddingEnd(16)
 		}
 		col.Children(func() {
@@ -1424,7 +1433,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
 				} else {
-					tt := ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
+					tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
 						FontWeight(sbRowWeight(active)).TextColor(fg)
 					lit = a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
 					lit.lightAll(star)
@@ -1469,7 +1478,10 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
 		case show:
-			ui.Row(c).Absolute().Right(4.875).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+			// As tall as the title's line, the button centred over it: the
+			// × (22) and the armed Delete would make the row taller under
+			// the pointer and push the rows below down.
+			ui.Row(c).Shrink(0).Height(16.25).MarginStart(4.875).AlignItems(ui.Center).Children(func() {
 				delClicked = a.deleteButton(c, p, id)
 			})
 		case a.unread[id]:

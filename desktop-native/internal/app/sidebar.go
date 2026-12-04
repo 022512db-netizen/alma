@@ -272,8 +272,17 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			if renaming {
 				a.sbRenameInput(c, p, id, title, fg)
 			} else {
-				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+				// MinWidth(0): the title gives way to the row's end. At its
+				// min-content width (its longest word) a narrow sidebar pushed
+				// the hover × and the armed Delete past the row's end, where
+				// the list cut them off. Its basis is its text's width, not
+				// Grow's 0, so a narrow row shortens the project tag before
+				// the title.
+				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(fg)
+				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: sbRowWeight(active)}); w > 0 {
+					tt.Basis(w)
+				}
 				m1TitleDecorate(c, p, tt, id, title, false, false)        // m1_title.go: thinking shimmer, typewriter caret
 				lit = a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
 				lit.lightAll(marks...)
