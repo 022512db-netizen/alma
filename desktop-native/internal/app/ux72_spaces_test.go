@@ -423,3 +423,46 @@ func TestUx72ArchivedProject(t *testing.T) {
 		t.Fatalf("count after unarchive %q", got)
 	}
 }
+
+// A second window keeps its own project filter and workspace pick, starting
+// from its opener's; only the first window's are saved (Discord: jym).
+func TestNwScopePerWindow(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+	mk := func() *App {
+		a := &App{unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}, settingsTree: map[string]any{}}
+		a.sb.workspaces = []api.Workspace{{ID: "p", Name: "A"}, {ID: "q", Name: "B"}}
+		return a
+	}
+	first := mk()
+	first.ux39Set("p")
+	second := mk()
+	second.nw.parent = first
+	pr, sp := first.nwScopeGet()
+	second.nw.scope = &nwScope{project: pr, space: sp} // as nwOpen does
+	if got := second.ux39Active(); got != "p" {
+		t.Fatalf("second window starts from the opener's filter, got %q", got)
+	}
+	second.ux39Set("q")
+	if got := first.ux39Active(); got != "p" {
+		t.Fatalf("first window kept to A, got %q", got)
+	}
+	if got := second.ux39Active(); got != "q" {
+		t.Fatalf("second window keeps to B, got %q", got)
+	}
+	if v, _ := cvLocalGet(ux39Key); v != "p" {
+		t.Fatalf("only the first window's filter is saved, got %q", v)
+	}
+	second.ux39Set("p") // the same project in both is fine too
+	if first.ux39Active() != "p" || second.ux39Active() != "p" {
+		t.Fatal("both windows on A")
+	}
+}

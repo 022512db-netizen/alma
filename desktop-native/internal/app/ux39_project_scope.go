@@ -48,12 +48,9 @@ func (a *App) ux39Scopes() []string {
 	if sc, ok := a.ux72Scopes(); ok { // ux72_spaces.go: a workspace's projects
 		return sc
 	}
-	if !ux39Loaded {
-		ux39Loaded = true
-		ux39Scope, _ = cvLocalGet(ux39Key)
-	}
+	scope, _ := a.nwScopeGet() // nw_window.go: each window has its own
 	var out []string
-	for _, id := range strings.Split(ux39Scope, ",") {
+	for _, id := range strings.Split(scope, ",") {
 		if id != "" && (id == sbUncat || a.sbWorkspace(id) != nil) {
 			out = append(out, id)
 		}
@@ -109,13 +106,7 @@ func (a *App) ux39Set(id string) {
 
 // ux39SetAll scopes the list to projects, none for all.
 func (a *App) ux39SetAll(ids []string) {
-	if a.ux72Cur(); ux72Active != "" { // a one-off filter steps out of the workspace
-		ux72Loaded, ux72Active = true, ""
-		cvLocalSet(ux72Key, "")
-	}
-	ux39Loaded = true
-	ux39Scope = strings.Join(ids, ",")
-	cvLocalSet(ux39Key, ux39Scope)
+	a.nwScopeSet(strings.Join(ids, ","), "") // a one-off filter steps out of the workspace
 	a.sbTouch()
 	if a.win != nil {
 		a.win.Invalidate()

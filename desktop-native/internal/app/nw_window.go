@@ -20,6 +20,45 @@ import (
 type nwState struct {
 	parent *App          // the first window's App; nil there
 	kids   map[*App]bool // on the first window: the others
+	// scope is this window's project filter and workspace pick, on a
+	// window opened after the first: it starts as its opener's and is not
+	// saved, so one window can keep to project A while another shows B
+	// (Discord: jym). The first window's are ux39Scope/ux72Active, saved.
+	scope *nwScope
+}
+
+type nwScope struct{ project, space string }
+
+// nwScopeGet is a's project filter (ux39) and workspace pick (ux72).
+func (a *App) nwScopeGet() (project, space string) {
+	if a.nw.scope != nil {
+		return a.nw.scope.project, a.nw.scope.space
+	}
+	if !ux39Loaded {
+		ux39Loaded = true
+		ux39Scope, _ = cvLocalGet(ux39Key)
+	}
+	if !ux72Loaded {
+		ux72Loaded = true
+		ux72Active, _ = cvLocalGet(ux72Key)
+	}
+	return ux39Scope, ux72Active
+}
+
+// nwScopeSet sets them; only the first window's are saved.
+func (a *App) nwScopeSet(project, space string) {
+	if a.nw.scope != nil {
+		a.nw.scope.project, a.nw.scope.space = project, space
+		return
+	}
+	if old, _ := a.nwScopeGet(); old != project {
+		cvLocalSet(ux39Key, project)
+	}
+	if _, old := a.nwScopeGet(); old != space {
+		cvLocalSet(ux72Key, space)
+	}
+	ux39Loaded, ux39Scope = true, project
+	ux72Loaded, ux72Active = true, space
 }
 
 // nwIAppWindow is Lucide's app-window.
@@ -60,6 +99,8 @@ func (a *App) nwOpen(id string) {
 	k.sidebarShown = r.sidebarShown
 	k.sidebarWidth = r.sidebarWidth
 	k.sb.width = r.sb.width
+	pr, sp := a.nwScopeGet()
+	k.nw.scope = &nwScope{project: pr, space: sp}
 	if r.nw.kids == nil {
 		r.nw.kids = map[*App]bool{}
 	}

@@ -9,9 +9,10 @@ package app
 //
 // Workspaces live in settings.ui.sidebarSpaces as [{id, name, projects}]
 // (the servers keep ui's keys as given); which one is picked is this
-// window's, like the project scope. On a remote chat they are the
-// host's (rcHostUIKeys), like its projects: workspaces made on that
-// computer show and are edited there (Discord: jym).
+// window's, like the project scope (nwScopeGet: a second window keeps its
+// own, Discord: jym). On a remote chat they are the host's (rcHostUIKeys),
+// like its projects: workspaces made on that computer show and are edited
+// there (Discord: jym).
 
 import (
 	"fmt"
@@ -86,15 +87,12 @@ func (a *App) ux72Changed() {
 
 // ux72Cur is the picked workspace, nil for none (or one of another computer's).
 func (a *App) ux72Cur() *ux72Space {
-	if !ux72Loaded {
-		ux72Loaded = true
-		ux72Active, _ = cvLocalGet(ux72Key)
-	}
-	if ux72Active == "" {
+	_, active := a.nwScopeGet() // nw_window.go: each window has its own
+	if active == "" {
 		return nil
 	}
 	for _, sp := range a.ux72Spaces() {
-		if sp.ID == ux72Active {
+		if sp.ID == active {
 			return &sp
 		}
 	}
@@ -123,10 +121,7 @@ func (a *App) ux72Scopes() ([]string, bool) {
 // ux72Select picks workspace id, "" for none; any one-off project filter
 // goes.
 func (a *App) ux72Select(id string) {
-	ux72Loaded, ux72Active = true, id
-	cvLocalSet(ux72Key, id)
-	ux39Loaded, ux39Scope = true, ""
-	cvLocalSet(ux39Key, "")
+	a.nwScopeSet("", id)
 	a.ux72Changed()
 }
 
@@ -165,7 +160,7 @@ func (a *App) ux72Delete(id string) {
 			out = append(out, sp)
 		}
 	}
-	if ux72Active == id {
+	if _, active := a.nwScopeGet(); active == id {
 		a.ux72Select("")
 	}
 	a.ux72Save(out)
