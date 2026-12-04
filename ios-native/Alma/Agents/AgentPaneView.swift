@@ -777,6 +777,13 @@ private struct AgentChatView: View {
     @State private var answered: PendingPrompt?
     /// Why the last answer didn't reach the Mac, for the banner coming back.
     @State private var notSent: String?
+    /// The agent's screen, read as it stopped to ask, and whether that read
+    /// is done (or gave up): the card comes in once, its question and
+    /// command whole. Shown at once it came in as "Waiting for you", then
+    /// grew to the whole command when the read landed, mid-entrance, and
+    /// the band and the conversation behind it moved again with it.
+    @State private var askScreen: String?
+    @State private var askRead = false
     /// Where the header ends, on screen: a prompt card grows up to it.
     @State private var headerBottom: CGFloat?
     @State private var viewport: CGFloat = 0
@@ -976,8 +983,8 @@ private struct AgentChatView: View {
                             agents.restartAgent(pane, thenPrompt: restart.thenPrompt)
                         }
                         .transition(.floatUp)
-                    } else if (pane.agentStatus == .blocked || asksPerson) && answered == nil {
-                        AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, notSent: notSent) { prompt in
+                    } else if asking && answered == nil && askRead {
+                        AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, firstScreen: askScreen, notSent: notSent) { prompt in
                             notSent = nil
                             withAnimation(Motion.snappy) { answered = prompt }
                         } onNotSent: { reason in
@@ -986,8 +993,15 @@ private struct AgentChatView: View {
                         } onChat: {
                             composerFocus += 1
                         }
-                        .environment(\.promptCeiling, headerBottom)
-                        .transition(.floatUp)
+                        .environment(\.promptRoom, headerBottom.flatMap { composerFrame.height > 0 ? PromptRoom(ceiling: $0, floor: composerFrame.minY - 8) : nil })
+                        // In, only the card moves (its own animation, GPU
+                        // work): the band takes its height at once. Animated,
+                        // the band grew over the whole entrance, a card
+                        // most of the screen tall was wiped in from the
+                        // bottom by its clip, and the conversation's scroll
+                        // view, the band's safe area, was resized and laid
+                        // out again on every frame.
+                        .transition(promptEntrance)
                     } else if showsWorking || !subagents.isEmpty {
                         if planShown, let plan {
                             AgentPlanCard(plan: plan)
@@ -1134,6 +1148,7 @@ private struct AgentChatView: View {
         .task(id: pane.agentStatus) { await readSuggestion() }
         .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }
         .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
+        .task(id: asking) { await readAsk() }
         .task(id: answered) { await watchAnswered() }
         .task(id: "\(pane.agentStatus == .blocked)|\(subagents.suffix(8).compactMap(\.tool?.id))") { await watchSubagentCalls() }
         .task(id: pane.agentStatus) { await readStatusLine() }
@@ -1339,6 +1354,33 @@ private struct AgentChatView: View {
     /// the person even when herdr calls it done. pi's went unseen on the
     /// phone while the desktop showed it (GitHub: alma-releases#566).
     private var asksPerson: Bool { pendingCalls.contains { Part.questionToolNames.contains($0.name) } }
+    /// The prompt card's entrance: the card alone, eased out.
+    private var promptEntrance: AnyTransition {
+        let curve = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)
+        let insertion: AnyTransition = reduceMotion ? .opacity : .floatUpIn
+        return .asymmetric(insertion: insertion.animation(curve), removal: .floatUpOut)
+    }
+    /// The agent waits on a question (the prompt card's).
+    private var asking: Bool { pane.agentStatus == .blocked || asksPerson }
+
+    /// The screen as the agent stops to ask, for the card to come in whole:
+    /// up to a second; past that it comes in without it ("Waiting for
+    /// you") and reads on its own.
+    private func readAsk() async {
+        guard asking else {
+            askRead = false
+            askScreen = nil
+            return
+        }
+        let agents = agents, pane = pane
+        let text = try? await HedgedDial.run(stagger: .seconds(1), deadline: .seconds(1)) { _ in
+            try await agents.screen(pane, ansi: true)
+        }
+        guard !Task.isCancelled else { return }
+        askScreen = text
+        // No animation here: the card's entrance carries its own.
+        askRead = true
+    }
 
     /// The bar shows while herdr says working, or while the screen shows a
     /// running spinner it hasn't caught up with.
@@ -2045,10 +2087,55 @@ private struct PromptContextView: View {
     }
 }
 
+/// Where a prompt card may reach, on screen: from the composer's top
+/// (`floor`, the card's bottom edge as laid out, whatever its entrance
+/// does to it on screen) up to the header's end (`ceiling`).
+struct PromptRoom: Equatable {
+    var ceiling: CGFloat
+    var floor: CGFloat
+}
+
 extension EnvironmentValues {
-    /// Where the header ends, on screen: a prompt card grows up to it and
-    /// no further. Nil where nothing measures it.
-    @Entry var promptCeiling: CGFloat? = nil
+    /// Where a prompt card may reach. Nil where nothing measures it.
+    @Entry var promptRoom: PromptRoom? = nil
+}
+
+/// The prompt card's part that scrolls past the room (what it is about).
+private struct PromptCardScrolls: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// The prompt card's rows, top to bottom, each its own height (a
+/// leading-aligned VStack that never squeezes Text), except the one that
+/// scrolls: as tall as its content, down to what `room` leaves it, never
+/// under 160pt. One pass, nothing measured after the fact.
+private struct PromptCardLayout: Layout {
+    var spacing: CGFloat
+    var room: CGFloat?
+
+    private func heights(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
+        let ideal = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        guard let room, let i = subviews.firstIndex(where: { $0[PromptCardScrolls.self] }) else { return ideal }
+        let others = ideal.enumerated().reduce(0) { $0 + ($1.offset == i ? 0 : $1.element) } + spacing * CGFloat(max(0, subviews.count - 1))
+        var out = ideal
+        out[i] = min(ideal[i], max(160, (room - others).rounded(.down)))
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let h = heights(proposal.width, subviews)
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: h.reduce(0, +) + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let h = heights(bounds.width, subviews)
+        var y = bounds.minY
+        for (view, height) in zip(subviews, h) {
+            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height + spacing
+        }
+    }
 }
 
 /// The command a permission asks to run, monospaced and wrapped, never cut
@@ -2080,7 +2167,9 @@ private struct PromptCommandView: View {
         guard fullHeight > 0 else { return lines }
         return max(lines, Int((fullHeight / Self.lineHeight(.footnote)).rounded()))
     }
-    private var folds: Bool { expanded || fullHeight > shownHeight + 1 }
+    /// Before the command is measured, by its lines: "Show all" otherwise
+    /// came in a frame after the card, and the card jumped.
+    private var folds: Bool { expanded || (fullHeight > 0 ? fullHeight > shownHeight + 1 : lines > Self.collapsed) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -2154,10 +2243,9 @@ extension View {
 
 extension AnyTransition {
     /// Floating chrome arriving from, and leaving toward, the bottom edge.
-    static var floatUp: AnyTransition {
-        .asymmetric(insertion: .offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)),
-                    removal: .offset(y: 12).combined(with: .opacity))
-    }
+    static var floatUp: AnyTransition { .asymmetric(insertion: floatUpIn, removal: floatUpOut) }
+    static var floatUpIn: AnyTransition { .offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)) }
+    static var floatUpOut: AnyTransition { .offset(y: 12).combined(with: .opacity) }
 }
 
 /// The agent's pending question and its choices, as buttons.
@@ -2193,27 +2281,44 @@ private struct AgentPromptBanner: View {
     /// "Chat about this" was chosen: the composer takes over.
     var onChat: () -> Void = {}
 
+    init(agents: AgentsModel, pane: HerdrPane, pending: [HerdrToolCall] = [], firstScreen: String? = nil, notSent: String? = nil,
+         onAnswer: @escaping (PendingPrompt) -> Void = { _ in }, onNotSent: @escaping (String?) -> Void = { _ in },
+         onChat: @escaping () -> Void = {}) {
+        self.agents = agents
+        self.pane = pane
+        self.pending = pending
+        self.notSent = notSent
+        self.onAnswer = onAnswer
+        self.onNotSent = onNotSent
+        self.onChat = onChat
+        // The screen read before the card came in: it opens on the question.
+        if let firstScreen {
+            let plain = ANSIText.strip(firstScreen)
+            _screen = State(initialValue: firstScreen)
+            _plain = State(initialValue: plain)
+            _parsed = State(initialValue: PendingPrompt.parse(plain))
+        }
+    }
+
     /// The question as shown and answered: the screen's, in the transcript's
     /// words; or, while the screen isn't read or makes no sense, the
     /// transcript's question alone.
     private var prompt: PendingPrompt? { parsed?.aligned(with: pending) ?? PendingPrompt.fromCall(pending, screen: plain) }
-    @Environment(\.promptCeiling) private var ceiling
-    /// What the question is about, laid out whole, and as tall as it is shown.
-    @State private var aboutHeight: CGFloat = 0
-    @State private var aboutShown: CGFloat = 0
-    /// The card's top edge, on screen.
-    @State private var cardTop: CGFloat?
+    @Environment(\.promptRoom) private var room
 
     /// The card grows (a command shown whole) until it reaches the header,
     /// a strip short of it; past that, what it is about scrolls, the
-    /// question and its choices staying put.
-    private var aboutFrame: CGFloat {
-        guard let ceiling, let cardTop else { return aboutHeight }
-        return min(aboutHeight, max(160, (aboutShown + cardTop - ceiling - 12).rounded(.down)))
+    /// question and its choices staying put. Laid out in one pass
+    /// (`PromptCardLayout`), from where the header ends and the composer
+    /// starts: measured, what it is about came in 0pt tall for a frame
+    /// and the card jumped, and the card's own top, read on every frame
+    /// of its entrance, redrew the whole card each frame.
+    private var contentRoom: CGFloat? {
+        room.map { max(0, $0.floor - $0.ceiling - 12 - 28) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        PromptCardLayout(spacing: 10, room: contentRoom) {
             HStack(spacing: 8) {
                 AgentStatusDot(status: .blocked)
                 VStack(alignment: .leading, spacing: 2) {
@@ -2277,11 +2382,9 @@ private struct AgentPromptBanner: View {
                             PromptContextView(context: context) { showScreen = true }
                         }
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { aboutHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(height: aboutFrame)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { if abs(aboutShown - $0) >= 1 { aboutShown = $0 } }
+                .layoutValue(key: PromptCardScrolls.self, value: true)
                 .transition(.opacity)
             }
             if let prompt, let approval = Self.approval(prompt) {
@@ -2350,18 +2453,15 @@ private struct AgentPromptBanner: View {
                     .padding(.horizontal, 4)
             }
         }
-        // Its own height, always: a sheet coming and going squeezes the
-        // bottom inset for a pass, and Text then settles on fewer lines.
-        .fixedSize(horizontal: false, vertical: true)
+        // Its own height, always (PromptCardLayout): a sheet coming and
+        // going squeezes the bottom inset for a pass, and Text then settled
+        // on fewer lines.
         .padding(14)
         .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { top in
-            // Whole points, settling: the card's top and its body's height move
-            // together, and a fraction carried between them never settled.
-            if cardTop.map({ abs($0 - top) >= 1 }) ?? true { cardTop = top }
-        }
         .padding(.horizontal, Theme.Spacing.gutter)
         .sensoryFeedback(trigger: prompt?.question) { _, new in new == nil ? nil : .warning }
+        // Coming in with its question already read, it never changes from nil.
+        .onAppear { if prompt != nil { Haptics.notify(.warning) } }
         .sheet(isPresented: $showScreen) {
             NavigationStack {
                 ScrollView(.vertical) {

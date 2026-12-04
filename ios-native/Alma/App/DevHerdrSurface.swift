@@ -17,6 +17,8 @@ import SwiftUI
 /// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
 /// ALMA_DEV_HERDR_FILE_ROOT=<dir>: /api/herdr/file answers from that folder,
 /// by file name (the pictures of an ALMA_DEV_HERDR_CHAT_FILE chat).
+/// ALMA_DEV_HERDR_BLOCK=<seconds>: p1 works, then asks, that many seconds on.
+/// ALMA_DEV_HERDR_READ_MS=<ms>: each screen read takes that long.
 /// ALMA_DEV_HERDR_ECHO=1: a message sent goes as on a real Mac — the pane
 /// turns working 1.5s on, the transcript has the message 1.5s after that,
 /// a reply follows 2.5s later and the pane is done.
@@ -770,7 +772,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// ALMA_DEV_HERDR_ECHO: what each pane's transcript gained since the
     /// fixture, its status now, and its open chat stream.
     private var echoed: [String: [JSONValue]] = [:]
-    private var echoStatus: [String: String] = [:]
+    /// ALMA_DEV_HERDR_BLOCK=<seconds>: p1 is working when the page opens and
+    /// stops to ask that many seconds on (the prompt card's entrance).
+    private var echoStatus: [String: String] = FakeHerdrBackend.blockAfter == nil ? [:] : ["p1": "working"]
+    private static let blockAfter = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_BLOCK"].flatMap(Double.init)
+    private var blockScheduled = false
     private var chatStreams: [String: FakeSocket] = [:]
     private var snapshotSeq: Double = 1
     private let lock = NSLock()
@@ -1069,6 +1075,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
             }
             let paneID = params?["pane_id"]?.string ?? ""
+            // ALMA_DEV_HERDR_READ_MS=<ms>: each screen read takes that long, as over the relay.
+            if method == "pane.read", let ms = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_READ_MS"].flatMap(Int.init) {
+                try? await Task.sleep(for: .milliseconds(ms))
+            }
             if Self.echo, method == "agent.prompt", let pane = params?["target"]?.string, let text = params?["text"]?.string {
                 echo(text, pane: pane)
             }
@@ -1184,6 +1194,13 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         let socket = FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
         lock.withLock { events = socket }
         socket.push(archivedEvent())
+        if let after = Self.blockAfter, lock.withLock({ () -> Bool in defer { blockScheduled = true }; return !blockScheduled }) {
+            Task {
+                try? await Task.sleep(for: .seconds(after))
+                lock.withLock { echoStatus["p1"] = "blocked" }
+                pushSnapshot()
+            }
+        }
         return socket
     }
 
