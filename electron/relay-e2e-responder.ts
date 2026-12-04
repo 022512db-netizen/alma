@@ -13,6 +13,7 @@
 import WebSocket from 'ws';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
+import { ResponseWindow } from './relay-response-window';
 import { E2ESession } from '../src/lib/relayE2E/session';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
@@ -82,8 +83,11 @@ export function gzipsAnswer(asked: boolean, headers: Record<string, string>): bo
  * pong) waits behind them. A cellular phone saw its thread take 52 s, every
  * other request time out after 45 s and pongs come back over 10 s late, and
  * an `hcancel` came too late to stop bytes the relay already held.
+ *
+ * This is where the window starts and its floor; {@link ResponseWindow} widens
+ * it on a far link that does not queue.
  */
-export const RESPONSE_WINDOW_BYTES = 256 * 1024;
+export const RESPONSE_WINDOW_BYTES = ResponseWindow.MIN;
 
 /** An inner `hreq`; the session has already turned a base64 body into bytes. */
 interface HttpRequestFrame {
@@ -113,7 +117,7 @@ export class RelayE2EResponder {
     private approvalSockets = new Map<string, () => void>();
     private streamedBodies = new Map<string, StreamedBody>();
     /** Response body bytes sent that the phone has not acknowledged (see RESPONSE_WINDOW_BYTES). */
-    private unackedResponse = 0;
+    private window = new ResponseWindow();
     private windowWaiters: (() => void)[] = [];
     private destroyed = false;
     private drain: () => Promise<void>;
@@ -194,7 +198,7 @@ export class RelayE2EResponder {
 
     /** Until the phone has room for another chunk (always, with a phone that doesn't acknowledge). */
     private async waitForWindow(id: string): Promise<void> {
-        while (this.session.usesResponseWindow() && this.unackedResponse >= RESPONSE_WINDOW_BYTES && !this.destroyed && this.httpAborts.has(id)) {
+        while (this.session.usesResponseWindow() && !this.window.hasRoom() && !this.destroyed && this.httpAborts.has(id)) {
             await new Promise<void>(resolve => this.windowWaiters.push(resolve));
         }
     }
@@ -227,7 +231,7 @@ export class RelayE2EResponder {
             case 'hrack': {
                 const n = Number(frame.n);
                 if (!(n > 0)) break;
-                this.unackedResponse = Math.max(0, this.unackedResponse - n);
+                this.window.onAck(n);
                 this.wakeWindow();
                 break;
             }
@@ -334,7 +338,7 @@ export class RelayE2EResponder {
             await this.drain();
             if (this.destroyed || !this.httpAborts.has(id)) return false;
             const chunk = value.subarray(offset, offset + CHUNK_SIZE);
-            if (this.session.usesResponseWindow()) this.unackedResponse += chunk.byteLength;
+            if (this.session.usesResponseWindow()) this.window.onSent(chunk.byteLength);
             await this.session.sendFrame({ t: 'hchunk', id, b: chunk });
         }
         return true;

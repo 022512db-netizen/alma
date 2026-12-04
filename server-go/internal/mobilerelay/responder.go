@@ -28,7 +28,8 @@ const (
 	// smallBodyLimit: a streamed body for an in-process handler is gathered up to this.
 	smallBodyLimit = 64 * 1024
 	// ResponseWindowBytes is the response body in flight to a phone that
-	// acknowledges (`rw: 1`), over every request together.
+	// acknowledges (`rw: 1`), over every request together, at first and at
+	// least; responseWindow widens it on a far link that does not queue.
 	ResponseWindowBytes = 256 * 1024
 
 	HandoffApprovalPath   = "/api/handoff/tool-approvals"
@@ -84,7 +85,7 @@ type Responder struct {
 	httpAborts     map[string]*inflight
 	localSockets   map[string]*localSocket
 	bodies         map[string]*streamedBody
-	unackedResp    int
+	window         *responseWindow
 	windowChanged  chan struct{}
 	destroyedCtx   context.Context
 	destroyedClose context.CancelFunc
@@ -99,7 +100,7 @@ func NewResponder(cfg ResponderConfig) *Responder {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Responder{
 		cfg: cfg, httpAborts: map[string]*inflight{}, localSockets: map[string]*localSocket{},
-		bodies: map[string]*streamedBody{}, windowChanged: make(chan struct{}),
+		bodies: map[string]*streamedBody{}, windowChanged: make(chan struct{}), window: newResponseWindow(nil),
 		destroyedCtx: ctx, destroyedClose: cancel,
 	}
 	r.session = relaye2e.NewSession(relaye2e.Options{
@@ -216,7 +217,7 @@ func (r *Responder) wakeWindowLocked() {
 func (r *Responder) waitForWindow(ctx context.Context, id string, me *inflight) {
 	for {
 		r.mu.Lock()
-		if !r.session.UsesResponseWindow() || r.unackedResp < ResponseWindowBytes || r.destroyed || r.httpAborts[id] != me {
+		if !r.session.UsesResponseWindow() || r.window.hasRoom() || r.destroyed || r.httpAborts[id] != me {
 			r.mu.Unlock()
 			return
 		}
@@ -278,7 +279,7 @@ func (r *Responder) onInnerFrame(frame *jsonx.Object) {
 			return
 		}
 		r.mu.Lock()
-		r.unackedResp = max(0, r.unackedResp-int(n))
+		r.window.onAck(int(n))
 		r.wakeWindowLocked()
 		r.mu.Unlock()
 	case "hcancel":
@@ -472,7 +473,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 					return
 				}
 				if r.session.UsesResponseWindow() {
-					r.unackedResp += n
+					r.window.onSent(n)
 				}
 				r.mu.Unlock()
 				r.session.SendFrame(frameOf("t", "hchunk", "id", rawID, "b", append([]byte(nil), buf[:n]...)))
