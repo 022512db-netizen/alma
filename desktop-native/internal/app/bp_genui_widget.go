@@ -73,6 +73,9 @@ type bpgWidget struct {
 	height                               float32
 	forceArmed                           bool
 	loadingSince                         time.Time
+	// theme is what the page was last given: its document's, then each
+	// change pushed into it in place.
+	theme bpgThemeSnap
 }
 
 // bpgPhrases are LOADING_PHRASES with the "..." the box adds.
@@ -184,13 +187,15 @@ func bpgLoadingBox(c *ui.Context, p *theme.Palette, since time.Time) {
 // sync runs WidgetRenderer's effects for this frame's html and streaming.
 func (w *bpgWidget) sync(p *theme.Palette, streaming bool) {
 	a, html := w.a, w.html
+	t := a.bpgTheme(p)
 	if a.win != nil && w.view == nil && !w.creating && html != "" {
 		w.create()
 	}
 	// The first streaming update loads the shell document.
 	if streaming && html != "" && !w.shellInit {
 		w.shellInit, w.usedStreaming, w.scriptsRun, w.lastSent = true, true, false, ""
-		w.load(bpgShellDoc(a.bpgTheme(p)))
+		w.load(bpgShellDoc(t))
+		w.theme = t
 	}
 	if html != "" && w.loaded && w.usedStreaming {
 		switch {
@@ -219,7 +224,16 @@ func (w *bpgWidget) sync(p *theme.Palette, streaming bool) {
 	// Non-streaming: the complete document at once.
 	if html != "" && !w.usedStreaming && !streaming && html != w.fullHTML {
 		w.fullHTML, w.shellInit, w.scriptsRun = html, false, true
-		w.load(bpgFullDoc(html, a.bpgTheme(p)))
+		w.load(bpgFullDoc(html, t))
+		w.theme = t
+	}
+	// Light/dark (the system's, with the theme on System) or another
+	// theme reaches a loaded page in place, as the chat around it changes:
+	// its document kept the theme it was built with, so an SVG chart
+	// stayed in the old colours (Discord: starryard).
+	if w.loaded && w.view != nil && w.theme.vars != "" && w.theme != t {
+		w.theme = t
+		w.eval(bpgThemeJS(t))
 	}
 	// Force-show, armed once when the first html shows up.
 	if html != "" && !w.forceArmed {
@@ -563,7 +577,21 @@ var bpgSVGCSS = func() string {
 func bpgHead(t bpgThemeSnap) string {
 	// The page paints the chat background itself: on Windows the web views'
 	// layer sits over whatever the window showed before its first web view
-	// (the streaming text), and a transparent page shows that through its gaps.
+	// (the streaming text), and a transparent page shows that through its
+	// gaps (bpgThemeRules). The theme's own rules sit in a style of their
+	// own, which bpgThemeJS replaces when the theme changes.
+	attr := ` data-theme="light"`
+	if t.dark {
+		attr = ` data-theme="dark" class="dark"`
+	}
+	return "<!DOCTYPE html>\n<html" + attr + ">\n<head>\n<meta charset=\"utf-8\">\n" +
+		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<style>" +
+		bpgThemeCSS + bpgFormCSSHead + bpgSVGCSS + bpgFormCSSTail + "</style>\n<style id=\"alma-theme\">" + bpgThemeRules(t) + "</style>\n</head>\n"
+}
+
+// bpgThemeRules is the part of the head that follows the host theme: the
+// palette's variables, the page background and a retro theme's rules.
+func bpgThemeRules(t bpgThemeSnap) string {
 	css := t.vars + "\nhtml { background: var(--background); }\n"
 	switch t.retro {
 	case "win98":
@@ -575,13 +603,13 @@ func bpgHead(t bpgThemeSnap) string {
 	case "longhorn-dark":
 		css += bpgLonghornDarkCSS
 	}
-	attr := ` data-theme="light"`
-	if t.dark {
-		attr = ` data-theme="dark" class="dark"`
-	}
-	return "<!DOCTYPE html>\n<html" + attr + ">\n<head>\n<meta charset=\"utf-8\">\n" +
-		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<style>" +
-		bpgThemeCSS + bpgFormCSSHead + bpgSVGCSS + bpgFormCSSTail + css + "</style>\n</head>\n"
+	return css
+}
+
+// bpgThemeJS gives a loaded page theme t: the html tag's dark class and
+// data-theme, and the theme's rules.
+func bpgThemeJS(t bpgThemeSnap) string {
+	return fmt.Sprintf("(function(d,c){var r=document.documentElement;r.setAttribute('data-theme',d?'dark':'light');r.classList.toggle('dark',d);var s=document.getElementById('alma-theme');if(s)s.textContent=c;})(%t,%s)", t.dark, bpgJS(bpgThemeRules(t)))
 }
 
 // bpgShellNoMorph lets the shell show content before morphdom has come from
