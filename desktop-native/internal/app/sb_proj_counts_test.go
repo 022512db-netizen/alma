@@ -10,9 +10,10 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// The PROJECTS header shows how many projects and chats there are, as it
-// did before the Magpie side-nav dropped them (Discord: Lifesign); they
-// come up under the pointer.
+// The list's Add Project row shows how many projects and chats there are,
+// as the PROJECTS header did before the Magpie side-nav dropped them
+// (Discord: Lifesign); they come up under the pointer. The header itself
+// is gone (the user: "这一行有点丑"): only the retro tree keeps it.
 func TestSbProjectHeaderCounts(t *testing.T) {
 	s := func(v string) *string { return &v }
 	a, _ := liveApp()
@@ -40,9 +41,15 @@ func TestSbProjectHeaderCounts(t *testing.T) {
 	if a.sb.proj.projects != 2 || a.sb.proj.total != 7 {
 		t.Fatalf("counts %d / %d, want 2 / 7", a.sb.proj.projects, a.sb.proj.total)
 	}
-	hdr, ok := tt.Find("Projects")
+	if _, ok := tt.Find("Projects"); ok {
+		t.Fatalf("the PROJECTS header is back; texts: %q", tt.Texts())
+	}
+	hdr, ok := tt.Find("Add Project")
 	if !ok {
-		t.Fatalf("no Projects header; texts: %q", tt.Texts())
+		t.Fatalf("no Add Project row; texts: %q", tt.Texts())
+	}
+	if last, ok := tt.Find("Chat 6"); !ok || last.Y > hdr.Y {
+		t.Fatalf("Add Project at y %.1f is not under the last chat (%v); texts: %q", hdr.Y, last, tt.Texts())
 	}
 	tt.Move(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
 	for i := 0; i < 20; i++ {
@@ -51,7 +58,7 @@ func TestSbProjectHeaderCounts(t *testing.T) {
 	}
 	slash, ok := tt.Find("/")
 	if !ok {
-		t.Fatalf("the PROJECTS header has no counts; texts: %q", tt.Texts())
+		t.Fatalf("the Add Project row has no counts; texts: %q", tt.Texts())
 	}
 	onRow := func(s string) bool {
 		for _, r := range tt.FindAll(s) {
@@ -62,6 +69,6 @@ func TestSbProjectHeaderCounts(t *testing.T) {
 		return false
 	}
 	if !onRow("2") || !onRow("7") {
-		t.Fatalf("the header row does not read 2 / 7; texts: %q", tt.Texts())
+		t.Fatalf("the Add Project row does not read 2 / 7; texts: %q", tt.Texts())
 	}
 }

@@ -59,6 +59,7 @@ const (
 	sbPKFold
 	sbPKEmpty
 	sbPKIdleFold // ux25_idleproj.go
+	sbPKAdd      // the Add Project row at the list's end
 )
 
 // sbProjItem is one row of the flattened, virtualized list.
@@ -525,11 +526,19 @@ func (a *App) sbProjBuild() {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
 		}
 	}
+	if !w3On() { // the retro tree keeps its PROJECTS header and its button
+		// g past the groups: no project's sticky header or motion is its.
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKAdd, ""}, kind: sbPKAdd, g: len(groups)})
+	}
 	for i := range items { // .nav-sub's margin under each project
-		if items[i].kind == sbPKIdleFold {
+		if items[i].kind == sbPKIdleFold || items[i].kind == sbPKAdd {
 			continue
 		}
-		items[i].last = i+1 == len(items) || items[i+1].kind == sbPKHeader || items[i+1].kind == sbPKIdleFold
+		next := sbPKAdd
+		if i+1 < len(items) {
+			next = items[i+1].kind
+		}
+		items[i].last = next == sbPKHeader || next == sbPKIdleFold || next == sbPKAdd
 	}
 	s.proj.groups = groups
 	s.projItems = items
@@ -661,7 +670,11 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 					a.sbPersonalCard(c, p)  // sidebar_personal.go
 					a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
 					a.sbPinnedSection(c, p)
-					a.sbProjHeader(c, p)
+					if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list
+						a.sbProjHeader(c, p)
+					} else {
+						ui.Box(c).Height(3.25).Shrink(0) // the header's mb, which the scroller's -mt takes back
+					}
 				}
 				g := &s.projGlide
 				g.wash = true              // .nav-hl under .nav-sub rows
@@ -925,7 +938,8 @@ func (a *App) sbPinMenu(c *ui.Context, p *theme.Palette) {
 }
 
 // sbProjHeader is PROJECTS with the hover Add Project button, and the
-// project / thread counts.
+// project / thread counts: the retro Explorer tree's root only; the other
+// themes end the list with sbProjAddView instead.
 func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
 	hdr := ui.Row(c.Key("sbProjHdr")).Height(w3Num(24, 26)).Shrink(0).Margin(0, 0, w3Num(2, 3.25), 0).PaddingX(w3Num(8, 6.5)).AlignItems(ui.Center)
@@ -979,6 +993,54 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 	})
 }
 
+// sbProjAddView is the list's last row, where the next project would go:
+// Add Project, laid out as a project's header (the folder-plus where a
+// project's folder is, the name's place and size), quieter until the
+// pointer comes. It took over from the PROJECTS header, a label over a
+// list whose folders already say what it is (the user: "这一行有点丑").
+// The project and chat counts the header showed under the pointer wait
+// here the same way (Discord: Lifesign). Dropping a folder on the
+// sidebar adds one too (w8_dnd.go).
+func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	label := i18n.T("workspace.addWorkspace", "Add Project")
+	ui.Box(c.Key(sbProjItemKey{sbPKAdd, ""})).Padding(0, 0, 3.25, 0).Children(func() {
+		b := ui.ButtonBase(c.Key("sbAddProj")).Height(mgRowH).Radius(mgRowRadius).PaddingX(6.5).Gap(8).AlignItems(ui.Center).Label(label)
+		hov := b.Hovered()
+		b.Border(1, ui.Color{})
+		if hov {
+			b.Background(sbHoverFill(p))
+		}
+		b.Transition(colorFade(200 * time.Millisecond))
+		fg := p.MutedForeground.Alpha(0.75)
+		if hov {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		b.Children(func() {
+			ui.Box(c).Size(18, 18).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, luFolderPlus).Size(13, 13).TextColor(fg)
+			})
+			ui.Text(c, label).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).TextColor(fg)
+			ui.Spacer(c)
+			cnt := ui.Row(c.Key("sbProjCounts")).Gap(3.25).AlignItems(ui.Center).Shrink(0)
+			o := float32(0)
+			if hov {
+				o = 1
+			}
+			cnt.Opacity(fadeValue(cnt, sbHoverKey{}, o, 200*time.Millisecond))
+			cnt.Children(func() {
+				sbCountBadge(c, p, strconv.Itoa(s.proj.projects), p.MutedForeground)
+				ui.Text(c, "/").FontSize(10).LineHeight(1.43).TextColor(p.MutedForeground)
+				sbCountBadge(c, p, strconv.Itoa(s.proj.total), p.MutedForeground)
+			})
+		})
+		if b.Clicked() {
+			a.sbAddProject()
+		}
+	})
+}
+
 // sbProjSelectBand is the selection toolbar: N selected, Delete, X.
 func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 	n := 0
@@ -1005,6 +1067,10 @@ func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 
 func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	s := &a.sb
+	if it.kind == sbPKAdd {
+		a.sbProjAddView(c, p)
+		return
+	}
 	if it.g >= len(s.proj.groups) {
 		return
 	}

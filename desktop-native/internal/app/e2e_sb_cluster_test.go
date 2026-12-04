@@ -59,6 +59,9 @@ func TestE2ESbClusterRight(t *testing.T) {
 	if d := pen.X + pen.W - (sw.X + sw.W); math.Abs(float64(d)) > 0.5 {
 		t.Fatalf("new chat ends at %.1f, the switch at %.1f", pen.X+pen.W, sw.X+sw.W)
 	}
-	l, r := sbTextInsets(x.tt, x.a.sb.width, "Projects", "1m")
+	// The list's left edge: Add Project's folder-plus, where the PROJECTS
+	// header's text began (its 18 slot and 8 gap before the words).
+	l, r := sbTextInsets(x.tt, x.a.sb.width, "Add Project", "1m")
+	l -= 18 + 8
 	sbCheckInsets(t, "Alma", l, r)
 }
