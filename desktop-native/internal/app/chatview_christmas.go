@@ -336,6 +336,9 @@ type cvSnowAccum struct {
 	w, h       float32 // CSS px
 	bumps      []float32
 	lip        []float32 // piling-rounded: how far the snow's front hangs over the edge
+	shade      ui.Path   // piling-rounded: its face below the lit top, in shadow
+	shadeGrad  ui.LinearGradient
+	shadeStop  [2]ui.GradientStop
 	shadow     ui.Path
 	body       ui.Path
 	drapes     ui.Path
@@ -416,13 +419,10 @@ func (s *cvSnowAccum) paintLocal() {
 	pt.FillPathGradient(&s.body, s.bodyGrad)
 	if s.variant == cvSnowPilingRounded {
 		pt.FillPathGradient(&s.drapes, s.bodyGrad)
+		pt.FillPathGradient(&s.shade, s.shadeGrad)
 	}
 	if s.sparkles {
-		glint := ui.RGBA(255, 255, 255, 0.9)
-		if s.variant == cvSnowPilingRounded && !s.dark {
-			glint = ui.RGBA(150, 185, 230, 0.85)
-		}
-		pt.FillPath(&s.dots, glint)
+		pt.FillPath(&s.dots, ui.RGBA(255, 255, 255, 0.9))
 	}
 }
 
@@ -526,15 +526,18 @@ func (s *cvSnowAccum) build() {
 		br := min(s.radius, (width-8)/2)
 		left, right, top := 4+br, width-4-br, float32(14)
 		if s.dark {
-			s.shadowStop = [2]ui.GradientStop{{Color: cvRGBA(0, 0, 0, 0.35), At: 0}, {Color: cvRGBA(0, 0, 0, 0.35), At: 1}}
-			s.bodyStop = [4]ui.GradientStop{{Color: cvRGBA(246, 249, 253, 1), At: 0}, {Color: cvRGBA(238, 243, 250, 1), At: 0.5}, {Color: cvRGBA(214, 224, 238, 1), At: 0.85}, {Color: cvRGBA(196, 208, 226, 1), At: 1}}
+			s.shadowStop = [2]ui.GradientStop{{Color: cvRGBA(0, 0, 0, 0.3), At: 0}, {Color: cvRGBA(0, 0, 0, 0.3), At: 1}}
+			s.bodyStop = [4]ui.GradientStop{{Color: cvRGBA(250, 252, 255, 1), At: 0}, {Color: cvRGBA(246, 249, 253, 1), At: 0.5}, {Color: cvRGBA(240, 245, 251, 1), At: 0.85}, {Color: cvRGBA(236, 242, 250, 1), At: 1}}
+			s.shadeStop = [2]ui.GradientStop{{Color: cvRGBA(196, 210, 232, 0), At: 0}, {Color: cvRGBA(178, 196, 226, 1), At: 1}}
 		} else {
-			s.shadowStop = [2]ui.GradientStop{{Color: cvRGBA(96, 116, 146, 0.26), At: 0}, {Color: cvRGBA(96, 116, 146, 0.26), At: 1}}
-			s.bodyStop = [4]ui.GradientStop{{Color: cvRGBA(255, 255, 255, 1), At: 0}, {Color: cvRGBA(252, 253, 255, 1), At: 0.5}, {Color: cvRGBA(232, 238, 247, 1), At: 0.85}, {Color: cvRGBA(214, 223, 236, 1), At: 1}}
+			s.shadowStop = [2]ui.GradientStop{{Color: cvRGBA(128, 150, 186, 0.2), At: 0}, {Color: cvRGBA(128, 150, 186, 0.2), At: 1}}
+			s.bodyStop = [4]ui.GradientStop{{Color: cvRGBA(255, 255, 255, 1), At: 0}, {Color: cvRGBA(255, 255, 255, 1), At: 0.5}, {Color: cvRGBA(251, 252, 255, 1), At: 0.85}, {Color: cvRGBA(247, 250, 254, 1), At: 1}}
+			s.shadeStop = [2]ui.GradientStop{{Color: cvRGBA(214, 225, 241, 0), At: 0}, {Color: cvRGBA(200, 214, 236, 1), At: 1}}
 		}
 		s.bodyGrad = ui.LinearGradient{Angle: 180, Stops: s.bodyStop[:]}
+		s.shadeGrad = ui.LinearGradient{Angle: 180, Stops: s.shadeStop[:]}
 		span := right - left
-		n := max(int(math.Ceil(float64(span/4))), 2)
+		n := max(int(math.Ceil(float64(span/2))), 2)
 		if len(s.bumps) != n+1 || len(s.lip) != n+1 {
 			s.bumps, s.lip = cvSnowDrifts(span, n)
 		}
@@ -548,7 +551,7 @@ func (s *cvSnowAccum) build() {
 			// a little more downward (the contact shadow on the input).
 			up, dy := float32(0), float32(0)
 			if layer == 0 {
-				up, dy = -0.6*s.scale, 1.5*s.scale
+				up, dy = -0.5*s.scale, 1.2*s.scale
 			}
 			x0, y0, _ := at(0)
 			pth.MoveTo(x0, top+dy).LineTo(x0, y0+up)
@@ -570,6 +573,31 @@ func (s *cvSnowAccum) build() {
 		s.shadowGrad.Stops = nil
 		s.shadowGrad.From, s.shadowGrad.To = s.shadowStop[0].Color, s.shadowStop[1].Color
 		s.shadowGrad.Start, s.shadowGrad.End = 0, 1
+		// The light comes from above: the top is lit, and from a little
+		// below it the snow curves away into a cool shade down its front.
+		// The shade's upper edge follows the top, a third of the way down.
+		shade := s.shade.Reset()
+		term := func(i int) (x, y float32) {
+			x, yt, _ := at(i)
+			return x, yt + (top-yt)*0.35
+		}
+		x0, y0 := term(0)
+		shade.MoveTo(x0, y0)
+		for i := 1; i < n; i++ {
+			x, y := term(i)
+			x1, y1 := term(i + 1)
+			shade.QuadTo(x, y, (x+x1)/2, (y+y1)/2)
+		}
+		xn, yn := term(n)
+		_, _, ln := at(n)
+		shade.LineTo(xn, yn).LineTo(xn, ln)
+		for i := n - 1; i > 0; i-- {
+			x, _, l := at(i)
+			x1, _, l1 := at(i - 1)
+			shade.QuadTo(x, l, (x+x1)/2, (l+l1)/2)
+		}
+		_, _, l0 := at(0)
+		shade.LineTo(x0, l0).Close()
 		// Over each rounded corner the snow rolls down the curve as a
 		// crescent: 2px thick at the top, thinning to nothing at the side.
 		// Its outer edge is a circle 1px bigger than the corner's, its
@@ -580,12 +608,16 @@ func (s *cvSnowAccum) build() {
 		cvArc(cvArc(dr.MoveTo(right-t, top-2*t), right-t, top+br-t, br+t, -0.5*math.Pi, 0),
 			right, top+br, br, 0, -0.5*math.Pi).Close()
 		if s.sparkles {
-			// A few glints in the snow's upper half.
-			for i := 0; i < 14; i++ {
+			// A few glints, white points in the shaded front where they
+			// show.
+			for i := 0; i < 10; i++ {
 				j := min(int(rnd()*float32(n+1)), n)
-				x, y, _ := at(j)
+				x, y, l := at(j)
 				d := top - y
-				dots.Circle(x, y+d*(0.15+rnd()*0.45), rnd()*0.5+0.35)
+				if d < 3*s.scale {
+					continue
+				}
+				dots.Circle(x, y+d*0.55+(l-y-d*0.55)*rnd()*0.6, (rnd()*0.25+0.3)*s.scale)
 			}
 		}
 	}
@@ -599,11 +631,12 @@ func (s *cvSnowAccum) build() {
 	}
 }
 
-// cvSnowDrifts lays out piling-rounded snow over span px in n steps: the
-// height of its top and how far its front hangs over the edge at each,
-// in px at scale 1. A thin even layer carries three or more drifts of
-// different widths and heights; it thins to 2px at both ends, where it
-// rolls on over the corners.
+// cvSnowDrifts lays out piling-rounded snow over span px in n steps, in
+// px at scale 1: the height of its top and how far its front hangs over
+// the edge at each step. A thin layer carries three or more drifts of
+// different sizes and soft lumps of uneven size and spacing, the way
+// fallen snow settles: never a smooth tube, never sharp. It thins to 2px
+// at both ends, where it rolls on over the corners.
 func cvSnowDrifts(span float32, n int) (top, lip []float32) {
 	rnd := rand.Float64
 	top, lip = make([]float32, n+1), make([]float32, n+1)
@@ -612,27 +645,54 @@ func cvSnowDrifts(span float32, n int) (top, lip []float32) {
 	for i := range drifts {
 		drifts[i] = bump{rnd() * float64(span), 28 + rnd()*72, 1.5 + rnd()*4.5}
 	}
+	// Lumps: narrow, of uneven size and spacing, some in clusters.
+	var lumps []bump
+	for x := rnd() * 12; x < float64(span); x += 5 + rnd()*rnd()*30 {
+		lumps = append(lumps, bump{x, 2.5 + rnd()*4, 0.3 + rnd()*0.9})
+	}
 	drips := make([]bump, 2+int(span/150))
 	for i := range drips {
 		drips[i] = bump{rnd() * float64(span), 5 + rnd()*10, 0.8 + rnd()*1.8}
 	}
-	phase := rnd() * 6
+	// Value noise: random heights on a lattice, eased in between.
+	lattice := func(step float64) func(x float64) float64 {
+		v := make([]float64, int(float64(span)/step)+3)
+		for i := range v {
+			v[i] = rnd()*2 - 1
+		}
+		return func(x float64) float64 {
+			f := x / step
+			i := int(f)
+			t := f - float64(i)
+			t = t * t * (3 - 2*t)
+			return v[i]*(1-t) + v[i+1]*t
+		}
+	}
+	coarse, front := lattice(16), lattice(8)
+	smooth := func(x float64) float64 {
+		t := math.Min(math.Min(x, float64(span)-x)/56, 1)
+		return t * t * (3 - 2*t)
+	}
 	for i := 0; i <= n; i++ {
 		x := float64(span) * float64(i) / float64(n)
-		h := 2.8 + 0.3*math.Sin(x/11+phase) + 0.12*math.Sin(x/5.3+phase*2)
+		h := 2.6 + 0.6*coarse(x)
 		for _, d := range drifts {
 			u := (x - d.c) / d.w
 			h += d.h * math.Exp(-u*u)
 		}
-		l := 0.6
+		for _, d := range lumps {
+			if u := (x - d.c) / d.w; u > -3 && u < 3 {
+				h += d.h * math.Exp(-u*u)
+			}
+		}
+		l := 0.6 + 0.3*front(x)
 		for _, d := range drips {
 			u := (x - d.c) / d.w
 			l += d.h * math.Exp(-u*u)
 		}
-		t := math.Min(math.Min(x, float64(span)-x)/24, 1)
-		t = t * t * (3 - 2*t) // smoothstep
-		top[i] = float32(math.Min(2+(h-2)*t, 10))
-		lip[i] = float32(l * t)
+		t := smooth(x)
+		top[i] = float32(math.Min(2+(math.Max(h, 1.2)-2)*t, 10))
+		lip[i] = float32(math.Max(l, 0.2) * t)
 	}
 	return top, lip
 }

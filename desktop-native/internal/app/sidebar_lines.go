@@ -37,10 +37,6 @@ var (
 	sbSplitPartnerLine   func(a *App, c *ui.Context, p *theme.Palette, threadID string)
 	sbSplitUngroupButton func(a *App, c *ui.Context, p *theme.Palette, threadID string, rowHovered bool, iconSize float32) bool
 	sbUpdateBadgeButton  func(a *App, c *ui.Context, p *theme.Palette)
-	// sbSnowAccumulation is PersistentSidebar's SnowAccumulation, drawn
-	// into the box it is given: a.cvSnowAccumulation(c, p, "sidebar",
-	// cvSnowPilingRounded, borderRadius, 0.55, false).
-	sbSnowAccumulation func(a *App, c *ui.Context, p *theme.Palette, borderRadius float32) ui.Element
 )
 
 var (
@@ -267,23 +263,4 @@ func sbLocaleString(t time.Time) string {
 		return t.Format("2006/1/2 15:04:05")
 	}
 	return t.Format("1/2/2006, 3:04:05 PM")
-}
-
-// sbSnow is PersistentSidebar's snow over the card's top edge: absolute
-// at top m-2.5 − 14, left m-2.5 − 2, right −11 past the layer (the card's
-// width plus its m-2.5), 42 tall, click-through, over the card. The
-// radius tracks the card's 26px − m-2.5 corner.
-func (a *App) sbSnow(c *ui.Context, p *theme.Palette, op float32) {
-	if sbSnowAccumulation == nil || !a.sidebarShown {
-		return
-	}
-	left := float32(sidebarMargin - 2)
-	box := ui.Box(c.Key("sbSnow")).Absolute().Left(left).Top(sidebarMargin - 14).
-		Width(a.sb.width + 11 - left).Height(42).PassThrough()
-	if op < 1 {
-		box.Opacity(op)
-	}
-	box.Children(func() {
-		sbSnowAccumulation(a, c, p, n1WindowCardRadius()) // n1: c1aaeb42 (was 26-sidebarMargin)
-	})
 }

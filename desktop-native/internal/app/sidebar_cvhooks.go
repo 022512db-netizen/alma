@@ -7,8 +7,7 @@ import (
 )
 
 // The sidebar's hooks into the chat chrome: the split panes
-// (chatview_split.go), the Update Badge (chatview_updater.go) and the
-// Christmas snow (chatview_christmas.go).
+// (chatview_split.go) and the Update Badge (chatview_updater.go).
 func init() {
 	sbSplitPartners = (*App).cvSplitPartners
 	sbSplitUngroupLabel = (*App).cvSplitUngroupLabel
@@ -18,7 +17,4 @@ func init() {
 		return a.cvSplitUngroupButton(c, p, id, hovered, iconSize)
 	}
 	sbUpdateBadgeButton = func(a *App, c *ui.Context, p *theme.Palette) { a.cvUpdateBadgeButton(c, p) }
-	sbSnowAccumulation = func(a *App, c *ui.Context, p *theme.Palette, borderRadius float32) ui.Element {
-		return a.cvSnowAccumulation(c, p, "sidebar", cvSnowPilingRounded, borderRadius, 0.55, false)
-	}
 }

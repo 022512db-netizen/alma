@@ -18,8 +18,7 @@ import (
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
-	a.ux3Begin() // ⌘1–9 (ux3_jump.go)
-	defer a.sbSnow(c, p, op)
+	a.ux3Begin()   // ⌘1–9 (ux3_jump.go)
 	if a.hdsOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.hdsSidebar(c, p, op)
 		return
