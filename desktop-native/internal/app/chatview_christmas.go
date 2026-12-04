@@ -694,7 +694,13 @@ func cvSnowDrifts(span float32, n int) (top, lip []float32) {
 			l += d.h * math.Exp(-u*u)
 		}
 		t := smooth(x)
-		top[i] = float32(math.Min(2+(math.Max(h, 1.2)-2)*t, 10))
+		// Soft ceiling: past 7px a drift eases toward 10px instead of
+		// being sheared flat by a hard cap.
+		v := 2 + (math.Max(h, 1.2)-2)*t
+		if v > 7 {
+			v = 7 + 3*(1-math.Exp(-(v-7)/3))
+		}
+		top[i] = float32(v)
 		thick := math.Min(math.Max((float64(top[i])-3)/4, 0), 1)
 		lip[i] = float32((0.3 + 0.1*front(x) + l*thick) * t)
 	}
