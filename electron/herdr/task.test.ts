@@ -50,6 +50,8 @@ function fakeDeps(
         promptResult?: unknown;
         /** The Enter (counting from 1) after which the pane starts working; 0: never. */
         startsOnEnter?: number;
+        /** pane.process_info has the shell in front: the agent quit. */
+        shellInFront?: boolean;
     } = {}
 ) {
     const snap = snapshot();
@@ -72,6 +74,8 @@ function fakeDeps(
                 return { workspace: { workspace_id: 'w7' }, root_pane: { pane_id: 'w7:p1' } };
             }
             if (method === 'pane.read') return { read: { text: options.screen ?? '' } };
+            if (method === 'pane.process_info' && options.shellInFront !== undefined)
+                return { process_info: { shell_pid: 100, foreground_process_group_id: options.shellInFront ? 100 : 200 } };
             if (method === 'pane.send_keys' && options.startsOnEnter !== undefined) {
                 enters++;
                 if (enters === options.startsOnEnter) {
@@ -269,6 +273,31 @@ describe('sendTask', () => {
         };
         await sendTask(deps, { text: 'go', pane: 'w2:p1' });
         expect(calls.map(c => c.method)).toEqual(['agent.prompt']);
+    });
+
+    it('fails a new chat whose agent quit at once, and types nothing into its shell (X: @shenggxhz)', async () => {
+        const screen = ['me@mac alma % claude', 'Error: Cannot find module @anthropic-ai/claude-code/cli.js', 'me@mac alma % '].join('\n');
+        const { deps, calls } = fakeDeps({ notReadyTimes: 1_000, shellInFront: true, screen });
+        await expect(sendTask(deps, { text: 'add rss', workspace: 'alma' })).rejects.toMatchObject({
+            code: 'start_failed',
+            message: expect.stringMatching(/w2:p9[\s\S]*Cannot find module/),
+        });
+        const methods = calls.map(c => c.method);
+        expect(methods).not.toContain('pane.send_text');
+        // Found out within seconds, not after the minute an agent gets to settle.
+        expect(methods.filter(m => m === 'agent.prompt').length).toBeLessThan(10);
+    });
+
+    it('fails a new chat whose agent herdr dropped as gone, instead of pasting into the shell', async () => {
+        const { deps, calls } = fakeDeps({ promptError: new HerdrRpcError('invalid', 'w2:p9 is not an active named agent'), shellInFront: true });
+        await expect(sendTask(deps, { text: 'add rss', workspace: 'alma' })).rejects.toMatchObject({ code: 'start_failed' });
+        expect(calls.map(c => c.method)).not.toContain('pane.send_text');
+    });
+
+    it('still pastes into a new chat whose agent is running but unnamed', async () => {
+        const { deps, calls } = fakeDeps({ promptError: new HerdrRpcError('invalid', 'w2:p9 is not an active named agent'), shellInFront: false });
+        await sendTask(deps, { text: 'add rss', workspace: 'alma' });
+        expect(calls.map(c => c.method)).toContain('pane.send_text');
     });
 
     it('reports a new agent stuck on its trust screen as blocked, and types nothing into it', async () => {

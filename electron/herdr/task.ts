@@ -260,6 +260,46 @@ async function confirmStarted(deps: TaskDeps, pane: string, sent: unknown): Prom
     );
 }
 
+/**
+ * Whether the shell is in front in a pane again, as when the agent just
+ * started there quit (an install that exits at once). Unknown, as with an
+ * older herdr, is no.
+ */
+async function shellInFront(deps: TaskDeps, pane: string): Promise<boolean> {
+    try {
+        const r = (await deps.call('pane.process_info', { pane_id: pane }, 3_000)) as {
+            process_info?: { shell_pid?: number; foreground_process_group_id?: number };
+        } | null;
+        const p = r?.process_info;
+        return !!p?.shell_pid && p.foreground_process_group_id === p.shell_pid;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * A new chat whose agent quit as soon as it started has only its shell
+ * left: pasting the task there types it in as commands, and the chat looks
+ * opened though nothing works on the task (X: @shenggxhz — Claude Code,
+ * half installed, exited at once and the task went into zsh). Say so, with
+ * what the agent printed, instead.
+ */
+async function failIfAgentQuit(deps: TaskDeps, pane: string): Promise<void> {
+    if (!(await shellInFront(deps, pane))) return;
+    const last = (await screenText(deps, pane))
+        .split('\n')
+        .map(l => l.trimEnd())
+        .filter(Boolean)
+        .slice(-8)
+        .join('\n');
+    throw new HerdrRpcError(
+        'start_failed',
+        `the agent in ${pane} quit as soon as it started, so the task was not sent (it would have gone into the shell). ` +
+            (last ? `Its terminal shows:\n${last}\n` : '') +
+            `Tell the user, and check that the agent runs in a terminal; or open the chat with another agent (--agent codex, pi or agy)`
+    );
+}
+
 async function prompt(deps: TaskDeps, target: string, pane: string, text: string, waitReady: boolean): Promise<void> {
     for (let waited = 0; ; waited += 500) {
         // A new agent: never type into its trust screen (checked before each try,
@@ -281,13 +321,18 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
             const notReady = err instanceof HerdrRpcError && (err.code === 'agent_not_ready' || (err.code === 'unavailable' && /still starting/.test(message)));
             if (waitReady && (notReady || (err instanceof HerdrRpcError && err.code === 'agent_blocked'))) await failIfTrustPrompt(deps, pane);
             if (notReady && waitReady && waited < PROMPT_SETTLE_MS) {
+                // An agent that quit is never ready: say so now, not in a minute.
+                if (waited > 0 && waited % 2_000 === 0) await failIfAgentQuit(deps, pane);
                 await deps.sleep(500);
                 continue;
             }
             // An agent herdr didn't start itself, one it never saw become ready,
             // or a herdr before 0.7.5, which has no agent.prompt ("invalid
             // request: unknown variant `agent.prompt`").
-            if (notReady || /not an active named agent|unknown variant/.test(message)) return paste(deps, pane, text);
+            if (notReady || /not an active named agent|unknown variant/.test(message)) {
+                if (waitReady) await failIfAgentQuit(deps, pane);
+                return paste(deps, pane, text);
+            }
             if (err instanceof HerdrRpcError && err.code === 'agent_blocked') {
                 throw new HerdrRpcError('agent_blocked', 'that chat is waiting on the user; answer it first, or open a new chat');
             }
