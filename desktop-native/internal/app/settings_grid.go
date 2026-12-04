@@ -239,17 +239,16 @@ const (
 	sgTabRadius  = 4  // a tab's corners: sgTabsRadius - sgTabsPad
 
 	// Boxes inside a card.
-	sgNotePad      = 10 // a notice inside or under a card (an error, a hint): its padding
-	sgNoteRadius   = 6  // its corners
-	sgNoteIconY    = 2  // its icon's drop, so the icon sits on the first line
-	sgNestPad      = 10 // a box nested in a card (a hook's rule, an expanded detail): its padding
-	sgNestGap      = 8  // the pieces inside it
-	sgNestRadius   = 6  // its corners
-	sgTilePad      = 8  // a small bordered tile in a card (a stat, a permission, a session)
-	sgSwatchGap    = 10 // the theme tiles of the Color Scheme grid
-	sgSwatchPad    = 10 // a theme tile's inside
-	sgSwatchY      = 6  // the lines of a theme tile
-	sgSwatchBadgeY = 16 // room above a theme tile's swatches for the badge over them
+	sgNotePad    = 10 // a notice inside or under a card (an error, a hint): its padding
+	sgNoteRadius = 6  // its corners
+	sgNoteIconY  = 2  // its icon's drop, so the icon sits on the first line
+	sgNestPad    = 10 // a box nested in a card (a hook's rule, an expanded detail): its padding
+	sgNestGap    = 8  // the pieces inside it
+	sgNestRadius = 6  // its corners
+	sgTilePad    = 8  // a small bordered tile in a card (a stat, a permission, a session)
+	sgSwatchGap  = 10 // the theme tiles of the Color Scheme grid
+	sgSwatchPad  = 10 // a theme tile's inside
+	sgSwatchY    = 6  // the lines of a theme tile
 
 	// Small buttons.
 	sgButtonIconPadX = 8  // a small button's sides when it leads with an icon

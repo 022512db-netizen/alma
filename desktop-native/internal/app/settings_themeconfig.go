@@ -755,12 +755,14 @@ func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, s
 func tcPluginCard(c *ui.Context, p *theme.Palette, t api.PluginTheme, selected bool) ui.Element {
 	card := tcCardBase(c, p, selected)
 	return card.Label(t.DisplayName).Children(func() {
-		ui.Row(c).Absolute().Top(6.5).Left(6.5).Gap(sgTight).AlignItems(ui.Center).Padding(sgChipPadY, sgTight).
+		// The badge sits in the flow above the swatches, a line's gap
+		// below it: placed absolutely it overlapped their top edge.
+		ui.Row(c).AlignSelf(ui.Start).Gap(sgTight).AlignItems(ui.Center).Padding(sgChipPadY, sgTight).Margin(0, 0, sgSwatchY, 0).
 			Radius(radiusSm).Background(p.Muted.Alpha(0.8)).PassThrough().Children(func() {
 			ui.Icon(c, siTcPlug).Size(8.125, 8.125).TextColor(p.MutedForeground)
 			ui.Text(c, i18n.T("settings.themeUi.pluginBadge", "Plugin")).FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground)
 		})
-		tcSwatches(c, t.PreviewColors, ui.RGBA(0, 0, 0, 0.1), sgSwatchBadgeY)
+		tcSwatches(c, t.PreviewColors, ui.RGBA(0, 0, 0, 0.1), 0)
 		tcCardName(c, p, t.DisplayName)
 		if t.Author != "" {
 			ui.Text(c, i18n.T("settings.themeUi.byAuthor", "by {{author}}", "author", t.Author)).
