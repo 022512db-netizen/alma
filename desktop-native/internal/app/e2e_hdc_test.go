@@ -64,6 +64,10 @@ var hdcE2ELead bool
 // follows the route and hdcSelection reads the registry, no stand-in.
 var hdcE2ERealSel bool
 
+// hdcE2EChatPage, when set, answers /api/herdr/chat first (nil: the
+// fixture's page): older pages, a paged session.
+var hdcE2EChatPage func(*http.Request) any
+
 // hdcE2EMux adds routes to the fake host.
 var hdcE2EMux func(*http.ServeMux)
 
@@ -124,6 +128,12 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 		}
 	}
 	mux.HandleFunc("/api/herdr/chat", func(w http.ResponseWriter, r *http.Request) {
+		if hdcE2EChatPage != nil {
+			if v := hdcE2EChatPage(r); v != nil {
+				write(w, v)
+				return
+			}
+		}
 		if c, ok := fx.Chats[r.URL.Query().Get("pane")]; ok && r.URL.Query().Get("before") == "" {
 			write(w, c)
 			return

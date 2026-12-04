@@ -434,8 +434,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				a.hdcCiteTick(c, ps) // hdc_cite.go
 			})
 			a.hdcToBottom(c, p, ps)
-			a.hdcTimeline(c, p, ps, all, wrap) // hdc_timeline.go
-			a.hdcFindBar(c, p, ps, all)        // hdc_find.go
+			a.hdcTimeline(c, p, s.store, &st, ps, all, wrap) // hdc_timeline.go
+			a.hdcFindBar(c, p, ps, all)                      // hdc_find.go
 		})
 		a.hdcQuoteBar(c, p, s, ps, wrap.Bounds()) // hdc_quote.go
 		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).Padding(0, botR, 0, botL).Children(func() {
