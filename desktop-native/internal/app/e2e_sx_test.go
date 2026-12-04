@@ -96,3 +96,34 @@ func TestE2ESxDates(t *testing.T) {
 		pjSettle(p, t, tt, 300*time.Millisecond)
 	}
 }
+
+// TestE2ESxFooterFits: on a narrow sidebar with Settings open and an
+// update downloaded, the footer's pills are their icons, so none runs past
+// the sidebar; a wide one shows their labels (Discord: humorce).
+func TestE2ESxFooterFits(t *testing.T) {
+	x := sbmoE2E(t)
+	t.Cleanup(func() { aboutUpd = aboutUpdate{} })
+	aboutUpd = aboutUpdate{status: "update-downloaded", version: "9.9.9"}
+	x.a.settingsOpen = true
+	defer func() { x.a.settingsOpen = false }()
+	w0 := x.a.sb.width
+	defer func() { x.a.sb.width = w0 }()
+	for _, mode := range []string{"simple", "project"} {
+		x.setMode(mode, nil)
+		x.a.navigate("")
+		x.a.sb.width = 220
+		x.reset()
+		x.shot("light-sx-footer-narrow-" + mode)
+		// The icon keeps the label as its name, so the pill's width tells
+		// an icon from a labelled pill.
+		if r, ok := x.tt.Find("Restart to update"); !ok || r.W > 40 || r.X+r.W > 220 {
+			t.Fatalf("%s at 220: the update pill is %+v (found %v), want an icon inside the sidebar", mode, r, ok)
+		}
+		x.a.sb.width = 420
+		x.reset()
+		x.shot("light-sx-footer-wide-" + mode)
+		if r, ok := x.tt.Find("Restart to update"); !ok || r.W < 80 {
+			t.Fatalf("%s at 420: the update pill is %+v (found %v), want its label", mode, r, ok)
+		}
+	}
+}

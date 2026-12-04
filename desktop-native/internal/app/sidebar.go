@@ -65,10 +65,11 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // sbFooterPad is the footer with its mode's padding and top border (a
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
-	row := ui.Row(c).Shrink(0).Padding(pad...).AlignItems(ui.Center)
+	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
 	if border != (ui.Color{}) {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(border)
 	}
+	f := a.sbFootBegin(c, row, sbFootKey{pad[0], pad[1]})
 	row.Children(func() {
 		more := a.palMoreButton(c, p) // menus_more.go
 		a.palMoreMenu(c, p, more)
@@ -88,6 +89,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 		ui.Box(c).Width(3.25).Shrink(0)
 		a.sbmoPluginBadge(c, p)
 	})
+	f.end(a, c)
 }
 
 func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {

@@ -439,7 +439,9 @@ func (a *App) ux28Pill(c *ui.Context, p *theme.Palette) {
 	label := i18n.T("sidebar.snooze.shelf", "Snoozed") + " " + itoa(len(list))
 	ui.Box(c).Width(4.875).Shrink(0)
 	b := ui.ButtonBase(c.Key("ux28-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
-	a.sbmoPillLook(c, p, b, sbIClock, label)
+	if a.sbmoPillLook(c, p, b, sbIClock, label) {
+		b.Tooltip(label)
+	}
 	if b.Clicked() {
 		sz.open = !sz.open
 	}

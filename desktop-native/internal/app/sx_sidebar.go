@@ -114,3 +114,61 @@ func sxTakeStatic(mo *sbMotion, id string) bool {
 	delete(mo.x.static, id)
 	return true
 }
+
+// sbFootKey tells the modes' footers apart, built together while the
+// modes cross-fade: by their padding, which differs.
+type sbFootKey struct{ top, right float32 }
+
+// sbFootFit is whether a footer's pills show their labels: not when,
+// with every label, they would run past the footer's end, as on a narrow
+// sidebar holding Settings, Archived and Restart to update; then each is
+// its icon, its label in its tooltip (Discord: humorce).
+type sbFootFit struct {
+	need    float32 // what the row needs with every label, as built so far this frame
+	last    float32 // last frame's whole need
+	compact bool
+}
+
+// sbFootPad is what a footer has besides its pills: More, the Crystal
+// dock and the room around them.
+const sbFootPad = iconBtn + 19.5 + 3.25 + 6.5
+
+// sbFootBegin decides the footer's look by last frame's need and width.
+func (a *App) sbFootBegin(c *ui.Context, row ui.Element, k sbFootKey) *sbFootFit {
+	if a.sb.foot == nil {
+		a.sb.foot = map[sbFootKey]*sbFootFit{}
+	}
+	f := a.sb.foot[k]
+	if f == nil {
+		f = &sbFootFit{}
+		a.sb.foot[k] = f
+	}
+	if w := row.LayoutBounds().W; w > 0 && f.last > 0 {
+		f.compact = f.last > w
+	}
+	f.need = sbFootPad + k.right + 6.5
+	a.sb.footIn = f
+	return f
+}
+
+// sbFootPill counts a pill of label in the footer being built, and
+// reports whether it shows its icon alone.
+func (a *App) sbFootPill(c *ui.Context, label string) bool {
+	f := a.sb.footIn
+	if f == nil {
+		return false
+	}
+	tw, _ := c.MeasureText(0, ui.Span{Text: label, Size: 11, Weight: 500})
+	f.need += 4.875 + 2*8.125 + 12 + 4.875 + tw + 0.11*float32(len([]rune(label)))
+	return f.compact
+}
+
+// end keeps the frame's need; a change builds one more frame, which
+// decides by it.
+func (f *sbFootFit) end(a *App, c *ui.Context) {
+	a.sb.footIn = nil
+	if f.need != f.last {
+		f.last = f.need
+		c.AnimationFrame()
+	}
+}

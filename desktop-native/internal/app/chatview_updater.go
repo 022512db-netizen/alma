@@ -174,9 +174,15 @@ func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) {
 	if b.Clicked() {
 		a.cvOpenUpdater()
 	}
+	compact := a.sbFootPill(c, label) // a footer too narrow: the icon alone (sx_sidebar.go)
+	if compact {
+		b.Padding(3.25, 5.6875).Tooltip(label)
+	}
 	b.Children(func() {
 		ui.Icon(c, cvaiCircleArrowUp).Size(12, 12).TextColor(p.Primary) // ArrowUpCircle size={12}
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1)
+		if !compact {
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1)
+		}
 	})
 }
 

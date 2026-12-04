@@ -15,9 +15,11 @@ import (
 // sbState is the sidebar's own state: the persisted width, the caches the
 // three modes build their rows from, the menus and confirms.
 type sbState struct {
-	shift  ux21Shift  // ux21_shift.go: clicks on rows that just slid in
-	pers   sbPersonal // sidebar_personal.go: Alma's own conversation, pinned on top
-	sz     ux28Snooze // ux28_snooze.go: snoozed threads
+	shift  ux21Shift                // ux21_shift.go: clicks on rows that just slid in
+	pers   sbPersonal               // sidebar_personal.go: Alma's own conversation, pinned on top
+	sz     ux28Snooze               // ux28_snooze.go: snoozed threads
+	foot   map[sbFootKey]*sbFootFit // sx_sidebar.go: the footers' pills, icons alone when they do not fit
+	footIn *sbFootFit
 	inited bool
 
 	// The thread lists' sliding selections (mg_glide.go), one a mode: the

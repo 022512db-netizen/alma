@@ -441,17 +441,30 @@ func (a *App) sbmoProjUpdateBadge(c *ui.Context, p *theme.Palette) {
 
 // sbmoPillLook is the Project footer's pill: rounded-full px-2.5 py-1,
 // 11px medium at 0.01em, foreground/5 → /8, muted/80 → foreground.
-func (a *App) sbmoPillLook(c *ui.Context, p *theme.Palette, b ui.Element, icon *ui.SVG, label string) {
+//
+// In a footer too narrow for every label, the pill is its icon alone and
+// reports true: one with no tooltip of its own then takes its label as
+// one.
+func (a *App) sbmoPillLook(c *ui.Context, p *theme.Palette, b ui.Element, icon *ui.SVG, label string) (compact bool) {
 	bg, fg := p.Foreground.Alpha(0.05), p.MutedForeground.Alpha(0.8)
 	if b.Hovered() {
 		bg, fg = p.Foreground.Alpha(0.08), p.Foreground
 	}
-	b.Padding(3.25, 8.125).Radius(999).Background(bg).Transition(colorFade(200 * time.Millisecond))
+	compact = a.sbFootPill(c, label)
+	if compact {
+		b.Padding(3.25, 5.6875)
+	} else {
+		b.Padding(3.25, 8.125)
+	}
+	b.Radius(999).Background(bg).Transition(colorFade(200 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 200*time.Millisecond)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(12, 12).TextColor(fg).Shrink(0)
-		ui.Text(c, label).FontSize(11).FontWeight(500).LetterSpacing(0.11).LineHeight(lhXs).TextColor(fg).NoWrap()
+		if !compact {
+			ui.Text(c, label).FontSize(11).FontWeight(500).LetterSpacing(0.11).LineHeight(lhXs).TextColor(fg).NoWrap()
+		}
 	})
+	return compact
 }
 
 // ---- relative times ----
