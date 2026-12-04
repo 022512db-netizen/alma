@@ -264,9 +264,7 @@ func TestE2EW1Artifacts(t *testing.T) {
 			a.artOpen(artTabTerminal)
 			tt.Move(300, 500)
 			artTermWait(t, e, "sessions loaded", func() bool { return !s.term.loading && s.term.threadID != "" })
-			e.idle(1000 * time.Millisecond)
-			tt.ClickAt(1070.5, 455.5) // Create Terminal
-			tt.Move(300, 500)
+			e.idle(1000 * time.Millisecond) // the tab starts its own terminal
 			artTermWait(t, e, "session connected", func() bool {
 				ss := s.term.activeSession()
 				return ss != nil && ss.status == artTermConnected && strings.HasSuffix(strings.TrimRight(artTermScreen(ss), " \n"), "%")

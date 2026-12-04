@@ -42,7 +42,9 @@ func artTermWait(t *testing.T, e *artE2E, what string, cond func() bool) {
 			if ss != nil {
 				st = ss.status
 			}
-			t.Fatalf("timed out waiting for %s; status %q, screen:\n%s", what, st, artTermScreen(ss))
+			as := e.a.artS()
+			t.Fatalf("timed out waiting for %s; status %q (sessions %d loading %v creating %v autoDone %v ws %q ready %v visible %v), screen:\n%s",
+				what, st, len(as.term.sessions), as.term.loading, as.term.creating, as.term.autoDone, as.wsID, e.a.artReady(), as.term.wasVisible, artTermScreen(ss))
 		}
 		select {
 		case fn := <-e.p.ch:
@@ -75,14 +77,10 @@ func TestE2EArtifactsTerm(t *testing.T) {
 			a.artOpen(artTabTerminal)
 			tt.Move(300, 500)
 			artTermWait(t, e, "sessions loaded", func() bool { return !s.term.loading && s.term.threadID != "" })
-			e.idle(1500 * time.Millisecond)
-			if len(s.term.sessions) != 0 {
-				t.Fatalf("fresh thread has %d sessions", len(s.term.sessions))
-			}
-			shot(t, tt, name("t1-empty"))
-
-			tt.ClickAt(1070.5, 455.5) // Create Terminal
-			tt.Move(300, 500)
+			// A thread with no terminal starts one when the tab opens
+			// (Discord: Lifesign), no Create Terminal click: once the
+			// dock's content shows, after its open animation.
+			e.idle(800 * time.Millisecond)
 			artTermWait(t, e, "session connected", func() bool {
 				ss := s.term.activeSession()
 				return ss != nil && ss.status == artTermConnected && strings.HasSuffix(strings.TrimRight(artTermScreen(ss), " \n"), "%") // the prompt

@@ -74,6 +74,10 @@ type artTermState struct {
 	// agentWant asks for the herdr agent's own terminal (hd_term.go) once
 	// the sessions are loaded: a load starts by clearing active.
 	agentWant bool
+	// autoDone: this opening of the tab already made its terminal, or found
+	// one; closing the last one then leaves the empty state until the tab
+	// is opened again (artTermAutoCreate).
+	autoDone bool
 }
 
 func (st *artTermState) bind(a *App, s *artState) {
@@ -127,6 +131,7 @@ func (st *artTermState) load(a *App, s *artState) {
 	st.threadID = s.threadID
 	st.loadSeq++
 	st.loading = false
+	st.autoDone = false
 	c := s.cl(a)
 	if c == nil || s.threadID == "" {
 		return
@@ -187,6 +192,25 @@ func (st *artTermState) load(a *App, s *artState) {
 			}
 		})
 	}()
+}
+
+// artTermAutoCreate opens a terminal when the tab is opened with none: a
+// thread's first visit to Terminal starts with a shell instead of the
+// empty state and its Create Terminal button (Discord: Lifesign). Once
+// per opening, after the thread's sessions are listed. A herdr chat is
+// left as it was: its agent's own terminal is the tab's first session, and
+// that pane may be found only after the list.
+func (a *App) artTermAutoCreate(s *artState, hasAgent bool) {
+	st := &s.term
+	if st.autoDone || st.loading || st.creating || st.threadID != s.threadID || s.threadID == "" {
+		return
+	}
+	if s.hd || hasAgent || len(st.sessions) > 0 || s.wsID == "" || !a.artReady() {
+		st.autoDone = hasAgent || len(st.sessions) > 0
+		return
+	}
+	st.autoDone = true
+	a.artTermCreate(s)
 }
 
 // add appends a session and connects it.
@@ -465,6 +489,7 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 	}
 	if visible && !st.wasVisible {
 		st.focusReq = true // the visibility effect: fit, then focus
+		st.autoDone = false
 		if ss := st.activeSession(); ss != nil {
 			ss.sentCols, ss.sentRows = 0, 0
 		}
@@ -475,6 +500,7 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 	}
 	agent, agentName := a.artHdAgentTerm(s) // hd_term.go: a herdr chat's agent
 	a.artHdAgentPick(s, agent)
+	a.artTermAutoCreate(s, agent != nil)
 	onAgent := agent != nil && st.active == artTermAgentID
 	ss := st.activeSession()
 	if ss == nil && !onAgent && len(st.sessions) > 0 {
