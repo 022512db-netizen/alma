@@ -32,6 +32,18 @@ struct PairingLink: Equatable, Sendable {
     }
 }
 
+extension URLComponents {
+    /// Puts `rest` (`/c/<token>/…`) under the relay address's own path, as
+    /// the desktop dials it: a self-hosted relay behind a reverse proxy at
+    /// `https://host/alma-relay` answers there, not at the host's root
+    /// (Discord: starryard).
+    mutating func setRelayPath(_ rest: String) {
+        var base = path
+        while base.hasSuffix("/") { base.removeLast() }
+        path = base + rest
+    }
+}
+
 /// One Mac this phone is paired with. The phone can hold several and shows
 /// one at a time. The connect code lives in the Keychain; everything else in
 /// UserDefaults because it is not secret.

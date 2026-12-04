@@ -577,7 +577,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         get() = try {
             val token = RelayCrypto.routingToken(code)
             val scheme = if (origin.scheme == "http") "ws" else "wss"
-            URI(scheme, null, origin.host, origin.port, "/c/$token/__alma_e2e__", null, null)
+            me.yetone.alma.pairing.relayClientUri(origin, scheme, "/c/$token/__alma_e2e__")
         } catch (_: Throwable) {
             null
         }

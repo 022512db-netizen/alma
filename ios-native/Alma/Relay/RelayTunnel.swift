@@ -543,7 +543,7 @@ actor RelayTunnel {
         let token = RelayCrypto.routingToken(code: code)
         var comps = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
         comps.scheme = comps.scheme == "http" ? "ws" : "wss"
-        comps.path = "/c/\(token)/__alma_e2e__"
+        comps.setRelayPath("/c/\(token)/__alma_e2e__")
         comps.query = nil
         return comps.url
     }

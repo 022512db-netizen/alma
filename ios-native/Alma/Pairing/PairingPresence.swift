@@ -49,7 +49,7 @@ enum PairingPresenceProbe {
         if link.e2e {
             guard var comps = URLComponents(url: link.target, resolvingAgainstBaseURL: false) else { return nil }
             comps.scheme = comps.scheme == "http" || comps.scheme == "ws" ? "http" : "https"
-            comps.path = "/c/\(RelayCrypto.routingToken(code: link.code))/__alma_presence__"
+            comps.setRelayPath("/c/\(RelayCrypto.routingToken(code: link.code))/__alma_presence__")
             comps.query = nil
             comps.fragment = nil
             return comps.url

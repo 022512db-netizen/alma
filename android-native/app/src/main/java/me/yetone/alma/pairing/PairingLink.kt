@@ -43,6 +43,15 @@ data class PairingLink(val target: URI, val e2e: Boolean, val code: String) {
     }
 }
 
+/**
+ * A relay URL for [rest] (`/c/<token>/…`), under the relay address's own path
+ * as the desktop dials it: a self-hosted relay behind a reverse proxy at
+ * `https://host/alma-relay` answers there, not at the host's root
+ * (Discord: starryard).
+ */
+fun relayClientUri(origin: URI, scheme: String, rest: String): URI =
+    URI(scheme, null, origin.host, origin.port, (origin.path ?: "").trimEnd('/') + rest, null, null)
+
 /** One Mac this phone is paired with. */
 data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant, val name: String? = null, val deviceId: String? = null) {
     val title: String get() = name ?: link.host

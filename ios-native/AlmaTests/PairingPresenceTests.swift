@@ -11,6 +11,14 @@ final class PairingPresenceTests: XCTestCase {
         XCTAssertFalse(url!.absoluteString.contains("abc123"))
     }
 
+    func testSelfHostedRelayKeepsItsPath() {
+        let link = PairingLink(target: URL(string: "https://example.com/alma-relay/")!, e2e: true, code: "abc123")
+        XCTAssertEqual(PairingPresenceProbe.url(for: link)?.absoluteString, "https://example.com/alma-relay/c/\(RelayCrypto.routingToken(code: "abc123"))/__alma_presence__")
+        var comps = URLComponents(string: "https://example.com:8443/r")!
+        comps.setRelayPath("/c/t/__alma_e2e__")
+        XCTAssertEqual(comps.url?.absoluteString, "https://example.com:8443/r/c/t/__alma_e2e__")
+    }
+
     func testLANAsksHealth() {
         let link = PairingLink(target: URL(string: "http://192.168.1.5:23001")!, e2e: false, code: "")
         XCTAssertEqual(PairingPresenceProbe.url(for: link)?.absoluteString, "http://192.168.1.5:23001/api/health")

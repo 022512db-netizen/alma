@@ -13,6 +13,13 @@ class PairingPresenceTest {
         assertFalse(url!!.contains("abc123"))
     }
 
+    @Test fun selfHostedRelayKeepsItsPath() {
+        val t = RelayCrypto.routingToken("abc123")
+        assertEquals("https://example.com/alma-relay/c/$t/__alma_presence__", PairingPresenceProbe.url(PairingLink(URI("https://example.com/alma-relay/"), true, "abc123")))
+        assertEquals("wss://example.com:8443/r/c/$t/__alma_e2e__", relayClientUri(URI("https://example.com:8443/r"), "wss", "/c/$t/__alma_e2e__").toString())
+        assertEquals("wss://relay.alma.now/c/$t/__alma_e2e__", relayClientUri(URI("https://relay.alma.now"), "wss", "/c/$t/__alma_e2e__").toString())
+    }
+
     @Test fun lanAsksHealth() {
         assertEquals("http://192.168.1.5:23001/api/health", PairingPresenceProbe.url(PairingLink(URI("http://192.168.1.5:23001"), false, "")))
     }

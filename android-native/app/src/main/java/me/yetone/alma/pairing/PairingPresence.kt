@@ -45,9 +45,8 @@ object PairingPresenceProbe {
         val t = link.target
         if (link.e2e) {
             val scheme = if (t.scheme == "http" || t.scheme == "ws") "http" else "https"
-            val host = t.host ?: return null
-            val port = if (t.port != -1) ":${t.port}" else ""
-            return "$scheme://$host$port/c/${RelayCrypto.routingToken(link.code)}/__alma_presence__"
+            if (t.host == null) return null
+            return relayClientUri(t, scheme, "/c/${RelayCrypto.routingToken(link.code)}/__alma_presence__").toString()
         }
         return t.toString().trimEnd('/') + "/api/health"
     }
