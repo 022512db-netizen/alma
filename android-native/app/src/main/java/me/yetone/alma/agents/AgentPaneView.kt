@@ -182,6 +182,9 @@ fun AgentPaneView(paneID: String) {
     val lead = remember(paneID) { me.yetone.alma.lead.LeadLinksModel("herdr:" + paneID) }
     // Lead mode as last switched in the menu, until the server agrees.
     var leadOverride by remember(paneID) { mutableStateOf<Boolean?>(null) }
+    // Why Lead mode couldn't switch: shown here, as the chat (and its
+    // alert) may not be on screen when the terminal is.
+    var leadError by remember(paneID) { mutableStateOf<String?>(null) }
     val live = agents?.snapshot?.pane(paneID)
     LaunchedEffect(live) { if (live != null) lastPane = live }
     // A chat a card started: its title menu opens the board.
@@ -402,6 +405,8 @@ fun AgentPaneView(paneID: String) {
                                             prScope.launch {
                                                 val api = me.yetone.alma.networking.LeadApi(b)
                                                 lead.call { if (on) api.start(lead.ref) else api.stop(lead.ref) }
+                                                // Taken here, before the chat's own alert sees it.
+                                                lead.error?.let { leadError = it; lead.error = null }
                                                 leadOverride = null
                                             }
                                         })
@@ -434,6 +439,13 @@ fun AgentPaneView(paneID: String) {
                     "Couldn't open the link on the computer", message,
                     listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
                     onDismiss = { linkError = null },
+                )
+            }
+            leadError?.let { message ->
+                me.yetone.alma.design.IosAlert(
+                    me.yetone.alma.lead.LeadL.failed, message,
+                    listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+                    onDismiss = { leadError = null },
                 )
             }
             SimulatorLauncher(simulators)

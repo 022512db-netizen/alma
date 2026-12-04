@@ -93,7 +93,13 @@ struct LeadStrip: View {
                 }
             }
             .fixedSize()
-            Text(Lead.threads(shown.count))
+            if shown.isEmpty {
+                // Lead mode on, no thread started yet.
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Text.secondary)
+            }
+            Text(shown.isEmpty ? String(localized: "lead.mode", defaultValue: "Lead mode") : Lead.threads(shown.count))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
@@ -123,7 +129,7 @@ struct LeadStrip: View {
         }
         .animation(Lead.enter, value: ask)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Lead.summary(links))
+        .accessibilityLabel(shown.isEmpty ? String(localized: "lead.mode", defaultValue: "Lead mode") : Lead.summary(links))
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(String(localized: "lead.open", defaultValue: "Show the threads"))
         .accessibilityAction { open() }
@@ -435,6 +441,14 @@ private struct LeadLinksHost: ViewModifier {
                 }
                 .presentationDetents([.large])
                 .swarmFormSizing()
+            }
+            // Lead mode switched from a menu: the sheet has its own alert,
+            // and without this one a failure there was silent.
+            .alert(String(localized: "lead.failed", defaultValue: "Couldn't change the lead"),
+                   isPresented: Binding(get: { model.error != nil && !sheetShown }, set: { if !$0 { model.error = nil } })) {
+                Button(String(localized: "OK"), role: .cancel) { model.error = nil }
+            } message: {
+                Text(model.error ?? "")
             }
             .alert(String(localized: "lead.cantOpen", defaultValue: "Couldn't open it"),
                    isPresented: Binding(get: { openError != nil }, set: { if !$0 { openError = nil } })) {

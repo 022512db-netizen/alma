@@ -6644,6 +6644,7 @@
         "title": "Lead",
         "openPanel": "Open the lead",
         "mode": "Lead mode",
+        "unsupported": "The Alma on this computer doesn't have Lead yet. Update it, then try again.",
         "newLead": "New lead",
         "placeholder": "Describe the goal — the lead splits it into threads",
         "threads_one": "{{count}} thread",

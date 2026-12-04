@@ -37,8 +37,9 @@ final class LeadModel {
     @ObservationIgnored private(set) var ref = ""
     @ObservationIgnored private var kicked = false
 
-    /// The strip shows once one thread isn't archived.
-    var showsStrip: Bool { !(links?.shown.isEmpty ?? true) }
+    /// The strip shows once one thread isn't archived, or while Lead mode
+    /// is on: switching it from a menu must leave something on screen.
+    var showsStrip: Bool { !(links?.shown.isEmpty ?? true) || leadModeOn }
 
     /// Polls `ref`'s links every 2 s (with the etag) until cancelled: the
     /// chat's `.task`, so only while it is on screen.
@@ -84,6 +85,10 @@ final class LeadModel {
             error = nil
             refresh()
             return true
+        } catch let e as APIError where e.status == 404 {
+            // An Alma from before Lead: "Route not found" says nothing.
+            self.error = Lead.unsupported
+            return false
         } catch {
             self.error = error.localizedDescription
             return false
@@ -226,6 +231,9 @@ enum Lead {
         }
         return String(localized: "lead.continuedIn", defaultValue: "Continued in \(title)") + " · " + place
     }
+
+    /// The computer's Alma answers the lead routes with 404.
+    static let unsupported = String(localized: "lead.unsupported", defaultValue: "The Alma on this computer doesn't have Lead yet. Update it, then try again.")
 
     static let placeholder = String(localized: "lead.placeholder", defaultValue: "Describe the goal — the lead splits it into threads")
 

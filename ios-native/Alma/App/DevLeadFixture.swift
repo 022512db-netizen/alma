@@ -19,6 +19,10 @@ enum DevLeadFixture {
     static var mode: String { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD"] ?? "" }
     static var enabled: Bool { !mode.isEmpty }
     static var autoOpen: String { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_SHEET"] ?? "" }
+    /// ALMA_DEV_LEAD_SWITCH=1: a herdr chat switches Lead mode on once
+    /// shown, as its menu would (without ALMA_DEV_LEAD the routes 404, as an
+    /// Alma from before Lead answers).
+    static var switchesOn: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_SWITCH"] == "1" }
     static var opensNewLead: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_NEW"] == "1" }
 
     /// A computer of the user's that isn't paired with this phone.
@@ -98,13 +102,14 @@ enum DevLeadFixture {
     }
 
     private static func links(ref: String, etag: String) -> JSONValue {
-        let leads = mode == "1" || mode == "both"
+        // empty: Lead mode on, no thread started yet.
+        let leads = mode == "1" || mode == "both" || mode == "empty"
         let led = mode == "child" || mode == "both"
         var o: [String: JSONValue] = ["etag": .string(etag), "ref": .string(ref), "lead": .null, "children": [],
                                       "ledBy": .null, "handoffFrom": .null, "handoffTo": []]
         if leads {
             o["lead"] = info(ref: ref)
-            o["children"] = .array(children())
+            o["children"] = mode == "empty" ? [] : .array(children())
         }
         if led {
             o["ledBy"] = ["ref": "alma:c1", "title": "Ship 0.4.1200", "goal": .string(goal), "active": true, "createdAt": now(3600), "open": ["threadId": "c1"]]

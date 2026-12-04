@@ -179,6 +179,34 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(backend.calls.last?.body?["to"]?["cwd"], "/x")
         XCTAssertNil(backend.calls.last?.body?["note"], "an empty note isn't sent")
     }
+
+    /// Lead mode switched on in a chat with no thread yet still leaves the
+    /// strip on screen: from the menu, nothing else showed it took.
+    func testLeadModeShowsStripWithoutThreads() async throws {
+        let backend = StubLeadBackend()
+        backend.answer = (200, ["etag": "1", "ref": "herdr:w1:p2",
+                                "lead": ["ref": "herdr:w1:p2", "title": "", "goal": "", "active": true, "createdAt": 1, "open": ["pane": "w1:p2"]],
+                                "children": [], "ledBy": .null, "handoffFrom": .null, "handoffTo": []])
+        let model = LeadModel()
+        XCTAssertFalse(model.showsStrip)
+        let poll = Task { await model.run(backend, ref: "herdr:w1:p2") }
+        defer { poll.cancel() }
+        for _ in 0..<50 where model.links == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(model.leadModeOn)
+        XCTAssertTrue(model.showsStrip)
+    }
+
+    /// An Alma from before Lead answers 404 "Route not found": the switch
+    /// says the computer's Alma needs updating instead of failing silently.
+    func testSwitchOnOldServerSaysUpdate() async {
+        let backend = StubLeadBackend()
+        backend.answer = (404, ["error": "Route not found", "path": "/api/lead/start"])
+        let model = LeadModel()
+        let ok = await model.setLeadMode(true, ref: "herdr:w1:p2", backend: backend)
+        XCTAssertFalse(ok)
+        XCTAssertEqual(backend.calls.last?.path, "/api/lead/start")
+        XCTAssertEqual(model.error, Lead.unsupported)
+    }
 }
 
 private final class StubLeadBackend: Backend, @unchecked Sendable {

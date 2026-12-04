@@ -63,6 +63,9 @@ class LeadLinksModel(val ref: String) {
             block()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: me.yetone.alma.networking.ApiError) {
+            // An Alma from before Lead: "Route not found" says nothing.
+            error = if (e.status == 404) LeadL.unsupported else ErrorText.of(e, e.message ?: e.toString())
         } catch (e: Throwable) {
             error = ErrorText.of(e, e.message ?: e.toString())
         }
@@ -91,8 +94,9 @@ object Lead {
 
     fun needsYou(children: List<LeadChild>) = children.count { !it.archived && it.state == "needs_you" }
 
-    /** Whether a chat shows the strip: a lead with a thread not archived. */
-    fun showsStrip(l: LeadLinks?) = l != null && l.shown.isNotEmpty()
+    /** Whether a chat shows the strip: a lead with a thread not archived,
+     *  or in Lead mode (switched from a menu, something must show it took). */
+    fun showsStrip(l: LeadLinks?) = l != null && (l.shown.isNotEmpty() || l.lead?.active == true)
 
     /** `3 threads · 1 needs you`. */
     fun counts(children: List<LeadChild>): String {
@@ -182,6 +186,12 @@ object LeadL {
     val goal get() = p("Goal", "目标", "ゴール")
     val save get() = p("Save", "保存", "保存")
     val leadMode get() = p("Lead mode", "Lead 模式", "リードモード")
+    val failed get() = p("Couldn't change the lead", "没能修改 Lead", "リードを変更できませんでした")
+    val unsupported get() = p(
+        "The Alma on this computer doesn't have Lead yet. Update it, then try again.",
+        "这台电脑上的 Alma 还没有 Lead。更新 Alma 后再试。",
+        "このコンピュータの Alma にはまだ Lead がありません。アップデートしてからもう一度お試しください。",
+    )
     val newLead get() = p("New lead", "新建 Lead", "新しいリード")
     val handOff get() = p("Hand off…", "交接…", "引き継ぐ…")
     val handOffAction get() = p("Hand off", "交接", "引き継ぐ")

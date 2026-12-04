@@ -61,6 +61,9 @@ struct AgentPaneView: View {
     @State private var lead = LeadModel()
     /// Lead mode as last switched in the menu, until the server agrees.
     @State private var leadModeOverride: Bool?
+    /// Why Lead mode couldn't switch: shown here, as the chat (and its
+    /// alert) may not be on screen when the terminal is.
+    @State private var leadError: String?
 
     enum Mode { case chat, screen }
 
@@ -76,6 +79,13 @@ struct AgentPaneView: View {
     var body: some View {
         content
             .leadHandOff(context: LeadContext.herdr(pane: paneID, scope: computer), isPresented: $handOffShown)
+            #if DEBUG
+            .task {
+                guard DevLeadFixture.switchesOn else { return }
+                try? await Task.sleep(for: .seconds(1.5))
+                leadMode.wrappedValue = true
+            }
+            #endif
             .onChange(of: agentsHere?.snapshot.pane(paneID), initial: true) { _, p in
                 if let p { lastPane = p }
                 // Open on screen, a finished agent has been read.
@@ -246,6 +256,12 @@ struct AgentPaneView: View {
             } message: {
                 Text(linkError ?? "")
             }
+            .alert(String(localized: "lead.failed", defaultValue: "Couldn't change the lead"),
+                   isPresented: Binding(get: { leadError != nil }, set: { if !$0 { leadError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(leadError ?? "")
+            }
             .pageSheet(item: $desktop) { desktop in
                 ComputerSheet(live: desktop, link: desktopLink) { self.desktop = nil }
             }
@@ -339,7 +355,11 @@ extension AgentPaneView {
             guard let context = LeadContext.herdr(pane: paneID, scope: computer), let backend = app.backend(on: computer) else { return }
             leadModeOverride = on
             Task {
-                await lead.setLeadMode(on, ref: context.ref, backend: backend)
+                if await !lead.setLeadMode(on, ref: context.ref, backend: backend) {
+                    // Taken here, before the chat's own alert sees it.
+                    leadError = lead.error
+                    lead.error = nil
+                }
                 leadModeOverride = nil
             }
         })

@@ -75,6 +75,9 @@ class LeadTest {
         val empty = links("""{"etag":"e","ref":"herdr:p1","lead":null,"children":[],"ledBy":null,"handoffFrom":null,"handoffTo":[]}""")
         assertTrue(empty.isEmpty)
         assertFalse(Lead.showsStrip(empty))
+        // Lead mode on before the first thread: the strip shows it took.
+        val modeOnly = links("""{"etag":"e","ref":"herdr:p1","lead":{"ref":"herdr:p1","title":"","goal":"","active":true,"createdAt":1,"open":{}},"children":[],"ledBy":null,"handoffFrom":null,"handoffTo":[]}""")
+        assertTrue(Lead.showsStrip(modeOnly))
         // A child without the optional fields still reads.
         val c = LeadJson.child(JsonValue.parse("""{"ref":"alma:x"}"""))!!
         assertEquals("alma", c.agent)
@@ -125,6 +128,16 @@ class LeadTest {
         assertEquals(LeadTone.Gone, Lead.tone("missing"))
         assertEquals("Needs you", LeadL.state("needs_you"))
         assertEquals("Gone", LeadL.state("missing"))
+    }
+
+    /** An Alma from before Lead answers 404 "Route not found": the switch
+     *  says the computer's Alma needs updating instead of failing silently. */
+    @Test fun oldServerSaysUpdate() {
+        val m = LeadLinksModel("herdr:p1")
+        kotlinx.coroutines.runBlocking { m.call { throw me.yetone.alma.networking.ApiError(404, "Route not found") } }
+        assertEquals(LeadL.unsupported, m.error)
+        kotlinx.coroutines.runBlocking { m.call { throw me.yetone.alma.networking.ApiError(409, "The chat is mid-turn") } }
+        assertEquals("The chat is mid-turn", m.error)
     }
 
     @Test fun countsAndMeta() {

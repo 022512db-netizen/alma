@@ -70,8 +70,15 @@ func TestLeadStripModel(t *testing.T) {
 	if leadStripShown(&api.LeadLinks{Children: l.Children}) {
 		t.Fatal("strip shown without a lead")
 	}
-	if leadStripShown(&api.LeadLinks{Lead: l.Lead, Children: archived}) {
-		t.Fatal("strip shown with every thread archived")
+	idle := &api.LeadInfo{Ref: "alma:t1"}
+	if leadStripShown(&api.LeadLinks{Lead: idle, Children: archived}) {
+		t.Fatal("strip shown with every thread archived, lead mode off")
+	}
+	if !leadStripShown(&api.LeadLinks{Lead: l.Lead}) {
+		t.Fatal("strip hidden in lead mode before the first thread")
+	}
+	if s, _ := leadStripText(leadCount(nil)); s != "Lead mode" {
+		t.Fatalf("empty strip says %q", s)
 	}
 	if leadStripShown(nil) {
 		t.Fatal("strip shown with no links")

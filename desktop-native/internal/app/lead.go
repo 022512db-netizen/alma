@@ -491,6 +491,10 @@ func (a *App) leadNewLead() {
 // leadErrText is an error as the person reads it: the server's own words.
 func leadErrText(err error) string {
 	var ae *api.Error
+	if errors.As(err, &ae) && ae.Status == 404 && ae.Message == "Route not found" {
+		// A server from before Lead.
+		return i18n.T("lead.unsupported", "The Alma on this computer doesn't have Lead yet. Update it, then try again.")
+	}
 	if errors.As(err, &ae) && ae.Message != "" {
 		return ae.Message
 	}
@@ -519,10 +523,11 @@ func leadKids(l *api.LeadLinks) (live, archived []api.LeadChild) {
 }
 
 // leadStripShown: the strip shows over a chat that leads a thread not
-// archived.
+// archived, or that is in lead mode: switching it from a menu must leave
+// something on screen.
 func leadStripShown(l *api.LeadLinks) bool {
 	live, _ := leadKids(l)
-	return l != nil && l.Lead != nil && len(live) > 0
+	return l != nil && l.Lead != nil && (len(live) > 0 || l.Lead.Active)
 }
 
 // leadCounts are the threads shown, by what they are doing.
@@ -549,6 +554,10 @@ func leadCount(kids []api.LeadChild) leadCounts {
 // leadStripText is the strip's summary — "3 threads · 2 working" — and,
 // apart (it is drawn in the primary color), "1 needs you".
 func leadStripText(n leadCounts) (summary, needs string) {
+	if n.total == 0 {
+		// Lead mode on, no thread started yet.
+		return i18n.T("lead.mode", "Lead mode"), ""
+	}
 	parts := []string{hdcPlural("lead.threads", "{{count}} thread", "{{count}} threads", n.total)}
 	switch {
 	case n.working > 0:

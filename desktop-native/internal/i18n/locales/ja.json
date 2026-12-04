@@ -6571,6 +6571,7 @@
         "title": "リード",
         "openPanel": "リードを開く",
         "mode": "リードモード",
+        "unsupported": "このコンピュータの Alma にはまだ Lead がありません。アップデートしてからもう一度お試しください。",
         "newLead": "新しいリード",
         "placeholder": "目標を書いてください。リードがスレッドに分けて進めます",
         "threads_one": "{{count}} スレッド",

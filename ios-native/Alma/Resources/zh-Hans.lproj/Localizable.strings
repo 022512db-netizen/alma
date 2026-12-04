@@ -1544,6 +1544,7 @@
 "lead.archived" = "已归档（%lld）";
 "lead.unarchive" = "取消归档";
 "lead.failed" = "没能修改 Lead";
+"lead.unsupported" = "这台电脑上的 Alma 还没有 Lead。更新 Alma 后再试。";
 "lead.goal" = "目标";
 "lead.goalPlaceholder" = "这些线程要完成什么？";
 "lead.cantOpen" = "没能打开";

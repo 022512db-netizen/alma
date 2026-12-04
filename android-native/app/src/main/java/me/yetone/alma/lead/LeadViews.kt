@@ -194,6 +194,16 @@ fun LeadBar(
         val l = last ?: return@AnimatedVisibility
         Box(modifier) { LeadStrip(l) { Haptics.selection(); open = true } }
     }
+    // Lead mode switched from a menu: the panel shows its own errors, and
+    // without this one a failure there was silent.
+    val error = model.error
+    if (error != null && !open) {
+        me.yetone.alma.design.IosAlert(
+            LeadL.failed, error,
+            listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+            onDismiss = { model.error = null },
+        )
+    }
     if (open && backend != null) {
         IosSheet(onDismiss = { open = false }, page = true) {
             LeadPanel(model, LeadApi(backend), modeSwitch, onOpen = { o -> open = false; onOpen(o) }, Modifier.fillMaxWidth().fillMaxHeight(0.94f))
@@ -218,9 +228,11 @@ fun LeadStrip(links: LeadLinks, onOpen: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             shown.take(8).forEach { LeadDot(it.state) }
             if (shown.size > 8) T("+${shown.size - 8}", sysFont(11, FontWeight.Medium), muted)
+            // Lead mode on, no thread started yet.
+            if (shown.isEmpty()) Sym("arrow.triangle.branch", 13.dp, muted)
         }
         val text = buildAnnotatedString {
-            withStyle(SpanStyle(color = Theme.Palette.foreground)) { append(LeadL.threads(shown.size)) }
+            withStyle(SpanStyle(color = Theme.Palette.foreground)) { append(if (shown.isEmpty()) LeadL.leadMode else LeadL.threads(shown.size)) }
             if (needs > 0) {
                 withStyle(SpanStyle(color = muted)) { append(" · ") }
                 withStyle(SpanStyle(color = Theme.Palette.primary, fontWeight = FontWeight.SemiBold)) { append(LeadL.needsYouCount(needs)) }
