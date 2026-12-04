@@ -129,9 +129,11 @@ function fakeHost() {
             call: async () => null,
             lastReply: async paneId => `reply of ${paneId}`,
             messages: async () => [],
+            sessionFile: async () => null,
             mainThread: () => null,
         }),
         herdrMessages: async () => [{ role: 'user', text: 'hello' }],
+        herdrSessionFile: async pane => `/home/me/.claude/projects/-code-app/session-${pane.replace(/\W/g, '')}.jsonl`,
         computers: async () => [{ id: '0123456789abcdef', label: 'mac1', state: 'ready' }],
         remote: async (_id, method, p, body) => {
             if (method === 'POST' && p === 'task') sentRemote.push(body);
@@ -326,6 +328,26 @@ describe('LeadService', () => {
         const dst = svc.links({ ref: r.target.ref }) as { handoffFrom: { ref: string; title: string } };
         expect(dst.handoffFrom).toMatchObject({ ref: 'alma:lead1', title: 'Release 2.0' });
         expect(svc.links({ ref: 'alma:lead1', etag: src.etag })).toEqual({ unchanged: true });
+    });
+
+    it('names the session file of a coding agent handed off', async () => {
+        const { f, svc } = make();
+        f.panes.push({ pane_id: 'w1:p5', agent: 'claude', agent_status: 'idle', cwd: '/code/app' });
+        await svc.handoff({ from: 'herdr:w1:p5', to: { agent: 'codex' }, note: 'Finish it' });
+        const brief = String(f.herdrStarts.at(-1)!.text);
+        expect(brief).toContain('Its full session file: `/home/me/.claude/projects/-code-app/session-w1p5.jsonl`\n');
+        expect(brief).toContain('in that session file, or with `alma lead read herdr:w1:p5 --limit 40`');
+
+        // Onto another computer: the file is named with the computer it is on.
+        await svc.handoff({ from: 'herdr:w1:p5', to: { agent: 'claude', computer: 'mac1', cwd: '~/app' }, note: 'Go on there' });
+        const remote = (f.sentRemote.at(-1) as { text: string }).text;
+        expect(remote).toContain('session-w1p5.jsonl` (on the computer it was handed off from)');
+        expect(remote).not.toContain('in that session file');
+
+        // An Alma chat has no session file.
+        f.threads.get('lead1')!.messages.push({ role: 'user', text: 'Plan it' });
+        await svc.handoff({ from: 'alma:lead1', to: { agent: 'claude' } });
+        expect(String(f.herdrStarts.at(-1)!.text)).not.toContain('session file');
     });
 
     it('moves a thread handed off within its lead', async () => {

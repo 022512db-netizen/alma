@@ -1205,6 +1205,13 @@ export class HerdrService {
         }
     }
 
+    /** The session file a chat is read from (a computer's over ssh: its copy here), or null. */
+    async sessionFileOf(paneId: string): Promise<string | null> {
+        await this.prepareTranscript(paneId);
+        const found = this.transcriptFor(paneId);
+        return 'error' in found ? null : found.transcript.path;
+    }
+
     private async alert(change: HerdrStatusChange, send: (alert: HerdrAgentAlert) => void): Promise<void> {
         const turnTitle = this.turnTitle(change.pane_id);
         if (change.to === 'done') {
@@ -2944,6 +2951,8 @@ export interface BoardHerdrHost {
     lastReply(paneId: string): Promise<string | null>;
     /** A chat's latest user and assistant lines, oldest first, or null. */
     messages(paneId: string, limit: number): Promise<{ role: string; text: string }[] | null>;
+    /** The session file (session.jsonl) a chat is read from, or null. */
+    sessionFile(paneId: string): Promise<string | null>;
     /** The personal agent's main conversation (the follower of a board's chats), or null. */
     mainThread(): string | null;
 }
@@ -2961,6 +2970,7 @@ export function boardHerdrHost(): BoardHerdrHost | null {
         start: async (body, followTask) => (await startHerdrTask(svc, options, openedFile, body, followTask)).result,
         lastReply: paneId => svc.lastReplyOf(paneId),
         messages: (paneId, limit) => svc.messagesOf(paneId, limit),
+        sessionFile: paneId => svc.sessionFileOf(paneId),
         call: (method, params, timeoutMs) => svc.call(method, params, timeoutMs),
         mainThread: () => options.mainThread?.() ?? null,
     };
@@ -3521,7 +3531,14 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             // A rewound agy conversation is another branch: a client holding
             // the abandoned one takes this page in place of what it has.
             const branch = found.transcript.agyBranch();
-            res.json({ session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId, page, queued, settings, home: svc.homeFor(pane) });
+            res.json({
+                session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId,
+                page,
+                queued,
+                settings,
+                home: svc.homeFor(pane),
+                file: found.transcript.path,
+            });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }

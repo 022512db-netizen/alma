@@ -67,6 +67,8 @@ export interface LeadHost {
     notice(threadId: string, text: string): void;
     herdr(): BoardHerdrHost | null;
     herdrMessages(pane: string, limit: number): Promise<LeadMessage[] | null>;
+    /** The session file (session.jsonl) a herdr chat here is read from, or null. */
+    herdrSessionFile(pane: string): Promise<string | null>;
     computers(): Promise<(LeadComputer & { state: string })[]>;
     /** /api/herdr/<path> on another computer's Alma (computers.ts). */
     remote(computerId: string, method: 'GET' | 'POST', p: string, body?: unknown): Promise<{ status: number; body: unknown }>;
@@ -939,17 +941,28 @@ export class LeadService {
     }
 
     private async messagesOf(p: ParsedRef, limit: number): Promise<LeadMessage[] | null> {
-        if (p.kind === 'alma') return this.host.almaMessages(p.threadId, limit);
+        return (await this.conversationOf(p, limit))?.messages ?? null;
+    }
+
+    /** A conversation's latest lines, and the session file they are read from (an Alma chat has none). */
+    private async conversationOf(p: ParsedRef, limit: number): Promise<{ messages: LeadMessage[]; file: string | null } | null> {
+        if (p.kind === 'alma') {
+            const messages = this.host.almaMessages(p.threadId, limit);
+            return messages ? { messages, file: null } : null;
+        }
         if (p.computerId) {
             const r = await this.host.remote(p.computerId, 'GET', `chat?pane=${encodeURIComponent(p.pane)}&limit=${Math.min(limit * 3, 400)}`);
-            const items = (r.body as { page?: { items?: { kind: string; text?: string }[] } })?.page?.items;
+            const body = r.body as { page?: { items?: { kind: string; text?: string }[] }; file?: unknown } | null;
+            const items = body?.page?.items;
             if (!Array.isArray(items)) return null;
-            return items
+            const messages = items
                 .filter(i => (i.kind === 'user' || i.kind === 'assistant') && i.text?.trim())
                 .map(i => ({ role: i.kind, text: i.text! }))
                 .slice(-limit);
+            return { messages, file: typeof body?.file === 'string' && body.file ? body.file : null };
         }
-        return this.host.herdrMessages(p.pane, limit);
+        const [messages, file] = await Promise.all([this.host.herdrMessages(p.pane, limit), this.host.herdrSessionFile(p.pane).catch(() => null)]);
+        return messages ? { messages, file } : null;
     }
 
     // ── Links (what a chat view shows) ───────────────────────────────
@@ -1030,13 +1043,16 @@ export class LeadService {
         const fromComputer = fromP.kind === 'herdr' && fromP.computerId ? this.computerLabel(fromP.computerId) : null;
         const fromAgent: LeadAgent = d.agent;
         const fromTitle = d.title;
-        const messages = (await this.messagesOf(fromP, 60).catch(() => null)) ?? [];
+        const conversation = await this.conversationOf(fromP, 60).catch(() => null);
+        const messages = conversation?.messages ?? [];
         if (!messages.length && !note) throw new LeadError(400, 'nothing to hand off: the conversation is empty and there is no note');
         let summary: string | null = null;
         if (messages.length) {
             const transcript = clip(transcriptText(messages.map(m => ({ role: m.role, text: clip(m.text, 4000) }))), 60_000);
             summary = await this.host.summarize(transcript).catch(() => null);
         }
+        // The session file is read where it lies: named with its computer when the next agent runs on another.
+        const sameComputer = (fromP.kind === 'herdr' ? (fromP.computerId ?? null) : null) === (computer?.id ?? null);
         const brief = handoffBrief({
             fromRef,
             fromTitle,
@@ -1044,6 +1060,8 @@ export class LeadService {
             summary: summary ?? excerptSummary(messages),
             note,
             readCommand: `alma lead read ${fromRef} --limit 40`,
+            sessionFile: conversation?.file ?? null,
+            sessionFileOn: sameComputer ? null : (fromComputer ?? 'the computer it was handed off from'),
         });
         const title = clip(fromTitle, 120);
         const model = str(to.model);
@@ -1089,7 +1107,6 @@ export class LeadService {
             this.host.notice(fromP.threadId, `Handed off to ${where} (${toRef}).`);
         }
         this.changed(fromRef, toRef, ...(lead ? [lead.ref] : []));
-        void fromComputer;
         return { target: this.linkOf(toRef, agent, computer, title, at), child };
     }
 

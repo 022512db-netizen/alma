@@ -344,15 +344,26 @@ export function remoteCwd(cwd: string, home: string): string {
 }
 
 /** The first message of a conversation handed off. */
-export function handoffBrief(input: { fromRef: string; fromTitle: string; fromAgent: LeadAgent; summary: string; note: string; readCommand: string }): string {
+export function handoffBrief(input: {
+    fromRef: string;
+    fromTitle: string;
+    fromAgent: LeadAgent;
+    summary: string;
+    note: string;
+    readCommand: string;
+    /** The earlier session's file (Claude Code's `<session>.jsonl`, Codex's rollout, …); null for an Alma chat. */
+    sessionFile?: string | null;
+    /** The computer that file is on, when it is not the one the next agent runs on. */
+    sessionFileOn?: string | null;
+}): string {
     const out = [
         `This conversation continues one handed off from ${input.fromAgent === 'alma' ? 'an Alma chat' : AGENT_LABELS[input.fromAgent]}: "${input.fromTitle}" (${input.fromRef}).`,
-        '',
-        '## Where it stands',
-        input.summary.trim(),
     ];
+    if (input.sessionFile) out.push(`Its full session file: \`${input.sessionFile}\`${input.sessionFileOn ? ` (on ${input.sessionFileOn})` : ''}`);
+    out.push('', '## Where it stands', input.summary.trim());
     if (input.note.trim()) out.push('', '## What to do now', input.note.trim());
-    out.push('', `Read more of the earlier conversation with \`${input.readCommand}\` when you need a detail it does not give here.`);
+    const more = input.sessionFile && !input.sessionFileOn ? `in that session file, or with \`${input.readCommand}\`,` : `with \`${input.readCommand}\``;
+    out.push('', `Read more of the earlier conversation ${more} when you need a detail it does not give here.`);
     return out.join('\n');
 }
 

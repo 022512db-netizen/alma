@@ -9271,6 +9271,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 },
                 herdr: () => boardHerdrHost(),
                 herdrMessages: async (pane, limit) => (await boardHerdrHost()?.messages(pane, limit)) ?? null,
+                herdrSessionFile: async pane => (await boardHerdrHost()?.sessionFile(pane)) ?? null,
                 computers: async () => {
                     if (!iabNativeHost.isConnected()) return [];
                     const r = await iabNativeHost.request('herdr-computers', {});
