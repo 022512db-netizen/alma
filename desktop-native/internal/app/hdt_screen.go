@@ -959,6 +959,12 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		}
 		return true
 	case ui.InputScroll:
+		// A mouse wheel's notch scrolls three lines, as in a terminal
+		// (Ghostty, iTerm, mygo's own): its DIPs (40 on macOS, 100 on
+		// Windows) made one wheel report to a full-screen agent, a line,
+		// so a mouse could hardly scroll Claude Code (Discord: INNOKSADK).
+		dy, notch := hdtWheelDY(ev, st.metrics.lh, runtime.GOOS)
+		ev.DY = dy
 		atTop := st.scrollY <= 0
 		atBottom := st.maxY-st.scrollY < 2
 		// A program that asked for the mouse with no lines above its screen
@@ -970,7 +976,7 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if (tracked || herdr.WheelGoesToApp(pane.Agent, sb)) && st.history == nil {
 			edge := (ev.DY < 0 && atTop) || (ev.DY > 0 && atBottom)
 			if edge {
-				st.wheelRest += ev.DY
+				st.wheelRest += notch
 				n := int(st.wheelRest / herdr.WheelNotchPx)
 				if n != 0 {
 					st.wheelRest -= float32(n) * herdr.WheelNotchPx
@@ -1269,4 +1275,30 @@ func hdtKeysToggleSized(c *ui.Context, p *theme.Palette, on bool, size float32) 
 		ui.Icon(c, hdtIconCommand).Size(13, 13).TextColor(fg)
 	})
 	return b.Clicked()
+}
+
+// hdtWheelLines is the lines a mouse wheel's notch scrolls.
+const hdtWheelLines = 3
+
+// hdtWheelDY turns a scroll event's DY into the DIPs the view scrolls and
+// the wheel's DIPs toward reports to the app (herdr.WheelNotchPx each): a
+// touchpad's as they come, a mouse's notch three lines and three reports.
+// A notch is 40 DIPs on macOS, 100 on Windows (its default 3 lines) and
+// 53 on Linux, as mygo's terminal reads them.
+func hdtWheelDY(ev ui.InputEvent, lineH float32, goos string) (view, notch float32) {
+	if ev.Precise || ev.DY == 0 {
+		return ev.DY, ev.DY
+	}
+	per := float32(40)
+	switch goos {
+	case "windows":
+		per = 100
+	case "linux":
+		per = 53
+	}
+	lines := ev.DY / per * hdtWheelLines
+	if lineH <= 0 {
+		lineH = 17
+	}
+	return lines * lineH, lines * herdr.WheelNotchPx
 }
