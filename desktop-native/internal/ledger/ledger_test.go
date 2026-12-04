@@ -355,3 +355,17 @@ func TestTombstoneDurability(t *testing.T) {
 		t.Fatal()
 	}
 }
+
+// SendKey is what the client keys per-message UI state by (postmortem/364):
+// the placeholder and every server copy that echoes its optimisticId agree.
+func TestSendKey(t *testing.T) {
+	opt := api.Message{ID: OptimisticID("1"), Metadata: api.Meta{OptimisticID: OptimisticID("1")}}
+	srv := api.Message{ID: "srv-1", Metadata: api.Meta{OptimisticID: OptimisticID("1")}}
+	other := api.Message{ID: "srv-2"}
+	if SendKey(&opt) != SendKey(&srv) {
+		t.Fatalf("placeholder %q and its server row %q differ", SendKey(&opt), SendKey(&srv))
+	}
+	if SendKey(&other) != "srv-2" {
+		t.Fatalf("a row with no send is keyed %q, want its id", SendKey(&other))
+	}
+}

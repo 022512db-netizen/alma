@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/ledger"
 )
 
 const fakeReply = "Hello from **native** Alma. Here is a list:\n\n1. one\n2. two\n\n```go\nfmt.Println(\"hi\")\n```\n\n- alpha\n- beta\n"
@@ -181,6 +182,18 @@ func TestE2E(t *testing.T) {
 	a.send("Say hi")
 	p.until(t, "thread created", 10*time.Second, tt, func() bool { return a.current != "" })
 	id := a.current
+	// The sent bubble's identity (postmortem/364): its list row and entry
+	// motion are keyed by its send, which the server's row must carry.
+	var sendKey any
+	var sentEntry *mpEntry
+	p.until(t, "sent bubble", 10*time.Second, tt, func() bool {
+		ts := a.states[id]
+		if ts == nil || ts.data == nil || len(ts.data.Messages) == 0 || ts.data.Messages[0].Role() != "user" {
+			return false
+		}
+		sendKey, sentEntry = ts.rowKey(0), a.mpS().entry[ledger.SendKey(&ts.data.Messages[0])]
+		return true
+	})
 	sawStreaming := false
 	p.until(t, "assistant reply", 30*time.Second, tt, func() bool {
 		ts := a.states[id]
@@ -216,6 +229,12 @@ func TestE2E(t *testing.T) {
 	if strings.Join(roles, ",") != "user,assistant" {
 		t.Fatalf("roles %v", roles)
 	}
+	if k := ts.rowKey(0); k != sendKey {
+		t.Errorf("the sent row's list key changed when the server's row came: %v → %v", sendKey, k)
+	}
+	if e := a.mpS().entry[ledger.SendKey(&ts.data.Messages[0])]; sentEntry == nil || e != sentEntry {
+		t.Errorf("the server's row has an entry motion of its own (%p, sent %p): the bubble floats in again", e, sentEntry)
+	}
 	t.Logf("streamed live: %v", sawStreaming)
 
 	// A fresh fetch agrees with the live state (the ledger kept nothing extra).
@@ -225,6 +244,9 @@ func TestE2E(t *testing.T) {
 	}
 	if len(snap.Messages) != len(ts.data.Messages) {
 		t.Fatalf("live %d vs server %d messages", len(ts.data.Messages), len(snap.Messages))
+	}
+	if k := ledger.SendKey(&snap.Messages[0]); k != sendKey {
+		t.Errorf("the server's row does not keep the send's optimisticId: key %v, sent %v", k, sendKey)
 	}
 	if messageText(&snap.Messages[1]) != messageText(&ts.data.Messages[1]) {
 		t.Fatalf("live text differs from server:\nlive=%q\nsrv=%q", messageText(&ts.data.Messages[1]), messageText(&snap.Messages[1]))

@@ -51,6 +51,24 @@ func IsOptimistic(id string) bool { return strings.HasPrefix(id, optimisticPrefi
 // OptimisticID returns a new placeholder id.
 func OptimisticID(suffix string) string { return optimisticPrefix + suffix }
 
+// SendKey is a message's identity across the optimistic → server swap: the
+// placeholder's id, which the client sends as optimisticId and the server
+// keeps in its row's metadata, so every copy of the row carries it (the
+// message_added echo, a fetch, a cached thread). A row with none is its
+// own key.
+//
+// Whatever a client keeps per message on screen — the list's row key, the
+// sent bubble's entry motion — is keyed by SendKey, never by ID: the ID
+// changes when the server's row takes the placeholder's place, and state
+// keyed by it starts over, which played the sent bubble's float-in a
+// second time (postmortem/364).
+func SendKey(m *api.Message) string {
+	if oid := m.Metadata.OptimisticID; oid != "" {
+		return oid
+	}
+	return m.ID
+}
+
 // MarkLiveWrite records that a live WebSocket event wrote this message.
 func (l *Ledger) MarkLiveWrite(id string) {
 	l.mu.Lock()

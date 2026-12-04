@@ -78,3 +78,27 @@ jobs:
 
       - name: Run native-runtime tests
         run: pnpm test:native
+
+  desktop-native-fences:
+    # Regression fences of the native desktop's chat list that a rewrite
+    # keeps losing: the thread ledger (PM-011) and the sent bubble's
+    # entry motion, which played twice whenever per-message UI state was
+    # keyed by the message id instead of its send (postmortem/364). Kept
+    # narrow so it stays fast and green; the full desktop-native suite
+    # runs on the test Macs.
+    name: Desktop-native fences
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-native/go.mod
+          cache-dependency-path: desktop-native/go.sum
+
+      - name: Ledger and entry-motion tests
+        working-directory: desktop-native
+        run: |
+          go test -count=1 ./internal/ledger
+          go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey'

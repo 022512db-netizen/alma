@@ -138,7 +138,8 @@ func TestMpSelectSnapsShut(t *testing.T) {
 // 70%, at rest after 450ms with no frame requested.
 func TestMpUserBubbleFloat(t *testing.T) {
 	a := &App{}
-	m := &api.Message{ID: "u1", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	m := &api.Message{ID: "u1", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Message: api.UIMessage{ID: "u1", Role: "user"}}
+	a.mpNoteArrival(m) // it arrived live: it floats in
 	view := func(c *ui.Context) {
 		ui.Column(c).Width(300).Height(200).Background(ui.RGB(255, 255, 255)).Children(func() {
 			ui.Box(c).Height(60)
@@ -259,58 +260,5 @@ func TestMpPulseCurve(t *testing.T) {
 	// 1.5s: k = bezier(.4,0,.6,1)(.5) = .5 → .75
 	if !mpNear(q, .75, .03) {
 		t.Errorf("pulse at 1.5s: %.3f, want .75", q)
-	}
-}
-
-// TestMpSentBubbleFloatsOnce: the server's row taking the optimistic
-// bubble's place (a new id) keeps the bubble's entry, so the float-in is
-// not played a second time once the first has settled — by the echoed
-// optimisticId, and by position (same thread and depth) when none is
-// echoed. A message of its own still floats in.
-func TestMpSentBubbleFloatsOnce(t *testing.T) {
-	for _, echo := range []bool{true, false} {
-		a := &App{}
-		depth := 4
-		now := time.Now().UTC().Format(time.RFC3339Nano)
-		oid := ledger.OptimisticID("1")
-		opt := &api.Message{ID: oid, ThreadID: "t", CreatedAt: now, Message: api.UIMessage{ID: oid, Role: "user"},
-			Metadata: api.Meta{Depth: &depth, OptimisticID: oid}}
-		real := &api.Message{ID: "m-real", ThreadID: "t", CreatedAt: now, Message: api.UIMessage{ID: "m-real", Role: "user"},
-			Metadata: api.Meta{Depth: &depth}}
-		if echo {
-			real.Metadata.OptimisticID = oid
-		}
-		cur := opt
-		view := func(c *ui.Context) {
-			ui.Column(c).Width(300).Height(200).Background(ui.RGB(255, 255, 255)).Children(func() {
-				ui.Box(c).Height(60)
-				ui.Row(c).Children(func() {
-					a.mpUserBubble(c, cur, ui.Box(c.Key("bubble")).Width(200).Height(40).Background(ui.RGB(255, 0, 0)))
-				})
-			})
-		}
-		tt := ui.NewTester(view, 300, 200)
-		tt.Frame()
-		tt.Advance(600 * time.Millisecond) // the float-in has settled
-		cur = real                         // the server's row lands
-		tt.Frame()
-		if px := tt.Image().RGBAAt(100, 70); px.R < 200 || px.G > 128 {
-			t.Errorf("echo=%v: the server's row floats in again (pixel %v at rest)", echo, px)
-		}
-		if tt.FramePending() {
-			t.Errorf("echo=%v: the server's row restarts the entry motion", echo)
-		}
-		if a.mp.entry[real.ID] != a.mp.entry[oid] {
-			t.Errorf("echo=%v: the server's row has an entry of its own", echo)
-		}
-		// Another message sent after it is its own send and floats in.
-		d2 := depth + 2
-		next := &api.Message{ID: "m-next", ThreadID: "t", CreatedAt: now, Message: api.UIMessage{ID: "m-next", Role: "user"},
-			Metadata: api.Meta{Depth: &d2}}
-		cur = next
-		tt.Frame()
-		if !tt.FramePending() {
-			t.Errorf("echo=%v: a new message no longer floats in", echo)
-		}
 	}
 }

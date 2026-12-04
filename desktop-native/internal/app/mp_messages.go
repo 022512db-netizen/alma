@@ -15,7 +15,7 @@ import (
 
 // mpState is d4's motion bookkeeping (App.mp).
 type mpState struct {
-	entry map[string]*mpEntry   // user message id -> its entry motion, locked at first render
+	entry map[string]*mpEntry   // a user message's send (ledger.SendKey) -> its entry motion
 	smoke map[string]*mpSmoking // message id -> its delete smoke
 
 	homeShown bool      // the new-chat hero drew since a thread pane did
@@ -42,36 +42,13 @@ const (
 	mpEntrySheen             // message-user-sheen-continue: sheen at once
 )
 
+// mpEntry is one send's entry motion. Only an event earns one (mpNoteWrite,
+// mpNoteArrival); a message first drawn without one is latched still
+// (mpEntryOf).
 type mpEntry struct {
-	kind mpEntryKind
-	at   time.Time // the first frame that drew it (zero until then)
-	// An optimistic placeholder's thread and depth (depth -1: none), so
-	// the server's row claimed by position finds its entry (mpEntryOf).
-	thread string
-	depth  int
-}
-
-// sentEntry is the entry of the optimistic placeholder server row m took
-// the place of: by the optimisticId it echoes, else by the placeholder's
-// thread and depth, as the ledger's positional claim matches them.
-func (s *mpState) sentEntry(m *api.Message) *mpEntry {
-	if ledger.IsOptimistic(m.ID) || m.Role() != "user" {
-		return nil
-	}
-	if oid := m.Metadata.OptimisticID; oid != "" {
-		if e := s.entry[oid]; e != nil {
-			return e
-		}
-	}
-	if m.Metadata.Depth == nil {
-		return nil
-	}
-	for id, e := range s.entry {
-		if e.thread == m.ThreadID && e.depth == *m.Metadata.Depth && ledger.IsOptimistic(id) {
-			return e
-		}
-	}
-	return nil
+	kind  mpEntryKind
+	noted time.Time // when the send or arrival that earned it happened
+	at    time.Time // the first frame that drew it (zero until then)
 }
 
 type mpSmoking struct {
@@ -140,49 +117,109 @@ func mpSmoke(u float32) (op, y, sc, blur float32) {
 	return 1 - k, -mpSmokeLift * k, 1 + mpSmokeGrow*k, mpSmokeBlur * k
 }
 
-// mpEntryOf locks message m's entry kind the first time it is drawn, as
-// ChatMessageCard's useState initializer does: a message created in the
-// last 4s floats in; the chat side of the new-chat handshake only sheens.
+// mpEntryOf returns the entry motion of message m's send, starting it on
+// the first frame that draws it.
 //
-// The motion belongs to the send, not to the id the row has at the moment:
-// a sent bubble is drawn first as its optimistic placeholder, and the
-// server's row that takes its place a moment later has a new id. Keyed by
-// id alone, that row was "first drawn" again, still inside the 4s window,
-// and floated in a second time right after the first had settled. Electron
-// kept one card across the swap by keying it on slotId (96b7f926c); the
-// native port keyed this map on the id and lost that. The server's row
-// echoes the placeholder's optimisticId (the ledger's exact claim), and a
-// row claimed by position (same depth, user) is found through the
-// placeholder's thread and depth: either way it takes the placeholder's
-// entry over, timing and all, so the swap draws nothing new.
+// The sent bubble floated in twice, over and over through Electron and the
+// native port (postmortem/364), because the motion was inferred at draw
+// time: "a message drawn for the first time, created in the last 4s,
+// floats in", keyed by its id. The id changes when the server's row takes
+// the optimistic bubble's place, so that row was "drawn for the first
+// time" again — as would be any row rebuilt under a new key. Now nothing
+// is inferred from drawing: the motion is earned by an event (this
+// client's send, a user message arriving live from elsewhere) and kept
+// under the send's identity, which the swap does not change. A message
+// drawn with no such event — the server's row of a send whose bubble was
+// never drawn, a fetch, a thread opened, a row rebuilt — is latched still,
+// so nothing that comes later can start it.
 func (a *App) mpEntryOf(c *ui.Context, m *api.Message) *mpEntry {
 	s := a.mpS()
-	if e := s.entry[m.ID]; e != nil {
-		return e
+	key := ledger.SendKey(m)
+	e := s.entry[key]
+	if e == nil {
+		e = &mpEntry{}
+		s.entry[key] = e
 	}
-	if e := s.sentEntry(m); e != nil {
-		e.thread = "" // claimed: no later row takes it by position
-		s.entry[m.ID] = e
-		return e
-	}
-	e := &mpEntry{}
-	if ledger.IsOptimistic(m.ID) {
-		e.thread, e.depth = m.ThreadID, -1
-		if m.Metadata.Depth != nil {
-			e.depth = *m.Metadata.Depth
+	if e.at.IsZero() {
+		e.at = c.Now()
+		// Drawn long after it was sent (in a thread not on screen): no
+		// motion, as ChatMessageCard's 4s window.
+		if e.kind != mpEntryNone && time.Since(e.noted) > mpEntryWindow {
+			e.kind = mpEntryNone
 		}
 	}
-	switch {
-	case msgMetaBool(m, "fromNewChatPreview"):
-		e.kind = mpEntrySheen
-	default:
-		if t, ok := msgSentAt(m); ok && time.Since(t) < mpEntryWindow && time.Since(t) > -mpEntryWindow {
-			e.kind = mpEntryFull
-		}
-	}
-	e.at = c.Now()
-	s.entry[m.ID] = e
 	return e
+}
+
+// mpNoteWrite runs on every change of a thread's list (setMessages), from
+// prev to next. The optimistic placeholder of a send of ours earns the
+// entry motion. A server's row put in a placeholder's place that does not
+// echo its optimisticId (the ledger's positional claim) takes the
+// placeholder's entry over: the row now at the placeholder's index, a
+// user row that was not in prev. A row that echoes it shares the entry
+// already through its SendKey.
+func (a *App) mpNoteWrite(prev, next *api.ThreadWithMessages) {
+	if next == nil {
+		return
+	}
+	s := a.mpS()
+	var was map[string]bool
+	if prev != nil {
+		for i := range prev.Messages {
+			o := &prev.Messages[i]
+			if !ledger.IsOptimistic(o.ID) || o.Role() != "user" {
+				continue
+			}
+			e := s.entry[ledger.SendKey(o)]
+			if e == nil || i >= len(next.Messages) {
+				continue
+			}
+			n := &next.Messages[i]
+			if n.ID == o.ID || n.Role() != "user" || ledger.IsOptimistic(n.ID) {
+				continue
+			}
+			if was == nil {
+				was = make(map[string]bool, len(prev.Messages))
+				for j := range prev.Messages {
+					was[prev.Messages[j].ID] = true
+				}
+			}
+			if k := ledger.SendKey(n); !was[n.ID] && s.entry[k] == nil {
+				s.entry[k] = e
+			}
+		}
+	}
+	for i := range next.Messages {
+		m := &next.Messages[i]
+		if !ledger.IsOptimistic(m.ID) || m.Role() != "user" {
+			continue
+		}
+		if k := ledger.SendKey(m); s.entry[k] == nil {
+			kind := mpEntryFull
+			if msgMetaBool(m, "fromNewChatPreview") {
+				kind = mpEntrySheen
+			}
+			s.entry[k] = &mpEntry{kind: kind, noted: time.Now()}
+		}
+	}
+}
+
+// mpNoteArrival runs for a message added live (message_added), after it
+// was written: a user message that is no send of ours (another device, a
+// channel, a routine) floats in when it is new. The echo of our own send
+// has its entry already.
+func (a *App) mpNoteArrival(m *api.Message) {
+	if m.Role() != "user" {
+		return
+	}
+	s := a.mpS()
+	k := ledger.SendKey(m)
+	if s.entry[k] != nil {
+		return
+	}
+	if t, ok := msgSentAt(m); ok && time.Since(t) < mpEntryWindow && time.Since(t) > -mpEntryWindow {
+		s.entry[k] = &mpEntry{kind: mpEntryFull, noted: time.Now()}
+	}
 }
 
 // mpUserBubble plays the user bubble's entry on bubble b and returns it.
@@ -206,7 +243,7 @@ func (a *App) mpUserBubble(c *ui.Context, m *api.Message, b ui.Element) ui.Eleme
 // mpUserSheen draws the sheen inside bubble b (a ::after over its
 // padding box, clipped by it); call it last among b's children.
 func (a *App) mpUserSheen(c *ui.Context, m *api.Message, b ui.Element) {
-	e := a.mpS().entry[m.ID]
+	e := a.mpS().entry[ledger.SendKey(m)]
 	if e == nil || e.kind == mpEntryNone {
 		return
 	}
@@ -224,7 +261,7 @@ func (a *App) mpUserSheen(c *ui.Context, m *api.Message, b ui.Element) {
 	}
 	x, op := mpSheen(float32(el) / float32(mpSheenDur))
 	w := b.LayoutBounds().W
-	ui.Box(c.Key(mpSheenKey{m.ID})).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(24, 4, 24, 24).
+	ui.Box(c.Key(mpSheenKey{ledger.SendKey(m)})).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(24, 4, 24, 24).
 		IgnoreInput(true).Opacity(op).
 		LinearGradient(ui.LinearGradient{From: ui.RGBA(255, 255, 255, .35), To: ui.RGBA(255, 255, 255, 0), Angle: 120}).
 		TransformOrigin(.5, .5).Translate(x*w, 0).Skew(-12, 0)

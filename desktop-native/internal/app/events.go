@@ -269,6 +269,9 @@ func (a *App) onMessage(m api.Message, added bool) {
 		}
 	}
 	a.writeLive(ts, acc.Msg)
+	if added {
+		a.mpNoteArrival(&acc.Msg) // mp_messages.go: another device's message floats in
+	}
 }
 
 func (a *App) onDeltas(threadID, messageID string, ds []api.Delta) {

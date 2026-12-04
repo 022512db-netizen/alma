@@ -85,6 +85,24 @@ stale snapshots. These rules are NON-NEGOTIABLE:
    replacement row insert, and activePath append must share one SQLite
    transaction so thread switching cannot observe the destructive midpoint.
 
+## ⚠️ Per-message UI identity (see postmortem/364)
+
+The sent bubble "floats in twice" bug came back through Electron, the native
+port and the mobile herdr view, each time by a new path. Rules for every client:
+
+1. **Per-message UI state and list row identity use the send identity,
+   never the raw message id.** On desktop that is `ledger.SendKey(m)`
+   (`metadata.optimisticId`, else the id): the optimistic bubble and the
+   server's row that replaces it share it, so animations, measured heights,
+   expansion and scroll anchors survive the swap.
+2. **Entry motion is earned by an event (this client's send, a live
+   `message_added`), never inferred at draw time** ("first drawn + recent
+   timestamp"). A message first drawn with no event is latched still.
+   Desktop: `mpNoteWrite` / `mpNoteArrival`; `mpEntryOf` only starts it.
+3. `desktop-native/internal/app/sent_float_once_test.go` must stay green
+   (CI job "Desktop-native fences"); extend it for any new path that writes
+   a user row.
+
 ## Development Commands
 
 Desktop app (native, `desktop-native/`):

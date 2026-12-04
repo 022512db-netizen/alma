@@ -42,6 +42,9 @@ type threadState struct {
 	accs   map[string]*api.Accumulator
 	early  map[string][]api.Delta // deltas that came before their message
 
+	rowKeys   []any                   // the list's row keys (rowKey) ...
+	rowKeysOf *api.ThreadWithMessages // ... worked out for this data
+
 	entryFence  int64
 	lastApplied *int64
 	loading     bool
@@ -618,15 +621,39 @@ func (a *App) setMessages(ts *threadState, next *api.ThreadWithMessages, reason 
 			next = ts.ledger.RestoreLost(next, lost)
 		}
 	}
+	a.mpNoteWrite(ts.data, next) // mp_messages.go: a send earns its entry motion
 	ts.data = next
 	if ts.list.Key == nil {
-		ts.list.Key = func(i int) any {
-			if ts.data == nil || i >= len(ts.data.Messages) {
-				return i
+		ts.list.Key = ts.rowKey
+	}
+}
+
+// rowKey is the message list's key for row i: the message's send
+// (ledger.SendKey), not its id. The list keeps a row's element, its
+// measured height and where it follows the end by this key; keyed by id,
+// the server's row taking the optimistic bubble's place was a row the
+// list had never seen, built afresh (postmortem/364). The keys are worked
+// out once per list: two rows of one send (never both kept by the ledger)
+// fall back to their ids, as keys must differ.
+func (ts *threadState) rowKey(i int) any {
+	d := ts.data
+	if d == nil || i < 0 || i >= len(d.Messages) {
+		return i
+	}
+	if ts.rowKeysOf != d || len(ts.rowKeys) != len(d.Messages) {
+		ts.rowKeysOf = d
+		ts.rowKeys = ts.rowKeys[:0]
+		seen := make(map[string]bool, len(d.Messages))
+		for j := range d.Messages {
+			k := ledger.SendKey(&d.Messages[j])
+			if seen[k] {
+				k = d.Messages[j].ID
 			}
-			return ts.data.Messages[i].ID
+			seen[k] = true
+			ts.rowKeys = append(ts.rowKeys, k)
 		}
 	}
+	return ts.rowKeys[i]
 }
 
 // mergeThreadMeta updates the sidebar's copy of a thread. One updated
