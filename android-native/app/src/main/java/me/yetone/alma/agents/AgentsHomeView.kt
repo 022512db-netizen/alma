@@ -195,6 +195,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
     /** Now, a minute at most behind: a chat put off comes back on time. */
     var clock by remember { mutableStateOf(java.time.Instant.now()) }
     var merging by remember { mutableStateOf<PRTarget?>(null) }
+    /** Hand off… from a row's menu: the chat's computer and its lead pane
+     *  as that computer knows it (docs/lead.md). */
+    var handOff by remember { mutableStateOf<Pair<AgentFleet.Member, String>?>(null) }
     var archiveError by remember { mutableStateOf<String?>(null) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val laterUntil = remember(laterRaw) { laterParse(laterRaw) }
@@ -872,6 +875,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 pin = pinItem(agents, tab),
                 // On a computer whose Alma archives, for an agent whose session opens again.
                 archive = if (agents?.canArchive(tab.id) != true) null else HerdrArchive.archivablePane(snapshot, tab)?.let { p -> { archive(p) } },
+                // As desktop's sidebar menu: for the tab's agent, not a plain terminal.
+                handOff = if (agents == null || agents.isOffline(tab.id)) null else {
+                    val lead = snapshot.panes(tab).firstOrNull { it.agent != null }
+                    val member = agents.member(tab.id)
+                    if (lead == null || member == null) null else { { handOff = member to HerdrScope.local(lead.id) } }
+                },
                 // What you do with a chat that wants you: deal with it, or not yet.
                 leading = if (later[tab.id] != null) {
                     listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) { setLater(tab, null) })
@@ -1141,6 +1150,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
     PRMergeDialog(agents?.primary?.model, merging) { merging = it }
+    handOff?.let { (member, pane) ->
+        me.yetone.alma.lead.HandOffSheet(member.model.backend, "herdr:$pane", onDismiss = { handOff = null }) { target ->
+            handOff = null
+            me.yetone.alma.lead.leadOpen(app, target.open, member.scope)
+        }
+    }
     archiveError?.let { e ->
         IosAlert("Couldn't archive the chat", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { archiveError = null })
     }
@@ -1176,6 +1191,8 @@ internal fun TabListRow(
     pin: MenuItem?,
     /** Archives the chat; null where it can't be. */
     archive: (() -> Unit)? = null,
+    /** Hands the chat off to another agent; null where it can't. */
+    handOff: (() -> Unit)? = null,
     leading: List<SwipeAction>,
     prItems: List<MenuItem>,
     /** When the chat last moved, on the title's line. */
@@ -1221,6 +1238,7 @@ internal fun TabListRow(
                 mute,
             ) + (if (prItems.isEmpty()) emptyList() else listOf(MenuItem.Divider) + prItems + MenuItem.Divider) +
                 listOfNotNull(
+                    handOff?.let { MenuItem(me.yetone.alma.lead.LeadL.handOff, "arrow.uturn.forward", action = it) },
                     archive?.let { MenuItem("Archive", "archivebox", action = it) },
                     MenuItem("Close Tab", "xmark", destructive = true, action = close),
                 ),

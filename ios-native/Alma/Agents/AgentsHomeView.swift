@@ -111,6 +111,11 @@ struct AgentsHomeView: View {
     @State private var starting: String?
     @State private var startError: String?
     @State private var archiveError: String?
+    /// Hand off… from a row's menu, as from the chat's More (docs/lead.md).
+    /// Kept after the sheet goes: its dismissal opens the new conversation
+    /// on this chat's computer.
+    @State private var handOff: LeadContext?
+    @State private var handOffShown = false
     /// The one workspace shown, or empty for all of them; per paired
     /// computer, whose herdr names its workspaces w1, w2… like any other.
     @AppStorage(MacScope.active("agents.workspace")) private var selected = ""
@@ -349,6 +354,7 @@ struct AgentsHomeView: View {
         }
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, startError: $startError))
         .modifier(PRMergeDialog(agents: agents?.primary?.model, merging: $merging))
+        .leadHandOff(context: handOff, isPresented: $handOffShown)
         .alert("Couldn't archive the chat", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -722,6 +728,20 @@ struct AgentsHomeView: View {
             return (AgentRoute.archived(in: ws.id), n)
         }
         return (agents.archiveRoute, total)
+    }
+
+    /// Hand off… for the tab's agent, as desktop's sidebar menu has it;
+    /// not for a plain terminal, nor while its computer is out of reach.
+    @ViewBuilder
+    private func handOffButton(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
+        if let agents = fleet, !agents.isOffline(tab.id),
+           let lead = snapshot.panes(in: tab).first(where: { $0.agent != nil }),
+           let context = LeadContext.herdr(pane: lead.id, scope: HerdrScope.split(lead.id).scope) {
+            Button(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right") {
+                handOff = context
+                handOffShown = true
+            }
+        }
     }
 
     /// Closes the tab on the Mac and keeps its agent's session to open
@@ -1156,6 +1176,7 @@ struct AgentsHomeView: View {
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
                 if let pr, let model = found?.agents { PRMenuItems(target: pr, agents: model, merging: $merging) }
+                handOffButton(tab, snapshot: snapshot)
                 archiveButton(tab, snapshot: snapshot)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
