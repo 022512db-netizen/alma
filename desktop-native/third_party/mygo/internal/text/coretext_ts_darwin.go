@@ -24,10 +24,18 @@ type tsKey struct {
 	spans string
 }
 
-// tsEntry is a kept typesetter, owned, and where its text may break.
+// tsEntry is a kept typesetter, owned, the metrics its inline objects'
+// delegates read, which live as long as it does, and where its text may
+// break.
 type tsEntry struct {
-	t      uintptr
-	breaks []bool
+	t       uintptr
+	metrics *delegateMetrics
+	breaks  []bool
+}
+
+func (t *tsEntry) release() {
+	ct.release(t.t)
+	t.metrics.release()
 }
 
 // tsCache keeps typesetters in two generations: a lookup moves one into
@@ -77,7 +85,7 @@ func (c *tsCache) add(k tsKey, t *tsEntry) {
 
 func (c *tsCache) releaseOld() {
 	for _, t := range c.old {
-		ct.release(t.t)
+		t.release()
 	}
 	c.old = nil
 }
@@ -86,7 +94,7 @@ func (c *tsCache) releaseOld() {
 func (c *tsCache) clear() {
 	c.releaseOld()
 	for _, t := range c.cur {
-		ct.release(t.t)
+		t.release()
 	}
 	c.cur, c.runes = nil, 0
 }

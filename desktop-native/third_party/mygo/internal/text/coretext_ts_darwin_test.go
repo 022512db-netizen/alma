@@ -4,8 +4,10 @@ package text
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 var tsPara = strings.Repeat("长会话里拖动侧边分隔线时，聊天区宽度每帧都变 — every paragraph is broken at a new width, 🙂 and a-b -> c wraps where a browser would. ", 12)
@@ -41,6 +43,67 @@ func TestKeptTypesetterBreaksAsAFreshOne(t *testing.T) {
 		if kept != freshAt {
 			t.Fatalf("width %v: kept %s\nfresh %s", w, kept, freshAt)
 		}
+	}
+}
+
+// objectPara is text with a pad object at each end of every code run, as
+// a Markdown paragraph's inline code is laid out, and its spans.
+func objectPara(parts ...string) (string, string) {
+	var b strings.Builder
+	var spans []Span
+	n := 0
+	for i, p := range parts {
+		if i%2 == 1 {
+			b.WriteRune('\uFFFC')
+			n++
+			spans = append(spans, Span{End: n, ObjectWidth: 4, ObjectHeight: 1})
+		}
+		b.WriteString(p)
+		n += utf8.RuneCountInString(p)
+		spans = append(spans, Span{End: n, Weight: 400 + 300*(i%2)})
+		if i%2 == 1 {
+			b.WriteRune('\uFFFC')
+			n++
+			spans = append(spans, Span{End: n, ObjectWidth: 4, ObjectHeight: 1})
+		}
+	}
+	return b.String(), EncodeSpans(spans)
+}
+
+// A kept typesetter re-broken at a new width sizes its inline objects as
+// when it was made, though other texts with objects were laid out since
+// and the memory they freed was reused: the objects' metrics live as long
+// as the typesetter (X: @Tomyu_2034, every inline code's padding stood on
+// a line of its own after the sidebar collapsed).
+func TestKeptTypesetterKeepsObjectSizes(t *testing.T) {
+	s := newSystem()
+	if _, ok := s.engine().(*coreText); !ok {
+		t.Skip("not Core Text")
+	}
+	st := Style{Family: "system-ui", Size: 15, LineHeight: 1.7}
+	text, spans := objectPara("training loss reached ", "1.6923", " and validation loss reached ", "1.8179", ", down from about ", "4.17", " at the start.")
+	first := s.Layout(Params{Text: text, Style: st, Spans: spans, Width: 1200})
+	if len(first.Lines) != 1 {
+		t.Fatalf("%d lines at 1200 wide, want 1: %s", len(first.Lines), tsLines(first))
+	}
+	other, otherSpans := objectPara("another ", "code", " text ", "x", " laid out after")
+	s.Layout(Params{Text: other, Style: st, Spans: otherSpans, Width: 900})
+	runtime.GC()
+	runtime.GC()
+	var keep [][][3]float64
+	for n := 1; n <= 16; n++ {
+		for range 512 {
+			m := make([][3]float64, n)
+			for i := range m {
+				m[i] = [3]float64{1e5, 1e5, 1e5}
+			}
+			keep = append(keep, m)
+		}
+	}
+	again := s.Layout(Params{Text: text, Style: st, Spans: spans, Width: 1201})
+	runtime.KeepAlive(keep)
+	if len(again.Lines) != 1 {
+		t.Fatalf("re-broken at 1201 wide, %d lines, want 1: %s", len(again.Lines), tsLines(again))
 	}
 }
 

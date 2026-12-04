@@ -830,8 +830,10 @@ func fakeBoldWidth(f *Font) float32 {
 }
 
 // styleSpans returns a copy of the attributed string of text, of style,
-// with the font and tracking of each span over its runes, owned.
-func (e *coreText) styleSpans(attributed uintptr, style Style, spans []Span, text []rune) uintptr {
+// with the font and tracking of each span over its runes, owned, and the
+// metrics its inline objects' delegates read, to release once the string's
+// typesetter is.
+func (e *coreText) styleSpans(attributed uintptr, style Style, spans []Span, text []rune) (uintptr, *delegateMetrics) {
 	styled := ct.attributedMutable(0, 0, attributed)
 	// The UTF-16 code unit of each rune.
 	e.at = slices.Grow(e.at[:0], len(text)+1)[:len(text)+1]
@@ -853,7 +855,7 @@ func (e *coreText) styleSpans(attributed uintptr, style Style, spans []Span, tex
 			objects += max(min(sp.End, len(text))-start, 0)
 		}
 	}
-	runDelegates.reset(objects)
+	metrics := runDelegates.newMetrics(objects)
 	objects = 0
 	from := 0
 	for _, sp := range spans {
@@ -868,7 +870,7 @@ func (e *coreText) styleSpans(attributed uintptr, style Style, spans []Span, tex
 			// Each rune is an object of its own: a run Core Text sizes by
 			// its delegate.
 			for k := start; k < to; k++ {
-				if d := runDelegates.delegate(objects, sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent); d != 0 {
+				if d := runDelegates.delegate(metrics, objects, sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent); d != 0 {
 					ct.attributedSet(styled, cfRange{at[k], at[k+1] - at[k]}, runDelegates.attribute, d)
 					ct.release(d)
 				}
@@ -901,7 +903,7 @@ func (e *coreText) styleSpans(attributed uintptr, style Style, spans []Span, tex
 			ct.release(tag)
 		}
 	}
-	return styled
+	return styled, metrics
 }
 
 // noKerning reports whether features turn kerning off, which Core Text
@@ -1021,16 +1023,18 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 		tk := tsKey{text: string(text), style: style, font: font, rtl: rtl, lang: lang, spans: EncodeSpans(spans)}
 		kept := e.ts.get(tk)
 		if kept == nil {
-			t := e.typesetter(u16, font, style, spans, text, rtl, lang)
+			t, metrics := e.typesetter(u16, font, style, spans, text, rtl, lang)
 			if t == 0 {
+				metrics.release()
 				return nil
 			}
-			kept = &tsEntry{t: t, breaks: slices.Clone(e.lineBreaks(text))}
+			kept = &tsEntry{t: t, metrics: metrics, breaks: slices.Clone(e.lineBreaks(text))}
 			e.ts.put(tk, kept)
 		}
 		return e.breakShape(kept.t, kept.breaks, u16, index, style, width, wholeWords)
 	}
-	typesetter := e.typesetter(u16, font, style, spans, text, rtl, lang)
+	typesetter, metrics := e.typesetter(u16, font, style, spans, text, rtl, lang)
+	defer metrics.release()
 	if typesetter == 0 {
 		return nil
 	}
@@ -1043,8 +1047,9 @@ func (e *coreText) shape(text []rune, style Style, spans []Span, width float32, 
 }
 
 // typesetter makes the typesetter of a text, owned by the caller; 0 when
-// Core Text makes none.
-func (e *coreText) typesetter(u16 []uint16, font uintptr, style Style, spans []Span, text []rune, rtl bool, lang string) uintptr {
+// Core Text makes none. The metrics of its inline objects are the
+// caller's too, to release after the typesetter.
+func (e *coreText) typesetter(u16 []uint16, font uintptr, style Style, spans []Span, text []rune, rtl bool, lang string) (uintptr, *delegateMetrics) {
 	n := len(u16)
 	str := ct.stringWithCharacters(0, &u16[0], n)
 	defer ct.release(str)
@@ -1088,12 +1093,14 @@ func (e *coreText) typesetter(u16 []uint16, font uintptr, style Style, spans []S
 	}
 	attributed := ct.attributedString(0, str, attrs)
 	defer ct.release(attributed)
+	var metrics *delegateMetrics
 	if len(spans) > 0 {
-		styled := e.styleSpans(attributed, style, spans, text)
+		var styled uintptr
+		styled, metrics = e.styleSpans(attributed, style, spans, text)
 		defer ct.release(styled)
 		attributed = styled
 	}
-	return ct.typesetterCreate(attributed)
+	return ct.typesetterCreate(attributed), metrics
 }
 
 // lineBreaks is where a text may break, in e.breaks.
