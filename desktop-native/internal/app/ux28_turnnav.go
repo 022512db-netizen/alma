@@ -21,27 +21,50 @@ func (a *App) ux28StepTurn(d int) {
 	}
 	turns := a.cvTurns(ts)
 	first, last := ts.list.Visible()
-	row, end := ux28Target(turns, a.cv.tl.ofMsg, first, last, ts.list.AtEnd(), a.czJumpPinned(ts), d)
+	pinned := -1 // a click reading back to a turn: step on from it
+	if j := a.cv.tl.jump; j != nil && j.thread == ts.id {
+		for i, id := range a.cv.tl.ids {
+			if id == j.id {
+				pinned = i
+			}
+		}
+	}
+	turn, end := ux28TargetTurn(turns, a.cv.tl.ofMsg, first, last, ts.list.AtEnd(), a.czJumpPinned(ts), pinned, d)
 	switch {
 	case end:
+		a.cv.tl.jump = nil
 		a.czGlideEnd()
 		ts.list.ScrollToEnd()
 		a.update(func() {})
-	case row >= 0:
-		a.czScrollToRow(ts, row) // cz_jump.go: as a click on the rail
+	case turn >= 0:
+		a.cvScrollToTurn(ts, turn) // chatview_list.go: as a click on the rail
 	}
 }
 
 // ux28Target is the row ux28StepTurn scrolls to, or end when it goes to
-// the bottom; -1 and false when there is nowhere to go. first and last are
-// the visible rows, pinned the row a glide heads for (or -1).
+// the bottom; -1 and false when there is nowhere to go (or the turn's
+// prompt is not held). first and last are the visible rows, pinned the row
+// a glide heads for (or -1).
 func ux28Target(turns []cvTurn, ofMsg []int, first, last int, atEnd bool, pinned, d int) (int, bool) {
+	t, end := ux28TargetTurn(turns, ofMsg, first, last, atEnd, pinned, -1, d)
+	if t < 0 {
+		return -1, end
+	}
+	return turns[t].msg, end
+}
+
+// ux28TargetTurn is ux28Target's turn: turns before the messages held
+// (msg -1, chatview_list.go) are stepped onto like any other. pinnedTurn is
+// the turn a read-back heads for (or -1).
+func ux28TargetTurn(turns []cvTurn, ofMsg []int, first, last int, atEnd bool, pinned, pinnedTurn, d int) (int, bool) {
 	n := len(turns)
 	if n == 0 {
 		return -1, false
 	}
 	cur, top := n-1, -1
 	switch {
+	case pinnedTurn >= 0 && pinnedTurn < n:
+		cur = pinnedTurn
 	case pinned >= 0 && pinned < len(ofMsg):
 		cur, top = ofMsg[pinned], pinned
 	case last >= first && first >= 0:
@@ -63,15 +86,15 @@ func ux28Target(turns []cvTurn, ofMsg []int, first, last int, atEnd bool, pinned
 	cur = max(0, min(n-1, cur))
 	if d < 0 {
 		if top >= 0 && turns[cur].msg < top {
-			return turns[cur].msg, false // back to this turn's prompt
+			return cur, false // back to this turn's prompt
 		}
 		if cur == 0 {
 			return -1, false
 		}
-		return turns[cur-1].msg, false
+		return cur - 1, false
 	}
 	if cur+1 < n {
-		return turns[cur+1].msg, false
+		return cur + 1, false
 	}
 	return -1, !atEnd
 }

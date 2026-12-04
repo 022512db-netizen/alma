@@ -57,7 +57,7 @@ func (a *App) polTlAnchors(ts *threadState, turns []cvTurn) []string {
 // size-6 rounded-full border; Plus (2.2) / Check (2.5) at 13px. It
 // reports whether it took the click, so the card does not also locate.
 func (a *App) polTlSelectBtn(c *ui.Context, p *theme.Palette, ts *threadState, turns []cvTurn, i int) bool {
-	if i < 0 || i >= len(turns) || turns[i].msg >= len(ts.data.Messages) {
+	if i < 0 || i >= len(turns) || turns[i].msg < 0 || turns[i].msg >= len(ts.data.Messages) {
 		return false
 	}
 	st := a.polTlSync(ts)

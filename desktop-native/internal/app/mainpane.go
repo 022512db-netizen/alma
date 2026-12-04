@@ -147,6 +147,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 		return
 	}
 	a.tdJumpTick(c, ts)                           // td_today.go: a Today row's message
+	a.cvTlJumpTick(c, ts)                         // chatview_list.go: a rail click further back
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId
 	generating := a.generating[ts.id]
 	a.fa7RetroListGap(c, ts) // fa7_retro.go

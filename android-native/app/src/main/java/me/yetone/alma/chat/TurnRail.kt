@@ -81,6 +81,22 @@ data class TurnRailMark(val id: String, val text: String) {
             val line = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
             return TurnRailMark(id, if (line.isEmpty()) L10n.tr("Attachment") else line.take(400))
         }
+
+        /** A long thread's rail: [loaded], the marks of the messages held
+         *  (the latest part of the path), over [all], every message sent on
+         *  the path as the computer lists them. The ones before the first
+         *  held message it lists come first; then the held ones, in their
+         *  order (one it lacks, sent since it was asked for, stays where it
+         *  is). A list that has none of the held ones (another path), or
+         *  none at all, leaves the held ones alone. */
+        fun merged(loaded: List<TurnRailMark>, all: List<TurnRailMark>?): List<TurnRailMark> {
+            if (all == null || loaded.isEmpty()) return loaded
+            val pos = HashMap<String, Int>()
+            all.forEachIndexed { i, m -> pos.putIfAbsent(m.id, i) }
+            val first = loaded.mapNotNull { pos[it.id] }.minOrNull() ?: return loaded
+            val held = loaded.mapTo(HashSet()) { it.id }
+            return all.subList(0, first).filter { it.id !in held } + loaded
+        }
     }
 }
 

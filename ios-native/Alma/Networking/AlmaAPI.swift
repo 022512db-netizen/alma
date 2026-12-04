@@ -233,6 +233,20 @@ final class AlmaAPI: Sendable {
         return ThreadPage(thread: t, messages: messages, offset: num("messagesOffset"), total: num("messagesTotal"))
     }
 
+    /// Every message the reader sent on the thread's active path, oldest
+    /// first (GET /api/threads/:id/turns): the thread is held a page at a
+    /// time, and its message rail still marks them all. nil from a Mac too
+    /// old to list them.
+    func threadTurns(_ id: String) async throws -> [TurnRailMark]? {
+        let r = try await backend.get("/api/threads/\(id)/turns")
+        if r.status == 404 { return nil }
+        let json = try check(r).json
+        return (json?["turns"]?.array ?? []).compactMap { t in
+            guard let id = t["id"]?.string, !id.isEmpty else { return nil }
+            return TurnRailMark(id: id, text: t["text"]?.string ?? "")
+        }
+    }
+
     /// Waits its turn to fetch thread `id` (see `FetchPacer`). A cancelled
     /// caller stops waiting and throws.
     private func paced(_ id: String) async throws {

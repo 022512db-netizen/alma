@@ -92,6 +92,12 @@ final class ThreadModel {
     /// fetches a page at a time. A conversation of 10,000 messages used to
     /// come over whole, through the relay, before it showed.
     private(set) var earlierCount = 0
+    /// Every message sent on the path, while some of it is not held
+    /// (`fetchTurns`): the rail built from the held messages alone left out
+    /// every earlier one. nil: not known (a Mac too old to list them).
+    private(set) var allTurns: [TurnRailMark]?
+    /// What `allTurns` answers: the last message sent that is held.
+    private var turnsKey: String?
     private(set) var loadingEarlier = false
     /// Rows put above the first one held since the page opened, so marks
     /// kept as indices (ChatView's floor and tail) can move with them.
@@ -526,6 +532,22 @@ final class ThreadModel {
                 refreshFailed = true
                 retryRefresh()
             }
+        }
+    }
+
+    /// Asks the Mac for every message sent on the path while part of it is
+    /// not held: on opening, and again when a new one comes in.
+    func fetchTurns() async {
+        guard earlierCount > 0, let api else { return }
+        let key = messages.last(where: { $0.role == .user })?.id ?? ""
+        guard key != turnsKey else { return }
+        do {
+            let turns = try await api.threadTurns(threadId)
+            guard !Task.isCancelled else { return }
+            allTurns = turns
+            turnsKey = key
+        } catch {
+            Log.chat.error("turns \(self.threadId) failed: \(error.localizedDescription)")
         }
     }
 
@@ -1019,7 +1041,7 @@ final class ThreadModel {
     /// left in the conversation, which may be days back. False when it
     /// isn't there (another branch, compacted away, too far back).
     @discardableResult
-    func reveal(_ messageId: String, pages: Int = 15) async -> Bool {
+    func reveal(_ messageId: String, pages: Int = 15, top: Bool = false) async -> Bool {
         for _ in 0..<50 where !loaded { try? await Task.sleep(for: .milliseconds(100)) }
         var left = pages
         while !isListed(messageId), earlierCount > 0, left > 0 {
@@ -1031,7 +1053,7 @@ final class ThreadModel {
             await loadEarlier()
         }
         guard isListed(messageId) else { return false }
-        jump(to: messageId)
+        jump(to: messageId, top: top)
         return true
     }
 

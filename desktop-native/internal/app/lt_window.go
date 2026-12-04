@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -30,6 +31,17 @@ type ltWindow struct {
 	earlier int       // active-path messages before the first one held
 	loading bool      // a page of earlier messages is on its way
 	retryAt time.Time // a failed page waits until then
+
+	// Every message the user sent on the path (GET /api/threads/:id/turns),
+	// while some of it is not held: the message rail (chatview_list.go)
+	// built from the held messages alone left out every earlier prompt and
+	// numbered the rest from there. nil: not known (an older server, or not
+	// asked yet); the held messages are the rail, as before.
+	turns      []api.ThreadTurn
+	turnsKey   string    // what turns answers: the last prompt held
+	turnsAsk   string    // the key a request is on its way for
+	turnsVer   int       // bumped when turns changes
+	turnsRetry time.Time // a failed request waits until then
 }
 
 // ltStitch is the snapshot a windowed fetch stands for: the held messages
@@ -148,4 +160,50 @@ func (a *App) ltSpinner(c *ui.Context, p *theme.Palette, ts *threadState) {
 	ui.Row(c.Key("lt-spinner")).Absolute().Left(0).Right(0).Top(52).Justify(ui.Center).PassThrough().Children(func() {
 		ui.Spinner(c).FontSize(textBody).TextColor(p.MutedForeground)
 	})
+}
+
+// ltLastPrompt is the id of the last message the user sent among msgs.
+func ltLastPrompt(msgs []api.Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role() == "user" {
+			return msgs[i].ID
+		}
+	}
+	return ""
+}
+
+// ltTurnsFetch asks for the thread's list of prompts in the background
+// while part of it is not held: on entering it, and again when a new
+// prompt comes in.
+func (a *App) ltTurnsFetch(ts *threadState) {
+	if ts.lt.earlier <= 0 || ts.data == nil || a.client == nil {
+		return
+	}
+	key := ltLastPrompt(ts.data.Messages)
+	if key == ts.lt.turnsKey || key == ts.lt.turnsAsk || time.Now().Before(ts.lt.turnsRetry) {
+		return
+	}
+	ts.lt.turnsAsk = key
+	id, cl := ts.id, a.client
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		turns, err := cl.ThreadTurns(ctx, id)
+		a.update(func() {
+			ts := a.states[id]
+			if ts == nil || ts.lt.turnsAsk != key {
+				return // asked again since
+			}
+			ts.lt.turnsAsk = ""
+			if err != nil {
+				if e, ok := err.(*api.Error); !ok || e.Status != 404 {
+					ts.lt.turnsRetry = time.Now().Add(10 * time.Second)
+					return // the list from before stands
+				}
+				turns = nil // a server without the list
+			}
+			ts.lt.turns, ts.lt.turnsKey = turns, key
+			ts.lt.turnsVer++
+		})
+	}()
 }

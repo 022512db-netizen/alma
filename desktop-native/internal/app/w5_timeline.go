@@ -109,13 +109,22 @@ func (a *App) w5TlTurnFiles(ts *threadState, turns []cvTurn, i int) []string {
 	if i+1 < len(turns) {
 		end = turns[i+1].msg
 	}
+	start := turns[i].msg
+	if start < 0 {
+		// A prompt not held yet: its replies are held only when it is the
+		// last of those, ending where the first held prompt starts.
+		if end < 0 {
+			return nil
+		}
+		start = 0
+	}
 	st := &a.w5().tl
 	if st.files == nil {
 		st.files = map[string]w5TlFiles{}
 	}
 	var out []string
 	seen := map[string]bool{}
-	for j := turns[i].msg; j < end && j < len(msgs); j++ {
+	for j := start; j < end && j < len(msgs); j++ {
 		m := &msgs[j]
 		if m.Role() != "assistant" {
 			continue

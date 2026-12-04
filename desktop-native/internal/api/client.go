@@ -186,6 +186,29 @@ func (c *Client) ThreadWindow(ctx context.Context, id string, tail int, before s
 	return &out, nil
 }
 
+// ThreadTurn is one message the user sent on a thread's active path.
+type ThreadTurn struct {
+	ID   string `json:"id"`
+	Text string `json:"text"` // its text parts' text, clipped to 400 characters
+}
+
+// ThreadTurns is every message the user sent on the thread's active path,
+// oldest first (GET /api/threads/:id/turns): a long thread is read a page
+// at a time (ThreadWindow), and its message rail still marks them all. An
+// older server answers 404.
+func (c *Client) ThreadTurns(ctx context.Context, id string) ([]ThreadTurn, error) {
+	var out struct {
+		Turns []ThreadTurn `json:"turns"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/threads/"+url.PathEscape(id)+"/turns", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Turns == nil {
+		out.Turns = []ThreadTurn{}
+	}
+	return out.Turns, nil
+}
+
 // NewThreadTitle makes the server generate a title after the first turn.
 const NewThreadTitle = "New Chat"
 

@@ -13,6 +13,7 @@ import me.yetone.alma.chat.ReferenceCandidate
 import me.yetone.alma.chat.ReferenceKindInfo
 import me.yetone.alma.chat.SkillInfo
 import me.yetone.alma.chat.SubagentTaskStatus
+import me.yetone.alma.chat.TurnRailMark
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.support.DiskCache
 import me.yetone.alma.support.JsonValue
@@ -244,6 +245,20 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
         val messages = json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
         return ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int, r.body.size)
+    }
+
+    /** Every message the reader sent on the thread's active path, oldest
+     *  first (GET /api/threads/:id/turns): the thread is held a page at a
+     *  time, and its message rail still marks them all. null from a
+     *  computer too old to list them. */
+    suspend fun threadTurns(id: String): List<TurnRailMark>? {
+        val r = backend.get("/api/threads/$id/turns")
+        if (r.status == 404) return null
+        val json = check(r).json
+        return json?.get("turns")?.array.orEmpty().mapNotNull { t ->
+            val tid = t["id"]?.string?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            TurnRailMark.of(tid, t["text"]?.string ?: "")
+        }
     }
 
     /** Waits its turn to fetch thread [id] (see [FetchPacer]). A cancelled caller stops waiting. */

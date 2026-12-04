@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -88,7 +89,7 @@ func (a *App) cvScrollButton(c *ui.Context, p *theme.Palette, ts *threadState) {
 // ---- conversation timeline ----
 
 type cvTurn struct {
-	msg    int // index of the turn's first message
+	msg    int // index of the turn's first message; -1: its prompt is not held yet
 	title  string
 	body   string
 	length int
@@ -100,12 +101,28 @@ type cvTimeline struct {
 	n       int
 	lastID  string
 	gen     bool
+	ver     int  // the thread's lt.turnsVer the turns were built with
+	srvOn   bool // and whether with its list of prompts
 	turns   []cvTurn
-	ofMsg   []int // message index -> turn index
+	ids     []string // turn -> the message that opens it
+	ofMsg   []int    // message index -> turn index
 	hovered bool
 	pointer int
 	leftAt  time.Time
+	jump    *cvTlJump // a click on a prompt not held yet, reading back to it
 }
+
+// cvTlJump is a click on a turn whose prompt is further back than the
+// messages held: earlier pages are read until it is there, then the list
+// goes to it.
+type cvTlJump struct {
+	thread, id string
+	pages      int
+	deadline   time.Time
+}
+
+// cvTlMaxPages is how many earlier pages a click reads back for its turn.
+const cvTlMaxPages = 40
 
 type cvTlKey struct{ i int }
 
@@ -119,41 +136,16 @@ func (a *App) cvTurns(ts *threadState) []cvTurn {
 		lastID = msgs[len(msgs)-1].ID
 	}
 	gen := a.generating[ts.id]
-	if tl.thread == ts.id && tl.n == len(msgs) && tl.lastID == lastID && tl.gen == gen && tl.turns != nil {
+	var srv []api.ThreadTurn
+	if ts.lt.earlier > 0 {
+		srv = ts.lt.turns // lt_window.go: every prompt, while some are not held
+	}
+	if tl.thread == ts.id && tl.n == len(msgs) && tl.lastID == lastID && tl.gen == gen && tl.turns != nil &&
+		tl.ver == ts.lt.turnsVer && tl.srvOn == (srv != nil) {
 		return tl.turns
 	}
-	tl.thread, tl.n, tl.lastID, tl.gen = ts.id, len(msgs), lastID, gen
-	tl.turns = tl.turns[:0]
-	tl.ofMsg = tl.ofMsg[:0]
-	cur := -1
-	for i := range msgs {
-		m := &msgs[i]
-		role := m.Role()
-		if role != "user" && role != "assistant" {
-			tl.ofMsg = append(tl.ofMsg, max(cur, 0))
-			continue
-		}
-		text := strings.TrimSpace(messageText(m)) // raw: toPreview needs the line starts (rg_timeline.go)
-		if role == "user" || cur < 0 {
-			t := cvTurn{msg: i, length: len(text)}
-			if role == "user" {
-				t.title = text
-			} else {
-				t.body = text
-			}
-			tl.turns = append(tl.turns, t)
-			cur = len(tl.turns) - 1
-		} else {
-			t := &tl.turns[cur]
-			if t.body == "" {
-				t.body = text
-			} else if text != "" {
-				t.body += " " + text
-			}
-			t.length += len(text)
-		}
-		tl.ofMsg = append(tl.ofMsg, cur)
-	}
+	tl.thread, tl.n, tl.lastID, tl.gen, tl.ver, tl.srvOn = ts.id, len(msgs), lastID, gen, ts.lt.turnsVer, srv != nil
+	tl.turns, tl.ids, tl.ofMsg = cvBuildTurns(msgs, srv, tl.turns[:0], tl.ids[:0], tl.ofMsg[:0])
 	minL, maxL := 0, 1
 	for i, t := range tl.turns {
 		if i == 0 || t.length < minL {
@@ -174,6 +166,104 @@ func (a *App) cvTurns(ts *threadState) []cvTurn {
 	return tl.turns
 }
 
+// cvBuildTurns groups msgs into turns: each prompt opens one, the replies
+// are its body. srv, when known, is every prompt on the thread's path
+// while msgs is only its latest part (lt_window.go): the prompts before
+// the first one held come first, as a title alone (msg -1), and the held
+// turns follow, in their order. A held prompt srv lacks (one sent since
+// it was asked for) stays after the one before it; the replies held
+// before the first prompt held end the turn before it. A list that has
+// none of the held prompts (another path) is left out: the held turns
+// stand alone. It returns the turns, the message that opens each, and
+// each message's turn; it fills the slices given.
+func cvBuildTurns(msgs []api.Message, srv []api.ThreadTurn, turns []cvTurn, ids []string, ofMsg []int) ([]cvTurn, []string, []int) {
+	var loc []cvTurn
+	var locID []string
+	lead := false // loc[0] is replies before the first prompt held
+	locOf := make([]int, 0, len(msgs))
+	cur := -1
+	for i := range msgs {
+		m := &msgs[i]
+		role := m.Role()
+		if role != "user" && role != "assistant" {
+			locOf = append(locOf, max(cur, 0))
+			continue
+		}
+		text := strings.TrimSpace(messageText(m)) // raw: toPreview needs the line starts (rg_timeline.go)
+		if role == "user" || cur < 0 {
+			t := cvTurn{msg: i, length: len(text)}
+			if role == "user" {
+				t.title = text
+			} else {
+				t.body = text
+				lead = true
+			}
+			loc = append(loc, t)
+			locID = append(locID, m.ID)
+			cur = len(loc) - 1
+		} else {
+			t := &loc[cur]
+			if t.body == "" {
+				t.body = text
+			} else if text != "" {
+				t.body += " " + text
+			}
+			t.length += len(text)
+		}
+		locOf = append(locOf, cur)
+	}
+
+	// The first held prompt the list has, by its place in the list.
+	first := -1
+	if srv != nil && len(loc) > 0 {
+		pos := make(map[string]int, len(srv))
+		for j, x := range srv {
+			pos[x.ID] = j
+		}
+		for k, id := range locID {
+			if k == 0 && lead {
+				continue
+			}
+			if j, ok := pos[id]; ok && (first < 0 || j < first) {
+				first = j
+			}
+		}
+	}
+	at := make([]int, len(loc)) // held turn -> its turn
+	if first > 0 {
+		held := make(map[string]bool, len(msgs))
+		for i := range msgs {
+			held[msgs[i].ID] = true
+		}
+		for _, x := range srv[:first] {
+			if held[x.ID] {
+				continue
+			}
+			text := strings.TrimSpace(x.Text)
+			turns = append(turns, cvTurn{msg: -1, title: text, length: len(text)})
+			ids = append(ids, x.ID)
+		}
+	}
+	for k := range loc {
+		if k == 0 && lead && len(turns) > 0 {
+			t := &turns[len(turns)-1]
+			t.body, t.length = loc[0].body, t.length+loc[0].length
+			at[0] = len(turns) - 1
+			continue
+		}
+		at[k] = len(turns)
+		turns = append(turns, loc[k])
+		ids = append(ids, locID[k])
+	}
+	for _, k := range locOf {
+		if k < len(at) {
+			k = at[k]
+		}
+		ofMsg = append(ofMsg, k)
+	}
+	return turns, ids, ofMsg
+}
+
 // cvTimeline is ConversationTimeline: one marker per turn on a rail at
 // the pane's right, the current turn darker, a preview card on hover,
 // click to scroll there.
@@ -181,6 +271,7 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 	if ts.data == nil {
 		return
 	}
+	a.ltTurnsFetch(ts) // lt_window.go: every prompt, while some are not held
 	msgs := ts.data.Messages
 	ua := 0
 	for i := range msgs {
@@ -221,6 +312,14 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 	}
 	if r := a.czJumpPinned(ts); r >= 0 && r < len(tl.ofMsg) {
 		cur = tl.ofMsg[r] // the jump's target while it glides (cz_jump.go)
+	}
+	if j := tl.jump; j != nil && j.thread == ts.id {
+		for i, id := range tl.ids {
+			if id == j.id {
+				cur = i // the turn a click is reading back to
+				break
+			}
+		}
 	}
 	// The band between the title bar and the composer; the bar's
 	// measurement falls back to 256px in the Electron build too.
@@ -393,11 +492,56 @@ func (a *App) cvTimelineCard(c *ui.Context, p *theme.Palette, src cvTlSrc, i int
 }
 
 // cvScrollToTurn is scrollToMessage: the turn's prompt at the top, and the
-// list stops following the bottom.
+// list stops following the bottom. A prompt further back than the messages
+// held is read back to first (cvTlJumpTick).
 func (a *App) cvScrollToTurn(ts *threadState, i int) {
-	turns := a.cv.tl.turns
+	tl := &a.cv.tl
+	turns := tl.turns
 	if i < 0 || i >= len(turns) {
 		return
 	}
-	a.czScrollToRow(ts, turns[i].msg) // behavior 'smooth' (cz_jump.go)
+	if turns[i].msg >= 0 {
+		tl.jump = nil
+		a.czScrollToRow(ts, turns[i].msg) // behavior 'smooth' (cz_jump.go)
+		return
+	}
+	if i < len(tl.ids) {
+		tl.jump = &cvTlJump{thread: ts.id, id: tl.ids[i], deadline: time.Now().Add(time.Minute)}
+		a.update(func() {})
+	}
+}
+
+// cvTlJumpTick reads earlier pages, one at a time, until the clicked
+// turn's prompt is held, then goes to it; at most cvTlMaxPages, and not
+// past the start of the path.
+func (a *App) cvTlJumpTick(c *ui.Context, ts *threadState) {
+	tl := &a.cv.tl
+	j := tl.jump
+	if j == nil {
+		return
+	}
+	if j.thread != ts.id || time.Now().After(j.deadline) {
+		tl.jump = nil
+		return
+	}
+	msgs := ts.data.Messages
+	if k := indexOf(msgs, j.id); k >= 0 {
+		tl.jump = nil
+		a.czScrollToRow(ts, k) // cz_jump.go
+		return
+	}
+	switch {
+	case ts.lt.loading:
+	case ts.lt.earlier > 0 && j.pages < cvTlMaxPages && len(msgs) > 0 && a.client != nil:
+		if wait := time.Until(ts.lt.retryAt); wait > 0 {
+			c.After(wait)
+			return
+		}
+		j.pages++
+		a.ltFetchEarlier(ts, msgs[0].ID) // lt_window.go
+	default:
+		tl.jump = nil // not on the path any more, or too far back
+		return
+	}
+	c.After(50 * time.Millisecond)
 }

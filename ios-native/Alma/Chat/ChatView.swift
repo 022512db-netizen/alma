@@ -773,7 +773,11 @@ struct ChatView: View {
         let folds = TurnFold.turns(walked, generating: model.isGenerating)
         let recoveryRepeats = RecoveryMessage.repeats(walked)
         let compactions = CompactionInline.place(walked)
-        let marks = personalChat ? [] : model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) }
+        // A long thread is held a page at a time: the rail marks every
+        // message sent on its path (ThreadModel.fetchTurns), not only those.
+        let marks = personalChat ? [] : TurnRailMark.merged(
+            model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) },
+            all: model.earlierCount > 0 ? model.allTurns : nil)
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -988,7 +992,17 @@ struct ChatView: View {
                     // ignores it, so padding by the rail again put the empty
                     // state a rail-width/2 left of the reading area's centre.
                 }
-                .turnRail(marks, current: railCurrent) { model.jump(to: $0, top: true) }
+                .turnRail(marks, current: railCurrent) { id in
+                    if model.isListed(id) {
+                        model.jump(to: id, top: true)
+                    } else {
+                        // Not held yet: earlier pages are read until it is.
+                        Task { await model.reveal(id, pages: 40, top: true) }
+                    }
+                }
+                .task(id: personalChat || model.earlierCount == 0 ? "" : (model.messages.last(where: { $0.role == .user })?.id ?? "-")) {
+                    if !personalChat { await model.fetchTurns() }
+                }
                 .onChange(of: atBottom) { railCurrent = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom) }
                 // A sent message's wave runs up through the rows from the composer.
                 .sendRippleHost(ripple)

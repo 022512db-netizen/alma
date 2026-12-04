@@ -269,3 +269,21 @@ extension View {
         }
     }
 }
+
+extension TurnRailMark {
+    /// A long thread's rail: `loaded`, the marks of the messages held (the
+    /// latest part of the path), over `all`, every message sent on the path
+    /// as the Mac lists them. The ones before the first held message it
+    /// lists come first; then the held ones, in their order (one it lacks,
+    /// sent since it was asked for, stays where it is). A list that has
+    /// none of the held ones (another path), or none at all, leaves the held
+    /// ones alone.
+    static func merged(_ loaded: [TurnRailMark], all: [TurnRailMark]?) -> [TurnRailMark] {
+        guard let all, !loaded.isEmpty else { return loaded }
+        var pos: [String: Int] = [:]
+        for (i, m) in all.enumerated() where pos[m.id] == nil { pos[m.id] = i }
+        guard let first = loaded.compactMap({ pos[$0.id] }).min() else { return loaded }
+        let held = Set(loaded.map(\.id))
+        return all[..<first].filter { !held.contains($0.id) } + loaded
+    }
+}

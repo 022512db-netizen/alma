@@ -806,16 +806,28 @@ fun ChatView(
 
             // The messages the reader sent, a tick each at the right edge;
             // not in Alma's own conversation.
-            val railMarks = remember(messages, personalChat) {
+            // A long thread is held a page at a time: the rail marks every
+            // message sent on its path (ThreadModel.fetchTurns), not only those.
+            val allTurns = if (model.earlierCount > 0) model.allTurns else null
+            val railMarks = remember(messages, personalChat, allTurns) {
                 if (personalChat) emptyList()
-                else messages.filter { it.role == MessageRole.User && it.id.isNotEmpty() }.map { TurnRailMark.of(it.id, it.plainText) }
+                else TurnRailMark.merged(
+                    messages.filter { it.role == MessageRole.User && it.id.isNotEmpty() }.map { TurnRailMark.of(it.id, it.plainText) },
+                    allTurns,
+                )
             }
+            val lastSent = if (personalChat || model.earlierCount <= 0) "" else messages.lastOrNull { it.role == MessageRole.User }?.id ?: "-"
+            LaunchedEffect(lastSent) { if (lastSent.isNotEmpty()) model.fetchTurns() }
             val railCurrent = rememberTurnRailCurrent(
                 listState, railMarks,
                 rowOf = { id -> head.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: if (tail.any { it.id == id }) tailIndex else null },
                 within = { id -> if (head.any { it.id == id }) 0 else memo.tailOffsets[id] ?: 0 },
             )
-            TurnRail(railMarks, railCurrent, Modifier.padding(top = topPad, bottom = bottomPad)) { model.jump(it, flash = false) }
+            TurnRail(railMarks, railCurrent, Modifier.padding(top = topPad, bottom = bottomPad)) { id ->
+                if (model.isListed(id)) model.jump(id, flash = false)
+                // Not held yet: earlier pages are read until it is.
+                else scope.launch { model.reveal(id, pages = 40, flash = false) }
+            }
 
             // The jump-to-bottom arrow, while the reader is away from the end.
             AnimatedVisibility(

@@ -78,6 +78,12 @@ class ThreadModel private constructor(
      *  [EARLIER_PAGE] more (`loadEarlier`). */
     var earlierCount by mutableStateOf(0); private set
     var loadingEarlier by mutableStateOf(false); private set
+    /** Every message sent on the path, while some of it is not held
+     *  ([fetchTurns]): the rail built from the held messages alone left out
+     *  every earlier one. null: not known (a computer too old to list them). */
+    var allTurns by mutableStateOf<List<TurnRailMark>?>(null); private set
+    /** What [allTurns] answers: the last message sent that is held. */
+    private var turnsKey: String? = null
     var isGenerating by mutableStateOf(false); private set
     var loaded by mutableStateOf(false); private set
     var loadError by mutableStateOf<String?>(null); private set
@@ -505,6 +511,41 @@ class ThreadModel private constructor(
             }
             if (!loaded) loadError = me.yetone.alma.support.ErrorText.of(e, "Couldn't load")
         }
+    }
+
+    /** Asks the computer for every message sent on the path while part of
+     *  it is not held: on opening, and again when a new one comes in. */
+    suspend fun fetchTurns() {
+        val api = liveApi ?: return
+        if (earlierCount <= 0) return
+        val key = messages.lastOrNull { it.role == MessageRole.User }?.id ?: ""
+        if (key == turnsKey) return
+        try {
+            allTurns = api.threadTurns(threadId)
+            turnsKey = key
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.chat.error("turns $threadId failed: ${e.message}")
+        }
+    }
+
+    /** An older message brought into the list a page at a time (at most
+     *  [pages]), then gone to: a rail mark further back than the pages
+     *  held. False when it isn't there (another branch, too far back). */
+    suspend fun reveal(messageId: String, pages: Int = 40, flash: Boolean = true): Boolean {
+        var left = pages
+        while (!isListed(messageId) && earlierCount > 0 && left > 0) {
+            if (loadingEarlier) {
+                delay(150)
+                continue
+            }
+            left--
+            loadEarlier()
+        }
+        if (!isListed(messageId)) return false
+        jump(messageId, flash)
+        return true
     }
 
     /** Fetch the page before the first message held and put it above.

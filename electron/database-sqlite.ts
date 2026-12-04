@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable no-empty */
 import { windowActivePath, type ThreadWindowRequest } from './threadWindow';
+import { threadTurns, type ThreadTurn } from './threadTurns';
 import { normalizeEnabledModelIds } from './enabledModelIds';
 import Database from 'better-sqlite3';
 import path from 'path';
@@ -4242,6 +4243,19 @@ export class DatabaseService {
             this.updateThread(id, { metadata: { chronology } }, { skipUpdatedAt: true });
         }
         return { ...thread, metadata: { ...currentMeta, chronology }, messages };
+    }
+
+    // Every user message on the thread's active path (threadTurns.ts), for a
+    // client holding only the latest page. undefined: no such thread. A thread
+    // whose path was never written (read before any window) lists none, and
+    // the client keeps to what it has loaded.
+    getThreadUserTurns(id: string): ThreadTurn[] | undefined {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const thread = this.getThreadById(id);
+        if (!thread) return undefined;
+        return threadTurns(this.sqlite, id, ((thread.metadata || {}) as { activePath?: unknown }).activePath);
     }
 
     getAgentMissionByThreadAndRootMessage(threadId: string, rootMessageId: string): AgentMission | undefined {

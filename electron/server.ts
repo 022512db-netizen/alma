@@ -5751,6 +5751,17 @@ export class APIServer {
         // Chat thread routes
         this.app.get('/api/threads', this.getThreads.bind(this));
         this.app.get('/api/threads/:id', this.getThread.bind(this));
+        // Every user message on the path, for a rail over a window (threadTurns.ts).
+        this.app.get('/api/threads/:id/turns', (req: express.Request, res: express.Response) => {
+            try {
+                const turns = databaseService.getThreadUserTurns(req.params.id);
+                if (!turns) return res.status(404).json({ error: 'Thread not found' });
+                res.json({ turns });
+            } catch (error) {
+                console.error('Failed to list thread turns:', error);
+                res.status(500).json({ error: 'Failed to list thread turns' });
+            }
+        });
         // Goals: set, inspect and clear the condition a thread works toward.
         this.app.get('/api/threads/:id/goal', this.getGoalApi.bind(this));
         this.app.put('/api/threads/:id/goal', this.setGoalApi.bind(this));
