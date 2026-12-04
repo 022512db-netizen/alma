@@ -234,8 +234,13 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 // uiSFontName is a CSS font-family list as Element.Font takes it: the
 // quotes around names dropped.
 func uiSFontName(f string) string {
-	return strings.NewReplacer(`"`, "", `'`, "").Replace(f)
+	if !strings.ContainsAny(f, `"'`) {
+		return f // the usual name: palette asks every frame, and a Replacer is built anew per call
+	}
+	return uiSFontQuotes.Replace(f)
 }
+
+var uiSFontQuotes = strings.NewReplacer(`"`, "", `'`, "")
 
 // ---- cmdk's command-score ----
 

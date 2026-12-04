@@ -76,6 +76,7 @@ type artFilesState struct {
 	codeScroll ui.ScrollState
 	wrapList   ui.ListState
 	mdScroll   ui.ScrollState
+	mdVis      ui.Rect // the preview's scroll as last drawn: a long document builds only what is near it
 	// places is where each file was scrolled when another one opened, so
 	// coming back finds it there (after T3Code's file tabs); wrapRow is a
 	// wrapped view's row still to scroll to once its lines are in (+1).

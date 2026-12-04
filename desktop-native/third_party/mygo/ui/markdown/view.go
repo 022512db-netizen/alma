@@ -150,6 +150,13 @@ type Options struct {
 	// Highlight marked, once built: to scroll a match into view.
 	Highlighted func(c *ui.Context, i int, el ui.Element)
 
+	// Visible, when set, is the part of the window the view shows in, as
+	// last drawn: the Bounds of the scroll around it. A long document then
+	// builds only the top-level blocks near it, the rest as room of their
+	// last height, so that a file's preview of thousands of blocks scrolls
+	// as fast as a short one (alma patch, lazy.go).
+	Visible func() ui.Rect
+
 	// Reveal is how Stream shows text as it comes: DefaultReveal when nil.
 	Reveal *Reveal
 	// Appear, when set, takes over how blocks come in while text streams
@@ -250,6 +257,8 @@ type viewState struct {
 	align ui.Align
 	// html is the HTML block blockRange read for block to build.
 	html *htmlBlock
+	// lazy is what Options.Visible's windowing keeps (lazy.go).
+	lazy lazyState
 }
 
 type paraCache struct {
@@ -364,6 +373,9 @@ func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestIn
 	}
 	st.elems = st.elems[:0]
 	st.numberNotes()
+	if nest == nil {
+		st.lazy.begin(c, st, src[:shown], root.Bounds())
+	}
 	root.Children(func() {
 		st.blocks(c, 0, false, spanStyle{})
 		st.footnotes(c)
@@ -422,6 +434,10 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 	// The alignments of the HTML containers open, which blocks between
 	// an HTML block opening one and one closing it take (alma patch).
 	var aligns []ui.Align
+	var lz *lazyState
+	if top0 && st.nest == nil && st.lazy.on {
+		lz = &st.lazy
+	}
 	for j := from; j < to; j = d.Block(j).Next {
 		b := d.Block(j)
 		if b.Kind == parser.FootnoteDefinition {
@@ -464,6 +480,16 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 				top = max(top, th.em(th.FigureSpacing))
 			}
 		}
+		skip := false
+		var lbox ui.Element
+		if lz != nil {
+			if skip = lz.skips(st, j, max(j, last), top); skip && st.scrollTo == j {
+				skip = false
+			}
+			if !skip {
+				lbox = lz.box(c, j)
+			}
+		}
 		var el ui.Element
 		build := func() {
 			if last >= 0 {
@@ -483,30 +509,40 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 				el = box
 			}
 		}
-		if align != ui.Start {
-			outer := st.align
-			st.align = align
-			box := ui.Column(c).AlignSelf(ui.Stretch).TextAlign(align)
-			box.Children(build)
-			st.align = outer
-			el = box
-		} else if dir, ok := st.blockDir(c, j, max(j, last), last >= 0); ok {
-			// A list, quote or fold reads in its text's direction (direction.go).
-			box := ui.Column(c).Direction(dir).AlignSelf(ui.Stretch)
-			box.Children(build)
-			el = box
-		} else {
-			build()
+		place := func() {
+			if align != ui.Start {
+				outer := st.align
+				st.align = align
+				box := ui.Column(c).AlignSelf(ui.Stretch).TextAlign(align)
+				box.Children(build)
+				st.align = outer
+				el = box
+			} else if dir, ok := st.blockDir(c, j, max(j, last), last >= 0); ok {
+				// A list, quote or fold reads in its text's direction (direction.go).
+				box := ui.Column(c).Direction(dir).AlignSelf(ui.Stretch)
+				box.Children(build)
+				el = box
+			} else {
+				build()
+			}
+			if top0 {
+				st.ap.block(c, st, el, j)
+			}
 		}
-		if top0 {
-			st.ap.block(c, st, el, j)
-		}
-		if top > 0 {
-			el.Margin(top, 0, 0, 0)
-		}
-		if st.scrollTo == j {
-			el.ScrollIntoView()
-			st.scrollTo = -1
+		if !skip {
+			if lbox.Valid() {
+				lbox.Children(place)
+				el = lbox
+			} else {
+				place()
+			}
+			if top > 0 {
+				el.Margin(top, 0, 0, 0)
+			}
+			if st.scrollTo == j {
+				el.ScrollIntoView()
+				st.scrollTo = -1
+			}
 		}
 		prevHeading = 0
 		if b.Kind == parser.Heading {
@@ -518,6 +554,9 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 		if last >= 0 {
 			j = last
 		}
+	}
+	if lz != nil {
+		lz.flush(c, -1)
 	}
 }
 

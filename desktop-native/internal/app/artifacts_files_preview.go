@@ -360,6 +360,7 @@ func (a *App) artMdOptions(p *theme.Palette, s *artState) *markdown.Options {
 	th.Headings[2] = markdown.HeadingStyle{Size: 1.25, Weight: 600, Top: 1.25, Bottom: 0.5}
 	fb1StreamdownMd(th, p) // fb1_markdown.go
 	st.md = markdown.Options{Theme: th}
+	st.md.Visible = func() ui.Rect { return st.mdVis } // W.Y.: a long file scrolled a frame a second
 	dark := p.Dark
 	st.md.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) { a.artMdCodeBlock(c, b, s, dark) }
 	a.w1ArtMdExtras(p, s, &st.md)        // w1_files.go: links, math, images, mermaid
@@ -371,6 +372,7 @@ func (a *App) artMarkdownView(c *ui.Context, p *theme.Palette, s *artState) {
 	o := a.artMdOptions(p, s)
 	sc := ui.Scroll(c.Key("art-pv-md")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&s.files.mdScroll)
 	a.tkQuoteArea("md", sc.Bounds(), 0) // the quote popup (tk_quote.go)
+	s.files.mdVis = sc.Bounds()
 	sc.Children(func() {
 		ui.Column(c).FillWidth().Padding(13).Children(func() {
 			markdown.View(c, s.files.mdSource(), o) // md_frontmatter.go
