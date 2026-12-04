@@ -34,15 +34,6 @@ extension EnvironmentValues {
     @Entry var sendRipple = SendRipple()
 }
 
-/// Settings → Appearance → Water effects: off, the chat has no send wave, no
-/// finger wake and no light, and its text selects as anywhere else
-/// (Discord: DownLost — "can the mobile animations be turned off, it feels
-/// laggy").
-enum ChatWater {
-    static let key = "chat.water"
-    static let defaultOn = true
-}
-
 extension View {
     /// Where the chat's rows are: sends `ripple` down to every row marked
     /// with `sendRippleRow()` and lights its origin.
@@ -78,13 +69,15 @@ extension EnvironmentValues {
 private struct SendRippleHost: ViewModifier {
     let ripple: SendRipple
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(ChatWater.key) private var water = ChatWater.defaultOn
+    /// Visual effects off (or Reduce Motion): the chat has no send wave, no
+    /// finger wake and no light, and its text selects as anywhere else.
+    @PlainEffects private var plain
 
     func body(content: Content) -> some View {
         content
             .environment(\.sendRipple, ripple)
             .overlay {
-                if water {
+                if !plain {
                 GeometryReader { proxy in
                     let frame = proxy.frame(in: .global)
                     let at = CGPoint(x: ripple.origin.x - frame.minX, y: ripple.origin.y - frame.minY)
@@ -144,14 +137,13 @@ private struct SendRippleLeaf: ViewModifier {
     let selectable: Bool
     @Environment(\.sendRipple) private var ripple
     @Environment(\.sendRippleLeaves) private var leaves
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(ChatWater.key) private var water = ChatWater.defaultOn
+    @PlainEffects private var plain
 
     @ViewBuilder
     func body(content: Content) -> some View {
         // Whether it ripples is the row's for good (never a branch taken on
         // a send, which would rebuild the text): off is no effect at all.
-        if leaves && !reduceMotion && water {
+        if leaves && !plain {
             let origin = ripple.origin
             let idle = ripple.id == 0
             content

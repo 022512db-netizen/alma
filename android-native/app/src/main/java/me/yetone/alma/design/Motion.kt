@@ -112,7 +112,7 @@ fun Modifier.pressableRow(enabled: Boolean = true, onLongClick: (() -> Unit)? = 
 fun Modifier.jelly(enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val isPressed by source.collectIsPressedAsState()
-    val pressed = isPressed && !LocalReduceMotion.current
+    val pressed = isPressed && !plainEffects // Visual effects off: no wobble
     val spec: AnimationSpec<Float> = if (pressed) iosSpring(0.18, 0.7) else iosSpring(0.45, 0.45)
     val sx by animateFloatAsState(if (pressed) 0.97f else 1f, spec, label = "jelly-x")
     val sy by animateFloatAsState(if (pressed) 0.93f else 1f, spec, label = "jelly-y")
@@ -209,8 +209,9 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     // In content: base * 0.62 + page * 0.38 = (30,33,38) over (40,44,52).
     val toolbar = LocalToolbarGlass.current
     // A page whose content scrolls under this glass but stays out of the
-    // blur: the glass covers it outright.
-    val unsourced = state != null && !state.hasSource
+    // blur: the glass covers it outright. So does visual effects off: the
+    // blur was redrawn each time what is under it moved (a streaming reply).
+    val unsourced = state != null && (!state.hasSource || plainEffects)
     // Toolbar glass is denser: over chat text iOS lifts only ~3 levels
     // (45,50,60), where a 0.62 tint let the blurred text through (53,59,69).
     // Light content glass (the agents chips) reads 253 on iOS, toolbar glass 255.

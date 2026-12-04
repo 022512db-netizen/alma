@@ -13,7 +13,8 @@ struct ThinkingOrb: View {
     var size: CGFloat = 16
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): one still frame.
+    @PlainEffects private var reduceMotion
 
     private static let start = Date()
 

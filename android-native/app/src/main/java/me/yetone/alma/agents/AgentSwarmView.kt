@@ -199,7 +199,7 @@ fun AgentSwarmStrip(snap: SwarmSnap, onOpen: () -> Unit) {
         val live = snap.members.filter { !it.killed }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
             live.take(8).forEach { m ->
-                me.yetone.alma.design.BreathingDot(swarmStateColor(m.state), 7.dp, breathing = m.state == "working")
+                me.yetone.alma.design.BreathingDot(swarmStateColor(m.state), 7.dp, breathing = m.state == "working" && !me.yetone.alma.design.plainEffects)
             }
             if (live.size > 8) T("+${live.size - 8}", sysFont(11, FontWeight.Medium), muted)
         }
@@ -409,7 +409,7 @@ private fun SwarmTaskRow(snap: SwarmSnap, m: SwarmMember, actions: SwarmActions)
     ) {
         Box(Modifier.size(16.dp).padding(top = 2.dp), contentAlignment = Alignment.Center) {
             if (m.done) Sym("checkmark.circle.fill", 15.dp, fg)
-            else me.yetone.alma.design.BreathingDot(swarmStateColor(m.state), 8.dp, breathing = m.state == "working")
+            else me.yetone.alma.design.BreathingDot(swarmStateColor(m.state), 8.dp, breathing = m.state == "working" && !me.yetone.alma.design.plainEffects)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(m.name, IosFont.subheadline.semibold, fg, maxLines = 1)

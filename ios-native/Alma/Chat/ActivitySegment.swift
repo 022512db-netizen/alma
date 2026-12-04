@@ -328,8 +328,8 @@ struct ActivitySegment: View {
 /// runs, a mark when it failed or waits on the user's OK.
 struct ActivityToolRow: View {
     let part: Part
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
+    /// Visual effects off (or Reduce Motion): the dot holds still.
+    @PlainEffects private var plain
 
     private var failed: Bool { part.state == "output-error" || part.state == "output-denied" }
     private var running: Bool { part.state == nil || part.state == "input-streaming" || part.state == "input-available" }
@@ -342,14 +342,9 @@ struct ActivityToolRow: View {
             } else if failed {
                 Image(systemName: "xmark.circle").font(.caption2).foregroundStyle(Theme.Text.destructive)
             } else if running {
-                Circle()
-                    .fill(Color.orange.opacity(0.8))
-                    .frame(width: 6, height: 6)
-                    .opacity(pulse ? 0.35 : 1)
-                    .onAppear {
-                        guard !reduceMotion else { return }
-                        withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
-                    }
+                // Core Animation (BreathingDot), not a repeatForever: that
+                // re-rendered the row every frame for as long as a tool ran.
+                BreathingDot(color: Color.orange.opacity(0.8), size: 6, breathing: !plain)
             }
             Text(label.verb)
                 .fontWeight(.medium)

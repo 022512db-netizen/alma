@@ -2032,7 +2032,8 @@ struct AgentWorkingIndicator: View {
     var size: CGFloat = 18
     /// A fixed moment instead of the clock, for rendering stills.
     var time: Double?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): one still drop, budding.
+    @PlainEffects private var plain
 
     // phase, drift speed, bud rhythm and size of each droplet; the rhythms
     // share no common period
@@ -2043,11 +2044,13 @@ struct AgentWorkingIndicator: View {
     var body: some View {
         if let time {
             canvas(time)
+        } else if plain {
+            canvas(1.2)
         } else {
             // 15 fps: three blurs and an alpha cut per frame, for each agent
             // that works, often for hours.
             TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
-                canvas(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600) * (reduceMotion ? 0.35 : 1))
+                canvas(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
             }
         }
     }

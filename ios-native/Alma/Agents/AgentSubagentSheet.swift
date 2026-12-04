@@ -394,13 +394,14 @@ private struct SubagentFace: View {
     var side: CGFloat
     /// Lengthens her rest a touch, so several faces drift out of step.
     var phase: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): her resting face, no nod.
+    @PlainEffects private var plain
 
     var body: some View {
-        let face = SubagentExpression(phase: phase, still: reduceMotion)
+        let face = SubagentExpression(phase: phase, still: plain)
             .frame(width: side, height: side)
         Group {
-            if reduceMotion {
+            if plain {
                 face
             } else {
                 KeyframeAnimator(initialValue: Pose(), repeating: true) { pose in
@@ -467,7 +468,9 @@ private struct SubagentExpression: View {
         if still {
             frame(1)
         } else {
-            TimelineView(.periodic(from: .distantPast, by: 1.0 / 30)) { context in
+            // A new frame only on a cut (16 a loop of about 12 s), not 30
+            // times a second for a face that changes every half second.
+            TimelineView(Cuts(offset: phase * 4.3)) { context in
                 frame(Self.face(at: context.date.timeIntervalSinceReferenceDate + phase * 4.3))
             }
         }
@@ -487,5 +490,31 @@ private struct SubagentExpression: View {
             at -= beat.hold
         }
         return 1
+    }
+
+    /// The first cut after `t` (on the loop's clock).
+    static func nextCut(after t: Double) -> Double {
+        let start = t - t.truncatingRemainder(dividingBy: loop)
+        var edge = start
+        for beat in beats {
+            edge += beat.hold
+            if edge > t + 1e-6 { return edge }
+        }
+        return start + loop
+    }
+
+    /// Now, then each cut: when the face changes and nothing else.
+    struct Cuts: TimelineSchedule {
+        let offset: Double
+
+        func entries(from start: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+            var next: Date? = start
+            return AnyIterator {
+                guard let date = next else { return nil }
+                let t = date.timeIntervalSinceReferenceDate + offset
+                next = Date(timeIntervalSinceReferenceDate: SubagentExpression.nextCut(after: t) - offset)
+                return date
+            }
+        }
     }
 }

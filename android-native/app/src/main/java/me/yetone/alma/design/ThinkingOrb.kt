@@ -39,15 +39,19 @@ internal const val FRAME_30_NS = 1_000_000_000L / 30 - 4_000_000L
 @Composable
 fun ThinkingOrb(size: Dp = 16.dp) {
     val dark = LocalDark.current
-    val reduceMotion = LocalReduceMotion.current
+    // Visual effects off (or Remove animations): one still frame.
+    val reduceMotion = plainEffects
     var now by remember { mutableDoubleStateOf((System.nanoTime() - OrbSolving.start) / 1e9) }
     if (!reduceMotion) {
         LaunchedEffect(Unit) {
             // 30 fps: it can spin for minutes at a time, and every frame is a
             // canvas redraw.
             var last = 0L
-            while (true) withFrameNanos {
-                if (it - last >= FRAME_30_NS) { last = it; now = (System.nanoTime() - OrbSolving.start) / 1e9 }
+            while (true) {
+                withFrameNanos {
+                    if (it - last >= FRAME_30_NS) { last = it; now = (System.nanoTime() - OrbSolving.start) / 1e9 }
+                }
+                kotlinx.coroutines.delay(FRAME_30_NS / 1_000_000L)
             }
         }
     }

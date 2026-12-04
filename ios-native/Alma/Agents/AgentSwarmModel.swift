@@ -314,15 +314,17 @@ final class SwarmModel {
     private(set) var sending = false
     var error: String?
     @ObservationIgnored private var seen = 0
-    @ObservationIgnored private var kicked = false
+    @ObservationIgnored private let nap = PollNap()
     @ObservationIgnored private var backend: (any Backend)?
 
     /// Follows the pane's swarm until cancelled: every 2 s while there is
     /// one, every 5 s while there is none (a /swarm may start one any
     /// time), every 10 s when the Mac doesn't answer or predates swarms.
+    /// A swarm that has gone quiet is read less often, up to every 6 s.
     func run(_ backend: any Backend, pane: String) async {
         self.backend = backend
         var etag = ""
+        var backoff = PollBackoff(base: 2, cap: 6)
         while !Task.isCancelled {
             var c = URLComponents()
             c.path = "/api/herdr/swarm"
@@ -332,10 +334,11 @@ final class SwarmModel {
             if Task.isCancelled { return }
             if let r, r.isOK, let j = r.json {
                 if j["unchanged"]?.bool == true {
-                    // as it was
+                    wait = backoff.next(changed: false)
                 } else if let s = SwarmSnapshot(j) {
                     etag = s.etag
                     apply(s)
+                    wait = backoff.next(changed: true)
                 } else {
                     etag = ""
                     wait = 5
@@ -344,13 +347,9 @@ final class SwarmModel {
             } else {
                 wait = 10
             }
-            let until = Date().addingTimeInterval(wait)
-            while Date() < until, !kicked, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            if kicked {
-                kicked = false
+            if await nap.sleep(wait) {
                 etag = ""
+                backoff.reset()
             }
         }
     }
@@ -371,7 +370,7 @@ final class SwarmModel {
         }
     }
 
-    func refresh() { kicked = true }
+    func refresh() { nap.kick() }
 
     func post(_ text: String, channel: String?) async -> Bool {
         guard let id = snap?.info.id else { return false }

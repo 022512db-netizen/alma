@@ -377,12 +377,18 @@ function resize() {
   Object.assign(fx.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
   fx.width = canvas.width; fx.height = canvas.height;
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', () => { resize(); wake(0.4); }); resize();
 
 // ---------- behaviour ----------
 let mood = 'idle', pointer = null, lastPointer = -1e9;
 const params = new URLSearchParams(location.search);
 const manual = params.has('manual');
+// Still (?still, window.__still, or alma.still(true)): no frame loop, only a short run after
+// each change, so a phone isn't drawing her sixty times a second for as long
+// as she is on screen. A blink under way finishes first: never frozen mid-blink.
+let still = window.__still ?? params.has('still'), stillUntil = 0, looping = false;
+function asleep() { return still && performance.now() / 1000 > stillUntil && blinkPhase < 0; }
+function wake(sec) { stillUntil = Math.max(stillUntil, performance.now() / 1000 + sec); if (looping) schedule(); }
 let clock = 0;
 const now = () => manual ? clock : performance.now() / 1000;
 canvas.addEventListener('pointermove', e => {
@@ -396,7 +402,7 @@ addEventListener('pointermove', e => {
   pointer = { x: Math.max(-2, Math.min(2, ((e.clientX - r.left) / r.width) * 2 - 1)), y: Math.max(-2, Math.min(2, ((e.clientY - r.top) / r.height) * 2 - 1)) };
   lastPointer = now();
 });
-canvas.addEventListener('pointerdown', () => poke());
+canvas.addEventListener('pointerdown', () => { wake(1.5); poke(); });
 const embed = new URLSearchParams(location.search).has('embed');
 if (embed) { document.body.classList.add('embed'); if (new URLSearchParams(location.search).has('bust')) document.body.classList.add('bust'); document.documentElement.style.background = 'transparent'; resize(); }
 // the app drives her: mood from the conversation, a pulse per streamed chunk
@@ -404,8 +410,11 @@ let mouthOff = 0;
 window.alma = {
   setMood: (m) => { if (m !== mood) setMood(m); },
   // a syllable: she can talk through any feeling, not only plain speech
-  pulse: () => { if (talk) return; P.mouth.t = 0.35 + Math.random() * 0.65; mouthOff = now() + 0.11; },
+  pulse: () => { if (talk || still) return; P.mouth.t = 0.35 + Math.random() * 0.65; mouthOff = now() + 0.11; },
   poke,
+  // Visual effects off in the app: she holds still, and only moves for a
+  // moment when something changes (a new mood, a touch, a new size).
+  still: (on) => { still = !!on; wake(on ? 0.4 : 0); },
 };
 
 let nextBlink = now() + 1.5, blinkPhase = -1, doubleBlink = false;
@@ -417,7 +426,7 @@ function poke() { pokeT = now(); P.roll.vel += 1.6 * (Math.random() < .5 ? -1 : 
 
 const LINES = ['早上好！今天有两件事要你看一下。', '航班已经订好了，靠窗，不托运。', '好的，这个我记住了。'];
 function setMood(m) {
-  mood = m;
+  mood = m; wake(2);
   for (const b of document.querySelectorAll('#moods button')) b.setAttribute('aria-pressed', String(b.dataset.mood === m));
   document.getElementById('say').textContent = '';
   talk = null;
@@ -791,18 +800,18 @@ function tick(ts) {
   schedule();
 }
 function schedule() {
-  if (manual || document.hidden) return;
+  if (manual || document.hidden || asleep()) return;
   if (!rafId) rafId = requestAnimationFrame(tick);
   if (rafDead && !tmId) tmId = setTimeout(tick, 16);
 }
 function kick() {
-  if (manual || document.hidden) return;
+  if (manual || document.hidden || asleep()) return;
   if (performance.now() - lastTick > 600) { rafDead = performance.now() - lastTick > 1200; cancelAnimationFrame(rafId); rafId = 0; tick(); }
 }
 setInterval(kick, 500);
 // Back on screen: drop any rAF asked for before she was hidden (it may
 // never come back) and start a fresh one.
-function resume() { if (document.hidden) return; cancelAnimationFrame(rafId); rafId = 0; lastTick = performance.now(); schedule(); }
+function resume() { if (document.hidden) return; cancelAnimationFrame(rafId); rafId = 0; lastTick = performance.now(); wake(0.4); schedule(); }
 document.addEventListener('visibilitychange', resume);
 addEventListener('pageshow', resume);
 window.alma.kick = kick;
@@ -822,7 +831,7 @@ if (manual) {
   // recordings: advance a virtual clock in fixed frames, render on demand
   clock = 0; last = 0;
   window.__advance = (sec, fps = 30) => { const n = Math.round(sec * fps); for (let i = 0; i < n; i++) { clock += 1 / fps; frame(); } };
-} else schedule();
+} else { looping = true; wake(1.5); }
 
 // scripted tour for recordings: a virtual pointer and the moods in turn
 function demo() {

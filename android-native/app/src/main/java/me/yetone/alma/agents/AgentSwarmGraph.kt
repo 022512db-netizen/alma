@@ -145,9 +145,16 @@ private fun curve(a: SwarmNode, b: SwarmNode, px: Float): Curve {
 
 @Composable
 fun AgentSwarmGraph(model: AgentSwarmModel, snap: SwarmSnap, modifier: Modifier = Modifier) {
-    val reduce = LocalReduceMotion.current
+    // Visual effects off (or Remove animations): no pulse, no dots in flight.
+    val reduce = me.yetone.alma.design.plainEffects
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) withFrameMillis { now = System.currentTimeMillis() } }
+    // A frame only while something moves (iOS: `animating`): it ran every
+    // frame for as long as the panel was open, a still swarm included.
+    val animating = model.replayFrom > 0 || (!reduce && (model.arrived.values.any { now - it < 1_000 } || snap.members.any { it.state == "working" }))
+    LaunchedEffect(animating) {
+        now = System.currentTimeMillis()
+        if (animating) while (true) withFrameMillis { now = System.currentTimeMillis() }
+    }
     val replayLen = (snap.posts.size + 4) * SWARM_REPLAY_STEP
     val replaying = model.replayFrom > 0 && now - model.replayFrom < replayLen
     LaunchedEffect(replaying) { if (!replaying && model.replayFrom > 0 && now - model.replayFrom >= replayLen) model.replayFrom = 0 }

@@ -91,7 +91,8 @@ struct SwarmGraph: View {
     let open: (SwarmSnapshot.Member) -> Void
     @State private var replay: Date?
     @State private var size: CGSize = .zero
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): no pulse, no posts in flight.
+    @PlainEffects private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
     private var replayEnd: Double { Double(snap.posts.count + 4) * SwarmGraphMath.replayStep }

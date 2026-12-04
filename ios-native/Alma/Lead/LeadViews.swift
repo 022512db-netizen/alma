@@ -11,7 +11,8 @@ struct LeadDot: View {
     let state: LeadState
     var size: CGFloat = 6.5
     var phase: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): no breathing.
+    @PlainEffects private var plain
 
     var body: some View {
         ZStack {
@@ -23,7 +24,7 @@ struct LeadDot: View {
             case .error:
                 Circle().strokeBorder(Theme.Text.primary, lineWidth: 1.5).frame(width: size + 1, height: size + 1)
             default:
-                if state == .working && !reduceMotion {
+                if state == .working && !plain {
                     TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
                         let v = Swarm.pulse(tl.date, phase)
                         Circle()

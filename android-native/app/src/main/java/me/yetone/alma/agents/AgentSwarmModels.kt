@@ -330,9 +330,11 @@ class AgentSwarmModel(val paneID: String) {
 
     /** Follows the chat's swarm: every two seconds while there is one, every
      *  five while there is none (a /swarm may start one any time), every
-     *  ten when the computer doesn't answer or its Alma has no swarms. */
+     *  ten when the computer doesn't answer or its Alma has no swarms. A
+     *  swarm that has gone quiet is read less often, up to every six. */
     suspend fun run(backend: Backend) {
         var etag = ""
+        val backoff = me.yetone.alma.support.PollBackoff(2_000, 6_000)
         while (currentCoroutineContext().isActive) {
             var wait = 2_000L
             try {
@@ -340,16 +342,16 @@ class AgentSwarmModel(val paneID: String) {
                 val r = backend.get(path)
                 when (val reply = if (r.isOK) Swarm.decode(r.json) else null) {
                     null -> wait = 10_000
-                    SwarmReply.Unchanged -> if (snap == null) etag = ""
+                    SwarmReply.Unchanged -> { if (snap == null) etag = ""; wait = backoff.next(false) }
                     SwarmReply.None -> { etag = ""; wait = 5_000; snap = null }
-                    is SwarmReply.Full -> { etag = reply.snap.etag; apply(reply.snap) }
+                    is SwarmReply.Full -> { etag = reply.snap.etag; apply(reply.snap); wait = backoff.next(true) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 wait = 10_000
             }
-            if (withTimeoutOrNull(wait) { kick.receive() } != null) etag = ""
+            if (withTimeoutOrNull(wait) { kick.receive() } != null) { etag = ""; backoff.reset() }
         }
     }
 

@@ -2414,11 +2414,12 @@ private fun T(text: String, style: androidx.compose.ui.text.TextStyle, color: Co
  *
  * [rest] below 1: text at full colour (a paragraph being translated,
  * chat/LiveTranslate.kt) rests at that opacity, and the band brings it
- * back up as it passes; with Reduce Motion, or not [active], it only rests.
+ * back up as it passes; with visual effects off (or Remove animations), or
+ * not [active], it only rests.
  */
 fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
-    val reduceMotion = LocalReduceMotion.current
-    if (!active || reduceMotion) return@composed if (rest < 1f) graphicsLayer { alpha = rest } else this
+    val plain = me.yetone.alma.design.plainEffects
+    if (!active || plain) return@composed if (rest < 1f) graphicsLayer { alpha = rest } else this
     /** Seconds per sweep, the desktop's `shimmerTextSweep` period. */
     val period = 2000
     // 30 fps, and read only where it is drawn: a sweep that runs as long as
@@ -2427,9 +2428,13 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
         var last = 0L
-        while (true) androidx.compose.runtime.withFrameNanos { t ->
-            if (start < 0) start = t
-            if (t - last >= me.yetone.alma.design.FRAME_30_NS) { last = t; phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period }
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { t ->
+                if (start < 0) start = t
+                if (t - last >= me.yetone.alma.design.FRAME_30_NS) { last = t; phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period }
+            }
+            // Asleep until the next 30 fps frame, not woken every vsync.
+            kotlinx.coroutines.delay(me.yetone.alma.design.FRAME_30_NS / 1_000_000L)
         }
     }
     val highlight = Sys.label.copy(alpha = 0.75f)

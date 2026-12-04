@@ -90,7 +90,9 @@ fun Modifier.personalGlass(shape: Shape, weight: GlassWeight = GlassWeight.Regul
         .tintedShadow(shape, Theme.Personal.shadow, if (weight == GlassWeight.Regular) 15.dp else 10.dp, if (weight == GlassWeight.Regular) 10.dp else 6.dp)
         .tintedShadow(shape, Theme.Personal.shadowNear, 1.dp, 1.dp)
     val clipped = shadowed.clip(shape)
-    val filled = if (haze != null && haze.hasSource) {
+    // Visual effects off: the material over the page, as with no source
+    // (the blur was redrawn each time what is under it moved).
+    val filled = if (haze != null && haze.hasSource && !me.yetone.alma.design.plainEffects) {
         clipped.hazeEffect(haze, HazeStyle(backgroundColor = page, tints = listOf(HazeTint(tint)), blurRadius = 24.dp, noiseFactor = 0f))
     } else if (haze != null) {
         // Rows scroll under it but stay out of the blur (a chat holding a

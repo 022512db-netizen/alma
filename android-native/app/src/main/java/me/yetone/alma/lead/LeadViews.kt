@@ -160,7 +160,8 @@ fun LeadAgentMark(agent: String, tint: Color, size: Dp = 14.dp) {
  *  colour, done a small check, the rest quiet. */
 @Composable
 fun LeadDot(state: String, size: Dp = 7.dp) {
-    val reduce = LocalReduceMotion.current
+    // Visual effects off (or Remove animations): no breathing.
+    val reduce = me.yetone.alma.design.plainEffects
     val muted = Theme.Palette.mutedForeground
     when (Lead.tone(state)) {
         LeadTone.NeedsYou -> BreathingDot(Theme.Palette.primary, size, breathing = false)

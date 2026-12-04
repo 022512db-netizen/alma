@@ -34,24 +34,26 @@ class LeadLinksModel(val ref: String) {
 
     fun refresh() { kick.trySend(Unit) }
 
-    /** Every two seconds while there is a computer that answers; every ten
-     *  when it doesn't, or its Alma has no leads yet (404). */
+    /** Every two seconds while there is a computer that answers (less often
+     *  while nothing changes, up to every eight); every ten when it doesn't,
+     *  or its Alma has no leads yet (404). */
     suspend fun run(api: LeadApi) {
         var etag = ""
+        val backoff = me.yetone.alma.support.PollBackoff(2_000, 8_000)
         while (currentCoroutineContext().isActive) {
             var wait = 2_000L
             try {
                 when (val reply = api.links(ref, etag)) {
                     null -> { wait = 10_000; etag = "" }
-                    LeadLinksReply.Unchanged -> if (links == null) etag = ""
-                    is LeadLinksReply.Full -> { etag = reply.links.etag; apply(reply.links) }
+                    LeadLinksReply.Unchanged -> { if (links == null) etag = ""; wait = backoff.next(false) }
+                    is LeadLinksReply.Full -> { etag = reply.links.etag; apply(reply.links); wait = backoff.next(true) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 wait = 10_000
             }
-            if (withTimeoutOrNull(wait) { kick.receive() } != null) etag = ""
+            if (withTimeoutOrNull(wait) { kick.receive() } != null) { etag = ""; backoff.reset() }
         }
     }
 

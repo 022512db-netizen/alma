@@ -45,6 +45,7 @@ import me.yetone.alma.app.LocalApp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -369,11 +370,14 @@ fun ActivityToolRow(part: Part) {
             part.state == "approval-requested" -> Sym("hand.raised.fill", IosFont.caption2, Sys.orange)
             failed -> Sym("xmark.circle", IosFont.caption2, Theme.Text.destructive)
             running -> {
-                val reduceMotion = LocalReduceMotion.current
-                val pulse = if (reduceMotion) 1f else rememberInfiniteTransition(label = "activity-dot").animateFloat(
+                // Visual effects off (or Remove animations): the dot holds still.
+                val plain = me.yetone.alma.design.plainEffects
+                val pulse = if (plain) null else rememberInfiniteTransition(label = "activity-dot").animateFloat(
                     1f, 0.35f, infiniteRepeatable(tween(900, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Reverse), label = "activity-dot-alpha",
-                ).value
-                Box(Modifier.size(6.dp).alpha(pulse).background(Sys.orange.copy(alpha = 0.8f), CircleShape))
+                )
+                // Read where it is drawn: read here, it recomposed the row
+                // every frame for as long as the tool ran.
+                Box(Modifier.size(6.dp).graphicsLayer { alpha = pulse?.value ?: 1f }.background(Sys.orange.copy(alpha = 0.8f), CircleShape))
             }
         }
         T(if (running) liveVerb(label.verb) else label.verb, IosFont.subheadline.medium, if (failed) Theme.Text.destructive else Theme.Text.primary.copy(alpha = 0.85f), maxLines = 1)

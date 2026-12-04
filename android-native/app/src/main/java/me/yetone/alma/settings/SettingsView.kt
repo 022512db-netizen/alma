@@ -323,8 +323,8 @@ private fun SettingsRoot(
                     )
                 }
                 IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
-                    T("Water effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    IosToggle(me.yetone.alma.design.ChatWater.on, { me.yetone.alma.design.ChatWater.set(it) })
+                    T("Visual effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.design.VisualEffects.on, { me.yetone.alma.design.VisualEffects.set(it) })
                 }
             }
 

@@ -150,6 +150,8 @@ struct ComposerView: View {
     /// Wide enough to measure against: the bar's width as last laid out.
     @State private var barWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off: the field's glass stays still under the finger.
+    @PlainEffects private var plainEffects
 
     /// The words no longer fit one line of the pill (or hold a line
     /// break): a card. Measured at the pill's field width either way, so
@@ -353,7 +355,7 @@ struct ComposerView: View {
                 }
                 // The field's own capsule of glass. Its touches sit inside
                 // it, so the interactive glass feels the press.
-                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: true, on: pieces)
+                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: !plainEffects, on: pieces)
 
                 if hold == nil && !tapDictating {
                     Menu {

@@ -74,6 +74,9 @@ struct MascotView: UIViewRepresentable {
     /// Bumped once per streamed chunk while she speaks; each bump opens
     /// her mouth for a syllable.
     var pulse: Int = 0
+    /// Visual effects off: she holds still between changes of mood instead
+    /// of drawing a frame every display refresh while she is on screen.
+    var still: Bool = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -89,31 +92,36 @@ struct MascotView: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.isAccessibilityElement = true
         web.accessibilityLabel = "Alma"
-        if let url = URL(string: "\(MascotFiles.scheme)://alma/index.html?embed&bust") {
+        if let url = URL(string: "\(MascotFiles.scheme)://alma/index.html?embed&bust\(still ? "&still" : "")") {
             web.load(URLRequest(url: url))
         }
         web.navigationDelegate = context.coordinator
         context.coordinator.web = web
+        context.coordinator.still = still
         context.coordinator.apply(mood: mood, pulse: pulse)
         return web
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
-        context.coordinator.apply(mood: mood, pulse: pulse)
+        context.coordinator.apply(mood: mood, pulse: pulse, still: still)
     }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         weak var web: WKWebView?
         private var mood: MascotMood?
         private var pulse = 0
+        var still = false
 
         /// A mood sent while the page was still loading went to the blank
         /// page before it (its window is replaced when the page commits), so
         /// a face that has just appeared would show her ordinary self while
         /// every other face of her on screen is sleepy. Say it again now.
+        /// Same for holding still: a reload keeps the URL it was first
+        /// built with, not the switch as it is now.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard let mood else { return }
-            webView.evaluateJavaScript("window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')", completionHandler: nil)
+            var js = "window.__still=\(still);window.alma&&window.alma.still(\(still));"
+            if let mood { js += "window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')" }
+            webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
         /// iOS kills a web view's content process under memory pressure or
@@ -123,8 +131,12 @@ struct MascotView: UIViewRepresentable {
             webView.reload()
         }
 
-        func apply(mood: MascotMood, pulse: Int) {
+        func apply(mood: MascotMood, pulse: Int, still: Bool? = nil) {
             guard let web else { return }
+            if let still, still != self.still {
+                self.still = still
+                web.evaluateJavaScript("window.__still=\(still);window.alma&&window.alma.still(\(still))", completionHandler: nil)
+            }
             if mood != self.mood {
                 self.mood = mood
                 // Kept on window too: the page may still be loading its art,
@@ -192,6 +204,7 @@ struct MascotBadge: View {
     /// acts out the same conversation.
     var size: CGFloat = 96
     @AppEnvironment private var app
+    @PlainEffects private var plain
     @State private var mood: MascotMood = .idle
     private var vitals: AlmaVitalsModel { .shared }
     /// A feeling she is showing for a moment: from what you just said, from
@@ -216,7 +229,7 @@ struct MascotBadge: View {
         // Big on the home page she gets air around her head (90/96 of the
         // disc, shoulders on its rim); a list-row avatar stays a close crop.
         let fig = size >= 56 ? size * 90 / 96 : size * 0.98
-        MascotView(mood: mood, pulse: model?.streamTick ?? 0)
+        MascotView(mood: mood, pulse: model?.streamTick ?? 0, still: plain)
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)

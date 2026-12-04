@@ -155,6 +155,8 @@ private class MascotClient(
     private val context: Context,
     /** The mood the page should show now (null before the first). */
     private val mood: () -> MascotMood?,
+    /** Whether she holds still (visual effects off). */
+    private val still: () -> Boolean,
     /** The page's renderer died: this WebView is unusable, build a new one. */
     private val onGone: () -> Unit,
 ) : WebViewClient() {
@@ -165,6 +167,9 @@ private class MascotClient(
      * now that the page is here.
      */
     override fun onPageFinished(view: WebView, url: String?) {
+        // Holding still too: a reload keeps the URL it was first built with.
+        val s = still()
+        view.evaluateJavascript("window.__still=$s;window.alma&&window.alma.still($s)", null)
         val m = mood() ?: return
         view.evaluateJavascript("window.__mood='${m.raw}';window.alma&&window.alma.setMood('${m.raw}')", null)
     }
@@ -212,12 +217,15 @@ fun MascotView(
     /** A circle the page clips itself to, in its own coordinates (dp): a
      *  WebView ignores Compose's clips, so the disc's rim is cut in CSS. */
     clip: Triple<Float, Float, Float>? = null,
+    /** Visual effects off: she holds still between changes of mood instead
+     *  of drawing a frame every display refresh while she is on screen. */
+    still: Boolean = false,
 ) {
     // What the page was last told, so a recomposition sends only changes.
     // Bumped when the renderer dies: a fresh WebView replaces the dead one.
     var generation by remember { mutableIntStateOf(0) }
     key(generation) {
-    val sent = remember { arrayOf<Any?>(null, pulse) }
+    val sent = remember { arrayOf<Any?>(null, pulse, still) }
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -232,7 +240,7 @@ fun MascotView(
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                webViewClient = MascotClient(ctx, { sent[0] as? MascotMood }, { generation++ })
+                webViewClient = MascotClient(ctx, { sent[0] as? MascotMood }, { sent[2] == true }, { generation++ })
                 // Each time she is put back on screen (a list row reused, a
                 // page popped back to), make sure her frame loop runs: the
                 // WebView can leave requestAnimationFrame stopped after it
@@ -246,10 +254,14 @@ fun MascotView(
                 // Taps go to the badge, not the page.
                 setOnTouchListener { _, _ -> false }
                 val c = clip?.let { "&clip=${it.first},${it.second},${it.third}" } ?: ""
-                loadUrl("https://${MascotClient.HOST}/index.html?embed&bust$c")
+                loadUrl("https://${MascotClient.HOST}/index.html?embed&bust$c" + (if (still) "&still" else ""))
             }
         },
         update = { web ->
+            if (sent[2] != still) {
+                sent[2] = still
+                web.evaluateJavascript("window.__still=$still;window.alma&&window.alma.still($still)", null)
+            }
             if (sent[0] != mood) {
                 sent[0] = mood
                 // Kept on window too: the page may still be loading its art,
@@ -422,6 +434,7 @@ fun MascotBadge(
             Modifier.align(Alignment.TopCenter).offset(y = top).size(fig),
             // The disc, in the figure's coordinates: her shoulders end on its rim.
             clip = Triple(size.value / 2, fig.value / 2, size.value / 2 - top.value),
+            still = me.yetone.alma.design.plainEffects,
         )
         Box(
             Modifier.matchParentSize()

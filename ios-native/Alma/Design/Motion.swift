@@ -32,7 +32,8 @@ struct PressableStyle: ButtonStyle {
 /// A soft, jelly-like press for cards: the card squashes a little
 /// wider than tall on touch-down and wobbles back on release.
 struct JellyStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): no wobble.
+    @PlainEffects private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed && !reduceMotion
@@ -69,6 +70,9 @@ struct FloatingChrome<S: Shape>: ViewModifier {
     /// The clear glass: what is under it stays readable (a bar over a
     /// picture), the thin material before glass.
     var clear = false
+    /// Visual effects off (or Reduce Motion): the same glass, still under
+    /// the finger. Its swell and wobble made some dizzy (X: @jiejiejohnny).
+    @PlainEffects private var plain
 
     // Concrete return type on purpose: an opaque `some View` whose underlying
     // type depends on `#available` crashes in swift_getOpaqueTypeMetadata on
@@ -80,7 +84,7 @@ struct FloatingChrome<S: Shape>: ViewModifier {
         if #available(iOS 26.1, *) {
             var glass: Glass = clear ? .clear : .regular
             if let tint { glass = glass.tint(tint) }
-            if interactive { glass = glass.interactive() }
+            if interactive, !plain { glass = glass.interactive() }
             return AnyView(content.glassEffect(glass, in: shape))
         }
         if clear {
@@ -106,18 +110,8 @@ extension View {
     /// (circles; a capsule adds `GlassButton.capsuleInset` across), so a
     /// 36pt circle takes a 26pt label. Before iOS 26.1 it is `.pressable`
     /// over the same material `floatingChrome` uses.
-    func glassButton(_ shape: GlassButton.Shape, tint: Color? = nil) -> AnyView {
-        if #available(iOS 26.1, *) {
-            let border: ButtonBorderShape = shape == .circle ? .circle : .capsule
-            let size: ControlSize = shape == .circle ? .small : .regular
-            if let tint {
-                return AnyView(buttonStyle(.glassProminent).buttonBorderShape(border).controlSize(size).tint(tint))
-            }
-            return AnyView(buttonStyle(.glass).buttonBorderShape(border).controlSize(size))
-        }
-        let pad = shape == .circle ? EdgeInsets(top: GlassButton.inset, leading: GlassButton.inset, bottom: GlassButton.inset, trailing: GlassButton.inset)
-            : EdgeInsets(top: GlassButton.capsuleVertical, leading: GlassButton.capsuleInset, bottom: GlassButton.capsuleVertical, trailing: GlassButton.capsuleInset)
-        return AnyView(buttonStyle(GlassFallbackStyle(shape: shape, tint: tint, pad: pad)))
+    func glassButton(_ shape: GlassButton.Shape, tint: Color? = nil) -> some View {
+        modifier(GlassButtonLook(shape: shape, tint: tint))
     }
 
     /// No edge effect: a strip that scrolls sideways inside a page would
@@ -323,6 +317,53 @@ enum GlassButton {
     static let capsuleVertical: CGFloat = 7
 }
 
+/// `glassButton`'s style. With Visual effects off (or Reduce Motion) the
+/// system glass style's press, which swells and bounces the glass, gives
+/// way to the same glass held still (`StillGlassStyle`).
+private struct GlassButtonLook: ViewModifier {
+    let shape: GlassButton.Shape
+    let tint: Color?
+    @PlainEffects private var plain
+
+    func body(content: Content) -> AnyView {
+        let pad = shape == .circle ? EdgeInsets(top: GlassButton.inset, leading: GlassButton.inset, bottom: GlassButton.inset, trailing: GlassButton.inset)
+            : EdgeInsets(top: GlassButton.capsuleVertical, leading: GlassButton.capsuleInset, bottom: GlassButton.capsuleVertical, trailing: GlassButton.capsuleInset)
+        if #available(iOS 26.1, *) {
+            if plain {
+                return AnyView(content.buttonStyle(StillGlassStyle(shape: shape, tint: tint, pad: pad)))
+            }
+            let border: ButtonBorderShape = shape == .circle ? .circle : .capsule
+            let size: ControlSize = shape == .circle ? .small : .regular
+            if let tint {
+                return AnyView(content.buttonStyle(.glassProminent).buttonBorderShape(border).controlSize(size).tint(tint))
+            }
+            return AnyView(content.buttonStyle(.glass).buttonBorderShape(border).controlSize(size))
+        }
+        return AnyView(content.buttonStyle(GlassFallbackStyle(shape: shape, tint: tint, pad: pad)))
+    }
+}
+
+/// `glassButton` with Visual effects off: the label padded as the glass
+/// style pads it, on glass that is not interactive (a tint fills it, as
+/// the prominent style's does). A press only dims it.
+@available(iOS 26.1, *)
+private struct StillGlassStyle: ButtonStyle {
+    let shape: GlassButton.Shape
+    let tint: Color?
+    let pad: EdgeInsets
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> AnyView {
+        var glass = Glass.regular
+        if let tint { glass = glass.tint(tint.opacity(isEnabled ? 1 : 0.4)) }
+        let label = configuration.label.padding(pad).opacity(configuration.isPressed ? 0.6 : 1)
+        if shape == .circle {
+            return AnyView(label.glassEffect(glass, in: Circle()).contentShape(Circle()))
+        }
+        return AnyView(label.glassEffect(glass, in: Capsule()).contentShape(Capsule()))
+    }
+}
+
 /// `glassButton` before iOS 26.1: the label padded as the glass style
 /// pads it, on material (or the tint), pressed like `.pressable`.
 private struct GlassFallbackStyle: ButtonStyle {
@@ -368,6 +409,10 @@ private struct PressLook: ViewModifier {
 private struct BottomBand<Band: View>: ViewModifier {
     let page: Color?
     let band: Band
+    /// Visual effects off (or Reduce Motion): the page's own colour under
+    /// the band instead of the blur, which the GPU redrew each time the
+    /// rows behind it moved (a live terminal: all the time).
+    @PlainEffects private var plain
 
     // AnyView and 26.1 for the reason FloatingChrome gives.
     func body(content: Content) -> AnyView {
@@ -379,12 +424,14 @@ private struct BottomBand<Band: View>: ViewModifier {
             // hides that: `chatScrollEdges(bottom: false)`), which lifted
             // the dark page to a flat grey under the composer.
             return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) {
-                band.background(alignment: .top) { BottomGlassFade() }
+                band.background(alignment: .top) {
+                    if plain { BottomPageFade(page: BottomGlassFade.page) } else { BottomGlassFade() }
+                }
             })
         }
         return AnyView(content.safeAreaInset(edge: .bottom, spacing: 0) {
             band.background(alignment: .top) {
-                if let page { BottomPageFade(page: page) } else { BottomGlassFade() }
+                if let page { BottomPageFade(page: page) } else if plain { BottomPageFade(page: BottomGlassFade.page) } else { BottomGlassFade() }
             }
         })
     }

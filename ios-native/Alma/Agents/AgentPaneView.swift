@@ -697,7 +697,8 @@ struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
 /// so it reads from across the screen without shouting.
 struct AgentStatusDot: View {
     let status: AgentStatus
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): the colour alone.
+    @PlainEffects private var reduceMotion
 
     var body: some View {
         Circle()
@@ -1978,14 +1979,15 @@ private struct RestartBar: View {
 }
 
 /// Alma at her laptop, typing away: 32 frames of a 4-second loop, laid
-/// out 8 by 4 on one sheet. Still on the first frame under Reduce Motion.
+/// out 8 by 4 on one sheet. Still on the first frame with visual effects
+/// off or under Reduce Motion.
 private struct AlmaBusy: View {
     var side: CGFloat = 24
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @PlainEffects private var plain
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 8, paused: reduceMotion)) { context in
-            let frame = reduceMotion ? 0 : Int(context.date.timeIntervalSinceReferenceDate * 8) % 32
+        TimelineView(.animation(minimumInterval: 1.0 / 8, paused: plain)) { context in
+            let frame = plain ? 0 : Int(context.date.timeIntervalSinceReferenceDate * 8) % 32
             Image("AlmaBusy")
                 .resizable()
                 .interpolation(.high)

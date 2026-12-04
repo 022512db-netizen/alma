@@ -35,27 +35,31 @@ final class LeadModel {
     private(set) var busy = false
     @ObservationIgnored private(set) var backend: (any Backend)?
     @ObservationIgnored private(set) var ref = ""
-    @ObservationIgnored private var kicked = false
+    @ObservationIgnored private let nap = PollNap()
 
     /// The strip shows once one thread isn't archived, or while Lead mode
     /// is on: switching it from a menu must leave something on screen.
     var showsStrip: Bool { !(links?.shown.isEmpty ?? true) || leadModeOn }
 
     /// Polls `ref`'s links every 2 s (with the etag) until cancelled: the
-    /// chat's `.task`, so only while it is on screen.
+    /// chat's `.task`, so only while it is on screen. While nothing changes
+    /// it asks less often, up to every 8 s; an action here asks at once.
     func run(_ backend: any Backend, ref: String) async {
         if ref != self.ref { links = nil }
         self.backend = backend
         self.ref = ref
         var etag = ""
+        var backoff = PollBackoff(base: 2, cap: 8)
         while !Task.isCancelled {
-            var wait: Double = 2
+            var wait: Double
             do {
-                if let l = try await LeadAPI(backend: backend).links(ref: ref, etag: etag) {
-                    if Task.isCancelled { return }
+                let l = try await LeadAPI(backend: backend).links(ref: ref, etag: etag)
+                if Task.isCancelled { return }
+                if let l {
                     etag = l.etag
                     if l != links { links = l }
                 }
+                wait = backoff.next(changed: l != nil)
             } catch let e as APIError where e.status == 404 {
                 // A server without leads yet: ask again now and then.
                 if Task.isCancelled { return }
@@ -65,14 +69,15 @@ final class LeadModel {
                 if Task.isCancelled { return }
                 wait = 10
             }
-            let until = Date().addingTimeInterval(wait)
-            while Date() < until, !kicked, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
-            if kicked { kicked = false; etag = "" }
+            if await nap.sleep(wait) {
+                etag = ""
+                backoff.reset()
+            }
         }
     }
 
     /// Fetches again at once.
-    func refresh() { kicked = true }
+    func refresh() { nap.kick() }
 
     private var api: LeadAPI? { backend.map(LeadAPI.init) }
 

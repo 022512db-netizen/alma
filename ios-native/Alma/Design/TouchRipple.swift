@@ -292,11 +292,10 @@ struct TouchRippleLeaf: ViewModifier {
 /// (an extra target on it: nothing to win or lose against the scroll).
 struct TouchRippleProbe: View {
     @Environment(\.touchRipples) private var ripples
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(ChatWater.key) private var water = ChatWater.defaultOn
+    @PlainEffects private var plain
 
     var body: some View {
-        if let ripples, !reduceMotion, water {
+        if let ripples, !plain {
             Probe(ripples: ripples)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)

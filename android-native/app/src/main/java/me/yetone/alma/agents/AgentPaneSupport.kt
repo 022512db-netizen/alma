@@ -236,16 +236,20 @@ internal object AgentComposerDrafts {
 // MARK: - Alma busy
 
 /** Alma at her laptop, typing away: 32 frames of a 4-second loop, laid
- *  out 8 by 4 on one sheet. Still on the first frame under Reduce Motion. */
+ *  out 8 by 4 on one sheet. Still on the first frame with visual effects
+ *  off or under Remove animations. */
 @Composable
 fun AlmaBusy(side: Dp = 24.dp, modifier: Modifier = Modifier) {
     val sheet = ImageBitmap.imageResource(R.drawable.alma_busy)
-    val still = LocalReduceMotion.current
+    val still = me.yetone.alma.design.plainEffects
     var frame by remember { mutableIntStateOf(0) }
     LaunchedEffect(still) {
         if (still) { frame = 0; return@LaunchedEffect }
+        // Eight a second, woken for each one (a frame callback every vsync
+        // kept the app up at the display's rate for an 8 fps sprite).
         while (true) {
             withFrameMillis { frame = ((System.currentTimeMillis() / 125) % 32).toInt() }
+            kotlinx.coroutines.delay(125 - System.currentTimeMillis() % 125)
         }
     }
     Box(

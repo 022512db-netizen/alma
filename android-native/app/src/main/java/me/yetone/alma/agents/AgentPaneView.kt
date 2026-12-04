@@ -524,7 +524,8 @@ internal fun navBarHeight() = WindowInsets.statusBars.asPaddingValues().calculat
  *  so it reads from across the screen without shouting. */
 @Composable
 fun AgentStatusDot(status: AgentStatus, modifier: Modifier = Modifier) {
-    val reduceMotion = LocalReduceMotion.current
+    // Visual effects off (or Remove animations): the colour alone.
+    val reduceMotion = me.yetone.alma.design.plainEffects
     val color by animateColorAsState(status.color, Motion.snappy(), label = "dot")
     Box(modifier.size(7.dp), contentAlignment = Alignment.Center) {
         if (status == AgentStatus.Blocked && !reduceMotion) {
@@ -2761,8 +2762,10 @@ private fun AgentComposer(
                 )
             }
             if (dictationIdle && !showsMic) {
-            val sendPulse = rememberInfiniteTransition(label = "sending")
-            val pulse by sendPulse.animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p")
+            // Only while sending: an infinite transition asks for a frame
+            // every vsync for as long as it exists, used or not.
+            val pulse = if (sending) rememberInfiniteTransition(label = "sending")
+                .animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p") else null
             Box(
                 Modifier.size(40.dp)
                     .then(if (canSend) Modifier.floatingChrome(CircleShape, tint = Theme.accent) else Modifier.composerGlass(CircleShape))
@@ -2774,7 +2777,7 @@ private fun AgentComposer(
                     "arrow.up",
                     IosFont.body.bold,
                     if (canSend) Theme.Palette.primaryForeground else Theme.Text.secondary,
-                    Modifier.graphicsLayer { alpha = if (sending) pulse else 1f },
+                    Modifier.graphicsLayer { alpha = pulse?.value ?: 1f },
                 )
             }
             }

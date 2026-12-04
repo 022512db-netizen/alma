@@ -92,21 +92,10 @@ fun Modifier.sendRippleSource(ripple: SendRipple): Modifier = onGloballyPosition
     ripple.composerTop = Offset(b.center.x, b.top)
 }
 
-/** Settings → Appearance → Water effects: off, the chat has no send wave,
- *  no light and no finger wake (Discord: DownLost — "can the mobile
- *  animations be turned off, it feels laggy"). iOS: ChatWater. */
-object ChatWater {
-    const val KEY = "chat.water"
-    var on by mutableStateOf(!me.yetone.alma.support.Defaults.contains(KEY) || me.yetone.alma.support.Defaults.bool(KEY))
-        private set
-
-    fun set(v: Boolean) { on = v; me.yetone.alma.support.Defaults.set(KEY, v) }
-}
-
 /** The chat's list, which the wave runs through. */
 fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
-    if (!ChatWater.on) return@composed this
-    val reduceMotion = LocalReduceMotion.current
+    // Visual effects off (or Remove animations): no send wave and no light.
+    if (plainEffects) return@composed this
     val density = LocalDensity.current.density
     val dark = LocalDark.current
     val time = remember { Animatable(SendRipple.DURATION) }
@@ -156,7 +145,7 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
         .graphicsLayer {
             val t = time.value
             val o = ripple.origin
-            renderEffect = if (Build.VERSION.SDK_INT >= 33 && shader != null && !reduceMotion &&
+            renderEffect = if (Build.VERSION.SDK_INT >= 33 && shader != null &&
                 t > 0f && t < SendRipple.DURATION && o != Offset.Unspecified
             ) {
                 shader.setFloatUniform("origin", o.x - at[0], o.y - at[1])

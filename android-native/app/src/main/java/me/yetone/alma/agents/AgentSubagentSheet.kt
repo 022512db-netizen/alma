@@ -345,7 +345,8 @@ private fun SubagentRow(tool: HerdrToolCall, started: Instant?, index: Int, acti
 /** The little subagent face, bobbing gently while it works. */
 @Composable
 internal fun SubagentFace(side: Dp, phase: Double = 0.0) {
-    val still = LocalReduceMotion.current
+    // Visual effects off (or Remove animations): her resting face, no nod.
+    val still = me.yetone.alma.design.plainEffects
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(still) {
         if (still) return@LaunchedEffect

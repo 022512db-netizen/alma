@@ -1828,23 +1828,26 @@ fun StatusAccessory(status: AgentStatus, note: RowNote? = null) {
  */
 @Composable
 fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp, time: Double? = null) {
-    val reduceMotion = LocalReduceMotion.current
-    // TimelineView(.animation): seconds since an arbitrary origin, redrawn every frame.
-    val clock by produceState(0.0, time) {
-        if (time != null) return@produceState
+    // Visual effects off (or Remove animations): one still drop, budding.
+    val plain = me.yetone.alma.design.plainEffects
+    // TimelineView(.animation): seconds since an arbitrary origin.
+    val clock by produceState(0.0, time, plain) {
+        if (time != null || plain) return@produceState
         val start = withFrameNanos { it }
         // 15 fps: three blurs and an alpha cut per frame, for each agent
-        // that works, often for hours.
-        var last = start
-        while (true) withFrameNanos {
-            if (it - last >= 1_000_000_000L / 15 - 4_000_000L) { last = it; value = ((it - start) / 1e9) % 3600 }
+        // that works, often for hours. Woken for each of those frames only,
+        // not every vsync in between.
+        while (true) {
+            val t = withFrameNanos { it }
+            value = ((t - start) / 1e9) % 3600
+            kotlinx.coroutines.delay(1000L / 15 - 4)
         }
     }
     val ink = Theme.Text.secondary
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }.coerceAtLeast(1)
     val canvas = remember(px) { InkCanvas(px) }
     androidx.compose.foundation.Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
-        canvas.render(time ?: (clock * (if (reduceMotion) 0.35 else 1.0)), ink)
+        canvas.render(time ?: (if (plain) 1.2 else clock), ink)
         drawImage(canvas.image)
     }
 }

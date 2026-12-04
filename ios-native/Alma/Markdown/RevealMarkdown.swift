@@ -12,9 +12,14 @@ struct RevealMarkdown: View {
     /// The reply is still being written.
     var streaming = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): the text as it comes, no fade.
+    @PlainEffects private var plain
     @State private var pace: Pace
     @State private var settled: Bool
+    /// Caught up with a reply still being written: until more text comes
+    /// every frame is the same one, so the clock stops (it ran at the
+    /// display's rate, re-laying the whole reply, for as long as it streamed).
+    @State private var idle = false
 
     static let catchUp = 0.7
     static let minRate = 240.0
@@ -55,11 +60,14 @@ struct RevealMarkdown: View {
     }
 
     var body: some View {
-        if reduceMotion {
+        if plain {
             MarkdownText(text: text, streaming: streaming)
         } else {
-            TimelineView(.animation(paused: settled)) { ctx in
-                let n = settled ? Double(text.count) : pace.shown(at: ctx.date)
+            TimelineView(.animation(paused: settled || idle)) { ctx in
+                // Caught up: all of what the pace knew. Not `text.count`: new
+                // text is drawn once before onChange restarts the pace, and
+                // would flash in whole for that frame.
+                let n = settled ? Double(text.count) : idle ? min(pace.total, Double(text.count)) : pace.shown(at: ctx.date)
                 let shown = n >= Double(text.count) ? text : String(text.prefix(Int(n)))
                 MarkdownText(text: shown, streaming: streaming || !settled,
                              tail: settled ? 0 : Self.tail(pace, streaming: streaming, at: ctx.date))
@@ -68,9 +76,16 @@ struct RevealMarkdown: View {
                 let now = Date.now
                 pace = .from(settled ? pace.total : pace.shown(at: now), total: Double(new.count), at: now)
                 settled = false
+                idle = false
             }
             .task(id: [pace.total, pace.rate, streaming ? 1 : 0]) {
-                guard !streaming else { return }
+                idle = false
+                guard !streaming else {
+                    let wait = pace.doneAt.timeIntervalSinceNow
+                    if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                    if !Task.isCancelled { idle = true }
+                    return
+                }
                 let wait = pace.doneAt.timeIntervalSinceNow + Self.settle
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 if !Task.isCancelled { settled = true }

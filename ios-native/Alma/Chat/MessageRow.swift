@@ -2146,12 +2146,13 @@ struct ToolDetailSheet: View {
 /// copy's glyphs and the label showed a blurred double.
 private struct Shimmer: ViewModifier {
     let active: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Visual effects off (or Reduce Motion): the label stays as it is.
+    @PlainEffects private var plain
     /// Seconds per sweep, the desktop's `shimmerTextSweep` period.
     private static let period: Double = 2
 
     func body(content: Content) -> some View {
-        if active && !reduceMotion {
+        if active && !plain {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
                 let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
                 content.visualEffect { view, proxy in
