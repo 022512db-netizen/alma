@@ -717,7 +717,7 @@ export class HerdrService {
     }
 
     /** Settings → General → Use Herdr, on unless it says no (or can't be read). */
-    private herdrWanted(): boolean {
+    herdrWanted(): boolean {
         try {
             return this.options.herdrEnabled?.() ?? true;
         } catch {
@@ -2559,12 +2559,15 @@ let servicesOpenedFile: string | null = null;
 
 /** The chats the personal agent follows, for /api/personal/runs; none when herdr isn't set up or running. */
 /**
- * Whether coding work can go to herdr on this Mac: it answers, or Herdr
- * Core is installed and `alma herdr` starts it. Otherwise coding work
- * isn't routed to it.
+ * Whether coding work can go to herdr on this Mac: Use Herdr is on, and it
+ * answers, or Herdr Core is installed and `alma herdr` starts it. Otherwise
+ * coding work isn't routed to it.
  */
 export function herdrAvailable(): boolean {
     if (!service) return false;
+    // Settings → General → Use Herdr off: a herdr still running (the user's
+    // own, for pi) kept taking coding work (Discord: humorce).
+    if (!service.herdrWanted()) return false;
     if (service.hub.isOnline()) return true;
     // A core that failed to start last time: the work is done here instead.
     return !!service.setup?.binary() && !service.setup.state().error;

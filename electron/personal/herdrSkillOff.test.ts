@@ -12,7 +12,7 @@ vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => home, getApp
 
 import { skillsManager, type SkillDBState } from '../skills/skillsManager';
 import { PersonalAgent, type PersonalHost } from './personalAgent';
-import { codingGoesToHerdr } from './policy';
+import { builtinCoderChosen, codingGoesToHerdr } from './policy';
 
 // The main conversation's host, as server.ts builds it: herdr answers here.
 function hostFor(herdrAvailable: () => boolean): PersonalHost {
@@ -72,6 +72,20 @@ describe('herdr skill turned off (Discord: tangcuyu)', () => {
         expect(route()).toBe(true);
         expect(agent.contextFor('main', undefined)).toMatch(/Coding work always goes to herdr/);
         expect(await agent.gate('Bash', { command: 'git commit -am "fix"' }, { threadId: 'main', source: undefined })).toMatch(/goes to herdr/);
+    });
+
+    it('keeps coding work here when the user picked the built-in coding agent (Discord: humorce)', async () => {
+        let coder: string | undefined = '__builtin__';
+        const route = () => codingGoesToHerdr(() => true, () => false, () => builtinCoderChosen(coder));
+        expect(route()).toBe(false);
+        const dir = fs.mkdtempSync(path.join(home, 'personal-'));
+        const agent = new PersonalAgent(dir);
+        agent.attach(hostFor(route));
+        agent.setMainThread('main');
+        expect(agent.contextFor('main', undefined)).not.toMatch(/Coding work always goes to herdr/);
+        expect(await agent.gate('Bash', { command: 'git commit -am "fix"' }, { threadId: 'main', source: undefined })).toBeNull();
+        // Auto (or unset) is not a choice against herdr.
+        for (coder of ['__auto__', undefined, '__claude_code__']) expect(route()).toBe(true);
     });
 
     it('a skill that is not loaded is not off', () => {

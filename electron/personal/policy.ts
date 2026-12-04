@@ -378,13 +378,22 @@ const HERDR_CODING_LINES = [
  * on, so coding still went to a herdr chat (Discord: tangcuyu); now the work
  * is done here, as when herdr isn't there.
  */
-export function codingGoesToHerdr(herdrAnswers: () => boolean, herdrSkillOff: () => boolean): boolean {
-    return !herdrSkillOff() && herdrAnswers();
+export function codingGoesToHerdr(herdrAnswers: () => boolean, herdrSkillOff: () => boolean, builtinCoderChosen: () => boolean = () => false): boolean {
+    return !herdrSkillOff() && !builtinCoderChosen() && herdrAnswers();
 }
 
-/** herdr doesn't answer on this Mac (not installed, deleted, not running): coding is done here. */
+/**
+ * Settings → Coding Agent set to Built-in, on purpose (not Auto): the user
+ * wants Alma's own agent to do the coding, so it isn't handed to Claude Code
+ * in herdr (Discord: humorce).
+ */
+export function builtinCoderChosen(coderAgentProviderId: string | null | undefined): boolean {
+    return coderAgentProviderId === '__builtin__';
+}
+
+/** herdr isn't for coding here (not available, Use Herdr off, or the built-in coding agent chosen): coding is done here. */
 const NO_HERDR_CODING_LINES = [
-    "- Coding work: herdr (Alma's coding-agent workspaces) isn't available on this Mac, so don't send coding work there and don't ask the user to install or open it. When the user asks for coding work, do it yourself: here for something quick, or dispatched to a work thread for anything longer.",
+    "- Coding work: don't send it to herdr (Alma's coding-agent workspaces) — here it isn't available, is turned off, or the user chose the built-in coding agent in Settings — and don't ask the user to install or open it. When the user asks for coding work, do it yourself: here for something quick, or dispatched to a work thread for anything longer. Use herdr only when the user asks for it, or for a herdr agent (Claude Code, Codex, pi), by name.",
 ];
 
 /** Told on every turn of the main conversation. */

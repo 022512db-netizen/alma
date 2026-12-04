@@ -662,7 +662,7 @@ import { ackReactions } from '../src/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
-import { codingGoesToHerdr, finalReplyText } from './personal/policy';
+import { builtinCoderChosen, codingGoesToHerdr, finalReplyText } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
 import { LINK_DROPS_PATH, linkDropLines } from './link-drops';
 import { createIdempotencyMiddleware } from './idempotent-requests';
@@ -9242,8 +9242,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         leads.start();
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
-        // The herdr skill hands coding work to herdr: offered only while herdr answers here.
-        skillsManager.setOfferGate('herdr', herdrAvailable);
+        // The herdr skill hands coding work to herdr: offered only while herdr answers here
+        // and the user hasn't picked the built-in coding agent (Discord: humorce).
+        skillsManager.setOfferGate('herdr', () => herdrAvailable() && !builtinCoderChosen(this.coderAgentSelection()));
         // Boards run their cards in herdr chats: offered with it.
         skillsManager.setOfferGate('board', herdrAvailable);
         // The card-scoped consultant (explains/suggests only; no write path to the card)
@@ -40989,6 +40990,15 @@ ${result.logs}
         await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
     }
 
+    /** Settings → Coding Agent (`chat.coderAgentProviderId`), or undefined when it can't be read. */
+    private coderAgentSelection(): string | undefined {
+        try {
+            return parseStoredSettings(databaseService.getSettings())?.chat?.coderAgentProviderId;
+        } catch {
+            return undefined;
+        }
+    }
+
     private initializePersonalAgent(): void {
         const dir = personalStateDir(!app.isPackaged ? process.env.ALMA_USER_DATA_DIR : null);
         const userTurn = (text: string) => ({ role: 'user' as const, parts: [{ type: 'text' as const, text }] });
@@ -41001,7 +41011,12 @@ ${result.logs}
         };
         const host: PersonalHost = {
             // Coding goes to herdr only while it answers and its skill is on.
-            herdrAvailable: () => codingGoesToHerdr(herdrAvailable, () => skillsManager.isTurnedOff('herdr')),
+            herdrAvailable: () =>
+                codingGoesToHerdr(
+                    herdrAvailable,
+                    () => skillsManager.isTurnedOff('herdr'),
+                    () => builtinCoderChosen(this.coderAgentSelection())
+                ),
             threadExists: id => !!databaseService.getThreadById(id),
             threadMetadata: id => {
                 const t = databaseService.getThreadById(id);
