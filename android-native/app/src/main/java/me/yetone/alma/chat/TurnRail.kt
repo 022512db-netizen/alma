@@ -145,8 +145,11 @@ fun TurnRail(
     modifier: Modifier = Modifier,
     jump: (String) -> Unit,
 ) {
+    // Fading out (find opened, the chat emptied), it keeps the marks it had.
+    val shown = remember { arrayOf(marks) }
+    if (marks.size > 1) shown[0] = marks
     AnimatedVisibility(marks.size > 1, modifier.fillMaxSize(), enter = fadeIn(tween(200, easing = Motion.enter)), exit = fadeOut(tween(150, easing = Motion.enter))) {
-        TurnRailBody(marks, current, jump)
+        if (shown[0].size > 1) TurnRailBody(shown[0], current?.takeIf { it in shown[0].indices }, jump)
     }
 }
 
@@ -170,8 +173,9 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val w = with(density) { maxWidth.toPx() }
-        val h = with(density) { maxHeight.toPx() }
+        // Mid-rotation the box can be empty or unbounded.
+        val w = with(density) { maxWidth.toPx() }.let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f }
+        val h = with(density) { maxHeight.toPx() }.let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f }
         val n = marks.size
         // A tick every 15dp, centred in the reading area, closer together
         // when there are more than fit; clear of the scroll-to-end arrow.
@@ -180,7 +184,10 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         val span = step * (n - 1)
         val railTop = (h - span) / 2
         fun tickY(i: Int) = railTop + i * step
-        fun index(y: Float): Int = if (step <= 0f) 0 else ((y - railTop) / step).roundToInt().coerceIn(0, n - 1)
+        fun index(y: Float): Int {
+            val at = (y - railTop) / step
+            return if (step <= 0f || !at.isFinite() || n < 1) 0 else at.coerceIn(0f, (n - 1).toFloat()).roundToInt()
+        }
 
         // The lit tick glides from one message to the next.
         val lit = pick ?: current
@@ -220,12 +227,12 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         // The card keeps its message while it fades out.
         val lastPick = remember { IntArray(1) }
         pick?.let { lastPick[0] = it }
-        val shown = lastPick[0].coerceIn(0, n - 1)
+        val shown = lastPick[0].coerceIn(0, max(n - 1, 0))
         val cardH = with(density) { CardHeight.toPx() }
         val slidePx = with(density) { 12.dp.roundToPx() }
-        val cy = min(max(tickY(shown), cardH / 2 + with(density) { 14.dp.toPx() }), h - cardH / 2 - with(density) { 8.dp.toPx() })
+        val cy = max(min(max(tickY(shown), cardH / 2 + with(density) { 14.dp.toPx() }), h - cardH / 2 - with(density) { 8.dp.toPx() }), 0f)
         val cardY by animateFloatAsState(cy, if (reduceMotion || pick == null) snap() else tween(180, easing = Motion.move), label = "rail-card")
-        val cardW = min(with(density) { 320.dp.toPx() }, w - with(density) { (16.dp + Edge + LitTick + Swell + 22.dp).toPx() })
+        val cardW = min(with(density) { 320.dp.toPx() }, w - with(density) { (16.dp + Edge + LitTick + Swell + 22.dp).toPx() }).coerceAtLeast(0f)
         val right = w - with(density) { (Edge + LitTick + Swell + 14.dp).toPx() }
         val shape = RoundedCornerShape(Radius)
         val enter = tween<Float>(220, easing = Motion.enter)
@@ -238,12 +245,21 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         ) {
             val cardWdp = with(density) { cardW.toDp() }
             Box(Modifier.width(cardWdp).height(CardHeight)) {
-                // The pile.
-                Box(
-                    Modifier.fillMaxSize()
-                        .graphicsLayer { alpha = 0.55f; scaleX = 0.93f; translationY = -7.dp.toPx(); transformOrigin = TransformOrigin(0.5f, 0f) }
-                        .floatingChrome(shape),
-                )
+                // The pile: the ones before it, a few at most.
+                val pile = min(shown, 3)
+                for (k in 2 downTo 0) {
+                    val there by animateFloatAsState(if (k < pile) 1f else 0f, if (reduceMotion) snap() else tween(180, easing = Motion.move), label = "rail-pile")
+                    if (there > 0f) Box(
+                        Modifier.fillMaxSize()
+                            .graphicsLayer {
+                                alpha = (0.6f - 0.12f * k) * there
+                                scaleX = 1f - 0.035f * (k + 1)
+                                translationY = -6.dp.toPx() * (k + 1)
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                            }
+                            .floatingChrome(shape),
+                    )
+                }
                 Column(
                     Modifier.fillMaxSize().softShadow(shape, 0.12f, 14.dp, 5.dp).floatingChrome(shape).clipToBounds()
                         .padding(horizontal = 16.dp, vertical = 13.dp),

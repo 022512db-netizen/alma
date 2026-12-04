@@ -873,10 +873,6 @@ private struct AgentChatView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// A software keyboard stands under the band (KeyboardDocked).
     @State private var keyboardDocked = false
-    /// The composer is folded to its round buttons, the arrow among them.
-    @State private var composerFolded = false
-    /// Its arrow was tapped: the transcript goes to the end.
-    @State private var toEndRequest = 0
 
     /// How far the band reaches below where it rests (the composer's own
     /// 8pt under it): beside a sidebar (regular width), down to the
@@ -1049,8 +1045,7 @@ private struct AgentChatView: View {
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
-                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) },
-                                  away: !atBottom && !keyboardDocked && !model.items.isEmpty, toEnd: { toEndRequest += 1 }, folded: $composerFolded) { message in
+                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
@@ -1618,7 +1613,7 @@ private struct AgentChatView: View {
                 // Only the arrow animates: on the whole scroll view this animated
                 // every row's layout each time the end came in or out of view.
                 ZStack {
-                    if !atBottom && !model.items.isEmpty && !composerFolded {
+                    if !atBottom && !model.items.isEmpty {
                         Button {
                             Haptics.selection()
                             following = true
@@ -1638,11 +1633,7 @@ private struct AgentChatView: View {
                         .accessibilityLabel("Scroll to bottom")
                     }
                 }
-                .animation(Motion.snappy, value: atBottom || model.items.isEmpty || composerFolded)
-            }
-            .onChange(of: toEndRequest) {
-                following = true
-                scrollToEnd(proxy)
+                .animation(Motion.snappy, value: atBottom || model.items.isEmpty)
             }
         }
     }
@@ -2927,13 +2918,6 @@ private struct AgentComposer: View {
     /// A rewind done: its message comes back into the field.
     var rewound: RewoundPrompt? = nil
     var onRewind: () -> Void = {}
-    /// The reader is away from the end, with no keyboard up: an empty
-    /// composer folds to a row of round buttons at the trailing edge.
-    var away = false
-    /// Folded, its last button takes the chat back to the end.
-    var toEnd: () -> Void = {}
-    /// Whether it is folded now, for the chat's own arrow to stand down.
-    var folded: Binding<Bool> = .constant(false)
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -2978,14 +2962,6 @@ private struct AgentComposer: View {
         return AgentCommand.slashQuery(text)
     }
 
-    private static let fold = Animation.timingCurve(0.77, 0, 0.175, 1, duration: 0.28)
-
-    /// Folded: away from the end, and nothing typed, attached or quoted.
-    private var folds: Bool {
-        away && text.isEmpty && attachments.isEmpty && quote.wrappedValue == nil
-            && fileReference.wrappedValue == nil && dictation.state == .idle && !sending
-    }
-
     /// An empty composer offers the microphone where Send would be.
     private var showsMic: Bool {
         dictation.state == .idle && !sending && attachments.isEmpty
@@ -3018,7 +2994,7 @@ private struct AgentComposer: View {
                 }
                 .transition(.floatUp)
             }
-            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil, !folds {
+            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
@@ -3070,7 +3046,7 @@ private struct AgentComposer: View {
                     .padding(.vertical, 6)
                 }
             }
-            ComposerRowLayout(expanded: expanded, folded: folds) {
+            ComposerRowLayout(expanded: expanded) {
                 Menu {
                     Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                     Button("Take Photo", systemImage: "camera") { takingPhoto = true }
@@ -3123,25 +3099,6 @@ private struct AgentComposer: View {
                         }
                         // A quick swipe up or down brings back what was sent (ComposerHistory).
                         .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
-                        // Folded, the field is a round button that opens it.
-                        .opacity(folds ? 0 : 1)
-                        .overlay {
-                            if folds {
-                                Button {
-                                    Haptics.selection()
-                                    draftFocus += 1
-                                } label: {
-                                    Image(systemName: "bubble.left")
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(Theme.Text.primary)
-                                        .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                                        .contentShape(Circle())
-                                }
-                                .buttonStyle(.pressable)
-                                .transition(.opacity)
-                                .accessibilityLabel(placeholder)
-                            }
-                        }
                         // Half the row's height: one line is a capsule, the buttons' shape drawn long.
                         .floatingChrome(RoundedRectangle(cornerRadius: ComposerRowLayout.control / 2, style: .continuous), interactive: false)
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
@@ -3178,28 +3135,8 @@ private struct AgentComposer: View {
                     .animation(Motion.snappy, value: canSend)
                     .accessibilityLabel("Send")
                 }
-                if folds {
-                    Button {
-                        Haptics.selection()
-                        toEnd()
-                    } label: {
-                        Image(systemName: "arrow.down")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Theme.Text.primary)
-                            .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                            .contentShape(Circle())
-                    }
-                    .floatingChrome(Circle())
-                    .buttonStyle(.pressable)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    .accessibilityLabel("Scroll to bottom")
-                }
             }
             .padding(.horizontal, Theme.Spacing.gutter)
-            // The field draws in to a round button and the row slides to
-            // the edge, and back: one move on screen, eased both ways.
-            .animation(Self.fold, value: folds)
-            .onChange(of: folds, initial: true) { _, now in folded.wrappedValue = now }
             .animation(Motion.snappy, value: dictation.state == .idle)
             .animation(Motion.snappy, value: showsMic)
             .animation(Motion.settle, value: expanded)
@@ -3962,9 +3899,6 @@ private struct ComposerRowLayout: Layout {
     static let spacing: CGFloat = 8
 
     var expanded: Bool
-    /// Read away from the end with nothing typed: the field is a round
-    /// button like the others, and the row gathers at the trailing edge.
-    var folded = false
     var spacing: CGFloat = Self.spacing
 
     private func split(_ subviews: Subviews) -> (lead: [LayoutSubview], field: LayoutSubview?, trail: [LayoutSubview]) {
@@ -3985,7 +3919,6 @@ private struct ComposerRowLayout: Layout {
         let buttons = sizes(lead) + sizes(trail)
         let buttonsHeight = buttons.map(\.height).max() ?? 0
         guard let field else { return CGSize(width: width, height: buttonsHeight) }
-        if folded { return CGSize(width: width, height: max(buttonsHeight, Self.control)) }
         if expanded {
             let h = field.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
             return CGSize(width: width, height: h + spacing + buttonsHeight)
@@ -4002,16 +3935,6 @@ private struct ComposerRowLayout: Layout {
         // The line every view's centre sits on: the buttons' own row's
         // middle when expanded, the whole row's middle otherwise.
         let mid = expanded && field != nil ? bounds.maxY - buttonsHeight / 2 : bounds.midY
-        if folded, let field {
-            let control = CGSize(width: Self.control, height: Self.control)
-            let all = Array(zip(lead, leadSizes)) + [(field, control)] + Array(zip(trail, trailSizes))
-            var x = bounds.maxX - rowWidth(all.map(\.1))
-            for (view, size) in all {
-                view.place(at: CGPoint(x: x, y: mid), anchor: .leading, proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            return
-        }
         var x = bounds.minX
         for (view, size) in zip(lead, leadSizes) {
             view.place(at: CGPoint(x: x, y: mid), anchor: .leading, proposal: ProposedViewSize(size))

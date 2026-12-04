@@ -119,6 +119,8 @@ struct TurnRail: View {
     /// closer together when there are more than fit. It stays clear of the
     /// scroll-to-end arrow in the corner below it.
     private func railFrame(_ size: CGSize) -> (top: CGFloat, step: CGFloat) {
+        // Mid-rotation the box can be empty or not yet sized.
+        guard size.height.isFinite, size.height > 0 else { return (0, 0) }
         let room = max(size.height - 160, 40)
         let n = CGFloat(max(marks.count - 1, 1))
         let step = min(Self.gap, room / n)
@@ -131,8 +133,9 @@ struct TurnRail: View {
     }
 
     private func index(at y: CGFloat, _ rail: (top: CGFloat, step: CGFloat)) -> Int {
-        guard rail.step > 0 else { return 0 }
-        return min(marks.count - 1, max(0, Int(((y - rail.top) / rail.step).rounded())))
+        let at = ((y - rail.top) / rail.step).rounded()
+        guard rail.step > 0, at.isFinite, !marks.isEmpty else { return 0 }
+        return min(marks.count - 1, max(0, Int(max(-1, min(at, CGFloat(marks.count))))))
     }
 
     // MARK: Ticks
@@ -164,18 +167,24 @@ struct TurnRail: View {
     /// The message under the finger, its place among them over it; another
     /// card peeks out behind, the next ones in the pile.
     private func card(_ i: Int, _ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
-        let width = min(320, size.width - 16 - Self.edge - Self.litTick - Self.swell - 22)
+        let width = max(0, min(320, size.width - 16 - Self.edge - Self.litTick - Self.swell - 22))
         let right = size.width - Self.edge - Self.litTick - Self.swell - 14
         let half = Self.cardHeight / 2
-        let cy = min(max(y(i, rail), half + 14), size.height - half - 8)
+        let cy = max(min(max(y(i, rail), half + 14), size.height - half - 8), 0)
+        // The ones before it pile up behind, a few at most.
+        let pile = min(i, 3)
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         return ZStack(alignment: .topLeading) {
             // The pile.
-            Color.clear
-                .floatingChrome(shape, interactive: false, clear: !Self.glass)
-                .opacity(0.55)
-                .scaleEffect(x: 0.93, y: 1, anchor: .top)
-                .offset(y: -7)
+            ForEach((0..<pile).reversed(), id: \.self) { k in
+                let depth = CGFloat(k + 1)
+                Color.clear
+                    .floatingChrome(shape, interactive: false, clear: !Self.glass)
+                    .opacity(0.6 - 0.12 * Double(k))
+                    .scaleEffect(x: 1 - 0.035 * depth, y: 1, anchor: .top)
+                    .offset(y: -6 * depth)
+                    .transition(.opacity)
+            }
             Color.clear
                 .floatingChrome(shape, interactive: false, clear: !Self.glass)
                 .shadow(color: Theme.shade(0.12), radius: 14, y: 5)
@@ -203,6 +212,7 @@ struct TurnRail: View {
         .position(x: right - width / 2, y: cy)
         .animation(reduceMotion ? nil : Self.glide, value: cy)
         .animation(reduceMotion ? nil : Self.enter, value: i)
+        .animation(reduceMotion ? nil : Self.glide, value: pile)
         .allowsHitTesting(false)
     }
 

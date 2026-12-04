@@ -113,7 +113,7 @@ final class TouchRipples {
         guard cols > 0 else { return }
         let ax = Float(a.x), ay = Float(a.y), bx = Float(b.x), by = Float(b.y)
         let length = hypot(bx - ax, by - ay)
-        guard length > 0 else { return }
+        guard length > 0, length.isFinite else { return }
         let cell = Float(Self.cell), r = Self.radius
         let reach = Int((3 * r / cell).rounded(.up))
         let n = max(1, Int((length / 2).rounded(.up)))
@@ -123,10 +123,17 @@ final class TouchRipples {
             for s in 1...n {
                 let f = Float(s) / Float(n)
                 let cx = ax + (bx - ax) * f, cy = ay + (by - ay) * f
-                let gx = Int(cx / cell), gy = Int(cy / cell)
-                for y in max(1, gy - reach)...max(1, min(rows - 2, gy + reach + 1)) {
+                guard cx.isFinite, cy.isFinite else { continue }
+                // A finger past the water (a window that turned before the
+                // water did, a pan that left the screen) presses nothing:
+                // a range whose ends cross traps.
+                let gx = Int(max(-1e6, min(cx / cell, 1e6))), gy = Int(max(-1e6, min(cy / cell, 1e6)))
+                let y0 = max(1, gy - reach), y1 = min(rows - 2, gy + reach + 1)
+                let x0 = max(1, gx - reach), x1 = min(cols - 2, gx + reach + 1)
+                guard y0 <= y1, x0 <= x1 else { continue }
+                for y in y0...y1 {
                     let dy = Float(y) * cell - cy
-                    for x in max(1, gx - reach)...max(1, min(cols - 2, gx + reach + 1)) {
+                    for x in x0...x1 {
                         let dx = Float(x) * cell - cx
                         h[y * cols + x] -= depth * exp(-(dx * dx + dy * dy) * spread)
                     }
@@ -393,6 +400,8 @@ struct TouchRippleProbe: View {
             #if DEBUG
             if g.state == .began { NSLog("TouchRipple: pan began") }
             #endif
+            // The window may have turned without this view laying out again.
+            if g.state == .began, let window { ripples?.cover(window.bounds.size) }
             ripples?.track(g)
         }
     }
