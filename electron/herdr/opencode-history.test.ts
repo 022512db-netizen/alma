@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionIn, opencodeTool } from './opencode-history';
+import { isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionIn, opencodeTool, opencodeWinDir } from './opencode-history';
 import { HerdrTranscript } from './transcript';
 
 const dirs: string[] = [];
@@ -186,6 +186,19 @@ describe('opencode history', () => {
         expect(opencodeSessionIn(d.db, '/work/elsewhere')).toBeNull();
         expect(opencodeHistoryCopy('ses_missing', d.db, path.join(dir, 'copies'))).toBeNull();
         expect(opencodeHistoryCopy('../x', d.db, path.join(dir, 'copies'))).toBeNull();
+    });
+
+    it('finds a Windows folder however herdr writes it (Discord: treeMan)', () => {
+        const db = path.join(tmp(), 'opencode.db');
+        const c = new Database(db);
+        c.exec('CREATE TABLE session (id text PRIMARY KEY, parent_id text, directory text NOT NULL, time_updated integer NOT NULL, time_archived integer);');
+        c.prepare('INSERT INTO session VALUES (?, NULL, ?, 3, NULL)').run('ses_win', 'C:\\Users\\Me\\proj');
+        c.close();
+        for (const cwd of ['C:\\Users\\Me\\proj', 'c:\\users\\me\\proj\\', 'C:/Users/Me/proj', '\\\\?\\C:\\Users\\Me\\proj']) {
+            expect(opencodeSessionIn(db, cwd, 'win32')).toBe('ses_win');
+        }
+        expect(opencodeSessionIn(db, 'C:\\Users\\Me\\other', 'win32')).toBeNull();
+        expect(opencodeWinDir('\\\\?\\UNC\\srv\\share\\x')).toBe('\\\\srv\\share\\x');
     });
 
     it("maps OpenCode's tools", () => {

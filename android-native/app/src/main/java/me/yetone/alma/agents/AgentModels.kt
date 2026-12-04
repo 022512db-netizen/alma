@@ -129,7 +129,7 @@ data class HerdrPane(
      *  first message, so its new tab starts with an empty chat to write in.
      *  omp (oh-my-pi) keeps pi's session files, and the computer reads it as pi. */
     val opensInChat: Boolean
-        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy"
+        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode"
 
     /** Whether the terminal title only names the agent ("Claude Code",
      *  pi's "π - folder"), which a row's agent mark already says. */

@@ -229,9 +229,12 @@ func PaneOpensAsChat(p Pane) bool {
 
 // AgentHasChat is whether Alma reads this agent's transcript into a chat;
 // agy's is the one it writes under ~/.gemini/antigravity-cli/brain, the
-// conversation named by the lock its process holds (electron/herdr/agy-session.ts).
+// conversation named by the lock its process holds (electron/herdr/agy-session.ts);
+// OpenCode's is in its own database (electron/herdr/opencode-history.ts),
+// where a new tab has no session until its first message, so it opened as
+// a terminal and stayed one (Discord: treeMan).
 func AgentHasChat(agent string) bool {
-	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy"
+	return agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode"
 }
 
 // PaneCanRestart is whether the computer can quit the agent and reopen it

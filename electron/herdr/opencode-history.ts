@@ -319,22 +319,26 @@ export function opencodeLines(db: string, id: string): OpencodeLine[] | null {
  * OpenCode doesn't report its session to herdr (no herdr plugin). Sessions
  * of subagents and archived ones are left out.
  */
-export function opencodeSessionIn(db: string, cwd: string): string | null {
+export function opencodeSessionIn(db: string, cwd: string, platform: NodeJS.Platform = process.platform): string | null {
     if (!cwd) return null;
     const conn = open(db);
     if (!conn) return null;
     try {
-        const dir = path.resolve(cwd);
-        const v2 = hasTable(conn, 'session_v2')
-            ? (conn
-                  .prepare('SELECT id, time_updated AS t FROM session_v2 WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT 1')
-                  .get(dir) as { id: string; t: number } | undefined)
-            : undefined;
-        const v1 = hasTable(conn, 'session')
-            ? (conn
-                  .prepare('SELECT id, time_updated AS t FROM session WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT 1')
-                  .get(dir) as { id: string; t: number } | undefined)
-            : undefined;
+        // On Windows a folder is one however it is written: herdr may give
+        // it as `\\?\C:\…`, `c:\…` or `C:/…`, where OpenCode kept
+        // `C:\…`, and an exact match found no session, so the pane stayed
+        // a terminal (Discord: treeMan).
+        const win = platform === 'win32';
+        const dir = win ? opencodeWinDir(cwd) : path.resolve(cwd);
+        const where = win ? "rtrim(lower(replace(directory, '/', '\\')), '\\') = ?" : 'directory = ?';
+        const latest = (table: string) =>
+            hasTable(conn, table)
+                ? (conn
+                      .prepare(`SELECT id, time_updated AS t FROM ${table} WHERE ${where} AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT 1`)
+                      .get(dir) as { id: string; t: number } | undefined)
+                : undefined;
+        const v2 = latest('session_v2');
+        const v1 = latest('session');
         const best = v2 && v1 ? (v1.t > v2.t ? v1 : v2) : (v2 ?? v1);
         return best?.id ?? null;
     } catch {
@@ -433,6 +437,15 @@ export function opencodeHistoryCopy(id: string, db = opencodeDb(), dir = opencod
 /** Whether `transcript` is such a copy. */
 export function isOpencodeCopy(transcript: string): boolean {
     return path.resolve(transcript).startsWith(path.resolve(opencodeCopiesDir()) + path.sep);
+}
+
+/** A Windows folder as `opencodeSessionIn` compares it: no `\\?\` prefix, backslashes, lower case, no trailing backslash. */
+export function opencodeWinDir(cwd: string): string {
+    let d = cwd.trim().replace(/\//g, '\\');
+    if (d.startsWith('\\\\?\\UNC\\')) d = `\\\\${d.slice(8)}`;
+    else if (d.startsWith('\\\\?\\')) d = d.slice(4);
+    d = path.win32.normalize(d);
+    return d.replace(/[A-Z]/g, c => c.toLowerCase()).replace(/\\+$/, '');
 }
 
 const inDir = new Map<string, { stamp: string; id: string | null }>();

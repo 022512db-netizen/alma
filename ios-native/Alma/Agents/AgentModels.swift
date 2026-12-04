@@ -158,7 +158,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// first message, so its new tab starts with an empty chat to write in.
     /// omp (oh-my-pi) keeps pi's session files, and the Mac reads it as pi.
     var opensInChat: Bool {
-        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy"
+        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy" || agent == "opencode"
     }
 
     /// Whether a message is a slash command the chat can't follow: pi,
