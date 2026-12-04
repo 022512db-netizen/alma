@@ -1891,7 +1891,17 @@ export class CronService {
     async runJobNow(id: string): Promise<void> {
         const job = this.getJob(id);
         if (!job) throw new Error(`Job ${id} not found`);
-        await this.executeJob(job);
+        // A run started by hand is held like a one-shot's last run: a paused
+        // job's schedule being off must not cancel its retries — the first
+        // "Cannot connect to API" ended it with "Job disabled before retry"
+        // (Discord: pseudoyu).
+        const held = !job.enabled && !this.consumedOneShots.has(id);
+        if (held) this.consumedOneShots.add(id);
+        try {
+            await this.executeJob(job);
+        } finally {
+            if (held && !this.activeIsolatedGenerations.has(id)) this.consumedOneShots.delete(id);
+        }
     }
 
     /**

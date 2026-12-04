@@ -187,6 +187,25 @@ describe('one-shot cron lifecycle', () => {
         await vi.advanceTimersByTimeAsync(10_000);
         expect(mocks.send).toHaveBeenCalledTimes(2);
     });
+    it.each(['main', 'isolated'] as const)('retries a %s run started by hand on a paused job (Discord: pseudoyu)', async mode => {
+        const job = add(mode);
+        service.toggleJob(job.id, false);
+        await service.runJobNow(job.id);
+        const first = service['activeIsolatedGenerations'].get(job.id)!;
+        service['handleWsMessage']({
+            type: 'generation_error',
+            data: { threadId: first.threadId, error: 'Cannot connect to API', source: 'cron', cronRunId: first.runId, cronAttemptId: first.attemptId },
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+        const second = service['activeIsolatedGenerations'].get(job.id)!;
+        expect(second.retryCount).toBe(1);
+        expect(service.getJobRuns(job.id).map(r => r.error)).not.toContain('Job disabled before retry');
+        expect(mocks.send).toHaveBeenCalledTimes(2);
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(service['consumedOneShots'].has(job.id)).toBe(false);
+        expect(service.getJob(job.id)?.enabled).toBe(false);
+    });
     it('explicit deletion cancels a pending retry, but preserves aborted history', async () => {
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);
