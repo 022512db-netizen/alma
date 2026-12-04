@@ -29,6 +29,14 @@ func TestFollowUpBehavior(t *testing.T) {
 		if got := steers(true); got != tc.cmdCR {
 			t.Errorf("%s: ⌘↩ steers=%v, want %v", tc.name, got, tc.cmdCR)
 		}
+		// A herdr chat follows the same setting: steer there stops the
+		// agent and sends, as its ⌘Enter does (hdc_composer.go).
+		if a.hdcInterrupts(false, true) != tc.enter || a.hdcInterrupts(true, true) != tc.cmdCR {
+			t.Errorf("%s: herdr Enter/⌘Enter interrupt disagrees with the setting", tc.name)
+		}
+		if a.hdcInterrupts(false, false) || a.hdcInterrupts(true, false) {
+			t.Errorf("%s: an idle herdr agent was interrupted", tc.name)
+		}
 		if a.followUpSteerDefault() != tc.enter {
 			t.Errorf("%s: the streaming button's label disagrees with Enter", tc.name)
 		}

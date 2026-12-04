@@ -568,7 +568,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					}
 					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
 						d.text = k.Text()
-						d.interrupt = k.Mods&ui.Cmd != 0 && pane.AgentStatus == "working"
+						d.interrupt = a.hdcInterrupts(k.Mods&ui.Cmd != 0, pane.AgentStatus == "working")
 						a.hdcSubmit(ps, d, onSent)
 						return true
 					}
@@ -599,7 +599,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				hdcComposerInfo(c, p, st.Settings) // hdc_sessioninfo.go: model · effort, the mode
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings)
-				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() { a.hdcSubmit(ps, d, onSent) })
+				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() {
+					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
+					a.hdcSubmit(ps, d, onSent)
+				})
 			})
 		})
 	})
@@ -614,14 +617,22 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 }
 
+// hdcInterrupts is whether a send stops the working agent first rather
+// than queue behind its turn: Settings → Chat → Follow-up (Steer) picks
+// it for Enter and the button, as in Alma's chats; ⌘Enter does the other.
+func (a *App) hdcInterrupts(cmdEnter, working bool) bool {
+	return working && cmdEnter != a.followUpSteerDefault()
+}
+
 // hdcSendButton: a 28px dark circle with the arrow, a spinner while it
 // sends; faint when there's nothing to send. While the agent works its
-// tooltip tells of ⌘Enter, which stops the turn before sending.
+// tooltip tells of ⌘Enter, which stops the turn before sending (with
+// Follow-up set to Steer, Enter and the button already do).
 func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, working bool, submit func()) {
 	can := d.canSend()
 	b := ui.ButtonBase(c.Key("send")).Size(22.75, 22.75).Radius(9999).Justify(ui.Center).AlignItems(ui.Center).
 		Label(i18n.T("herdr.composer.send", "Send"))
-	if working {
+	if working && !a.followUpSteerDefault() {
 		b.Tooltip(i18n.T("herdr.composer.interruptHint", "{{keys}} stops the agent and sends", "keys", kbLabel("Cmd+Enter")))
 	}
 	// disabled:opacity-100: its own faint look, not Disabled's half
