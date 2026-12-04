@@ -12,6 +12,15 @@ import (
 // redrawn label. Places are counted from the right, so "9s" to "10s" rolls
 // the 9 into a 0 and lets the 1 arrive; digits are tabular so the row
 // keeps its width. Reduced motion keeps the crossfade without the travel.
+//
+// The roll draws on the endless animations' frames (ui's LoopFrame, 30 a
+// second, 10 behind another app), not one a refresh: the clocks it shows
+// tick every second for as long as an agent or a thread works, so a quarter
+// of every second rolled, and every frame of a roll builds, lays out and
+// paints the whole window again. At 120 Hz a working agent's clock alone
+// kept the window rebuilding ~55 times a second where its spinner and
+// shimmer ask for 30 (X: @stlomib, "多个任务agent执行时 … alma cpu占用持续超
+// 100%").
 const mgRollDur = 260 * time.Millisecond
 
 var mgRollEase = hdcEaseOut // cubic-bezier(.23, 1, .32, 1)
@@ -45,7 +54,7 @@ func mgRoll(c *ui.Context, key any, text string, size, lh float32, fg ui.Color) 
 			if !st.at.IsZero() {
 				if el := now.Sub(st.at); el < mgRollDur {
 					t = mgRollEase(float32(el) / float32(mgRollDur))
-					c.AnimationFrame()
+					c.LoopFrame()
 				} else {
 					st.at = time.Time{}
 				}

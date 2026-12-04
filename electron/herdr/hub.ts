@@ -54,7 +54,7 @@ type Listener = (message: HerdrHubMessage) => void;
 interface Backend<T> {
     socket: string;
     sockets(): string[];
-    subscribe(onEvent: (event: string) => void, onClose: (err: Error) => void): () => void;
+    subscribe(onEvent: (event: string, params?: Record<string, unknown>) => void, onClose: (err: Error) => void): () => void;
     snapshot(): Promise<T>;
 }
 
@@ -70,7 +70,7 @@ class EventStream {
     private backoff = 1_000;
     private retryAt = 0;
 
-    ensure(backend: Pick<Backend<unknown>, 'subscribe'>, onEvent: () => void, stopped: () => boolean): void {
+    ensure(backend: Pick<Backend<unknown>, 'subscribe'>, onEvent: (event: string, params?: Record<string, unknown>) => void, stopped: () => boolean): void {
         if (this.unsubscribe || stopped() || Date.now() < this.retryAt) return;
         const started = Date.now();
         this.unsubscribe = backend.subscribe(onEvent, () => {
@@ -101,6 +101,24 @@ const IDLE_POLL_MS = 10_000;
 const OFFLINE_GRACE_MS = 15_000;
 const RETRY_MS = 1_000;
 const DEBOUNCE_MS = 80;
+/**
+ * How soon a title that only moved its spinner reads herdr again. herdr-core
+ * sends an event for every title an agent sets, and omp (and any agent with
+ * a spinner in its title) sets one a frame while it works: each was a full
+ * read, decorate and broadcast 80 ms later, back to back for as long as one
+ * worked, and every client redrew for each (X: @stlomib, "多个任务agent执行时
+ * … alma cpu占用持续超 100%"). Such a title waits for this, or the next read.
+ */
+const SPINNER_TITLE_MS = 1_000;
+
+/**
+ * A title without its spinner frames: the braille spinners and the marks
+ * agents cycle through while they work (TITLE_MARKS' set), wherever they
+ * stand (omp's `π ⠋ label`).
+ */
+export function spinnerless(title: string): string {
+    return title.replace(/[\u2800-\u28ff·✢✳✶✻✽*•⏺◐◓◑◒○●✦✧]/gu, '').replace(/\s+/g, ' ').trim();
+}
 
 /**
  * Keeps the latest herdr snapshot and fans changes out to the phone. herdr
@@ -168,6 +186,10 @@ export class HerdrHub {
     private listeners = new Set<Listener>();
     private pollTimer: NodeJS.Timeout | null = null;
     private debounceTimer: NodeJS.Timeout | null = null;
+    /** A read for titles that only moved a spinner (SPINNER_TITLE_MS). */
+    private titleTimer: NodeJS.Timeout | null = null;
+    /** Each terminal's last title from herdr-core's events, without its spinner. */
+    private titles = new Map<string, string>();
     private events = new EventStream();
     private coreEvents = new EventStream();
     private refreshing = false;
@@ -193,7 +215,8 @@ export class HerdrHub {
         this.stopped = true;
         if (this.pollTimer) clearTimeout(this.pollTimer);
         if (this.debounceTimer) clearTimeout(this.debounceTimer);
-        this.pollTimer = this.debounceTimer = null;
+        if (this.titleTimer) clearTimeout(this.titleTimer);
+        this.pollTimer = this.debounceTimer = this.titleTimer = null;
         this.events.close();
         this.coreEvents.close();
     }
@@ -206,6 +229,30 @@ export class HerdrHub {
             if (this.refreshing) this.kickedMidRefresh = true;
             else void this.refresh();
         }, DEBOUNCE_MS);
+    }
+
+    /**
+     * An event from herdr: a refresh soon, but for a title that only moved
+     * its spinner, which waits for the next read or SPINNER_TITLE_MS.
+     */
+    private onEvent(event: string, params?: Record<string, unknown>): void {
+        const terminal = params?.terminal;
+        const data = params?.data as { title?: unknown } | undefined;
+        if (event === 'title' && typeof terminal === 'string' && typeof data?.title === 'string') {
+            const title = spinnerless(data.title);
+            const was = this.titles.get(terminal);
+            this.titles.set(terminal, title);
+            if (was === title) {
+                if (!this.debounceTimer && !this.titleTimer && !this.stopped) {
+                    this.titleTimer = setTimeout(() => {
+                        this.titleTimer = null;
+                        this.kick();
+                    }, SPINNER_TITLE_MS);
+                }
+                return;
+            }
+        }
+        this.kick();
     }
 
     /** Registers a listener and returns its first messages and a way to leave. */
@@ -257,6 +304,9 @@ export class HerdrHub {
     private async refresh(): Promise<void> {
         if (this.stopped || this.refreshing) return;
         this.refreshing = true;
+        // This read has the titles a spinner moved.
+        if (this.titleTimer) clearTimeout(this.titleTimer);
+        this.titleTimer = null;
         try {
             const [old, core] = await Promise.all([
                 read(this.client, 'herdr', () => this.client.snapshot()),
@@ -283,7 +333,7 @@ export class HerdrHub {
             this.setOnline(true);
             const stopped = () => this.stopped;
             if (old.snap) this.events.ensure(this.client, () => this.kick(), stopped);
-            if (core?.snap && this.core) this.coreEvents.ensure(this.core.client, () => this.kick(), stopped);
+            if (core?.snap && this.core) this.coreEvents.ensure(this.core.client, (event, params) => this.onEvent(event, params), stopped);
             this.apply(mergeSnapshots(old.snap, core?.snap ?? null));
             this.schedulePoll(POLL_MS);
         } finally {
@@ -329,6 +379,10 @@ export class HerdrHub {
             }
         }
         this.status = next;
+        if (this.titles.size) {
+            const live = new Set(panes.map(p => (p as { terminal_id?: unknown }).terminal_id));
+            for (const id of this.titles.keys()) if (!live.has(id)) this.titles.delete(id);
+        }
 
         if (changed) this.broadcast({ type: 'snapshot', snapshot: snap });
         for (const change of changes) this.broadcast({ type: 'status', change });

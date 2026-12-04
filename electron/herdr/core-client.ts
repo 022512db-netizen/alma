@@ -201,10 +201,11 @@ export class HerdrCoreClient {
     /**
      * Calls `onEvent` for every fact change (a terminal created, its status,
      * title or labels, a doc written) until the returned function is called
-     * or the connection drops (`onClose`). The snapshot that opens the
-     * stream and the heartbeats are not events.
+     * or the connection drops (`onClose`), with the event's params (its
+     * `terminal`, its `data`). The snapshot that opens the stream and the
+     * heartbeats are not events.
      */
-    subscribe(onEvent: (event: string) => void, onClose: (err: Error) => void): () => void {
+    subscribe(onEvent: (event: string, params?: Record<string, unknown>) => void, onClose: (err: Error) => void): () => void {
         const conn = net.createConnection(ipcPath(this.socket));
         let buf = '';
         let first = true;
@@ -231,7 +232,7 @@ export class HerdrCoreClient {
                         continue;
                     }
                     const kind = typeof msg.params?.type === 'string' ? msg.params.type : typeof msg.method === 'string' ? msg.method : '';
-                    if (kind && kind !== 'heartbeat') onEvent(kind);
+                    if (kind && kind !== 'heartbeat') onEvent(kind, msg.params && typeof msg.params === 'object' ? msg.params : undefined);
                 } catch {
                     /* a malformed line is skipped */
                 }

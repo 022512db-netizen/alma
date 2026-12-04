@@ -276,6 +276,84 @@ describe('HerdrHub', () => {
     });
 });
 
+describe('HerdrHub and herdr-core titles', () => {
+    // herdr-core sends an event for every title an agent sets, and omp sets
+    // one a spinner frame while it works (`π ⠋ alma`): each was a full read
+    // and broadcast 80 ms later, back to back (X: @stlomib, CPU over 100%
+    // with several agents working).
+    function coreHub() {
+        let emit: (event: string, params?: Record<string, unknown>) => void = () => {};
+        let title = 'π ⠋ alma';
+        const core = {
+            client: {
+                socket: __filename,
+                sockets: () => [__filename],
+                subscribe: vi.fn((onEvent: (event: string, params?: Record<string, unknown>) => void) => {
+                    emit = onEvent;
+                    return () => {};
+                }),
+            },
+            snapshot: vi.fn(async () => ({
+                workspaces: [],
+                tabs: [],
+                panes: [{ pane_id: 'hc:t1', terminal_id: 't1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'pi', agent_status: 'working', terminal_title: title }],
+                layouts: [],
+            })),
+        };
+        const missing = path.join(os.homedir(), '.config', 'herdr-missing', 'herdr.sock');
+        const old = { socket: missing, sockets: () => [missing], snapshot: vi.fn(), subscribe: vi.fn(() => () => {}) };
+        const hub = new HerdrHub(old as unknown as HerdrClient, core);
+        const setTitle = (t: string) => {
+            title = t;
+            emit('title', { terminal: 't1', type: 'title', data: { title: t } });
+        };
+        return { hub, core, setTitle, emit: (event: string, params?: Record<string, unknown>) => emit(event, params) };
+    }
+
+    it('reads herdr about once a second while a spinner turns in a title, not once an event', async () => {
+        vi.useFakeTimers();
+        const { hub, core, setTitle } = coreHub();
+        const sent: HerdrHubMessage[] = [];
+        hub.join(m => sent.push(m));
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        setTitle('π ⠋ alma'); // the first word of a terminal's title is read at once
+        await vi.advanceTimersByTimeAsync(200);
+        core.snapshot.mockClear();
+        sent.length = 0;
+        const frames = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+        for (let i = 0; i < 100; i++) {
+            setTitle(`π ${frames[i % frames.length]} alma`);
+            await vi.advanceTimersByTimeAsync(100);
+        }
+        hub.stop();
+        // 10 s of a spinner at 10 frames a second: before, ~100 reads.
+        expect(core.snapshot.mock.calls.length).toBeGreaterThanOrEqual(5);
+        expect(core.snapshot.mock.calls.length).toBeLessThanOrEqual(12);
+        expect(sent.filter(m => m.type === 'snapshot').length).toBeLessThanOrEqual(12);
+    });
+
+    it('still reads at once for a title whose words changed, and for any other event', async () => {
+        vi.useFakeTimers();
+        const { hub, core, setTitle, emit } = coreHub();
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        setTitle('π ⠋ alma');
+        await vi.advanceTimersByTimeAsync(200);
+        core.snapshot.mockClear();
+        setTitle('π ! alma'); // omp waits on the person
+        await vi.advanceTimersByTimeAsync(150);
+        expect(core.snapshot).toHaveBeenCalledTimes(1);
+        setTitle('π ⠙ Port the store');
+        await vi.advanceTimersByTimeAsync(150);
+        expect(core.snapshot).toHaveBeenCalledTimes(2);
+        emit('status', { terminal: 't1', type: 'status', data: {} });
+        await vi.advanceTimersByTimeAsync(150);
+        expect(core.snapshot).toHaveBeenCalledTimes(3);
+        hub.stop();
+    });
+});
+
 describe('rollUp', () => {
     const pane = (id: string, tab: string, status: string, session = 'a') => ({
         pane_id: id,
