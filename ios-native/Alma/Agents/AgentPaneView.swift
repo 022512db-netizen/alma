@@ -2791,6 +2791,7 @@ private struct AgentComposer: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
+    @State private var takingPhoto = false
     @State private var attachments: [Attachment] = []
     @State private var sending = false
     @State private var error: String?
@@ -2911,6 +2912,7 @@ private struct AgentComposer: View {
             ComposerRowLayout(expanded: expanded) {
                 Menu {
                     Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
+                    Button("Take Photo", systemImage: "camera") { takingPhoto = true }
                     Button("Files", systemImage: "folder") { choosingFiles = true }
                 } label: {
                     Image(systemName: "plus")
@@ -3014,6 +3016,14 @@ private struct AgentComposer: View {
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls.prefix(6) { Task { await attach(file: url) } }
+        }
+        // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).
+        .fullScreenCover(isPresented: $takingPhoto) {
+            CameraPicker { ui in
+                guard let ui, let data = AttachmentImage.jpeg(from: ui) else { return }
+                Task { await upload(ui, data, "image/jpeg") }
+            }
+            .ignoresSafeArea()
         }
         .onChange(of: lightbox?.draft?.id, initial: true) {
             guard let lightbox, let result = lightbox.draft?.result else { return }

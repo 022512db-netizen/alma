@@ -2250,6 +2250,7 @@ private fun AgentComposer(
      *  possibly delivered. Never in red, and the field stays empty. */
     var notice by remember { mutableStateOf<String?>(null) }
     var attachMenu by remember { mutableStateOf(false) }
+    var takingPhoto by remember { mutableStateOf(false) }
     var settingsMenu by remember { mutableStateOf(false) }
     var typingModel by remember { mutableStateOf(false) }
     var typedModel by remember { mutableStateOf("") }
@@ -2642,10 +2643,23 @@ private fun AgentComposer(
                         MenuItem("Photos & Videos", "photo.on.rectangle") {
                             photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
+                        MenuItem("Take Photo", "camera") {
+                            if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) takingPhoto = true
+                        },
                         MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
                     ),
                     alignment = Alignment.BottomStart,
                 )
+                // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).
+                FullScreenCover(takingPhoto, onDismiss = { takingPhoto = false }, darkTop = true) {
+                    me.yetone.alma.chat.CameraPicker { bmp ->
+                        takingPhoto = false
+                        if (bmp != null) scope.launch {
+                            val jpeg = withContext(Dispatchers.Default) { me.yetone.alma.chat.AttachmentImage.jpeg(bmp) } ?: return@launch
+                            upload(bmp, jpeg, "image/jpeg")
+                        }
+                    }
+                }
             }
             val agentChat = chat
             if (pane.agent == "claude" && agentChat != null) {
