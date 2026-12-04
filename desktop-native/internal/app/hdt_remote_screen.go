@@ -532,12 +532,13 @@ func hdtRemoteInput(st *hdtRemoteState, live hdtRemoteDriver, fw, fh float32) fu
 				return false
 			}
 			st.down = false
-			switch {
-			case st.dragging:
+			// The second click of a double is a click too: the far side
+			// counts clicks at one spot as the system there does. A
+			// "double" here played two more, three in all, and a
+			// checkbox ticked twice by a double click came out ticked.
+			if st.dragging {
 				live.Pointer("up", x, y)
-			case ev.Clicks >= 2:
-				live.Pointer("double", x, y)
-			default:
+			} else {
 				live.Pointer("click", x, y)
 			}
 			st.dragging = false

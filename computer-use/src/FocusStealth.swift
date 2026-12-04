@@ -74,6 +74,23 @@ func makeWindowKeyWithoutActivating(pid: pid_t) -> Bool {
 /// with "make target key, click, restore original front" all inside
 /// the FocusStealPreventer tap window so the user-visible flicker is
 /// suppressed.
+@_silgen_name("GetFrontProcess")
+private func _GetFrontProcess(_ psn: UnsafeMutablePointer<PSN>) -> OSStatus
+
+@_silgen_name("GetProcessPID")
+private func _GetProcessPID(_ psn: UnsafePointer<PSN>, _ pid: UnsafeMutablePointer<pid_t>) -> OSStatus
+
+/// The front process as the Window Server has it right now. Asked of CPS
+/// rather than NSWorkspace, whose frontmostApplication is only brought up
+/// to date by the main run loop, and a remote press waits off it.
+func frontProcessPid() -> pid_t? {
+    var psn = PSN(highLongOfPSN: 0, lowLongOfPSN: 0)
+    guard _GetFrontProcess(&psn) == 0 else { return nil }
+    var pid: pid_t = 0
+    guard _GetProcessPID(&psn, &pid) == 0 else { return nil }
+    return pid
+}
+
 @discardableResult
 func restoreFrontProcess(pid: pid_t) -> Bool {
     var psn = PSN(highLongOfPSN: 0, lowLongOfPSN: 0)

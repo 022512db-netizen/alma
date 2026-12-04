@@ -55,6 +55,7 @@ enum RemoteControl {
         guard let src = CGEventSource(stateID: .combinedSessionState) else {
             throw CUError.internalError("CGEventSource creation failed")
         }
+        if action != .move, action != .up { activateUnder(p) }
         switch action {
         case .move:
             try move(src, to: p)
@@ -100,6 +101,31 @@ enum RemoteControl {
             try press(src, .middle, at: p, clicks: 1)
             try release(src, .middle, at: p, clicks: 1)
         }
+    }
+
+    /// Before a press: the app whose window is under the point made the
+    /// front app, and the press sent once it is. A Mac takes the first
+    /// click on another app's window as "come forward" and most views
+    /// (a text view, a list, a web page) never see it, which at the Mac
+    /// is a habit but from a phone is a tap that did nothing: the picture
+    /// shows the window, the tap lands on it, nothing happens. A menu,
+    /// the Dock or a panel (any layer but windows') takes its click as is.
+    private static func activateUnder(_ p: CGPoint) {
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard let w = WindowList.topWindow(at: p, skipping: me), w.layer == 0 else { return }
+        guard let front = frontProcessPid(), front != w.pid else { return }
+        guard restoreFrontProcess(pid: w.pid) else { return }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.3
+        while frontProcessPid() != w.pid, ProcessInfo.processInfo.systemUptime < deadline { usleep(5_000) }
+        // The app's other windows came forward with it: the one under the
+        // point goes back on top, as the click itself would have put it.
+        if !WindowList.isWindowVisibleAtPoint(windowId: w.id, point: p), AXIsProcessTrusted() {
+            try? AXBridge.raise(bundle: nil, pid: w.pid, windowId: w.id)
+            usleep(40_000)
+        }
+        // The app's own becoming-active (key window, first responder)
+        // runs before the press reaches it.
+        usleep(30_000)
     }
 
     /// Consecutive clicks within the system double-click window and a few

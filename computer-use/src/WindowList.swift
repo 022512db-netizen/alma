@@ -66,6 +66,39 @@ enum WindowList {
         return false
     }
 
+    /// The window on top at `point` (top-left global points): what a click
+    /// there lands on. Any layer (a menu, the Dock, a panel all take the
+    /// click before the window under them), but not the click-through
+    /// sheets the Dock and Notification Centre lay over the whole display
+    /// above every window; nor nearly transparent windows, nor `skipping`
+    /// (the helper's own overlays).
+    static func topWindow(at point: CGPoint, skipping: pid_t) -> Entry? {
+        let opts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
+        guard let arr = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else { return nil }
+        var did: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        let display = CGGetDisplaysWithPoint(point, 1, &did, &count) == .success && count > 0 ? CGDisplayBounds(did) : CGRect.null
+        for info in arr {
+            guard
+                let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != skipping,
+                let wid = info[kCGWindowNumber as String] as? CGWindowID,
+                let b = info[kCGWindowBounds as String] as? [String: Any]
+            else { continue }
+            if ((info[kCGWindowAlpha as String] as? Double) ?? 1) < 0.05 { continue }
+            let rect = CGRect(
+                x: (b["X"] as? CGFloat) ?? 0, y: (b["Y"] as? CGFloat) ?? 0,
+                width: (b["Width"] as? CGFloat) ?? 0, height: (b["Height"] as? CGFloat) ?? 0
+            )
+            guard rect.contains(point) else { continue }
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
+            if layer != 0, !display.isNull, rect.contains(display) { continue }
+            return Entry(
+                id: wid, title: info[kCGWindowName as String] as? String, bounds: rect, pid: pid, layer: layer
+            )
+        }
+        return nil
+    }
+
     /// Z-stratum (kCGWindowLayer) of the window. The lens overlay uses
     /// this so it can set its own NSWindow.level to the target's layer,
     /// which means other windows at the same layer with higher order

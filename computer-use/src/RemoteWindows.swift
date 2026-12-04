@@ -151,7 +151,11 @@ enum RemoteWindows {
     /// Bring the window to the front so a click lands on it, not on
     /// whatever covers it.
     static func bringForward(_ info: Info) {
-        NSRunningApplication(processIdentifier: info.pid)?.activate(options: [])
+        // CPS first: since macOS 14 an app in the background (the helper)
+        // asking another to activate may simply be refused.
+        if !restoreFrontProcess(pid: info.pid) {
+            NSRunningApplication(processIdentifier: info.pid)?.activate(options: [])
+        }
         if AXIsProcessTrusted() {
             try? AXBridge.raise(bundle: nil, pid: info.pid, windowId: info.id)
         }
