@@ -15,6 +15,31 @@ final class ChatHistoryWindowTests: XCTestCase {
         XCTAssertEqual(ChatView.historyStart(split: 5000, floor: 5000 - 2 * ChatView.historyPage), 5000 - 2 * ChatView.historyPage)
     }
 
+    /// A page left up while a long agent session piled on held every row
+    /// since it opened, and each streamed token laid all of them out again
+    /// (X: @123xtv03k). Back at the end, the stack returns to a page.
+    func testOutgrownFloorRewindsToAPage() {
+        let page = ChatView.historyPage
+        XCTAssertNil(ChatView.rewoundFloor(split: 500, floor: nil), "no floor yet: already a page")
+        XCTAssertNil(ChatView.rewoundFloor(split: 500, floor: 500 - page), "a page: stays")
+        XCTAssertNil(ChatView.rewoundFloor(split: 500, floor: 500 - ChatView.rewindAfter), "loaded earlier pages stay a while")
+        XCTAssertEqual(ChatView.rewoundFloor(split: 5000, floor: 440), 5000 - page)
+        XCTAssertEqual(ChatView.rewoundFloor(split: 5000, floor: 0), 5000 - page)
+    }
+
+    /// The per-render walks cover the rows the stack holds and a few before.
+    func testWalksCoverOnlyTheHeldRows() throws {
+        let rows = try (0..<1000).map { i in
+            try XCTUnwrap(ChatMessage(.object(["id": .string("m\(i)"), "message": .object(["role": .string(i % 2 == 0 ? "user" : "assistant"), "parts": .array([])])])))
+        }
+        let walked = ChatView.walked(rows, from: 940)
+        XCTAssertEqual(walked.first?.id, "m\(940 - ChatView.walkContext)")
+        XCTAssertEqual(walked.last?.id, "m999")
+        XCTAssertEqual(ChatView.walked(rows, from: 3).count, 1000)
+        XCTAssertEqual(ChatView.walked(rows, from: 5000).count, ChatView.walkContext)
+        XCTAssertTrue(ChatView.walked([], from: 0).isEmpty)
+    }
+
     func testLongConversationLaysOutQuickly() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let app = AppModel()

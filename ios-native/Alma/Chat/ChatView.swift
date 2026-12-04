@@ -325,11 +325,18 @@ struct ChatView: View {
         }
     }
 
-    /// The messages that open with a time stamp. A walk over the whole
-    /// conversation: `body` takes it once per render and hands it to every
-    /// row. As a property read inside each row it was rebuilt per row —
-    /// O(rows × messages) on the main thread, every update.
-    private var stamps: Set<String> { personalChat ? PersonalStamp.stamped(model.messages) : [] }
+    /// The rows the stack holds, with a few before them for the walks that
+    /// read a row against the one before it (a stamp after a half-hour gap,
+    /// a repeated recovery note). `body` runs on every streamed token, and
+    /// its walks used to cover the whole conversation held: a personal chat
+    /// left open for days holds thousands of agent turns, each regrouping
+    /// its tool calls, and typing and scrolling lagged further every day
+    /// (X: @123xtv03k). Rows above the stack aren't drawn, so nothing they
+    /// say is needed.
+    static func walked(_ messages: [ChatMessage], from start: Int) -> [ChatMessage] {
+        Array(messages[max(0, min(start, messages.count) - walkContext)...])
+    }
+    static let walkContext = 8
 
     /// How close to the end still counts as "at the bottom" (points).
     private static let bottomSlack: CGFloat = 48
@@ -435,6 +442,35 @@ struct ChatView: View {
     static func historyStart(split: Int, floor: Int?) -> Int {
         guard let floor else { return max(0, split - historyPage) }
         return max(0, min(floor, split))
+    }
+
+    /// Where the stack starts again once the reader is back at the end of a
+    /// conversation that has outgrown its start; nil: it stays. The start is
+    /// fixed while the page is up, so a personal chat left open for days held
+    /// every row since it opened, and each streamed token laid out a lazy
+    /// stack of thousands of agent turns (X: @123xtv03k). Moved only when
+    /// nothing on screen moves with it: the rows it drops are pages above
+    /// the reading area, and the tail stays where it is.
+    static func rewoundFloor(split: Int, floor: Int?) -> Int? {
+        guard let floor, split - floor > rewindAfter else { return nil }
+        return max(0, split - historyPage)
+    }
+    static let rewindAfter = 3 * historyPage
+
+    /// The reader rests at the end: take the stack back to a page before the
+    /// tail (see `rewoundFloor`).
+    private func rewindHistory(_ proxy: ScrollViewProxy?) {
+        guard follow, atBottom, !dragging, !model.isGenerating,
+              let start = Self.rewoundFloor(split: tailStart, floor: historyFloor) else { return }
+        Log.chat.info("history window \(model.threadId.suffix(8)): \(historyFloor ?? -1)→\(start) of \(model.messages.count)")
+        setFloor(start)
+        guard let proxy else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            if follow, !dragging { pin(proxy) }
+            try? await Task.sleep(for: .milliseconds(400))
+            rescueBlankRows(proxy)
+        }
     }
 
     /// The tail no longer starts at the last user message: the exchange is
@@ -718,11 +754,14 @@ struct ChatView: View {
         let historyStart = Self.historyStart(split: split, floor: historyFloor)
         // Also once per render, never per row (each is a walk or a lookup
         // over the whole conversation).
-        let stamps = self.stamps
+        let walked = Self.walked(model.messages, from: historyStart)
+        // The messages that open with a time stamp, handed to every row: as
+        // a property read inside each row it was rebuilt per row.
+        let stamps = personalChat ? PersonalStamp.stamped(walked) : []
         let lastId = model.messages.last?.id
-        let folds = TurnFold.turns(model.messages, generating: model.isGenerating)
-        let recoveryRepeats = RecoveryMessage.repeats(model.messages)
-        let compactions = CompactionInline.place(model.messages)
+        let folds = TurnFold.turns(walked, generating: model.isGenerating)
+        let recoveryRepeats = RecoveryMessage.repeats(walked)
+        let compactions = CompactionInline.place(walked)
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -1145,6 +1184,9 @@ struct ChatView: View {
                             try? await Task.sleep(for: .milliseconds(delay))
                             withAnimation(Motion.settle) { pin(proxy) }
                         }
+                        // Once the finished reply has settled at the end.
+                        try? await Task.sleep(for: .milliseconds(600))
+                        rewindHistory(proxy)
                     }
                 }
                 .onChange(of: toEndTick) { _, _ in
@@ -1361,7 +1403,11 @@ struct ChatView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             // Leaving the app on this page counts as having seen its reply.
-            if phase == .background { ReadMarks.markSeen(model) }
+            if phase == .background {
+                ReadMarks.markSeen(model)
+                // Out of sight: the page comes back laid out from the end.
+                rewindHistory(nil)
+            }
         }
         // A reply the Mac posts whole after the turn (or with none running).
         .onChange(of: model.messages.last?.id) { _, _ in
