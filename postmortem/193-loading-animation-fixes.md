@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 08-08 14:56 | 修复：结果过渡动画、球体尺寸控制、状态映射由 solving 改为 listening | `9f20cce7` |
-| 08-08 16:55 | 修复：将 `followingThread` 状态从 listening 更正为 working | `fb9ad96f` |
+| 08-08 14:56 | 修复：结果过渡动画、球体尺寸控制、状态映射由 solving 改为 listening | `390f17f6` |
+| 08-08 16:55 | 修复：将 `followingThread` 状态从 listening 更正为 working | `bbee3c0f` |
 
 ## 根因分析
 
@@ -43,7 +43,7 @@ const ORB_BY_KIND: Record<LoadingKind, OrbState> = {
     followingThread: 'solving',
 };
 
-// 中间状态（commit 9f20cce7）— 改为 listening，仍不准确
+// 中间状态（commit 390f17f6）— 改为 listening，仍不准确
 const ORB_BY_KIND: Record<LoadingKind, OrbState> = {
     // ...
     followingThread: 'listening',
@@ -53,7 +53,7 @@ const ORB_BY_KIND: Record<LoadingKind, OrbState> = {
 **修复**：将映射彻底改为 `working`，并补充提交说明，明确“倾斜轨道上的粒子是 working，不是 listening；listening 意味着等待用户，这与该行的本意完全相反”。
 
 ```typescript
-// 最终修复代码（commit fb9ad96f）
+// 最终修复代码（commit bbee3c0f）
 const ORB_BY_KIND: Record<LoadingKind, OrbState> = {
     // ...
     followingThread: 'working',
@@ -134,8 +134,8 @@ export const LoadingOrb = ({ kind, label, size = 20, cssSize, className }: Loadi
 
 | Commit | 描述 |
 |--------|------|
-| `9f20cce7` | 核心修复：结果渐入动画、球体 cssSize 控制、`followingThread` 从 solving 更正为 listening |
-| `fb9ad96f` | 最终纠正：`followingThread` 从 listening 更正为 working |
+| `390f17f6` | 核心修复：结果渐入动画、球体 cssSize 控制、`followingThread` 从 solving 更正为 listening |
+| `bbee3c0f` | 最终纠正：`followingThread` 从 listening 更正为 working |
 
 ## 用户影响
 

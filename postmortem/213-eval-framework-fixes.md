@@ -30,10 +30,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-01 17:00 | 修复 manifest 相对路径解析和 node fetch 并发竞态 | `a2789095` |
-| 2026-09-01 19:02 | 修复 Anthropic `cache_control` 泄漏到 strict OpenAI 端点；workspace 创建幂等化 | `04658e58` |
-| 2026-09-02 04:34 | 修复网络策略从错误的再发布副本读取 | `839f4ee8` |
-| 2026-09-02 05:11 | 修复 turn 从未启动时快速失败，并正确处理绝对 `--out` | `27ce527a` |
+| 2026-09-01 17:00 | 修复 manifest 相对路径解析和 node fetch 并发竞态 | `f044e6a6` |
+| 2026-09-01 19:02 | 修复 Anthropic `cache_control` 泄漏到 strict OpenAI 端点；workspace 创建幂等化 | `a7ae9287` |
+| 2026-09-02 04:34 | 修复网络策略从错误的再发布副本读取 | `93bb1553` |
+| 2026-09-02 05:11 | 修复 turn 从未启动时快速失败，并正确处理绝对 `--out` | `f7402242` |
 
 ## 根因分析
 
@@ -42,7 +42,7 @@
 ### 问题 1: 异步 turn 等待逻辑无法区分“慢”与“从未开始”
 
 **文件**: `eval/runner.mjs`  
-**来源 Commit**: `27ce527a`
+**来源 Commit**: `f7402242`
 
 **问题**：`waitForTurn` 只观察 `isGenerating`。如果生成从未真正开始（例如 provider 配置错误、模型不可用、socket 失效），它与慢 agent 在 `isGenerating` 维度上无法区分。原逻辑会一直轮询直到任务 agent 预算耗尽并返回 `false`，最终表现为 `TIMED OUT`。一个错误的 provider 配置因此会在整个评估套件中产生看似合理的超时，而不是一个清晰的错误。
 
@@ -106,7 +106,7 @@ async function waitForTurn(threadId, timeoutSec) {
 ### 问题 2: 绝对 `--out` 被错误拼接到工作目录下
 
 **文件**: `eval/runner.mjs`  
-**来源 Commit**: `27ce527a`
+**来源 Commit**: `f7402242`
 
 **问题**：`RESULTS_DIR` 使用 `path.join(WORKDIR, --out)`。当 `--out` 是绝对路径时，`path.join` 不会像 `path.resolve` 那样覆盖前缀，而是将其追加到 `WORKDIR` 下，形成一个嵌套的完整路径镜像。下一次运行的 resume 检查可能读取空的目标目录并重跑已完成任务，或读取嵌套目录并跳过调用者以为已经清理的任务。
 
@@ -127,7 +127,7 @@ const RESULTS_DIR = path.resolve(WORKDIR, arg('out', 'results'));
 ### 问题 3: Manifest 相对路径基于 `process.cwd()` 解析
 
 **文件**: `eval/runner.mjs`  
-**来源 Commit**: `a2789095`
+**来源 Commit**: `f044e6a6`
 
 **问题**：manifest 中的 `instruction` 和 `testsDir` 可能是相对路径。原代码直接将这些相对路径交给后续逻辑，而后续逻辑默认基于 `process.cwd()` 解析。当 runner 从与 manifest 不同的目录启动时，会命中 `ENOENT`。
 
@@ -160,7 +160,7 @@ const tasks = JSON.parse(fs.readFileSync(path.resolve(MANIFEST), 'utf8'))
 ### 问题 4: 并发 worker 下载 node 二进制时发生竞态
 
 **文件**: `eval/runner.mjs`  
-**来源 Commit**: `a2789095`
+**来源 Commit**: `f044e6a6`
 
 **问题**：并发 worker 各自将 in-container node 下载到同一个缓存路径。一个 worker 的 `rm -rf` 可能删除另一个 worker 的 `mv` 所需目录，导致并发运行时的竞态崩溃。
 
@@ -201,7 +201,7 @@ async function fetchNode(tag) {
 ### 问题 5: 网络策略采信了再发布副本而忽略上游权威来源
 
 **文件**: `eval/build-manifest.mjs`  
-**来源 Commit**: `839f4ee8`
+**来源 Commit**: `93bb1553`
 
 **问题**：`runta-eval-results` 再发布的所有 21 个 Terminal-Bench `task.toml` 都带有 `allow_internet = false`，而实际上游 `terminal-bench-2.1` 对所有 21 个任务都声明 `allow_internet = true`。参考解法依赖网络：例如 `build-cython-ext` 的 `solve.sh` 会执行 `git clone` 和 `pip install cython`，镜像中根本没有 `pyknotid`，因此离线时任务不可解。但发布方声称 12/12 harness 通过。构建 manifest 时采信再发布副本，导致这些任务被错误地以 `--network none` 运行。
 
@@ -226,7 +226,7 @@ const netOff = bool(netToml, 'allow_internet') === false || /network_mode\s*=\s*
 ### 问题 6: Anthropic 专有 `cache_control` 被发送到 strict OpenAI-compatible 端点
 
 **文件**: `electron/server.ts`  
-**来源 Commit**: `04658e58`
+**来源 Commit**: `a7ae9287`
 
 **问题**：`cache_control` 是 Anthropic 专有字段，不属于 OpenAI 规范。Alma 对所有 provider 都附加该字段，strict OpenAI-compatible 端点（如 Fireworks）会整体拒绝请求：
 
@@ -281,7 +281,7 @@ const PROMPT_CACHE_PROVIDER_OPTIONS: Record<string, Record<string, any>> = (() =
 ### 问题 7: workspace 创建非幂等
 
 **文件**: `eval/runner.mjs`  
-**来源 Commit**: `04658e58`
+**来源 Commit**: `a7ae9287`
 
 **问题**：中断的运行会留下 workspace，下一次运行再次 `POST /api/workspaces` 会收到 409，导致 runner 终止。
 
@@ -335,10 +335,10 @@ if (ws.__err) {
 
 | Commit | 描述 |
 |--------|------|
-| `27ce527a` | fix(eval): fail fast when a turn never starts, and honour an absolute --out |
-| `a2789095` | fix(eval): resolve manifest paths relative to the manifest, and lock the node fetch |
-| `839f4ee8` | fix(eval): take network policy from the originating suite, not the re-publication |
-| `04658e58` | fix: don't send Anthropic cache_control to strict OpenAI-compatible endpoints; idempotent workspace setup |
+| `f7402242` | fix(eval): fail fast when a turn never starts, and honour an absolute --out |
+| `f044e6a6` | fix(eval): resolve manifest paths relative to the manifest, and lock the node fetch |
+| `93bb1553` | fix(eval): take network policy from the originating suite, not the re-publication |
+| `a7ae9287` | fix: don't send Anthropic cache_control to strict OpenAI-compatible endpoints; idempotent workspace setup |
 
 ## 用户影响
 

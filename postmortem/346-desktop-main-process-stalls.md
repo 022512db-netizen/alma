@@ -33,8 +33,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-07 17:54:57 +0800 | 首个修复提交：将多秒级 stall 移出主线程并停止固定约 1.3 GB 嵌入模型内存 | `7b2cd13a` |
-| 2026-11-07 18:53:28 +0800 | 补全修复：全表消息扫描移入 worker；NULL 修复只执行一次；activity 索引延后至首屏后；嵌入模型空闲卸载调度精化 | `fa3c7b83` |
+| 2026-11-07 17:54:57 +0800 | 首个修复提交：将多秒级 stall 移出主线程并停止固定约 1.3 GB 嵌入模型内存 | `0cdc3ef8` |
+| 2026-11-07 18:53:28 +0800 | 补全修复：全表消息扫描移入 worker；NULL 修复只执行一次；activity 索引延后至首屏后；嵌入模型空闲卸载调度精化 | `18e5a006` |
 
 ## 根因分析
 
@@ -334,8 +334,8 @@ setTimeout(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `7b2cd13a` | fix(main): 将多秒级主线程 stall 移出主线程，停止固定约 1.3 GB 嵌入模型内存；legacy base64 图片探测改为分片让出；NULL 回填一次性执行；启动步骤逐 tick 执行；线程列表去除 activePath/savedTails；嵌入模型 worker 化并空闲卸载；添加 lifecycle.log 和更新安装确认 |
-| `fa3c7b83` | fix(desktop): 全表 chat_messages 扫描移入 worker；NULL 字段修复只执行一次；activity 索引延后至首屏后；嵌入模型空闲卸载调度精确对齐 LRU 过期时间 |
+| `0cdc3ef8` | fix(main): 将多秒级主线程 stall 移出主线程，停止固定约 1.3 GB 嵌入模型内存；legacy base64 图片探测改为分片让出；NULL 回填一次性执行；启动步骤逐 tick 执行；线程列表去除 activePath/savedTails；嵌入模型 worker 化并空闲卸载；添加 lifecycle.log 和更新安装确认 |
+| `18e5a006` | fix(desktop): 全表 chat_messages 扫描移入 worker；NULL 字段修复只执行一次；activity 索引延后至首屏后；嵌入模型空闲卸载调度精确对齐 LRU 过期时间 |
 
 ## 用户影响
 

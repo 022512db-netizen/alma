@@ -8,7 +8,7 @@
 | **严重级别** | P1（手机上 agent 跑命令时，折叠的工具行只剩一个「Ran」，看不出在跑什么，直到整轮结束） |
 | **影响范围** | iOS 原生端所有版本（DeltaAccumulator 诞生起），所有带非字符串参数的工具（Bash 的 `run_in_background`、ToolSearch 的 `max_results` 等） |
 | **发生时间** | 2026-09-25 用户报告；修复随 iOS 1.30 上传 TestFlight (+0800) |
-| **修复 Commit** | `b9fdb3cc` |
+| **修复 Commit** | `66cb52fa` |
 
 ## 事故描述
 

@@ -25,7 +25,7 @@ ThreadsView（Duo 上在 DuoHome 的列表列里）/ AgentPaneView
                  └─ ScreenFullView
 ```
 
-全屏页一盖上来，Duo 的列表列就被盖住了，它的 size class 会短暂读成 compact。同时，适配手机屏幕会让 Mac 端重设虚拟显示器的分辨率，链上的视图因此重建。`ScreenLiveView` 被重建后，`@State fullScreen` 回到 `false`，系统就把 cover 直接拆掉，不走 dismiss 动画。ad5b35fb1 里 jym 的日志已经显示过"全屏页消失 18ms 后又出现"，说明重挂载早就在发生。这次状态也一起丢了，所以全屏页不再回来。
+全屏页一盖上来，Duo 的列表列就被盖住了，它的 size class 会短暂读成 compact。同时，适配手机屏幕会让 Mac 端重设虚拟显示器的分辨率，链上的视图因此重建。`ScreenLiveView` 被重建后，`@State fullScreen` 回到 `false`，系统就把 cover 直接拆掉，不走 dismiss 动画。132b30b3e 里 jym 的日志已经显示过"全屏页消失 18ms 后又出现"，说明重挂载早就在发生。这次状态也一起丢了，所以全屏页不再回来。
 
 ## 修复（结构性）
 

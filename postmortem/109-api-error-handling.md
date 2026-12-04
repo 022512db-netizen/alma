@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-12 17:08 | 修复生成异常处理中的 `ReferenceError`，避免 `catch` 块访问未定义的 `messageStorageId` | `11643a2b` |
-| 2026-04-13 13:25 | 批量修复 `server.ts` 中 API 错误响应，向客户端返回真实错误详情而非泛化文案 | `0f95b399` |
+| 2026-04-12 17:08 | 修复生成异常处理中的 `ReferenceError`，避免 `catch` 块访问未定义的 `messageStorageId` | `4f15bbe2` |
+| 2026-04-13 13:25 | 批量修复 `server.ts` 中 API 错误响应，向客户端返回真实错误详情而非泛化文案 | `fca4e3d2` |
 
 ## 根因分析
 
@@ -229,8 +229,8 @@ res.status(500).json({ error: `Failed to get models: ${error instanceof Error ? 
 
 | Commit | 描述 |
 |--------|------|
-| `11643a2b` | fix: hoist messageStorageId declaration to fix ReferenceError in catch block |
-| `0f95b399` | fix: expose real error details in all API error responses instead of generic messages |
+| `4f15bbe2` | fix: hoist messageStorageId declaration to fix ReferenceError in catch block |
+| `fca4e3d2` | fix: expose real error details in all API error responses instead of generic messages |
 
 ## 用户影响
 

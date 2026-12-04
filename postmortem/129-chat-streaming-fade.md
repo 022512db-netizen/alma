@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-12 11:13:42 +0800 | 第一轮修复：恢复平滑流式淡入，调整分段与节流策略 | `37dd2c17` |
-| 2026-05-12 12:22:59 +0800 | 第二轮修复：恢复 React 层稳定词级淡入，解决重复动画与节点稳定性问题 | `f5d96b08` |
+| 2026-05-12 11:13:42 +0800 | 第一轮修复：恢复平滑流式淡入，调整分段与节流策略 | `a75b913f` |
+| 2026-05-12 12:22:59 +0800 | 第二轮修复：恢复 React 层稳定词级淡入，解决重复动画与节点稳定性问题 | `6e170ff0` |
 
 ## 根因分析
 
@@ -479,8 +479,8 @@ useLayoutEffect(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `37dd2c17` | fix(chat): restore smooth streaming fade |
-| `f5d96b08` | fix(chat): restore react word fade |
+| `a75b913f` | fix(chat): restore smooth streaming fade |
+| `6e170ff0` | fix(chat): restore react word fade |
 
 ## 用户影响
 

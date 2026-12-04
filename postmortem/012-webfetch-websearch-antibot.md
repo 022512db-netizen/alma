@@ -26,23 +26,23 @@ WebFetch 和 WebSearch 工具遭遇多个网站的反爬虫检测，导致：
 
 | 日期 | 事件 | Commit |
 |------|------|--------|
-| 12-25 | 搜索窗口抢夺焦点 | `b6a4be5` |
-| 12-25 | 等待 app ready | `fe2a4aa` |
-| 12-30 | WebFetch 窗口离屏显示 | `2a2dbae` |
-| 12-30 | 使用 defaultSession 共享 cookies | `0dfe4a2` |
-| 12-30 | 等待页面完全加载 | `9210ec7` |
-| 12-30 | 使用 webRequest API 追踪网络 | `f6a2274` |
-| 12-30 | 添加调试日志和后备提取 | `e0a36b5` |
-| 12-30 | 站点特定提取优先 | `36ad7e5` |
-| 12-30 | 恢复离屏窗口模式 | `675ef6c` |
-| 12-30 | 小红书跳过内容提取 | `4e4ed3b` |
-| 12-30 | ESM 模块 require.resolve | `90f7c93` |
-| 12-30 | 添加反检测脚本 | `622773b` |
-| 12-30 | 移除 UA 伪装 | `65110c0` |
+| 12-25 | 搜索窗口抢夺焦点 | `8aebdf3` |
+| 12-25 | 等待 app ready | `3a9e76b` |
+| 12-30 | WebFetch 窗口离屏显示 | `848c1f3` |
+| 12-30 | 使用 defaultSession 共享 cookies | `bfbd9d9` |
+| 12-30 | 等待页面完全加载 | `07e6688` |
+| 12-30 | 使用 webRequest API 追踪网络 | `617b925` |
+| 12-30 | 添加调试日志和后备提取 | `5c60578` |
+| 12-30 | 站点特定提取优先 | `fa94b23` |
+| 12-30 | 恢复离屏窗口模式 | `9664848` |
+| 12-30 | 小红书跳过内容提取 | `3426442` |
+| 12-30 | ESM 模块 require.resolve | `b4a2551` |
+| 12-30 | 添加反检测脚本 | `a3adbe7` |
+| 12-30 | 移除 UA 伪装 | `089f005` |
 
 ## 根因分析
 
-### 问题 1: 窗口焦点和可见性 (`b6a4be5`, `2a2dbae`)
+### 问题 1: 窗口焦点和可见性 (`8aebdf3`, `848c1f3`)
 
 **问题**：
 - 搜索窗口正常显示会抢夺焦点
@@ -73,7 +73,7 @@ if (captchaDetected) {
 }
 ```
 
-### 问题 2: Google 登录被阻止 (`622773b`, `65110c0`)
+### 问题 2: Google 登录被阻止 (`a3adbe7`, `089f005`)
 
 **问题**：Google 检测自动化指纹：
 - `navigator.webdriver` 属性为 `true`
@@ -108,7 +108,7 @@ Google 检测到 User-Agent 声称是 Chrome，但浏览器指纹暴露是 Elect
 // 注意: 不要对登录窗口伪装 UA - Google 检测不匹配并阻止登录
 ```
 
-### 问题 3: Session Cookie 不共享 (`0dfe4a2`)
+### 问题 3: Session Cookie 不共享 (`bfbd9d9`)
 
 **问题**：WebFetch 工具和调试窗口使用不同的 session，调试窗口登录的 cookies 对 WebFetch 不可用。
 
@@ -120,7 +120,7 @@ webPreferences: {
 }
 ```
 
-### 问题 4: 动态内容未加载 (`9210ec7`, `f6a2274`)
+### 问题 4: 动态内容未加载 (`07e6688`, `617b925`)
 
 **问题**：固定 3 秒等待对 SPA 和懒加载内容不够。
 
@@ -145,7 +145,7 @@ ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, () => {
 - DOM 稳定：1.5 秒无变化
 - 最大等待：20 秒
 
-### 问题 5: 内容提取失败 (`e0a36b5`, `36ad7e5`)
+### 问题 5: 内容提取失败 (`5c60578`, `fa94b23`)
 
 **问题**：
 - Readability 在某些页面静默失败
@@ -165,7 +165,7 @@ ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, () => {
 const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
 ```
 
-### 问题 6: 小红书特殊处理 (`4e4ed3b`)
+### 问题 6: 小红书特殊处理 (`3426442`)
 
 **问题**：小红书页面内容提取导致错误且不必要。
 
@@ -181,7 +181,7 @@ if (searchEngine === 'xiaohongshu') {
 }
 ```
 
-### 问题 7: ESM 模块兼容性 (`90f7c93`)
+### 问题 7: ESM 模块兼容性 (`b4a2551`)
 
 **问题**：ESM 模块中 `require.resolve` 不可用。
 

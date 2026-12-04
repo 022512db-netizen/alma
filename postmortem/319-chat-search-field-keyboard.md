@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 03:00:39 +0800 | 修复列表搜索栏键盘无法收起的问题 | `d525cf24` |
-| 2026-11-04 03:04:54 +0800 | 修复聊天列表搜索栏位于 home indicator band 下方过低/视觉位置问题 | `c6454666` |
+| 2026-11-04 03:00:39 +0800 | 修复列表搜索栏键盘无法收起的问题 | `fb148180` |
+| 2026-11-04 03:04:54 +0800 | 修复聊天列表搜索栏位于 home indicator band 下方过低/视觉位置问题 | `6fbbb7be` |
 
 ## 根因分析
 
@@ -189,8 +189,8 @@ private struct WindowBottomInset: UIViewRepresentable {
 
 | Commit | 描述 |
 |--------|------|
-| `d525cf24` | fix(ios): the list's search field can let go of the keyboard |
-| `c6454666` | fix(ios): the chats list's search field sits lower, part way into the home indicator's band |
+| `fb148180` | fix(ios): the list's search field can let go of the keyboard |
+| `6fbbb7be` | fix(ios): the chats list's search field sits lower, part way into the home indicator's band |
 
 ## 用户影响
 

@@ -525,7 +525,7 @@ checkpoint rebuilt at the new commit (`alma-golden-v3d`); the checkpoint
 restore rules of the official scripts make an in-place update impossible, so
 `electron/` changes always cost a rebuild.
 
-A two-task validation (2026-09-07, Alma `f8be90ae`, checkpoint
+A two-task validation (2026-09-07, Alma `b3c7aada`, checkpoint
 `alma-golden-v3c`, same pipeline, one trial each of the two worst 2026-09-05
 DeepSWE trials) confirmed the fixes work end to end but did not flip either
 verdict: `expr` F2P 78/79 in 93 steps / 34 min / $3.58 (was 38/79, 411 turns,
@@ -610,8 +610,8 @@ runs above except for these harness fixes.
 
 Two of Alma's eight failures in the 2026-09-07 run were caused by Alma's own
 error handling rather than by the model's work on the task. Both are fixed in
-Alma's core (`762ffb84`); the 2026-09-07 results describe the code as it was
-(`cf28fcfa`). Both fixes, and everything listed under "What changed between
+Alma's core (`f6ce7477`); the 2026-09-07 results describe the code as it was
+(`8e16a5cf`). Both fixes, and everything listed under "What changed between
 the runs" in the 2026-09-11 results below, are in the scored 2026-09-11 run.
 
 - **A provider-side generation fault was treated as a client error**
@@ -652,7 +652,7 @@ the runs" in the 2026-09-11 results below, are in the scored 2026-09-11 run.
 
 ### Full run of 2026-09-11
 
-`results/alma-full-20260911-2300/`: Alma `a26dd7b4` (v0.4.36) on golden
+`results/alma-full-20260911-2300/`: Alma `e80a5ec8` (v0.4.36) on golden
 checkpoint `alma-golden-v10`, Kimi K3 via Fireworks, 4 vCPU / 8 GiB, upstream
 pipeline `e837a70` plus the two hunks in `eval-deviations.patch`, the official
 15-host runtime allowlist, one trial per task from a fresh checkpoint restore,
@@ -690,29 +690,29 @@ dropped a commit object the verifier resolves by SHA. Three tasks no published
 configuration passes were solved: `scc-bounded-memory-spilling`,
 `kv-store-grpc` and `largest-eigenval`.
 
-**What changed between the runs.** `git diff cf28fcfa a26dd7b4 -- eval/`
+**What changed between the runs.** `git diff 8e16a5cf e80a5ec8 -- eval/`
 is the driver work already described in the Files table and the deviation
 list (explicit tool list, mid-turn time-check steer, per-call usage log,
-honest turn status: `cbb8030c`, `270fd3d3`, `9f079f64`, `2e9253c6`,
-`2ad7362e`, `a461ca53`). In Alma's core, the commits that came out of reading
-the 2026-09-07 trajectories are `762ffb84` (retry Fireworks NaN faults;
-auto-compact defaults reach a headless server), `dc66fe4f` / `c6e9d741`
+honest turn status: `695f937a`, `e407f374`, `f6b4378a`, `97990653`,
+`3ab6793d`, `c41d9afe`). In Alma's core, the commits that came out of reading
+the 2026-09-07 trajectories are `f6ce7477` (retry Fireworks NaN faults;
+auto-compact defaults reach a headless server), `8d83b4b0` / `3b105ff2`
 (workspace hygiene: no stray build products; verify the criterion as written),
-`6c5a4fbe` / `ed3e5aac` (write the task's named output file before the first
-expensive step and improve it in place), `fad236ed` (redacted secrets get a
-reference the agent can hand back to local tools), `04ee88eb` (an explicit
-Bash timeout is honoured instead of auto-backgrounding at 60 s), `74e54df0`
+`25a0c981` / `1ea60b48` (write the task's named output file before the first
+expensive step and improve it in place), `8cd88e3b` (redacted secrets get a
+reference the agent can hand back to local tools), `d4a4befc` (an explicit
+Bash timeout is honoured instead of auto-backgrounding at 60 s), `68e6afbe`
 (a PNG under the size caps is no longer re-encoded to JPEG before the model
-sees it), `04cb5ea7` (a retried generation resumes from the persisted partial
-turn instead of re-sending the bare prompt) and `a26dd7b4` (Bash output is
-clipped to 30 k characters per stream, head and tail kept). `a26dd7b4` also
+sees it), `6443cfda` (a retried generation resumes from the persisted partial
+turn instead of re-sending the bare prompt) and `e80a5ec8` (Bash output is
+clipped to 30 k characters per stream, head and tail kept). `e80a5ec8` also
 carries unrelated product work merged in the same window (presentations,
 image-context budgeting, DeepSeek routing, the v0.4.36 release); none of it
 touches the tool loop, the prompt or the driver.
 
 **Between the two recorded runs.** Two further full runs were made on
-2026-09-10 (checkpoints `alma-golden-v8` on Alma `45fd34f3` and `alma-golden-v9`
-on `6c5a4fbe`: 22/30 and 23/30) and a first attempt at this run reached 8/30 on 2026-09-11. The
+2026-09-10 (checkpoints `alma-golden-v8` on Alma `49a834cc` and `alma-golden-v9`
+on `25a0c981`: 22/30 and 23/30) and a first attempt at this run reached 8/30 on 2026-09-11. The
 operator machine rebooted that evening and its temporary directory, which held
 all three runs' evidence, was cleared. Only the per-task console tables
 survive, so those runs are not recorded here and no number from them is used
@@ -740,7 +740,7 @@ was reconnected, not restarted, and no harness file changed.
 ### Full runs of 2026-09-07
 
 Full runs of 2026-09-07 (`results/alma-full-20260907-1339/` and
-`results/pi-control-20260907-1339/`, Alma `cf28fcfa` on golden checkpoint
+`results/pi-control-20260907-1339/`, Alma `8e16a5cf` on golden checkpoint
 `alma-golden-v3d`, Pi `0.84.2` on `pi-golden-v2`, Kimi K3 via Fireworks,
 4 vCPU / 8 GiB, one trial per task from a fresh checkpoint restore, scored by
 the unmodified official verifiers and extractor). Both ran the same day on the

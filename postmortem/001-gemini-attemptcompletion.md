@@ -21,14 +21,14 @@ AttemptCompletion 是为 Google Gemini 模型设计的特殊工具，用于帮�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 01-11 23:59 | 首次发现：不必要的重试触发 | `ab43887` |
-| 01-12 00:05 | 修复跨迭代工具调用追踪 | `d1603de` |
-| 01-12 00:14 | 修复 AttemptCompletion 注入逻辑 | `3a3e2df` |
-| 01-12 00:18 | 错误尝试移除 toLowerCase() | `041bb96` |
-| 01-12 00:18 | 立即回滚上一个提交 | `fe49f20` |
-| 01-12 00:23 | **关键修复**：将工具添加到 initialActiveTools | `0977559` |
-| 01-12 00:51 | UI 修复：使用 Response 组件渲染 markdown | `eb01219` |
-| 01-12 01:05 | UI 修复：移除不必要的图标 | `fd3a51b` |
+| 01-11 23:59 | 首次发现：不必要的重试触发 | `a406ee5` |
+| 01-12 00:05 | 修复跨迭代工具调用追踪 | `480e6aa` |
+| 01-12 00:14 | 修复 AttemptCompletion 注入逻辑 | `dfe7bc7` |
+| 01-12 00:18 | 错误尝试移除 toLowerCase() | `8aa08b4` |
+| 01-12 00:18 | 立即回滚上一个提交 | `0b6d449` |
+| 01-12 00:23 | **关键修复**：将工具添加到 initialActiveTools | `7d2c2cb` |
+| 01-12 00:51 | UI 修复：使用 Response 组件渲染 markdown | `a465392` |
+| 01-12 01:05 | UI 修复：移除不必要的图标 | `bfae379` |
 
 ## 根因分析
 
@@ -63,7 +63,7 @@ selectedTools['AttemptCompletion'] = attemptCompletionTool;
 
 ## 修复方案
 
-### 1. 工具激活修复 (`0977559`)
+### 1. 工具激活修复 (`7d2c2cb`)
 
 ```typescript
 // 修复后 - 同时添加到两个列表
@@ -73,7 +73,7 @@ if (modelId.toLowerCase().includes('gemini')) {
 }
 ```
 
-### 2. 重试逻辑修复 (`ab43887`)
+### 2. 重试逻辑修复 (`a406ee5`)
 
 ```typescript
 // 只在有工具调用但缺少 AttemptCompletion 时触发重试
@@ -89,7 +89,7 @@ if (hasCalledOtherTools && !hasCalledAttemptCompletion) {
 }
 ```
 
-### 3. 跨迭代追踪修复 (`d1603de`)
+### 3. 跨迭代追踪修复 (`480e6aa`)
 
 ```typescript
 let hasCalledOtherToolsInSession = false;
@@ -103,7 +103,7 @@ while (retryCount < maxRetries) {
 }
 ```
 
-### 4. 模型检测修复 (`3a3e2df`)
+### 4. 模型检测修复 (`dfe7bc7`)
 
 ```typescript
 // 从 provider type 检测改为 modelId 检测
@@ -120,12 +120,12 @@ const isGemini = modelId.toLowerCase().includes('gemini');
 
 | Commit | 描述 |
 |--------|------|
-| `ab43887` | 只在有工具调用时触发重试 |
-| `d1603de` | 跨迭代追踪工具调用 |
-| `3a3e2df` | 使用 modelId 检测 Gemini |
-| `0977559` | **关键修复**：添加到 initialActiveTools |
-| `eb01219` | UI: 使用 Response 组件渲染 |
-| `fd3a51b` | UI: 移除不必要图标 |
+| `a406ee5` | 只在有工具调用时触发重试 |
+| `480e6aa` | 跨迭代追踪工具调用 |
+| `dfe7bc7` | 使用 modelId 检测 Gemini |
+| `7d2c2cb` | **关键修复**：添加到 initialActiveTools |
+| `a465392` | UI: 使用 Response 组件渲染 |
+| `bfae379` | UI: 移除不必要图标 |
 
 ## 用户影响
 

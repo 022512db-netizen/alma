@@ -22,14 +22,14 @@
 1. **退避等待无法被外部事件唤醒**：隧道恢复后，连接仍处于盲目等待中。
 2. **隧道路由变化无通知机制**：`AppModel` 虽然感知路由变化，但无法通知活跃的模拟器连接立即重拨。
 
-第一次修复提交 `3310f3f2` 引入了可取消的退避任务和 `redialers` 通知注册表，但该提交同时引入了一个 Swift 编译错误；第二次提交 `d0fd6426` 修复了该编译错误。
+第一次修复提交 `fc455df5` 引入了可取消的退避任务和 `redialers` 通知注册表，但该提交同时引入了一个 Swift 编译错误；第二次提交 `d7af236b` 修复了该编译错误。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-01 15:00:24 | 提交主要修复：远程模拟器在隧道恢复或路由切换时立即重拨 | `3310f3f2` |
-| 2026-11-01 15:01:38 | 修复退避任务编译错误 | `d0fd6426` |
+| 2026-11-01 15:00:24 | 提交主要修复：远程模拟器在隧道恢复或路由切换时立即重拨 | `fc455df5` |
+| 2026-11-01 15:01:38 | 修复退避任务编译错误 | `d7af236b` |
 
 ## 根因分析
 
@@ -133,8 +133,8 @@ let wait = Task { _ = try? await Task.sleep(for: .seconds(delay)) }
 
 | Commit | 描述 |
 |--------|------|
-| `3310f3f2` | fix(ios): the remote simulator redials as soon as the tunnel comes back or switches route |
-| `d0fd6426` | fix(ios): simulator backoff task compiles |
+| `fc455df5` | fix(ios): the remote simulator redials as soon as the tunnel comes back or switches route |
+| `d7af236b` | fix(ios): simulator backoff task compiles |
 
 ## 用户影响
 

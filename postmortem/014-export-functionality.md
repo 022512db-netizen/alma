@@ -26,16 +26,16 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 01:11 | 添加防御性编码和日志 | `db8dc54` |
-| 01:12 | 包含 API key 在导出中 | `f5c502b` |
-| 01:14 | 修复查询参数解析 | `f03c322` |
-| 01:15 | 使用 Buffer.from 修复编码 | `a7bae0e` |
-| 01:19 | 从 archiver 切换到 JSZip | `3e917be` |
-| 01:48 | 剥离 base64 图片 | `6da06ed` |
+| 01:11 | 添加防御性编码和日志 | `76e5ef5` |
+| 01:12 | 包含 API key 在导出中 | `4542b98` |
+| 01:14 | 修复查询参数解析 | `a47abde` |
+| 01:15 | 使用 Buffer.from 修复编码 | `574208e` |
+| 01:19 | 从 archiver 切换到 JSZip | `c1a9091` |
+| 01:48 | 剥离 base64 图片 | `91870f3` |
 
 ## 根因分析
 
-### 问题 1: 防御性编码缺失 (`db8dc54`)
+### 问题 1: 防御性编码缺失 (`76e5ef5`)
 
 **问题**：数据库服务方法可能返回 `undefined` 或 `null`，但导出代码假设总是返回数组。无日志可供调试。
 
@@ -51,7 +51,7 @@ const jsonStr = JSON.stringify(data, null, 2);
 console.log(`[Export] providers: ${data.length} items, ${jsonStr.length} bytes`);
 ```
 
-### 问题 2: API Key 被脱敏 (`f5c502b`)
+### 问题 2: API Key 被脱敏 (`4542b98`)
 
 **问题**：API key 出于"安全"考虑被替换为 `'***REDACTED***'`，但这使备份完全无法恢复。
 
@@ -68,7 +68,7 @@ const data = providers.map(p => ({
 const data = providers.map(p => ({ ...p }));
 ```
 
-### 问题 3: 查询参数解析 (`f03c322`)
+### 问题 3: 查询参数解析 (`a47abde`)
 
 **问题**：前端发送多个 `include` 查询参数，后端解析存在问题。
 
@@ -84,7 +84,7 @@ if (typeof includeParams === 'string') {
 }
 ```
 
-### 问题 4: archiver 字符编码 (`a7bae0e`)
+### 问题 4: archiver 字符编码 (`574208e`)
 
 **问题**：archiver 库接收原始 JSON 字符串，对非 ASCII 字符可能产生编码问题。
 
@@ -102,7 +102,7 @@ archive.on('error', err => {
 archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'providers.json' });
 ```
 
-### 问题 5: archiver 流式不可靠 (`3e917be`)
+### 问题 5: archiver 流式不可靠 (`c1a9091`)
 
 **问题**：即使修复了 Buffer.from，archiver 的流式特性在 Electron 环境中仍然不可靠，导出仍然失败。
 
@@ -127,7 +127,7 @@ res.setHeader('Content-Length', zipBuffer.length);
 res.send(zipBuffer);
 ```
 
-### 问题 6: base64 图片内存爆炸 (`6da06ed`)
+### 问题 6: base64 图片内存爆炸 (`91870f3`)
 
 **问题**：聊天线程可能包含内联的 base64 图片数据。序列化为 JSON 时可能导致：
 - 巨大的 JSON 字符串（数百 MB）

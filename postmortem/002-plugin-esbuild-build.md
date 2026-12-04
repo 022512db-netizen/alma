@@ -21,10 +21,10 @@ Plugin 系统使用 esbuild 在运行时编译 TypeScript 插件。然而，在�
 
 | 时间 | 事件 | Commit | 结果 |
 |------|------|--------|------|
-| 01-05 23:25 | 添加 esbuild 到生产依赖 | `29d4c83` | 失败 - spawn ENOTDIR |
-| 01-06 19:40 | 切换到 esbuild-wasm | `652585b` | 失败 - 初始化失败 |
-| 01-07 12:51 | 修复 WASM 路径解析 | `07538b9` | 失败 - wasmURL 在 Node.js 不工作 |
-| 01-07 13:34 | **回归原生 esbuild** | `4304942` | 成功 |
+| 01-05 23:25 | 添加 esbuild 到生产依赖 | `2d27eb6` | 失败 - spawn ENOTDIR |
+| 01-06 19:40 | 切换到 esbuild-wasm | `83a63b5` | 失败 - 初始化失败 |
+| 01-07 12:51 | 修复 WASM 路径解析 | `fda20de` | 失败 - wasmURL 在 Node.js 不工作 |
+| 01-07 13:34 | **回归原生 esbuild** | `9acc4e8` | 成功 |
 
 ## 根因分析
 
@@ -39,15 +39,15 @@ Electron 应用使用 ASAR（Atom Shell Archive）格式打包资源。原生二
 ```
 问题: spawn ENOTDIR 错误
   ↓ 误判
-切换到 esbuild-wasm (commit 652585b)
+切换到 esbuild-wasm (commit 83a63b5)
   ↓ 新问题
 WASM 初始化失败
   ↓ 尝试修复
-添加 wasmURL 配置 (commit 07538b9)
+添加 wasmURL 配置 (commit fda20de)
   ↓ 失败
 wasmURL 是浏览器 API，在 Node.js 中不工作
   ↓ 正确方案
-回到原生 esbuild，信任 asarUnpack 配置 (commit 4304942)
+回到原生 esbuild，信任 asarUnpack 配置 (commit 9acc4e8)
 ```
 
 ### API 环境差异
@@ -118,10 +118,10 @@ const result = await esbuild.build({
 
 | Commit | 描述 | 结果 |
 |--------|------|------|
-| `29d4c83` | 添加 esbuild 到 dependencies 和 asarUnpack | 部分正确，但 spawn 失败 |
-| `652585b` | 切换到 esbuild-wasm | 错误方向 |
-| `07538b9` | 修复 WASM 路径 | 无效 - API 环境错误 |
-| `4304942` | **回到原生 esbuild** | 最终修复 |
+| `2d27eb6` | 添加 esbuild 到 dependencies 和 asarUnpack | 部分正确，但 spawn 失败 |
+| `83a63b5` | 切换到 esbuild-wasm | 错误方向 |
+| `fda20de` | 修复 WASM 路径 | 无效 - API 环境错误 |
+| `9acc4e8` | **回到原生 esbuild** | 最终修复 |
 
 ## 用户影响
 

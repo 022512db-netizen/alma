@@ -26,8 +26,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-20 03:43:24 | 修复首选模型选择器与相邻字段样式不一致问题 | `fd5e1aa0` |
-| 2026-09-20 03:44:17 | 修复角色圆点错位、委托箭头漂移、表单间距拥挤问题 | `a319cb94` |
+| 2026-09-20 03:43:24 | 修复首选模型选择器与相邻字段样式不一致问题 | `7c913555` |
+| 2026-09-20 03:44:17 | 修复角色圆点错位、委托箭头漂移、表单间距拥挤问题 | `023d904c` |
 
 > 注：两次提交间隔约 53 秒，均在同一日期。
 
@@ -184,8 +184,8 @@ return (
 
 | Commit | 描述 |
 |--------|------|
-| `fd5e1aa0` | fix(agents): the preferred-model picker in Settings → Agents dresses like the field next to it |
-| `a319cb94` | fix(settings): agents page — roster dot on the name's line, delegation arrows on one axis, form fields with room to breathe |
+| `7c913555` | fix(agents): the preferred-model picker in Settings → Agents dresses like the field next to it |
+| `023d904c` | fix(settings): agents page — roster dot on the name's line, delegation arrows on one axis, form fields with room to breathe |
 
 ## 用户影响
 

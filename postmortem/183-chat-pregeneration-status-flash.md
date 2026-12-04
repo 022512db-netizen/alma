@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-01 00:39 | 修复所有预生成状态闪烁：清除旧状态、移除计数芯片、增加 orb 延迟、移除重复指示行 | `2f72f774` |
-| 2026-08-01 00:44 | 修复统计行在空消息上显示的问题，等待真实内容出现后再展示 | `87b6a42c` |
-| 2026-08-01 00:53 | 修复重试时打字指示器与新助手行短暂共存的问题 | `37090c81` |
+| 2026-08-01 00:39 | 修复所有预生成状态闪烁：清除旧状态、移除计数芯片、增加 orb 延迟、移除重复指示行 | `bb533610` |
+| 2026-08-01 00:44 | 修复统计行在空消息上显示的问题，等待真实内容出现后再展示 | `b93a55db` |
+| 2026-08-01 00:53 | 修复重试时打字指示器与新助手行短暂共存的问题 | `352c10b6` |
 
 > 注：三个提交均在半小时内完成，属于针对性热修复。
 
@@ -203,9 +203,9 @@ export const ActivityOrb = ({ label }: { label: string }) => (
 
 | Commit | 描述 |
 |--------|------|
-| `2f72f774` | Kill every pre-generation status flash：核心修复，包含清除旧状态、移除计数芯片、持久化统计行、orb 渐现 |
-| `87b6a42c` | Stats indicator waits for real content：修补统计行在空壳消息上显示的问题 |
-| `37090c81` | Typing indicator yields the moment the replacement lands：消除重试时指示器与新消息重叠的最后一帧闪烁 |
+| `bb533610` | Kill every pre-generation status flash：核心修复，包含清除旧状态、移除计数芯片、持久化统计行、orb 渐现 |
+| `b93a55db` | Stats indicator waits for real content：修补统计行在空壳消息上显示的问题 |
+| `352c10b6` | Typing indicator yields the moment the replacement lands：消除重试时指示器与新消息重叠的最后一帧闪烁 |
 
 ## 用户影响
 
@@ -262,4 +262,4 @@ export const ActivityOrb = ({ label }: { label: string }) => (
 - `src/components/ChatMessageCard.tsx` — 消息卡片，统计行持久化与空内容防御
 - `src/components/TypingIndicator.tsx` — 打字指示器，移除计数芯片与瞬时信息
 - `src/components/ai-elements/activity-segment.tsx` — Orb 动画组件，渐现门控
-- `src/index.css` — 新增 `activity-orb-appear` 样式规则（commit `2f72f774` 涉及）
+- `src/index.css` — 新增 `activity-orb-appear` 样式规则（commit `bb533610` 涉及）

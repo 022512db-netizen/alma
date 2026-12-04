@@ -19,8 +19,8 @@ Telegram机器人在处理消息时出现两个关键问题：首先是AI模型�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 02-12 23:00 | 修复巡检静默窗口并添加AI模型验证 | `5b73b952` |
-| 02-12 23:29 | 修复模块导入错误 | `af525fbb` |
+| 02-12 23:00 | 修复巡检静默窗口并添加AI模型验证 | `d580a864` |
+| 02-12 23:29 | 修复模块导入错误 | `91e7f493` |
 
 ## 根因分析
 
@@ -89,8 +89,8 @@ quietMinutes: 2,
 
 | Commit | 描述 |
 |--------|------|
-| `5b73b952` | 减少巡检静默窗口到2分钟，在isDirectedAtBot中添加AI模型验证 |
-| `af525fbb` | 修复analyzeContextEmotion从错误模块导入getAIModelByProviderId的问题 |
+| `d580a864` | 减少巡检静默窗口到2分钟，在isDirectedAtBot中添加AI模型验证 |
+| `91e7f493` | 修复analyzeContextEmotion从错误模块导入getAIModelByProviderId的问题 |
 
 ## 用户影响
 

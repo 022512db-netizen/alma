@@ -26,8 +26,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-08 15:13 | 修复滑动关闭方向错误，增加滑动越阈值视觉提示，并清理无效的饱和度滤镜实现 | `58453657` |
-| 2026-05-08 15:33 | 修复首次通知空白窗口闪现，抑制文本选择对滑动手势的干扰 | `5bf29d43` |
+| 2026-05-08 15:13 | 修复滑动关闭方向错误，增加滑动越阈值视觉提示，并清理无效的饱和度滤镜实现 | `e9b96fcb` |
+| 2026-05-08 15:33 | 修复首次通知空白窗口闪现，抑制文本选择对滑动手势的干扰 | `85843eb5` |
 
 ## 根因分析
 
@@ -500,8 +500,8 @@ if (saturate) {
 
 | Commit | 描述 |
 |--------|------|
-| `58453657` | fix(notifications): swipe direction-aware dismiss + threshold cue |
-| `5bf29d43` | fix(notifications): kill first-toast empty-window flash + suppress text selection |
+| `e9b96fcb` | fix(notifications): swipe direction-aware dismiss + threshold cue |
+| `85843eb5` | fix(notifications): kill first-toast empty-window flash + suppress text selection |
 
 ## 用户影响
 

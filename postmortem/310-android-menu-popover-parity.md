@@ -28,16 +28,16 @@ Android 端在 iOS 26 对齐检查中被发现大量菜单与弹窗行为偏离 
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 09:08 | fix(android): menus open where iOS opens them; New Chat can start outside any project | `168e33d9` |
-| 2026-11-03 09:40 | fix(android): agent rows and space chips open iOS context menus; SF bell glyphs | `65be8fad` |
-| 2026-11-03 09:56 | fix(android): a message's menu previews it in place, as iOS does | `99732778` |
-| 2026-11-03 10:08 | fix(android): the Agents toolbar menus grow out of their buttons, as iOS does | `58fde134` |
-| 2026-11-03 10:15 | fix(android): a pane's More menu covers its button in the text colour, as iOS | `4d589cb1` |
-| 2026-11-03 10:23 | fix(android): title menus open over the title, as iOS does | `e79de269` |
-| 2026-11-03 10:27 | fix(android): sheet toolbar menus open over their button, as iOS 26 | `c0082255` |
-| 2026-11-03 10:32 | fix(android): agent model menu opens over its button, sections in order | `5b4371fe` |
-| 2026-11-03 10:35 | fix(android): screen width and display menus open over their buttons | `c410303f` |
-| 2026-11-03 10:52 | fix(android): confirmation popovers get iOS 26's tail, rim and glass | `8712b5a0` |
+| 2026-11-03 09:08 | fix(android): menus open where iOS opens them; New Chat can start outside any project | `9b4c2dc6` |
+| 2026-11-03 09:40 | fix(android): agent rows and space chips open iOS context menus; SF bell glyphs | `9785188d` |
+| 2026-11-03 09:56 | fix(android): a message's menu previews it in place, as iOS does | `3613f265` |
+| 2026-11-03 10:08 | fix(android): the Agents toolbar menus grow out of their buttons, as iOS does | `835747ad` |
+| 2026-11-03 10:15 | fix(android): a pane's More menu covers its button in the text colour, as iOS | `3c6fffe8` |
+| 2026-11-03 10:23 | fix(android): title menus open over the title, as iOS does | `f588c338` |
+| 2026-11-03 10:27 | fix(android): sheet toolbar menus open over their button, as iOS 26 | `97aedb6e` |
+| 2026-11-03 10:32 | fix(android): agent model menu opens over its button, sections in order | `c0ae64f4` |
+| 2026-11-03 10:35 | fix(android): screen width and display menus open over their buttons | `0d28a041` |
+| 2026-11-03 10:52 | fix(android): confirmation popovers get iOS 26's tail, rim and glass | `904e2066` |
 
 ## 根因分析
 
@@ -289,16 +289,16 @@ suspend fun createThread(title: String, workspaceId: String? = null, noProject: 
 
 | Commit | 描述 |
 |--------|------|
-| `168e33d9` | 菜单锚定重写（向上展开逆序/覆盖按钮）、MenuRow 尺寸对齐、New Chat 支持 noProject |
-| `65be8fad` | agent 行与 space chip 改用 IosContextMenu 原地预览、SF bell/bell.slash 图标 |
-| `99732778` | 消息上下文菜单原位预览，彻底废弃居中 Dialog 实现 |
-| `58fde134` | Agents 工具栏菜单覆盖胶囊按钮、移除 Sort 子菜单副标题、sparkle/square.stack 图标纠正 |
-| `4d589cb1` | More 菜单覆盖按钮并带 tint、Control Computer 使用 display.menu 单色图标 |
-| `5b4371fe` | 节段式菜单向上展开保持顺序、agent model 菜单覆盖 brain 按钮 |
-| `58fde134` | 表头行距对齐 iOS、submenu chevron 使用行文本色 |
-| `e79de269` | 标题菜单覆盖标题、pure check 菜单 18.5pt/39pt 内缩、SF arrow.clockwise.circle |
-| `c410303f` | 屏幕宽度菜单与 Display 菜单覆盖按钮 |
-| `8712b5a0` | 确认弹窗得到 iOS 26 尾巴、描边、深色玻璃、按钮填充与消息灰色 |
+| `9b4c2dc6` | 菜单锚定重写（向上展开逆序/覆盖按钮）、MenuRow 尺寸对齐、New Chat 支持 noProject |
+| `9785188d` | agent 行与 space chip 改用 IosContextMenu 原地预览、SF bell/bell.slash 图标 |
+| `3613f265` | 消息上下文菜单原位预览，彻底废弃居中 Dialog 实现 |
+| `835747ad` | Agents 工具栏菜单覆盖胶囊按钮、移除 Sort 子菜单副标题、sparkle/square.stack 图标纠正 |
+| `3c6fffe8` | More 菜单覆盖按钮并带 tint、Control Computer 使用 display.menu 单色图标 |
+| `c0ae64f4` | 节段式菜单向上展开保持顺序、agent model 菜单覆盖 brain 按钮 |
+| `835747ad` | 表头行距对齐 iOS、submenu chevron 使用行文本色 |
+| `f588c338` | 标题菜单覆盖标题、pure check 菜单 18.5pt/39pt 内缩、SF arrow.clockwise.circle |
+| `0d28a041` | 屏幕宽度菜单与 Display 菜单覆盖按钮 |
+| `904e2066` | 确认弹窗得到 iOS 26 尾巴、描边、深色玻璃、按钮填充与消息灰色 |
 
 ## 用户影响
 

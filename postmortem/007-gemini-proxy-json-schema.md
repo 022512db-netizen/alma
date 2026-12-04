@@ -23,15 +23,15 @@ Gemini 代理（将 Anthropic API 格式转换为 Google Gemini API 格式）无
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 12:46 | **架构重写**：从 AI SDK 切换到原生 fetch | `84c50a7` |
-| 20:06 | 添加 JSON Schema 字段过滤 | `3b7b167` |
-| 20:10 | 尝试在请求体中添加 model | `a58e9ff` |
-| 20:35 | 从请求体移除 model | `fadd43e` |
-| 20:40 | 扩展 JSON Schema 过滤字段列表 | `af7af50` |
+| 12:46 | **架构重写**：从 AI SDK 切换到原生 fetch | `cf2675c` |
+| 20:06 | 添加 JSON Schema 字段过滤 | `f164a4a` |
+| 20:10 | 尝试在请求体中添加 model | `8918917` |
+| 20:35 | 从请求体移除 model | `655ca5c` |
+| 20:40 | 扩展 JSON Schema 过滤字段列表 | `e5e8bea` |
 
 ## 根因分析
 
-### Bug 1: AI SDK 与自定义端点不兼容 (`84c50a7`)
+### Bug 1: AI SDK 与自定义端点不兼容 (`cf2675c`)
 
 **文件**: `electron/google-anthropic-proxy.ts`
 
@@ -64,16 +64,16 @@ const response = await customFetch(url, {
 });
 ```
 
-### Bug 2: JSON Schema 字段不兼容 (`3b7b167`, `af7af50`)
+### Bug 2: JSON Schema 字段不兼容 (`f164a4a`, `e5e8bea`)
 
 Google Gemini API 只支持 JSON Schema 的子集。当工具定义包含标准但不受支持的字段时，API 返回验证错误。
 
-**第一批过滤的字段** (`3b7b167`):
+**第一批过滤的字段** (`f164a4a`):
 - `$schema`, `$id`, `$ref`
 - `definitions`, `$defs`
 - `propertyNames`, `additionalProperties`
 
-**第二批扩展** (`af7af50`)，新增 30+ 字段：
+**第二批扩展** (`e5e8bea`)，新增 30+ 字段：
 - 数值约束：`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`
 - 字符串约束：`minLength`, `maxLength`, `pattern`
 - 数组约束：`minItems`, `maxItems`, `uniqueItems`, `additionalItems`
@@ -113,7 +113,7 @@ function stripUnsupportedSchemaFields(schema: Record<string, unknown>): Record<s
 }
 ```
 
-### Bug 3: model 字段位置混乱 (`a58e9ff`, `fadd43e`)
+### Bug 3: model 字段位置混乱 (`8918917`, `655ca5c`)
 
 开发者在调试 404 错误时，尝试在请求体中添加 `model` 字段，但这导致了新的错误。
 
@@ -208,11 +208,11 @@ function sanitizeForGemini(schema: unknown): unknown {
 
 | Commit | 描述 |
 |--------|------|
-| `84c50a7` | **架构重写**：原生 fetch + 手动格式转换 |
-| `3b7b167` | 初始 JSON Schema 过滤（7 字段） |
-| `a58e9ff` | （错误尝试）添加 model 到请求体 |
-| `fadd43e` | 移除 model 字段 |
-| `af7af50` | 扩展过滤字段（40+ 字段） |
+| `cf2675c` | **架构重写**：原生 fetch + 手动格式转换 |
+| `f164a4a` | 初始 JSON Schema 过滤（7 字段） |
+| `8918917` | （错误尝试）添加 model 到请求体 |
+| `655ca5c` | 移除 model 字段 |
+| `e5e8bea` | 扩展过滤字段（40+ 字段） |
 
 ## 用户影响
 
@@ -238,7 +238,7 @@ function sanitizeForGemini(schema: unknown): unknown {
 
 ### 3. 迭代调试需要系统性
 
-commits `a58e9ff` 和 `fadd43e` 显示了盲目尝试的问题。应该先理解 API 契约，再进行修改。
+commits `8918917` 和 `655ca5c` 显示了盲目尝试的问题。应该先理解 API 契约，再进行修改。
 
 **行动项**: 建立 API 集成的调试 checklist。
 

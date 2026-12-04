@@ -33,8 +33,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-17 03:55 | 首次修复：为 iPhone Mirroring 文本输入增加特殊支持，支持 `bundle` / `ref` / `input_method`，并尝试使用前台剪贴板粘贴兜底 | `6a30f5d3` |
-| 2026-05-17 04:27 | 主要修复：引入 physical key events，按当前键盘布局生成真实按键序列，替代对 iPhone Mirroring 不稳定的剪贴板方案 | `ced7e2e6` |
+| 2026-05-17 03:55 | 首次修复：为 iPhone Mirroring 文本输入增加特殊支持，支持 `bundle` / `ref` / `input_method`，并尝试使用前台剪贴板粘贴兜底 | `24546332` |
+| 2026-05-17 04:27 | 主要修复：引入 physical key events，按当前键盘布局生成真实按键序列，替代对 iPhone Mirroring 不稳定的剪贴板方案 | `0fce3adb` |
 
 ## 根因分析
 
@@ -474,8 +474,8 @@ inputSchema: {
 
 | Commit | 描述 |
 |--------|------|
-| `6a30f5d3` | fix(computer-use): support iPhone Mirroring text input |
-| `ced7e2e6` | fix(computer-use): type text with physical key events |
+| `24546332` | fix(computer-use): support iPhone Mirroring text input |
+| `0fce3adb` | fix(computer-use): type text with physical key events |
 
 ## 用户影响
 

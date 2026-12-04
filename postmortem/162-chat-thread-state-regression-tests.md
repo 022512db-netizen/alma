@@ -28,8 +28,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-22 16:33 | 提取并锁定线程状态协调核心：`decideSnapshotApplication` 与 `isGenuineEntryFetch`，覆盖 A1/A2/A4/A5/E2 等历史回归场景 | `422216d9` |
-| 2026-07-22 16:53 | 提取并锁定实时事件门控函数：`isTurnCompletionTransition`、`isInActivePath`、`filterSubagentsByParentMessage`、`shouldApplyStreamingMessageUpdate`，覆盖 PM-012/013/025/029/034 | `51eb58b5` |
+| 2026-07-22 16:33 | 提取并锁定线程状态协调核心：`decideSnapshotApplication` 与 `isGenuineEntryFetch`，覆盖 A1/A2/A4/A5/E2 等历史回归场景 | `44d038d7` |
+| 2026-07-22 16:53 | 提取并锁定实时事件门控函数：`isTurnCompletionTransition`、`isInActivePath`、`filterSubagentsByParentMessage`、`shouldApplyStreamingMessageUpdate`，覆盖 PM-012/013/025/029/034 | `f52e2894` |
 
 ## 根因分析
 
@@ -230,8 +230,8 @@ export function shouldApplyStreamingMessageUpdate(criteria: {
 
 | Commit | 描述 |
 |--------|------|
-| `422216d9` | **主要修复**：提取快照合并决策 `decideSnapshotApplication` 与 `isGenuineEntryFetch`，添加 14 个回归测试，覆盖 A1、A2、A4/A5、E2 等历史场景 |
-| `51eb58b5` | **主要修复**：提取实时事件门控函数（完成判断、活跃路径、子代理过滤、流式更新条件），添加 25 个回归测试，锁定 PM-012/013/025/029/034 不再发生 |
+| `44d038d7` | **主要修复**：提取快照合并决策 `decideSnapshotApplication` 与 `isGenuineEntryFetch`，添加 14 个回归测试，覆盖 A1、A2、A4/A5、E2 等历史场景 |
+| `f52e2894` | **主要修复**：提取实时事件门控函数（完成判断、活跃路径、子代理过滤、流式更新条件），添加 25 个回归测试，锁定 PM-012/013/025/029/034 不再发生 |
 
 ## 用户影响
 

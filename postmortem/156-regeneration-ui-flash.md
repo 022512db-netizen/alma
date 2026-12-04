@@ -19,8 +19,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-18 01:57 | 修复 VanishGuard 误恢复重试中的旧消息，引入重试豁免标记和 slot 替换的 pathDropped 记录 | `1ac507ca` |
-| 2026-07-18 14:53 | 修复空闲线程上的无意义 stopGeneration 调用导致的闪烁，在重试前仅当线程正在生成时才调用 stop | `6f54f0de` |
+| 2026-07-18 01:57 | 修复 VanishGuard 误恢复重试中的旧消息，引入重试豁免标记和 slot 替换的 pathDropped 记录 | `06cc12be` |
+| 2026-07-18 14:53 | 修复空闲线程上的无意义 stopGeneration 调用导致的闪烁，在重试前仅当线程正在生成时才调用 stop | `14112c74` |
 
 ## 根因分析
 
@@ -28,7 +28,7 @@
 
 **文件**: `src/components/ChatMessageCard.tsx`
 
-**问题**：`retryAssistantMessage` 和 `retryFromConversationEnd` 两个重试回调在执行前无条件调用了 `chatThreadManager.stopGeneration(threadId)`。即使线程当前处于空闲（IDLE）状态，服务端的 stop 处理程序仍会广播 `thread_generating:false`——这是为解除陈旧“停止”按钮而故意设计的语义（参见 `d0ede66b`）。该广播大约在重试开始后 50ms 到达 Chat 组件的 completion handler，导致其错误地将 `retryingMessageId` 清空，使刚才因重试而隐藏的消息重新显示出来，直至几秒后新版本真正抵达，造成“消失-闪回-再次消失”的视觉跳变。
+**问题**：`retryAssistantMessage` 和 `retryFromConversationEnd` 两个重试回调在执行前无条件调用了 `chatThreadManager.stopGeneration(threadId)`。即使线程当前处于空闲（IDLE）状态，服务端的 stop 处理程序仍会广播 `thread_generating:false`——这是为解除陈旧“停止”按钮而故意设计的语义（参见 `ba6de015`）。该广播大约在重试开始后 50ms 到达 Chat 组件的 completion handler，导致其错误地将 `retryingMessageId` 清空，使刚才因重试而隐藏的消息重新显示出来，直至几秒后新版本真正抵达，造成“消失-闪回-再次消失”的视觉跳变。
 
 ```typescript
 // 问题代码 (retryAssistantMessage 和 retryFromConversationEnd 内均有)
@@ -123,8 +123,8 @@ if (!messageStillExists) {
 
 | Commit | 描述 |
 |--------|------|
-| `1ac507ca` | 修复 VanishGuard 在重试时恢复旧消息的闪烁问题：引入 pendingReplacements 和 pathDropped 豁免逻辑，完善 slot 替换时的记录 |
-| `6f54f0de` | 修复空闲线程上无意义的 stopGeneration 调用导致的重试状态清除：重试前仅在线程生成中时才调用 stopGeneration |
+| `06cc12be` | 修复 VanishGuard 在重试时恢复旧消息的闪烁问题：引入 pendingReplacements 和 pathDropped 豁免逻辑，完善 slot 替换时的记录 |
+| `14112c74` | 修复空闲线程上无意义的 stopGeneration 调用导致的重试状态清除：重试前仅在线程生成中时才调用 stopGeneration |
 
 ## 用户影响
 

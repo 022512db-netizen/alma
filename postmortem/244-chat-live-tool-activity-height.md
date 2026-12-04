@@ -26,15 +26,15 @@
 
 两个修复提交共同完成了两层治理：
 
-1. `929942bb` 引入 `useLiveHeightFloor`，保证流式消息和子代理卡片在活动期间只增不减；
-2. `0f98cf8b` 从内容模型上消除流式期间的大幅收缩，使活动轨道在 live 状态变为完整时间线，只追加不替换，同时让高度 floor 观察真实内容元素，并限制最大空白高度。
+1. `b33357b1` 引入 `useLiveHeightFloor`，保证流式消息和子代理卡片在活动期间只增不减；
+2. `8a2ff58b` 从内容模型上消除流式期间的大幅收缩，使活动轨道在 live 状态变为完整时间线，只追加不替换，同时让高度 floor 观察真实内容元素，并限制最大空白高度。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-16 13:44 | 第一次修复：实时工具活动不再导致线程上下跳动 | `929942bb` |
-| 2026-09-16 14:04 | 第二次修复：实时工具活动在回合中不再收缩，长思考后不再空白或跳动 | `0f98cf8b` |
+| 2026-09-16 13:44 | 第一次修复：实时工具活动不再导致线程上下跳动 | `b33357b1` |
+| 2026-09-16 14:04 | 第二次修复：实时工具活动在回合中不再收缩，长思考后不再空白或跳动 | `8a2ff58b` |
 
 ## 根因分析
 
@@ -247,8 +247,8 @@ useLiveHeightFloor(
 
 | Commit | 描述 |
 |--------|------|
-| `929942bb` | fix(chat): live tool activity no longer bounces the thread up and down |
-| `0f98cf8b` | fix(chat): live tool activity never shrinks mid-turn, so a long thought no longer blanks or jumps the thread |
+| `b33357b1` | fix(chat): live tool activity no longer bounces the thread up and down |
+| `8a2ff58b` | fix(chat): live tool activity never shrinks mid-turn, so a long thought no longer blanks or jumps the thread |
 
 ## 用户影响
 

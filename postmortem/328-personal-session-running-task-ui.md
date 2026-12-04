@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 21:28:44 | fix(ios): session chip never fails silently (#455) | `52b4d62b` |
-| 2026-11-04 21:28:59 | fix(personal): running tasks list shows the herdr chats Alma follows (#453) | `dd3cf2f0` |
+| 2026-11-04 21:28:44 | fix(ios): session chip never fails silently (#455) | `938392d0` |
+| 2026-11-04 21:28:59 | fix(personal): running tasks list shows the herdr chats Alma follows (#453) | `e5c7371d` |
 
 ## 根因分析
 
@@ -248,8 +248,8 @@ func isGone(_ id: String?) -> Bool { id.map(gone.contains) ?? false }
 
 | Commit | 描述 |
 |--------|------|
-| `dd3cf2f0` | fix(personal): running tasks list shows the herdr chats Alma follows (#453) |
-| `52b4d62b` | fix(ios): session chip never fails silently (#455) |
+| `e5c7371d` | fix(personal): running tasks list shows the herdr chats Alma follows (#453) |
+| `938392d0` | fix(ios): session chip never fails silently (#455) |
 
 ## 用户影响
 

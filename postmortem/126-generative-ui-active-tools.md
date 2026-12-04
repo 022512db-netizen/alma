@@ -7,13 +7,13 @@
 | **事故 ID** | PM-126 |
 | **严重级别** | P2 - 中（功能完全失效但无崩溃，长期未被发现） |
 | **影响范围** | 所有依赖 AI 主动调用 widgetRenderer / pieChart / barChart / widgetReadme 的对话 |
-| **引入时间** | 2026-03-20 06:05 (`2b128f8a`) |
+| **引入时间** | 2026-03-20 06:05 (`ac4064f3`) |
 | **发现时间** | 2026-05-09（约 50 天后） |
-| **修复 Commit** | (首次) `electron/server.ts:13513-13521`；(补丁) `80659b5e` `electron/server.ts:14361-14373` |
+| **修复 Commit** | (首次) `electron/server.ts:13513-13521`；(补丁) `66152976` `electron/server.ts:14361-14373` |
 
 ## 事故描述
 
-`feat: add generative UI system for interactive visualizations in chat` (`7aef3a35`, 3/15) 引入的 widget 系统在初次提交时工作正常，作者本人测试通过。**5 天后** `feat: add managed agent crew orchestration` (`2b128f8a`, 3/20) 在重构 skill 工具注入逻辑时，**附带**让 widget 工具在主聊天路径上不再被 LLM 看见。
+`feat: add generative UI system for interactive visualizations in chat` (`ab00be05`, 3/15) 引入的 widget 系统在初次提交时工作正常，作者本人测试通过。**5 天后** `feat: add managed agent crew orchestration` (`ac4064f3`, 3/20) 在重构 skill 工具注入逻辑时，**附带**让 widget 工具在主聊天路径上不再被 LLM 看见。
 
 直到 5/9 用户尝试使用相关功能才发现失效。期间近 50 天 generative UI 在主聊天路径上**完全没工作过**，但因为是「AI 主动选用」的工具而非用户显式触发，没有报错、没有日志、没有用户投诉。
 
@@ -21,20 +21,20 @@
 
 | 日期 | 事件 | Commit |
 |------|------|--------|
-| 2026-01-08 | 主聊天路径迁移到 `resolveAllAvailableTools` + `activeTools` 过滤（让 ToolSearch 能动态激活工具） | `ba5ea1da` |
-| 2026-02-28 | always-inject skills 机制上线（`skill-search` 等始终注入） | `fd41c826` |
-| 2026-03-15 00:32 | **加 generative UI**。widget 工具自动注入只写在 legacy `resolveToolSelection` 里；主聊天路径靠「skill 一选就灌全部 built-in 工具」隐式带出 widget。**测试通过**。 | `7aef3a35` |
-| 2026-03-20 06:05 | **管理代理 crew 重构**。把「灌全部 built-in」砍成「Bash + Skill + skill.allowedTools」。widget 不属于任何 skill 的 allowedTools，从此对 LLM 不可见。 | `2b128f8a` |
+| 2026-01-08 | 主聊天路径迁移到 `resolveAllAvailableTools` + `activeTools` 过滤（让 ToolSearch 能动态激活工具） | `c2cd2452` |
+| 2026-02-28 | always-inject skills 机制上线（`skill-search` 等始终注入） | `1bfe7ebe` |
+| 2026-03-15 00:32 | **加 generative UI**。widget 工具自动注入只写在 legacy `resolveToolSelection` 里；主聊天路径靠「skill 一选就灌全部 built-in 工具」隐式带出 widget。**测试通过**。 | `ab00be05` |
+| 2026-03-20 06:05 | **管理代理 crew 重构**。把「灌全部 built-in」砍成「Bash + Skill + skill.allowedTools」。widget 不属于任何 skill 的 allowedTools，从此对 LLM 不可见。 | `ac4064f3` |
 | 2026-05-09 | 用户发现 generative UI 长期不工作 | — |
 
 ## 根因分析
 
 ### 1. 隐式依赖：widget 工具 ↔ 「灌全部 built-in」
 
-3/15 的 `7aef3a35` 让 widget 工作的机制非常隐蔽：
+3/15 的 `ab00be05` 让 widget 工作的机制非常隐蔽：
 
 ```ts
-// 7aef3a35:server.ts:12214
+// ab00be05:server.ts:12214
 if (effectiveSkillIds.length > 0) {
     if (!opts?.noTools && (!provider || provider.type !== 'acp')) {
         for (const tool of Object.keys(builtInTools)) {  // ← 全部 built-in，包括 widget 4 件套
@@ -44,13 +44,13 @@ if (effectiveSkillIds.length > 0) {
 }
 ```
 
-加上 `fd41c826` 的 always-inject skills 让 `effectiveSkillIds.length > 0` 在每次会话都成立，这个分支稳定触发，widget 4 件套（`widgetReadme / widgetRenderer / pieChart / barChart`）随着「全部 built-in」被一并灌进 `effectiveToolKeys` → 进入 `activeToolsSet` → LLM 可见。
+加上 `1bfe7ebe` 的 always-inject skills 让 `effectiveSkillIds.length > 0` 在每次会话都成立，这个分支稳定触发，widget 4 件套（`widgetReadme / widgetRenderer / pieChart / barChart`）随着「全部 built-in」被一并灌进 `effectiveToolKeys` → 进入 `activeToolsSet` → LLM 可见。
 
 **这条依赖链没有任何代码或注释标记。** widget 工具自身的注册地（`builtInTools.ts:99-102`）和 `resolveToolSelection` 里的 auto-inject（`server.ts:7837`）都没说「主聊天路径靠 skill 自动灌 built-in 来带出我」。
 
 ### 2. 重构时砍掉了"看似冗余"的代码
 
-`2b128f8a` 的改动：
+`ac4064f3` 的改动：
 
 ```ts
 // 旧
@@ -77,11 +77,11 @@ console.log('[Skills] Auto-injected skill-required tools:', Array.from(skillRequ
 
 ### 3. commit message 没有体现语义改动
 
-`2b128f8a` 的标题：`feat: add managed agent crew orchestration`。看标题完全猜不到这是个 tool-resolution 的语义改动。code review 时按「agent crew 新功能」的角度看，不会去审 `effectiveToolKeys` 注入策略。
+`ac4064f3` 的标题：`feat: add managed agent crew orchestration`。看标题完全猜不到这是个 tool-resolution 的语义改动。code review 时按「agent crew 新功能」的角度看，不会去审 `effectiveToolKeys` 注入策略。
 
 ### 4. 端到端测试缺失
 
-`7aef3a35` 提交了 89 个测试，覆盖：
+`ab00be05` 提交了 89 个测试，覆盖：
 - registry（注册 / 查找 / 清空）
 - document assembly（HTML 拼接、morphdom diff）
 - charts（PieChart / BarChart 渲染）
@@ -118,9 +118,9 @@ if (effectiveToolKeys.length > 0) {
 | `server.ts:13513-13521` | 进入 `resolveAllAvailableTools` 分支（非 ACP / 非 noTools） | 用 `effectiveToolKeys + ToolSearch + widget×4` 初始化 `initialActiveTools`（**首次修复点**） |
 | `server.ts:14361-14365` | `effectiveSkillIds.length > 0` 之后的 skill auto-inject 收尾 | 用 `effectiveToolKeys + ToolSearch` **完全重建** `initialActiveTools`（**漏修点**） |
 
-由于 always-inject skills（`fd41c826`）让 `effectiveSkillIds.length > 0` 在每次会话都成立，第二处必跑、且**晚于**第一处执行 —— 它把第一处刚加的 4 个 widget 工具又抹掉了。结果是首次修复对用户**完全没生效**。
+由于 always-inject skills（`1bfe7ebe`）让 `effectiveSkillIds.length > 0` 在每次会话都成立，第二处必跑、且**晚于**第一处执行 —— 它把第一处刚加的 4 个 widget 工具又抹掉了。结果是首次修复对用户**完全没生效**。
 
-补丁（`80659b5e`）：在第二处也加上同样 4 行，并在注释里明确点名 PM-126：
+补丁（`66152976`）：在第二处也加上同样 4 行，并在注释里明确点名 PM-126：
 
 ```ts
 // electron/server.ts:14361-14373
@@ -149,7 +149,7 @@ if (initialActiveTools) {
 
 ### 立即行动项（由本次漏修触发）
 
-- [x] 补丁修第二处（`80659b5e`）
+- [x] 补丁修第二处（`66152976`）
 - [ ] **建立 `ALWAYS_ACTIVE_TOOLS` 常量**作为 single source of truth，所有 `activeToolsSet` 构造点都从同一个数组展开（替代散落 4 处的 `add('widgetReadme'/...)`）。这是预防措施长期项目 §2 的具体落地形式，现在已经从「nice to have」升级为「必须做」。
 - [ ] 在 `initialActiveTools` 写入处加 grep 注释 `// SOURCE-OF-TRUTH: see ALWAYS_ACTIVE_TOOLS` 或类似标记，未来加新 always-active 工具时能被搜到。
 - [ ] e2e 测试断言「主聊天路径上 widget 工具在 LLM 看到的 toolset 里」必须覆盖 **always-inject skills 启用的真实场景**（不能只测 `effectiveSkillIds.length === 0` 的退化路径）。
@@ -173,13 +173,13 @@ if (initialActiveTools) {
 
 ### 2. 重构时区分「全局共享代码」和「特定路径代码」
 
-`2b128f8a` 的收窄意图是给 sub-agent 用的，但代码段被主聊天复用。重构时应该先问「这段代码是给谁用的？砍了之后所有调用方都还能正常吗？」。
+`ac4064f3` 的收窄意图是给 sub-agent 用的，但代码段被主聊天复用。重构时应该先问「这段代码是给谁用的？砍了之后所有调用方都还能正常吗？」。
 
 **行动项**：tool-resolution 相关代码应该按调用方拆分（主聊天 vs sub-agent crew vs ACP vs REST），不要靠一个大 if 链共用。
 
 ### 3. commit message 要体现语义改动，哪怕是"附带"的
 
-`2b128f8a` 的标题是 `feat: add managed agent crew orchestration`，但实际改了主聊天的工具注入语义。这种「附带改动」必须在 commit body 里明说，否则 review 不到位、回溯定位也困难。
+`ac4064f3` 的标题是 `feat: add managed agent crew orchestration`，但实际改了主聊天的工具注入语义。这种「附带改动」必须在 commit body 里明说，否则 review 不到位、回溯定位也困难。
 
 **行动项**：commit message 规范里加一条「附带语义改动必须列在 body 里」。
 
@@ -221,7 +221,7 @@ widget 工具失效后没有任何报错或日志 —— LLM 不知道它们存�
 ## 引入此 bug 的 commit
 
 ```
-2b128f8a2a70e434aff61de1d14ae6b0377ccbb9
+ac4064f3cf6acbb32fe997a7fed3d33e8ec5025c
 Author: yetone <me@example.com>
 Date:   Fri Mar 20 06:05:09 2026 +0800
 

@@ -26,8 +26,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-11 00:52:19 | fix(prompt): close the escape clauses in the hygiene and acceptance rules | `c6e9d741` |
-| 2026-09-11 01:05:41 | fix(prompt): land the deliverable early, and measure reductions in the output | `6c5a4fbe` |
+| 2026-09-11 00:52:19 | fix(prompt): close the escape clauses in the hygiene and acceptance rules | `3b105ff2` |
+| 2026-09-11 01:05:41 | fix(prompt): land the deliverable early, and measure reductions in the output | `25a0c981` |
 
 ## 根因分析
 
@@ -121,7 +121,7 @@ LAND THE ANSWER EARLY — When a task names a file, a path, or an output that mu
 **问题**：旧验收规则没有明确要求对“抑制、移除、减少、不再出现”类标准测量真实输出量。模型在“抑制内部规则”任务中的实现方式是将每条规则拆分为逐行片段，造成验收器统计的分隔符数量不降反升；模型自己编写的测试只检查了“拆分支路”是否被执行，因此自测通过。也就是说，模型确认了自己的实现分支，而不是确认验收器真正关心的数值下降。
 
 ```typescript
-// 问题代码（c6e9d741 之后但 6c5a4fbe 之前的 ACCEPTANCE 段落局部）
+// 问题代码（3b105ff2 之后但 25a0c981 之前的 ACCEPTANCE 段落局部）
 ... So before you call it done, re-read the criterion and confirm the thing you measured is the thing it names. Where the task leaves a genuine ambiguity...
 ```
 
@@ -143,8 +143,8 @@ LAND THE ANSWER EARLY — When a task names a file, a path, or an output that mu
 
 | Commit | 描述 |
 |--------|------|
-| `c6e9d741` | fix(prompt): close the escape clauses in the hygiene and acceptance rules |
-| `6c5a4fbe` | fix(prompt): land the deliverable early, and measure reductions in the output |
+| `3b105ff2` | fix(prompt): close the escape clauses in the hygiene and acceptance rules |
+| `25a0c981` | fix(prompt): land the deliverable early, and measure reductions in the output |
 
 ## 用户影响
 

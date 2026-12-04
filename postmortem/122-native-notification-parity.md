@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-08 01:41 | 开发环境默认启用原生 NSWindow 通知路径，同时补充 QuartzCore 链接并修正通知堆叠步长 | `d01c7f88` |
-| 2026-05-08 02:41 | 完成原生通知与 BrowserWindow 路径的能力对齐，并将 macOS 生产默认切换为原生实现 | `d20ddfb4` |
+| 2026-05-08 01:41 | 开发环境默认启用原生 NSWindow 通知路径，同时补充 QuartzCore 链接并修正通知堆叠步长 | `6cf23bf3` |
+| 2026-05-08 02:41 | 完成原生通知与 BrowserWindow 路径的能力对齐，并将 macOS 生产默认切换为原生实现 | `12db6a09` |
 
 ## 根因分析
 
@@ -398,8 +398,8 @@ function shouldUseNativePath(): boolean {
 
 | Commit | 描述 |
 |--------|------|
-| `d01c7f88` | feat(notifications): default to native NSWindow path in dev |
-| `d20ddfb4` | feat(notifications): complete native parity, make it the default |
+| `6cf23bf3` | feat(notifications): default to native NSWindow path in dev |
+| `12db6a09` | feat(notifications): complete native parity, make it the default |
 
 ## 用户影响
 

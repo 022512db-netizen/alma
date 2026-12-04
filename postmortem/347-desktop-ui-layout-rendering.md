@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-08 10:27:07 | 修复窄窗口下主聊天列无法收缩、Dock 被推出屏幕的问题 | `b1591f59` |
-| 2026-11-08 10:27:11 | 修复编写器模型标签被剪裁而非省略号截断的问题 | `568e6933` |
-| 2026-11-08 10:27:13 | 修复消息图片被裁剪而非按列宽缩放的问题 | `3a638734` |
+| 2026-11-08 10:27:07 | 修复窄窗口下主聊天列无法收缩、Dock 被推出屏幕的问题 | `9f6ffb81` |
+| 2026-11-08 10:27:11 | 修复编写器模型标签被剪裁而非省略号截断的问题 | `caacb0d2` |
+| 2026-11-08 10:27:13 | 修复消息图片被裁剪而非按列宽缩放的问题 | `20a50744` |
 
 ## 根因分析
 
@@ -177,9 +177,9 @@ a.cgRevealFade(c, ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight(), cgRevCon
 
 | Commit | 描述 |
 |--------|------|
-| `3a638734` | fix(desktop-native): message images scale to the column width instead of being cropped |
-| `568e6933` | fix(desktop-native): composer model label truncates with an ellipsis instead of being clipped |
-| `b1591f59` | fix(desktop-native): narrow window shrinks the chat column instead of pushing the dock off-screen |
+| `20a50744` | fix(desktop-native): message images scale to the column width instead of being cropped |
+| `caacb0d2` | fix(desktop-native): composer model label truncates with an ellipsis instead of being clipped |
+| `9f6ffb81` | fix(desktop-native): narrow window shrinks the chat column instead of pushing the dock off-screen |
 
 ## 用户影响
 

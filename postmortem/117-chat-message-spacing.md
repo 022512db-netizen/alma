@@ -21,8 +21,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-27 23:21:37 +0800 | 第一阶段修复：统一消息项之间的纵向间距来源，移除分散的 `mt-*`/`mb-*`/`py-*` 规则 | `23882140` |
-| 2026-04-27 23:25:08 +0800 | 第二阶段修复：将统一后的间距从 16px 收紧到 8px，并同步消息列表外层 wrapper 间距 | `3893b7eb` |
+| 2026-04-27 23:21:37 +0800 | 第一阶段修复：统一消息项之间的纵向间距来源，移除分散的 `mt-*`/`mb-*`/`py-*` 规则 | `9291fbce` |
+| 2026-04-27 23:25:08 +0800 | 第二阶段修复：将统一后的间距从 16px 收紧到 8px，并同步消息列表外层 wrapper 间距 | `d337633c` |
 
 ## 根因分析
 
@@ -326,8 +326,8 @@ return (
 
 | Commit | 描述 |
 |--------|------|
-| `23882140` | fix(chat): unify vertical spacing between message items |
-| `3893b7eb` | fix(chat): tighten vertical spacing between message items |
+| `9291fbce` | fix(chat): unify vertical spacing between message items |
+| `d337633c` | fix(chat): tighten vertical spacing between message items |
 
 ## 用户影响
 

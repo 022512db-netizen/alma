@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-15 15:56:08 | fix(chat): full-width tool cards, flat task card header without the grey patch or bottom seam | `ebb511f5` |
-| 2026-09-15 16:12:43 | fix(chat): task card header shares the inner activity row's geometry so icon, title and chevron line up | `c266de90` |
+| 2026-09-15 15:56:08 | fix(chat): full-width tool cards, flat task card header without the grey patch or bottom seam | `f5d5aee6` |
+| 2026-09-15 16:12:43 | fix(chat): task card header shares the inner activity row's geometry so icon, title and chevron line up | `a923bd29` |
 
 ## 根因分析
 
@@ -144,8 +144,8 @@ className="group flex w-full min-w-[300px] items-center gap-2 rounded-lg -ml-2.5
 
 | Commit | 描述 |
 |--------|------|
-| `ebb511f5` | fix(chat): full-width tool cards, flat task card header without the grey patch or bottom seam |
-| `c266de90` | fix(chat): task card header shares the inner activity row's geometry so icon, title and chevron line up |
+| `f5d5aee6` | fix(chat): full-width tool cards, flat task card header without the grey patch or bottom seam |
+| `a923bd29` | fix(chat): task card header shares the inner activity row's geometry so icon, title and chevron line up |
 
 ## 用户影响
 

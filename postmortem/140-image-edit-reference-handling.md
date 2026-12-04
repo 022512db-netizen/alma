@@ -24,8 +24,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-06-06 17:57:54 +0800 | 修复多图编辑 multipart 字段名，使用 `image[]` 数组语法 | `9f8538eb` |
-| 2026-06-06 18:09:42 +0800 | 修复连续编辑场景，当前消息无图时回退使用历史图片作为编辑引用 | `769f52ce` |
+| 2026-06-06 17:57:54 +0800 | 修复多图编辑 multipart 字段名，使用 `image[]` 数组语法 | `c0d03aee` |
+| 2026-06-06 18:09:42 +0800 | 修复连续编辑场景，当前消息无图时回退使用历史图片作为编辑引用 | `42cc4ac9` |
 
 ## 根因分析
 
@@ -290,8 +290,8 @@ if (referenceImages.length === 0) {
 
 | Commit | 描述 |
 |--------|------|
-| `9f8538eb` | fix(image-gen): use image[] array syntax for multi-image edits |
-| `769f52ce` | fix(image-gen): fall back to history images as edit references |
+| `c0d03aee` | fix(image-gen): use image[] array syntax for multi-image edits |
+| `42cc4ac9` | fix(image-gen): fall back to history images as edit references |
 
 ## 用户影响
 

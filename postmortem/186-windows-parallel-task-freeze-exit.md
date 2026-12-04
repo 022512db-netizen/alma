@@ -24,10 +24,10 @@ Windows 版本在任务执行过程中经常无响应并自动退出。测试复
 
 **文件**: `electron/main.ts` + `electron/services/heapWatcher.ts`
 
-v0.0.804 排查 OOM 时（PM 时期的 `152c49b7`）加入了 heap watcher 诊断：每 250ms
+v0.0.804 排查 OOM 时（PM 时期的 `9699f524`）加入了 heap watcher 诊断：每 250ms
 轮询、**主进程堆超过 500MB 时同步执行 `v8.writeHeapSnapshot()`**、渲染进程
 working set 超过 500MB 时执行 `webContents.takeHeapSnapshot()`。当时的 OOM 根因
-（legacy 图片迁移一次性载入 4GB，`b3c46e46`）修掉之后，**这套诊断以最激进的参数
+（legacy 图片迁移一次性载入 4GB，`f822b948`）修掉之后，**这套诊断以最激进的参数
 留在了生产构建里**。
 
 - 写 heap snapshot 对目标进程是 stop-the-world：几百 MB 的堆要冻结数秒到数十秒，

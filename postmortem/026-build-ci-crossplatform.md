@@ -29,19 +29,19 @@
 
 | 时间 | 事件 |
 |------|------|
-| 2025-12-01 15:11 | `da374ad` 发现 Playwright 被打包进主 bundle 导致体积过大，将其外部化 |
-| 2025-12-03 12:58 | `da379ef` 发现 `pnpm publish` 命令错误执行了 npm 内置命令而非脚本 |
-| 2025-12-03 13:26 | `d6f65b2` 发现 CI 构建 job 缺少 contents write 权限导致无法上传 artifacts |
-| 2025-12-04 03:13 | `cf2fabe` 发现浅克隆导致 changelog 生成时 commit 列表为空 |
-| 2025-12-04 22:37 | `e3d86f6` 尝试添加平台特定 sqlite-vec 包作为直接依赖解决跨平台问题 |
-| 2025-12-04 22:40 | `89a5100` 回滚上述修复，发现方案不可行 |
-| 2025-12-04 23:01 | `7eb8cbd` 重新应用修复 |
-| 2025-12-05 00:32 | `e03bd9c` 发现真正根因是 pnpm 缓存跨架构污染，添加架构到缓存 key |
-| 2025-12-05 00:33 | `776ed2c` 再次回滚 sqlite-vec 平台包修复，确认缓存污染是根因 |
-| 2025-12-05 00:52 | `9965d79` 发现 electron-builder.yml 中硬编码架构列表导致产物覆盖 |
-| 2025-12-05 01:41 | `a5c4fae` 实现 macOS 双架构 latest-mac.yml 合并逻辑 |
-| 2025-12-07 17:35 | `8f23e33` 发现生产环境 devTools 未禁用，添加安全配置 |
-| 2025-12-07 19:36 | `99f3c85` 发现 Sentry DSN 在打包应用中无法读取，改用构建时注入 |
+| 2025-12-01 15:11 | `ac6705b` 发现 Playwright 被打包进主 bundle 导致体积过大，将其外部化 |
+| 2025-12-03 12:58 | `50633c1` 发现 `pnpm publish` 命令错误执行了 npm 内置命令而非脚本 |
+| 2025-12-03 13:26 | `8285521` 发现 CI 构建 job 缺少 contents write 权限导致无法上传 artifacts |
+| 2025-12-04 03:13 | `8bd99f0` 发现浅克隆导致 changelog 生成时 commit 列表为空 |
+| 2025-12-04 22:37 | `d78e842` 尝试添加平台特定 sqlite-vec 包作为直接依赖解决跨平台问题 |
+| 2025-12-04 22:40 | `9aa45e5` 回滚上述修复，发现方案不可行 |
+| 2025-12-04 23:01 | `cda6217` 重新应用修复 |
+| 2025-12-05 00:32 | `f18695b` 发现真正根因是 pnpm 缓存跨架构污染，添加架构到缓存 key |
+| 2025-12-05 00:33 | `1ad69d5` 再次回滚 sqlite-vec 平台包修复，确认缓存污染是根因 |
+| 2025-12-05 00:52 | `2046997` 发现 electron-builder.yml 中硬编码架构列表导致产物覆盖 |
+| 2025-12-05 01:41 | `b857260` 实现 macOS 双架构 latest-mac.yml 合并逻辑 |
+| 2025-12-07 17:35 | `10e9b5f` 发现生产环境 devTools 未禁用，添加安全配置 |
+| 2025-12-07 19:36 | `b40b385` 发现 Sentry DSN 在打包应用中无法读取，改用构建时注入 |
 
 ## 根因分析
 
@@ -54,7 +54,7 @@
 1. **electron-builder.yml 硬编码架构列表**：配置文件中指定了两个架构，导致每个构建 job 都尝试生成双架构产物：
 
 ```yaml
-# 错误配置 (9965d79 修复前)
+# 错误配置 (2046997 修复前)
 mac:
   target:
     - target: dmg
@@ -87,7 +87,7 @@ mac:
 **修复方案**：
 
 ```yaml
-# electron-builder.yml (9965d79)
+# electron-builder.yml (2046997)
 # 移除硬编码架构，由 CLI --arch 参数控制
 mac:
   target:
@@ -97,7 +97,7 @@ mac:
 ```
 
 ```yaml
-# release.yml (a5c4fae)
+# release.yml (b857260)
 # 分别下载到不同目录
 - name: Download macOS arm64 artifacts
   uses: actions/download-artifact@v4
@@ -157,7 +157,7 @@ mac:
       ${{ runner.os }}-pnpm-store-
 ```
 
-**修复方案** (`e03bd9c`)：
+**修复方案** (`f18695b`)：
 
 ```yaml
 # 添加架构到缓存 key
@@ -174,7 +174,7 @@ mac:
 
 **问题描述**：多个 CI 配置错误导致发布流程无法正常运行。
 
-**根本原因 3.1 - pnpm 命令错误** (`da379ef`)：
+**根本原因 3.1 - pnpm 命令错误** (`50633c1`)：
 
 ```yaml
 # 错误 - pnpm publish 执行的是 npm 内置发布命令
@@ -184,7 +184,7 @@ run: pnpm publish --${{ matrix.arch }}
 run: pnpm run publish -- --${{ matrix.arch }}
 ```
 
-**根本原因 3.2 - 权限不足** (`d6f65b2`)：
+**根本原因 3.2 - 权限不足** (`8285521`)：
 
 ```yaml
 # 修复前 - 缺少 contents write 权限
@@ -199,7 +199,7 @@ jobs:
       contents: write  # electron-builder 创建 release 和上传 artifacts 所需
 ```
 
-**根本原因 3.3 - 浅克隆导致 changelog 生成失败** (`cf2fabe`)：
+**根本原因 3.3 - 浅克隆导致 changelog 生成失败** (`8bd99f0`)：
 
 ```yaml
 # 修复前 - 默认浅克隆
@@ -237,7 +237,7 @@ fi
 const SENTRY_DSN = process.env.SENTRY_DSN;  // 打包后始终为 undefined
 ```
 
-**修复方案** (`99f3c85`)：
+**修复方案** (`b40b385`)：
 
 ```typescript
 // electron.vite.config.ts - 构建时注入
@@ -271,7 +271,7 @@ const mainWindow = new BrowserWindow({
 });
 ```
 
-**修复方案** (`8f23e33`)：
+**修复方案** (`10e9b5f`)：
 
 ```typescript
 // 修复后 - 生产环境禁用 devTools
@@ -302,7 +302,7 @@ build: {
 },
 ```
 
-**修复方案** (`da374ad`)：
+**修复方案** (`ac6705b`)：
 
 ```typescript
 // 修复后 - 将 Playwright 外部化

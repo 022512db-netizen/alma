@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-19 04:12:14 | 第一次修复：轮次结束后仍有后台代理运行时，不再显示“已完成”状态 | `1c11b3b7` |
-| 2026-09-19 05:04:43 | 第二次修复：后台代理在轮次结束后保留实时转录，Bash 输出走独立子代理路由 | `a0143789` |
+| 2026-09-19 04:12:14 | 第一次修复：轮次结束后仍有后台代理运行时，不再显示“已完成”状态 | `cfbb3a3b` |
+| 2026-09-19 05:04:43 | 第二次修复：后台代理在轮次结束后保留实时转录，Bash 输出走独立子代理路由 | `1f492e9e` |
 
 ## 根因分析
 
@@ -297,8 +297,8 @@ private purgeSubagentAccumulators(threadId: string): void {
 
 | Commit | 描述 |
 |--------|------|
-| `1c11b3b7` | fix(chat): a turn with agents still running in the background is not "done" |
-| `a0143789` | fix(chat): background agents keep their live transcript after the turn ends |
+| `cfbb3a3b` | fix(chat): a turn with agents still running in the background is not "done" |
+| `1f492e9e` | fix(chat): background agents keep their live transcript after the turn ends |
 
 ## 用户影响
 

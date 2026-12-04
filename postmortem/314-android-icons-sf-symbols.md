@@ -30,11 +30,11 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 04:27 | fix(android): agent pane title chevron matches iOS size | `9982cbb6` |
-| 2026-11-03 04:36 | fix(android): vertical chevrons render at SF Symbols' width | `86613666` |
-| 2026-11-03 07:20 | fix(android): the suggestion bar's sparkles are SF's three solid stars | `5b614511` |
-| 2026-11-03 08:03 | fix(android): the send button's bold arrow and bright rim match iOS 26 | `0d6dfc34` |
-| 2026-11-03 08:09 | fix(android): SF-proportioned checkmark; connection log rows keep iOS's plain-list height | `c9c69b38` |
+| 2026-11-03 04:27 | fix(android): agent pane title chevron matches iOS size | `67617576` |
+| 2026-11-03 04:36 | fix(android): vertical chevrons render at SF Symbols' width | `bbaa0088` |
+| 2026-11-03 07:20 | fix(android): the suggestion bar's sparkles are SF's three solid stars | `00ac7165` |
+| 2026-11-03 08:03 | fix(android): the send button's bold arrow and bright rim match iOS 26 | `aed7765c` |
+| 2026-11-03 08:09 | fix(android): SF-proportioned checkmark; connection log rows keep iOS's plain-list height | `f70b95c2` |
 
 ## 根因分析
 
@@ -143,10 +143,10 @@ horizontalArrangement = Arrangement.spacedBy(4.dp),
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/agents/AgentPaneView.kt`、`design/Sym.kt`
 
-**问题**：SF 的 `chevron.down`/`chevron.up` 在其 point size 下，实际 ink 宽度比 point size 宽（8pt bold 下为 8.7×5pt，caption2 bold 下为 12×7pt）。而 Lucide 的 chevron 只占其画布宽度的一半。Android 端的 `Sym()` 此前对所有非圆形图标统一使用 `SYM_CANVAS = 1.35f`，这导致垂直 chevron 渲染出来太小。第一次修复 `9982cbb6` 使用了硬编码 `17.dp` + `Modifier.width(16.dp)` 的临时方案，但没有解决根因。
+**问题**：SF 的 `chevron.down`/`chevron.up` 在其 point size 下，实际 ink 宽度比 point size 宽（8pt bold 下为 8.7×5pt，caption2 bold 下为 12×7pt）。而 Lucide 的 chevron 只占其画布宽度的一半。Android 端的 `Sym()` 此前对所有非圆形图标统一使用 `SYM_CANVAS = 1.35f`，这导致垂直 chevron 渲染出来太小。第一次修复 `67617576` 使用了硬编码 `17.dp` + `Modifier.width(16.dp)` 的临时方案，但没有解决根因。
 
 ```kotlin
-// 问题代码（9982cbb6 临时修复前）
+// 问题代码（67617576 临时修复前）
 if (pane.canRestart) Sym("chevron.down", IosFont.caption2.bold, Theme.Text.tertiary)
 ```
 
@@ -160,7 +160,7 @@ if (pane.canRestart) Sym("chevron.down", 17.dp, Theme.Text.tertiary, Modifier.wi
 Modifier.requiredSize(size * if (isCircleGlyph(name)) SYM_CANVAS_CIRCLE else SYM_CANVAS)
 ```
 
-**修复**：`86613666` 将临时硬编码撤回，并在 `Sym.kt` 中为垂直 chevron 引入独立画布倍率 `SYM_CANVAS_VCHEVRON = 2.15f`，系统性解决该字形绘制宽度问题。
+**修复**：`bbaa0088` 将临时硬编码撤回，并在 `Sym.kt` 中为垂直 chevron 引入独立画布倍率 `SYM_CANVAS_VCHEVRON = 2.15f`，系统性解决该字形绘制宽度问题。
 
 ```kotlin
 // 修复代码

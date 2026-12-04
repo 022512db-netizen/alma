@@ -26,9 +26,9 @@ Shell 工具在不同环境下无法正确找到 alma CLI 命令，导致 Bash �
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 02-11 17:33:56 | 修复 PATH 配置，添加多个 alma 目录 | `276f1fa` |
-| 02-11 17:34:32 | 传递 ALMA_API_URL 环境变量 | `52a972b` |
-| 02-11 17:41:15 | 修复 ESM 模块中的 __dirname 问题 | `f5f2d19` |
+| 02-11 17:33:56 | 修复 PATH 配置，添加多个 alma 目录 | `f2f1e75` |
+| 02-11 17:34:32 | 传递 ALMA_API_URL 环境变量 | `bb710f7` |
+| 02-11 17:41:15 | 修复 ESM 模块中的 __dirname 问题 | `221b4ae` |
 
 ## 根因分析
 
@@ -146,9 +146,9 @@ const relativePath = path.resolve(currentModulePath, '..', '..', 'bin');
 
 | Commit | 描述 |
 |--------|------|
-| `276f1fa` | 修复 PATH 环境变量，添加多个 alma CLI 搜索路径 |
-| `52a972b` | 传递 ALMA_API_URL 环境变量给子进程 |
-| `f5f2d19` | 修复 ES 模块中的路径解析问题 |
+| `f2f1e75` | 修复 PATH 环境变量，添加多个 alma CLI 搜索路径 |
+| `bb710f7` | 传递 ALMA_API_URL 环境变量给子进程 |
+| `221b4ae` | 修复 ES 模块中的路径解析问题 |
 
 ## 用户影响
 

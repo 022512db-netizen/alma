@@ -25,17 +25,17 @@
 
 | 时间 | 事件 |
 |------|------|
-| 2025-12-04 06:19 | `66c0b70` 发现首条消息无法触发记忆提取的问题并修复 |
-| 2025-12-04 06:39 | `88dc591` 引入 LLM 驱动的去重机制，替换基于阈值的简单去重 |
-| 2025-12-04 14:10 | `0fc4944` 发现打包应用中 sqlite-vec 无法加载，实现自定义路径解析器 |
-| 2025-12-04 17:42 | `89dd0ff` 发现 sqlite-vec 包名格式错误（使用了 `macos/aarch64` 而非 `darwin/arm64`） |
-| 2025-12-04 18:19 | `7a6fc1a` 优化记忆提取 prompt，避免提取无关信息 |
-| 2025-12-04 22:11 | `21867d6` 增强 sqlite-vec 错误处理和诊断，添加 macOS entitlements |
-| 2025-12-05 23:37 | `2653c57` 修复从 null 切换嵌入模型时无法触发重建的问题 |
-| 2025-12-05 23:40 | `939b202` 修复切换不同维度嵌入模型时向量表维度不匹配问题 |
-| 2025-12-06 00:29 | `3ccb7ed` 改进搜索错误信息展示 |
-| 2025-12-06 00:39 | `78aff02` 修复重建 UI 状态管理问题 |
-| 2025-12-06 00:57 | `c3540bf` 修复重建状态无法跨设置窗口保持的问题 |
+| 2025-12-04 06:19 | `8581662` 发现首条消息无法触发记忆提取的问题并修复 |
+| 2025-12-04 06:39 | `44d8708` 引入 LLM 驱动的去重机制，替换基于阈值的简单去重 |
+| 2025-12-04 14:10 | `9481dc2` 发现打包应用中 sqlite-vec 无法加载，实现自定义路径解析器 |
+| 2025-12-04 17:42 | `139c8e3` 发现 sqlite-vec 包名格式错误（使用了 `macos/aarch64` 而非 `darwin/arm64`） |
+| 2025-12-04 18:19 | `ecdeb95` 优化记忆提取 prompt，避免提取无关信息 |
+| 2025-12-04 22:11 | `64b0648` 增强 sqlite-vec 错误处理和诊断，添加 macOS entitlements |
+| 2025-12-05 23:37 | `87c91cd` 修复从 null 切换嵌入模型时无法触发重建的问题 |
+| 2025-12-05 23:40 | `9ff8bd3` 修复切换不同维度嵌入模型时向量表维度不匹配问题 |
+| 2025-12-06 00:29 | `c9d8cae` 改进搜索错误信息展示 |
+| 2025-12-06 00:39 | `4ca4460` 修复重建 UI 状态管理问题 |
+| 2025-12-06 00:57 | `d4c3742` 修复重建状态无法跨设置窗口保持的问题 |
 
 ## 根因分析
 
@@ -50,12 +50,12 @@
 2. **包名格式错误**：代码中使用了错误的平台/架构命名：
 
 ```typescript
-// 错误的命名 (0fc4944 中的代码)
+// 错误的命名 (9481dc2 中的代码)
 const os = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'macos' : 'linux';
 const cpuArch = arch === 'arm64' ? 'aarch64' : 'x86_64';
 // 生成的包名: sqlite-vec-macos-aarch64 (不存在)
 
-// 正确的命名 (89dd0ff 修复后)
+// 正确的命名 (139c8e3 修复后)
 const os = platform === 'win32' ? 'windows' : platform;  // darwin, not macos
 const cpuArch = arch;  // arm64, not aarch64
 // 生成的包名: sqlite-vec-darwin-arm64 (正确)
@@ -64,7 +64,7 @@ const cpuArch = arch;  // arm64, not aarch64
 3. **缺少 macOS 代码签名 entitlements**：在 macOS hardened runtime 环境下，加载未签名的动态库需要特定的 entitlements：
 
 ```xml
-<!-- build/entitlements.mac.plist (21867d6 添加) -->
+<!-- build/entitlements.mac.plist (64b0648 添加) -->
 <key>com.apple.security.cs.disable-library-validation</key>
 <true/>
 <key>com.apple.security.cs.allow-dyld-environment-variables</key>
@@ -121,7 +121,7 @@ async rebuildAllEmbeddings(provider, onProgress) {
 }
 ```
 
-**修复方案** (`939b202`)：
+**修复方案** (`9ff8bd3`)：
 
 ```typescript
 async rebuildAllEmbeddings(provider, onProgress) {
@@ -158,7 +158,7 @@ const needsRebuild = storedEmbeddingModel !== null &&
     storedEmbeddingModel !== settings.memory.embeddingModel;
 ```
 
-**修复方案** (`2653c57`)：
+**修复方案** (`87c91cd`)：
 
 ```typescript
 // 正确的逻辑 - 当 storedModel 为 null 且有 memories 时也需要重建
@@ -180,7 +180,7 @@ const needsRebuild =
 this.summarizeAndStoreMemories(threadId, messages, model, provider, messageStorageId)
 ```
 
-**修复方案** (`66c0b70`)：
+**修复方案** (`8581662`)：
 
 ```typescript
 // 从数据库获取最新消息，包含刚保存的助手回复
@@ -207,7 +207,7 @@ if (existingMatches.length > 0) {
 }
 ```
 
-**修复方案** (`88dc591`)：两阶段 LLM 验证：
+**修复方案** (`44d8708`)：两阶段 LLM 验证：
 
 ```typescript
 // Stage 1: 向量搜索找候选
@@ -247,7 +247,7 @@ export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory management assistan
 1. Extract important information from the conversation...`;
 ```
 
-**修复方案** (`7a6fc1a`)：重写 prompt，添加明确的 DO/DON'T 示例：
+**修复方案** (`ecdeb95`)：重写 prompt，添加明确的 DO/DON'T 示例：
 
 ```typescript
 export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory management assistant...

@@ -29,14 +29,14 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-17 18:29 | 执行 AI SDK v6 → v7 主升级，适配大部分 breaking changes，但未覆盖所有非核心流程的调用点和运行时限制 | `263d0711` |
-| 2026-07-17 19:15 | 清理 deprecated v6 别名（`system`→`instructions` 等），修复 steer 重试丢失问题，但未审计到那些仍通过 `messages` 数组传递系统消息的隐藏调用 | `4fc548c3` |
-| 2026-07-17 23:15 | 修复因 v7 拒绝 `messages` 中包含 `role: 'system'` 条目而导致的工具助手静默失败，覆盖标题生成、记忆、Git 等 10+ 个场景 | `c925a5b2` |
-| 2026-07-18 15:48 | 删除与升级后的 `@ai-sdk/deepseek 3.0.11` 版本不匹配的旧补丁文件，恢复 CI 构建 | `48f7c15b` |
+| 2026-07-17 18:29 | 执行 AI SDK v6 → v7 主升级，适配大部分 breaking changes，但未覆盖所有非核心流程的调用点和运行时限制 | `ec154a03` |
+| 2026-07-17 19:15 | 清理 deprecated v6 别名（`system`→`instructions` 等），修复 steer 重试丢失问题，但未审计到那些仍通过 `messages` 数组传递系统消息的隐藏调用 | `a7825ef5` |
+| 2026-07-17 23:15 | 修复因 v7 拒绝 `messages` 中包含 `role: 'system'` 条目而导致的工具助手静默失败，覆盖标题生成、记忆、Git 等 10+ 个场景 | `92ebe798` |
+| 2026-07-18 15:48 | 删除与升级后的 `@ai-sdk/deepseek 3.0.11` 版本不匹配的旧补丁文件，恢复 CI 构建 | `84e675e9` |
 
 ## 根因分析
 
-### 核心问题：V7 主升级（`263d0711`）仅适配了主要聊天管线，未审计所有辅助 LLM 调用点
+### 核心问题：V7 主升级（`ec154a03`）仅适配了主要聊天管线，未审计所有辅助 LLM 调用点
 
 第一个 commit 正确修改了 `streamText`/`generateText` 中的 `maxTokens`→`maxOutputTokens`、`tool()` 泛型签名、token 使用统计结构、provider tool factory 名称等，并验证了主工具循环流式传输正常。然而，将 `system` 属性迁移为 `instructions` 的重构工作直到第二个 commit 才开始，且从未彻底扫描那些直接在 `messages` 参数中插入 `{ role: 'system', content: ... }` 的遗留代码。这导致两类连锁故障：
 
@@ -116,7 +116,7 @@ cachedInputTokens: totalUsage?.inputTokenDetails.cacheReadTokens,
 
 #### 5. Steer 功能在重试时丢失
 
-**文件**：`server.ts`（`4fc548c3` 修复）
+**文件**：`server.ts`（`a7825ef5` 修复）
 
 V7 重构 `onStepFinish` → `onStepEnd` 时，发现 steal 提示词快照（`messages`）是在重试逻辑外捕获的，导致 AI 在可恢复错误后重试时，先前已注入的 steering 消息没有被写入模型上下文（它们仍在 UI 中可见，但对模型无效）。此次将 steer 消息的排出逻辑扩展到基础快照中，确保重试时 steering 指令不丢失。
 
@@ -130,10 +130,10 @@ V7 重构 `onStepFinish` → `onStepEnd` 时，发现 steal 提示词快照（`m
 
 | Commit | 描述 |
 |--------|------|
-| `263d0711` | feat(deps): 执行 AI SDK v6 → v7 主升级，适配核心 API 的 breaking changes |
-| `4fc548c3` | refactor(ai): 迁移弃用别名（`system`→`instructions` 等），修复 steer 重试丢失，保留 steering 跨重试 |
-| `c925a5b2` | **关键修复**：将所有通过 `messages` 传递 system 消息的辅助调用点迁移至 `instructions`，添加 `allowSystemInMessages` 兼容开关，移除 Qwen 特殊分支 |
-| `48f7c15b` | fix(ci): 移除与新版 `@ai-sdk/deepseek` 不兼容的旧补丁，恢复 CI |
+| `ec154a03` | feat(deps): 执行 AI SDK v6 → v7 主升级，适配核心 API 的 breaking changes |
+| `a7825ef5` | refactor(ai): 迁移弃用别名（`system`→`instructions` 等），修复 steer 重试丢失，保留 steering 跨重试 |
+| `92ebe798` | **关键修复**：将所有通过 `messages` 传递 system 消息的辅助调用点迁移至 `instructions`，添加 `allowSystemInMessages` 兼容开关，移除 Qwen 特殊分支 |
+| `84e675e9` | fix(ci): 移除与新版 `@ai-sdk/deepseek` 不兼容的旧补丁，恢复 CI |
 
 ## 用户影响
 

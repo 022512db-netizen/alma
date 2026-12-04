@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-25 16:10 | 修复工具行在生成期间丢失命令/描述的问题 | `b9fdb3cc` |
-| 2026-09-25 17:43 | 修复文件夹按钮在线程中途获得工作区时未能即时显示的问题 | `513f7b1a` |
+| 2026-09-25 16:10 | 修复工具行在生成期间丢失命令/描述的问题 | `66cb52fa` |
+| 2026-09-25 17:43 | 修复文件夹按钮在线程中途获得工作区时未能即时显示的问题 | `a608b536` |
 
 ## 根因分析
 
@@ -142,8 +142,8 @@ case "tool_output_set":
 
 | Commit | 描述 |
 |--------|------|
-| `b9fdb3cc` | fix(ios): a tool row keeps its command/description while the thread is generating |
-| `513f7b1a` | fix(ios): the folder button appears as soon as a thread gets its workspace mid-turn |
+| `66cb52fa` | fix(ios): a tool row keeps its command/description while the thread is generating |
+| `a608b536` | fix(ios): the folder button appears as soon as a thread gets its workspace mid-turn |
 
 ## 用户影响
 

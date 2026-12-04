@@ -25,8 +25,8 @@ Strudel 实时编程模块存在两个影响视觉呈现的缺陷：
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-12 17:05 | 修复频谱画布模糊：使 backing store 匹配 display size × DPR | `bb2f9661` |
-| 2026-07-12 17:15 | 修复活动模式高亮：基于实际 DOM 文本节点和 Range 测量矩形 | `fca01dcf` |
+| 2026-07-12 17:05 | 修复频谱画布模糊：使 backing store 匹配 display size × DPR | `c12f6480` |
+| 2026-07-12 17:15 | 修复活动模式高亮：基于实际 DOM 文本节点和 Range 测量矩形 | `547a0623` |
 
 ## 根因分析
 
@@ -190,8 +190,8 @@ const drawIdle = () => {
 
 | Commit | 描述 |
 |--------|------|
-| `bb2f9661` | 修复频谱画布在高 DPI 下模糊：动态调整 backing store 尺寸并适配 devicePixelRatio |
-| `fca01dcf` | 修复活动模式高亮覆盖层的定位与重叠：基于 DOM Range 精确测量字形，按行合并矩形 |
+| `c12f6480` | 修复频谱画布在高 DPI 下模糊：动态调整 backing store 尺寸并适配 devicePixelRatio |
+| `547a0623` | 修复活动模式高亮覆盖层的定位与重叠：基于 DOM Range 精确测量字形，按行合并矩形 |
 
 ## 用户影响
 

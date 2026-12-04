@@ -26,10 +26,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-30 04:06:54 | 修复工作栏 Alma 打字动画 | `97607350` |
-| 2026-10-30 04:06:54 | 修复 Alma/Herdr 切换开关滑动与对齐 | `e0ce2151` |
-| 2026-10-30 04:09:50 | 修复侧边栏间距不一致 | `7037d57a` |
-| 2026-10-30 04:11:53 | 修复计算机菜单选择跳回 | `f72c1b37` |
+| 2026-10-30 04:06:54 | 修复工作栏 Alma 打字动画 | `f55d3ae6` |
+| 2026-10-30 04:06:54 | 修复 Alma/Herdr 切换开关滑动与对齐 | `b2deedb6` |
+| 2026-10-30 04:09:50 | 修复侧边栏间距不一致 | `b01eed05` |
+| 2026-10-30 04:11:53 | 修复计算机菜单选择跳回 | `2c53efb1` |
 
 ## 根因分析
 
@@ -183,10 +183,10 @@ useLayoutEffect(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `f72c1b37` | fix(herdr): picking This Mac in the computer menu no longer snaps back |
-| `7037d57a` | fix(herdr): even spacing between the host, project and first section lines |
-| `97607350` | fix(herdr): the working bar shows Alma typing, as on iOS |
-| `e0ce2151` | fix(herdr): the Alma/Herdr toggle slides across sidebars and stays put |
+| `2c53efb1` | fix(herdr): picking This Mac in the computer menu no longer snaps back |
+| `b01eed05` | fix(herdr): even spacing between the host, project and first section lines |
+| `f55d3ae6` | fix(herdr): the working bar shows Alma typing, as on iOS |
+| `b2deedb6` | fix(herdr): the Alma/Herdr toggle slides across sidebars and stays put |
 
 ## 用户影响
 

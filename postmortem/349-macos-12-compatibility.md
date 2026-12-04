@@ -26,8 +26,8 @@ desktop-native 版本将 Electron 用户在 macOS 12 上迁移到原生应用时
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-09 07:13:15 | 修复 desktop-native 在 macOS 12 上无法启动：可执行文件与捆绑 Node 声明为 macOS 13+ | `c34a7774` |
-| 2026-11-09 07:13:16 | 为 macOS 13+ 才可用的功能增加明确的不支持说明 | `d94e6ea1` |
+| 2026-11-09 07:13:15 | 修复 desktop-native 在 macOS 12 上无法启动：可执行文件与捆绑 Node 声明为 macOS 13+ | `265b8b16` |
+| 2026-11-09 07:13:16 | 为 macOS 13+ 才可用的功能增加明确的不支持说明 | `99b0140f` |
 
 ## 根因分析
 
@@ -147,7 +147,7 @@ func (p *packer) m12PinNode() error {
 **文件**: `desktop-native/cmd/almapack/m12_macos12.go`、`desktop-native/cmd/almapack/main.go`
 
 **问题**：
-在 `c34a7774` 之前，构建流程不会检查任何一个 Mach-O 是否要求比应用声明的 `LSMinimumSystemVersion` 更新的 macOS。因此 Go 1.27、Node 24、onnxruntime、Bun 等二进制会混入产物，而没有构建期拦截。
+在 `265b8b16` 之前，构建流程不会检查任何一个 Mach-O 是否要求比应用声明的 `LSMinimumSystemVersion` 更新的 macOS。因此 Go 1.27、Node 24、onnxruntime、Bun 等二进制会混入产物，而没有构建期拦截。
 
 **修复**：
 新增 `m12CheckMinOS()`，在构建后遍历所有 Mach-O，读取 `LC_BUILD_VERSION` / `LC_VERSION_MIN_MACOSX`，对需要比 `LSMinimumSystemVersion` 更高系统的 Mach-O 直接报错。可选二进制可以通过 `m12LateBinaries` 白名单免于失败，但必须满足“仅在功能使用时才加载”的要求。
@@ -416,8 +416,8 @@ openExternal(permPrivacyPaneURL("Privacy_Accessibility"))
 
 | Commit | 描述 |
 |--------|------|
-| `c34a7774` | 修复 desktop-native 在 macOS 12 上的启动问题：mygo 显式设置最低 macOS 版本；macOS 固定捆绑 Node 22；交叉构建设置 `npm_config_target`；新增 Mach-O 最低版本检查 |
-| `d94e6ea1` | 为要求 macOS 13+ 的可选功能增加明确的不支持说明：Bun、本地嵌入模型、Computer Use、隐私设置深链 |
+| `265b8b16` | 修复 desktop-native 在 macOS 12 上的启动问题：mygo 显式设置最低 macOS 版本；macOS 固定捆绑 Node 22；交叉构建设置 `npm_config_target`；新增 Mach-O 最低版本检查 |
+| `99b0140f` | 为要求 macOS 13+ 的可选功能增加明确的不支持说明：Bun、本地嵌入模型、Computer Use、隐私设置深链 |
 
 ## 用户影响
 

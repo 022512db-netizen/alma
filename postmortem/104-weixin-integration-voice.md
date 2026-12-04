@@ -20,9 +20,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-02 | feat(channels): add WeChat channel integration via weixin-agent-sdk (#273) | `ae489085` |
-| 2026-04-03 | feat(weixin): rewrite WeChat integration with direct API calls and full multimedia support | `58126102` |
-| 2026-04-03 | fix(weixin): send voice as MP3 file instead of raw OGG | `39c61dc4` |
+| 2026-04-02 | feat(channels): add WeChat channel integration via weixin-agent-sdk (#273) | `232ffc18` |
+| 2026-04-03 | feat(weixin): rewrite WeChat integration with direct API calls and full multimedia support | `2cf4d2ec` |
+| 2026-04-03 | fix(weixin): send voice as MP3 file instead of raw OGG | `c15e6286` |
 
 ## 根因分析
 
@@ -116,7 +116,7 @@ async start(): Promise<void> {
 ```
 
 **修复**：  
-在 `58126102` 中，团队移除了 `weixin-agent-sdk` 依赖，改为直接对接 iLink Bot API，并自行实现：
+在 `2cf4d2ec` 中，团队移除了 `weixin-agent-sdk` 依赖，改为直接对接 iLink Bot API，并自行实现：
 
 - 二维码获取与状态轮询；
 - 凭据持久化；
@@ -243,7 +243,7 @@ export interface WeixinMessageHandler {
 结果是初始桥接层只能勉强完成“文本转发”，对复杂消息支持不足。
 
 **修复**：  
-在 `58126102` 中，消息处理接口被重构为更贴合渠道语义的模型：
+在 `2cf4d2ec` 中，消息处理接口被重构为更贴合渠道语义的模型：
 
 ```typescript
 // 修复代码
@@ -314,7 +314,7 @@ const agent: Agent = {
 ```
 
 **修复**：  
-`58126102` 直接接管微信 API 后，新增了媒体下载、解密、MIME 推断等底层能力，从而支持真实微信消息结构。
+`2cf4d2ec` 直接接管微信 API 后，新增了媒体下载、解密、MIME 推断等底层能力，从而支持真实微信消息结构。
 
 ```typescript
 // 修复代码
@@ -411,7 +411,7 @@ async function downloadCdnMedia(media: CDNMedia | undefined, hexAesKey?: string)
 初始版本还曾移除过对系统前缀的注入，但没有从根本上解决“微信端需要纯文本输出”的问题。
 
 **修复**：  
-`58126102` 中新增 Markdown 转纯文本函数，并在微信渠道侧使用更适合该平台的输出格式。
+`2cf4d2ec` 中新增 Markdown 转纯文本函数，并在微信渠道侧使用更适合该平台的输出格式。
 
 ```typescript
 // 修复代码
@@ -438,7 +438,7 @@ function markdownToPlainText(md: string): string {
 **文件**: `electron/channels/weixin-bot.ts`
 
 **问题**：  
-微信集成在 `58126102` 中虽然实现了语音能力，但仍假设“音频缓冲写成 `.ogg` 文件后作为附件发送”足以满足用户侧播放体验。随后验证发现，更深层问题是：**iLink Bot API 并不真正支持出站 VOICE 类型**，即使接口返回 200，消息也可能被微信侧静默丢弃。  
+微信集成在 `2cf4d2ec` 中虽然实现了语音能力，但仍假设“音频缓冲写成 `.ogg` 文件后作为附件发送”足以满足用户侧播放体验。随后验证发现，更深层问题是：**iLink Bot API 并不真正支持出站 VOICE 类型**，即使接口返回 200，消息也可能被微信侧静默丢弃。  
 这属于典型的“第三方 API 返回成功但业务语义失败”问题。
 
 ```typescript
@@ -477,7 +477,7 @@ async sendVoiceMessage(toUserID: string, audioBuffer: Buffer): Promise<void> {
 ```
 
 **修复**：  
-在 `39c61dc4` 中，团队基于实际测试确认 VOICE 不可用后，改为将语音转换为 MP3 文件发送，无法转换时才回退为 OGG 文件。  
+在 `c15e6286` 中，团队基于实际测试确认 VOICE 不可用后，改为将语音转换为 MP3 文件发送，无法转换时才回退为 OGG 文件。  
 这次修复的关键不只是“换格式”，而是**承认并绕开平台限制**：不再尝试伪装成微信语音气泡，而是退化为用户可下载/可播放的音频文件。
 
 ```typescript
@@ -575,9 +575,9 @@ else mediaType = 3;
 
 | Commit | 描述 |
 |--------|------|
-| `ae489085` | feat(channels): add WeChat channel integration via weixin-agent-sdk (#273) |
-| `58126102` | feat(weixin): rewrite WeChat integration with direct API calls and full multimedia support |
-| `39c61dc4` | fix(weixin): send voice as MP3 file instead of raw OGG |
+| `232ffc18` | feat(channels): add WeChat channel integration via weixin-agent-sdk (#273) |
+| `2cf4d2ec` | feat(weixin): rewrite WeChat integration with direct API calls and full multimedia support |
+| `c15e6286` | fix(weixin): send voice as MP3 file instead of raw OGG |
 
 ## 用户影响
 

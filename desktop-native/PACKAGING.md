@@ -136,7 +136,7 @@ Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
 ### Server patches (x4, `cmd/almapack/x4_serverpatch.go`)
 
 The native app needs server routes Electron's main process did not need.
-Since 4a86e25f (2026-11-08) all of them are in origin/main's `electron/`,
+Since e53a5c9b (2026-11-08) all of them are in origin/main's `electron/`,
 and the patch files are gone: every `server-patches/SERIES` line is
 `- <marker>`. almapack builds the repo's own server (`pnpm build:server`
 when `bin/server.mjs` is missing or with `-rebuild-server`) and checks the
@@ -509,7 +509,7 @@ goes to `ALMA_SELFTEST_REPORT`.
 ## Verified (2026-11-05, x4)
 
 - **mac1:** gofmt is clean. `go vet` passes for `./cmd/almapack`, `./internal/nupdate` and `./internal/sidecar`, including with `GOOS=linux` and `GOOS=windows`. `go test` passes for the same three packages.
-- **mac1, darwin/arm64:** `almapack -repo <origin-5ab7ca64 checkout> -target darwin/arm64 -skip-feed -sign-dry-run`:
+- **mac1, darwin/arm64:** `almapack -repo <origin-6a4e6363 checkout> -target darwin/arm64 -skip-feed -sign-dry-run`:
   - All 8 server patches applied, and the server built.
   - CalTool, SimTool and HapticTool were built from source, are universal, and are staged in `alma-server/resources`. The `alma-server/caltool/CalTool.app` link resolves.
   - 23 items inherit the entitlements. `Info.plist` has `NSLocalNetworkUsageDescription`.
@@ -680,7 +680,7 @@ and its helpers copied verbatim. Logs are in `z1-out/e2e/`.
   zip-extracted folder updates by the directory swap, which assumes a
   per-user location.
 - `/api/update` is native-backed only on a server with
-  `electron/update-native-host.ts` (main since 4a86e25f); an older server keeps answering
+  `electron/update-native-host.ts` (main since e53a5c9b); an older server keeps answering
   from electron-updater (`unsupported` in a headless server).
 - An Electron install for all users (HKLM, Program Files) is taken over
   (fa6, `cmd/almapack/fa6_win.go`): the installer asks for elevation once,

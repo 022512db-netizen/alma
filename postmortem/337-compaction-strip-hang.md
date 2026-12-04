@@ -33,8 +33,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-06 16:55:08 +0800 | iOS 修复：错过 `context_compacted` 后 Compacting strip 不再挂起 | `e95f3c6c` |
-| 2026-11-06 16:55:08 +0800 | Android 修复：错过 `context_compacted` 后 Compacting strip 不再挂起 | `fea2eb17` |
+| 2026-11-06 16:55:08 +0800 | iOS 修复：错过 `context_compacted` 后 Compacting strip 不再挂起 | `6201d6ed` |
+| 2026-11-06 16:55:08 +0800 | Android 修复：错过 `context_compacted` 后 Compacting strip 不再挂起 | `69cba3ae` |
 
 ## 根因分析
 
@@ -405,8 +405,8 @@ func applyGeneratingSnapshot(_ data: JSONValue) {
 
 | Commit | 描述 |
 |--------|------|
-| `e95f3c6c` | fix(ios): the Compacting strip no longer hangs after a missed context_compacted |
-| `fea2eb17` | fix(android): the Compacting strip no longer hangs after a missed context_compacted |
+| `6201d6ed` | fix(ios): the Compacting strip no longer hangs after a missed context_compacted |
+| `69cba3ae` | fix(android): the Compacting strip no longer hangs after a missed context_compacted |
 
 ## 用户影响
 

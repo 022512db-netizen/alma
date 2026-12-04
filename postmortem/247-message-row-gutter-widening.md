@@ -15,14 +15,14 @@
 
 在该问题中，聊天消息阅读列的横向留白不足。原始实现中，消息行仅设置了 `pr-[15px]` 作为右侧滚动条安全距离，没有为左侧内容区提供额外的视觉留白。对用户来说，消息内容过于贴近侧边栏分隔线，右侧又与滚动条距离过近；当回复中包含长文本、代码块或表格时，阅读列显得非常拥挤。
 
-首次修复 `ceb93be6` 将左右两侧各增加 12px 的 gutter，使右侧 padding 从 `15px` 提升到 `27px`。但评估后仍然偏紧，随后 `d7ac1df6` 将左侧留白提高到 24px，右侧提升到 39px（24px + 15px 滚动条安全距离）。该问题属于纯 CSS/布局缺陷，不涉及数据泄漏、权限处理、消息存储或线程隔离。
+首次修复 `979b0d05` 将左右两侧各增加 12px 的 gutter，使右侧 padding 从 `15px` 提升到 `27px`。但评估后仍然偏紧，随后 `7c9bb3f7` 将左侧留白提高到 24px，右侧提升到 39px（24px + 15px 滚动条安全距离）。该问题属于纯 CSS/布局缺陷，不涉及数据泄漏、权限处理、消息存储或线程隔离。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-16 16:00:32 | 首次修复：消息行左右各增加 12px gutter | `ceb93be6` |
-| 2026-09-16 16:02:23 | 二次修复：左侧提高到 24px，右侧提高到 39px | `d7ac1df6` |
+| 2026-09-16 16:00:32 | 首次修复：消息行左右各增加 12px gutter | `979b0d05` |
+| 2026-09-16 16:02:23 | 二次修复：左侧提高到 24px，右侧提高到 39px | `7c9bb3f7` |
 
 ## 根因分析
 
@@ -39,23 +39,23 @@
 **问题**：消息行没有设置左侧 `pl-*`，右侧仅设置 `pr-[15px]`。该实现只解决了滚动条遮挡问题，但没有为用户消息卡片和复杂内容提供足够的阅读边距。
 
 ```typescript
-// 问题代码（ceb93be6 之前）
+// 问题代码（979b0d05 之前）
 // pr-[15px] keeps right-aligned user cards clear of the scrollbar,
 // matching the previous inset; the inset lives on each row.
 return (
     <div data-message-id={message.id} className="pb-2 pr-[15px]">
 ```
 
-**修复**：`ceb93be6` 先增加 12px 左右留白，右侧变为 `pr-[27px]`；随后 `d7ac1df6` 将左侧提高到 24px，右侧提高到 39px。
+**修复**：`979b0d05` 先增加 12px 左右留白，右侧变为 `pr-[27px]`；随后 `7c9bb3f7` 将左侧提高到 24px，右侧提高到 39px。
 
 ```typescript
-// ceb93be6 第一次修复
+// 979b0d05 第一次修复
 return (
     <div data-message-id={message.id} className="pb-2 pl-3 pr-[27px]">
 ```
 
 ```typescript
-// d7ac1df6 最终修复
+// 7c9bb3f7 最终修复
 // Row gutter: 24px on the left past the column's own pl-3, and
 // 39px on the right (15px keeps right-aligned user cards clear of
 // the scrollbar, plus the same 24px) — the reading column needs
@@ -72,14 +72,14 @@ return (
 **问题**：`Footer` 组件中单独维护了一份与消息行相同的 padding class。这种方式容易在后续调整中出现遗漏，导致消息列表底部内容与普通消息行视觉不一致。
 
 ```typescript
-// 问题代码（ceb93be6 之前）
+// 问题代码（979b0d05 之前）
 const Footer = useCallback(() => (footerContent ? <div className="pb-2 pr-[15px]">{footerContent}</div> : null), [footerContent]);
 ```
 
 **修复**：与消息行同步调整为最终值。
 
 ```typescript
-// d7ac1df6 最终修复
+// 7c9bb3f7 最终修复
 const Footer = useCallback(() => (footerContent ? <div className="pb-2 pl-6 pr-[39px]">{footerContent}</div> : null), [footerContent]);
 ```
 
@@ -90,7 +90,7 @@ const Footer = useCallback(() => (footerContent ? <div className="pb-2 pl-6 pr-[
 **问题**：`Chat.tsx` 中包含对消息行右侧 padding 值的说明注释。原注释引用了 `pr-[15px]`，但在两次修复后，实际值已经变为 `pr-[27px]`，最终变为 `pr-[39px]`。这类注释如果不随代码更新，会误导后续维护者对布局边距的理解。
 
 ```typescript
-// 问题注释（ceb93be6 之前）
+// 问题注释（979b0d05 之前）
 // of the bar, matching the 8px between user cards and the pill
 // (pr-[15px] rows in VirtualizedMessageList). Docked sidebar: the
 // floating bar is hidden, so only the rows' own 15px remains and
@@ -100,7 +100,7 @@ const Footer = useCallback(() => (footerContent ? <div className="pb-2 pl-6 pr-[
 **修复**：更新注释以匹配最终实现。
 
 ```typescript
-// d7ac1df6 最终注释
+// 7c9bb3f7 最终注释
 // the rows' own gutter remains (pr-[39px] in VirtualizedMessageList,
 // mirroring the left edge's pl-3 + pl-6).
 ```
@@ -132,8 +132,8 @@ const Footer = useCallback(() => (footerContent ? <div className="pb-2 pl-6 pr-[
 
 | Commit | 描述 |
 |--------|------|
-| `ceb93be6` | 首次修复：消息行及 Footer 左右各增加 12px gutter，右 padding 从 15px 提升为 27px |
-| `d7ac1df6` | 二次修复：左侧 padding 提升为 24px，右侧 padding 提升为 39px，并同步注释与 Footer |
+| `979b0d05` | 首次修复：消息行及 Footer 左右各增加 12px gutter，右 padding 从 15px 提升为 27px |
+| `7c9bb3f7` | 二次修复：左侧 padding 提升为 24px，右侧 padding 提升为 39px，并同步注释与 Footer |
 
 ## 用户影响
 

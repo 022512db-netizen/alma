@@ -9,7 +9,7 @@
 | **影响范围** | 长时间、工具密集会话的用户（sprint / 并行子代理 / 大量 Bash·Read 输出），Windows 上最先暴露 |
 | **报告版本** | v0.0.967 |
 | **报告来源** | 用户反馈"干着干着卡住了 + 客户端闪退自己重启"；Sentry ALMA-3A8（`reason=oom exitCode=-536870904`，Windows 10.0.26200） |
-| **修复 Commits** | 2 个（`faebe37f` 本体；`f97c88cb` 是同一反馈里顺带修掉的 "Thought for 6286s" 显示 bug） |
+| **修复 Commits** | 2 个（`c7554e7f` 本体；`d6db0836` 是同一反馈里顺带修掉的 "Thought for 6286s" 显示 bug） |
 
 ## 事故描述
 
@@ -72,4 +72,4 @@ reload 后一切正常（读的是截断后的 DB）——这正是 OOM 只出�
 - PM-186：Windows 冻结/退出三层根因（heapWatcher、恢复竞态、GPU relaunch）
 - PM-188：子代理流式主进程 OOM（每 chunk 深拷贝）
 - 同批顺带修复：`reasoningDuration` 把消息年龄当思考时长 + 消息级总数
-  重复渲染在每个 thinking phase（"Thought for 6286s" ×2，`f97c88cb`）
+  重复渲染在每个 thinking phase（"Thought for 6286s" ×2，`d6db0836`）

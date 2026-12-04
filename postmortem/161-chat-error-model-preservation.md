@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-20 22:58 | 引入结构化错误暴露与模型保留机制 | `4480980d` |
-| 2026-07-20 23:36 | 补全流式传输错误细节提取与展示 | `3be4d02d` |
+| 2026-07-20 22:58 | 引入结构化错误暴露与模型保留机制 | `48671875` |
+| 2026-07-20 23:36 | 补全流式传输错误细节提取与展示 | `80c030cc` |
 
 ## 根因分析
 
@@ -50,7 +50,7 @@ const errorText = this.formatGenerationError(errorToFormat);
 **修复**：引入 `toPublicGenerationError` 函数将原始错误转换为安全的 `PublicGenerationError` 结构体，并在广播消息中同时传递 `details` 对象，使前端获得完整的可操作错误信息。
 
 ```typescript
-// 修复代码 - electron/server.ts (提交 4480980d 后)
+// 修复代码 - electron/server.ts (提交 48671875 后)
 const publicError = toPublicGenerationError(errorToFormat);
 // ...
 {
@@ -84,7 +84,7 @@ function parseProviderError(value: unknown): { message?: string; type?: string; 
 **修复**：在 `toPublicGenerationError` 中增加对 SSE 错误直接带有 `error`/`type`/`code` 属性的处理路径，并在 `parseProviderError` 中递归解析 `metadata.raw`（最大深度2），确保嵌套的提供商错误消息被提升为主要错误消息。同时新增单元测试验证该行为。
 
 ```typescript
-// 修复代码 - electron/generation-error.ts (提交 3be4d02d 后)
+// 修复代码 - electron/generation-error.ts (提交 80c030cc 后)
 function parseProviderError(value: unknown, depth = 0): { message?: string; type?: string; code?: string } {
     const root = asRecord(value);
     const error = asRecord(root?.error) ?? root;
@@ -129,7 +129,7 @@ if (swrThread.model) {
 **修复**：引入 `shouldSyncThreadModelSelection` 决策函数，结合当前活跃线程 ID、用户是否在**同一线程**中进行过显式覆盖（通过 `userModelOverrideThreadIdRef` 跟踪）、以及 SWR 数据是否为权威快照（`isGenuineFetch`）等信息，决定是否允许同步模型值。同时使用 `useRef` 记录最新状态，避免闭包陷阱。
 
 ```typescript
-// 修复代码 - ChatLayout.tsx (提交 4480980d 后)
+// 修复代码 - ChatLayout.tsx (提交 48671875 后)
 const selectedModelRef = useRef(selectedModel);
 const selectedModelThreadIdRef = useRef(threadId);
 const userModelOverrideThreadIdRef = useRef<string>();
@@ -171,7 +171,7 @@ const handleModelChange = useCallback((modelId: string) => {
 **修复**：在格式化逻辑中加入 `Provider`、`Model`（去除前缀后的简短名称）字段的展示，并在没有 HTTP 状态、错误类型和代码时追加一条说明，提示上游流没有提供诊断信息。消息格式变为“具体错误消息\nProvider xxx · Model yyy · HTTP xxx · type · code”。
 
 ```typescript
-// 修复代码片段 - src/lib/generationError.ts (提交 3be4d02d)
+// 修复代码片段 - src/lib/generationError.ts (提交 80c030cc)
 const provider = data.providerId?.trim();
 const model = data.model?.includes(':') ? data.model.slice(data.model.indexOf(':') + 1) : data.model?.trim();
 const metadata = [
@@ -191,8 +191,8 @@ if (data.details && details.statusCode === undefined && !details.type && !detail
 
 | Commit | 描述 |
 |--------|------|
-| `4480980d` | fix(chat): preserve selected model and expose provider errors |
-| `3be4d02d` | fix(chat): expose streaming provider error details |
+| `48671875` | fix(chat): preserve selected model and expose provider errors |
+| `80c030cc` | fix(chat): expose streaming provider error details |
 
 ## 用户影响
 

@@ -15,11 +15,11 @@
 
 本次事故是 iPad 侧边栏“玻璃栏”导航栏布局的一次迭代修复过程。问题最初表现为：在 iPad 分屏侧边栏中，导航栏没有足够空间同时容纳标题 `Alma` 和路由图标，标题被系统裁剪，路由图标被挤压到两个玻璃组之间，位置偏离中心；同时标题被下移到搜索字段下方的 `RouteHeading` 区域，占用列表空间。
 
-第一次修复 `66421a07` 移除了搜索字段下方的标题区，并将路由图标（Wi-Fi/globe）移入前导 `ToolbarItem`，意图让它“加入前导组”。但该做法在 iPadOS 27 上导致前导组过载，把 Agents（herdr）按钮挤入溢出 `…` 菜单，降低了常用操作的可达性。
+第一次修复 `358718cd` 移除了搜索字段下方的标题区，并将路由图标（Wi-Fi/globe）移入前导 `ToolbarItem`，意图让它“加入前导组”。但该做法在 iPadOS 27 上导致前导组过载，把 Agents（herdr）按钮挤入溢出 `…` 菜单，降低了常用操作的可达性。
 
-第二次修复 `15dddab6` 将路由图标从前导组移回导航栏 `principal` 位置，并新增 `glyphOnly` 模式，只渲染路由图标而不渲染被裁剪的 `Alma` 文本，使图标在两组玻璃按钮之间保持居中。
+第二次修复 `783406aa` 将路由图标从前导组移回导航栏 `principal` 位置，并新增 `glyphOnly` 模式，只渲染路由图标而不渲染被裁剪的 `Alma` 文本，使图标在两组玻璃按钮之间保持居中。
 
-第三次修复 `51c3f0d4` 解决窄侧边栏（<330pt，如 iPad mini、展开态 iPhone Duo）的溢出问题：将 Settings 与 Control Computer 合并到一个 `Menu` 中，并让路由图标在这种极窄场景下主动让位，确保 Agents 和 New Chat 仍可一键触达。
+第三次修复 `7ba726c2` 解决窄侧边栏（<330pt，如 iPad mini、展开态 iPhone Duo）的溢出问题：将 Settings 与 Control Computer 合并到一个 `Menu` 中，并让路由图标在这种极窄场景下主动让位，确保 Agents 和 New Chat 仍可一键触达。
 
 这是一次纯 UI 布局与可用性缺陷，不涉及数据丢失、崩溃或安全问题。
 
@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-01 20:53 | 首次修复：移除搜索字段下方标题区，将路由图标加入前导工具栏组 | `66421a07` |
-| 2026-11-01 21:23 | 第二次修复：将路由图标从前导组移回 `principal` 居中，新增 `glyphOnly` 模式 | `15dddab6` |
-| 2026-11-01 21:57 | 第三次修复：针对 <330pt 窄侧边栏合并 Settings 与 Control Computer 菜单，保持 Agents/New Chat 一键可达 | `51c3f0d4` |
+| 2026-11-01 20:53 | 首次修复：移除搜索字段下方标题区，将路由图标加入前导工具栏组 | `358718cd` |
+| 2026-11-01 21:23 | 第二次修复：将路由图标从前导组移回 `principal` 居中，新增 `glyphOnly` 模式 | `783406aa` |
+| 2026-11-01 21:57 | 第三次修复：针对 <330pt 窄侧边栏合并 Settings 与 Control Computer 菜单，保持 Agents/New Chat 一键可达 | `7ba726c2` |
 
 ## 根因分析
 
@@ -39,9 +39,9 @@
 
 **文件**: `ios-native/Alma/Threads/ThreadsView.swift`
 
-**问题**：第一次修复 `66421a07` 将原本在 `RouteHeading` 中显示的路由图标移除，并新增为 `.topBarLeading` 的 `ToolbarItem`。这使前导玻璃组从两个操作按钮（Settings、Control Computer）变成三个项目（增加 Wi-Fi/globe 状态指示）。路由图标本质上是状态提示，不是用户操作；把它放入前导组后，iPadOS 27 在窄 Sidebar 中因空间不足，将 trailing 组的 Agents 按钮推入溢出 `…` 菜单。该做法既破坏了玻璃组的视觉平衡，也降低了 Agents 的入口可达性。
+**问题**：第一次修复 `358718cd` 将原本在 `RouteHeading` 中显示的路由图标移除，并新增为 `.topBarLeading` 的 `ToolbarItem`。这使前导玻璃组从两个操作按钮（Settings、Control Computer）变成三个项目（增加 Wi-Fi/globe 状态指示）。路由图标本质上是状态提示，不是用户操作；把它放入前导组后，iPadOS 27 在窄 Sidebar 中因空间不足，将 trailing 组的 Agents 按钮推入溢出 `…` 菜单。该做法既破坏了玻璃组的视觉平衡，也降低了 Agents 的入口可达性。
 
-**问题代码**（`66421a07` 新增，后被 `15dddab6` 移除）：
+**问题代码**（`358718cd` 新增，后被 `783406aa` 移除）：
 
 ```swift
 if split, let route = app.shownRoute {
@@ -53,7 +53,7 @@ if split, let route = app.shownRoute {
 }
 ```
 
-**修复**：`15dddab6` 删除该 `ToolbarItem`，将路由图标重新交给导航栏 `principal` 区域承载：
+**修复**：`783406aa` 删除该 `ToolbarItem`，将路由图标重新交给导航栏 `principal` 区域承载：
 
 ```swift
 // ThreadsView.swift
@@ -75,7 +75,7 @@ if split, let route = app.shownRoute {
 
 第一次修复移除 `RouteHeading` 后，继续使用 `inHeading: split`，导致 `principal` 只有占位，路由图标没有合适位置，才被迫加入前导组。要解决“只显示路由图标、不显示标题文本”的需求，旧 API 本身没有对应模式。
 
-**问题代码**（`15dddab6` 之前）：
+**问题代码**（`783406aa` 之前）：
 
 ```swift
 ToolbarItem(placement: .principal) {
@@ -158,7 +158,7 @@ func routeTitle<M: View>(
 private var narrowBar: Bool { split && listWidth < 330 }
 ```
 
-**问题代码**（`51c3f0d4` 之前，极窄栏下固定渲染两个 leading 按钮）：
+**问题代码**（`7ba726c2` 之前，极窄栏下固定渲染两个 leading 按钮）：
 
 ```swift
 ToolbarItem(placement: .topBarLeading) {
@@ -230,9 +230,9 @@ if narrowBar {
 
 | Commit | 描述 |
 |--------|------|
-| `66421a07` | 移除搜索字段下方的 `RouteHeading`，将路由图标加入前导玻璃组 |
-| `15dddab6` | 新增 `glyphOnly` 模式，将路由图标从前导组移回 `principal` 居中 |
-| `51c3f0d4` | 增加 `narrowBar` 自适应，合并 Settings/Control Computer 菜单，保护主操作按钮 |
+| `358718cd` | 移除搜索字段下方的 `RouteHeading`，将路由图标加入前导玻璃组 |
+| `783406aa` | 新增 `glyphOnly` 模式，将路由图标从前导组移回 `principal` 居中 |
+| `7ba726c2` | 增加 `narrowBar` 自适应，合并 Settings/Control Computer 菜单，保护主操作按钮 |
 
 ## 用户影响
 

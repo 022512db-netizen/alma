@@ -24,9 +24,9 @@
 
 | 时间 | 事件 | 位置 | Commit |
 |------|------|------|--------|
-| 01-08 | 主题广播崩溃 | themeManager.ts | `669b46d` |
-| 01-10 | 窗口控制崩溃 | main.ts | `d82537d` |
-| 01-11 | 搜索窗口崩溃 | webSearch.ts | `e730ce6` |
+| 01-08 | 主题广播崩溃 | themeManager.ts | `55d7069` |
+| 01-10 | 窗口控制崩溃 | main.ts | `dc0d9c8` |
+| 01-11 | 搜索窗口崩溃 | webSearch.ts | `13aeef8` |
 
 ## 根因分析
 
@@ -46,7 +46,7 @@ window.webContents.on('event', () => {
 });
 ```
 
-### Bug 1: 主题管理器广播 (`669b46d`)
+### Bug 1: 主题管理器广播 (`55d7069`)
 
 **文件**: `electron/plugins/themeManager.ts`
 
@@ -66,7 +66,7 @@ for (const win of BrowserWindow.getAllWindows()) {
 }
 ```
 
-### Bug 2: 窗口控制 IPC (`d82537d`)
+### Bug 2: 窗口控制 IPC (`dc0d9c8`)
 
 **文件**: `electron/main.ts`
 
@@ -100,7 +100,7 @@ app.on('second-instance', () => {
 });
 ```
 
-### Bug 3: Web 搜索导航事件 (`e730ce6`)
+### Bug 3: Web 搜索导航事件 (`13aeef8`)
 
 **文件**: `electron/tools/webSearch.ts`
 
@@ -187,9 +187,9 @@ window.webContents.on('did-start-navigation', () => {
 
 | Commit | 位置 | 描述 |
 |--------|------|------|
-| `669b46d` | themeManager.ts | 广播前检查 isDestroyed |
-| `d82537d` | main.ts | IPC 处理器检查 isDestroyed |
-| `e730ce6` | webSearch.ts | 导航事件检查 isDestroyed |
+| `55d7069` | themeManager.ts | 广播前检查 isDestroyed |
+| `dc0d9c8` | main.ts | IPC 处理器检查 isDestroyed |
+| `13aeef8` | webSearch.ts | 导航事件检查 isDestroyed |
 
 ## 用户影响
 

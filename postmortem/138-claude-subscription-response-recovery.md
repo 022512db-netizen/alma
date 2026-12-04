@@ -26,10 +26,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-06-03 13:06 | feat(providers): clean TUI-scraped streaming for claude-subscription via tiny typed input | `da576248` |
-| 2026-06-03 15:32 | fix(providers): exclude effort/permission TUI footer from scraped response | `86df5d92` |
-| 2026-06-03 15:43 | fix(providers): complete long claude-subscription replies from transcript | `0251abd6` |
-| 2026-06-03 16:02 | fix(providers): markdown-aware transcript reconciliation for long replies | `bf0d5c69` |
+| 2026-06-03 13:06 | feat(providers): clean TUI-scraped streaming for claude-subscription via tiny typed input | `b1460a1c` |
+| 2026-06-03 15:32 | fix(providers): exclude effort/permission TUI footer from scraped response | `d0728fad` |
+| 2026-06-03 15:43 | fix(providers): complete long claude-subscription replies from transcript | `e124c928` |
+| 2026-06-03 16:02 | fix(providers): markdown-aware transcript reconciliation for long replies | `541e0286` |
 
 ## 根因分析
 
@@ -406,10 +406,10 @@ if (stopping) {
 
 | Commit | 描述 |
 |--------|------|
-| `da576248` | feat(providers): clean TUI-scraped streaming for claude-subscription via tiny typed input |
-| `86df5d92` | fix(providers): exclude effort/permission TUI footer from scraped response |
-| `0251abd6` | fix(providers): complete long claude-subscription replies from transcript |
-| `bf0d5c69` | fix(providers): markdown-aware transcript reconciliation for long replies |
+| `b1460a1c` | feat(providers): clean TUI-scraped streaming for claude-subscription via tiny typed input |
+| `d0728fad` | fix(providers): exclude effort/permission TUI footer from scraped response |
+| `e124c928` | fix(providers): complete long claude-subscription replies from transcript |
+| `541e0286` | fix(providers): markdown-aware transcript reconciliation for long replies |
 
 ## 用户影响
 

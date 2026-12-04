@@ -46,13 +46,13 @@
    - GAP_SYSTEM 明确写："没再被提到不算完成的证据，状态不清也不算——这时保留"。之前 Sonnet 以"no later evidence"为由把一个从没合并的 worktree 判成 drop。
    - drop 的理由要站得住（`dropProven`），GAP_SYSTEM 写了的规则模型照样会违反，所以由代码复核：
      - 理由里引用的 handle 必须在摘要或对话里真的存在（模型曾以一个从没出现过的 build "取代了它"为由删掉现役值）；
-     - 引用的 handle 不能全都早于该项最后一次出现——Flash 以更早的 commit `b940698df` "已修复"为由删掉了之后才开、还没回结果的 pane `w2:p9Q`。为此补漏对照的 `source` 改成按时间顺序：上一份摘要在前，对话在后；
+     - 引用的 handle 不能全都早于该项最后一次出现——Flash 以更早的 commit `923814feb` "已修复"为由删掉了之后才开、还没回结果的 pane `w2:p9Q`。为此补漏对照的 `source` 改成按时间顺序：上一份摘要在前，对话在后；
      - 该项最后一次出现的那一行说它还没完（"还在审核中"、"它还在跑"、still / pending，`OPEN_CLAIM`），理由又拿不出那一行之后的 handle 作证据的，按 keep 处理——Sonnet 4.5 凭空说 `MAS-4471-2201`"已审核通过"；
      - 理由本身把标识符说成"还没完"（Flash："docs CI still blocked"）或承认不知道（"not mentioned, work state unknown"，`UNSURE_CLAIM`）的，与"只有完成、取消、被取代才能删"自相矛盾，按 keep 处理；
      - 说某条用户原话"已在 Constraints"的，Constraints 里得真有一行覆盖它 60% 以上的内容；长期规则（要 / 别 / 一定 / always / never，`STANDING`，不含"帮我…一下"这类一次性请求）不能以"已处理"为由删——Sonnet 4.5 把"截图要带整个窗口和侧边栏"判成"handled, screenshots taken"——只能是已收录或用户撤回（`RETRACTED`）。
    - 调用失败或回答不可用时，按模式找到的硬事实（分支、pane、build、版本、commit，`gapBackstop`）原样补进 Hard facts——补漏这一步失败，也不丢硬事实。上一份摘要 Hard facts 里已有的值不在此列（`finalizeSummary` 会放回，或按同标签的新值淘汰）。
    - 最后一次出现时说"还没完"的项，之后再没被点名，就没有任何东西能证明它结束了：只认"被同一种东西的更新值取代"（理由引用之后出现的新值，且形状相同——数字串折叠后一致，build 对 build、`MAS-…` 对 `MAS-…`，`REPLACED_CLAIM` + `shapeOf`）。Sonnet 4.5 以"chat closed per note (`w2:p6W`)"——另一个 pane 被回收——为由删掉"它还在跑"的 `w3:p2K`；又以"MAS submission superseded by iOS 1.69 APPROVED"删掉还在审核的 Mac App Store 提交 `MAS-4471-2201`——iOS 版本取代不了 Mac 的提交；
-   - 引用的 handle 得是关于这一项的：同形的新值，或者在摘要/对话的某一行里和该项一起出现（"把 `voice-latency` 合进 main：commit `c27a63067`"）。0.4.1289 发出后补跑 Sonnet 4.5，它以"Branch merged to main as `88c1aa1b6`"删掉了没合并的 `ticket-export-v2`——`88c1aa1b6` 真实存在、也比分支晚出现，但那是输入栏点击修复的 commit。代价是"回归测试跑完了"这种没点名的结束说明不再能删掉 `w4:p7M`：多留一行，不丢一行；
+   - 引用的 handle 得是关于这一项的：同形的新值，或者在摘要/对话的某一行里和该项一起出现（"把 `voice-latency` 合进 main：commit `5df7b373b`"）。0.4.1289 发出后补跑 Sonnet 4.5，它以"Branch merged to main as `3484393cb`"删掉了没合并的 `ticket-export-v2`——`3484393cb` 真实存在、也比分支晚出现，但那是输入栏点击修复的 commit。代价是"回归测试跑完了"这种没点名的结束说明不再能删掉 `w4:p7M`：多留一行，不丢一行；
    - 答案的每一行可以先回显该项再给结论（Sonnet 4.5 写成 `[7] identifier \`ticket-export-v2\` — drop — …`），解析器照样认；原来整段判成 UNPARSED，兜底只补模式匹配到的值，丢了 `wear-v0.9.2`、`plugin-sdk-v2.3.0`；
    - 上一份摘要里还没结束的字段（In progress / Not done / Promised / Waiting on / First next action）点到的标识符（`GapItem.open`），只有在有关于它的证据（引用了同一项的 handle），或者它最后一次出现的那行写着已结束时，才能删。Flash 以"仅一次 CI run 链接，任务已在 note"删掉了 Waiting on 里的 `…/runs/19877123456`——那条链接在 Waiting on 里，不在 Hard facts 下，`finalizeSummary` 不会放回。"还没完 / 已结束"的判断看的是该项最后一次出现的那行（对话里"`w5:p1A` 已完成"能结束上一份摘要的 In progress），留下的行去掉字段名（`**Waiting on:**`）；
    - 理由说"已合并 / 已完成 / done / merged"（`END_CLAIM`）却不引用任何 handle 的，除非该项自己那一行就写着结束了（`ITEM_ENDED`：已发布 / 发布了 / merged，比 `END_CLAIM` 严：上一轮摘要把"npm 发布还在排队"改写成"npm 发布 `plugin-sdk-v2.3.0`"，名词"发布"不等于发了，Flash 第三轮据此以"npm release finished."删掉了它），否则按 keep 处理——Sonnet 4.5 以"branch work completed and merged"删掉了从没合并的 `ticket-export-v2`。GAP_SYSTEM 也改成要求 drop 写出证明它结束的 handle；

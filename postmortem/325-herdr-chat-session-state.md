@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 17:21:50 | 修复 Claude/Codex 会话跟随与 rollout 半写读取问题 | `e0926018` |
-| 2026-11-04 17:21:51 | 修复 iOS 首次拉取失败后聊天永久停留在缓存页的问题 | `60621a14` |
+| 2026-11-04 17:21:50 | 修复 Claude/Codex 会话跟随与 rollout 半写读取问题 | `e8b03eec` |
+| 2026-11-04 17:21:51 | 修复 iOS 首次拉取失败后聊天永久停留在缓存页的问题 | `c684ded8` |
 
 两个修复提交在同一批次内完成，提交时间间隔约 1 秒。
 
@@ -194,8 +194,8 @@ private meta(file: string): Rollout | null {
 
 | Commit | 描述 |
 |--------|------|
-| `60621a14` | fix(herdr): iOS chat keeps loading after a failed first fetch |
-| `e0926018` | fix(herdr): the chat follows the pane's agent to its new session |
+| `c684ded8` | fix(herdr): iOS chat keeps loading after a failed first fetch |
+| `e8b03eec` | fix(herdr): the chat follows the pane's agent to its new session |
 
 ## 用户影响
 

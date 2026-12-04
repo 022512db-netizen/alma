@@ -28,9 +28,9 @@
 | 2026-09-20 23:19–23:21 | 用户从手机端发送问候消息，随后报告 message card 无法渲染 | - |
 | 2026-09-20 23:30 | 隐藏测试实例以复制 profile 启动，携带同一中继配对码，开始与用户桌面端相互顶替 | - |
 | 2026-09-21 03:16 | Release 模拟器线程列表卡 skeleton；`/api/mobile-relay/status` 显示两台桌面端 `connectedAt` 持续抖动，定位到配对抢占 | - |
-| 2026-09-21 03:31 | 修复桌面端被顶替后不再自动重连，新增 `replaced` 状态与 `POST /api/mobile-relay/reconnect` 接管接口 | `c95135ec` |
-| 2026-09-21 04:58 | 修复 iOS 中继隧道假活：新增 20s 心跳、45s 请求头超时、乐观消息先行落地 | `6be51086` |
-| 2026-09-21 05:41 | 修复发送可靠性：未确认发送追踪、15s watchdog、resync 补发、ThreadSocket 有界等待、ChatView attach/release 正确绑定 | `4739036b` |
+| 2026-09-21 03:31 | 修复桌面端被顶替后不再自动重连，新增 `replaced` 状态与 `POST /api/mobile-relay/reconnect` 接管接口 | `91b68837` |
+| 2026-09-21 04:58 | 修复 iOS 中继隧道假活：新增 20s 心跳、45s 请求头超时、乐观消息先行落地 | `b4a90404` |
+| 2026-09-21 05:41 | 修复发送可靠性：未确认发送追踪、15s watchdog、resync 补发、ThreadSocket 有界等待、ChatView attach/release 正确绑定 | `1a5e68e6` |
 
 ## 根因分析
 
@@ -305,9 +305,9 @@ var hasPendingWork: Bool { isGenerating || !unacked.isEmpty || pendingSend != ni
 
 | Commit | 描述 |
 |--------|------|
-| `c95135ec` | fix(relay): a desktop replaced by another on the same pairing stops reconnecting — 桌面端被顶替后停止自动重连，新增 `replaced` 状态与主动 `reconnect()` 接管接口 |
-| `6be51086` | fix(ios-native): keep the relay tunnel honest and land sent messages instantly — iOS 中继隧道新增心跳、存活探测与 45s 请求超时；乐观气泡在等待线程创建前落地 |
-| `4739036b` | fix(ios-native): a send is pending until the Mac echoes it, never lost in a tunnel gap — 发送帧写入后追踪 ack，15s watchdog 验证，resync 补发；ThreadSocket 有界等待重连；ChatView attach/release 身份化 |
+| `91b68837` | fix(relay): a desktop replaced by another on the same pairing stops reconnecting — 桌面端被顶替后停止自动重连，新增 `replaced` 状态与主动 `reconnect()` 接管接口 |
+| `b4a90404` | fix(ios-native): keep the relay tunnel honest and land sent messages instantly — iOS 中继隧道新增心跳、存活探测与 45s 请求超时；乐观气泡在等待线程创建前落地 |
+| `1a5e68e6` | fix(ios-native): a send is pending until the Mac echoes it, never lost in a tunnel gap — 发送帧写入后追踪 ack，15s watchdog 验证，resync 补发；ThreadSocket 有界等待重连；ChatView attach/release 身份化 |
 
 ## 用户影响
 

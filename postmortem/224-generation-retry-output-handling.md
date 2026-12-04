@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-11 08:13 | 修复提示词中输出文件写入条件，移除置信度门槛 | `ed3e5aac` |
-| 2026-09-11 08:31 | 修复重试逻辑，从部分回合续传而非裸提示词 | `04cb5ea7` |
+| 2026-09-11 08:13 | 修复提示词中输出文件写入条件，移除置信度门槛 | `1ea60b48` |
+| 2026-09-11 08:31 | 修复重试逻辑，从部分回合续传而非裸提示词 | `6443cfda` |
 
 ## 根因分析
 
@@ -104,8 +104,8 @@ continue;
 
 | Commit | 描述 |
 |--------|------|
-| `ed3e5aac` | fix(prompt): the named output file is not gated on confidence |
-| `04cb5ea7` | fix(generation): resume a retry from the partial turn, not the bare prompt |
+| `1ea60b48` | fix(prompt): the named output file is not gated on confidence |
+| `6443cfda` | fix(generation): resume a retry from the partial turn, not the bare prompt |
 
 ## 用户影响
 

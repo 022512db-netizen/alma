@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-05 21:08 | fix(attachments): save the user's images and hand their paths to herdr and dispatched runs | `9f7f0754` |
-| 2026-11-05 21:15 | fix(attachments): keep remote-workspace copies out of the repo | `5a5028d0` |
+| 2026-11-05 21:08 | fix(attachments): save the user's images and hand their paths to herdr and dispatched runs | `30bc1f10` |
+| 2026-11-05 21:15 | fix(attachments): keep remote-workspace copies out of the repo | `8a85908e` |
 
 ## 根因分析
 
@@ -261,11 +261,11 @@ private withAttachmentPathNotes(content: UserContent): Promise<UserContent> {
 
 | Commit | 描述 |
 |--------|------|
-| `9f7f0754` | fix(attachments): save the user's images and hand their paths to herdr and dispatched runs |
-| `5a5028d0` | fix(attachments): keep remote-workspace copies out of the repo |
+| `30bc1f10` | fix(attachments): save the user's images and hand their paths to herdr and dispatched runs |
+| `8a85908e` | fix(attachments): keep remote-workspace copies out of the repo |
 
-`9f7f0754` 是主要修复，建立附件保存、路径说明、herdr/personal dispatch 传递链路；  
-`5a5028d0` 是后续修复，解决远程工作区副本污染 Git 仓库的问题，并修复了 `withAttachmentPathNotes` 对字符串内容的处理。
+`30bc1f10` 是主要修复，建立附件保存、路径说明、herdr/personal dispatch 传递链路；  
+`8a85908e` 是后续修复，解决远程工作区副本污染 Git 仓库的问题，并修复了 `withAttachmentPathNotes` 对字符串内容的处理。
 
 ## 用户影响
 

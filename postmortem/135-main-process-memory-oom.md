@@ -23,9 +23,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-24 02:54 | 首轮缓解：提升主进程堆上限、降低 PR 轮询频率、减少 `gh` 子进程开销 | `a9c22205` |
-| 2026-05-24 03:02 | 引入 heap watcher，并改用 `NODE_OPTIONS=--max-old-space-size=8192` 做有效堆上限设置，开始基于观测排查 OOM | `152c49b7` |
-| 2026-05-24 03:59 | 确认根因：legacy image migration 一次性加载 200 条大消息；改为只查 ID 后逐条迁移，彻底修复 | `b3c46e46` |
+| 2026-05-24 02:54 | 首轮缓解：提升主进程堆上限、降低 PR 轮询频率、减少 `gh` 子进程开销 | `c39162fc` |
+| 2026-05-24 03:02 | 引入 heap watcher，并改用 `NODE_OPTIONS=--max-old-space-size=8192` 做有效堆上限设置，开始基于观测排查 OOM | `9699f524` |
+| 2026-05-24 03:59 | 确认根因：legacy image migration 一次性加载 200 条大消息；改为只查 ID 后逐条迁移，彻底修复 | `f822b948` |
 
 ## 根因分析
 
@@ -449,9 +449,9 @@ app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192');
 
 | Commit | 描述 |
 |--------|------|
-| `152c49b7` | diag(perf): heap watcher + working --max-old-space-size for OOM hunt |
-| `a9c22205` | fix(perf): bump main-process heap + throttle PR polling |
-| `b3c46e46` | fix(perf): legacy image migration was loading 4GB into heap |
+| `9699f524` | diag(perf): heap watcher + working --max-old-space-size for OOM hunt |
+| `c39162fc` | fix(perf): bump main-process heap + throttle PR polling |
+| `f822b948` | fix(perf): legacy image migration was loading 4GB into heap |
 
 ## 用户影响
 

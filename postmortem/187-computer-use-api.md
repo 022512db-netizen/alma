@@ -26,8 +26,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-06 16:44 | 添加 `select_text` 动词实现，填补 Codex 兼容 API 的最后一个空白，并带焦点保护与富文本处理 | `a7e37b7b` |
-| 2026-08-06 16:57 | 完整暴露 Codex 兼容的 9 个 `sky_` 动词及其转换层（`sky-compat`），使模型与 Alma 实现无缝对接 | `2ba5d1c6` |
+| 2026-08-06 16:44 | 添加 `select_text` 动词实现，填补 Codex 兼容 API 的最后一个空白，并带焦点保护与富文本处理 | `e76e83a1` |
+| 2026-08-06 16:57 | 完整暴露 Codex 兼容的 9 个 `sky_` 动词及其转换层（`sky-compat`），使模型与 Alma 实现无缝对接 | `c4d1bb83` |
 
 ## 根因分析
 
@@ -166,8 +166,8 @@ static func preservingUserFocus<T>(pid: pid_t, _ body: () throws -> T) throws ->
 
 | Commit | 描述 |
 |--------|------|
-| `a7e37b7b` | 添加 `select_text` 动词，实现文本选择与光标定位；修复富文本读取兼容性；引入焦点保护 |
-| `2ba5d1c6` | 暴露完整的 Codex 兼容 `sky_*` 工具集及 `sky-compat` 转换层，统一 API 契约 |
+| `e76e83a1` | 添加 `select_text` 动词，实现文本选择与光标定位；修复富文本读取兼容性；引入焦点保护 |
+| `c4d1bb83` | 暴露完整的 Codex 兼容 `sky_*` 工具集及 `sky-compat` 转换层，统一 API 契约 |
 
 ## 用户影响
 

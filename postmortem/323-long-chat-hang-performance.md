@@ -26,9 +26,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 10:49 | 修复：超长 agent 运行不再导致启动卡死，并修复 cron 排序越界崩溃 | `6e9c7c0e` |
-| 2026-11-04 12:03 | 修复：超长对话打开不再卡死，历史消息分页加载 | `9a15dab6` |
-| 2026-11-04 13:27 | 修复：聊天时间戳每渲染一次计算而非每行 | `398d9e36` |
+| 2026-11-04 10:49 | 修复：超长 agent 运行不再导致启动卡死，并修复 cron 排序越界崩溃 | `105cf216` |
+| 2026-11-04 12:03 | 修复：超长对话打开不再卡死，历史消息分页加载 | `90258953` |
+| 2026-11-04 13:27 | 修复：聊天时间戳每渲染一次计算而非每行 | `d85b3cfb` |
 
 ## 根因分析
 
@@ -165,9 +165,9 @@ MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, s
 
 | Commit | 描述 |
 |--------|------|
-| `6e9c7c0e` | fix(ios): a very long agent run no longer hangs the app at launch；同时修复 cron 排序越界 |
-| `9a15dab6` | fix(ios): very long conversations open without hanging; earlier messages load a page at a time |
-| `398d9e36` | fix(ios): the chat takes its time stamps once per render, not once per row |
+| `105cf216` | fix(ios): a very long agent run no longer hangs the app at launch；同时修复 cron 排序越界 |
+| `90258953` | fix(ios): very long conversations open without hanging; earlier messages load a page at a time |
+| `d85b3cfb` | fix(ios): the chat takes its time stamps once per render, not once per row |
 
 ## 用户影响
 

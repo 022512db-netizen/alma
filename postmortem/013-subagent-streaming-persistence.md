@@ -25,15 +25,15 @@ Subagent（子代理）的流式传输和数据库持久化存在一系列相互
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 00:49 | 子代理工具绕过权限检查 | `4ce1dcd` |
-| 19:37 | 刷新页面后恢复流式 | `a491ab7` |
-| 19:44 | 切换线程后恢复流式状态 | `1dc8106` |
-| 20:04 | 总是更新 deltaAccumulator | `fedb4bd` |
-| 20:15 | 修复 activePathRef 竞态条件 | `a112192` |
-| 20:31 | 立即添加消息到状态 | `d94f8c4` |
-| 21:02 | 使用内存累加器进行 DB 持久化 | `04672f0` |
-| 21:07 | 保存 finalMessage | `155bc70` |
-| 21:17 | 使用正确的数据库 ID 格式 | `227ede7` |
+| 00:49 | 子代理工具绕过权限检查 | `f568cc9` |
+| 19:37 | 刷新页面后恢复流式 | `95fdde3` |
+| 19:44 | 切换线程后恢复流式状态 | `6ceaf21` |
+| 20:04 | 总是更新 deltaAccumulator | `8c15df8` |
+| 20:15 | 修复 activePathRef 竞态条件 | `5416d99` |
+| 20:31 | 立即添加消息到状态 | `125b054` |
+| 21:02 | 使用内存累加器进行 DB 持久化 | `cff4a40` |
+| 21:07 | 保存 finalMessage | `5fe36c0` |
+| 21:17 | 使用正确的数据库 ID 格式 | `2bc6024` |
 
 ## 根因分析
 
@@ -46,7 +46,7 @@ Subagent（子代理）的流式传输和数据库持久化存在一系列相互
 4. 后端数据库持久化 (3 commits)
 ```
 
-### 问题 1: 权限系统阻止子代理 (`4ce1dcd`)
+### 问题 1: 权限系统阻止子代理 (`f568cc9`)
 
 **文件**: `electron/tools/agentExecutor.ts`
 
@@ -66,7 +66,7 @@ try {
 }
 ```
 
-### 问题 2: 页面刷新后流式停止 (`a491ab7`)
+### 问题 2: 页面刷新后流式停止 (`95fdde3`)
 
 **文件**: `src/lib/subagentAccumulator.ts`
 
@@ -92,7 +92,7 @@ if (!acc) {
 }
 ```
 
-### 问题 3: 切换线程后流式停止 (`1dc8106`, `fedb4bd`)
+### 问题 3: 切换线程后流式停止 (`6ceaf21`, `8c15df8`)
 
 **文件**: `src/components/ChatLayout.tsx`, `src/lib/subagentAccumulator.ts`
 
@@ -126,7 +126,7 @@ if (threadId) {
 }
 ```
 
-### 问题 4: 主消息流竞态条件 (`a112192`, `d94f8c4`)
+### 问题 4: 主消息流竞态条件 (`5416d99`, `125b054`)
 
 **文件**: `src/components/ChatLayout.tsx`
 
@@ -142,7 +142,7 @@ if (threadId) {
 7. 消息在状态中不存在，findIndex() 返回 -1
 ```
 
-**初始修复** (`a112192`)：保留新消息 ID：
+**初始修复** (`5416d99`)：保留新消息 ID：
 
 ```typescript
 const fetchedIds = thread.messages.map(m => m.id);
@@ -152,7 +152,7 @@ if (!fetchedIds.includes(newMessage.id)) {
 activePathRef.current = fetchedIds;
 ```
 
-**最终修复** (`d94f8c4`)：完全移除 `getThread()` 调用，直接使用事件中的数据：
+**最终修复** (`125b054`)：完全移除 `getThread()` 调用，直接使用事件中的数据：
 
 ```typescript
 // 立即添加消息到 React 状态
@@ -173,7 +173,7 @@ setCurrentThread(prevThread => {
 
 这消除了 54 行代码和整个竞态条件。
 
-### 问题 5: 后端数据库持久化 (`04672f0`, `155bc70`, `227ede7`)
+### 问题 5: 后端数据库持久化 (`cff4a40`, `5fe36c0`, `2bc6024`)
 
 **文件**: `electron/server.ts`
 
@@ -183,7 +183,7 @@ setCurrentThread(prevThread => {
 3. 未使用 finalMessage - 完整消息被丢弃
 4. 数据库 ID 格式错误 - `updateMessageContent` 静默失败
 
-**修复 1** (`04672f0`)：内存累加器 + 序列号验证
+**修复 1** (`cff4a40`)：内存累加器 + 序列号验证
 
 ```typescript
 private subagentAccumulators = new Map<string, {
@@ -205,7 +205,7 @@ for (const delta of sorted) {
 }
 ```
 
-**修复 2** (`155bc70`)：保存 finalMessage
+**修复 2** (`5fe36c0`)：保存 finalMessage
 
 ```typescript
 if (eventType === 'subagent_message_completed') {
@@ -219,7 +219,7 @@ if (eventType === 'subagent_message_completed') {
 }
 ```
 
-**修复 3** (`227ede7`)：使用正确的数据库 ID 格式
+**修复 3** (`2bc6024`)：使用正确的数据库 ID 格式
 
 ```typescript
 // 数据库 ID 格式是 {threadId}--{uiMessage.id}

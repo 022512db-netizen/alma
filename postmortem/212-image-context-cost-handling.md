@@ -21,8 +21,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-30 02:35 | 修复 token 估算器对 base64 图片的错误计价；添加防抖断路器 | `e22b3f21` |
-| 2026-08-30 02:39 | 修复 Read 工具描述，避免引导高成本图片展示方式 | `abf96bd0` |
+| 2026-08-30 02:35 | 修复 token 估算器对 base64 图片的错误计价；添加防抖断路器 | `9e8478ad` |
+| 2026-08-30 02:39 | 修复 Read 工具描述，避免引导高成本图片展示方式 | `798b2d8b` |
 
 ## 根因分析
 
@@ -154,8 +154,8 @@ This is also the ZERO-CONTEXT-COST way to show the user an image: sending displa
 
 | Commit | 描述 |
 |--------|------|
-| `e22b3f21` | fix(compaction): 停止将 base64 图片当作文本计价；添加防抖断路器。修复 token 估算器，引入 `stringifyWithBinaryPlaceholders`，替换二进制字段为固定成本占位符；在自动压缩触发逻辑中添加 Anti-thrash breaker，防止稳态上下文过大导致的重复压缩；添加回归测试 `token-counter.test.ts`。 |
-| `abf96bd0` | fix(tools): 修复 Read 工具描述，避免引导高上下文成本的“展示”行为。明确 Read 仅用于 Agent 自身需要查看图片内容，用户展示应使用 send-file 技能；更新 send-file 技能描述，强调其零上下文成本优势。 |
+| `9e8478ad` | fix(compaction): 停止将 base64 图片当作文本计价；添加防抖断路器。修复 token 估算器，引入 `stringifyWithBinaryPlaceholders`，替换二进制字段为固定成本占位符；在自动压缩触发逻辑中添加 Anti-thrash breaker，防止稳态上下文过大导致的重复压缩；添加回归测试 `token-counter.test.ts`。 |
+| `798b2d8b` | fix(tools): 修复 Read 工具描述，避免引导高上下文成本的“展示”行为。明确 Read 仅用于 Agent 自身需要查看图片内容，用户展示应使用 send-file 技能；更新 send-file 技能描述，强调其零上下文成本优势。 |
 
 ## 用户影响
 

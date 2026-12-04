@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-25 22:19 | 将专注模式状态迁移至 ArtifactWorkspaceContext，修复 Dock 关闭时状态未清除问题 | `2d60e061` |
-| 2026-08-25 22:50 | 重构专注模式编辑器为 Portal 挂载的胶囊样式，修复 stacking context 覆盖问题 | `0195aef4` |
+| 2026-08-25 22:19 | 将专注模式状态迁移至 ArtifactWorkspaceContext，修复 Dock 关闭时状态未清除问题 | `e1603b9e` |
+| 2026-08-25 22:50 | 重构专注模式编辑器为 Portal 挂载的胶囊样式，修复 stacking context 覆盖问题 | `91e77e47` |
 
 ## 根因分析
 
@@ -166,8 +166,8 @@ const handleFocusComposerBlur = useCallback(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `2d60e061` | 将 `isFocusMode` 状态从 ArtifactPanelContext 迁移至 ArtifactWorkspaceContext；Dock 关闭时自动清除专注模式标志；对外报告 `isFocusMode = isFocusMode && isOpen` |
-| `0195aef4` | Composer 通过 Portal 挂载至 `<body>` 以脱离 stacking context；引入空闲胶囊/聚焦展开双态设计；添加延迟失焦处理；新增 `focusComposerBox` 几何计算函数及单元测试 |
+| `e1603b9e` | 将 `isFocusMode` 状态从 ArtifactPanelContext 迁移至 ArtifactWorkspaceContext；Dock 关闭时自动清除专注模式标志；对外报告 `isFocusMode = isFocusMode && isOpen` |
+| `91e77e47` | Composer 通过 Portal 挂载至 `<body>` 以脱离 stacking context；引入空闲胶囊/聚焦展开双态设计；添加延迟失焦处理；新增 `focusComposerBox` 几何计算函数及单元测试 |
 
 ## 用户影响
 

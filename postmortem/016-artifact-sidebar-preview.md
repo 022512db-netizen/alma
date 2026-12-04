@@ -24,25 +24,25 @@ Artifact Sidebar 和 Preview 功能在发布后暴露了一系列 UI 体验和�
 
 | 时间 | 事件 | 提交 |
 |------|------|------|
-| 2025-12-15 21:30 | 发现切换线程时 artifact panel 未正确清理 | `05f181e` |
-| 2025-12-16 23:23 | 发现 Preview Server 启动后立即停止 | `8e9a89f` |
-| 2025-12-16 23:31 | 发现 sidebar resize 拖拽时性能卡顿 | `b0c7b84` |
-| 2025-12-16 23:35 | 修复图标与 auto-select tool 冲突 | `7178711` |
-| 2025-12-17 01:18 | 发现端口检测遗漏 IPv6 导致 ERR_EMPTY_RESPONSE | `99e402d` |
-| 2025-12-17 01:22 | 发现线程切换时 workspace 未正确重新初始化 | `13b049c` |
-| 2025-12-17 01:26 | 发现文件监听器更新不可靠 | `dbafed4` |
-| 2025-12-17 01:30 | 发现线程过渡动画期间显示错误线程的 artifact | `b492bce` |
-| 2025-12-17 12:52 | 添加代码预览行号支持 | `04851e3` |
-| 2025-12-17 12:57 | 修复代码预览自动换行问题 | `53b0e41`, `78f039d` |
-| 2025-12-17 13:04 | 修复行号区域换行问题 | `1af3fab` |
-| 2025-12-18 23:40 | 发现流式输出时代码预览闪烁 | `e744e1c` |
-| 2025-12-25 18:13 | 修复 sidebar 自动展开干扰用户 | `79ba4fa` |
-| 2025-12-25 19:56 | 修复浮动图标与用户消息重叠 | `8a7827a` |
-| 2025-12-25 20:06 | 修复从最大宽度拖拽缩小时的 snap 问题 | `b03aa07` |
-| 2025-12-25 20:12 | 移除硬性最大宽度限制 | `ca9076d` |
-| 2025-12-25 20:22 | 修复与 macOS traffic lights 重叠 | `821a641` |
-| 2025-12-25 20:24 | 增加左侧 padding 避开工具栏按钮 | `888aba1` |
-| 2025-12-25 20:26 | 优化仅在左侧 sidebar 折叠时避开工具栏 | `ca3177a` |
+| 2025-12-15 21:30 | 发现切换线程时 artifact panel 未正确清理 | `54ff663` |
+| 2025-12-16 23:23 | 发现 Preview Server 启动后立即停止 | `e5bb6b2` |
+| 2025-12-16 23:31 | 发现 sidebar resize 拖拽时性能卡顿 | `177e5e7` |
+| 2025-12-16 23:35 | 修复图标与 auto-select tool 冲突 | `81895f3` |
+| 2025-12-17 01:18 | 发现端口检测遗漏 IPv6 导致 ERR_EMPTY_RESPONSE | `82741b2` |
+| 2025-12-17 01:22 | 发现线程切换时 workspace 未正确重新初始化 | `cf28491` |
+| 2025-12-17 01:26 | 发现文件监听器更新不可靠 | `0b1455f` |
+| 2025-12-17 01:30 | 发现线程过渡动画期间显示错误线程的 artifact | `a549de6` |
+| 2025-12-17 12:52 | 添加代码预览行号支持 | `82e47bd` |
+| 2025-12-17 12:57 | 修复代码预览自动换行问题 | `c582dc8`, `862b5f8` |
+| 2025-12-17 13:04 | 修复行号区域换行问题 | `2d12b9f` |
+| 2025-12-18 23:40 | 发现流式输出时代码预览闪烁 | `6948ba3` |
+| 2025-12-25 18:13 | 修复 sidebar 自动展开干扰用户 | `b25e9bb` |
+| 2025-12-25 19:56 | 修复浮动图标与用户消息重叠 | `d33d675` |
+| 2025-12-25 20:06 | 修复从最大宽度拖拽缩小时的 snap 问题 | `efca7f8` |
+| 2025-12-25 20:12 | 移除硬性最大宽度限制 | `cae7c7e` |
+| 2025-12-25 20:22 | 修复与 macOS traffic lights 重叠 | `1ac0042` |
+| 2025-12-25 20:24 | 增加左侧 padding 避开工具栏按钮 | `bdddc40` |
+| 2025-12-25 20:26 | 优化仅在左侧 sidebar 折叠时避开工具栏 | `4faf5dc` |
 
 ## 根因分析
 
@@ -52,7 +52,7 @@ Artifact Sidebar 和 Preview 功能在发布后暴露了一系列 UI 体验和�
 
 **根因**: 初始设计未考虑 sidebar 可能扩展到窗口左侧区域与系统 UI 重叠的场景。
 
-**修复代码** (`821a641`, `888aba1`, `ca3177a`):
+**修复代码** (`1ac0042`, `bdddc40`, `4faf5dc`):
 
 ```tsx
 // ArtifactSidebar.tsx - 动态计算左侧 padding
@@ -72,7 +72,7 @@ Artifact Sidebar 和 Preview 功能在发布后暴露了一系列 UI 体验和�
 
 **根因**: 每次 mousemove 事件都触发 React state 更新，导致组件频繁重渲染。同时 CSS transition 在拖拽期间仍然生效，加剧了卡顿。
 
-**修复代码** (`b0c7b84`):
+**修复代码** (`177e5e7`):
 
 ```tsx
 // 使用 requestAnimationFrame 和直接 DOM 操作
@@ -112,7 +112,7 @@ const handleMouseUp = () => {
 
 **根因**: SyntaxHighlighter 在每次内容更新时都会重新解析整个代码内容。同时使用 `useDeferredValue` 导致 `isStreaming` 标志与实际内容不同步。
 
-**修复代码** (`e744e1c`):
+**修复代码** (`6948ba3`):
 
 ```tsx
 // CodeRenderer.tsx - 流式输出时使用纯文本渲染
@@ -147,7 +147,7 @@ const displayContent = isStreaming ? rawContent : deferredContent;
 
 **根因**: 端口可用性检测仅检查 IPv4 loopback (127.0.0.1)，未检查 IPv6 loopback (::1) 和所有 IPv4 接口 (0.0.0.0)。当其他进程在不同接口上占用同一端口时，会导致冲突。
 
-**修复代码** (`99e402d`):
+**修复代码** (`82741b2`):
 
 ```typescript
 // previewServerManager.ts - 全面检查端口可用性
@@ -178,7 +178,7 @@ const isPortAvailable = async (port: number): Promise<boolean> => {
 
 **根因**: Effect 使用 `currentThread` 初始化 workspace，但在动画过渡期间 `currentThread` 可能仍指向旧数据，而 URL 已经变更。
 
-**修复代码** (`b492bce`):
+**修复代码** (`a549de6`):
 
 ```tsx
 // ChatLayout.tsx - 添加 thread ID 验证
@@ -205,7 +205,7 @@ useEffect(() => {
 
 **根因**: 使用模块级变量 `globalInitializedWorkspaceId` 防止重复初始化，但该逻辑未考虑 React state 可能与 global state 不同步的情况。
 
-**修复代码** (`13b049c`):
+**修复代码** (`cf28491`):
 
 ```tsx
 // ArtifactWorkspaceContext.tsx

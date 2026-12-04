@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 18:37 | 修复回复关联：让每次 agent 回复引用触发消息 | `f3d16436` |
-| 2026-11-04 18:42 | 修复语言判断：以 `latestUserText` 替换服务器内联读取 | `10872bb5` |
-| 2026-11-04 18:55 | 修复派发上下文：会话快照文件替代粘贴历史 | `08b6af90` |
+| 2026-11-04 18:37 | 修复回复关联：让每次 agent 回复引用触发消息 | `78ab4e93` |
+| 2026-11-04 18:42 | 修复语言判断：以 `latestUserText` 替换服务器内联读取 | `f78aebd2` |
+| 2026-11-04 18:55 | 修复派发上下文：会话快照文件替代粘贴历史 | `a8300a35` |
 
 ## 根因分析
 
@@ -216,9 +216,9 @@ postNotice(threadId: string, text: string, meta: PersonalNoticeMeta, replyTo?: C
 
 | Commit | 描述 |
 |--------|------|
-| `08b6af90` | fix(personal): dispatched work reads the conversation from a file, not pasted history |
-| `10872bb5` | fix(personal): answer in the user's language again |
-| `f3d16436` | fix(personal): reply to the user message that triggered each agent reply |
+| `a8300a35` | fix(personal): dispatched work reads the conversation from a file, not pasted history |
+| `f78aebd2` | fix(personal): answer in the user's language again |
+| `78ab4e93` | fix(personal): reply to the user message that triggered each agent reply |
 
 ## 用户影响
 

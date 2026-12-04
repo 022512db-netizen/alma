@@ -28,8 +28,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-25 20:42 | 修复 `@` 引用选择器分类下钻后无返回路径，新增头部返回控件 | `f6658d10` |
-| 2026-08-25 23:06 | 修复 `@thread`/`@message` 转录块级来源保留，新增转录渲染模块与回归测试；同时降低 Focus 模式输入框 z-index | `49f181a0` |
+| 2026-08-25 20:42 | 修复 `@` 引用选择器分类下钻后无返回路径，新增头部返回控件 | `3d5ef6b5` |
+| 2026-08-25 23:06 | 修复 `@thread`/`@message` 转录块级来源保留，新增转录渲染模块与回归测试；同时降低 Focus 模式输入框 z-index | `0bddbfb4` |
 
 ## 根因分析
 
@@ -244,8 +244,8 @@ Focus 模式 composer 位于 `z-[60]`，高于其自身打开的模型选择器�
 
 | Commit | 描述 |
 |--------|------|
-| `f6658d10` | fix(references): a way back out of a kind in the @ picker |
-| `49f181a0` | fix(references): @thread transcripts keep each block's source |
+| `3d5ef6b5` | fix(references): a way back out of a kind in the @ picker |
+| `0bddbfb4` | fix(references): @thread transcripts keep each block's source |
 
 ## 用户影响
 

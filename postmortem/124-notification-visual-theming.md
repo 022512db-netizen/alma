@@ -29,9 +29,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-07 20:31 | 修复 toast 首帧毛玻璃失效、退出阴影裁切、提示音缺失，并加入默认 Alma 图标 | `b39334fc` |
-| 2026-05-07 22:20 | 修复原生 toast 文本颜色未跟随 Alma 主题 token，增加 cssVars 原生桥接能力 | `cd328148` |
-| 2026-05-08 00:23 | 修复 cssVars 运行时注入竞态，改为 HTML 首帧烘焙；同时优化正文颜色、阴影参数与面板高度 | `f1dd3eda` |
+| 2026-05-07 20:31 | 修复 toast 首帧毛玻璃失效、退出阴影裁切、提示音缺失，并加入默认 Alma 图标 | `62022c09` |
+| 2026-05-07 22:20 | 修复原生 toast 文本颜色未跟随 Alma 主题 token，增加 cssVars 原生桥接能力 | `73783b2f` |
+| 2026-05-08 00:23 | 修复 cssVars 运行时注入竞态，改为 HTML 首帧烘焙；同时优化正文颜色、阴影参数与面板高度 | `7ac3049f` |
 
 ## 根因分析
 
@@ -590,9 +590,9 @@ if (iconSrc) {
 
 | Commit | 描述 |
 |--------|------|
-| `b39334fc` | fix(notifications): toast visual polish + chime (Phase 3 partial) |
-| `cd328148` | fix(notifications): native toast text colors honor Alma theme tokens |
-| `f1dd3eda` | fix(notifications): bake CSS vars into HTML, refine toast shadow + body color |
+| `62022c09` | fix(notifications): toast visual polish + chime (Phase 3 partial) |
+| `73783b2f` | fix(notifications): native toast text colors honor Alma theme tokens |
+| `7ac3049f` | fix(notifications): bake CSS vars into HTML, refine toast shadow + body color |
 
 ## 用户影响
 

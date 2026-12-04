@@ -25,19 +25,19 @@ Claude Subscription (Pro/Max) 的 OAuth 认证功能在实现过程中经历了�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 17:21 | 添加 claude-subscription 模型获取支持（硬编码列表） | `625c956` |
-| 17:24 | 改用 OAuth Token 从 API 获取模型列表 | `c2b8613` |
-| 17:28 | 修复 OAuth headers，移除 x-api-key，合并 beta headers | `642bfe3` |
-| 17:31 | 尝试从 OAuth Token 创建 API Key | `868782f` |
-| 17:33 | 切换到 console.anthropic.com 获取 create_api_key 权限 | `5e16a3c` |
-| 17:39 | **重大转向**：完全模拟 opencode-anthropic-auth 实现 | `ad0a3af` |
-| 17:51 | 匹配 opencode：每次请求获取新 token，使用 native fetch | `c781f79` |
-| 18:06 | 移除 user-agent header（可能被 Anthropic 检查） | `4fea297` |
-| 18:49 | **最终修复**：添加必需的 Claude Code system prompt | `b0483a3` |
+| 17:21 | 添加 claude-subscription 模型获取支持（硬编码列表） | `98d133e` |
+| 17:24 | 改用 OAuth Token 从 API 获取模型列表 | `10993b8` |
+| 17:28 | 修复 OAuth headers，移除 x-api-key，合并 beta headers | `8df415d` |
+| 17:31 | 尝试从 OAuth Token 创建 API Key | `49b1fc1` |
+| 17:33 | 切换到 console.anthropic.com 获取 create_api_key 权限 | `bf005ab` |
+| 17:39 | **重大转向**：完全模拟 opencode-anthropic-auth 实现 | `28dfa8d` |
+| 17:51 | 匹配 opencode：每次请求获取新 token，使用 native fetch | `39adfee` |
+| 18:06 | 移除 user-agent header（可能被 Anthropic 检查） | `c7dfde2` |
+| 18:49 | **最终修复**：添加必需的 Claude Code system prompt | `0013fb9` |
 
 ## 根因分析
 
-### 阶段 1: 基础功能缺失 (`625c956`)
+### 阶段 1: 基础功能缺失 (`98d133e`)
 
 **问题**：claude-subscription provider 在获取模型列表时返回 "Unsupported provider type"。
 
@@ -65,7 +65,7 @@ case 'claude-subscription': {
 }
 ```
 
-### 阶段 2: 动态获取模型 (`c2b8613`)
+### 阶段 2: 动态获取模型 (`10993b8`)
 
 **改进**：从 Anthropic API 动态获取模型而非硬编码。
 
@@ -84,7 +84,7 @@ case 'claude-subscription': {
 }
 ```
 
-### 阶段 3: OAuth Headers 修复 (`642bfe3`)
+### 阶段 3: OAuth Headers 修复 (`8df415d`)
 
 **问题**：SDK 自动添加 x-api-key header，但 OAuth 不使用 API Key。
 
@@ -114,7 +114,7 @@ const claudeSubscriptionFetch: typeof fetch = (input, init) => {
 };
 ```
 
-### 阶段 4: API Key 创建方案 (`868782f`)
+### 阶段 4: API Key 创建方案 (`49b1fc1`)
 
 **问题**：OAuth Token 被 Anthropic 限制只能用于 Claude Code，无法直接调用 API。
 
@@ -151,7 +151,7 @@ export interface ClaudeOAuthTokens {
 }
 ```
 
-### 阶段 5: 授权端点切换 (`5e16a3c`)
+### 阶段 5: 授权端点切换 (`bf005ab`)
 
 **问题**：claude.ai 授权不包含 `org:create_api_key` scope，无法创建 API Key。
 
@@ -164,7 +164,7 @@ const url = new URL(CONFIG.API_URLS.AUTHORIZATION_CONSOLE);  // console.anthropi
 // console.anthropic.com 授权可以获得 create_api_key 权限
 ```
 
-### 阶段 6: 完全模拟 opencode-anthropic-auth (`ad0a3af`)
+### 阶段 6: 完全模拟 opencode-anthropic-auth (`28dfa8d`)
 
 **重大转向**：放弃 API Key 创建方案，完全模拟 opencode-anthropic-auth 的实现。
 
@@ -207,7 +207,7 @@ const anthropic = createAnthropic({
 
 同时移除了 API Key 创建相关的所有代码，简化了 Token 结构。
 
-### 阶段 7: 匹配 opencode 的请求模式 (`c781f79`)
+### 阶段 7: 匹配 opencode 的请求模式 (`39adfee`)
 
 **问题**：opencode 在每次请求时获取新的 access token，而不是初始化时获取一次。
 
@@ -233,7 +233,7 @@ const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
 return fetch(input, { ...init, headers });
 ```
 
-### 阶段 8: 移除 User-Agent (`4fea297`)
+### 阶段 8: 移除 User-Agent (`c7dfde2`)
 
 **问题**：Anthropic 可能通过检查 User-Agent 来验证是否为 Claude Code。
 
@@ -244,7 +244,7 @@ delete headers['x-api-key'];
 delete headers['user-agent'];  // 新增
 ```
 
-### 阶段 9: 添加 Claude Code System Prompt (`b0483a3`)
+### 阶段 9: 添加 Claude Code System Prompt (`0013fb9`)
 
 **最终发现**：Anthropic 通过检查请求 body 中的 system prompt 来验证是否为官方 Claude Code。
 
@@ -359,23 +359,23 @@ Anthropic 通过检查 system prompt 内容来验证请求是否来自 Claude Co
 
   Phase 1: 基础功能                 Phase 2: API Key 方案
   ─────────────────                ──────────────────────
-  625c956 → 硬编码模型列表          868782f → 创建 API Key
+  98d133e → 硬编码模型列表          49b1fc1 → 创建 API Key
       │                                │
       ▼                                ▼
-  c2b8613 → API 获取模型           5e16a3c → 切换 console.anthropic.com
+  10993b8 → API 获取模型           bf005ab → 切换 console.anthropic.com
       │                                │
       ▼                                ▼
-  642bfe3 → 修复 headers           ✗ 方案失败，被放弃
+  8df415d → 修复 headers           ✗ 方案失败，被放弃
 
   Phase 3: 模拟 opencode           Phase 4: 最终修复
   ──────────────────────           ────────────────────
-  ad0a3af → 完全模拟 opencode       b0483a3 → 添加 system prompt
+  28dfa8d → 完全模拟 opencode       0013fb9 → 添加 system prompt
       │                                ↑
       ▼                                │
-  c781f79 → 每次请求获取 token     ────┘
+  39adfee → 每次请求获取 token     ────┘
       │
       ▼                            关键发现：
-  4fea297 → 移除 user-agent        Anthropic 通过 system prompt
+  c7dfde2 → 移除 user-agent        Anthropic 通过 system prompt
       │                            验证是否为 Claude Code
       ▼
   ┌─────────────────────────────────────┐

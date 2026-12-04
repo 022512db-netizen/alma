@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-17 21:13 | 修复邀请块不联动、LAN 成员无法绕过不可达中继加入、中继 WebSocket 未走代理 | `cc41779b` |
-| 2026-09-17 23:13 | 修复发送消息后及重连后频道不重新同步、回复人类成员误触发 Alma | `1bdfe73c` |
+| 2026-09-17 21:13 | 修复邀请块不联动、LAN 成员无法绕过不可达中继加入、中继 WebSocket 未走代理 | `11fedde8` |
+| 2026-09-17 23:13 | 修复发送消息后及重连后频道不重新同步、回复人类成员误触发 Alma | `b8fe09d0` |
 
 ## 根因分析
 
@@ -233,8 +233,8 @@ onToggleAsk={() => (replyingToPerson ? setReplyAsk(!ask) : setAskTeamAlma(!ask))
 
 | Commit | 描述 |
 |--------|------|
-| `cc41779b` | fix(team): keep the invite block live and let LAN members join without the relay |
-| `1bdfe73c` | fix(team): resync the channel after posting and after reconnecting |
+| `11fedde8` | fix(team): keep the invite block live and let LAN members join without the relay |
+| `b8fe09d0` | fix(team): resync the channel after posting and after reconnecting |
 
 ## 用户影响
 

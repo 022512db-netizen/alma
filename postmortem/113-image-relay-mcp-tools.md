@@ -34,9 +34,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-20 12:40 | 修复 `Read` 图像读取与 `Screenshot` 工具在 AI SDK v6 下无法把图像真正送达模型的问题 | `85ecce68` |
-| 2026-04-20 13:18 | 新增 computer-use MCP server；修复 MCP 客户端把图片/音频内容错误降级为纯文本的问题 | `03f7118a` |
-| 2026-04-20 13:44 | 修复 MCP 图片 base64 在 toolResultCleaner 中被截断；同时修复 computer-use 启动 App 抢焦点问题 | `3414b113` |
+| 2026-04-20 12:40 | 修复 `Read` 图像读取与 `Screenshot` 工具在 AI SDK v6 下无法把图像真正送达模型的问题 | `50abe430` |
+| 2026-04-20 13:18 | 新增 computer-use MCP server；修复 MCP 客户端把图片/音频内容错误降级为纯文本的问题 | `e7720dae` |
+| 2026-04-20 13:44 | 修复 MCP 图片 base64 在 toolResultCleaner 中被截断；同时修复 computer-use 启动 App 抢焦点问题 | `8e1a9e7b` |
 
 ## 根因分析
 
@@ -341,7 +341,7 @@ toModelOutput: ({ output }) => {
 **文件**: `electron/tools/toolResultCleaner.ts`
 
 **问题**：  
-在 `03f7118a` 修复 MCP 图像透传后，多模态内容首次真正进入 AI SDK v6 输出链路，但下游又被 `toolResultCleaner` 破坏。
+在 `e7720dae` 修复 MCP 图像透传后，多模态内容首次真正进入 AI SDK v6 输出链路，但下游又被 `toolResultCleaner` 破坏。
 
 compact mode 会对工具结果中的长字符串进行裁剪，以控制上下文大小。这对普通日志、HTML、JSON 有效，但对 base64 二进制载荷是致命的。MCP 图片块通常采用如下形态：
 
@@ -565,9 +565,9 @@ if (node.type === 'image' || node.type === 'image-data' || node.type === 'file-d
 
 | Commit | 描述 |
 |--------|------|
-| `85ecce68` | fix(tools): Read handles images, Screenshot actually delivers to model (AI SDK v6) |
-| `03f7118a` | feat(computer-use): MCP server w/ post-action screenshots + fix MCP image relay |
-| `3414b113` | fix(computer-use): launch apps in background + preserve MCP image base64 |
+| `50abe430` | fix(tools): Read handles images, Screenshot actually delivers to model (AI SDK v6) |
+| `e7720dae` | feat(computer-use): MCP server w/ post-action screenshots + fix MCP image relay |
+| `8e1a9e7b` | fix(computer-use): launch apps in background + preserve MCP image base64 |
 
 ## 用户影响
 

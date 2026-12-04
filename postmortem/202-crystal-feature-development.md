@@ -13,21 +13,21 @@
 
 ## 事故描述
 
-Crystal 结晶功能首版提交 `5a6ffd0c` 实现了从用户反复称呼到正式 @-object 的基础管线，包括被动 LLM 提取、确定性分散门控、匿名轮廓、晶核候选、六类清单校验、用户确认路径，以及新增的 `crystal` 引用类型。该提交完成了功能闭环，但在验证与后续使用中暴露出四个关键缺陷：
+Crystal 结晶功能首版提交 `fbd8c81b` 实现了从用户反复称呼到正式 @-object 的基础管线，包括被动 LLM 提取、确定性分散门控、匿名轮廓、晶核候选、六类清单校验、用户确认路径，以及新增的 `crystal` 引用类型。该提交完成了功能闭环，但在验证与后续使用中暴露出四个关键缺陷：
 
 1. **被动提取与语义扫描无开关**：每个用户轮次都会触发一次小模型调用，语义扫描也无法关闭，导致长期使用中的模型成本与延迟不可控。
 2. **成熟门槛与休眠窗口硬编码**：轮廓、晶核的 count/turns/spread 以及休眠天数全部固定，用户无法根据工作节奏调整；同时配置缺乏服务端归一化，存在阶段定义被非法值破坏的风险。
 3. **晶体间关系不可见**：由同一批材料凝聚成的多个晶体无法被用户发现，可能造成重复对象和认知负担。
 4. **正式晶体缺少项目固定入口**：虽然底层引用 URI 支持固定，但正式晶体尚未被端到端验证为可常驻注入项目上下文的实体。
 
-提交 `5260e100` 作为第二阶段修复，新增预算旋钮、服务端配置归一化与不变量保护、晶体关系推导，以及正式晶体 pinning 的端到端验证。本次事故未造成数据丢失或安全泄漏，但影响了资源治理和 Crystal 工作流的完整性。
+提交 `964ff59c` 作为第二阶段修复，新增预算旋钮、服务端配置归一化与不变量保护、晶体关系推导，以及正式晶体 pinning 的端到端验证。本次事故未造成数据丢失或安全泄漏，但影响了资源治理和 Crystal 工作流的完整性。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-24 00:49 | feat(crystal): 结晶 — the pre-object stage of @-objects | `5a6ffd0c` |
-| 2026-08-24 01:21 | feat(crystal): pinning, budget dials, derived relations | `5260e100` |
+| 2026-08-24 00:49 | feat(crystal): 结晶 — the pre-object stage of @-objects | `fbd8c81b` |
+| 2026-08-24 01:21 | feat(crystal): pinning, budget dials, derived relations | `964ff59c` |
 
 ## 根因分析
 
@@ -234,8 +234,8 @@ app.put('/api/crystal/config', (req: Request, res: Response) => {
 
 | Commit | 描述 |
 |--------|------|
-| `5a6ffd0c` | feat(crystal): 结晶 — the pre-object stage of @-objects：实现被动提取、确定性门控、清单校验、用户确认路径与 `crystal` 引用类型 |
-| `5260e100` | feat(crystal): pinning, budget dials, derived relations：新增预算旋钮、配置归一化、关系推导与正式晶体项目固定验证 |
+| `fbd8c81b` | feat(crystal): 结晶 — the pre-object stage of @-objects：实现被动提取、确定性门控、清单校验、用户确认路径与 `crystal` 引用类型 |
+| `964ff59c` | feat(crystal): pinning, budget dials, derived relations：新增预算旋钮、配置归一化、关系推导与正式晶体项目固定验证 |
 
 ## 用户影响
 

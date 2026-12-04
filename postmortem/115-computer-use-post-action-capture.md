@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-24 03:33 | 修复动作后截图抓到动作前画面的问题，为 9 个变更类命令引入 settle 机制 | `1a0d6c0a` |
-| 2026-04-24 03:51 | 修复 MCP 包装层未将 `bundle` 转发给 daemon，导致像素/键盘工具错误报参问题 | `bd738448` |
+| 2026-04-24 03:33 | 修复动作后截图抓到动作前画面的问题，为 9 个变更类命令引入 settle 机制 | `7c1a7a12` |
+| 2026-04-24 03:51 | 修复 MCP 包装层未将 `bundle` 转发给 daemon，导致像素/键盘工具错误报参问题 | `30fefe29` |
 
 ## 根因分析
 
@@ -399,8 +399,8 @@ return respond(`pressed ${args.key}`, target);
 
 | Commit | 描述 |
 |--------|------|
-| `1a0d6c0a` | fix(computer-use): post-action screenshots capture effect, not pre-action frame |
-| `bd738448` | fix(computer-use-mcp): forward bundle alongside pid for pixel/keyboard tools |
+| `7c1a7a12` | fix(computer-use): post-action screenshots capture effect, not pre-action frame |
+| `30fefe29` | fix(computer-use-mcp): forward bundle alongside pid for pixel/keyboard tools |
 
 ## 用户影响
 

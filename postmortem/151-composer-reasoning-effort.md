@@ -22,15 +22,15 @@
 - 部分翻译的精准度不足，可能导致用户对功能含义的理解偏差
 - 选项名称作为技术参数直接暴露，本地化后与模型实际支持的参数名视觉脱钩
 
-首次紧急修复（`4f203777`）将所有推理工作量相关文本整体回退为英文硬编码，虽消除了术语混淆，却导致非英语用户完全丧失了功能说明的本地化支持。随后在评估影响后，通过第二次修复（`1b50c8ae`）重新启用了按钮标题、功能描述以及各选项描述的本地化，仅**永久保留选项名称（Effort Names）为英文**。最终实现了“技术标识符英文，辅助说明本地化”的正确国际化策略。
+首次紧急修复（`aab4ea91`）将所有推理工作量相关文本整体回退为英文硬编码，虽消除了术语混淆，却导致非英语用户完全丧失了功能说明的本地化支持。随后在评估影响后，通过第二次修复（`1fe8b196`）重新启用了按钮标题、功能描述以及各选项描述的本地化，仅**永久保留选项名称（Effort Names）为英文**。最终实现了“技术标识符英文，辅助说明本地化”的正确国际化策略。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
 | 2026-07-12 晚 | 用户反馈推理工作量选项翻译造成困惑，功能入口难以识别 | - |
-| 2026-07-12 23:57 | **紧急修复**：将所有推理工作量文本回退为硬编码英文，移除 i18n 调用 | `4f203777` |
-| 2026-07-13 00:02 | **最终修复**：恢复标题和描述的本地化，仅保留选项名称为英文 | `1b50c8ae` |
+| 2026-07-12 23:57 | **紧急修复**：将所有推理工作量文本回退为硬编码英文，移除 i18n 调用 | `aab4ea91` |
+| 2026-07-13 00:02 | **最终修复**：恢复标题和描述的本地化，仅保留选项名称为英文 | `1fe8b196` |
 
 ## 根因分析
 
@@ -47,7 +47,7 @@
 **问题**：组件通过 i18n 函数获取选项显示名称与简短名称，例如：
 
 ```typescript
-// 问题代码（来自紧急回滚前版本，4f203777 的删除部分）
+// 问题代码（来自紧急回滚前版本，aab4ea91 的删除部分）
 const label = t(`reasoning.effort.${option.value}`);
 const description = t(`reasoning.effortDesc.${option.value}`);
 // 在按钮上显示简短名称
@@ -64,7 +64,7 @@ const description = t(`reasoning.effortDesc.${option.value}`);
 **修复**：将选项名称（`EFFORT_LABEL` 和 `EFFORT_SHORT_LABEL`）定义为固定英文常量，不再从 i18n 获取，同时移除语言文件中的 `effort` 和 `effortShort` 条目。
 
 ```typescript
-// 修复代码（1b50c8ae 最终版本）
+// 修复代码（1fe8b196 最终版本）
 // 定义英文常量，始终显示英文选项名
 const EFFORT_LABEL: Record<ReasoningEffort, string> = {
     off: 'Off',
@@ -95,10 +95,10 @@ const description = t(`reasoning.effortDesc.${option.value}`); // 描述仍然�
 
 **文件**: `src/components/ReasoningEffortAction.tsx` 及 `src/locales/*.json`
 
-**问题**：第一次修复 (`4f203777`) 意在快速消除混淆，但将其它不应移除的本地化文本也一并硬编码为英文。它移除了 `useI18n` 的导入，删除了语言文件中 `reasoning.button`, `reasoning.description`, `reasoning.effortDesc` 等全部条目，导致非英语用户无法阅读任何功能说明。
+**问题**：第一次修复 (`aab4ea91`) 意在快速消除混淆，但将其它不应移除的本地化文本也一并硬编码为英文。它移除了 `useI18n` 的导入，删除了语言文件中 `reasoning.button`, `reasoning.description`, `reasoning.effortDesc` 等全部条目，导致非英语用户无法阅读任何功能说明。
 
 ```typescript
-// 第一次修复后的代码（4f203777 添加部分，存在过度回滚）
+// 第一次修复后的代码（aab4ea91 添加部分，存在过度回滚）
 // 完全回到英文硬编码
 const REASONING_TITLE = 'Reasoning';
 const REASONING_DESCRIPTION = 'Adjust the reasoning effort for models that support extended thinking.';
@@ -115,10 +115,10 @@ const description = EFFORT_DESCRIPTION[option.value]; // 也是英文硬编码
 
 这虽然解决了级别名称的混淆，但使得功能完全对非英语用户不友好，甚至可能让他们无法理解该功能的存在意义。
 
-**修复**：第二次修复 (`1b50c8ae`) 重新引入 `useI18n`，恢复语言文件中的 `button`、`description` 和 `effortDesc` 条目，并在组件中重新使用 `t()` 进行这些文本的本地化。级别名称则保留英文。
+**修复**：第二次修复 (`1fe8b196`) 重新引入 `useI18n`，恢复语言文件中的 `button`、`description` 和 `effortDesc` 条目，并在组件中重新使用 `t()` 进行这些文本的本地化。级别名称则保留英文。
 
 ```typescript
-// 最终修复代码（1b50c8ae 添加部分）
+// 最终修复代码（1fe8b196 添加部分）
 import { useI18n } from '@/hooks';
 
 // ...
@@ -145,8 +145,8 @@ export const ReasoningEffortAction = memo(function ...({ ... }) {
 
 | Commit | 描述 |
 |--------|------|
-| `4f203777` | 紧急将所有推理工作量 UI 文本更改为英文硬编码，移除 i18n 支持，以快速终止用户混淆 |
-| `1b50c8ae` | 恢复功能标题、总描述及各选项描述的本地化，保持选项名称（Effort Names）为英文，形成正确的国际化方案 |
+| `aab4ea91` | 紧急将所有推理工作量 UI 文本更改为英文硬编码，移除 i18n 支持，以快速终止用户混淆 |
+| `1fe8b196` | 恢复功能标题、总描述及各选项描述的本地化，保持选项名称（Effort Names）为英文，形成正确的国际化方案 |
 
 ## 用户影响
 

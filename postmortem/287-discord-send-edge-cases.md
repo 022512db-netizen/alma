@@ -23,10 +23,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-08 11:46 | 修复 Discord 长消息静默截断：拆分发送并显式报告失败（Discord: Lutra.x 反馈） | `c2d4e8dc` |
-| 2026-10-08 12:23 | 修复文件名含空格/括号的外部文件无法在侧边栏预览的问题（Discord DM: Been 反馈） | `d04af4ec` |
+| 2026-10-08 11:46 | 修复 Discord 长消息静默截断：拆分发送并显式报告失败（Discord: Lutra.x 反馈） | `1efd6b7a` |
+| 2026-10-08 12:23 | 修复文件名含空格/括号的外部文件无法在侧边栏预览的问题（Discord DM: Been 反馈） | `102c419b` |
 
-> 注：两个 commit 按提交时间排序。虽然 `d04af4ec` 在 commit 列表中排在前面，但实际提交时间晚于 `c2d4e8dc`。
+> 注：两个 commit 按提交时间排序。虽然 `102c419b` 在 commit 列表中排在前面，但实际提交时间晚于 `1efd6b7a`。
 
 ## 根因分析
 
@@ -212,7 +212,7 @@ it('opens an external file whose name has spaces or brackets', () => {
 
 **文件**: `electron/channels/discord-bot.send.test.ts`
 
-**问题**：在 `c2d4e8dc` 中新增的 `discord-bot.send.test.ts` 测试里，mock 的 `send` 函数参数没有显式类型标注，测试内通过类型断言 `call[0] as { content: string; reply?: unknown }` 来读取参数，导致 `tsc` 出现基线之外的告警。
+**问题**：在 `1efd6b7a` 中新增的 `discord-bot.send.test.ts` 测试里，mock 的 `send` 函数参数没有显式类型标注，测试内通过类型断言 `call[0] as { content: string; reply?: unknown }` 来读取参数，导致 `tsc` 出现基线之外的告警。
 
 ```typescript
 // 问题代码 - discord-bot.send.test.ts
@@ -234,8 +234,8 @@ const sent = send.mock.calls.map(call => call[0]);
 
 | Commit | 描述 |
 |--------|------|
-| `c2d4e8dc` | fix(discord): split long sends instead of silently truncating at 2000 chars (Discord: Lutra.x) — 引入 `splitDiscordMessage` 与 `sendMessageParts`，CLI/API 显式报告分片数量并正确处理失败 |
-| `d04af4ec` | fix(preview): an external file whose name has spaces opens in the sidebar, not the system viewer (Discord DM: Been) — 为绝对路径新增独立的 `looksLikeAbsoluteFilePath` 校验，并清理测试 mock 类型 |
+| `1efd6b7a` | fix(discord): split long sends instead of silently truncating at 2000 chars (Discord: Lutra.x) — 引入 `splitDiscordMessage` 与 `sendMessageParts`，CLI/API 显式报告分片数量并正确处理失败 |
+| `102c419b` | fix(preview): an external file whose name has spaces opens in the sidebar, not the system viewer (Discord DM: Been) — 为绝对路径新增独立的 `looksLikeAbsoluteFilePath` 校验，并清理测试 mock 类型 |
 
 ## 用户影响
 

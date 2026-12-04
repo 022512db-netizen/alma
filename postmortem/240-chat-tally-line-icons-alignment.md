@@ -31,12 +31,12 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-15 22:42:00 | 将统计行高度对齐到活动头部的 h-8 垂直节拍 | `57095d69` |
-| 2026-09-15 22:44:42 | 统计行共享活动头部的图标列与文本列 | `456756b6` |
-| 2026-09-15 22:46:00 | 将统计行前导图标从 Brain/Wrench/Wand2 换成 Blocks | `ca624afb` |
-| 2026-09-15 22:47:07 | 统计行改用 Composer 的 Capabilities 图标 SlidersHorizontal | `47b26d9f` |
-| 2026-09-15 22:48:03 | 统计行改用 Import 图标，表达“请求前拉入上下文” | `c73addc4` |
-| 2026-09-15 22:59:42 | 修正 ContextInjectIcon 为段落型线条与 Lucide 比例 | `a2f05cec` |
+| 2026-09-15 22:42:00 | 将统计行高度对齐到活动头部的 h-8 垂直节拍 | `60308193` |
+| 2026-09-15 22:44:42 | 统计行共享活动头部的图标列与文本列 | `8327dc96` |
+| 2026-09-15 22:46:00 | 将统计行前导图标从 Brain/Wrench/Wand2 换成 Blocks | `5194e01a` |
+| 2026-09-15 22:47:07 | 统计行改用 Composer 的 Capabilities 图标 SlidersHorizontal | `f0115112` |
+| 2026-09-15 22:48:03 | 统计行改用 Import 图标，表达“请求前拉入上下文” | `834a0018` |
+| 2026-09-15 22:59:42 | 修正 ContextInjectIcon 为段落型线条与 Lucide 比例 | `cec310b4` |
 
 ## 根因分析
 
@@ -57,14 +57,14 @@ className={cn(
 **修复**：移除 `mb-2`，并给统计行设置与活动头部相同的 `h-8` 行高，使两条线坐在同一垂直节奏上。
 
 ```typescript
-// 修复代码（57095d69 之后）
+// 修复代码（60308193 之后）
 className={cn(
     'flex h-8 items-center text-xs text-muted-foreground/70',
     isStreaming && 'result-settle-in'
 )}
 ```
 
-**Commit**: `57095d69`
+**Commit**: `60308193`
 
 ---
 
@@ -75,7 +75,7 @@ className={cn(
 **问题**：即使行高统一为 `h-8`，统计行的文本左边缘仍然没有与活动头部的「Thought」文本列对齐。原因是统计行没有像活动头部那样提供独立的 `size-6` 图标列，而是把 `Brain`、`Wrench`、`Wand2` 等小图标塞进每个文本段内部，导致文字列被内联图标推离标准列起点。
 
 ```typescript
-// 问题代码（456756b6 之前）
+// 问题代码（8327dc96 之前）
 <div className={cn('flex h-8 items-center text-xs text-muted-foreground/70', ...)}>
     <span className="flex min-w-0 items-center gap-2 truncate">
         {displayMemories && ... (
@@ -92,7 +92,7 @@ className={cn(
 **修复**：引入活动头部使用的相同布局变量：`gap-2.5`、`text-sm`，并单独提供 `size-6` 图标列。每个文本段内部不再嵌入图标，从而保证「5 memories」与上方「Thought」从完全相同的 x 坐标开始。
 
 ```typescript
-// 修复代码（456756b6 之后）
+// 修复代码（8327dc96 之后）
 <div className={cn('flex h-8 items-center gap-2.5 text-sm text-muted-foreground', ...)}>
     <span className="flex size-6 shrink-0 items-center justify-center">
         {/* 这里的图标在后续 commit 中继续调整 */}
@@ -109,7 +109,7 @@ className={cn(
 </div>
 ```
 
-**Commit**: `456756b6`
+**Commit**: `8327dc96`
 
 ---
 
@@ -123,10 +123,10 @@ className={cn(
 
 | 阶段 | 前导图标 | 含义判断 |
 |------|---------|---------|
-| `456756b6` | `Brain / Wrench / Wand2` 条件切换 | 与思考头像重复，易误导 |
-| `ca624afb` | `Blocks` | 区分“装备”，但语义仍不准确 |
-| `47b26d9f` | `SlidersHorizontal` | 与 Composer Capabilities 动作一致，但更偏“设置” |
-| `c73addc4` | `Import` | 最终正确：表达“请求前拉入的上下文” |
+| `8327dc96` | `Brain / Wrench / Wand2` 条件切换 | 与思考头像重复，易误导 |
+| `5194e01a` | `Blocks` | 区分“装备”，但语义仍不准确 |
+| `f0115112` | `SlidersHorizontal` | 与 Composer Capabilities 动作一致，但更偏“设置” |
+| `834a0018` | `Import` | 最终正确：表达“请求前拉入的上下文” |
 
 ```typescript
 // 问题代码：Brain 与思考阶段头像重复
@@ -142,7 +142,7 @@ className={cn(
 **修复**：去掉条件判断，改用固定 `Import` 图标。`Import` 的语义更准确：“这些内容是在请求发出之前就被拉入上下文的”，同时不会与思考阶段的 `Brain` 冲突。
 
 ```typescript
-// 最终修复代码（c73addc4 之后）
+// 最终修复代码（834a0018 之后）
 import { Import, ... } from '...';
 
 <span className="flex size-6 shrink-0 items-center justify-center">
@@ -150,7 +150,7 @@ import { Import, ... } from '...';
 </span>
 ```
 
-**Commits**: `ca624afb`、`47b26d9f`、`c73addc4`
+**Commits**: `5194e01a`、`f0115112`、`834a0018`
 
 ---
 
@@ -182,18 +182,18 @@ import { Import, ... } from '...';
 <path d="m5 9 3 3-3 3" />
 ```
 
-**Commit**: `a2f05cec`
+**Commit**: `cec310b4`
 
 ## 修复事故的 Commits
 
 | Commit | 描述 |
 |--------|------|
-| `57095d69` | 将统计行高度对齐到活动头部的 h-8 垂直节拍 |
-| `456756b6` | 统计行共享活动头部图标列与文本列，移除内联图标 |
-| `ca624afb` | 将前导图标从 Brain/Wrench/Wand2 换成 Blocks |
-| `47b26d9f` | 将前导图标调整为 Composer 的 SlidersHorizontal |
-| `c73addc4` | 最终将前导图标改为 Import，表达上下文拉取 |
-| `a2f05cec` | 修正 ContextInjectIcon 为段落型线条与 Lucide 比例 |
+| `60308193` | 将统计行高度对齐到活动头部的 h-8 垂直节拍 |
+| `8327dc96` | 统计行共享活动头部图标列与文本列，移除内联图标 |
+| `5194e01a` | 将前导图标从 Brain/Wrench/Wand2 换成 Blocks |
+| `f0115112` | 将前导图标调整为 Composer 的 SlidersHorizontal |
+| `834a0018` | 最终将前导图标改为 Import，表达上下文拉取 |
+| `cec310b4` | 修正 ContextInjectIcon 为段落型线条与 Lucide 比例 |
 
 ## 用户影响
 

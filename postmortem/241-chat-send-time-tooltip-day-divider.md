@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-15 22:32:25 | fix(chat): send time moves onto the hover toolbar; day divider only when the day actually changes | `115dda65` |
-| 2026-09-15 22:36:53 | fix(chat): hovering the send time shows the full date and time in the app tooltip | `0278a6db` |
+| 2026-09-15 22:32:25 | fix(chat): send time moves onto the hover toolbar; day divider only when the day actually changes | `ad9685c7` |
+| 2026-09-15 22:36:53 | fix(chat): hovering the send time shows the full date and time in the app tooltip | `74897d68` |
 
 ## 根因分析
 
@@ -147,7 +147,7 @@ export function MessageTimeBoundary({
 修复后，发送时间被移动到消息卡片的悬停工具栏中。对于用户消息，时间显示在复制/重试/编辑/更多操作工具栏的左侧；对于 AI 消息，时间显示在工具栏的右侧。由于工具栏本身随悬停显示，发送时间也随之按需出现，不再常驻。
 
 ```typescript
-// 修复代码（在 115dda65 中引入）
+// 修复代码（在 ad9685c7 中引入）
 const sentAt = (() => {
     const date = messageSendTime(message);
     if (!date) return null;
@@ -184,14 +184,14 @@ const sentAtLabel = sentAt && (
 
 **问题**：
 
-`115dda65` 在将发送时间移到悬停工具栏后，完整时间通过 HTML 原生 `title` 属性呈现。原生 `title` 存在几个问题：
+`ad9685c7` 在将发送时间移到悬停工具栏后，完整时间通过 HTML 原生 `title` 属性呈现。原生 `title` 存在几个问题：
 
 1. **响应慢**：浏览器通常需要悬停较长时间才弹出，移动端支持也不稳定；
 2. **易被忽略**：样式由浏览器和操作系统决定，与应用 UI 不一致；
 3. **格式不完整**：`full` 使用 `timeStyle: 'short'`，无法显示到秒，未满足“完整发送时间”的语义。
 
 ```typescript
-// 问题代码（115dda65 之后、0278a6db 之前）
+// 问题代码（ad9685c7 之后、74897d68 之前）
 const sentAt = (() => {
     ...
     return {
@@ -209,10 +209,10 @@ const sentAtLabel = sentAt && (
 
 **修复**：
 
-`0278a6db` 将原生 `title` 替换为应用内统一的 `Tooltip` 组件，并将 `timeStyle` 从 `'short'` 调整为 `'medium'`。`timeStyle: 'medium'` 通常包含秒级精度，配合 `dateStyle: 'full'` 可以显示完整星期、日期与精确到秒的时间。
+`74897d68` 将原生 `title` 替换为应用内统一的 `Tooltip` 组件，并将 `timeStyle` 从 `'short'` 调整为 `'medium'`。`timeStyle: 'medium'` 通常包含秒级精度，配合 `dateStyle: 'full'` 可以显示完整星期、日期与精确到秒的时间。
 
 ```typescript
-// 修复代码（0278a6db）
+// 修复代码（74897d68）
 const sentAt = (() => {
     ...
     return {
@@ -244,8 +244,8 @@ const sentAtLabel = sentAt && (
 
 | Commit | 描述 |
 |--------|------|
-| `115dda65` | fix(chat): send time moves onto the hover toolbar; day divider only when the day actually changes |
-| `0278a6db` | fix(chat): hovering the send time shows the full date and time in the app tooltip |
+| `ad9685c7` | fix(chat): send time moves onto the hover toolbar; day divider only when the day actually changes |
+| `74897d68` | fix(chat): hovering the send time shows the full date and time in the app tooltip |
 
 ## 用户影响
 
@@ -281,7 +281,7 @@ const sentAtLabel = sentAt && (
 
 ### 短期
 
-- [ ] 补充并完善 `MessageTimeBoundary` 测试：首条消息、同日消息、跨日消息三种边界场景（已在 `115dda65` 加入）
+- [ ] 补充并完善 `MessageTimeBoundary` 测试：首条消息、同日消息、跨日消息三种边界场景（已在 `ad9685c7` 加入）
 - [ ] 全局搜索原生 `title` 属性，评估并替换为应用内 `Tooltip`
 - [ ] 核对时间格式配置，确保完整时间包含秒级精度并符合本地化要求
 

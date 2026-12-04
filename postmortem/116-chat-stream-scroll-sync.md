@@ -29,8 +29,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-25 03:49 | 修复流式结束后仍缓慢补刷，导致工具卡片不能及时进入视口的问题 | `bd36c509` |
-| 2026-04-25 04:08 | 修复触控/键盘滚动意图误判，并清理失效的 flush 依赖链路 | `1ad68f9b` |
+| 2026-04-25 03:49 | 修复流式结束后仍缓慢补刷，导致工具卡片不能及时进入视口的问题 | `8af0096a` |
+| 2026-04-25 04:08 | 修复触控/键盘滚动意图误判，并清理失效的 flush 依赖链路 | `96efeb68` |
 
 ## 根因分析
 
@@ -178,7 +178,7 @@ useEffect(() => {
 
 这段设计的问题在于：
 1. **AutoScroll 与 smoother 调试状态耦合过深**；
-2. flushing 是为旧问题引入的过渡状态，在 `bd36c509` 后已经不再是必要概念；
+2. flushing 是为旧问题引入的过渡状态，在 `8af0096a` 后已经不再是必要概念；
 3. 订阅调试状态意味着 AutoScroll 会被 10Hz 调试更新频繁驱动重渲染；
 4. 即使 60Hz RAF 已能处理 scroll size 增长，这条链路仍在发起额外的 `scrollToBottom`，属于冗余逻辑。
 
@@ -380,8 +380,8 @@ if (!isStreaming) {
 
 | Commit | 描述 |
 |--------|------|
-| `bd36c509` | fix(chat): sync text immediately on streaming end so tools render in time |
-| `1ad68f9b` | fix(chat): touch/key scroll-intent gates + drop dead flush pipeline |
+| `8af0096a` | fix(chat): sync text immediately on streaming end so tools render in time |
+| `96efeb68` | fix(chat): touch/key scroll-intent gates + drop dead flush pipeline |
 
 ## 用户影响
 

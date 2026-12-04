@@ -24,8 +24,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-29 18:07 | 初步实现区域卡片悬停高亮，但使用了容器选择器，且通过 `Overlay.highlightRect` 绘制，出现错位 | `8055207e` |
-| 2026-07-29 18:16 | 彻底修复高亮对齐：改用页面内绝对定位 DOM 元素替代 CDP Overlay 协议，确保坐标精确落在用户绘制的矩形上 | `93035288` |
+| 2026-07-29 18:07 | 初步实现区域卡片悬停高亮，但使用了容器选择器，且通过 `Overlay.highlightRect` 绘制，出现错位 | `ba90aa3a` |
+| 2026-07-29 18:16 | 彻底修复高亮对齐：改用页面内绝对定位 DOM 元素替代 CDP Overlay 协议，确保坐标精确落在用户绘制的矩形上 | `a9cd4af9` |
 
 ## 根因分析
 
@@ -74,7 +74,7 @@ if (highlightSelector && typeof highlightSelector === 'object') {
 首个修复提交为 `IabManager` 添加了 `highlightRect` 方法，意图通过 Chrome DevTools Protocol 的 `Overlay.highlightRect` 在预览页面上原地绘制高亮矩形。实现时它获取了当前视口滚动偏移量 (`scrollX`, `scrollY`)，并将页面坐标减去滚动量来转换为视口坐标。然而 `Overlay` 域的坐标空间与页面的 CSS 像素并不一致 —— 它可能基于设备像素比或合成层坐标，导致在各种缩放、滚动条件下矩形位置偏移。同时，高亮绘制在合成层上，无法通过页面内截图或常规手段验证，调试异常困难。
 
 ```typescript
-// 问题代码（首个 highlightRect 版本，位于 Commit 8055207e）
+// 问题代码（首个 highlightRect 版本，位于 Commit ba90aa3a）
 const scroll = await t.dbg.sendCommand('Runtime.evaluate', {
     expression: 'JSON.stringify({ x: scrollX, y: scrollY })',
     returnByValue: true,
@@ -94,7 +94,7 @@ await t.dbg.sendCommand('Overlay.highlightRect', {
 彻底放弃 `Overlay.highlightRect` 方案，改为向页面注入一个具有唯一 ID (`__almaRegionHi`) 的绝对定位 `<div>` 元素。该元素采用页面 CSS 像素定位（`left`、`top` 直接使用拾取时记录的 `pageRect` 值），天然跟随页面滚动，且使用半透明蓝色背景与虚线边框精确复现视觉效果。清除高亮时一并移除该 DOM 节点。这一做法避免了 CDP 坐标转换的不确定性，且能通过普通截图工具验证。
 
 ```typescript
-// 修复代码（Commit 93035288 —— 替代整个方法体）
+// 修复代码（Commit a9cd4af9 —— 替代整个方法体）
 const x = Math.round(pageRect.x);
 const y = Math.round(pageRect.y);
 const w = Math.round(pageRect.width);
@@ -122,8 +122,8 @@ await this.evalInPage(t, js, false);
 
 | Commit | 描述 |
 |--------|------|
-| `8055207e` | 为区域卡片行添加悬停高亮支持：前后端通道、`highlightRect` 方法（初版，使用 `Overlay.highlightRect`）、预览容器分派逻辑。此版本存在容器选择器误用与绘制错位问题。 |
-| `93035288` | 彻底修复区域高亮绘制错位问题：弃用 `Overlay.highlightRect`，改为注入页面绝对定位 DOM 元素，并更新清除逻辑。同时使高亮精确落在用户绘制的矩形框上。 |
+| `ba90aa3a` | 为区域卡片行添加悬停高亮支持：前后端通道、`highlightRect` 方法（初版，使用 `Overlay.highlightRect`）、预览容器分派逻辑。此版本存在容器选择器误用与绘制错位问题。 |
+| `a9cd4af9` | 彻底修复区域高亮绘制错位问题：弃用 `Overlay.highlightRect`，改为注入页面绝对定位 DOM 元素，并更新清除逻辑。同时使高亮精确落在用户绘制的矩形框上。 |
 
 ## 用户影响
 

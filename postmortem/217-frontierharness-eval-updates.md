@@ -29,10 +29,10 @@ FrontierHarness 评估目录在 2026-09-07 重跑及上游 eval 仓库合并 PR 
 | 时间 | 事件 | Commit |
 |------|------|--------|
 | 2026-09-07 | 执行 Alma 全量重跑与 Pi control，暴露 usage log 缺失、资源上限回归、Fireworks NaN、headless auto-compact 关闭等问题 | — |
-| 2026-09-08 01:50 | 记录 2026-09-07 重跑结果与 Pi control；记录 Runta 中断与三起重试 | `8416d265` |
-| 2026-09-09 03:45 | 移除每任务资源上限，记录上游 `e837a70` 合并内容 | `a461ca53` |
-| 2026-09-09 04:30 | 将 Alma 逐调用 usage 日志写入官方 `agent/` 目录，并注册到官方提取器 | `9f079f64` |
-| 2026-09-09 12:16 | 折叠偏差 7/10/11/12，删除陈旧补丁引用，更新可比性声明 | `81f0f3ea` |
+| 2026-09-08 01:50 | 记录 2026-09-07 重跑结果与 Pi control；记录 Runta 中断与三起重试 | `da48d7b4` |
+| 2026-09-09 03:45 | 移除每任务资源上限，记录上游 `e837a70` 合并内容 | `c41d9afe` |
+| 2026-09-09 04:30 | 将 Alma 逐调用 usage 日志写入官方 `agent/` 目录，并注册到官方提取器 | `f6b4378a` |
+| 2026-09-09 12:16 | 折叠偏差 7/10/11/12，删除陈旧补丁引用，更新可比性声明 | `ed5a36d8` |
 
 ## 根因分析
 
@@ -209,7 +209,7 @@ your model weights if it's a custom model.
 
 该错误被 `isRetryableError` 视为客户端错误（`isRetryable: false`），导致 trial 在 16 s 内结束，0 steps，$0 spent。实际上这是服务端 transient fault，应该重试。
 
-修复思路：在 `electron/server.ts` 中按文本匹配该错误消息，并加入正常 backoff 重试；不单纯根据 HTTP 400 重试，避免对真正的 malformed request 无限重试。该修复不在本次 4 个 commits 的源代码 diff 中，但作为评估发现被记录在 `8416d265` 的 README 文档中。
+修复思路：在 `electron/server.ts` 中按文本匹配该错误消息，并加入正常 backoff 重试；不单纯根据 HTTP 400 重试，避免对真正的 malformed request 无限重试。该修复不在本次 4 个 commits 的源代码 diff 中，但作为评估发现被记录在 `da48d7b4` 的 README 文档中。
 
 ### 问题 5：Headless server 未继承 renderer 的 `chat.autoCompact` 默认值
 
@@ -235,10 +235,10 @@ Auto compact is disabled, cannot recover from token limit error
 
 | Commit | 描述 |
 |--------|------|
-| `81f0f3ea` | eval(fh): fold deviations 7/10/11/12 into what the upstream merge covers |
-| `9f079f64` | eval(frontierharness): give Alma a per-call usage log the official extractor reads |
-| `a461ca53` | eval(frontierharness): drop the per-task resource cap, record the merged upstream |
-| `8416d265` | docs(eval): record the 2026-09-07 FrontierHarness rerun and its Pi control |
+| `ed5a36d8` | eval(fh): fold deviations 7/10/11/12 into what the upstream merge covers |
+| `f6b4378a` | eval(frontierharness): give Alma a per-call usage log the official extractor reads |
+| `c41d9afe` | eval(frontierharness): drop the per-task resource cap, record the merged upstream |
+| `da48d7b4` | docs(eval): record the 2026-09-07 FrontierHarness rerun and its Pi control |
 
 ## 用户影响
 

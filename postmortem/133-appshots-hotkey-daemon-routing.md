@@ -19,10 +19,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-23 | fix(appshots): unstall daemon — run CGEventTap on dedicated monitor thread | `9843f4b9` |
-| 2026-05-23 | fix(appshots): surface setHotkey errors + prewarm daemon | `9ee03bc7` |
-| 2026-05-24 | fix(appshots): drop useNavigate — AppContent renders the Router | `78887b56` |
-| 2026-05-24 | fix(appshots): default target is now 'current' thread | `e9f80b58` |
+| 2026-05-23 | fix(appshots): unstall daemon — run CGEventTap on dedicated monitor thread | `3fa34e3c` |
+| 2026-05-23 | fix(appshots): surface setHotkey errors + prewarm daemon | `a15462c0` |
+| 2026-05-24 | fix(appshots): drop useNavigate — AppContent renders the Router | `42415977` |
+| 2026-05-24 | fix(appshots): default target is now 'current' thread | `5b247e5f` |
 
 ## 根因分析
 
@@ -650,10 +650,10 @@ target?: 'new' | 'current';
 
 | Commit | 描述 |
 |--------|------|
-| `9843f4b9` | fix(appshots): unstall daemon — run CGEventTap on dedicated monitor thread |
-| `9ee03bc7` | fix(appshots): surface setHotkey errors + prewarm daemon |
-| `78887b56` | fix(appshots): drop useNavigate — AppContent renders the Router |
-| `e9f80b58` | fix(appshots): default target is now 'current' thread |
+| `3fa34e3c` | fix(appshots): unstall daemon — run CGEventTap on dedicated monitor thread |
+| `a15462c0` | fix(appshots): surface setHotkey errors + prewarm daemon |
+| `42415977` | fix(appshots): drop useNavigate — AppContent renders the Router |
+| `5b247e5f` | fix(appshots): default target is now 'current' thread |
 
 ## 用户影响
 

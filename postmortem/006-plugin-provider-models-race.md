@@ -26,16 +26,16 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 01-08 01:14 | 修复 undefined models 数组 | `2f74e01` |
-| 01-08 01:23 | 修复数据库方法名错误 | `23e6452` |
-| 01-08 01:25 | 只返回启用的模型 | `a2e9e7f` |
-| 01-08 01:47 | 修复 WebSocket 同步竞态 | `afe40ec` |
-| 01-09 22:02 | 保护设置更新中的模型配置 | `276ca56` |
-| 01-09 23:02 | **最终修复**：添加互斥锁 | `6641a57` |
+| 01-08 01:14 | 修复 undefined models 数组 | `c1cf577` |
+| 01-08 01:23 | 修复数据库方法名错误 | `d692256` |
+| 01-08 01:25 | 只返回启用的模型 | `84ac4f9` |
+| 01-08 01:47 | 修复 WebSocket 同步竞态 | `c288891` |
+| 01-09 22:02 | 保护设置更新中的模型配置 | `58a7d98` |
+| 01-09 23:02 | **最终修复**：添加互斥锁 | `b6dbb1d` |
 
 ## 根因分析
 
-### Bug 1: undefined 数组访问 (`2f74e01`)
+### Bug 1: undefined 数组访问 (`c1cf577`)
 
 **文件**: `src/components/settings/NewProvidersSettings.tsx`
 
@@ -50,7 +50,7 @@ const currentModels = p.models || [];
 const isEnabled = currentModels.includes(modelId);
 ```
 
-### Bug 2: 数据库方法名错误 (`23e6452`)
+### Bug 2: 数据库方法名错误 (`d692256`)
 
 **文件**: `electron/server.ts`
 
@@ -66,7 +66,7 @@ const settings = databaseService.getSettings();
 databaseService.saveSettings(data);
 ```
 
-### Bug 3: 返回所有模型而非启用模型 (`a2e9e7f`)
+### Bug 3: 返回所有模型而非启用模型 (`84ac4f9`)
 
 **文件**: `electron/server.ts`
 
@@ -81,7 +81,7 @@ const enabledModels = this.getPluginProviderEnabledModels(providerId);
 return enabledModels.map(id => availableModels.find(m => m.id === id));
 ```
 
-### Bug 4: WebSocket 同步覆盖本地状态 (`afe40ec`)
+### Bug 4: WebSocket 同步覆盖本地状态 (`c288891`)
 
 **文件**: `src/components/settings/NewProvidersSettings.tsx`
 
@@ -128,7 +128,7 @@ useEffect(() => {
 }, [rawProviders]);
 ```
 
-### Bug 5: 设置更新覆盖模型配置 (`276ca56`)
+### Bug 5: 设置更新覆盖模型配置 (`58a7d98`)
 
 **文件**: `electron/server.ts`
 
@@ -159,7 +159,7 @@ async updateSettings(req, res) {
 }
 ```
 
-### Bug 6: 并发数据库写入竞态 (`6641a57`)
+### Bug 6: 并发数据库写入竞态 (`b6dbb1d`)
 
 **文件**: `electron/server.ts`
 
@@ -315,12 +315,12 @@ class SettingsService {
 
 | Commit | 描述 |
 |--------|------|
-| `2f74e01` | 处理 undefined models 数组 |
-| `23e6452` | 修正数据库方法名 |
-| `a2e9e7f` | 只返回启用的模型 |
-| `afe40ec` | 保护乐观更新不被同步覆盖 |
-| `276ca56` | 保留设置更新中的模型配置 |
-| `6641a57` | **互斥锁防止并发写入冲突** |
+| `c1cf577` | 处理 undefined models 数组 |
+| `d692256` | 修正数据库方法名 |
+| `84ac4f9` | 只返回启用的模型 |
+| `c288891` | 保护乐观更新不被同步覆盖 |
+| `58a7d98` | 保留设置更新中的模型配置 |
+| `b6dbb1d` | **互斥锁防止并发写入冲突** |
 
 ## 用户影响
 

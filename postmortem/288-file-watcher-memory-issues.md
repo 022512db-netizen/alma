@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-09 00:13:16 | fix(main): keep a file flood from filling the main heap (Discord: xhxgr) | `1ff08c5f` |
-| 2026-10-09 00:46:41 | fix(main): don't snapshot a huge workspace on every message (Discord: xhxgr) | `c02f8e82` |
+| 2026-10-09 00:13:16 | fix(main): keep a file flood from filling the main heap (Discord: xhxgr) | `39c56838` |
+| 2026-10-09 00:46:41 | fix(main): don't snapshot a huge workspace on every message (Discord: xhxgr) | `ca9bbbd3` |
 
 ## 根因分析
 
@@ -238,7 +238,7 @@ private async scanWorkspace(): Promise<FileIndex | null> {
 
 ### 问题 5：文件树遍历未排除内部元数据目录
 
-**文件**: `electron/fileWatcher.ts`（commit `c02f8e82` 中同步修复）
+**文件**: `electron/fileWatcher.ts`（commit `ca9bbbd3` 中同步修复）
 
 **问题**：`buildFileTree` 即使启用隐藏文件显示，也没有排除 Alma 自身的对象存储目录 `.alma-snapshots` 和 Git 目录 `.git`。在活跃工作区中，`.alma-snapshots` 可能包含数十万文件，这些并非用户文件树的一部分，但会被遍历并计入索引，进一步加剧内存问题。
 
@@ -270,8 +270,8 @@ if (
 
 | Commit | 描述 |
 |--------|------|
-| `1ff08c5f` | fix(main): keep a file flood from filling the main heap (Discord: xhxgr) — 添加文件监视器洪峰保护、文件树构建上限与共享构建、移除无效堆大小参数 |
-| `c02f8e82` | fix(main): don't snapshot a huge workspace on every message (Discord: xhxgr) — 为快照服务添加文件数上限、并发共享扫描、紧凑 JSON、排除内部目录 |
+| `39c56838` | fix(main): keep a file flood from filling the main heap (Discord: xhxgr) — 添加文件监视器洪峰保护、文件树构建上限与共享构建、移除无效堆大小参数 |
+| `ca9bbbd3` | fix(main): don't snapshot a huge workspace on every message (Discord: xhxgr) — 为快照服务添加文件数上限、并发共享扫描、紧凑 JSON、排除内部目录 |
 
 ## 用户影响
 

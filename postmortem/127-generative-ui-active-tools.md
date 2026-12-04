@@ -23,8 +23,8 @@ PM-126 的首次修复只覆盖了 `resolveAllAvailableTools` 分支中的一个
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-09 16:17:46 +0800 | 修复 skill auto-inject 分支在重建 `initialActiveTools` 时丢失 widget 工具的问题 | `80659b5e` |
-| 2026-05-09 16:19:39 +0800 | 补充 PM-126 文档，记录第二个漏修点与后续预防方向 | `a59fdc0f` |
+| 2026-05-09 16:17:46 +0800 | 修复 skill auto-inject 分支在重建 `initialActiveTools` 时丢失 widget 工具的问题 | `66152976` |
+| 2026-05-09 16:19:39 +0800 | 补充 PM-126 文档，记录第二个漏修点与后续预防方向 | `78af3496` |
 
 ## 根因分析
 
@@ -183,8 +183,8 @@ function buildInitialActiveTools(effectiveToolKeys: string[]): string[] {
 
 | Commit | 描述 |
 |--------|------|
-| `80659b5e` | fix(generative-ui): re-add widget tools after skill activeTools rebuild |
-| `a59fdc0f` | docs(postmortem): PM-126 add second regression site (server.ts:14361) |
+| `66152976` | fix(generative-ui): re-add widget tools after skill activeTools rebuild |
+| `78af3496` | docs(postmortem): PM-126 add second regression site (server.ts:14361) |
 
 ## 用户影响
 

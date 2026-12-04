@@ -23,7 +23,7 @@ Screen capture failed: computer-use daemon disconnected.
 
 1. **守护进程每条连接串行处理请求**（`computer-use/src/Daemon.swift` 的 `serve()`，读一行、处理一行）。
 2. **主进程所有 computer-use 调用共用同一条连接**：手机截图 pump（每 125ms 一次 `shot_display`）、锁屏轮询（每 1.5s 一次 `session_state`）、窗口列表、Activity Recorder、Appshots。截图 pump 自己就把这条连接的队列常年维持在"有东西在排队"的状态。
-3. **任何一个请求超时都会 `socket.destroy()`**（`electron/tools/computerUseManager.ts` 的 `send()`，来自 56699b3e 那次"超时后丢弃连接"的改动）。`session_state` 的超时只有 3s。
+3. **任何一个请求超时都会 `socket.destroy()`**（`electron/tools/computerUseManager.ts` 的 `send()`，来自 727e29c1 那次"超时后丢弃连接"的改动）。`session_state` 的超时只有 3s。
 
 于是只要排在前面的某个调用卡住——实测 `get_app_state` 打 Activity Monitor **20 秒以上永不返回**——`session_state` 就会在 3s 时超时，把整条 socket 销毁，正在跑的 `shot_display` 立刻收到 `helper_disconnected`，手机上就是「Screen capture failed: computer-use daemon disconnected」。
 

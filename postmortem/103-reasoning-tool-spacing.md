@@ -23,9 +23,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-01 17:42 | 初始修复：移除 `Reasoning` 组件中失效的 `first:mt-0`，尝试恢复推理块顶部间距 | `0aac3fa2` |
-| 2026-04-01 17:51 | 回滚上述变更，恢复 `Reasoning` 组件原有样式，避免影响其它布局场景 | `aab5dcdb` |
-| 2026-04-01 17:52 | 最终修复：在工具调用块、折叠工具组、单个工具调用块外层容器增加 `mb-2`，从前序块侧修复间距 | `1dcd6914` |
+| 2026-04-01 17:42 | 初始修复：移除 `Reasoning` 组件中失效的 `first:mt-0`，尝试恢复推理块顶部间距 | `ba7d1006` |
+| 2026-04-01 17:51 | 回滚上述变更，恢复 `Reasoning` 组件原有样式，避免影响其它布局场景 | `f64e9b1e` |
+| 2026-04-01 17:52 | 最终修复：在工具调用块、折叠工具组、单个工具调用块外层容器增加 `mb-2`，从前序块侧修复间距 | `ff1f1211` |
 
 ## 根因分析
 
@@ -184,9 +184,9 @@
 
 | Commit | 描述 |
 |--------|------|
-| `1dcd6914` | fix: add bottom margin to tool call blocks for proper spacing |
-| `aab5dcdb` | Revert "fix: remove broken first:mt-0 from Reasoning component spacing" |
-| `0aac3fa2` | fix: remove broken first:mt-0 from Reasoning component spacing |
+| `ff1f1211` | fix: add bottom margin to tool call blocks for proper spacing |
+| `f64e9b1e` | Revert "fix: remove broken first:mt-0 from Reasoning component spacing" |
+| `ba7d1006` | fix: remove broken first:mt-0 from Reasoning component spacing |
 
 ## 用户影响
 

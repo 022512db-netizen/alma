@@ -28,14 +28,14 @@ Android 原生客户端在复刻 iOS 26 界面时，多个页面的间距、行�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 05:53 | 修复 Terminal Font、Color Scheme 子页面起始位置偏高，并补充 dev hooks | `c90dcec1` |
-| 2026-11-03 06:26 | 对齐顶部工具栏、composer、send 按钮与 SF 符号尺寸 | `7e8ccc5a` |
-| 2026-11-03 06:33 | 对齐 Settings Appearance 行高与 Agents 行高 | `652d0ee7` |
-| 2026-11-03 06:46 | 修复 chat/agent 行高受脚本字体回退影响的问题 | `47f1f283` |
-| 2026-11-03 07:10 | 对齐 Settings Section 间距，修复页面累计漂移 | `e8e8b419` |
-| 2026-11-03 12:49 | 修复 Settings 列表 label 与 13pt footnote 宽度 | `06a35d99` |
-| 2026-11-03 13:11 | 修复 Agents 首页边距适配与 Workspace 文件行高 | `7cef2e19` |
-| 2026-11-03 13:53 | 对齐 Needs You header 上下间距 | `f5f62e9b` |
+| 2026-11-03 05:53 | 修复 Terminal Font、Color Scheme 子页面起始位置偏高，并补充 dev hooks | `6d1d8e0c` |
+| 2026-11-03 06:26 | 对齐顶部工具栏、composer、send 按钮与 SF 符号尺寸 | `e72f1d4a` |
+| 2026-11-03 06:33 | 对齐 Settings Appearance 行高与 Agents 行高 | `b2d5805d` |
+| 2026-11-03 06:46 | 修复 chat/agent 行高受脚本字体回退影响的问题 | `22ad9b9f` |
+| 2026-11-03 07:10 | 对齐 Settings Section 间距，修复页面累计漂移 | `c3a7d64d` |
+| 2026-11-03 12:49 | 修复 Settings 列表 label 与 13pt footnote 宽度 | `4bddf059` |
+| 2026-11-03 13:11 | 修复 Agents 首页边距适配与 Workspace 文件行高 | `e0677fb8` |
+| 2026-11-03 13:53 | 对齐 Needs You header 上下间距 | `604a444d` |
 
 ## 根因分析
 

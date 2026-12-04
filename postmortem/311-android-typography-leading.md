@@ -26,10 +26,10 @@ Android 客户端在移植 iOS 视觉规范时，文本排版与 iOS 存在系�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 04:52 | 引入 Dynamic Type leading，使多行文本按 iOS 样式换行；同时新增 `.natural` 给输入框使用 | `8e41fea5` |
-| 2026-11-03 05:05 | 修正输入框也应使用文本样式 leading，删除 `.natural`；增加 `ALMA_DEV_COMPOSER_TEXT` 测试钩子 | `0b975907` |
-| 2026-11-03 13:32 | 回调 13pt 字距修正值，修复终端字体行距 | `05a64e76` |
-| 2026-11-03 14:44 | 更换 Inter 字体垂直度量为 SF 度量，加入 iOS 风格连字符断行，修正 footer 与文件行间距 | `db728acf` |
+| 2026-11-03 04:52 | 引入 Dynamic Type leading，使多行文本按 iOS 样式换行；同时新增 `.natural` 给输入框使用 | `e6195323` |
+| 2026-11-03 05:05 | 修正输入框也应使用文本样式 leading，删除 `.natural`；增加 `ALMA_DEV_COMPOSER_TEXT` 测试钩子 | `0f668af7` |
+| 2026-11-03 13:32 | 回调 13pt 字距修正值，修复终端字体行距 | `374dd065` |
+| 2026-11-03 14:44 | 更换 Inter 字体垂直度量为 SF 度量，加入 iOS 风格连字符断行，修正 footer 与文件行间距 | `50285314` |
 
 ## 根因分析
 
@@ -37,7 +37,7 @@ Android 客户端在移植 iOS 视觉规范时，文本排版与 iOS 存在系�
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/design/Type.kt`
 
-**相关 Commits**: `8e41fea5`, `0b975907`
+**相关 Commits**: `e6195323`, `0f668af7`
 
 **问题**：`IosFont` 所有样式原来都通过 `sysFont()` 创建，而 `sysFont()` 的 `lineHeight` 被设置为字体自身线条高度（约 `fontSize * 1.193`）。SwiftUI 的 `Font.body`、`.footnote` 等不仅有字号，还带有 Apple 的 Dynamic Type 行距表；例如 17pt body 的 leading 是 22pt，13pt footnote 的 leading 是 18pt。Android 侧缺少这段 leading，导致多行文本的行距和最终高度与 iOS 不一致。
 
@@ -87,16 +87,16 @@ object IosFont {
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/design/Type.kt` 及多个 `BasicTextField` 调用处
 
-**相关 Commits**: `8e41fea5`（引入错误假设），`0b975907`（修正）
+**相关 Commits**: `e6195323`（引入错误假设），`0f668af7`（修正）
 
-**问题**：在 `8e41fea5` 中，为了让文本输入框（`BasicTextField`）不受 leading 影响，额外定义了 `.natural`，表示“字体自身行高，无 text-style leading”，并将聊天 Composer、搜索框、弹窗输入框、终端输入行等多处 `BasicTextField` 改为 `IosFont.body.natural`。但这不符合 iOS 的 `UITextView`/`UITextField` 行为：文本输入框换行时也应使用文本样式的 leading。该中间态会造成输入框多行高度偏小，与静态文本又出现新的不对齐。
+**问题**：在 `e6195323` 中，为了让文本输入框（`BasicTextField`）不受 leading 影响，额外定义了 `.natural`，表示“字体自身行高，无 text-style leading”，并将聊天 Composer、搜索框、弹窗输入框、终端输入行等多处 `BasicTextField` 改为 `IosFont.body.natural`。但这不符合 iOS 的 `UITextView`/`UITextField` 行为：文本输入框换行时也应使用文本样式的 leading。该中间态会造成输入框多行高度偏小，与静态文本又出现新的不对齐。
 
 ```kotlin
-// 问题代码：0b975907 之前，BasicTextField 使用 natural
+// 问题代码：0f668af7 之前，BasicTextField 使用 natural
 val style = IosFont.body.natural.copy(color = Theme.Text.primary)
 ```
 
-**修复**：`0b975907` 删除了 `.natural` 扩展，所有 `BasicTextField` 恢复使用 `IosFont.*` 的默认 leading。
+**修复**：`0f668af7` 删除了 `.natural` 扩展，所有 `BasicTextField` 恢复使用 `IosFont.*` 的默认 leading。
 
 ```kotlin
 // 修复代码：输入框与文本样式使用同一 leading
@@ -115,7 +115,7 @@ val TextStyle.natural get() = copy(lineHeight = (fontSize.value * 1.193f).sp, li
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/markdown/MarkdownBlocks.kt`
 
-**相关 Commit**: `db728acf`
+**相关 Commit**: `50285314`
 
 **问题**：UAX #14 允许在单词内部的连字符后断行，iOS TextKit 会对 “magpie-releases” 这类文本在 `-` 后换行。Android 默认断行器只有在开启自动连字（hyphenation）时才会在连字符后断行；但开启 hyphenation 后会错误地拆分普通英文单词，而 iOS 不会。因此两端换行位置不同。
 
@@ -146,7 +146,7 @@ internal fun breakAfterHyphens(s: String): String =
 
 **文件**: `android-native/app/src/main/res/font/inter_*.ttf`, `android-native/app/src/main/java/me/yetone/alma/design/Type.kt`
 
-**相关 Commit**: `db728acf`
+**相关 Commit**: `50285314`
 
 **问题**：打包的 Inter 字体文件使用 Inter 自身的垂直度量：ascender 1984；而 iOS 使用的 SF Pro 垂直度量是 ascender 1950（hhea 与 OS/2 typo）和 descender -494。使用 Inter 自身度量时，每行布局比 SwiftUI 在 3x 缩放下一个像素更高，基线低 0.25pt，在长对话转录中逐行累积后产生明显偏差。
 
@@ -169,7 +169,7 @@ val Inter = FontFamily(
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/design/Type.kt`
 
-**相关 Commit**: `05a64e76`
+**相关 Commit**: `374dd065`
 
 **问题**：为了让 13pt Inter 文本总宽接近 SF Text，先前的修正将字距设为 `-0.27f / 13`。该值过强，导致 Color Scheme 页面的 footer 在 Android 上断成两行，而 iOS 上同样内容断成三行。原因是 13pt 下 Inter 与 SF Text 的宽度差异约 2%，不应使用约 3% 宽度差对应的字距。
 

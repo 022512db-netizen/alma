@@ -28,11 +28,11 @@ FrontierHarness 评估框架在 2026-09-05 的首次 Alma 全量运行中暴露�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-06 15:34:17 | fix(eval): pier 0.3.1 takes --jobs-dir; pin deep-swe to 435ee89 | `cfee2597` |
-| 2026-09-06 15:34:18 | fix(eval): work around Runta's non-exiting container init in FrontierHarness trials | `94d03957` |
-| 2026-09-06 15:34:18 | fix(capabilities): honor functionCalling override on the tool-wrap path | `2abbcc02` |
-| 2026-09-06 15:34:19 | docs(eval): record upstream PR #11 status and its egress probe | `411fef65` |
-| 2026-09-07 14:18:33 | fix(eval): frontierharness harness fixes from the trajectory review | `cbb8030c` |
+| 2026-09-06 15:34:17 | fix(eval): pier 0.3.1 takes --jobs-dir; pin deep-swe to 435ee89 | `a8180dec` |
+| 2026-09-06 15:34:18 | fix(eval): work around Runta's non-exiting container init in FrontierHarness trials | `da1c0283` |
+| 2026-09-06 15:34:18 | fix(capabilities): honor functionCalling override on the tool-wrap path | `034dd520` |
+| 2026-09-06 15:34:19 | docs(eval): record upstream PR #11 status and its egress probe | `5f39c111` |
+| 2026-09-07 14:18:33 | fix(eval): frontierharness harness fixes from the trajectory review | `695f937a` |
 
 ## 根因分析
 
@@ -220,11 +220,11 @@ pier run -p "/work/deep-swe/tasks/$TASK" --agent-import-path alma_pier_agent:Alm
 
 | Commit | 描述 |
 |--------|------|
-| `cfee2597` | fix(eval): pier 0.3.1 takes --jobs-dir; pin deep-swe to 435ee89 |
-| `94d03957` | fix(eval): work around Runta's non-exiting container init in FrontierHarness trials |
-| `2abbcc02` | fix(capabilities): honor functionCalling override on the tool-wrap path |
-| `411fef65` | docs(eval): record upstream PR #11 status and its egress probe |
-| `cbb8030c` | fix(eval): frontierharness harness fixes from the trajectory review（核心修复：远程文件截断、响应历史、工具列表、上下文窗口、时间预算） |
+| `a8180dec` | fix(eval): pier 0.3.1 takes --jobs-dir; pin deep-swe to 435ee89 |
+| `da1c0283` | fix(eval): work around Runta's non-exiting container init in FrontierHarness trials |
+| `034dd520` | fix(capabilities): honor functionCalling override on the tool-wrap path |
+| `5f39c111` | docs(eval): record upstream PR #11 status and its egress probe |
+| `695f937a` | fix(eval): frontierharness harness fixes from the trajectory review（核心修复：远程文件截断、响应历史、工具列表、上下文窗口、时间预算） |
 
 ## 用户影响
 

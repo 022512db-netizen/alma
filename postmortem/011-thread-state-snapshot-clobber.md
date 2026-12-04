@@ -8,7 +8,7 @@
 | **严重级别** | P0 - 最严重（用户消息/回复凭空消失，必须刷新才恢复） |
 | **影响范围** | 新聊天首轮流式回复；同线程后续每一轮提交 |
 | **发生时间** | 潜伏 2025-12-19 起；2026-07-17 起每日必现 |
-| **修复 Commits** | `348ac084`（个案）、`e867fe43`（根治：threadStateLedger） |
+| **修复 Commits** | `7bf5f5b5`（个案）、`6b0a1b90`（根治：threadStateLedger） |
 
 ## 事故描述
 
@@ -29,19 +29,19 @@
 
 | 时间 | Commit | 埋的雷 |
 |------|--------|--------|
-| 2025-12-19 | `1923ddb3` | 引入 "swrThread → setCurrentThread 整体替换" 的同步 effect（大图线程加载优化的副产品）——**覆盖模式诞生** |
-| 2026-05-05 | `de2713f9` | 新聊天握手给 cache 预热只含乐观 user 消息的快照；此后流式消息只进组件 state、**从不回写当前线程 cache** ——**冻结快照诞生** |
-| 2026-07-17 | `d0ede66b` | ThreadGenerationCacheSync 在每次生成开始/结束给 cache 打 isGenerating 补丁 → swrThread 对象换身份 → **每一轮生成都扣动扳机**：同步 effect 拿冻结快照覆盖 live state |
+| 2025-12-19 | `6848ab66` | 引入 "swrThread → setCurrentThread 整体替换" 的同步 effect（大图线程加载优化的副产品）——**覆盖模式诞生** |
+| 2026-05-05 | `3a7b5620` | 新聊天握手给 cache 预热只含乐观 user 消息的快照；此后流式消息只进组件 state、**从不回写当前线程 cache** ——**冻结快照诞生** |
+| 2026-07-17 | `ba6de015` | ThreadGenerationCacheSync 在每次生成开始/结束给 cache 打 isGenerating 补丁 → swrThread 对象换身份 → **每一轮生成都扣动扳机**：同步 effect 拿冻结快照覆盖 live state |
 
 覆盖后 activePath 同时被覆盖，后续所有 message_updated/delta 被守卫拒绝——**不可自愈**。二轮灭史还叠加：复活的 optimistic-user1 被新 user2 的"替换 optimistic"逻辑吞掉。
 
 ### 为什么反复出现且越修越多
 
-每个 commit 局部看都合理（修 bug/做优化），但没有统一的状态模型约束——每修一个症状就新增一个"同步点"，同步点本身成为下一个覆盖源。个案修复（如 `348ac084` 依赖 deltaAccumulator 保护）会被别的机制（generation_completed 清空 accumulator）击穿。**加上 CI 从未跑过单测**，回归畅通无阻进 main。
+每个 commit 局部看都合理（修 bug/做优化），但没有统一的状态模型约束——每修一个症状就新增一个"同步点"，同步点本身成为下一个覆盖源。个案修复（如 `7bf5f5b5` 依赖 deltaAccumulator 保护）会被别的机制（generation_completed 清空 accumulator）击穿。**加上 CI 从未跑过单测**，回归畅通无阻进 main。
 
 ## 修复方案
 
-### 核心：`src/lib/threadStateLedger.ts`（`e867fe43`）—— 唯一合并规则
+### 核心：`src/lib/threadStateLedger.ts`（`6b0a1b90`）—— 唯一合并规则
 
 > **不变量：快照要删除一条消息必须出示凭证** —— 该 id 有 tombstone（明确删除/回滚），或快照来自一次**发起时间晚于该消息最后活写入**的真实服务端 fetch（权威排除，如版本切换）。其余一律只增不删。**cache 来源对象（预热/flag 补丁/切走回写）只准合并元数据，禁止触碰消息数组。**
 

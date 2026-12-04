@@ -18,15 +18,15 @@
 - **选框拖拽完全失效**：在页面上按下并拖动鼠标时，不会出现选框（marquee），页面行为退化为原有的元素点选，无法选中任何自由区域。
 - **设计模式偶发完全无响应**：部分情况下，整个检查器注入失败，设计模式界面变成死屏，无法进行任何选取操作。
 
-问题仅在真实硬件（鼠标、触控板）上出现，自动化合成事件（程序派发）的测试却全部通过，导致功能在发布时未被有效拦截。事故持续约 2 小时，通过两次快速修复（Commit `5d8cbfd2` 和 `3671a226`）恢复了真实鼠标的选框交互。
+问题仅在真实硬件（鼠标、触控板）上出现，自动化合成事件（程序派发）的测试却全部通过，导致功能在发布时未被有效拦截。事故持续约 2 小时，通过两次快速修复（Commit `653bf6d3` 和 `07888d6a`）恢复了真实鼠标的选框交互。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-29 15:55 | 发布自由区域选框功能，支持拖拽绘制任意区域 | `8b1d8083` |
-| 2026-07-29 17:47 | 修复设计模式脚本注入失败、原生拖放劫持选框拖拽（修复合成测试无法覆盖的真实鼠标问题） | `5d8cbfd2` |
-| 2026-07-29 17:53 | 修复 pointerdown 事件被错误地 preventDefault 导致全部兼容鼠标事件被抑制（真实鼠标完全无法触发选框拖拽） | `3671a226` |
+| 2026-07-29 15:55 | 发布自由区域选框功能，支持拖拽绘制任意区域 | `d1edb8a1` |
+| 2026-07-29 17:47 | 修复设计模式脚本注入失败、原生拖放劫持选框拖拽（修复合成测试无法覆盖的真实鼠标问题） | `653bf6d3` |
+| 2026-07-29 17:53 | 修复 pointerdown 事件被错误地 preventDefault 导致全部兼容鼠标事件被抑制（真实鼠标完全无法触发选框拖拽） | `07888d6a` |
 
 ## 根因分析
 
@@ -36,9 +36,9 @@
 
 **问题**：在开发选框功能时，页面注入脚本中存在一段被截断的遗留代码——`dragstart` 与 `selectstart` 事件监听器已注册，但对应的处理函数 `onNativeDrag` 缺失。这导致整个注入脚本在运行时抛出 `ReferenceError`，检查器初始化中断，设计模式界面无法显示任何覆盖层，用户看到的是“完全死掉”的设计模式。
 
-（Commit `8b1d8083` 中实际上并没有注册这两个事件，但根据 `5d8cbfd2` 的提交信息，此前的一次不完整编辑已经在脚本中留下了无处理函数的监听器注册。无论起因如何，最终现象是注入失败。）
+（Commit `d1edb8a1` 中实际上并没有注册这两个事件，但根据 `653bf6d3` 的提交信息，此前的一次不完整编辑已经在脚本中留下了无处理函数的监听器注册。无论起因如何，最终现象是注入失败。）
 
-**修复**：在 Commit `5d8cbfd2` 中补充了缺失的处理函数，并正确管理了事件的生命周期（注入时添加、清理时移除）。
+**修复**：在 Commit `653bf6d3` 中补充了缺失的处理函数，并正确管理了事件的生命周期（注入时添加、清理时移除）。
 
 ```javascript
 // 修复代码（添加 onNativeDrag 函数，并正确注册/移除）
@@ -76,10 +76,10 @@ window.addEventListener('selectstart', onNativeDrag, true);
 
 **文件**: `electron/tools/iabManager.ts`（内联脚本 `IAB_INSPECT_SCRIPT`）
 
-**问题**：选框的拖拽生命周期完全建立在 `mousedown` → `mousemove` → `mouseup` 事件上。然而，所有鼠标事件在物理设备上都由指针事件（Pointer Events）降级而来。根据 Pointer Events 规范，**一旦 `pointerdown` 事件被 `preventDefault()`，浏览器将完全抑制后续的兼容鼠标事件（`mousedown`、`mousemove`、`mouseup`），仅保留 `click`**。Commit `8b1d8083` 中的 `onDown` 对所有事件类型无条件调用了 `swallow(e)`，该函数内包含 `e.preventDefault()`。这导致在真实硬件上，pointerdown 被取消，后续鼠标事件流彻底消失——选框拖拽检测不到任何 mousemove/mouseup，永远无法启动。自动化测试直接调度 `mousedown`/`mousemove`/`mouseup`，绕过了指针事件层，因此完全察觉不到该破坏。
+**问题**：选框的拖拽生命周期完全建立在 `mousedown` → `mousemove` → `mouseup` 事件上。然而，所有鼠标事件在物理设备上都由指针事件（Pointer Events）降级而来。根据 Pointer Events 规范，**一旦 `pointerdown` 事件被 `preventDefault()`，浏览器将完全抑制后续的兼容鼠标事件（`mousedown`、`mousemove`、`mouseup`），仅保留 `click`**。Commit `d1edb8a1` 中的 `onDown` 对所有事件类型无条件调用了 `swallow(e)`，该函数内包含 `e.preventDefault()`。这导致在真实硬件上，pointerdown 被取消，后续鼠标事件流彻底消失——选框拖拽检测不到任何 mousemove/mouseup，永远无法启动。自动化测试直接调度 `mousedown`/`mousemove`/`mouseup`，绕过了指针事件层，因此完全察觉不到该破坏。
 
 ```javascript
-// 问题代码（Commit 8b1d8083）
+// 问题代码（Commit d1edb8a1）
 function onDown(e) {
     if (inPanel(e.target)) return;
     swallow(e);  // 对所有事件（包括 pointerdown）调用了 preventDefault
@@ -92,7 +92,7 @@ function onDown(e) {
 ```
 
 ```javascript
-// 修复代码（Commit 3671a226）
+// 修复代码（Commit 07888d6a）
 function onDown(e) {
     if (inPanel(e.target)) return;
     if (e.type === 'pointerdown') {
@@ -112,9 +112,9 @@ function onDown(e) {
 
 | Commit | 描述 |
 |--------|------|
-| `8b1d8083` | feat(preview): 新增强自由区域选框功能（引入本事故） |
-| `5d8cbfd2` | fix(preview): 修复注入脚本截断导致的 ReferenceError；阻止原生 HTML5 拖放劫持，使选框在 real mouse 下可工作 |
-| `3671a226` | fix(preview): 修复 pointerdown 被 preventDefault 导致所有鼠标事件被抑制的致命缺陷，最终让物理鼠标正确触发选框拖拽 |
+| `d1edb8a1` | feat(preview): 新增强自由区域选框功能（引入本事故） |
+| `653bf6d3` | fix(preview): 修复注入脚本截断导致的 ReferenceError；阻止原生 HTML5 拖放劫持，使选框在 real mouse 下可工作 |
+| `07888d6a` | fix(preview): 修复 pointerdown 被 preventDefault 导致所有鼠标事件被抑制的致命缺陷，最终让物理鼠标正确触发选框拖拽 |
 
 ## 用户影响
 

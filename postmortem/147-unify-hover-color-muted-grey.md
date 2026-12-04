@@ -29,13 +29,13 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-10 06:13 | 初步修复侧边栏选中/悬停底色，去除边框并使用更柔和的前景色填充 | `14dc6b53` |
-| 2026-07-10 06:20 | 将侧边栏线程卡片改为 muted 灰色系，与下拉菜单灰色对齐 | `ecb2aeb3` |
-| 2026-07-10 06:29 | 解决 Ghost Button 变体蓝色悬停优先级更高的问题，使用 `!` 强制覆盖 | `24b86fa5` |
-| 2026-07-10 06:41 | 大规模统一：跨 10 个文件替换所有蓝色悬停为 `bg-muted/50` | `83395b21` |
-| 2026-07-10 06:57 | 扩展至模型选择器、设置选择器，统一选中态为 `bg-muted/60`、悬停态为 `bg-muted/50` | `0ddd4520` |
-| 2026-07-10 06:59 | 遗漏修复：推理强度（reasoning-effort）菜单行 | `343f1d72` |
-| 2026-07-10 07:01 | 最后遗漏：主编辑器模型下拉菜单 | `0686ee79` |
+| 2026-07-10 06:13 | 初步修复侧边栏选中/悬停底色，去除边框并使用更柔和的前景色填充 | `f9bdd2bf` |
+| 2026-07-10 06:20 | 将侧边栏线程卡片改为 muted 灰色系，与下拉菜单灰色对齐 | `8242d6ce` |
+| 2026-07-10 06:29 | 解决 Ghost Button 变体蓝色悬停优先级更高的问题，使用 `!` 强制覆盖 | `051137ae` |
+| 2026-07-10 06:41 | 大规模统一：跨 10 个文件替换所有蓝色悬停为 `bg-muted/50` | `83a3a930` |
+| 2026-07-10 06:57 | 扩展至模型选择器、设置选择器，统一选中态为 `bg-muted/60`、悬停态为 `bg-muted/50` | `6ae8fc93` |
+| 2026-07-10 06:59 | 遗漏修复：推理强度（reasoning-effort）菜单行 | `7d0a27b3` |
+| 2026-07-10 07:01 | 最后遗漏：主编辑器模型下拉菜单 | `7faceab0` |
 
 ## 根因分析
 
@@ -63,7 +63,7 @@ className="hover:bg-muted/50"
 项目侧边栏的线程卡片使用了 `<Button variant="ghost">`，Button 组件在其内部样式中定义了 `dark:hover:bg-primary/25`。由于 Tailwind 生成的 CSS 类在样式表中的出现顺序和选择器的特异性规则，`variant` 内部定义的样式在相同优先级下可能覆盖外部 `className` 中指定的 `hover:bg-muted/50`，导致开发者的修正无效。
 
 ```typescript
-// 问题代码 (ecb2aeb3 之前)
+// 问题代码 (8242d6ce 之前)
 <Button
     variant="ghost"
     className={cn(
@@ -76,7 +76,7 @@ className="hover:bg-muted/50"
 ```
 
 ```typescript
-// 修复代码 (24b86fa5 之后)
+// 修复代码 (051137ae 之后)
 <Button
     variant="ghost"
     className={cn(
@@ -158,25 +158,25 @@ className="h-7 w-7 rounded-full hover:bg-muted/50"
 在线程卡片的早期实现中，悬停和选中状态使用了 `bg-foreground/[0.025]`、`bg-foreground/[0.04]`、`bg-foreground/[0.055]` 等基于前景色的透明度方案，这些颜色在视觉上与 muted 灰色系列差异明显，呈现为一种"浑浊的冷灰色调"（muddy cool-slate）。
 
 ```typescript
-// 问题代码 (14dc6b53 修复前)
+// 问题代码 (f9bdd2bf 修复前)
 isActive
     ? 'border-border/25 bg-foreground/[0.055] text-foreground'
     : 'border-transparent text-sidebar-foreground/80 hover:border-border/15 hover:bg-foreground/[0.025]'
 
-// 第一轮修复 (14dc6b53) - 降低透明度、移除边框
+// 第一轮修复 (f9bdd2bf) - 降低透明度、移除边框
 isActive
     ? 'border-transparent bg-foreground/[0.04] text-foreground'
     : 'border-transparent text-sidebar-foreground/80 hover:bg-foreground/[0.025]'
 ```
 
 ```typescript
-// 最终修复 (ecb2aeb3) - 完全迁移至 muted 灰色系
+// 最终修复 (8242d6ce) - 完全迁移至 muted 灰色系
 isActive
     ? 'border-transparent bg-muted/60 text-foreground'
     : 'border-transparent text-sidebar-foreground/80 hover:bg-muted/50'
 ```
 
-**修复方式**: 分两步完成 —— 首先简化颜色方案、去除多余的边框样式（`14dc6b53`），然后将所有前景色透明度方案替换为标准的 muted 灰色系（`ecb2aeb3`）。
+**修复方式**: 分两步完成 —— 首先简化颜色方案、去除多余的边框样式（`f9bdd2bf`），然后将所有前景色透明度方案替换为标准的 muted 灰色系（`8242d6ce`）。
 
 #### 4：模型/设置选择器的选中态与悬停态使用了 primary 主题色
 
@@ -216,10 +216,10 @@ isSelected && 'bg-muted/60'
 
 **文件**: `src/components/ThreadSearchModal.tsx`
 
-线程搜索弹窗的选中行使用了 `bg-primary/15 dark:bg-primary/25`，且初始修复（`83395b21`）仅将悬停态改为灰色，选中态仍保留蓝色。
+线程搜索弹窗的选中行使用了 `bg-primary/15 dark:bg-primary/25`，且初始修复（`83a3a930`）仅将悬停态改为灰色，选中态仍保留蓝色。
 
 ```typescript
-// 问题代码 (83395b21 修复后，选中态仍为蓝色)
+// 问题代码 (83a3a930 修复后，选中态仍为蓝色)
 i === selected ? 'bg-primary/15 dark:bg-primary/25' : 'hover:bg-muted/50'
 
 // 问题代码 (修复前)
@@ -227,23 +227,23 @@ i === selected ? 'bg-primary/15 dark:bg-primary/25' : 'hover:bg-primary/15 dark:
 ```
 
 ```typescript
-// 最终修复 (0ddd4520)
+// 最终修复 (6ae8fc93)
 i === selected ? 'bg-muted/60' : 'hover:bg-muted/50'
 ```
 
-**修复方式**: 分两轮修复 —— 第一轮（`83395b21`）修复了悬停态，第二轮（`0ddd4520`）将选中态也统一为 `bg-muted/60`。
+**修复方式**: 分两轮修复 —— 第一轮（`83a3a930`）修复了悬停态，第二轮（`6ae8fc93`）将选中态也统一为 `bg-muted/60`。
 
 ## 修复事故的 Commits
 
 | Commit | 描述 |
 |--------|------|
-| `14dc6b53` | 侧边栏线程卡片初始优化：去除选中/悬停边框，降低前景色透明度 |
-| `ecb2aeb3` | 侧边栏线程卡片迁移至 muted 灰色系：使用 `bg-muted/50`（悬停）和 `bg-muted/60`（选中） |
-| `24b86fa5` | 解决 Ghost Button 变体优先级问题：使用 `!` 强制覆盖蓝色悬停 |
-| `83395b21` | 大规模统一：修复 ChatMessageCard、ImageAspectAction、ToolSelectorAction、ThreadSearchModal 等 10 个文件的蓝色悬停 |
-| `0ddd4520` | 扩展至模型选择器和设置选择器：修复 MCPSelectorAction、ToolModelSelector、VisionModelSelector、Chat.tsx 等 7 个文件 |
-| `343f1d72` | 遗漏修复：推理强度（ReasoningEffortAction）菜单行 |
-| `0686ee79` | 最后遗漏：主编辑器模型下拉菜单（prompt-input.tsx） |
+| `f9bdd2bf` | 侧边栏线程卡片初始优化：去除选中/悬停边框，降低前景色透明度 |
+| `8242d6ce` | 侧边栏线程卡片迁移至 muted 灰色系：使用 `bg-muted/50`（悬停）和 `bg-muted/60`（选中） |
+| `051137ae` | 解决 Ghost Button 变体优先级问题：使用 `!` 强制覆盖蓝色悬停 |
+| `83a3a930` | 大规模统一：修复 ChatMessageCard、ImageAspectAction、ToolSelectorAction、ThreadSearchModal 等 10 个文件的蓝色悬停 |
+| `6ae8fc93` | 扩展至模型选择器和设置选择器：修复 MCPSelectorAction、ToolModelSelector、VisionModelSelector、Chat.tsx 等 7 个文件 |
+| `7d0a27b3` | 遗漏修复：推理强度（ReasoningEffortAction）菜单行 |
+| `7faceab0` | 最后遗漏：主编辑器模型下拉菜单（prompt-input.tsx） |
 
 ## 用户影响
 

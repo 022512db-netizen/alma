@@ -29,12 +29,12 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-16 01:47:47 | 移除头部右边缘 chevron；修复轨道切换后 follow-bottom 重新武装 | `d9a26611` |
-| 2026-09-16 01:51:51 | 时间线切换开关仅在轨道展开时显示 | `5a76f979` |
-| 2026-09-16 01:53:47 | 时间线切换图标通过负外边距对齐轨道 chevron 轴 | `eee121e7` |
-| 2026-09-16 02:00:15 | 重新测量：改用正外边距对齐轨道 chevron 轴 | `b47b139e` |
-| 2026-09-16 02:06:51 | 活动行 chevron 改为悬停时显示 | `d17abead` |
-| 2026-09-16 02:10:15 | 时间线开关移至标签旁；行末不再有任何控件 | `811c31ad` |
+| 2026-09-16 01:47:47 | 移除头部右边缘 chevron；修复轨道切换后 follow-bottom 重新武装 | `381101fb` |
+| 2026-09-16 01:51:51 | 时间线切换开关仅在轨道展开时显示 | `e71281a8` |
+| 2026-09-16 01:53:47 | 时间线切换图标通过负外边距对齐轨道 chevron 轴 | `43e0eb84` |
+| 2026-09-16 02:00:15 | 重新测量：改用正外边距对齐轨道 chevron 轴 | `bfa55a80` |
+| 2026-09-16 02:06:51 | 活动行 chevron 改为悬停时显示 | `afcb77a3` |
+| 2026-09-16 02:10:15 | 时间线开关移至标签旁；行末不再有任何控件 | `5fc0dfc9` |
 
 ## 根因分析
 
@@ -68,7 +68,7 @@
 **修复**：移除行末的独立 chevron 按钮，将 disclosure 标记（ChevronDownIcon）内联到标签旁。该标记默认隐藏，悬停时显示；展开后保持旋转状态并始终可见，指示折叠路径。同一操作仅保留一个按钮。
 
 ```typescript
-// 修复代码（d9a26611）
+// 修复代码（381101fb）
 <button
     type="button"
     aria-expanded={railOpen}
@@ -116,7 +116,7 @@
 **修复**：在渲染条件中加入 `railOpen`，仅在轨道展开时显示时间线切换开关。
 
 ```typescript
-// 修复代码（5a76f979）
+// 修复代码（e71281a8）
 {/* 注释：折叠的活动片段总是展开为时间线视图，因此折叠行不携带任何控件 */}
 {!allThinking && phases.length > 1 && railOpen && (
     <button
@@ -140,25 +140,25 @@
 
 **文件**: `src/components/ai-elements/activity-segment.tsx`
 
-**问题**：时间线切换按钮的图标（ListTreeIcon）与轨道展开后各行右侧的 chevron 图标在水平位置上存在偏差。初始实现完全没有对齐，导致视觉上两列图标错开。第一次修复（`eee121e7`）假设行内容边缘与头部内边缘齐平，使用负外边距 `-mr-[5px]` 进行约 5px 的外悬，但现场测量发现轨道行实际结束于头部内边缘短于该位置，因此该方案仍不精确。第二次修复（`b47b139e`）根据实际测量改为 6px 正外边距，使图标中心真正落到与行 chevron 相同的轴上。
+**问题**：时间线切换按钮的图标（ListTreeIcon）与轨道展开后各行右侧的 chevron 图标在水平位置上存在偏差。初始实现完全没有对齐，导致视觉上两列图标错开。第一次修复（`43e0eb84`）假设行内容边缘与头部内边缘齐平，使用负外边距 `-mr-[5px]` 进行约 5px 的外悬，但现场测量发现轨道行实际结束于头部内边缘短于该位置，因此该方案仍不精确。第二次修复（`bfa55a80`）根据实际测量改为 6px 正外边距，使图标中心真正落到与行 chevron 相同的轴上。
 
-**第一次尝试（eee121e7）**：
+**第一次尝试（43e0eb84）**：
 ```typescript
 // 问题代码（对齐前）
 'flex size-6 shrink-0 items-center justify-center rounded transition-colors',
 
-// 第一次修复（eee121e7）
+// 第一次修复（43e0eb84）
 // 24px 点击区外悬 5px，使 14px 图标中心与下方行 chevron 轴对齐
 'flex size-6 shrink-0 items-center justify-center rounded transition-colors -mr-[5px]',
 ```
 
-**第二次修正（b47b139e）**：
+**第二次修正（bfa55a80）**：
 ```typescript
-// 问题代码（eee121e7）
+// 问题代码（43e0eb84）
 // 24px 点击区外悬 5px，使 14px 图标中心与下方行 chevron 轴对齐
 'flex size-6 shrink-0 items-center justify-center rounded transition-colors -mr-[5px]',
 
-// 修复代码（b47b139e）
+// 修复代码（bfa55a80）
 // 实测：轨道行结束于头部内边缘短于齐平位置，使用正外边距 6px 对齐
 'mr-[6px] flex size-6 shrink-0 items-center justify-center rounded transition-colors',
 ```
@@ -179,7 +179,7 @@
 **修复**：将 chevron 改为在行悬停时淡入显示，展开后保持可见并旋转。使用 `group/arow` 实现行级悬停控制。
 
 ```typescript
-// 修复代码（d17abead）
+// 修复代码（afcb77a3）
 {showChevron && (
     <ChevronDownIcon
         className={cn(
@@ -280,7 +280,7 @@ useEffect(() => {
 
 **问题**：最终修复中，将时间线切换开关（ListTreeIcon）移到标签旁，并移除了行末误用的 chevron 控件。为使整个行（除图标外的空白区域）仍可点击切换轨道，在末尾添加了一个 `flex-1` 且 `tabIndex={-1}` 的隐藏按钮来填充剩余空间。该操作确保悬停高亮与点击行为保持一致，同时不引入额外的可聚焦控件。
 
-**修复代码（811c31ad）**：
+**修复代码（5fc0dfc9）**：
 ```typescript
 // 定义 toggleRail 统一处理
 const toggleRail = () => {
@@ -310,12 +310,12 @@ onClick={toggleRail}
 
 | Commit | 描述 |
 |--------|------|
-| `d9a26611` | 移除头部右边缘 chevron；修复轨道切换后 follow-bottom 重新武装；新增 `isScrolledToEnd` |
-| `5a76f979` | 时间线切换开关仅在轨道展开时显示 |
-| `eee121e7` | 时间线切换图标通过负外边距尝试对齐轨道 chevron 轴 |
-| `b47b139e` | 重新测量并修正对齐，改用正外边距 |
-| `d17abead` | 活动行 chevron 改为悬停时显示 |
-| `811c31ad` | 时间线开关移至标签旁；行末不再有任何控件；添加填充按钮统一整行点击 |
+| `381101fb` | 移除头部右边缘 chevron；修复轨道切换后 follow-bottom 重新武装；新增 `isScrolledToEnd` |
+| `e71281a8` | 时间线切换开关仅在轨道展开时显示 |
+| `43e0eb84` | 时间线切换图标通过负外边距尝试对齐轨道 chevron 轴 |
+| `bfa55a80` | 重新测量并修正对齐，改用正外边距 |
+| `afcb77a3` | 活动行 chevron 改为悬停时显示 |
+| `5fc0dfc9` | 时间线开关移至标签旁；行末不再有任何控件；添加填充按钮统一整行点击 |
 
 ## 用户影响
 

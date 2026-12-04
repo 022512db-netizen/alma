@@ -25,8 +25,8 @@ Herdr 界面存在两个独立缺陷。
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-30 04:14 | fix(herdr): a long notice clamps cleanly and opens to its full text on click | `e766fbd5` |
-| 2026-10-30 04:14 | fix(herdr): the sidebar keeps herdr's tab order instead of sorting by status and time | `dbb588e8` |
+| 2026-10-30 04:14 | fix(herdr): a long notice clamps cleanly and opens to its full text on click | `300f9eab` |
+| 2026-10-30 04:14 | fix(herdr): the sidebar keeps herdr's tab order instead of sorting by status and time | `a235f2d0` |
 
 ## 根因分析
 
@@ -137,8 +137,8 @@ it('narrows to one project', () => {
 
 | Commit | 描述 |
 |--------|------|
-| `e766fbd5` | fix(herdr): a long notice clamps cleanly and opens to its full text on click |
-| `dbb588e8` | fix(herdr): the sidebar keeps herdr's tab order instead of sorting by status and time |
+| `300f9eab` | fix(herdr): a long notice clamps cleanly and opens to its full text on click |
+| `a235f2d0` | fix(herdr): the sidebar keeps herdr's tab order instead of sorting by status and time |
 
 ## 用户影响
 

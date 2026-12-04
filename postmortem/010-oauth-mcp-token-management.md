@@ -27,18 +27,18 @@ OAuth token 管理系统存在一系列级联问题，导致 MCP 服务器连接
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 12-26 | 修复授权结果直接处理 | `f1305d1` |
-| 12-26 | Token 从 pending:URL 迁移到服务器名 | `50a62c5` |
-| 12-26 | 修复迁移时 token 合并逻辑 | `8f1e6d1` |
-| 12-26 | 使用服务器名作为 OAuth 标识符 | `729024d` |
-| 12-26 | 添加连接状态轮询 | `2692cb4` |
-| 12-26 | 主动刷新启动时的 token | `b001523` |
-| 12-26 | 修复 token 迁移和刷新边缘情况 | `728a10b` |
-| 12-26 | OAuth 授权后自动重连 | `c581b36` |
-| 12-26 | 移除 offline_access scope | `5d8a679` |
-| 12-26 | 传递空 scope 防止 SDK 自动请求 | `a543aa9` |
-| 12-27 | 添加 User-Agent 头到 Claude OAuth | `3af5c37` |
-| 12-27 | redirect_uri 不匹配时自动清除 | `a5879d3` |
+| 12-26 | 修复授权结果直接处理 | `a172708` |
+| 12-26 | Token 从 pending:URL 迁移到服务器名 | `ec431c2` |
+| 12-26 | 修复迁移时 token 合并逻辑 | `f30ec08` |
+| 12-26 | 使用服务器名作为 OAuth 标识符 | `d6bfb72` |
+| 12-26 | 添加连接状态轮询 | `2d428aa` |
+| 12-26 | 主动刷新启动时的 token | `d8bc252` |
+| 12-26 | 修复 token 迁移和刷新边缘情况 | `164c220` |
+| 12-26 | OAuth 授权后自动重连 | `c0c00da` |
+| 12-26 | 移除 offline_access scope | `43b114c` |
+| 12-26 | 传递空 scope 防止 SDK 自动请求 | `4e82b20` |
+| 12-27 | 添加 User-Agent 头到 Claude OAuth | `5109267` |
+| 12-27 | redirect_uri 不匹配时自动清除 | `7b97e4d` |
 
 ## 根因分析
 
@@ -54,7 +54,7 @@ MCPOAuthBadge 期望: serverName
 
 这导致 token "丢失"——它们存在于数据库中但无法被找到，因为查找使用了不同的键。
 
-### Bug 1: IPC 回调不可靠 (`f1305d1`)
+### Bug 1: IPC 回调不可靠 (`a172708`)
 
 **问题**：OAuth 完成只通过 IPC 回调通知，如果回调的 server ID 不匹配，UI 永远不更新。
 
@@ -71,7 +71,7 @@ if (result.success) {
 }
 ```
 
-### Bug 2: Token 迁移失败 (`50a62c5`, `8f1e6d1`)
+### Bug 2: Token 迁移失败 (`ec431c2`, `f30ec08`)
 
 **问题**：创建服务器时，token 未从 `pending:URL` 迁移到服务器名。
 
@@ -88,7 +88,7 @@ if (target) {
 }
 ```
 
-### Bug 3: 无主动 Token 刷新 (`b001523`, `728a10b`)
+### Bug 3: 无主动 Token 刷新 (`d8bc252`, `164c220`)
 
 **问题**：Token 只在收到 401 响应时被动刷新。应用重启后，过期 token 不会被主动刷新。
 
@@ -107,7 +107,7 @@ async refreshTokenIfNeeded(serverId: string): Promise<'refreshed' | 'valid' | 'n
 }
 ```
 
-### Bug 4: invalid_scope 错误 (`5d8a679`, `a543aa9`)
+### Bug 4: invalid_scope 错误 (`43b114c`, `4e82b20`)
 
 **问题**：
 1. 请求 `offline_access` scope，但不是所有服务器都支持
@@ -124,7 +124,7 @@ const result = await auth(provider, {
 });
 ```
 
-### Bug 5: Claude OAuth User-Agent 验证 (`3af5c37`)
+### Bug 5: Claude OAuth User-Agent 验证 (`5109267`)
 
 **问题**：Anthropic 的 OAuth 端点验证 User-Agent 头。生产 Electron 构建中 `net.fetch` 发送的 User-Agent 与预期不符，导致 403 错误。
 
@@ -140,7 +140,7 @@ const response = await net.fetch(CONFIG.API_URLS.TOKEN, {
 });
 ```
 
-### Bug 6: redirect_uri 不匹配 (`a5879d3`)
+### Bug 6: redirect_uri 不匹配 (`7b97e4d`)
 
 **问题**：重新授权时，旧的客户端注册可能使用了不同的 `redirect_uri`（如回调服务器端口变化）。
 

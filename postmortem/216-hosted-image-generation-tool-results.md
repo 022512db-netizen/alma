@@ -42,8 +42,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-09 16:30 | 修复托管 `image_generation` 结果渲染问题，避免本轮因 `NoSuchToolError` 失败 | `71b2e6f9` |
-| 2026-09-10 00:18 | 增加模型消息统一清理，避免损坏的 base64 图片结果使线程永久卡死 | `121991a1` |
+| 2026-09-09 16:30 | 修复托管 `image_generation` 结果渲染问题，避免本轮因 `NoSuchToolError` 失败 | `50f71feb` |
+| 2026-09-10 00:18 | 增加模型消息统一清理，避免损坏的 base64 图片结果使线程永久卡死 | `2733d216` |
 
 ## 根因分析
 
@@ -173,8 +173,8 @@ return {
 
 | Commit | 描述 |
 |--------|------|
-| `71b2e6f9` | `fix(tools): render hosted image_generation results instead of failing the turn` |
-| `121991a1` | `fix(chat): a corrupted tool-result image must not wedge the thread forever` |
+| `50f71feb` | `fix(tools): render hosted image_generation results instead of failing the turn` |
+| `2733d216` | `fix(chat): a corrupted tool-result image must not wedge the thread forever` |
 
 ## 用户影响
 

@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-30 01:24:32 | 修复 iPad 侧边栏在每次选择聊天时收缩再展开的问题 | `82be0d94` |
-| 2026-10-30 01:27:41 | 修复 iPad Agents 侧边栏标题与按钮拥挤的问题，将标题迁移到列表头部 | `19a57a57` |
+| 2026-10-30 01:24:32 | 修复 iPad 侧边栏在每次选择聊天时收缩再展开的问题 | `7288d6e8` |
+| 2026-10-30 01:27:41 | 修复 iPad Agents 侧边栏标题与按钮拥挤的问题，将标题迁移到列表头部 | `5f268a5b` |
 
 ## 根因分析
 
@@ -269,8 +269,8 @@ extension AppModel {
 
 | Commit | 描述 |
 |--------|------|
-| `82be0d94` | fix(ios): iPad sidebar no longer shrinks and grows on every chat pick |
-| `19a57a57` | fix(ios): iPad agents sidebar — the title heads the list, the bar keeps its buttons |
+| `7288d6e8` | fix(ios): iPad sidebar no longer shrinks and grows on every chat pick |
+| `5f268a5b` | fix(ios): iPad agents sidebar — the title heads the list, the bar keeps its buttons |
 
 ## 用户影响
 

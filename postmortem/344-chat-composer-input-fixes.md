@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-07 | fix(ios): hold to talk sends on release, as in WeChat — no edit step | `1722e459` |
-| 2026-11-07 | fix(ios): bottom fade is the system scroll edge effect, same as the top | `8a4fedf4` |
+| 2026-11-07 | fix(ios): hold to talk sends on release, as in WeChat — no edit step | `90f19a2e` |
+| 2026-11-07 | fix(ios): bottom fade is the system scroll edge effect, same as the top | `81348b89` |
 
 ## 根因分析
 
@@ -271,8 +271,8 @@ private struct FieldEditingProbe: UIViewRepresentable {
 
 | Commit | 描述 |
 |--------|------|
-| `1722e459` | fix(ios): hold to talk sends on release, as in WeChat — no edit step |
-| `8a4fedf4` | fix(ios): bottom fade is the system scroll edge effect, same as the top |
+| `90f19a2e` | fix(ios): hold to talk sends on release, as in WeChat — no edit step |
+| `81348b89` | fix(ios): bottom fade is the system scroll edge effect, same as the top |
 
 ## 用户影响
 

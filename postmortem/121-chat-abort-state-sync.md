@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-06 18:16:00 +0800 | 修复当前线程收到 `thread_generating` 事件时，SWR cache 反向覆盖本地流式消息，导致消息消失 | `d65ceaf9` |
-| 2026-05-06 18:16:17 +0800 | 修复生成中止后仍执行延迟 DB flush，导致工具状态被旧快照回写为 pending | `0e694cc6` |
+| 2026-05-06 18:16:00 +0800 | 修复当前线程收到 `thread_generating` 事件时，SWR cache 反向覆盖本地流式消息，导致消息消失 | `615e1641` |
+| 2026-05-06 18:16:17 +0800 | 修复生成中止后仍执行延迟 DB flush，导致工具状态被旧快照回写为 pending | `6a9df758` |
 
 ## 根因分析
 
@@ -180,8 +180,8 @@ if (message.type === 'thread_generating') {
 
 | Commit | 描述 |
 |--------|------|
-| `0e694cc6` | fix(chat): drop pending streaming DB flush when generation is aborted |
-| `d65ceaf9` | fix(chat): stop thread_generating cache mutation from clobbering current thread |
+| `6a9df758` | fix(chat): drop pending streaming DB flush when generation is aborted |
+| `615e1641` | fix(chat): stop thread_generating cache mutation from clobbering current thread |
 
 ## 用户影响
 

@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-20 20:58:21 | fix(references): localized @ kind prefixes and snippet deletion | `134931c0` |
-| 2026-09-20 20:58:36 | fix(references): stack the「加入参考」toast vertically | `6f3fe370` |
+| 2026-09-20 20:58:21 | fix(references): localized @ kind prefixes and snippet deletion | `2bccf091` |
+| 2026-09-20 20:58:36 | fix(references): stack the「加入参考」toast vertically | `cf04e98e` |
 
 ## 根因分析
 
@@ -259,8 +259,8 @@ toast.success(t('references.scratch.added'), {
 
 | Commit | 描述 |
 |--------|------|
-| `134931c0` | fix(references): localized @ kind prefixes and snippet deletion |
-| `6f3fe370` | fix(references): stack the「加入参考」toast vertically |
+| `2bccf091` | fix(references): localized @ kind prefixes and snippet deletion |
+| `cf04e98e` | fix(references): stack the「加入参考」toast vertically |
 
 ## 用户影响
 

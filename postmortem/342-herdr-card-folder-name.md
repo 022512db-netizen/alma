@@ -15,14 +15,14 @@
 
 Herdr 卡片的工作区磁贴在展示当前工作目录时，使用了被中间截断的路径字符串，例如 `~/workspa…rojects/alma`。该路径显示在工作区名 "alma" 下方，与该名称重复，没有提供额外信息；当工作区名称与实际文件夹名不一致时，用户无法从磁贴中直接看出文件夹名。同时，磁贴所在行强制将两个磁贴并排并通过单行截断显示，长名称在窄屏、大字体或可访问性设置下被砍断或挤压。
 
-iOS 修复提交 `fec83ff4` 将语义逻辑抽成 `folder(cwd:workspace:)`，并引入自适应布局 `TileRow`，使磁贴在“两列等宽仍能完整显示”时并排，否则自动堆叠。Android 提交 `45bdec31` 以同样的方式移植修复，并为双端补充了对应测试。
+iOS 修复提交 `333d0760` 将语义逻辑抽成 `folder(cwd:workspace:)`，并引入自适应布局 `TileRow`，使磁贴在“两列等宽仍能完整显示”时并排，否则自动堆叠。Android 提交 `b36d9f54` 以同样的方式移植修复，并为双端补充了对应测试。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-07 01:10 | fix(ios): Herdr 卡片工作区磁贴显示文件夹名而非截断路径 | `fec83ff4` |
-| 2026-11-07 01:14 | fix(android): 移植 iOS 修复，实现相同展示与布局逻辑 | `45bdec31` |
+| 2026-11-07 01:10 | fix(ios): Herdr 卡片工作区磁贴显示文件夹名而非截断路径 | `333d0760` |
+| 2026-11-07 01:14 | fix(android): 移植 iOS 修复，实现相同展示与布局逻辑 | `b36d9f54` |
 
 ## 根因分析
 
@@ -203,8 +203,8 @@ iOS 侧还新增了 `testCardsReadWholeOnNarrowAndLargeText` 截图测试，覆�
 
 | Commit | 描述 |
 |--------|------|
-| `fec83ff4` | fix(ios): 新增 `folder(cwd:workspace:)`，替换 `shortCwd`，加入 `TileRow` 与 `FolderLabel`，补充 `HerdrCardFolderTests` |
-| `45bdec31` | fix(android): 移植相同修复，新增 `folder` 与 `TileRow`，替换 `MiddleEllipsis`，补充 `HerdrCardFolderTest` |
+| `333d0760` | fix(ios): 新增 `folder(cwd:workspace:)`，替换 `shortCwd`，加入 `TileRow` 与 `FolderLabel`，补充 `HerdrCardFolderTests` |
+| `b36d9f54` | fix(android): 移植相同修复，新增 `folder` 与 `TileRow`，替换 `MiddleEllipsis`，补充 `HerdrCardFolderTest` |
 
 ## 用户影响
 

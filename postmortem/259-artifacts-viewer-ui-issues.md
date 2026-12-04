@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-19 15:32 | 修复 Changes diff 代码未进行语法高亮的问题 | `d2c10015` |
-| 2026-09-19 18:07 | 修复文件头部控件保持单行，以及浏览器标签条不再出现滚动条的问题 | `0b7d9955` |
+| 2026-09-19 15:32 | 修复 Changes diff 代码未进行语法高亮的问题 | `41c66e27` |
+| 2026-09-19 18:07 | 修复文件头部控件保持单行，以及浏览器标签条不再出现滚动条的问题 | `40177409` |
 
 ## 根因分析
 
@@ -246,8 +246,8 @@ export async function highlightLines(code: string, lang: string, isDark: boolean
 
 | Commit | 描述 |
 |--------|------|
-| `0b7d9955` | fix(artifacts): the file header's controls stay on one line, the browser tab strip never grows a scrollbar |
-| `d2c10015` | fix(artifacts): the Changes diff colors its code |
+| `40177409` | fix(artifacts): the file header's controls stay on one line, the browser tab strip never grows a scrollbar |
+| `41c66e27` | fix(artifacts): the Changes diff colors its code |
 
 ## 用户影响
 

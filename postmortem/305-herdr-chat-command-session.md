@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-02 18:59:57 | fix(herdr): the chat finds the Claude session in more setups | `c81bc9a7` |
-| 2026-11-02 18:59:59 | fix(herdr): slash commands like /skills and /status show in the chat | `ae282f2d` |
+| 2026-11-02 18:59:57 | fix(herdr): the chat finds the Claude session in more setups | `f1e8c799` |
+| 2026-11-02 18:59:59 | fix(herdr): slash commands like /skills and /status show in the chat | `81e5d286` |
 
 两个修复提交在极短时间内连续合入，说明两个问题在定位后同时修复。
 
@@ -306,8 +306,8 @@ export class ClaudeSessionFinder {
 
 | Commit | 描述 |
 |--------|------|
-| `c81bc9a7` | fix(herdr): the chat finds the Claude session in more setups — 扩展配置目录扫描、真实路径比较、进程级会话区分、`/clear` 跟随与失效命名纠正 |
-| `ae282f2d` | fix(herdr): slash commands like /skills and /status show in the chat — 解析 Claude Code 2.1 `local_command` 记录，新增命令气泡/输出块 UI，修复模型设置解析和空聊天提示 |
+| `f1e8c799` | fix(herdr): the chat finds the Claude session in more setups — 扩展配置目录扫描、真实路径比较、进程级会话区分、`/clear` 跟随与失效命名纠正 |
+| `81e5d286` | fix(herdr): slash commands like /skills and /status show in the chat — 解析 Claude Code 2.1 `local_command` 记录，新增命令气泡/输出块 UI，修复模型设置解析和空聊天提示 |
 
 ## 用户影响
 

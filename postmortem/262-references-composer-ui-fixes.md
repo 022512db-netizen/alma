@@ -27,7 +27,7 @@
 | 时间 | 事件 | Commit |
 |------|------|--------|
 | 2026-09-20 13:44:34 | 修复 iOS 端 composer 方形描边问题 | `20296ed5` |
-| 2026-09-20 13:44:50 | 修复参考托盘关闭、批量插入、覆盖层对齐、Markdown Quote 与时间 tooltip | `22fb3da8` |
+| 2026-09-20 13:44:50 | 修复参考托盘关闭、批量插入、覆盖层对齐、Markdown Quote 与时间 tooltip | `79cf9c37` |
 
 ## 根因分析
 
@@ -262,7 +262,7 @@ body[data-platform='ios'] .composer-shared form[data-slot='prompt-input'] {
 | Commit | 描述 |
 |--------|------|
 | `20296ed5` | 修复 iOS 端 composer 卡片外出现方形描边的问题 |
-| `22fb3da8` | 修复参考托盘插入后关闭、增加过滤与多选、修复批量插入竞态、修复首页编辑器覆盖层对齐、Markdown 预览 Quote 能力以及消息时间 tooltip 对齐 |
+| `79cf9c37` | 修复参考托盘插入后关闭、增加过滤与多选、修复批量插入竞态、修复首页编辑器覆盖层对齐、Markdown 预览 Quote 能力以及消息时间 tooltip 对齐 |
 
 ## 用户影响
 

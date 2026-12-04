@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-17 03:43 | feat(team): 通过 Alma relay 加入团队，组织者不再需要公网服务器 | `844a420c` |
-| 2026-09-17 17:11 | fix(team): 成员重试期间显示 "reconnecting"，而不是裸 socket 错误 | `63308744` |
+| 2026-09-17 03:43 | feat(team): 通过 Alma relay 加入团队，组织者不再需要公网服务器 | `7a716d81` |
+| 2026-09-17 17:11 | fix(team): 成员重试期间显示 "reconnecting"，而不是裸 socket 错误 | `ff22c269` |
 
 ## 根因分析
 
@@ -234,8 +234,8 @@ if (purpose === 'team') {
 
 | Commit | 描述 |
 |--------|------|
-| `844a420c` | feat(team): join through the Alma relay — no public server for the organizer |
-| `63308744` | fix(team): show "reconnecting" while the member retries instead of a raw socket error |
+| `7a716d81` | feat(team): join through the Alma relay — no public server for the organizer |
+| `ff22c269` | fix(team): show "reconnecting" while the member retries instead of a raw socket error |
 
 ## 用户影响
 

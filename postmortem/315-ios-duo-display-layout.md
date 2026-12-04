@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 18:05 | 修复关闭半开 iPhone Duo 后页面宽于屏幕的问题 | `af82d7e6` |
-| 2026-11-03 22:38 | 修复 Duo 外侧显示下返回列表后宽侧边距残留至滚动的问题 | `14ff3129` |
+| 2026-11-03 18:05 | 修复关闭半开 iPhone Duo 后页面宽于屏幕的问题 | `6dd0eb25` |
+| 2026-11-03 22:38 | 修复 Duo 外侧显示下返回列表后宽侧边距残留至滚动的问题 | `b69443bc` |
 
 ## 根因分析
 
@@ -196,8 +196,8 @@ private var owningController: UIViewController? {
 
 | Commit | 描述 |
 |--------|------|
-| `af82d7e6` | fix(ios): closing an iPhone Duo from half open no longer leaves the page wider than the screen |
-| `14ff3129` | fix(ios): Duo outer display — going back to a list no longer leaves it with wide side margins until a scroll |
+| `6dd0eb25` | fix(ios): closing an iPhone Duo from half open no longer leaves the page wider than the screen |
+| `b69443bc` | fix(ios): Duo outer display — going back to a list no longer leaves it with wide side margins until a scroll |
 
 ## 用户影响
 
