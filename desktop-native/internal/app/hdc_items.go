@@ -455,6 +455,7 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 			a.hdcImage(c, p, ps, src, 260, ui.Rect{})
 		}
 		a.hdcFileCards(c, p, ps, text) // hdc_filecards.go
+		a.hdcXmasStocking(c, ps, id)   // hdc_xmas.go
 	})
 }
 

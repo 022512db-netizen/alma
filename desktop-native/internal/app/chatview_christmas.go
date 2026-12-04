@@ -76,6 +76,7 @@ type cvChristmas struct {
 	drawSnow       func(*ui.Painter, ui.Rect)
 	accum          map[cvSnowKey]*cvSnowAccum
 	accumSparkleAt time.Time
+	hd             map[string]hdcXmasScan // herdr chats, by pane key (hdc_xmas.go)
 }
 
 func (x *cvChristmas) load() {
@@ -148,16 +149,22 @@ func (a *App) cvChristmasThread() bool {
 	return false
 }
 
+// cvChristmasOnScreen is the chat on screen is a Christmas one: an Alma
+// thread with the marker, or a herdr chat with a greeting (hdc_xmas.go).
+func (a *App) cvChristmasOnScreen() bool {
+	return a.cvChristmasThread() || a.hdcChristmasChat()
+}
+
 // cvIsSnowing is isSnowing.
 func (a *App) cvIsSnowing() bool {
-	return a.cvChristmasThread() && a.cvXmas().effect
+	return a.cvChristmasOnScreen() && a.cvXmas().effect
 }
 
 // cvXmasMusic plays the music in a Christmas thread unless muted, and
 // pauses it otherwise.
 func (a *App) cvXmasMusic() {
 	x := a.cvXmas()
-	want := a.cvChristmasThread() && !x.muted && cvOnbMedia()
+	want := a.cvChristmasOnScreen() && !x.muted && cvOnbMedia()
 	if want && x.music == nil && !x.musicLoad {
 		x.musicLoad = true
 		go func() {

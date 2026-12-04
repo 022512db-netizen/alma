@@ -211,6 +211,9 @@ var hdcE2EBar bool
 // hdcE2EToasts draws the window's toasts over it all.
 var hdcE2EToasts bool
 
+// hdcE2EOverlay, when set, draws over it all last (the window-wide layers).
+var hdcE2EOverlay func(a *App, c *ui.Context, pl *theme.Palette)
+
 // hdcE2EKeys takes the window's shortcuts as view.go does (palShortcuts,
 // ux15Shortcuts): the dock's keys, ⌘⇧G, ⌘⇧K.
 var hdcE2EKeys bool
@@ -419,6 +422,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 			}
 			if hdcE2EToasts {
 				a.toastCards(c, pl) // as view.go draws them
+			}
+			if hdcE2EOverlay != nil {
+				hdcE2EOverlay(a, c, pl)
 			}
 		})
 	}

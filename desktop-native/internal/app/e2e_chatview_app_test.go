@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,17 +74,7 @@ func TestE2EChatviewApp(t *testing.T) {
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()
 	a.post = p.post
-	// The stocking, where ref.mjs's message shows it, until the message
-	// rows place it themselves (cvChristmasControl).
-	var xmasAt *ui.Point
-	view := func(c *ui.Context) {
-		a.View(c)
-		if xmasAt != nil {
-			ui.Overlay(c, func() {
-				ui.Box(c).Absolute().Left(xmasAt.X).Top(xmasAt.Y).Children(func() { a.cvChristmasControl(c, "e2e") })
-			})
-		}
-	}
+	view := func(c *ui.Context) { a.View(c) }
 	tt := ui.NewTester(view, 1280, 820)
 	tt.SetScale(2)
 	a.Connect(base)
@@ -221,11 +212,14 @@ func TestE2EChatviewApp(t *testing.T) {
 			ts := a.states[xid]
 			return a.current == xid && ts != nil && ts.data != nil
 		})
-		xmasAt = cvXmasAt
 		settle(800 * time.Millisecond)
 		wait(1500 * time.Millisecond)
 		if !a.cvIsSnowing() {
 			t.Fatal("the Christmas thread is not snowing")
+		}
+		// The message row draws the stocking in the marker's place.
+		if !tt.HasText("Christmas") || tt.HasText("Merry Christmas! <--Christmas-->") || slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "<--") }) {
+			t.Fatalf("the marker is not the stocking: %q", tt.Texts())
 		}
 		shot(t, tt, name("app-xmas-1-snow"))
 		a.cvXmasToggleEffect()
@@ -236,7 +230,6 @@ func TestE2EChatviewApp(t *testing.T) {
 		wait(500 * time.Millisecond)
 		shot(t, tt, name("app-xmas-3-muted"))
 		a.cvXmasToggleMusic()
-		xmasAt = nil
 		a.navigate("")
 		a.deleteThread(xid) // p1: the next scheme starts empty again (the app's own delete)
 		p.until(t, "xmas gone", 10*time.Second, tt, func() bool {
@@ -245,6 +238,3 @@ func TestE2EChatviewApp(t *testing.T) {
 		settle(500 * time.Millisecond)
 	}
 }
-
-// cvXmasAt is where ref.mjs's Christmas message shows the stocking.
-var cvXmasAt = &ui.Point{X: 307.8, Y: 159.7}

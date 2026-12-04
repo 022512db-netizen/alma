@@ -492,6 +492,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		card.Children(func() {
 			// gl_composer_glow.go: the accent arc runs round the field while the agent works
 			glEdgeOverlay(c, p, cardR, pane.AgentStatus == "working" && !dragging)
+			// hdc_xmas.go: snow piling on the card's top edge, as on Alma's composer.
+			ui.Box(c.Key("hdc-snow")).Absolute().Top(-14).Left(-4).Right(-4).Height(42).PassThrough().Children(func() {
+				a.cvSnowAccumulation(c, p, "hdc-composer", cvSnowPilingRounded, cardR, 1, true)
+			})
 			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
 			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, pick)
 			if d.cite != nil {

@@ -383,6 +383,29 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 						})
 						break
 					}
+					if pieces := cvChristmasSplit(pt.Text); len(pieces) > 1 && m.Role() == "assistant" {
+						// chatview_christmas.go: the marker is the stocking, never text
+						// (ChatMessageCard's renderTextWithChristmasControl).
+						ui.Column(c).Padding(6.5, 0).Children(func() {
+							for i, piece := range pieces {
+								if strings.TrimSpace(piece) != "" {
+									key := "t" + strconv.Itoa(g.start) + "-" + strconv.Itoa(i)
+									func() {
+										defer a.findMD(&s.prose, m.ID, key)()
+										if streaming && last && pt.State != "done" {
+											markdown.Stream(c.Key(key), piece, &s.prose)
+										} else {
+											markdown.View(c.Key(key), piece, &s.prose)
+										}
+									}()
+								}
+								if i < len(pieces)-1 {
+									a.cvChristmasControl(c, m.ID+"-"+strconv.Itoa(g.start)+"-"+strconv.Itoa(i))
+								}
+							}
+						})
+						break
+					}
 					if a.msgTextPart(c, p, ts, m, g.start, streaming && last) {
 						break
 					}

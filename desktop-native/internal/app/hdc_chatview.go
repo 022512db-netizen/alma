@@ -103,6 +103,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	a.hdcStatusEffect(sel, ps)
 	a.hdcScreenAskEffect(sel, ps)
 	a.hdcFailureEffect(sel, ps, items) // hdc_failure.go
+	a.hdcXmasEffect(ps, items)         // hdc_xmas.go
 	showsWorking := pane.AgentStatus == "working" || (ps.statusLine != nil && ps.statusLine.Live)
 	activity := ""
 	if ps.statusLine != nil {
