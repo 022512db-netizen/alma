@@ -63,6 +63,8 @@ struct PhraseSendButton<Label: View>: View {
     var phrases: [String]
     var onTap: () -> Void
     var onPhrase: (String) -> Void
+    /// How tall the label is: the arc rises 8pt above it.
+    var size: CGFloat = 36
     @ViewBuilder var label: () -> Label
 
     @GestureState private var pressing = false
@@ -93,7 +95,7 @@ struct PhraseSendButton<Label: View>: View {
             .overlay(alignment: .bottomTrailing) {
                 arc
                     .allowsHitTesting(false)
-                    .offset(y: -(36 + 8))
+                    .offset(y: -(size + 8))
             }
             #if DEBUG
             // ALMA_DEV_PHRASES_OPEN=i: the arc held open with row i lit,

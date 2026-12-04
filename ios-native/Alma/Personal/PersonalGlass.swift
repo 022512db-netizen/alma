@@ -30,22 +30,45 @@ private struct PersonalGlass<S: InsettableShape>: ViewModifier {
     }
 }
 
+/// Whether the composer's bar can be pieces of glass that flow together.
+enum ComposerGlass {
+    static let available: Bool = {
+        if #available(iOS 26.1, *) { return true }
+        return false
+    }()
+}
+
 extension View {
     func personalGlass<S: InsettableShape>(_ shape: S, _ weight: GlassWeight = .regular, shadow: Bool = true) -> some View {
         modifier(PersonalGlass(shape: shape, weight: weight, shadow: shadow))
     }
 
-    /// The chat composer: the system's Liquid Glass (iOS 26.1+), as WeChat's
-    /// bar and the chrome around it (status capsules, the jump to the end)
-    /// wear it: the transcript running under it shows through, bent at the
-    /// rim, where a solid card cut it off. Not interactive: the composer's
-    /// own gestures (hold to talk, swipes) own its touches. Before 26.1,
-    /// Magpie's card. (AnyView and 26.1 for the reason FloatingChrome gives.)
-    func composerGlass<S: InsettableShape>(_ shape: S) -> AnyView {
+    /// One piece of the composer's glass, worn by the view it holds: the
+    /// field, +, send, or the whole bar as a card. Under a
+    /// `composerGlassContainer` glass is drawn over anything that is not
+    /// its own content, so it goes on the view itself, never a background.
+    /// Off, the glass is `.identity`: no glass, the same view (a TextField
+    /// keeps its focus as the bar turns from pieces to a card). Pieces
+    /// with the same `id` morph into each other; a tint fills it (the live
+    /// send). Before 26.1 it is Magpie's card, and only ever `on` or off
+    /// for good (the bar is never pieces there).
+    func composerGlassPiece<S: InsettableShape>(_ shape: S, id: String, in space: Namespace.ID,
+                                                tint: Color? = nil, on: Bool = true) -> AnyView {
         if #available(iOS 26.1, *) {
-            return AnyView(glassEffect(.regular, in: shape))
+            var glass: Glass = on ? .regular : .identity
+            if on, let tint { glass = glass.tint(tint) }
+            return AnyView(glassEffect(glass, in: shape).glassEffectID(id, in: space))
         }
-        return AnyView(personalGlass(shape))
+        return on ? AnyView(personalGlass(shape)) : AnyView(self)
+    }
+
+    /// Where the composer's glass pieces blend: closer than `spacing`,
+    /// two pieces join by a neck of glass. Only on iOS 26.1+.
+    func composerGlassContainer(spacing: CGFloat) -> AnyView {
+        if #available(iOS 26.1, *) {
+            return AnyView(GlassEffectContainer(spacing: spacing) { self })
+        }
+        return AnyView(self)
     }
 
     /// The raised white chip: a selected segment, an action's verb.

@@ -19,12 +19,14 @@ struct ComposerBarLayout: Layout {
 
     /// Whether `text` needs more than one line of the pill whose bar is
     /// `barWidth` wide (or holds a line break): then the bar is a card.
-    static func wraps(_ text: String, barWidth: CGFloat,
+    /// With `pieces` (ComposerView's glass pieces) + and send are 48pt
+    /// circles 6pt off the field, whose capsule insets the words 14 and 10.
+    static func wraps(_ text: String, barWidth: CGFloat, pieces: Bool = false,
                       font: UIFont = .preferredFont(forTextStyle: .body)) -> Bool {
         guard !text.isEmpty, barWidth > 0 else { return false }
         if text.contains("\n") { return true }
         // The pill's field: the bar less its padding, + and send, and the field's own inset.
-        let width = barWidth - 16 - 36 - 36 - 4 - 4
+        let width = pieces ? barWidth - 48 - 48 - 6 - 6 - 14 - 10 : barWidth - 16 - 36 - 36 - 4 - 4
         guard width > 40 else { return false }
         let h = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                                 options: [.usesLineFragmentOrigin, .usesFontLeading],

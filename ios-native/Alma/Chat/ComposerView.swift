@@ -59,6 +59,12 @@ struct ComposerView: View {
     @State private var holdAim = HoldToTalk.Aim.none
     /// How tall the hold-to-talk card is; the composer's glass grows up by it.
     @State private var holdCardHeight: CGFloat = 0
+    /// A finger on the resting field: its glass swells into the + and
+    /// send beside it, as WeChat's does, and lets go of them after.
+    @State private var fieldPressed = false
+    @State private var fieldPressedAt = Date.distantPast
+    @State private var fieldPressTick = 0
+    @Namespace private var glassSpace
     /// The field holds words said by hold to talk and put there by Edit:
     /// when they are sent, the personal chat reads the reply out, as it
     /// does when letting go sends them.
@@ -155,10 +161,25 @@ struct ComposerView: View {
     /// the wider card can't flip it back and forth.
     private var card: Bool {
         guard hold == nil, !tapDictating else { return false }
-        return ComposerBarLayout.wraps(text, barWidth: barWidth)
+        return ComposerBarLayout.wraps(text, barWidth: barWidth, pieces: ComposerGlass.available)
     }
 
     private var barRadius: CGFloat { card ? 22 : 26 }
+
+    /// iOS 26.1+, a one-line bar: +, the field and send are three pieces of
+    /// glass, as in WeChat, so a pressed field can swell into its
+    /// neighbours and part from them again. A card, a hold or a dictation
+    /// is one pane, which the pieces flow into.
+    private var pieces: Bool { ComposerGlass.available && !card && hold == nil && !tapDictating }
+    private static let pieceSize: CGFloat = 48
+    /// Between pieces at rest, and how near they must come to join: the
+    /// swollen field (`swellX` each side) closes the gap past it.
+    private static let pieceGap: CGFloat = 6
+    private static let blend: CGFloat = 4
+    private static let swellX: CGFloat = 4
+    private static let swellY: CGFloat = 3
+    private var fieldSwell: Bool { fieldPressed && pieces && !reduceMotion }
+    private var sendSize: CGFloat { pieces ? Self.pieceSize : 36 }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -218,7 +239,7 @@ struct ComposerView: View {
             // One glass capsule: the field, then + and send inside it.
             // Text that wraps turns it into a card: the field across the
             // whole width, + and send on a row under it.
-            ComposerBarLayout(card: card) {
+            ComposerBarLayout(card: card, spacing: pieces ? Self.pieceGap : 2) {
                 // A ZStack, not a Group: a Group hands its modifiers to each
                 // branch, and the press zone would be rebuilt (losing the
                 // touch) the moment the field turns into the strip.
@@ -284,7 +305,8 @@ struct ComposerView: View {
                             if canSend { primaryAction(byKey: true) }
                             return .handled
                         }
-                        .padding(.leading, card ? 12 : 4)
+                        .padding(.leading, pieces ? 14 : card ? 12 : 4)
+                        .padding(.trailing, pieces ? 10 : 0)
                         .padding(.vertical, 7)
                         .frame(minHeight: 36)
                         .accessibilityAction(named: "Dictate", startTapDictation)
@@ -296,7 +318,7 @@ struct ComposerView: View {
                                     .font(.message)
                                     .foregroundStyle(Color(uiColor: .placeholderText))
                                     .lineLimit(1)
-                                    .padding(.leading, card ? 12 : 4)
+                                    .padding(.leading, pieces ? 14 : card ? 12 : 4)
                                     .padding(.vertical, 7)
                                     .allowsHitTesting(false)
                                     #if DEBUG
@@ -315,13 +337,22 @@ struct ComposerView: View {
                 }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: pieces ? Self.pieceSize : nil)
+                // The field's own capsule of glass. Pressed, it grows past
+                // its frame until it meets + and send; the field stays put.
+                .padding(.horizontal, fieldSwell ? Self.swellX : 0)
+                .padding(.vertical, fieldSwell ? Self.swellY : 0)
+                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, on: pieces)
+                .padding(.horizontal, fieldSwell ? -Self.swellX : 0)
+                .padding(.vertical, fieldSwell ? -Self.swellY : 0)
                 .overlay {
                     if holdZone {
                         HoldToTalkZone(onTap: { focused = true },
                                        onHoldBegan: { beginHold(byZone: true) },
                                        onMove: aimHold,
                                        onRelease: endHold,
-                                       onInterrupted: interruptHold)
+                                       onInterrupted: interruptHold,
+                                       onPress: pressField)
                     }
                 }
                 .background {
@@ -361,10 +392,11 @@ struct ComposerView: View {
                         Image(systemName: "plus")
                             .font(.system(size: 19, weight: .regular))
                             .foregroundStyle(Theme.Personal.ink)
-                            .frame(width: 36, height: 36)
+                            .frame(width: sendSize, height: sendSize)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.pressable)
+                    .composerGlassPiece(Circle(), id: "plus", in: glassSpace, on: pieces)
                     .accessibilityLabel("Attach")
                     .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
                 }
@@ -384,8 +416,8 @@ struct ComposerView: View {
                                 Image(systemName: "arrow.up")
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(Theme.Personal.onPrimary)
-                                    .frame(width: 36, height: 36)
-                                    .background(Theme.Personal.primary, in: Circle())
+                                    .frame(width: sendSize, height: sendSize)
+                                    .background(pieces ? Color.clear : Theme.Personal.primary, in: Circle())
                                     .contentShape(Circle())
                             } primaryAction: {
                                 primaryAction()
@@ -397,12 +429,13 @@ struct ComposerView: View {
                             let live = canSend || showsStop
                             PhraseSendButton(phrases: canSend || model.editing != nil ? [] : quickPhrases,
                                              onTap: { if live { primaryAction() } else { focused = true } },
-                                             onPhrase: sendPhrase) {
+                                             onPhrase: sendPhrase,
+                                             size: sendSize) {
                                 Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(live ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4))
-                                    .frame(width: 36, height: 36)
-                                    .background(live ? Theme.Personal.primary : Theme.Personal.ink.opacity(0.07), in: Circle())
+                                    .frame(width: sendSize, height: sendSize)
+                                    .background(pieces ? Color.clear : live ? Theme.Personal.primary : Theme.Personal.ink.opacity(0.07), in: Circle())
                                     .contentShape(Circle())
                                     .contentTransition(.symbolEffect(.replace))
                             }
@@ -412,22 +445,19 @@ struct ComposerView: View {
                         }
                     }
                 }
-                .frame(width: sends ? 36 : 0, alignment: .trailing)
+                .frame(width: sends ? sendSize : 0, alignment: .trailing)
+                // Send's circle: filled while there is something to send.
+                .composerGlassPiece(Circle(), id: "send", in: glassSpace,
+                                    tint: canSend || showsStop ? Theme.Personal.primary : nil, on: pieces && sends)
             }
-            .padding(8)
-            .frame(minHeight: 52)
+            // The pieces blend here: +, the field and send. The card's
+            // glass below holds them as its content, outside it: glass
+            // under a container draws over what is not its own content,
+            // and glass nested in another's content no longer blends.
+            .composerGlassContainer(spacing: Self.blend)
+            .padding(pieces ? 0 : 8)
+            .frame(minHeight: pieces ? Self.pieceSize : 52)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
-            .background {
-                // One glass for the field and, while held, the card above:
-                // it grows up from the field's top edge without moving the
-                // field or the list. Nothing tints the field's part of it
-                // (nor the whole, slid up to cancel): card and field read as
-                // one continuous pane, the rim the only seam.
-                Color.clear
-                    .composerGlass(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
-                    .padding(.top, -holdLift)
-                    .allowsHitTesting(false)
-            }
             .overlay(alignment: .top) {
                 // Held: the WeChat card, in the glass's upper part. A
                 // zero-height frame on the top edge, the card hanging up
@@ -447,6 +477,21 @@ struct ComposerView: View {
                 .clipped()
                 .frame(height: 0, alignment: .bottom)
             }
+            // One glass for the field and, while held, the card above:
+            // it grows up from the field's top edge without moving the
+            // field or the list. Nothing tints the field's part of it
+            // (nor the whole, slid up to cancel): card and field read as
+            // one continuous pane, the rim the only seam.
+            // As pieces (iOS 26.1+) it is off: the field, + and send wear
+            // their own.
+            .padding(.top, holdLift)
+            .composerGlassPiece(RoundedRectangle(cornerRadius: barRadius, style: .continuous),
+                                id: "bar", in: glassSpace, on: !pieces)
+            .padding(.top, -holdLift)
+            #if DEBUG
+            // ALMA_DEV_COMPOSER_PRESS=1: the field held swollen, for shots.
+            .onAppear { if ProcessInfo.processInfo.environment["ALMA_DEV_COMPOSER_PRESS"] == "1" { fieldPressed = true } }
+            #endif
             .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
             .onTapGesture { focused = true }
             .overlay {
@@ -950,6 +995,24 @@ struct ComposerView: View {
     /// How far the composer's glass reaches above the field: the card's
     /// height while held, nothing otherwise.
     private var holdLift: CGFloat { hold == nil ? 0 : holdCardHeight }
+
+    /// The resting field under a finger: it swells at once, and a quick
+    /// tap still stays swollen long enough to be seen meeting + and send.
+    private func pressField(_ down: Bool) {
+        fieldPressTick &+= 1
+        if down {
+            fieldPressedAt = Date()
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) { fieldPressed = true }
+            return
+        }
+        let tick = fieldPressTick
+        let wait = max(0, 0.16 - Date().timeIntervalSince(fieldPressedAt))
+        Task { @MainActor in
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard tick == fieldPressTick else { return }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.72)) { fieldPressed = false }
+        }
+    }
 
     private func beginHold(byZone: Bool) {
         Haptics.impact(.medium)
