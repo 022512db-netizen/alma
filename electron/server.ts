@@ -16272,7 +16272,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private async persistCompactionResult(
         threadId: string,
         compactionResult: CompactionResult,
-        dbMessages: { id: string; message: UIMessage }[]
+        dbMessages: { id: string; message: UIMessage }[],
+        liveTurnMessageId?: string
     ): Promise<void> {
         if (!compactionResult.success || compactionResult.compactedMessageCount === 0) {
             return;
@@ -16321,10 +16322,30 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 ...(truncated ? { compactionTruncated: true } : {}),
                 // Old tool outputs cleared up to here (buildEffectiveMessages applies it).
                 ...(compactionResult.toolOutputsClearedThrough ? { toolOutputsClearedThrough: compactionResult.toolOutputsClearedThrough } : {}),
+                // Saved mid-turn: the reply still streaming above it (see liveBubbleOnPath).
+                ...(liveTurnMessageId ? { liveTurnMessageId } : {}),
             }
         );
 
         this.broadcastCompactionPersisted(compactedDbIds, indicatorDbMsg, compactionResult);
+    }
+
+    /**
+     * The reply a mid-turn compaction that only summarized earlier turns is
+     * saved under. Its indicator is appended to the path after that reply
+     * while the reply keeps streaming, so without it the divider drew as a row
+     * of its own under the reply, right above the composer, and stayed there
+     * (Discord: tangcuyu). Naming it (liveTurnMessageId) lets every client draw
+     * the divider inside the reply, as for a compaction persisted at turn end;
+     * the reply's later steps ran on the compacted context, so the context
+     * gauge trusts its usage too.
+     */
+    private liveBubbleOnPath(threadId: string): string | undefined {
+        const id = this.inflightAssistantMessages.get(threadId)?.messageStorageId;
+        if (!id || !databaseService.getMessageById(id)) return undefined;
+        const path = databaseService.getThreadById(threadId)?.metadata?.activePath;
+        if (Array.isArray(path) && !path.includes(id)) return undefined;
+        return id;
     }
 
     /** persistCompactionResult's broadcasts (and its log), once the rows are written. */
@@ -29528,7 +29549,7 @@ ${memoryList}`;
                 compactedMessages: [],
                 toolOutputsClearedThrough: persist.toolOutputsClearedThrough,
             };
-            await this.persistCompactionResult(threadId, compatResult, currentDbMessages);
+            await this.persistCompactionResult(threadId, compatResult, currentDbMessages, this.liveBubbleOnPath(threadId));
             console.log(`[AutoCompact:prepareStep] Persisted compaction: ${persist.compactedMessageIds.length} messages marked`);
         } catch (persistError) {
             console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
@@ -29792,7 +29813,7 @@ ${memoryList}`;
                         toolOutputsClearedThrough: compactionResult.toolOutputsClearedThrough,
                     };
 
-                    await this.persistCompactionResult(threadId, compatResult, currentDbMessages);
+                    await this.persistCompactionResult(threadId, compatResult, currentDbMessages, this.liveBubbleOnPath(threadId));
                     console.log(`[AutoCompact:prepareStep] Persisted compaction: ${compactedUiMessages.length} messages marked`);
                 } catch (persistError) {
                     console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
