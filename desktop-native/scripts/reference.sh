@@ -11,7 +11,7 @@ sandbox=$(mktemp -d)
 port=${REF_PORT:-23572}
 out=${REF_OUT:-$HOME/alma-ref-shots}
 rm -rf "$out"; mkdir -p "$out"
-HOME=$sandbox ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_WEB_DIR=$root/web/dist node bin/server.mjs >"$sandbox/server.log" 2>&1 &
+HOME=$sandbox ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$port ALMA_WEB_DIR=$root/desktop-native/build/web node bin/server.mjs >"$sandbox/server.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf "$sandbox"' EXIT
 i=0

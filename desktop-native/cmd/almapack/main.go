@@ -60,7 +60,7 @@ func main() {
 
 func run() error {
 	p := &packer{}
-	var target, notesFile string
+	var target, notesFile, webOnly string
 	flag.StringVar(&p.repo, "repo", os.Getenv("ALMA_REPO"), "the Alma repo with bin/server.mjs and node_modules (default $ALMA_REPO, else the parent of desktop-native)")
 	flag.StringVar(&target, "target", runtime.GOOS+"/"+runtime.GOARCH, "GOOS/GOARCH to package")
 	flag.StringVar(&p.node, "node", os.Getenv("ALMA_NODE"), "the Node binary to bundle (default $ALMA_NODE, else node on PATH); its ABI is the one the native modules are built for")
@@ -74,6 +74,7 @@ func run() error {
 	flag.BoolVar(&p.installer, "installer", false, "also make the Windows installer (NSIS)")
 	flag.BoolVar(&p.selfTest, "self-test", false, "run the packaged app's --self-test afterwards (host platform only)")
 	flag.BoolVar(&p.skipFeed, "skip-feed", false, "do not write zips and feeds")
+	flag.StringVar(&webOnly, "web-only", "", "only build the Web UI (the app for browsers) into this directory (web.go)")
 	p.k2Flags()
 	p.x4Flags()
 	p.z1Flags()
@@ -118,6 +119,13 @@ func run() error {
 		if p.version, err = repoVersion(p.repo); err != nil {
 			return err
 		}
+	}
+	if webOnly != "" {
+		dir, err := filepath.Abs(expandHome(webOnly))
+		if err != nil {
+			return err
+		}
+		return buildWeb(p.wt, dir, p.version) // web.go
 	}
 	if notesFile != "" {
 		b, err := os.ReadFile(notesFile)

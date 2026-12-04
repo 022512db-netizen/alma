@@ -7,10 +7,12 @@ not only Claude Code. The rule agents break most:
 
 - The Alma desktop app users run (0.4.491 and later) is the native app in
   `desktop-native/` (Go + MyGo). Every desktop UI change goes there.
+- The browser Web UI of `alma-server` is the same native app built for
+  browsers (`desktop-native/main_js.go`, GOOS=js GOARCH=wasm): `pnpm
+  build:web` builds it into `desktop-native/build/web`, and every package
+  stages it as `resources/web` (`cmd/almapack/web.go`).
 - `src/` (the React renderer) is **frozen**. The desktop app does not load
-  it; a desktop change made there ships to nobody. It is kept only for the
-  browser Web UI of `alma-server` (`web/`, `pnpm build:web`) and the project
-  handoff page (`connected.html`, `pnpm build:connected`).
+  it; a desktop change made there ships to nobody.
 - A PR that touches `src/` must say `[web-ui]` in its title or description,
   or the **Frozen Electron UI** check fails.
 - `electron/` is the backend (`alma-server`). Its Electron shell

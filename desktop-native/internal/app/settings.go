@@ -547,6 +547,16 @@ func (a *App) SettingsView(c *ui.Context) {
 			a.settingsMain(c, p)
 		})
 		a.w3SettingsChrome(c) // w3_settings.go: title band, controls, frame
+		if webBuild {
+			// A browser stacks windows in its tab, with no frame to close
+			// this one by: Esc or this button goes back to the chat.
+			g := ghostIcon{w: 28, radius: 6, icon: 14, fg: p.MutedForeground}
+			ui.Row(c).Absolute().Top((topBarH - 28) / 2).Right(sgStep12).Children(func() {
+				if g.build(c.Key("sw-web-close"), p, gwmiX, i18n.T("windowControls.close", "Close")).Clicked() {
+					a.closeSettings()
+				}
+			})
+		}
 		if !mac {
 			// Windows/Linux: one hairline inside the bounds is the frame.
 			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Border(1, p.Border).PassThrough()

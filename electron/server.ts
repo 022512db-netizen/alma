@@ -10022,11 +10022,37 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             res.status(404).json({ error: 'Route not found', path: req.originalUrl });
         });
 
-        // The headless server's web UI (the renderer built for the browser, see
-        // web/). Only /api and /ws are the server's own; everything else is
-        // the app shell, which routes by hash.
+        // The headless server's web UI: the native app compiled for browsers
+        // (desktop-native/main_js.go). Only /api and /ws are the server's
+        // own; everything else is the page and its files.
         const webDir = process.env.ALMA_HEADLESS === '1' ? process.env.ALMA_WEB_DIR : undefined;
         if (webDir && fs.existsSync(path.join(webDir, 'index.html'))) {
+            // The app's WebAssembly (desktop-native, almapack -web-only) is
+            // named by its content and comes gzipped beside it: a third of
+            // the bytes, kept for good.
+            // Sent from root, like express.static: a web dir under a dot
+            // folder (~/.something/web) is not refused as a dotfile, and a
+            // failure falls through to the plain file without these headers.
+            this.app.get(/^\/[\w.-]+\.wasm$/, (req, res, next) => {
+                const gz = path.basename(req.path) + '.gz';
+                if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) || !fs.existsSync(path.join(webDir, gz))) return next();
+                res.sendFile(
+                    gz,
+                    {
+                        root: webDir,
+                        acceptRanges: false,
+                        headers: {
+                            'Content-Type': 'application/wasm',
+                            'Content-Encoding': 'gzip',
+                            Vary: 'Accept-Encoding',
+                            'Cache-Control': 'public, max-age=31536000, immutable',
+                        },
+                    },
+                    (err) => {
+                        if (err && !res.headersSent) next();
+                    },
+                );
+            });
             this.app.use(
                 express.static(webDir, {
                     index: 'index.html',

@@ -44,7 +44,7 @@
     "websearch:beijing": "tsx electron/tools/webSearch.integration.ts",
     "prepare": "husky",
     "dev:web": "vite --config web/vite.config.ts",
-    "build:web": "vite build --config web/vite.config.ts",
+    "build:web": "cd desktop-native && go run ./cmd/almapack -web-only build/web",
     "build:connected": "vite build --config vite.connected.config.ts",
     "package:server": "tsx scripts/build-server-package.ts",
     "verify:release": "tsx scripts/verify-release-feed.ts"

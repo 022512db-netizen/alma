@@ -1,3 +1,5 @@
+//go:build !js
+
 package herdr
 
 // The answering side of a host's WebRTC video (origin screenLive.ts /

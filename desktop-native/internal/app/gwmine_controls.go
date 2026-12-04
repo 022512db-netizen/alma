@@ -79,6 +79,9 @@ func gwmHideWindowControls() bool {
 }
 
 func gwmHideFor(goos string, env func(string) string) bool {
+	if goos == "js" {
+		return true // a browser tab (web_js.go): the browser sizes and closes it
+	}
 	switch strings.ToLower(strings.TrimSpace(env("ALMA_WINDOW_CONTROLS"))) {
 	case "show":
 		return false
@@ -261,6 +264,9 @@ func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 	a.gwmTrailAttach()
 	name := a.gwmRetroName(p.Dark)
 	gwmSyncTrafficLights(a.win, name != "", gwmGOOS == "darwin")
+	if webBuild {
+		return // a browser tab has no window to minimize, size or close
+	}
 	if name != "" {
 		// .win98-controls-host: fixed top 2, right 6, 26 high.
 		ui.Row(c).Absolute().Top(2).Right(6).Height(26).AlignItems(ui.Center).Children(func() {

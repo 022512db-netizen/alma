@@ -105,7 +105,7 @@ function copy(from: string, to: string) {
 const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
 const tuiBundle = requireFile('bin/tui.mjs', 'pnpm build:tui');
 const workers = SERVER_WORKERS.map(worker => requireFile(worker.outfile, 'pnpm build:server'));
-const webDist = requireFile('web/dist/index.html', 'pnpm build:web');
+const webDist = requireFile('desktop-native/build/web/index.html', 'pnpm build:web');
 const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
     tool,
     dir: requireFile(`vendor/${tool}/linux-${arch}`, 'pnpm download-vendors'),

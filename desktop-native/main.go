@@ -1,3 +1,5 @@
+//go:build !js
+
 // Alma desktop, native: the Alma desktop app drawn by MyGo on the GPU,
 // talking to the Alma backend (alma-server / the Electron main process) over
 // its HTTP and WebSocket API.

@@ -1,3 +1,5 @@
+//go:build !js
+
 package herdr
 
 // A stand-in for a host's side of the WebRTC video, for tests (unit and

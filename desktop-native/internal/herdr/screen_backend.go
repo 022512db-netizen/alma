@@ -81,7 +81,7 @@ func (b *Backend) RPC(ctx context.Context, method string, params map[string]any)
 func (b *Backend) Dial(ctx context.Context, path string) (*websocket.Conn, error) {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(dctx, b.WSURL(path), &websocket.DialOptions{HTTPClient: b.wsClient()})
+	c, _, err := websocket.Dial(dctx, b.WSURL(path), wsDialOptions(b.wsClient()))
 	if err != nil {
 		return nil, err
 	}

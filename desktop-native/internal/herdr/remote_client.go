@@ -169,7 +169,7 @@ func (c *RemoteClient) Connect(ctx context.Context) error {
 func (c *RemoteClient) dial(epoch int) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.opt.ConnectTimeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, c.URL(), &websocket.DialOptions{HTTPClient: c.opt.HTTPClient})
+	conn, _, err := websocket.Dial(ctx, c.URL(), wsDialOptions(c.opt.HTTPClient))
 	if err != nil {
 		msg := "Failed to open relay tunnel"
 		if ctx.Err() != nil {

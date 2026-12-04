@@ -480,7 +480,9 @@ func (p *packer) stage() error {
 	optional("electron/tts", "tts")
 	optional("electron/chrome-extension", "chrome-extension")
 	optional("public/AppIcons", "AppIcons")
-	optional("web/dist", "web")
+	if err := buildWeb(p.wt, filepath.Join(rs, "web"), p.version); err != nil { // web.go: the Web UI alma-server serves
+		return err
+	}
 	if p.goos == "darwin" {
 		// The AlmaComputerUse helper (pnpm build:computer-use): Computer Use
 		// and Appshots (internal/asdaemon) find it here.
