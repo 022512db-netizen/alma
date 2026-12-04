@@ -239,17 +239,18 @@ private fun highlightedLines(text: String, language: String, dark: Boolean): Lis
 
 /**
  * A line diff; with the file's [path] and the two sides diffed, each line
- * takes its colours from the side it is on.
+ * takes its colours from the side it is on. The gutter counts from
+ * [firstLine] (an edit's start_line); the colours still go by the sides' lines.
  */
 @Composable
-fun DiffView(rows: List<LineDiff.Row>, path: String = "", old: String = "", new: String = "") {
+fun DiffView(rows: List<LineDiff.Row>, path: String = "", old: String = "", new: String = "", firstLine: Int = 1) {
     val dark = LocalDark.current
     val language = remember(path) { Highlighter.language(path) }
     val oldLines = remember(old, language, dark) { highlightedLines(old, language, dark) }
     val newLines = remember(new, language, dark) { highlightedLines(new, language, dark) }
     val gutterWidth = remember(rows) {
         val maxNo = rows.mapNotNull { r -> (r as? LineDiff.Row.LineRow)?.line?.let { maxOf(it.oldNumber ?: 0, it.newNumber ?: 0) } }.maxOrNull() ?: 1
-        (maxOf(2, maxNo.toString().length) * 8 + 10).dp
+        (maxOf(2, (maxNo + firstLine - 1).toString().length) * 8 + 10).dp
     }
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val shape = RoundedCornerShape(Theme.Radius.code)
@@ -267,7 +268,7 @@ fun DiffView(rows: List<LineDiff.Row>, path: String = "", old: String = "", new:
                                 val side = if (l.op == LineDiff.Op.Delete) oldLines else newLines
                                 val n = (if (l.op == LineDiff.Op.Delete) l.oldNumber else l.newNumber) ?: 0
                                 val colored = side.getOrNull(n - 1)?.takeIf { l.text.isNotEmpty() && it.text == l.text }
-                                DiffLine(l, gutterWidth, colored)
+                                DiffLine(l, gutterWidth, colored, firstLine)
                             }
                             is LineDiff.Row.Gap -> DiffGap(row.count, gutterWidth)
                         }
@@ -279,7 +280,7 @@ fun DiffView(rows: List<LineDiff.Row>, path: String = "", old: String = "", new:
 }
 
 @Composable
-private fun DiffLine(l: LineDiff.Line, gutterWidth: androidx.compose.ui.unit.Dp, colored: AnnotatedString? = null) {
+private fun DiffLine(l: LineDiff.Line, gutterWidth: androidx.compose.ui.unit.Dp, colored: AnnotatedString? = null, firstLine: Int = 1) {
     val font = IosFont.footnote.monospaced
     val fill = when (l.op) {
         LineDiff.Op.Insert -> Diff.addedFill.value.copy(alpha = Diff.fillAlpha)
@@ -287,8 +288,8 @@ private fun DiffLine(l: LineDiff.Line, gutterWidth: androidx.compose.ui.unit.Dp,
         else -> Color.Transparent
     }
     Row(Modifier.fillMaxWidth().background(fill).padding(vertical = 1.5.dp)) {
-        T(l.oldNumber?.toString() ?: "", font, Sys.tertiaryLabel, Modifier.width(gutterWidth), maxLines = 1, align = TextAlign.End)
-        T(l.newNumber?.toString() ?: "", font, Sys.tertiaryLabel, Modifier.width(gutterWidth), maxLines = 1, align = TextAlign.End)
+        T(l.oldNumber?.let { (it + firstLine - 1).toString() } ?: "", font, Sys.tertiaryLabel, Modifier.width(gutterWidth), maxLines = 1, align = TextAlign.End)
+        T(l.newNumber?.let { (it + firstLine - 1).toString() } ?: "", font, Sys.tertiaryLabel, Modifier.width(gutterWidth), maxLines = 1, align = TextAlign.End)
         T(
             when (l.op) { LineDiff.Op.Insert -> "+"; LineDiff.Op.Delete -> "−"; else -> " " },
             font,

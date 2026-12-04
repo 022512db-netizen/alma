@@ -815,6 +815,7 @@
 "Terminal unavailable" = "终端不可用";
 "No workspace." = "没有工作区。";
 "Changes" = "改动";
+"Content" = "内容";
 "Browser" = "浏览器";
 "Control" = "控制";
 "Alma can't tell you when a reply finishes or it has a question while you're away from your computer." = "你不在电脑旁时，Alma 无法在回复完成或有问题要问时通知你。";

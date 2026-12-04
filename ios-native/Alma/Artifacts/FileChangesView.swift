@@ -77,6 +77,9 @@ struct DiffView: View {
     var path = ""
     var old = ""
     var new = ""
+    /// The file line the diff's first line is (an edit's start_line): the
+    /// gutter counts from it, the highlighting still by the sides' lines.
+    var firstLine = 1
     @Environment(\.colorScheme) private var scheme
     @State private var width: CGFloat = 0
     @State private var colors: Colors?
@@ -98,7 +101,7 @@ struct DiffView: View {
             if case .line(let l) = r { return max(l.oldNumber ?? 0, l.newNumber ?? 0) }
             return nil
         }.max() ?? 1
-        return CGFloat(max(2, String(maxNo).count)) * 8 + 10
+        return CGFloat(max(2, String(maxNo + firstLine - 1).count)) * 8 + 10
     }
 
     var body: some View {
@@ -125,9 +128,9 @@ struct DiffView: View {
 
     private func line(_ l: LineDiff.Line) -> some View {
         HStack(spacing: 0) {
-            Text(l.oldNumber.map(String.init) ?? "")
+            Text(l.oldNumber.map { String($0 + firstLine - 1) } ?? "")
                 .frame(width: gutterWidth, alignment: .trailing)
-            Text(l.newNumber.map(String.init) ?? "")
+            Text(l.newNumber.map { String($0 + firstLine - 1) } ?? "")
                 .frame(width: gutterWidth, alignment: .trailing)
             Text(l.op == .insert ? "+" : l.op == .delete ? "−" : " ")
                 .frame(width: 18)

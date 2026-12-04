@@ -1981,12 +1981,53 @@ struct ToolDetailSheet: View {
         return nil
     }
 
+    /// One change an Edit, MultiEdit or Write call makes, drawn as the
+    /// desktop's EditToolDiff: a line diff numbered from the line it starts
+    /// at, rather than the raw old/new strings (Discord: tangcuyu).
+    struct EditChange: Identifiable {
+        let id: Int
+        let old: String
+        let new: String
+        let start: Int
+    }
+
+    /// A Write past this many lines stays the plain Content box: thousands
+    /// of added rows built at once would stall the sheet.
+    private static let writeDiffMaxLines = 3000
+
+    static func editChanges(tool: String?, input: JSONValue, output: JSONValue) -> [EditChange]? {
+        switch tool {
+        case "Write":
+            guard let c = input["content"]?.string,
+                  c.utf8.reduce(0, { $0 + ($1 == 10 ? 1 : 0) }) < writeDiffMaxLines else { return nil }
+            return [EditChange(id: 0, old: "", new: c, start: 1)]
+        case "Edit":
+            guard let o = input["old_string"]?.string, let n = input["new_string"]?.string else { return nil }
+            // The result names the line the replacement starts at
+            // (electron/tools/edit.ts), as the desktop numbers it.
+            return [EditChange(id: 0, old: o, new: n, start: max(1, output["start_line"]?.int ?? 1))]
+        case "MultiEdit":
+            let out = (input["edits"]?.array ?? []).enumerated().compactMap { i, e -> EditChange? in
+                guard let o = e["old_string"]?.string, let n = e["new_string"]?.string else { return nil }
+                return EditChange(id: i, old: o, new: n, start: 1)
+            }
+            return out.isEmpty ? nil : out
+        default:
+            return nil
+        }
+    }
+
+    private var changes: [EditChange]? { Self.editChanges(tool: part.toolName, input: input, output: part.output) }
+
     private var secondaryInputs: [(String, String)] {
         // A background shell's id and wait time say nothing to a reader.
         guard let o = input.object, part.toolName != "BashOutput" else { return [] }
         let headline = ToolRowLabel.from(part).object
+        let diffed = changes != nil
         return o.keys.sorted().compactMap { k in
             if k == primaryInput?.key { return nil }
+            // The diff above already shows them.
+            if diffed, ["old_string", "new_string", "content", "edits"].contains(k) { return nil }
             // Already shown as the sheet's headline (Bash description, skill name…).
             if let v = o[k]?.string, v.trimmingCharacters(in: .whitespacesAndNewlines) == headline { return nil }
             let v = o[k]!
@@ -2012,7 +2053,16 @@ struct ToolDetailSheet: View {
                     if let e = part.errorText {
                         Text(e).font(.callout).foregroundStyle(Theme.Text.destructive)
                     }
-                    if let p = primaryInput {
+                    if let changes {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(part.toolName == "Write" ? String(localized: "Content") : String(localized: "Changes"))
+                                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            let path = input["file_path"]?.string ?? input["path"]?.string ?? ""
+                            ForEach(changes) { ch in
+                                DiffView(rows: LineDiff.rows(LineDiff.diff(ch.old, ch.new)), path: path, old: ch.old, new: ch.new, firstLine: ch.start)
+                            }
+                        }
+                    } else if let p = primaryInput {
                         codeSection(p.key.replacingOccurrences(of: "_", with: " ").capitalized, p.value)
                     } else if !input.isNull, input.object == nil {
                         codeSection(String(localized: "Input"), input.string ?? input.prettyText)

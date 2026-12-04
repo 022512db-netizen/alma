@@ -2255,6 +2255,7 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
         null
     }
     val label = ToolRowLabel.from(part)
+    val changes = remember(part.toolName, input, part.output) { EditChange.of(part.toolName, input, part.output) }
     val secondaryInputs: List<Pair<String, String>> = run {
         // A background shell's id and wait time say nothing to a reader.
         if (part.toolName == "BashOutput") return@run emptyList()
@@ -2262,6 +2263,8 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
         val headline = label.`object`
         o.keys.sorted().mapNotNull { k ->
             if (k == primaryInput?.first) return@mapNotNull null
+            // The diff above already shows them.
+            if (changes != null && k in setOf("old_string", "new_string", "content", "edits")) return@mapNotNull null
             val v = o[k]!!
             // Already shown as the sheet's headline (Bash description, skill name…).
             if (v.string?.trim() == headline) return@mapNotNull null
@@ -2287,7 +2290,16 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
                 }
                 ToolStatusLine(part, shell)
                 part.errorText?.let { T(it, IosFont.callout, Theme.Text.destructive) }
-                if (primaryInput != null) {
+                if (changes != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        T(if (part.toolName == "Write") "Content" else "Changes", IosFont.caption.semibold, Sys.secondaryLabel)
+                        val path = input["file_path"]?.string ?: input["path"]?.string ?: ""
+                        changes.forEach { ch ->
+                            val rows = remember(ch) { me.yetone.alma.artifacts.LineDiff.rows(me.yetone.alma.artifacts.LineDiff.diff(ch.old, ch.new)) }
+                            me.yetone.alma.artifacts.DiffView(rows, path, ch.old, ch.new, firstLine = ch.start)
+                        }
+                    }
+                } else if (primaryInput != null) {
                     CodeSection(primaryInput.first.replace("_", " ").split(" ").joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }, primaryInput.second)
                 } else if (!input.isNull && input.obj == null) {
                     CodeSection("Input", input.string ?: input.prettyText)
@@ -2312,6 +2324,37 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
                     CodeSection("Output", outputText)
                 }
             }
+        }
+    }
+}
+
+/**
+ * One change an Edit, MultiEdit or Write call makes, drawn as the
+ * desktop's EditToolDiff: a line diff numbered from the line it starts at,
+ * rather than the raw old/new strings (Discord: tangcuyu).
+ */
+data class EditChange(val old: String, val new: String, val start: Int) {
+    companion object {
+        /** A Write past this many lines stays the plain Content box. */
+        const val WRITE_DIFF_MAX_LINES = 3000
+
+        fun of(tool: String?, input: JsonValue, output: JsonValue): List<EditChange>? = when (tool) {
+            "Write" -> input["content"]?.string
+                ?.takeIf { c -> c.count { it == '\n' } < WRITE_DIFF_MAX_LINES }
+                ?.let { listOf(EditChange("", it, 1)) }
+            // The result names the line the replacement starts at
+            // (electron/tools/edit.ts), as the desktop numbers it.
+            "Edit" -> {
+                val o = input["old_string"]?.string
+                val n = input["new_string"]?.string
+                if (o != null && n != null) listOf(EditChange(o, n, maxOf(1, output["start_line"]?.int ?: 1))) else null
+            }
+            "MultiEdit" -> input["edits"]?.array.orEmpty().mapNotNull { e ->
+                val o = e["old_string"]?.string
+                val n = e["new_string"]?.string
+                if (o != null && n != null) EditChange(o, n, 1) else null
+            }.ifEmpty { null }
+            else -> null
         }
     }
 }
