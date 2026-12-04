@@ -454,6 +454,7 @@ func (a *App) loadSettings(c *api.Client) {
 		a.a2OnSettings(tree) // a2_update.go: auto-download turned on
 		a.c3LoginSync(false) // c3_login.go: the login item, read back from the OS
 		a.sbApplySettings(tree)
+		a.cmpPublishEffort() // rc_effort.go: a remote chat starts at this computer's level
 		a.sidebarMode = uiS.SidebarMode
 		if tmErr == nil {
 			a.toolModel, a.toolModelKnown = tm, true

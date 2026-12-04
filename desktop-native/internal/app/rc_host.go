@@ -59,6 +59,10 @@ type rcState struct {
 	// and saves these, not this computer's.
 	ui map[string]any
 
+	// On a remote chat: the reasoning effort its host's new chats start
+	// at (rc_effort.go); "" until read, or from a host that keeps none.
+	hostEffort string
+
 	// On a remote chat: the host's whole settings, which its Settings
 	// window edits (rc_settings.go); nil until read.
 	settings map[string]any
@@ -359,6 +363,7 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 			a.toolModel, a.toolModelKnown = tm, true
 		}
 		a.rcApplyHostUI(hostUI)
+		a.rcTakeHostEffort(hostUI)
 	})
 }
 

@@ -216,6 +216,7 @@ type cmpPrefs struct {
 func (a *App) cmpReadPrefs() {
 	s := &a.cmp
 	s.prefsRead = true
+	defer a.cmpReadPrefsDone()
 	s.lastEffort = "medium"
 	p := cmpPrefsPath()
 	if p == "" {
@@ -237,12 +238,27 @@ func (a *App) cmpReadPrefs() {
 	s.lastFast = pr.LastFastMode
 }
 
+// cmpReadPrefs ends here for this computer; a remote chat then starts at
+// its host's level (rc_effort.go).
+func (a *App) cmpReadPrefsDone() {
+	if a.rcRemote() && a.rc.hostEffort != "" {
+		a.cmp.lastEffort = a.rc.hostEffort
+	}
+}
+
 func (a *App) cmpWritePrefs() {
 	p := cmpPrefsPath()
 	if p == "" {
 		return
 	}
-	pr := cmpPrefs{LastReasoningEffort: a.cmp.lastEffort, LastFastMode: a.cmp.lastFast}
+	eff := a.cmp.lastEffort
+	if r := a.rcRoot(); r != a { // a remote chat's level is never this computer's default
+		if !r.cmp.prefsRead {
+			r.cmpReadPrefs()
+		}
+		eff = r.cmp.lastEffort
+	}
+	pr := cmpPrefs{LastReasoningEffort: eff, LastFastMode: a.cmp.lastFast}
 	w := &cmpPrefsW
 	w.Lock()
 	w.seq++
@@ -646,6 +662,7 @@ func (a *App) cmpSetEffort(key, e string) {
 	a.cmp.effort[key] = e
 	a.cmp.lastEffort = e
 	a.cmpWritePrefs()
+	a.cmpPublishEffort()
 	a.cmpPatchThread(key, map[string]any{"reasoningEffort": e})
 }
 
