@@ -446,6 +446,9 @@ func (a *App) gd1OpenRemoteHost(id string) error {
 	if _, err := store.open(id); err != nil {
 		return err
 	}
+	if a.rcOpenHostWait(id) { // rc_open.go: the native chat, not connected.html
+		return nil
+	}
 	ch := make(chan error, 1)
 	a.update(func() { a.gd1OpenHandoff(link, id, label, func(err error) { ch <- err }) })
 	return <-ch

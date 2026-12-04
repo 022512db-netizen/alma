@@ -233,6 +233,10 @@ func (a *App) hoOpenSaved(st *hoState, mr *mobileRelayState, id string) {
 				done(err)
 				return
 			}
+			if a.rcOpenHost(id) { // rc_open.go: the native chat, not connected.html
+				done(nil)
+				return
+			}
 			a.gd1OpenHandoff(link, id, gd1LabelOf(gd1HostRefs(), id), done)
 		})
 	}()
