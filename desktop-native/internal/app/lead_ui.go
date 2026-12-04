@@ -475,16 +475,16 @@ func (a *App) leadHerdrPlaceholder(ph string, sel *hdcSel) string {
 
 // leadSidebarMark is the small mark on a lead chat's row; in the primary
 // color while one of its threads needs the person.
-func (a *App) leadSidebarMark(c *ui.Context, p *theme.Palette, threadID string) {
+func (a *App) leadSidebarMark(c *ui.Context, p *theme.Palette, threadID string) sbInk {
 	s, ok := a.leadSummary(leadAlmaRef(threadID))
 	if !ok || !s.Active && s.Counts.Total == 0 {
-		return
+		return sbInk{}
 	}
 	col := p.MutedForeground.Alpha(.75)
 	if s.Counts.NeedsYou > 0 {
 		col = p.Primary
 	}
-	ui.Icon(c.Key("lead-mark"), leadIcMark).Size(12, 12).TextColor(col).Shrink(0)
+	return sbInk{ui.Icon(c.Key("lead-mark"), leadIcMark).Size(12, 12).TextColor(col).Shrink(0), col}
 }
 
 // leadNewMenu is the Alma pen's right-click menu: New chat, New lead.

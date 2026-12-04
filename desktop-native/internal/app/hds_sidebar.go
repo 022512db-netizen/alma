@@ -1582,6 +1582,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(mgRowRadius).Background(mgNavHl(p)).PassThrough().
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
+		var lit *sbLit // the torch lights the row's icons with its title
 		m := hdsAgentMark(c, p, agent, true, !active)
 		if task != "" {
 			m.Margin(4.5, 0, 0, 0)
@@ -1603,7 +1604,8 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 				if cv.Unread {
 					ink = p.Foreground
 				}
-				a.sbLamp(c, p, b, t, "hds:"+cv.RowID(), ink, active || s.drag != nil || s.ctxMenu != nil) // sidebar_lamp.go: Magpie's nav lamp, as Alma's rows
+				lit = a.sbLamp(c, p, b, t, "hds:"+cv.RowID(), ink, active || s.drag != nil || s.ctxMenu != nil) // sidebar_lamp.go: Magpie's nav lamp, as Alma's rows
+				lit.lightAll(sbInk{m, hdsAgentMarkInk(p)})                                                      // a lit row's mark is the grey one (muted: !active)
 			}
 			if snip.text != "" {
 				hdsSnippetText(c, p, snip)
@@ -1627,7 +1629,8 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		}
 		if muted {
 			line(ui.Row(c.Key("mute-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
-				ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.3)).Label(i18n.T("herdr.sidebar.mutedMark", "Muted"))
+				ink := p.Foreground.Alpha(0.3)
+				lit.lightAll(sbInk{ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("herdr.sidebar.mutedMark", "Muted")), ink})
 			})
 		}
 		acc := "time"
@@ -1650,7 +1653,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 				hdsStatusDot(c, p, herdr.StatusDone)
 			default:
 				if cv.Pane.Sleeping {
-					hdsLeaf(c, p)
+					lit.lightAll(sbInk{hdsLeaf(c, p), bpLeafColor(p)})
 				}
 				if cv.Time != 0 {
 					// .nav-sub em: 11px --muted, tabular.
@@ -1727,8 +1730,8 @@ func hdsAsleepLabel() string { return i18n.T("herdr.sidebar.asleep", "Asleep") }
 
 // hdsLeaf grows in from .9 when the chat falls asleep, as anything new in
 // a row does (hdsPop), and goes when it wakes.
-func hdsLeaf(c *ui.Context, p *theme.Palette) {
-	ui.Icon(c.Key("leaf"), bpILeaf).Size(hdsLeafSize, hdsLeafSize).Shrink(0).Margin(0, hdsLeafGap, 0, 0).
+func hdsLeaf(c *ui.Context, p *theme.Palette) ui.Element {
+	return ui.Icon(c.Key("leaf"), bpILeaf).Size(hdsLeafSize, hdsLeafSize).Shrink(0).Margin(0, hdsLeafGap, 0, 0).
 		TextColor(bpLeafColor(p)).Label(hdsAsleepLabel()).Transition(hdsPop(.9))
 }
 

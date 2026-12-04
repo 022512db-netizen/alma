@@ -146,15 +146,17 @@ func (a *App) sbHasDraft(id string) bool {
 
 // sbDraftPen is the row's draft mark; the open thread shows its draft in
 // the composer already.
-func (a *App) sbDraftPen(c *ui.Context, p *theme.Palette, id string, size float32) {
+func (a *App) sbDraftPen(c *ui.Context, p *theme.Palette, id string, size float32) sbInk {
 	if a.spRecordingIn(id) { // speech.go: dictation records into this thread, wherever you are
-		spRowMic(c, p, size)
-		return
+		return spRowMic(c, p, size)
 	}
 	if a.current == id || !a.sbHasDraft(id) {
-		return
+		return sbInk{}
 	}
-	ui.Box(c.Key("draft")).Shrink(0).Tooltip(i18n.T("sidebar.draft", "Unsent draft")).Children(func() {
-		ui.Icon(c, icPencil).Size(size, size).TextColor(p.MutedForeground.Alpha(0.7))
+	ink := p.MutedForeground.Alpha(0.7)
+	b := ui.Box(c.Key("draft")).Shrink(0).Tooltip(i18n.T("sidebar.draft", "Unsent draft"))
+	b.Children(func() {
+		ui.Icon(c, icPencil).Size(size, size).TextColor(ink)
 	})
+	return sbInk{b, ink}
 }

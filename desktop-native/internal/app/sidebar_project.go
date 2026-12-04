@@ -856,12 +856,14 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
 	row.Children(func() {
-		ui.Icon(c, sbIPin).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.8)).Shrink(0)
+		pinInk := p.MutedForeground.Alpha(0.8)
+		pin := ui.Icon(c, sbIPin).Size(12, 12).TextColor(pinInk).Shrink(0)
 		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
 			FontWeight(sbRowWeight(active)).TextColor(fg)
-		a.sbLamp(c, p, row, tt, id, fg, active) // sidebar_lamp.go
+		lit := a.sbLamp(c, p, row, tt, id, fg, active) // sidebar_lamp.go: the pin and the pen take the light too
+		lit.lightAll(sbInk{pin, pinInk})
 		a.gwcRedact(tt, fg, gwcBar)
-		a.sbDraftPen(c, p, id, 12)
+		lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		if a.generating[id] {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		} else {
@@ -1331,24 +1333,28 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		}
 		col.Children(func() {
 			ui.Row(c).Gap(w3Num(6, 4.875)).AlignItems(ui.Center).Children(func() {
+				var star sbInk
 				if t.IsFavorited {
-					ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(sbAmber.Alpha(0.5)).Shrink(0) // the Button's [&_svg]:size-4
+					ink := sbAmber.Alpha(0.5)
+					star = sbInk{ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink} // the Button's [&_svg]:size-4
 				}
+				var lit *sbLit // the torch lights the row's icons with its title
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
 				} else {
 					tt := ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
 						FontWeight(sbRowWeight(active)).TextColor(fg)
-					a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
+					lit = a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
+					lit.lightAll(star)
 					a.gwcRedact(tt, fg, gwcBar)
-					a.sbDraftPen(c, p, id, 12)
+					lit.lightAll(a.sbDraftPen(c, p, id, 12))
 				}
 				if it.merged {
 					col := sbVioletLight.Alpha(0.6)
 					if p.Dark {
 						col = sbVioletDark.Alpha(0.55)
 					}
-					ui.Icon(c, sbIMerged).Size(14, 14).TextColor(col).Shrink(0).Tooltip(i18n.T("github.pr.merged", "Merged"))
+					lit.lightAll(sbInk{ui.Icon(c, sbIMerged).Size(14, 14).TextColor(col).Shrink(0).Tooltip(i18n.T("github.pr.merged", "Merged")), col})
 				}
 				// No +N/-M line counts here: they cluttered the list, and the
 				// Git panel is where a thread's edits are read (Discord: sukkk).

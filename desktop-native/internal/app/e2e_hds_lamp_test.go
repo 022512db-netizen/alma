@@ -7,6 +7,7 @@ package app
 // once the pointer leaves.
 
 import (
+	"image"
 	"strconv"
 	"testing"
 	"time"
@@ -84,6 +85,18 @@ func hdsLampE2E(t *testing.T, dark bool) {
 			hdtSettle(p, tt, 50*time.Millisecond)
 		}
 	}
+	// The agent's mark before the title (r is the row, padded 8) takes
+	// the light as the word does.
+	mark := ui.Rect{X: r.X + 6, Y: r.Y, W: 20, H: r.H}
+	before := lampInkRange(tt, mark)
+	tt.Move(mark.X+mark.W/2, r.Y+r.H/2)
+	until(title+" lit at its mark", func(st *sbLampSt) bool { return st != nil && st.si > .99 })
+	hdtSettle(p, tt, 50*time.Millisecond)
+	if after := lampInkRange(tt, mark); after < before+.04 {
+		t.Errorf("the agent mark takes no light: ink range %.3f → %.3f", before, after)
+	}
+	shot(t, tt, name("0-mark"))
+
 	tt.Move(r.X+r.W*.4, r.Y+r.H/2)
 	until(title+" lit under the pointer", func(st *sbLampSt) bool { return st != nil && st.si > .99 })
 	shot(t, tt, name("a-lit"))
@@ -96,4 +109,21 @@ func hdsLampE2E(t *testing.T, dark bool) {
 	// navlamp fades a tenth of the way a frame: gone in ~45 frames.
 	tt.Move(270, 550)
 	until("the light goes once the pointer left", func(st *sbLampSt) bool { return st == nil })
+}
+
+// lampInkRange is how far apart the lightest and darkest pixels of r
+// (DIPs) are, 0–1: an icon in r drawn stronger by the torch widens it.
+func lampInkRange(tt *ui.Tester, r ui.Rect) float64 {
+	img := tt.Image()
+	const k = 2 // hdtE2E and sbmoE2E render at SetScale(2)
+	rect := image.Rect(int(r.X*k), int(r.Y*k), int((r.X+r.W)*k), int((r.Y+r.H)*k)).Intersect(img.Bounds())
+	lo, hi := 1.0, 0.0
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		for x := rect.Min.X; x < rect.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			l := (.2126*float64(c.R) + .7152*float64(c.G) + .0722*float64(c.B)) / 255
+			lo, hi = min(lo, l), max(hi, l)
+		}
+	}
+	return max(hi-lo, 0)
 }

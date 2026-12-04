@@ -5,6 +5,8 @@ package app
 import (
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // TestE2ESbLamp points at a sidebar title in each mode and scheme: the
@@ -17,6 +19,9 @@ func TestE2ESbLamp(t *testing.T) {
 		defer sbLampsMu.Unlock()
 		return sbLamps[x.a][id]
 	}
+	// A starred row's star takes the light as its title does.
+	x.req("PUT", "/api/threads/"+x.ids["Design review notes"], map[string]any{"isFavorited": true, "skipUpdatedAt": true})
+	x.wait(500 * time.Millisecond)
 	for _, scheme := range []string{"light", "dark"} {
 		x.tt.SetDark(scheme == "dark")
 		for _, mode := range []string{"simple", "project"} {
@@ -27,6 +32,16 @@ func TestE2ESbLamp(t *testing.T) {
 				r, ok := x.tt.Find(title)
 				if !ok || r.X > 270 {
 					t.Fatalf("%s/%s: row %q not found", scheme, mode, title)
+				}
+				if title == "Design review notes" {
+					star := ui.Rect{X: r.X + 5, Y: r.Y, W: 20, H: r.H} // r is the row: the star leads its title
+					before := lampInkRange(x.tt, star)
+					x.tt.Move(star.X+star.W/2, r.Y+r.H/2)
+					x.wait(500 * time.Millisecond)
+					if after := lampInkRange(x.tt, star); after < before+.04 {
+						t.Errorf("%s/%s: the star takes no light: ink range %.3f → %.3f", scheme, mode, before, after)
+					}
+					x.shot(scheme + "-sblamp-" + mode + "-star")
 				}
 				x.tt.Move(r.X+r.W*.4, r.Y+r.H/2)
 				x.wait(500 * time.Millisecond)

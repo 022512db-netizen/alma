@@ -621,18 +621,24 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		row.Children(func() {
 			m := sbThreadMeta(t)
 			auto := !sel && m.AutoTodo != nil && m.GtdStatus == "todo"
+			var marks []sbInk // the torch lights the row's icons with its title
+			mark := func(el ui.Element, ink ui.Color) { marks = append(marks, sbInk{el, ink}) }
 			autoMark := func() {
-				ui.Box(c.Key("auto")).Shrink(0).Tooltip(i18n.T("sidebar.gtd.autoTagged", "Tagged by Alma") + ": " + m.AutoTodo.What).Children(func() {
-					ui.Icon(c, sbIListTodo).Size(13, 13).TextColor(p.Primary.Alpha(0.5))
+				ink := p.Primary.Alpha(0.5)
+				b := ui.Box(c.Key("auto")).Shrink(0).Tooltip(i18n.T("sidebar.gtd.autoTagged", "Tagged by Alma") + ": " + m.AutoTodo.What)
+				b.Children(func() {
+					ui.Icon(c, sbIListTodo).Size(13, 13).TextColor(ink)
 				})
+				mark(b, ink)
 			}
 			switch {
 			case sel && on:
 				ui.Icon(c, luSquareCheckBig).Size(13, 13).TextColor(p.Primary).Shrink(0)
 			case sel:
-				ui.Icon(c, sbISquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+				mark(ui.Icon(c, sbISquare).Size(13, 13).TextColor(p.MutedForeground).Shrink(0), p.MutedForeground)
 			case t.IsFavorited:
-				ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(sbAmber.Alpha(0.5)).Shrink(0) // the Button's [&_svg]:size-4
+				ink := sbAmber.Alpha(0.5)
+				mark(ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink) // the Button's [&_svg]:size-4
 			}
 			if auto {
 				autoMark()
@@ -642,12 +648,13 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			} else {
 				tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(tfg)
-				a.sbLamp(c, p, row, tt, id, tfg, active || on || menuOpen) // sidebar_lamp.go
+				lit := a.sbLamp(c, p, row, tt, id, tfg, active || on || menuOpen) // sidebar_lamp.go
+				lit.lightAll(marks...)
 				a.gwcRedact(tt, tfg, gwcBar)
 				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.generating[id] || a.unread[id]) {
 					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
 				}
-				a.sbDraftPen(c, p, id, 12)
+				lit.lightAll(a.sbDraftPen(c, p, id, 12))
 			}
 		})
 		switch {

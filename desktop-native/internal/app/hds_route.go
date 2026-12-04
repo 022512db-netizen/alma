@@ -144,8 +144,11 @@ func hdsAgentMark(c *ui.Context, p *theme.Palette, agent string, small, muted bo
 	return hdsAgentMarkSized(c, p, agent, box, muted)
 }
 
+// hdsAgentMarkInk is the grey of a muted agent mark.
+func hdsAgentMarkInk(p *theme.Palette) ui.Color { return p.Foreground.Alpha(0.4) }
+
 func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float32, muted bool) ui.Element {
-	grey := p.Foreground.Alpha(0.4)
+	grey := hdsAgentMarkInk(p)
 	const unit = 1 // one CSS px
 	b := ui.Box(c).Size(box, box).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
 	b.Children(func() {

@@ -99,10 +99,12 @@ func (a *App) spRecordingIn(id string) bool {
 
 // spRowMic is the sidebar row's mark for spRecordingIn: the mic in the
 // destructive red the composer's recording mic has.
-func spRowMic(c *ui.Context, p *theme.Palette, size float32) {
-	ui.Box(c.Key("dictating")).Shrink(0).Tooltip(i18n.T("sidebar.dictating", "Dictating into this thread")).Children(func() {
+func spRowMic(c *ui.Context, p *theme.Palette, size float32) sbInk {
+	b := ui.Box(c.Key("dictating")).Shrink(0).Tooltip(i18n.T("sidebar.dictating", "Dictating into this thread"))
+	b.Children(func() {
 		ui.Icon(c, cmpMic).Size(size, size).TextColor(p.Destructive)
 	})
+	return sbInk{b, p.Destructive}
 }
 
 // spOwnerTitle names the thread a recording runs for.

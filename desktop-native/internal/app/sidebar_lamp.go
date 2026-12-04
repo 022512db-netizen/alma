@@ -33,6 +33,7 @@ var X float
 var Hot vec4
 var Mid vec4
 var Far vec4
+var Ink float
 
 func ColorEffect(pos vec2, color vec4) vec4 {
 	d := abs(pos.x-X) / 36.0
@@ -44,7 +45,7 @@ func ColorEffect(pos vec2, color vec4) vec4 {
 	} else if d < 1.0 {
 		c = mix(Mid, Far, (d-0.45)/0.55)
 	}
-	return vec4(c.rgb*c.a, c.a) * color.a
+	return vec4(c.rgb*c.a, c.a) * min(color.a/Ink, 1.0)
 }
 `
 
@@ -62,14 +63,75 @@ var (
 	sbLamps   = map[*App]map[string]*sbLampSt{}
 )
 
-// sbLamp lights the title text of the sidebar row row (id), whose ink is
-// lo when the pointer is elsewhere; the open row (active) is never lit.
-func (a *App) sbLamp(c *ui.Context, p *theme.Palette, row, text ui.Element, id string, lo ui.Color, active bool) {
-	if !a.sbLampOn(c) {
+// sbLit is a row's light this frame: where it is in window DIPs and how
+// lit the row is. A nil one lights nothing.
+type sbLit struct {
+	p     *theme.Palette
+	x, si float32
+}
+
+// light paints el (a title, or an icon and whatever its box holds) with
+// the torch, from its own ink lo: every part of the row takes the same
+// light by where it sits under it, as the word does.
+func (l *sbLit) light(el ui.Element, lo ui.Color) {
+	if l == nil {
 		return
 	}
+	b := el.Bounds()
+	if b.W <= 0 {
+		return // laid out next frame
+	}
+	hot, mid, far := sbLampColors(l.p, lo, l.si)
+	if oklabChroma(lo) > .02 {
+		// A coloured icon (the amber star, the violet merge) takes the
+		// light in its lightness and keeps its hue, rather than turning
+		// the grey of the titles.
+		hot, mid, far = sbLampHueColors(l.p, lo, l.si)
+	}
+	// Each pixel's alpha holds lo's own (a grey mark at 40%): the shader
+	// takes it out, so the light reaches past it as it does on an opaque
+	// title, rather than stopping at the ink's 40%.
+	ink := max(float32(lo.A)/255, 1./255)
+	el.Effect(sbLampShader().Effect(shader.Options{Uniforms: map[string]any{
+		"X": l.x - b.X, "Hot": hot, "Mid": mid, "Far": far, "Ink": ink,
+	}}))
+}
+
+// sbInk is an icon of a lit row and its own ink.
+type sbInk struct {
+	el ui.Element
+	lo ui.Color
+}
+
+// lightAll lights each of marks from its own ink.
+func (l *sbLit) lightAll(marks ...sbInk) {
+	if l == nil {
+		return
+	}
+	for _, m := range marks {
+		if m.el != (ui.Element{}) {
+			l.light(m.el, m.lo)
+		}
+	}
+}
+
+// sbLamp lights the title text of the sidebar row row (id), whose ink is
+// lo when the pointer is elsewhere; the open row (active) is never lit.
+// The row's light is returned for its icons (sbLit.light).
+func (a *App) sbLamp(c *ui.Context, p *theme.Palette, row, text ui.Element, id string, lo ui.Color, active bool) *sbLit {
+	l := a.sbLampRow(c, p, row, id, active)
 	if s := m1Titles[id]; s != nil && s.phase != m1TitleIdle {
-		return // m1_title.go: its shimmer or caret has the title
+		return l // m1_title.go: its shimmer or caret has the title
+	}
+	l.light(text, lo)
+	return l
+}
+
+// sbLampRow moves the light over the sidebar row row (id) and returns it,
+// nil while the row is dark; the open row (active) is never lit.
+func (a *App) sbLampRow(c *ui.Context, p *theme.Palette, row ui.Element, id string, active bool) *sbLit {
+	if !a.sbLampOn(c) {
+		return nil
 	}
 	px, _, over := row.PointerPosition()
 	over = over && !active
@@ -78,11 +140,11 @@ func (a *App) sbLamp(c *ui.Context, p *theme.Palette, row, text ui.Element, id s
 	m := sbLamps[a]
 	st := m[id]
 	if !over && st == nil {
-		return
+		return nil
 	}
-	rb, tb := row.Bounds(), text.Bounds()
-	if tb.W <= 0 || rb.W <= 0 {
-		return // laid out next frame
+	rb := row.Bounds()
+	if rb.W <= 0 {
+		return nil // laid out next frame
 	}
 	now := c.Now()
 	tx := px + rb.X
@@ -118,15 +180,12 @@ func (a *App) sbLamp(c *ui.Context, p *theme.Palette, row, text ui.Element, id s
 	}
 	if !over && st.si < .01 {
 		delete(m, id)
-		return
+		return nil
 	}
 	if busy {
 		c.LoopFrame()
 	}
-	hot, mid, far := sbLampColors(p, lo, st.si)
-	text.TextColor(lo).Effect(sbLampShader().Effect(shader.Options{Uniforms: map[string]any{
-		"X": st.x - tb.X, "Hot": hot, "Mid": mid, "Far": far,
-	}}))
+	return &sbLit{p: p, x: st.x, si: st.si}
 }
 
 // sbLampColors are the gradient's stops for a row of ink lo lit si: hot
@@ -143,6 +202,37 @@ func sbLampColors(p *theme.Palette, lo ui.Color, si float32) (hot, mid, far ui.C
 	far = oklabMix(lo, p.Foreground, .15*si)
 	mid = oklabMix(far, hot, .45)
 	return
+}
+
+// sbLampHueColors are sbLampColors for a coloured ink (the amber star, the
+// violet merge): lit, it goes to its own colour at full strength, a fifth
+// of the way to the bright end, rather than to the grey of the titles.
+func sbLampHueColors(p *theme.Palette, lo ui.Color, si float32) (hot, mid, far ui.Color) {
+	end := ui.RGB(0, 0, 0)
+	if p.Dark {
+		end = ui.RGB(255, 255, 255)
+	}
+	full := lo
+	full.A = 255
+	hot = oklabMix(lo, oklabWithHue(oklabMix(full, end, .2), full), si)
+	far = oklabMix(lo, full, .15*si)
+	mid = oklabMix(far, hot, .45)
+	return
+}
+
+// oklabWithHue is c's lightness and opacity with hue's a and b.
+func oklabWithHue(c, hue ui.Color) ui.Color {
+	l, _, _ := srgbToOklab(c)
+	_, a, b := srgbToOklab(hue)
+	out := oklabToSrgb(l, a, b)
+	out.A = c.A
+	return out
+}
+
+// oklabChroma is how coloured c is: 0 for a grey.
+func oklabChroma(c ui.Color) float64 {
+	_, a, b := srgbToOklab(c)
+	return math.Hypot(a, b)
 }
 
 // oklabMix is color-mix(in oklab, a (1-t), b t).

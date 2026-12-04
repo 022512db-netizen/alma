@@ -261,31 +261,36 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	delClicked := false
 	row.Children(func() {
 		titleLine := func() {
+			var marks []sbInk // the torch lights the row's icons with its title
+			var lit *sbLit
 			if t.IsFavorited {
-				ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(sbAmber.Alpha(0.5)).Shrink(0)
+				ink := sbAmber.Alpha(0.5)
+				marks = append(marks, sbInk{ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink})
 			}
 			if t.IsIncognito {
-				ui.Icon(c, luEye).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+				marks = append(marks, sbInk{ui.Icon(c, luEye).Size(12, 12).TextColor(p.MutedForeground).Shrink(0), p.MutedForeground})
 			}
 			if renaming {
 				a.sbRenameInput(c, p, id, title, fg)
 			} else {
 				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(fg)
-				m1TitleDecorate(c, p, tt, id, title, false, false)  // m1_title.go: thinking shimmer, typewriter caret
-				a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
+				m1TitleDecorate(c, p, tt, id, title, false, false)        // m1_title.go: thinking shimmer, typewriter caret
+				lit = a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
+				lit.lightAll(marks...)
 				a.gwcRedact(tt, fg, gwcBar)
 				if !menuOpen && !(a.sb.sz.rowOpen && a.sb.sz.rowMenu == id) { // a menu over the row: no card beside it
 					a.ux29Card(c, p, row, t, title) // ux29_hovercard.go: T3Code's ThreadHoverCard
 				}
 				a.sbProjectTag(c, p, t) // sidebar_projname.go
 			}
-			a.leadSidebarMark(c, p, id) // lead_ui.go
+			lit.lightAll(a.leadSidebarMark(c, p, id)) // lead_ui.go
 			m := sbThreadMeta(t)
 			if m.TeamShared != nil && m.TeamShared != false {
-				ui.Icon(c, sbIUsers).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+				ink := p.MutedForeground.Alpha(0.6)
+				lit.lightAll(sbInk{ui.Icon(c, sbIUsers).Size(12, 12).TextColor(ink).Shrink(0), ink})
 			}
-			a.sbDraftPen(c, p, id, 12)
+			lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		}
 		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
 		split := !a.generating[id] && a.sbInSplit(id)
