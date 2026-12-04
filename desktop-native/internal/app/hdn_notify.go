@@ -86,6 +86,11 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 		hdnRouted[spec.ID] = n.Route // nt_route.go
 	}
 	opts := hdnOptions(n, spec, runtime.GOOS)
+	// The daemon's own sound is the desktop's default: the notification
+	// goes silent and Alma rings its chime (qw_nt_chime.go), as the card
+	// does, and only when Settings > General's switch is on.
+	opts.Silent = true
+	chime := a.d1NotificationSoundEnabled()
 	onClick := func() {
 		a.update(func() {
 			if n.OnClick != nil {
@@ -109,7 +114,11 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 	// Show waits for the system (on macOS for the user's permission): not
 	// on the UI thread.
 	go func() {
-		if err := hdnShow(opts, onClick, onAction); err != nil && n.OnDismiss != nil {
+		err := hdnShow(opts, onClick, onAction)
+		if err == nil && chime {
+			qwNtChime()
+		}
+		if err != nil && n.OnDismiss != nil {
 			a.update(n.OnDismiss)
 		}
 	}()

@@ -18,7 +18,6 @@
 
 package me.yetone.alma.agents
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -38,13 +37,16 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.R
 import me.yetone.alma.app.AlmaApplication
 import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.NotificationChime
 import me.yetone.alma.app.PushCenter
 import me.yetone.alma.app.PushInfo
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 
 object AgentNotifications {
-    private const val CHANNEL = "alma.agents"
+    /** Rings Alma's chime (NotificationChime); "alma.agents" was the system sound's. */
+    private const val CHANNEL = "alma.agents.chime"
+    private const val LEGACY_CHANNEL = "alma.agents"
     private const val TAG = "herdr"
     const val ACTION_ALLOW = "herdr.allow"
     const val ACTION_DENY = "herdr.deny"
@@ -67,12 +69,9 @@ object AgentNotifications {
 
     private fun ensureChannel() {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL) != null) return
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Agents", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "When an agent on your computer needs you or finishes."
-                enableVibration(true)
-            }
+        NotificationChime.ensureChannel(
+            context, nm, CHANNEL, LEGACY_CHANNEL,
+            "Agents", "When an agent on your computer needs you or finishes."
         )
     }
 

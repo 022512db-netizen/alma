@@ -84,7 +84,7 @@ describe('MobilePushService.notify', () => {
         const n = frame!.notifications[0];
         expect(n.collapseId).toBe('reply:t1');
         expect(n.payload).toEqual({
-            aps: { alert: { title: 'Fix the build', body: 'Done — 3 files changed.' }, sound: 'default', 'thread-id': 't1' },
+            aps: { alert: { title: 'Fix the build', body: 'Done — 3 files changed.' }, sound: 'alma-chime.wav', 'thread-id': 't1' },
             alma: { kind: 'reply', threadId: 't1' },
         });
     });

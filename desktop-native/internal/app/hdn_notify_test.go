@@ -40,8 +40,10 @@ func TestHdnAlertSpec(t *testing.T) {
 }
 
 func TestHdnSystemRoutesClicksAndActions(t *testing.T) {
-	oldUse, oldShow := hdnUseSystem, hdnShow
-	defer func() { hdnUseSystem, hdnShow = oldUse, oldShow }()
+	oldUse, oldShow, oldChime := hdnUseSystem, hdnShow, qwNtChime
+	defer func() { hdnUseSystem, hdnShow, qwNtChime = oldUse, oldShow, oldChime }()
+	rang := make(chan struct{}, 2)
+	qwNtChime = func() { rang <- struct{}{} }
 	var mu sync.Mutex
 	var got mygo.NotificationOptions
 	var click func()
@@ -70,14 +72,34 @@ func TestHdnSystemRoutesClicksAndActions(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if got.ID != "x" || got.Group != "g" {
+	// The daemon stays quiet; Alma rings its own chime.
+	if got.ID != "x" || got.Group != "g" || !got.Silent {
 		t.Fatalf("options: %+v", got)
+	}
+	select {
+	case <-rang:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no chime")
 	}
 	click()
 	act(hdnCTAAction)
 	act("ok")
 	if clicks != 2 || okActs != 1 {
 		t.Fatalf("clicks %d, actions %d", clicks, okActs)
+	}
+	// Settings > General > Notification sound off: still silent, no chime.
+	mu.Unlock()
+	a.settingsTree = map[string]any{"general": map[string]any{"notificationSound": false}}
+	a.hdnSystem(n, hdnSpec{ID: "y"})
+	<-shown
+	mu.Lock()
+	if !got.Silent {
+		t.Fatalf("options: %+v", got)
+	}
+	select {
+	case <-rang:
+		t.Fatal("chimed with the sound off")
+	case <-time.After(100 * time.Millisecond):
 	}
 	hdnUseSystem = func() bool { return false }
 	if a.hdnSystem(n, hdnSpec{}) {

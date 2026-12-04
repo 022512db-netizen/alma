@@ -26,6 +26,9 @@ import type { Express, Request } from 'express';
 export type MobilePushEnvironment = 'production' | 'development';
 export type MobilePushPlatform = 'ios' | 'android';
 
+/** Alma's notification sound: its file in the iOS app bundle (Resources). */
+export const MOBILE_PUSH_SOUND = 'alma-chime.wav';
+
 export interface MobilePushDevice {
     /** APNs device token (lowercase hex) or FCM registration token. Primary key. */
     token: string;
@@ -389,7 +392,10 @@ export class MobilePushService {
         const payload: Record<string, unknown> = {
             aps: {
                 alert: { title, body },
-                sound: 'default',
+                // Alma's chime, bundled in the iOS app
+                // (design-assets/notification-chime); an app without it plays
+                // the default sound.
+                sound: MOBILE_PUSH_SOUND,
                 'thread-id': content.threadId,
                 ...(content.category ? { category: content.category } : {}),
             },

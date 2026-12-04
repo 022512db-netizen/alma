@@ -16,7 +16,6 @@
 package me.yetone.alma.app
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -85,7 +84,9 @@ data class PushInfo(
 
 /** Permission state, posting, and the tap path. Main-thread only, like `@MainActor`. */
 object PushCenter {
-    private const val CHANNEL = "alma.replies"
+    /** Rings Alma's chime (NotificationChime); "alma.replies" was the system sound's. */
+    private const val CHANNEL = "alma.replies.chime"
+    private const val LEGACY_CHANNEL = "alma.replies"
     /** The system prompt has been shown at least once (Android can't say "not determined" itself). */
     private const val PROMPTED_KEY = "notifications.prompted"
     private const val TITLE_MAX = 80
@@ -102,13 +103,10 @@ object PushCenter {
     /** `application(_:didFinishLaunchingWithOptions:)`: the channel exists before anything posts. */
     fun setup(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            val ch = NotificationChannel(CHANNEL, "Replies and questions", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "When a reply finishes or Alma has a question for you."
-                enableVibration(true)
-            }
-            nm.createNotificationChannel(ch)
-        }
+        NotificationChime.ensureChannel(
+            c, nm, CHANNEL, LEGACY_CHANNEL,
+            "Replies and questions", "When a reply finishes or Alma has a question for you."
+        )
         status = read()
     }
 
