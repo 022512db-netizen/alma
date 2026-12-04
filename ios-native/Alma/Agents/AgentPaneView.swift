@@ -141,7 +141,12 @@ struct AgentPaneView: View {
                         }
                         ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
                     }
-                } else {
+                } else if !headerInPage {
+                    // With the header in the page (paneHeader) the bar is
+                    // hidden, but items left in it were still built: a second
+                    // Apps button whose popover shares `appsShown`, so a tap
+                    // on the page's Apps showed the grid for a moment and the
+                    // hidden one's popover took it away (Discord: ftrybe).
                     if roomyBar {
                         if toggles {
                             ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
