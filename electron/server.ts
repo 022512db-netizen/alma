@@ -296,6 +296,8 @@ import {
 } from './acp-session-model';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
+import type { LanguageModelV3 } from '@ai-sdk/provider';
+import { lazyLanguageModelV3 } from './lazy-language-model';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
@@ -27427,11 +27429,21 @@ ${memoryList}`;
                             // go-bridge(compaction) C9: Go compacts, Node makes the call.
                             if (summaryAiModel) summaryGoModel = { providerId: parsedSummaryModel.providerId, modelId: parsedSummaryModel.modelId };
                         } else if (summaryProvider.dbProvider) {
-                            summaryAiModel = withUsageTracking(
-                                await this.getAIModel(summaryProvider.dbProvider, parsedSummaryModel.modelId, {
+                            const dbSummaryProvider = summaryProvider.dbProvider;
+                            const buildSummaryModel = () =>
+                                this.getAIModel(dbSummaryProvider, parsedSummaryModel.modelId, {
                                     threadId,
                                     workspacePath: turn.workspacePath || undefined,
-                                }),
+                                });
+                            summaryAiModel = withUsageTracking(
+                                // An ACP model is the thread's agent session: built here it
+                                // started a Node agent and stopped the Go turn's on every
+                                // turn, so it is built when a summary is made (lazy-language-model.ts).
+                                dbSummaryProvider.type === 'acp'
+                                    ? (lazyLanguageModelV3({ provider: 'acp', modelId: parsedSummaryModel.modelId }, async () =>
+                                          (await buildSummaryModel()) as unknown as LanguageModelV3
+                                      ) as unknown as LanguageModel)
+                                    : await buildSummaryModel(),
                                 { purpose: 'tool', modelString: `${parsedSummaryModel.providerId}:${parsedSummaryModel.modelId}`, threadId }
                             );
                             // go-bridge(compaction) C3: the turn's own model, built the same
