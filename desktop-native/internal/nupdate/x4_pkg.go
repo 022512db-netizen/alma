@@ -218,9 +218,7 @@ func (up *Update) x4Install(ctx context.Context, progress func(done, total int64
 		return fmt.Errorf("nupdate: helper: %w", err)
 	}
 	go cmd.Wait()
-	u.mu.Lock()
-	u.staged = work
-	u.mu.Unlock()
+	u.hd1Stage(work, up.Version, cmd)
 	ok = true
 	return nil
 }

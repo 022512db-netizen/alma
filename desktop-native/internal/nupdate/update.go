@@ -46,9 +46,12 @@ type Updater struct {
 	// otherwise. Nil reads English.
 	Language func() string
 
-	mu         sync.Mutex
-	staged     string       // work dir of the update the helper will swap in
-	c3InFlight atomic.Int32 // downloads in flight (the pre-warm waits)
+	mu     sync.Mutex
+	staged string // work dir of the update the helper will swap in
+	// stagedVersion and helper go with staged (hd1_supersede.go).
+	stagedVersion string
+	helper        *os.Process
+	c3InFlight    atomic.Int32 // downloads in flight (the pre-warm waits)
 }
 
 // Update is a newer version the feed offers.
@@ -212,6 +215,9 @@ func (u *Updater) MarkRelaunch() error {
 func (up *Update) Install(ctx context.Context, progress func(done, total int64)) error {
 	u := up.u
 	c := u.Config
+	if u.hd1AlreadyStaged(up.Version) {
+		return nil // hd1_supersede.go: downloaded once already
+	}
 	if up.k2Kind != "" {
 		return up.k2Install(ctx, progress) // k2_kinds.go
 	}
@@ -264,12 +270,11 @@ func (up *Update) Install(ctx context.Context, progress func(done, total int64))
 	if pid == 0 {
 		pid = os.Getpid()
 	}
-	if err := startHelper(c, work, newApp, pid); err != nil {
+	cmd, err := startHelper(c, work, newApp, pid)
+	if err != nil {
 		return fmt.Errorf("nupdate: helper: %w", err)
 	}
-	u.mu.Lock()
-	u.staged = work
-	u.mu.Unlock()
+	u.hd1Stage(work, up.Version, cmd)
 	ok = true
 	return nil
 }
@@ -593,31 +598,31 @@ if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 `
 
-func startHelper(c *Config, work, newApp string, pid int) error {
+func startHelper(c *Config, work, newApp string, pid int) (*exec.Cmd, error) {
 	var cmd *exec.Cmd
 	if c.GOOS == "windows" {
 		script := filepath.Join(work, "swap.ps1")
 		if err := os.WriteFile(script, []byte(windowsHelper), 0o644); err != nil {
-			return err
+			return nil, err
 		}
 		cmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
 			fmt.Sprint(pid), c.Target, newApp, work, relaunchCommand(c)[0])
 	} else {
 		script := filepath.Join(work, "swap.sh")
 		if err := os.WriteFile(script, []byte(unixHelper), 0o755); err != nil {
-			return err
+			return nil, err
 		}
 		args := append([]string{script, fmt.Sprint(pid), c.Target, newApp, work}, relaunchCommand(c)...)
 		cmd = exec.Command("/bin/sh", args...)
 	}
 	cmd.Dir = filepath.Dir(c.Target)
 	if err := ge1Arm(c, work); err != nil {
-		return err
+		return nil, err
 	}
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
 	go cmd.Wait() // reap it should it end while we still run
-	return nil
+	return cmd, nil
 }
