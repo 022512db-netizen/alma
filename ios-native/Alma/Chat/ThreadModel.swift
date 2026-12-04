@@ -83,7 +83,9 @@ final class ThreadModel {
     /// A reply's quote was tapped: ChatView scrolls to the original and
     /// flashes it. The token lets the same quote be tapped twice.
     /// `cite`: the jump is a cite's, which marks its passage at the source.
-    struct JumpRequest: Equatable { let messageId: String; let token: Int; var cite: Cite? = nil }
+    /// `top`: the turn rail's jump, the message landed at the top of the
+    /// reading area and not lit.
+    struct JumpRequest: Equatable { let messageId: String; let token: Int; var cite: Cite? = nil; var top = false }
     private(set) var jumpRequest: JumpRequest?
     /// A long thread opens with its last `tailPage` messages: active-path
     /// messages before the first one held, which "Load earlier messages"
@@ -1033,9 +1035,9 @@ final class ThreadModel {
         return true
     }
 
-    func jump(to messageId: String, cite: Cite? = nil) {
+    func jump(to messageId: String, cite: Cite? = nil, top: Bool = false) {
         guard isListed(messageId) else { return }
-        jumpRequest = JumpRequest(messageId: messageId, token: (jumpRequest?.token ?? 0) &+ 1, cite: cite)
+        jumpRequest = JumpRequest(messageId: messageId, token: (jumpRequest?.token ?? 0) &+ 1, cite: cite, top: top)
     }
 
     /// Step to a sibling version (retry or edit) of a message. The server

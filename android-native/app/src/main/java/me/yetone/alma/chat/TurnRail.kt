@@ -1,0 +1,322 @@
+// The rail at a conversation's right edge: a tick for each message the
+// reader sent, the one being read lit. Hold it and a card shows the message
+// under the finger, the ticks nearest it swelling; letting go lands the
+// conversation on that message. Alma's chats and herdr agents both have it.
+// Port of Chat/TurnRail.swift.
+
+package me.yetone.alma.chat
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.softShadow
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** A message the reader sent, as the rail's card shows it: on one line. */
+data class TurnRailMark(val id: String, val text: String) {
+    companion object {
+        fun of(id: String, text: String): TurnRailMark {
+            val line = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            return TurnRailMark(id, if (line.isEmpty()) L10n.tr("Attachment") else line.take(400))
+        }
+    }
+}
+
+/**
+ * The message being read, from where the list has its rows: the last one
+ * whose top is above the upper part of the reading area; at the end, the
+ * last one in view. [rowOf] gives a message's row in the list, [within] how
+ * far down that row it starts (rows that hold more than one message).
+ */
+@Composable
+fun rememberTurnRailCurrent(
+    list: LazyListState,
+    marks: List<TurnRailMark>,
+    rowOf: (String) -> Int?,
+    within: (String) -> Int = { 0 },
+): Int? {
+    val currentMarks by rememberUpdatedState(marks)
+    val currentRowOf by rememberUpdatedState(rowOf)
+    val currentWithin by rememberUpdatedState(within)
+    val current by remember(list) {
+        derivedStateOf {
+            val ms = currentMarks
+            val info = list.layoutInfo
+            val visible = info.visibleItemsInfo
+            if (ms.isEmpty() || visible.isEmpty()) return@derivedStateOf null
+            val first = visible.first().index
+            val last = visible.last().index
+            val atEnd = last >= info.totalItemsCount - 1 && !list.canScrollForward
+            val height = info.viewportEndOffset - info.afterContentPadding
+            val line = if (atEnd) height else (height * 0.4f).toInt()
+            var found: Int? = null
+            for ((i, m) in ms.withIndex()) {
+                val row = currentRowOf(m.id) ?: continue
+                val top = when {
+                    row < first -> Int.MIN_VALUE
+                    row > last -> Int.MAX_VALUE
+                    else -> (visible.firstOrNull { it.index == row }?.offset ?: continue) + currentWithin(m.id)
+                }
+                if (top <= line) found = i else break
+            }
+            found ?: 0
+        }
+    }
+    return current
+}
+
+private val Gap = 15.dp
+private val Edge = 10.dp
+private val Tick = 8.dp
+private val LitTick = 16.dp
+private val Swell = 18.dp
+private val Reach = 26.dp
+private val TouchWidth = 30.dp
+private val CardHeight = 112.dp
+private val Radius = 18.dp
+
+/** The turn rail over a conversation, when it has two messages sent or more. */
+@Composable
+fun TurnRail(
+    marks: List<TurnRailMark>,
+    current: Int?,
+    modifier: Modifier = Modifier,
+    jump: (String) -> Unit,
+) {
+    AnimatedVisibility(marks.size > 1, modifier.fillMaxSize(), enter = fadeIn(tween(200, easing = Motion.enter)), exit = fadeOut(tween(150, easing = Motion.enter))) {
+        TurnRailBody(marks, current, jump)
+    }
+}
+
+@Composable
+private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String) -> Unit) {
+    var pick by remember { mutableStateOf<Int?>(null) }
+    var fingerY by remember { mutableStateOf<Float?>(null) }
+    val reduceMotion = LocalReduceMotion.current
+    val currentMarks by rememberUpdatedState(marks)
+    val currentJump by rememberUpdatedState(jump)
+    LaunchedEffect(pick) { if (pick != null) Haptics.selection() }
+    // ALMA_DEV_TURN_RAIL=<index>: the card open on that message;
+    // ALMA_DEV_TURN_RAIL_JUMP=<index>: a moment in, a jump to it.
+    LaunchedEffect(Unit) {
+        val i = me.yetone.alma.support.DevFlags.env("ALMA_DEV_TURN_RAIL")?.toIntOrNull()
+        if (i != null && i in marks.indices) pick = i
+        val j = me.yetone.alma.support.DevFlags.env("ALMA_DEV_TURN_RAIL_JUMP")?.toIntOrNull() ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(2_000)
+        currentMarks.getOrNull(j)?.let { currentJump(it.id) }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val w = with(density) { maxWidth.toPx() }
+        val h = with(density) { maxHeight.toPx() }
+        val n = marks.size
+        // A tick every 15dp, centred in the reading area, closer together
+        // when there are more than fit; clear of the scroll-to-end arrow.
+        val room = max(h - with(density) { 160.dp.toPx() }, with(density) { 40.dp.toPx() })
+        val step = min(with(density) { Gap.toPx() }, room / max(n - 1, 1))
+        val span = step * (n - 1)
+        val railTop = (h - span) / 2
+        fun tickY(i: Int) = railTop + i * step
+        fun index(y: Float): Int = if (step <= 0f) 0 else ((y - railTop) / step).roundToInt().coerceIn(0, n - 1)
+
+        // The lit tick glides from one message to the next.
+        val lit = pick ?: current
+        val litAt by animateFloatAsState((lit ?: -10).toFloat(), if (reduceMotion || lit == null) snap() else tween(180, easing = Motion.move), label = "rail-lit")
+        // The swell fades in under the finger and out after it.
+        val swellOn by animateFloatAsState(if (fingerY != null) 1f else 0f, if (reduceMotion) snap() else tween(if (fingerY != null) 120 else 200, easing = Motion.enter), label = "rail-swell")
+        // Where the finger last was, so the swell fades out in place.
+        val lastFingerBox = remember { FloatArray(1) }
+        fingerY?.let { lastFingerBox[0] = it }
+        val lastFinger = lastFingerBox[0]
+        val ink = Theme.Text.primary
+        Canvas(Modifier.fillMaxSize()) {
+            val tick = Tick.toPx()
+            val litTick = LitTick.toPx()
+            val swell = Swell.toPx()
+            val reach = Reach.toPx()
+            val edge = Edge.toPx()
+            val thick = if (step < 5.dp.toPx()) 1.5.dp.toPx() else 2.dp.toPx()
+            for (i in 0 until n) {
+                val y = tickY(i)
+                val d = (y - lastFinger) / reach
+                val near = exp(-d * d) * swellOn
+                val on = (1f - abs(i - litAt)).coerceIn(0f, 1f)
+                val width = tick + (litTick - tick) * on + swell * near
+                val alpha = (0.28f + 0.5f * near) * (1 - on) + 0.95f * on
+                drawRoundRect(
+                    ink.copy(alpha = alpha),
+                    topLeft = Offset(w - edge - width, y - thick / 2),
+                    size = Size(width, thick),
+                    cornerRadius = CornerRadius(thick / 2),
+                )
+            }
+        }
+
+        // The card: the message under the finger, its place among them over
+        // it; another card peeks out behind, the next ones in the pile.
+        // The card keeps its message while it fades out.
+        val lastPick = remember { IntArray(1) }
+        pick?.let { lastPick[0] = it }
+        val shown = lastPick[0].coerceIn(0, n - 1)
+        val cardH = with(density) { CardHeight.toPx() }
+        val slidePx = with(density) { 12.dp.roundToPx() }
+        val cy = min(max(tickY(shown), cardH / 2 + with(density) { 14.dp.toPx() }), h - cardH / 2 - with(density) { 8.dp.toPx() })
+        val cardY by animateFloatAsState(cy, if (reduceMotion || pick == null) snap() else tween(180, easing = Motion.move), label = "rail-card")
+        val cardW = min(with(density) { 320.dp.toPx() }, w - with(density) { (16.dp + Edge + LitTick + Swell + 22.dp).toPx() })
+        val right = w - with(density) { (Edge + LitTick + Swell + 14.dp).toPx() }
+        val shape = RoundedCornerShape(Radius)
+        val enter = tween<Float>(220, easing = Motion.enter)
+        val leave = tween<Float>(150, easing = Motion.enter)
+        AnimatedVisibility(
+            pick != null,
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((right - cardW).roundToInt(), (cardY - cardH / 2).roundToInt()) },
+            enter = fadeIn(enter) + if (reduceMotion) fadeIn(snap()) else scaleIn(enter, initialScale = 0.95f, transformOrigin = TransformOrigin(1f, 0.5f)),
+            exit = fadeOut(leave) + if (reduceMotion) fadeOut(snap()) else scaleOut(leave, targetScale = 0.95f, transformOrigin = TransformOrigin(1f, 0.5f)),
+        ) {
+            val cardWdp = with(density) { cardW.toDp() }
+            Box(Modifier.width(cardWdp).height(CardHeight)) {
+                // The pile.
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = 0.55f; scaleX = 0.93f; translationY = -7.dp.toPx(); transformOrigin = TransformOrigin(0.5f, 0f) }
+                        .floatingChrome(shape),
+                )
+                Column(
+                    Modifier.fillMaxSize().softShadow(shape, 0.12f, 14.dp, 5.dp).floatingChrome(shape).clipToBounds()
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    T("${shown + 1} / $n", IosFont.caption2, Theme.Text.secondary, maxLines = 1)
+                    AnimatedContent(
+                        shown,
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            val inSpec = tween<androidx.compose.ui.unit.IntOffset>(220, easing = Motion.enter)
+                            val outSpec = tween<androidx.compose.ui.unit.IntOffset>(150, easing = Motion.enter)
+                            if (reduceMotion) fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                            else (slideInVertically(inSpec) { slidePx * dir } + fadeIn(tween(220, easing = Motion.enter))) togetherWith
+                                (slideOutVertically(outSpec) { -slidePx * dir } + fadeOut(tween(150, easing = Motion.enter)))
+                        },
+                        label = "rail-text",
+                    ) { i ->
+                        Text(
+                            currentMarks.getOrNull(i)?.text.orEmpty(),
+                            Modifier.fillMaxWidth(),
+                            color = Theme.Text.primary,
+                            style = IosFont.subheadline,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Where the finger takes hold: a strip at the edge over the rail.
+        val touchW = with(density) { TouchWidth.toPx() }
+        val touchH = span + with(density) { 36.dp.toPx() }
+        val touchTop = railTop - with(density) { 18.dp.toPx() }
+        val now = current ?: (n - 1)
+        Box(
+            Modifier
+                .offset { androidx.compose.ui.unit.IntOffset((w - touchW).roundToInt(), touchTop.roundToInt()) }
+                .size(TouchWidth, with(density) { touchH.toDp() })
+                .semantics {
+                    contentDescription = L10n.tr("Your Messages")
+                    stateDescription = "${now + 1} / $n"
+                    customActions = listOf(
+                        CustomAccessibilityAction(L10n.tr("Earlier Message")) { if (now > 0) { currentJump(currentMarks[now - 1].id); true } else false },
+                        CustomAccessibilityAction(L10n.tr("Later Message")) { if (now < n - 1) { currentJump(currentMarks[now + 1].id); true } else false },
+                    )
+                }
+                .pointerInput(railTop, step, n) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        fun follow(y: Float) {
+                            val at = touchTop + y
+                            fingerY = at
+                            val i = index(at)
+                            if (i != pick) pick = i
+                        }
+                        follow(down.position.y)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) { change.consume(); break }
+                            change.consume()
+                            follow(change.position.y)
+                        }
+                        val at = pick
+                        fingerY = null
+                        pick = null
+                        val ms = currentMarks
+                        if (at != null && at in ms.indices) currentJump(ms[at].id)
+                    }
+                },
+        )
+    }
+}

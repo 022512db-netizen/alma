@@ -5,6 +5,8 @@
 // state kept. ALMA_DEV_HERDR_GROUP=1 lists by workspace;
 // ALMA_DEV_HERDR_COMPUTER=<pairing id> filters to one computer;
 // ALMA_DEV_HERDR_STYLE=chips|cards|deck picks the workspace style.
+// ALMA_DEV_HERDR_OPEN=<pane> opens that agent's page; with
+// ALMA_DEV_HERDR_RAIL=1, p3's chat is a long one for the turn rail.
 
 package me.yetone.alma.agents
 
@@ -39,7 +41,7 @@ fun DevHerdrSurface(app: AppModel) {
         val scope = CoroutineScope(Dispatchers.Main)
         val here = AgentsModel(DevHerdrFixture.Offline("Mac mini"), scope)
         here.devShow(DevHerdrFixture.here())
-        app.devUseAgents(here)
+        app.devUseAgents(here, asBackend = DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1")
         for ((i, raw) in (DevFlags.env("ALMA_DEV_HERDR_PEERS") ?: "").split(',').filter { it.isNotBlank() }.withIndex()) {
             val offline = raw.endsWith("!")
             val name = raw.trim('!', ' ')
@@ -51,7 +53,10 @@ fun DevHerdrSurface(app: AppModel) {
         true
     }
     androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) {
-        Box(Modifier.fillMaxSize()) { AgentsHomeView() }
+        val open = DevFlags.env("ALMA_DEV_HERDR_OPEN")
+        Box(Modifier.fillMaxSize()) {
+            if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
+        }
     }
 }
 
@@ -59,12 +64,52 @@ internal object DevHerdrFixture {
     /** A computer that never answers: the list shows what it was given. */
     class Offline(override val displayName: String) : Backend {
         override val isEncrypted = false
-        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse =
+        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
+                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat()).encoded())
+            }
             throw RelayError.NotConnected()
+        }
         override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =
             throw RelayError.NotConnected()
         override suspend fun socket(path: String): BackendSocket = throw RelayError.NotConnected()
         override suspend fun shutdown() {}
+    }
+
+    /** A long chat: twelve messages sent, each answered after a few steps. */
+    fun railChat(): JsonValue {
+        val asks = listOf(
+            "Can you improve the performance of the hook generally? Right now when we are working the CPU sits at 10% to 20%. Can you lower that to 5% or less, with everything working as it is now?",
+            "Commit",
+            "feels still at 10% from activity monitor",
+            "Is the new hook running now?",
+            "Profile it with sample for 8 seconds",
+            "What about the fsevents watcher?",
+            "Cache the git status between polls",
+            "Run the whole test suite",
+            "Fix the flaky watcher test",
+            "Push it",
+            "Did you leave the handoff WIP alone?",
+            "still sometimes high… can you push more",
+        )
+        val now = Instant.now()
+        fun iso(ago: Long) = now.minusSeconds(ago).toString()
+        val items = mutableListOf<JsonValue>()
+        for ((i, ask) in asks.withIndex()) {
+            val t = 3600L - i * 280L
+            items += JsonValue.of("id" to "r${i}u", "kind" to "user", "time" to iso(t), "text" to ask)
+            items += JsonValue.of("id" to "r${i}t", "kind" to "thinking", "time" to iso(t - 20), "text" to "Looking at where the time goes.")
+            items += JsonValue.of(
+                "id" to "r${i}b", "kind" to "tool", "time" to iso(t - 30),
+                "tool" to JsonValue.of(
+                    "id" to "r${i}k", "name" to "Bash", "done" to true,
+                    "input" to JsonValue.of("command" to "rg -n \"poll\" internal/gateway"),
+                    "result" to "internal/gateway/watch.go:88: poll",
+                ),
+            )
+            items += JsonValue.of("id" to "r${i}a", "kind" to "assistant", "time" to iso(t - 60), "text" to "Done with step ${i + 1}. The daemon now polls less and caches what it read, so an idle pane costs next to nothing; the rest of the work is unchanged.")
+        }
+        return JsonValue.of("start" to 0, "end" to 4000, "items" to items)
     }
 
     private class Chat(val ws: String, val agent: String, val status: String, val title: String, val kind: String? = null, val asleep: Boolean = false)

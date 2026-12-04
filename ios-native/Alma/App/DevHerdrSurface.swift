@@ -445,6 +445,34 @@ enum DevHerdrFixture {
         ]
     }
 
+    /// A long chat (p3, ALMA_DEV_HERDR_RAIL=1): twelve messages sent, each
+    /// answered after a few steps, for the turn rail.
+    static var railChat: JSONValue {
+        let asks = [
+            "Can you improve the performance of the hook generally? Right now when we are working the CPU sits at 10% to 20%. Can you lower that to 5% or less, with everything working as it is now?",
+            "Commit",
+            "feels still at 10% from activity monitor",
+            "Is the new hook running now?",
+            "Profile it with sample for 8 seconds",
+            "What about the fsevents watcher?",
+            "Cache the git status between polls",
+            "Run the whole test suite",
+            "Fix the flaky watcher test",
+            "Push it",
+            "Did you leave the handoff WIP alone?",
+            "still sometimes high… can you push more",
+        ]
+        var items: [JSONValue] = []
+        for (i, ask) in asks.enumerated() {
+            let t = Double(3600 - i * 280)
+            items.append(["id": .string("r\(i)u"), "kind": "user", "time": iso(t), "text": .string(ask)])
+            items.append(["id": .string("r\(i)t"), "kind": "thinking", "time": iso(t - 20), "text": "Looking at where the time goes."])
+            items.append(["id": .string("r\(i)b"), "kind": "tool", "time": iso(t - 30), "tool": ["id": .string("r\(i)k"), "name": "Bash", "done": true, "input": ["command": "rg -n \"poll\" internal/gateway"], "result": "internal/gateway/watch.go:88: poll"]])
+            items.append(["id": .string("r\(i)a"), "kind": "assistant", "time": iso(t - 60), "text": .string("Done with step \(i + 1). The daemon now polls less and caches what it read, so an idle pane costs next to nothing; the rest of the work is unchanged.")])
+        }
+        return ["start": 0, "end": 4000, "items": .array(items)]
+    }
+
     /// A chat (p3, ALMA_DEV_HERDR_CODEURL=1) whose answer and command
     /// output name the server's addresses in code: those open, the rest
     /// stays code (CodeURL).
@@ -875,6 +903,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         let sent = pane == "p3" && env["ALMA_DEV_HERDR_SENT"] == "1"
         let mermaid = pane == "p3" && env["ALMA_DEV_HERDR_MERMAID"] == "1"
         let codeURL = pane == "p3" && env["ALMA_DEV_HERDR_CODEURL"] == "1"
+        if pane == "p3" && env["ALMA_DEV_HERDR_RAIL"] == "1" { return DevHerdrFixture.railChat }
         return codeURL ? DevHerdrFixture.codeURLChat : mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
     }
 

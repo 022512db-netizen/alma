@@ -802,6 +802,10 @@ private struct AgentChatView: View {
     /// the arrow resumes it. Growth alone never does, since rows that just
     /// arrived briefly push the end out of view.
     @State private var following = true
+    /// The rail of the reader's own messages at the right edge: where each
+    /// sits, and the one being read.
+    @State private var railTracker = TurnRailTracker()
+    @State private var railCurrent: Int?
     /// How far the end sits below the reading area, kept out of view state
     /// so scrolling doesn't redraw the page every frame.
     @State private var endGap = Gap()
@@ -869,6 +873,10 @@ private struct AgentChatView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// A software keyboard stands under the band (KeyboardDocked).
     @State private var keyboardDocked = false
+    /// The composer is folded to its round buttons, the arrow among them.
+    @State private var composerFolded = false
+    /// Its arrow was tapped: the transcript goes to the end.
+    @State private var toEndRequest = 0
 
     /// How far the band reaches below where it rests (the composer's own
     /// 8pt under it): beside a sidebar (regular width), down to the
@@ -1041,7 +1049,8 @@ private struct AgentChatView: View {
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
-                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }) { message in
+                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) },
+                                  away: !atBottom && !keyboardDocked && !model.items.isEmpty, toEnd: { toEndRequest += 1 }, folded: $composerFolded) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
@@ -1434,6 +1443,7 @@ private struct AgentChatView: View {
         let turn = AgentChatGroup.turn(model.items, sending: model.sending, opening: turnOpeners)
         let ends = AgentTurnEnd.ends(turn, working: working)
         let held = AgentChatGroup.held(turn, working: working)
+        let marks = Self.railMarks(model.items, sending: model.sending)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1447,6 +1457,7 @@ private struct AgentChatView: View {
                         }
                         ForEach(AgentChatGroup.grouping(model.items[..<split])) { group in
                             row(group, held: held)
+                                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks) }
                             if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
@@ -1455,6 +1466,7 @@ private struct AgentChatView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
                             row(group, held: held)
+                                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks) }
                             if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
@@ -1463,6 +1475,7 @@ private struct AgentChatView: View {
                     .holdsPlace(prependHold)
                     ForEach(model.sending) { item in
                         AgentChatItemView(item: item).sendRippleRow().id(item.id)
+                            .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks) }
                             .transition(.offset(y: 10).combined(with: .opacity))
                     }
                     if let failure { AgentFailureRow(failure: failure).transition(.opacity) }
@@ -1593,6 +1606,8 @@ private struct AgentChatView: View {
                 self.jump(jump, proxy)
             }
             .onChange(of: findReveal) { revealFind(proxy) }
+            .onChange(of: atBottom) { railCurrent = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom) }
+            .turnRail(marks, current: railCurrent, hidden: finding) { railJump($0, proxy) }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,
                 // wherever they were reading.
@@ -1603,7 +1618,7 @@ private struct AgentChatView: View {
                 // Only the arrow animates: on the whole scroll view this animated
                 // every row's layout each time the end came in or out of view.
                 ZStack {
-                    if !atBottom && !model.items.isEmpty {
+                    if !atBottom && !model.items.isEmpty && !composerFolded {
                         Button {
                             Haptics.selection()
                             following = true
@@ -1623,8 +1638,38 @@ private struct AgentChatView: View {
                         .accessibilityLabel("Scroll to bottom")
                     }
                 }
-                .animation(Motion.snappy, value: atBottom || model.items.isEmpty)
+                .animation(Motion.snappy, value: atBottom || model.items.isEmpty || composerFolded)
             }
+            .onChange(of: toEndRequest) {
+                following = true
+                scrollToEnd(proxy)
+            }
+        }
+    }
+
+    /// The messages the reader sent, in order: the transcript's, then those
+    /// on their way.
+    static func railMarks(_ items: some Collection<HerdrChatItem>, sending: [HerdrChatItem]) -> [TurnRailMark] {
+        let listed = Set(items.lazy.map(\.id))
+        return (Array(items) + sending.filter { !listed.contains($0.id) })
+            .filter { $0.kind == .user }
+            .map { TurnRailMark(id: $0.id, text: $0.text ?? "") }
+    }
+
+    private func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark]) {
+        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom)
+        if now != railCurrent { railCurrent = now }
+    }
+
+    /// Lands the message picked on the rail at the top of the reading area.
+    private func railJump(_ id: String, _ proxy: ScrollViewProxy) {
+        following = false
+        Task { @MainActor in
+            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .top) }
+            // Rows the lazy stack only estimated are measured on the way:
+            // once more, where they really are.
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .top) }
         }
     }
 
@@ -2882,6 +2927,13 @@ private struct AgentComposer: View {
     /// A rewind done: its message comes back into the field.
     var rewound: RewoundPrompt? = nil
     var onRewind: () -> Void = {}
+    /// The reader is away from the end, with no keyboard up: an empty
+    /// composer folds to a row of round buttons at the trailing edge.
+    var away = false
+    /// Folded, its last button takes the chat back to the end.
+    var toEnd: () -> Void = {}
+    /// Whether it is folded now, for the chat's own arrow to stand down.
+    var folded: Binding<Bool> = .constant(false)
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -2926,6 +2978,14 @@ private struct AgentComposer: View {
         return AgentCommand.slashQuery(text)
     }
 
+    private static let fold = Animation.timingCurve(0.77, 0, 0.175, 1, duration: 0.28)
+
+    /// Folded: away from the end, and nothing typed, attached or quoted.
+    private var folds: Bool {
+        away && text.isEmpty && attachments.isEmpty && quote.wrappedValue == nil
+            && fileReference.wrappedValue == nil && dictation.state == .idle && !sending
+    }
+
     /// An empty composer offers the microphone where Send would be.
     private var showsMic: Bool {
         dictation.state == .idle && !sending && attachments.isEmpty
@@ -2958,7 +3018,7 @@ private struct AgentComposer: View {
                 }
                 .transition(.floatUp)
             }
-            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil {
+            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil, !folds {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
@@ -3010,7 +3070,7 @@ private struct AgentComposer: View {
                     .padding(.vertical, 6)
                 }
             }
-            ComposerRowLayout(expanded: expanded) {
+            ComposerRowLayout(expanded: expanded, folded: folds) {
                 Menu {
                     Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                     Button("Take Photo", systemImage: "camera") { takingPhoto = true }
@@ -3063,6 +3123,25 @@ private struct AgentComposer: View {
                         }
                         // A quick swipe up or down brings back what was sent (ComposerHistory).
                         .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
+                        // Folded, the field is a round button that opens it.
+                        .opacity(folds ? 0 : 1)
+                        .overlay {
+                            if folds {
+                                Button {
+                                    Haptics.selection()
+                                    draftFocus += 1
+                                } label: {
+                                    Image(systemName: "bubble.left")
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(Theme.Text.primary)
+                                        .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.pressable)
+                                .transition(.opacity)
+                                .accessibilityLabel(placeholder)
+                            }
+                        }
                         // Half the row's height: one line is a capsule, the buttons' shape drawn long.
                         .floatingChrome(RoundedRectangle(cornerRadius: ComposerRowLayout.control / 2, style: .continuous), interactive: false)
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
@@ -3099,8 +3178,28 @@ private struct AgentComposer: View {
                     .animation(Motion.snappy, value: canSend)
                     .accessibilityLabel("Send")
                 }
+                if folds {
+                    Button {
+                        Haptics.selection()
+                        toEnd()
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.Text.primary)
+                            .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
+                            .contentShape(Circle())
+                    }
+                    .floatingChrome(Circle())
+                    .buttonStyle(.pressable)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .accessibilityLabel("Scroll to bottom")
+                }
             }
             .padding(.horizontal, Theme.Spacing.gutter)
+            // The field draws in to a round button and the row slides to
+            // the edge, and back: one move on screen, eased both ways.
+            .animation(Self.fold, value: folds)
+            .onChange(of: folds, initial: true) { _, now in folded.wrappedValue = now }
             .animation(Motion.snappy, value: dictation.state == .idle)
             .animation(Motion.snappy, value: showsMic)
             .animation(Motion.settle, value: expanded)
@@ -3863,6 +3962,9 @@ private struct ComposerRowLayout: Layout {
     static let spacing: CGFloat = 8
 
     var expanded: Bool
+    /// Read away from the end with nothing typed: the field is a round
+    /// button like the others, and the row gathers at the trailing edge.
+    var folded = false
     var spacing: CGFloat = Self.spacing
 
     private func split(_ subviews: Subviews) -> (lead: [LayoutSubview], field: LayoutSubview?, trail: [LayoutSubview]) {
@@ -3883,6 +3985,7 @@ private struct ComposerRowLayout: Layout {
         let buttons = sizes(lead) + sizes(trail)
         let buttonsHeight = buttons.map(\.height).max() ?? 0
         guard let field else { return CGSize(width: width, height: buttonsHeight) }
+        if folded { return CGSize(width: width, height: max(buttonsHeight, Self.control)) }
         if expanded {
             let h = field.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
             return CGSize(width: width, height: h + spacing + buttonsHeight)
@@ -3899,6 +4002,16 @@ private struct ComposerRowLayout: Layout {
         // The line every view's centre sits on: the buttons' own row's
         // middle when expanded, the whole row's middle otherwise.
         let mid = expanded && field != nil ? bounds.maxY - buttonsHeight / 2 : bounds.midY
+        if folded, let field {
+            let control = CGSize(width: Self.control, height: Self.control)
+            let all = Array(zip(lead, leadSizes)) + [(field, control)] + Array(zip(trail, trailSizes))
+            var x = bounds.maxX - rowWidth(all.map(\.1))
+            for (view, size) in all {
+                view.place(at: CGPoint(x: x, y: mid), anchor: .leading, proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            return
+        }
         var x = bounds.minX
         for (view, size) in zip(lead, leadSizes) {
             view.place(at: CGPoint(x: x, y: mid), anchor: .leading, proposal: ProposedViewSize(size))

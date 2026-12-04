@@ -365,7 +365,7 @@ fun ChatView(
         else if (tail.any { it.id == req.messageId }) listState.animateScrollToItem(tailIndex, (memo.tailOffsets[req.messageId] ?: 0) - topPx)
         else return@LaunchedEffect
         follow = false
-        flash = req
+        if (req.flash) flash = req
     }
 
     // The conversation's rows say none can be visible.
@@ -800,6 +800,19 @@ fun ChatView(
                 openSubagents = { showSubagents = true },
                 Modifier.align(Alignment.BottomStart).padding(bottom = bottomPad).padding(start = 16.dp, bottom = 8.dp),
             )
+
+            // The messages the reader sent, a tick each at the right edge;
+            // not in Alma's own conversation.
+            val railMarks = remember(messages, personalChat) {
+                if (personalChat) emptyList()
+                else messages.filter { it.role == MessageRole.User && it.id.isNotEmpty() }.map { TurnRailMark.of(it.id, it.plainText) }
+            }
+            val railCurrent = rememberTurnRailCurrent(
+                listState, railMarks,
+                rowOf = { id -> head.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: if (tail.any { it.id == id }) tailIndex else null },
+                within = { id -> if (head.any { it.id == id }) 0 else memo.tailOffsets[id] ?: 0 },
+            )
+            TurnRail(railMarks, railCurrent, Modifier.padding(top = topPad, bottom = bottomPad)) { model.jump(it, flash = false) }
 
             // The jump-to-bottom arrow, while the reader is away from the end.
             AnimatedVisibility(

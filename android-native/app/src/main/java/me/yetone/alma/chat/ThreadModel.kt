@@ -95,7 +95,9 @@ class ThreadModel private constructor(
     var replying by mutableStateOf<ReplyTo?>(null); private set
     /** A reply's quote was tapped: ChatView scrolls to the original and
      *  flashes it. The token lets the same quote be tapped twice. */
-    data class JumpRequest(val messageId: String, val token: Int)
+    /** [flash]: light the message up once there (a quote's tap); the turn
+     *  rail lands on it without. */
+    data class JumpRequest(val messageId: String, val token: Int, val flash: Boolean = true)
     var jumpRequest by mutableStateOf<JumpRequest?>(null); private set
 
     private val ledger = ThreadLedger()
@@ -929,9 +931,9 @@ class ThreadModel private constructor(
      *  is inert: compacted away, on another branch, or not loaded). */
     fun isListed(messageId: String): Boolean = messages.any { it.id == messageId }
 
-    fun jump(messageId: String) {
+    fun jump(messageId: String, flash: Boolean = true) {
         if (!isListed(messageId)) return
-        jumpRequest = JumpRequest(messageId, (jumpRequest?.token ?: 0) + 1)
+        jumpRequest = JumpRequest(messageId, (jumpRequest?.token ?: 0) + 1, flash)
     }
 
     // Reactions

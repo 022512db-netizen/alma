@@ -1,0 +1,257 @@
+// The rail at a conversation's right edge: a tick for each message the
+// reader sent, the one being read lit. Hold it and a card shows the message
+// under the finger, the ticks nearest it swelling; letting go lands the
+// conversation on that message. Alma's chats and herdr agents both have it.
+
+import SwiftUI
+
+struct TurnRailMark: Identifiable, Equatable {
+    let id: String
+    /// What the card shows: the message on one line.
+    let text: String
+
+    init(id: String, text: String) {
+        self.id = id
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        self.text = line.isEmpty ? String(localized: "Attachment") : String(line.prefix(400))
+    }
+}
+
+/// Where each sent message sits in the reading area, kept off the view's
+/// state: rows report on every scroll frame, and only a different message
+/// being read redraws anything.
+final class TurnRailTracker {
+    private var tops: [String: CGFloat] = [:]
+
+    /// The message being read: the last one whose top is above the upper
+    /// part of the reading area; at the end, the last one in view.
+    func report(_ id: String, top: CGFloat, marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool) -> Int? {
+        tops[id] = top
+        return current(marks: marks, viewport: viewport, atEnd: atEnd)
+    }
+
+    func current(marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool) -> Int? {
+        guard !marks.isEmpty, viewport > 0 else { return nil }
+        let line = atEnd ? viewport : viewport * 0.4
+        var found: Int?
+        for (i, m) in marks.enumerated() {
+            guard let y = tops[m.id] else { continue }
+            if y <= line { found = i } else { break }
+        }
+        return found ?? 0
+    }
+}
+
+extension View {
+    /// Reports a sent message's top to the rail; other rows report nothing.
+    @ViewBuilder
+    func turnRailProbe(_ id: String?, in space: String, report: @escaping (String, CGFloat) -> Void) -> some View {
+        if let id {
+            onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(space)).minY.rounded() } action: { report(id, $0) }
+        } else {
+            self
+        }
+    }
+}
+
+struct TurnRail: View {
+    let marks: [TurnRailMark]
+    /// The message being read.
+    let current: Int?
+    let jump: (String) -> Void
+
+    @State private var pick: Int?
+    @State private var fingerY: CGFloat?
+    /// Which way the last pick moved (1 down the rail), so the card's text
+    /// leaves the way the finger went.
+    @State private var direction: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let gap: CGFloat = 15
+    private static let edge: CGFloat = 10
+    private static let tick: CGFloat = 8
+    private static let litTick: CGFloat = 16
+    private static let swell: CGFloat = 18
+    private static let reach: CGFloat = 26
+    private static let touchWidth: CGFloat = 30
+    private static let cardHeight: CGFloat = 112
+    private static let radius: CGFloat = 18
+    private static var glass: Bool { if #available(iOS 26.1, *) { true } else { false } }
+
+    private static let enter = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
+    private static let leave = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
+    private static let glide = Animation.timingCurve(0.77, 0, 0.175, 1, duration: 0.18)
+
+    var body: some View {
+        GeometryReader { box in
+            let rail = railFrame(box.size)
+            ZStack(alignment: .topLeading) {
+                ticks(rail, box.size)
+                if let pick, marks.indices.contains(pick) {
+                    card(pick, rail, box.size)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .trailing)))
+                }
+                touchArea(rail, box.size)
+            }
+            .animation(pick == nil ? Self.leave : Self.enter, value: pick == nil)
+        }
+        .sensoryFeedback(.selection, trigger: pick) { _, new in new != nil }
+        #if DEBUG
+        // ALMA_DEV_TURN_RAIL=<index>: the card open on that message;
+        // ALMA_DEV_TURN_RAIL_JUMP=<index>: a moment in, a jump to it.
+        .onAppear {
+            let env = ProcessInfo.processInfo.environment
+            if let i = env["ALMA_DEV_TURN_RAIL"].flatMap(Int.init), marks.indices.contains(i) { pick = i }
+            if let i = env["ALMA_DEV_TURN_RAIL_JUMP"].flatMap(Int.init), marks.indices.contains(i) {
+                let id = marks[i].id
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    jump(id)
+                }
+            }
+        }
+        #endif
+    }
+
+    // MARK: Layout
+
+    /// The rail's span: a tick every 15pt, centred in the reading area,
+    /// closer together when there are more than fit. It stays clear of the
+    /// scroll-to-end arrow in the corner below it.
+    private func railFrame(_ size: CGSize) -> (top: CGFloat, step: CGFloat) {
+        let room = max(size.height - 160, 40)
+        let n = CGFloat(max(marks.count - 1, 1))
+        let step = min(Self.gap, room / n)
+        let span = step * CGFloat(marks.count - 1)
+        return ((size.height - span) / 2, step)
+    }
+
+    private func y(_ i: Int, _ rail: (top: CGFloat, step: CGFloat)) -> CGFloat {
+        rail.top + CGFloat(i) * rail.step
+    }
+
+    private func index(at y: CGFloat, _ rail: (top: CGFloat, step: CGFloat)) -> Int {
+        guard rail.step > 0 else { return 0 }
+        return min(marks.count - 1, max(0, Int(((y - rail.top) / rail.step).rounded())))
+    }
+
+    // MARK: Ticks
+
+    private func ticks(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
+        let lit = pick ?? current
+        let thin = rail.step < 5
+        return ForEach(Array(marks.indices), id: \.self) { i in
+            let ty = y(i, rail)
+            // Near the finger the ticks swell, as a Dock does.
+            let near: CGFloat = fingerY.map { f in
+                let d = (ty - f) / Self.reach
+                return exp(-d * d)
+            } ?? 0
+            let on = i == lit
+            let width = (on ? Self.litTick : Self.tick) + Self.swell * near
+            Capsule()
+                .fill(Theme.Text.primary.opacity(on ? 0.95 : 0.28 + 0.5 * Double(near)))
+                .frame(width: width, height: thin ? 1.5 : 2)
+                .position(x: size.width - Self.edge - width / 2, y: ty)
+        }
+        .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: fingerY)
+        .animation(reduceMotion ? nil : Self.glide, value: lit)
+        .allowsHitTesting(false)
+    }
+
+    // MARK: Card
+
+    /// The message under the finger, its place among them over it; another
+    /// card peeks out behind, the next ones in the pile.
+    private func card(_ i: Int, _ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
+        let width = min(320, size.width - 16 - Self.edge - Self.litTick - Self.swell - 22)
+        let right = size.width - Self.edge - Self.litTick - Self.swell - 14
+        let half = Self.cardHeight / 2
+        let cy = min(max(y(i, rail), half + 14), size.height - half - 8)
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        return ZStack(alignment: .topLeading) {
+            // The pile.
+            Color.clear
+                .floatingChrome(shape, interactive: false, clear: !Self.glass)
+                .opacity(0.55)
+                .scaleEffect(x: 0.93, y: 1, anchor: .top)
+                .offset(y: -7)
+            Color.clear
+                .floatingChrome(shape, interactive: false, clear: !Self.glass)
+                .shadow(color: Theme.shade(0.12), radius: 14, y: 5)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(i + 1) / \(marks.count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(Theme.Text.secondary)
+                    .contentTransition(.numericText(value: Double(i)))
+                Text(marks[i].text)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(4)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(i)
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .offset(y: 12 * direction).combined(with: .opacity),
+                        removal: .offset(y: -12 * direction).combined(with: .opacity)))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .clipped()
+        }
+        .frame(width: width, height: Self.cardHeight)
+        .position(x: right - width / 2, y: cy)
+        .animation(reduceMotion ? nil : Self.glide, value: cy)
+        .animation(reduceMotion ? nil : Self.enter, value: i)
+        .allowsHitTesting(false)
+    }
+
+    // MARK: Touch
+
+    private func touchArea(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
+        let span = rail.step * CGFloat(marks.count - 1)
+        return Color.clear
+            .frame(width: Self.touchWidth, height: span + 36)
+            .contentShape(Rectangle())
+            .position(x: size.width - Self.touchWidth / 2, y: rail.top + span / 2)
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("turnRail"))
+                    .onChanged { g in
+                        fingerY = g.location.y
+                        let at = index(at: g.location.y, rail)
+                        if at != pick {
+                            if let pick { direction = at > pick ? 1 : -1 }
+                            pick = at
+                        }
+                    }
+                    .onEnded { _ in
+                        let at = pick
+                        fingerY = nil
+                        pick = nil
+                        if let at, marks.indices.contains(at) { jump(marks[at].id) }
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Your Messages")
+            .accessibilityValue(current.map { "\($0 + 1) / \(marks.count)" } ?? "")
+            .accessibilityAdjustableAction { d in
+                let now = current ?? marks.count - 1
+                let to = d == .increment ? min(now + 1, marks.count - 1) : max(now - 1, 0)
+                if to != now { jump(marks[to].id) }
+            }
+    }
+}
+
+extension View {
+    /// The turn rail over a conversation, when it has two messages sent or more.
+    @ViewBuilder
+    func turnRail(_ marks: [TurnRailMark], current: Int?, hidden: Bool = false, jump: @escaping (String) -> Void) -> some View {
+        overlay {
+            if marks.count > 1, !hidden {
+                TurnRail(marks: marks, current: current, jump: jump)
+                    .coordinateSpace(.named("turnRail"))
+                    .transition(.opacity)
+            }
+        }
+    }
+}

@@ -22,6 +22,10 @@ struct ChatView: View {
     /// the scroll view's proxy: it asks for the jump through this.
     @State private var toEndTick = 0
     @State private var dragging = false
+    /// The rail of the reader's own messages at the right edge: where each
+    /// sits, and the one being read.
+    @State private var railTracker = TurnRailTracker()
+    @State private var railCurrent: Int?
     /// The first row the lazy stack holds, fixed once the list has loaded;
     /// older ones wait behind "Load earlier messages". Nil until then: the
     /// newest `historyPage` rows before the tail.
@@ -762,6 +766,7 @@ struct ChatView: View {
         let folds = TurnFold.turns(walked, generating: model.isGenerating)
         let recoveryRepeats = RecoveryMessage.repeats(walked)
         let compactions = CompactionInline.place(walked)
+        let marks = personalChat ? [] : model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) }
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -837,6 +842,7 @@ struct ChatView: View {
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                         .background { ReplyFlash(on: flashedRow == m.id) }
                                         .id(m.id)
+                                        .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
                                 }
                                 ZStack(alignment: .top) {
                                     // The hold: while the newest exchange is
@@ -861,6 +867,7 @@ struct ChatView: View {
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                                 .background { ReplyFlash(on: flashedRow == m.id) }
                                                 .id(m.id)
+                                                .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
                                                 // Not targets of the lazy stack (they share
                                                 // one child of it), so each says when it is
                                                 // on screen: a width change keeps a reader
@@ -972,6 +979,8 @@ struct ChatView: View {
                     // ignores it, so padding by the rail again put the empty
                     // state a rail-width/2 left of the reading area's centre.
                 }
+                .turnRail(marks, current: railCurrent) { model.jump(to: $0, top: true) }
+                .onChange(of: atBottom) { railCurrent = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom) }
                 // A sent message's wave runs up through the rows from the composer.
                 .sendRippleHost(ripple)
                 // A finger sliding over it leaves a wake through the rows.
@@ -1131,11 +1140,15 @@ struct ChatView: View {
                     Task { @MainActor in
                         // Reduce Motion: there at once, no glide past the rows between.
                         let glide: Animation? = reduceMotion ? nil : Motion.settle
-                        withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: .center) }
+                        let anchor: UnitPoint = request.top ? .top : .center
+                        withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: anchor) }
                         // Again once the rows passed on the way have measured.
                         try? await Task.sleep(for: .milliseconds(350))
                         guard model.jumpRequest == request else { return }
-                        if !dragging { withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: .center) } }
+                        if !dragging { withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: anchor) } }
+                        // The rail's jump lands without a light: the reader
+                        // picked the message from its card.
+                        if request.top { return }
                         // A cite marks its passage in the source (as the
                         // desktop does); a reply, or a passage that can't be
                         // found there, lights the whole row.
@@ -1515,6 +1528,13 @@ func hideKeyboard() {
 
 /// The spinner says why it is spinning once the link is the reason: a
 /// page that waits on a tunnel still being dialled must not look hung.
+extension ChatView {
+    fileprivate func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark]) {
+        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom)
+        if now != railCurrent { railCurrent = now }
+    }
+}
+
 private struct LoadingHint: View {
     let status: ConnectionStatus
 

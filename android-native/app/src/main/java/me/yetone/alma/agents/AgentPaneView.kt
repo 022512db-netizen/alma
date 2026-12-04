@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -118,6 +119,8 @@ import me.yetone.alma.support.L10n
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Composable
 fun AgentPaneView(paneID: String) {
@@ -608,6 +611,10 @@ private fun AgentChatView(
     var composerFocus by remember { mutableIntStateOf(0) }
     /** Bumped by the composer on each send. */
     var sentCount by remember { mutableIntStateOf(0) }
+    // The transcript is away from its end; the composer folds while it is.
+    var readerAway by remember { mutableStateOf(false) }
+    var composerFolded by remember { mutableStateOf(false) }
+    var toEndRequest by remember { mutableIntStateOf(0) }
     /** The wave a send sets off from the composer's top (SendRipple). */
     val ripple = remember { SendRipple() }
     /** A widget's sendPrompt, sent as the composer sends: shown at once,
@@ -916,6 +923,9 @@ private fun AgentChatView(
                     },
                     find = find,
                     onBlur = { runCatching { keyFocus.requestFocus() } },
+                    onAway = { readerAway = it },
+                    composerFolded = composerFolded,
+                    toEndRequest = toEndRequest,
                 )
             }
         }
@@ -1057,6 +1067,9 @@ private fun AgentChatView(
                     fileReference = fileQuote?.takeIf { it.kind != AgentFileQuote.Kind.Quote },
                     onFileReference = { onFileQuote(null) },
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
+                    away = readerAway && !find.open,
+                    toEnd = { toEndRequest += 1 },
+                    onFolded = { composerFolded = it },
                 ) { message ->
                     if (pane.commandShowsOnScreen(message)) showScreen()
                     suggestion = null
@@ -1091,6 +1104,12 @@ private fun AgentTranscript(
     find: AgentFindState = remember { AgentFindState() },
     /** A tap on the conversation let go of the keyboard. */
     onBlur: () -> Unit = {},
+    /** Whether the reader is away from the end, for the composer to fold. */
+    onAway: (Boolean) -> Unit = {},
+    /** The folded composer holds the arrow: this one stands down. */
+    composerFolded: Boolean = false,
+    /** The folded composer's arrow was tapped (a count). */
+    toEndRequest: Int = 0,
 ) {
     val list = rememberLazyListState()
     val computer = LocalHerdrComputer.current
@@ -1110,6 +1129,11 @@ private fun AgentTranscript(
         return (last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)).toFloat()
     }
     val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
+    val currentOnAway by rememberUpdatedState(onAway)
+    // Followed as a flow: an effect keyed on atBottom missed its turn to true.
+    LaunchedEffect(list, model) {
+        snapshotFlow { !atBottom && model.items.isNotEmpty() }.collect { currentOnAway(it) }
+    }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
     // Messages sent while the agent was idle and not yet in the transcript:
@@ -1172,6 +1196,12 @@ private fun AgentTranscript(
                 list.scrollToItem(list.layoutInfo.totalItemsCount - 1, Int.MAX_VALUE / 2)
             }
         }
+    }
+    // The folded composer's arrow.
+    LaunchedEffect(toEndRequest) {
+        if (toEndRequest == 0) return@LaunchedEffect
+        following = true
+        scrollToEnd()
     }
     // A message sent is a message the reader wants to see land, wherever
     // they were reading.
@@ -1445,10 +1475,41 @@ private fun AgentTranscript(
         }
     }
 
+    // The messages the reader sent, a tick each at the right edge.
+    val railMarks = remember(model.items, model.sending) {
+        val listed = model.items.mapTo(HashSet()) { it.id }
+        (model.items + model.sending.filter { it.id !in listed })
+            .filter { it.kind == HerdrChatItem.Kind.User }
+            .map { me.yetone.alma.chat.TurnRailMark.of(it.id, it.text.orEmpty()) }
+    }
+    /** The list row of a sent message: its own group, or its row among those being sent. */
+    fun railRow(id: String): Int? {
+        val older = if (model.hasOlder) 1 else 0
+        val g = groups.indexOfFirst { it.id == id }
+        if (g >= 0) return g + older
+        val s = model.sending.indexOfFirst { it.id == id }
+        return if (s >= 0) older + groups.size + s else null
+    }
+    val railCurrent = me.yetone.alma.chat.rememberTurnRailCurrent(list, railMarks, ::railRow)
+    me.yetone.alma.chat.TurnRail(
+        if (find.open) emptyList() else railMarks,
+        railCurrent,
+        Modifier.padding(top = top, bottom = inset),
+    ) { id ->
+        val row = railRow(id) ?: return@TurnRail
+        following = false
+        scope.launch {
+            if (reduceMotion) list.scrollToItem(row) else list.animateScrollToItem(row)
+            // Again, where it really is once the rows on the way measured.
+            delay(350)
+            if (!list.isScrollInProgress) list.scrollToItem(row)
+        }
+    }
+
     // Only the arrow animates.
     Box(Modifier.fillMaxSize().padding(bottom = inset), contentAlignment = Alignment.BottomEnd) {
         AnimatedVisibility(
-            !atBottom && model.items.isNotEmpty(),
+            !atBottom && model.items.isNotEmpty() && !composerFolded,
             enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
             exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
         ) {
@@ -2238,6 +2299,13 @@ private fun AgentComposer(
     /** /rewind, sent or picked: Alma answers it (AgentRewind.kt), not the
      *  agent. Null where the chat can't rewind. */
     onRewind: (() -> Unit)? = null,
+    /** The reader is away from the end: an empty composer, with no
+     *  keyboard up, folds to a row of round buttons at the trailing edge. */
+    away: Boolean = false,
+    /** Folded, its last button takes the chat back to the end. */
+    toEnd: () -> Unit = {},
+    /** Whether it is folded now, for the chat's own arrow to stand down. */
+    onFolded: (Boolean) -> Unit = {},
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -2315,6 +2383,17 @@ private fun AgentComposer(
     val dictationIdle = dictation.state == Dictation.State.Idle
     // An empty composer offers the microphone where Send would be.
     val showsMic = dictationIdle && !sending && attachments.isEmpty() && text.isBlank()
+    // Folded: away from the end, no keyboard, nothing typed, attached or quoted.
+    val folds = away && !imeUp && text.isEmpty() && attachments.isEmpty() && quote == null && fileReference == null && dictationIdle && !sending
+    val currentOnFolded by rememberUpdatedState(onFolded)
+    LaunchedEffect(folds) { currentOnFolded(folds) }
+    // The field draws in to a round button and the row slides to the edge,
+    // and back: one move on screen, eased both ways.
+    val fold by animateFloatAsState(
+        if (folds) 1f else 0f,
+        if (LocalReduceMotion.current) snap() else tween(280, easing = Motion.move),
+        label = "composer-fold",
+    )
 
     val canSend = !offline && !sending && attachments.all { it.path != null } &&
         (text.trim().isNotEmpty() || attachments.isNotEmpty())
@@ -2562,7 +2641,7 @@ private fun AgentComposer(
                 }) { CiteText(q.cite) }
             }
         }
-        AnimatedVisibility((ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quote == null, enter = floatUpEnter(), exit = floatUpExit()) {
+        AnimatedVisibility((ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quote == null && !folds, enter = floatUpEnter(), exit = floatUpExit()) {
             var lastReplies by remember { mutableStateOf(replies) }
             var lastShips by remember { mutableStateOf(ships) }
             if (ships || replies.isNotEmpty()) { lastReplies = replies; lastShips = ships }
@@ -2624,11 +2703,7 @@ private fun AgentComposer(
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ComposerFoldRow(fold, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)) {
             Box {
                 Box(
                     Modifier.size(40.dp).composerGlass(CircleShape)
@@ -2732,17 +2807,19 @@ private fun AgentComposer(
                         val typed = text.trim()
                         text = if (typed.isEmpty()) words else "$typed $words"
                     },
-                    modifier = Modifier.weight(1f).composerGlass(CircleShape),
+                    modifier = Modifier.layoutId(FoldField).composerGlass(CircleShape),
                     sendSymbol = "checkmark",
                     sendLabel = "Use these words",
                 )
             } else {
+            // Folded, the field is a round button that opens it.
+            Box(Modifier.layoutId(FoldField).composerGlass(RoundedCornerShape(Theme.Radius.composer))) {
             AgentComposerField(
                 text = text,
                 onTextChange = { text = it },
                 placeholder = placeholder,
-                modifier = Modifier.weight(1f)
-                    .composerGlass(RoundedCornerShape(Theme.Radius.composer))
+                modifier = Modifier.fillMaxWidth()
+                    .graphicsLayer { alpha = (1f - 2f * fold).coerceAtLeast(0f) }
                     .historySwipe { up ->
                         if (attachments.isNotEmpty()) return@historySwipe
                         val s = ComposerHistory.agents.step("${agents.pairingId.orEmpty()}/${pane.id}", older = up, text = text)
@@ -2762,6 +2839,18 @@ private fun AgentComposer(
                 onFocusLost = { if (slash != null) slashClosed = true },
             ) { images ->
                 for (image in images.take(6)) scope.launch { attach(image) }
+            }
+            if (fold > 0f) {
+                Box(
+                    Modifier.matchParentSize().graphicsLayer { alpha = fold }
+                        .pressable(enabled = folds) {
+                            Haptics.selection()
+                            draftFocus += 1
+                        }
+                        .semantics { contentDescription = placeholder },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("bubble.left", IosFont.body.medium, Theme.Text.primary) }
+            }
             }
             }
             AnimatedVisibility(
@@ -2794,6 +2883,60 @@ private fun AgentComposer(
                     Modifier.graphicsLayer { alpha = pulse?.value ?: 1f },
                 )
             }
+            }
+            AnimatedVisibility(
+                folds,
+                enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.6f),
+                exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.6f),
+            ) {
+                Box(
+                    Modifier.size(40.dp).composerGlass(CircleShape)
+                        .pressable {
+                            Haptics.selection()
+                            toEnd()
+                        }
+                        .semantics { contentDescription = "Scroll to bottom" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("arrow.down", IosFont.body.semibold, Theme.Text.primary) }
+            }
+        }
+    }
+}
+
+private const val FoldField = "field"
+
+/**
+ * The composer's row: the buttons, the field between them taking what is
+ * left. Folded ([fold] 1) the field is a round button like the others and
+ * the row gathers at the trailing edge; between, the field narrows and the
+ * row slides with it. Every view sits on the row's bottom line.
+ */
+@Composable
+private fun ComposerFoldRow(fold: Float, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val control = 40.dp.roundToPx()
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val fieldAt = measurables.indexOfFirst { it.layoutId == FoldField }
+        val buttons = measurables.mapIndexed { i, m -> if (i == fieldAt) null else m.measure(loose) }
+        val shown = buttons.count { it == null || it.width > 0 } // the field, and buttons that take room
+        val taken = buttons.sumOf { it?.width ?: 0 } + gap * max(shown - 1, 0)
+        val field = if (fieldAt < 0) null else {
+            val open = max(width - taken, control)
+            val w = (open + (control - open) * fold).roundToInt()
+            val c = if (fold > 0f) androidx.compose.ui.unit.Constraints.fixed(w, control)
+                else androidx.compose.ui.unit.Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = constraints.maxHeight)
+            measurables[fieldAt].measure(c)
+        }
+        val placeables = buttons.mapIndexed { i, p -> if (i == fieldAt) field!! else p!! }
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        val row = placeables.sumOf { it.width } + gap * max(shown - 1, 0)
+        layout(width, height) {
+            var x = width - row
+            for (p in placeables) {
+                p.placeRelative(x, height - p.height)
+                if (p.width > 0) x += p.width + gap
             }
         }
     }

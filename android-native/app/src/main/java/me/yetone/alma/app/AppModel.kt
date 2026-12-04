@@ -602,8 +602,12 @@ class AppModel {
         peerAgents = peerAgents + (p.id to model)
     }
 
-    /** Design mockups: the computer on screen's agents, with no computer. */
-    internal fun devUseAgents(model: AgentsModel) { agents = model }
+    /** Design mockups: the computer on screen's agents, with no computer;
+     *  [asBackend]: its backend answers the pages too (a chat's transcript). */
+    internal fun devUseAgents(model: AgentsModel, asBackend: Boolean = false) {
+        agents = model
+        if (asBackend) backend = model.backend
+    }
 
     fun disconnect() {
         eventJob?.cancel(); eventJob = null
