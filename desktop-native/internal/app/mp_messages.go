@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/ledger"
 )
 
 // mpState is d4's motion bookkeeping (App.mp).
@@ -44,6 +45,33 @@ const (
 type mpEntry struct {
 	kind mpEntryKind
 	at   time.Time // the first frame that drew it (zero until then)
+	// An optimistic placeholder's thread and depth (depth -1: none), so
+	// the server's row claimed by position finds its entry (mpEntryOf).
+	thread string
+	depth  int
+}
+
+// sentEntry is the entry of the optimistic placeholder server row m took
+// the place of: by the optimisticId it echoes, else by the placeholder's
+// thread and depth, as the ledger's positional claim matches them.
+func (s *mpState) sentEntry(m *api.Message) *mpEntry {
+	if ledger.IsOptimistic(m.ID) || m.Role() != "user" {
+		return nil
+	}
+	if oid := m.Metadata.OptimisticID; oid != "" {
+		if e := s.entry[oid]; e != nil {
+			return e
+		}
+	}
+	if m.Metadata.Depth == nil {
+		return nil
+	}
+	for id, e := range s.entry {
+		if e.thread == m.ThreadID && e.depth == *m.Metadata.Depth && ledger.IsOptimistic(id) {
+			return e
+		}
+	}
+	return nil
 }
 
 type mpSmoking struct {
@@ -115,12 +143,35 @@ func mpSmoke(u float32) (op, y, sc, blur float32) {
 // mpEntryOf locks message m's entry kind the first time it is drawn, as
 // ChatMessageCard's useState initializer does: a message created in the
 // last 4s floats in; the chat side of the new-chat handshake only sheens.
+//
+// The motion belongs to the send, not to the id the row has at the moment:
+// a sent bubble is drawn first as its optimistic placeholder, and the
+// server's row that takes its place a moment later has a new id. Keyed by
+// id alone, that row was "first drawn" again, still inside the 4s window,
+// and floated in a second time right after the first had settled. Electron
+// kept one card across the swap by keying it on slotId (96b7f926c); the
+// native port keyed this map on the id and lost that. The server's row
+// echoes the placeholder's optimisticId (the ledger's exact claim), and a
+// row claimed by position (same depth, user) is found through the
+// placeholder's thread and depth: either way it takes the placeholder's
+// entry over, timing and all, so the swap draws nothing new.
 func (a *App) mpEntryOf(c *ui.Context, m *api.Message) *mpEntry {
 	s := a.mpS()
 	if e := s.entry[m.ID]; e != nil {
 		return e
 	}
+	if e := s.sentEntry(m); e != nil {
+		e.thread = "" // claimed: no later row takes it by position
+		s.entry[m.ID] = e
+		return e
+	}
 	e := &mpEntry{}
+	if ledger.IsOptimistic(m.ID) {
+		e.thread, e.depth = m.ThreadID, -1
+		if m.Metadata.Depth != nil {
+			e.depth = *m.Metadata.Depth
+		}
+	}
 	switch {
 	case msgMetaBool(m, "fromNewChatPreview"):
 		e.kind = mpEntrySheen
