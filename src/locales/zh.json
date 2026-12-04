@@ -1332,6 +1332,12 @@
             "herdrSkipPermissions": "新开 Claude Code 和 Codex 时跳过权限确认",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrEnabled": "使用 Herdr",
+            "use": {
+                "title": "使用",
+                "both": "Alma 和 Herdr",
+                "almaOnly": "仅 Alma",
+                "herdrOnly": "仅 Herdr"
+            },
             "confirmThreadDelete": "删除对话前先确认",
             "logs": "日志",
             "openLogFolder": "打开日志文件夹",
@@ -6621,6 +6627,7 @@
         "title": "统筹",
         "openPanel": "打开统筹",
         "mode": "统筹模式",
+        "unsupported": "这台电脑上的 Alma 还没有统筹模式。更新 Alma 后再试。",
         "newLead": "新建统筹",
         "placeholder": "说说目标，统筹会把它拆成几个线程",
         "threads_one": "{{count}} 个线程",

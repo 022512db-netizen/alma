@@ -380,6 +380,7 @@ var settingsDefaults = map[string]any{
 	"general.keepAwakeWhileAgentsWork": true, // ux22_awake.go: default on
 	"general.installAgentSkills":       true, // electron/herdr/send-skill.ts: default on
 	"general.herdrEnabled":             true, // hds_off.go: default on
+	"general.almaEnabled":              true, // hds_off.go: default on
 }
 
 // saveSettings writes the changed top-level sections back, and the main

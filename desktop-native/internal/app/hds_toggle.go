@@ -151,10 +151,17 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			// (Discord: Kayphoon). Kept while it is the side shown.
 			segs = segs[:2]
 		}
-		if !a.hdsHerdrOn() { // hds_off.go: Alma and Remote Desktop only
-			segs = append(segs[:1], segs[2:]...)
+		// hds_off.go: Use Alma only drops Herdr's tab, Herdr only Alma's.
+		almaOn, herdrOn := a.hdsAlmaOn(), a.hdsHerdrOn()
+		kept := segs[:0]
+		for _, d := range segs {
+			if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) {
+				continue
+			}
+			kept = append(kept, d)
 		}
-		if len(segs) < 2 { // Alma alone: nothing to switch to
+		segs = kept
+		if len(segs) < 2 { // one side alone: nothing to switch to
 			return
 		}
 		n := len(segs)

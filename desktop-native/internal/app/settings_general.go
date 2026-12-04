@@ -82,9 +82,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					T("settings.general.permissionRequest.highRiskOnly", "Ask only for high-risk commands"),
 					T("settings.generalShort.highRiskOnly", "Commands the tool model rates low or medium risk run without asking"), false)
 			}
-			// hds_off.go: off, Alma leaves Herdr alone (Discord: OverStep).
-			s.toggleRow(c, p, "settings-general-herdr", "general.herdrEnabled",
-				T("settings.general.herdrEnabled", "Use Herdr"), "", false)
+			a.hdsModeRow(c, p) // hds_off.go: Alma and Herdr, Alma only, Herdr only
 			if s.on("general.herdrEnabled") {
 				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
 					T("settings.general.herdrSkipPermissions", "Start Claude Code and Codex without permission prompts"), "", false)

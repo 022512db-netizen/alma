@@ -1332,6 +1332,12 @@
             "herdrSkipPermissions": "新开 Claude Code 和 Codex 时跳过权限确认",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrEnabled": "使用 Herdr",
+            "use": {
+                "title": "使用",
+                "both": "Alma 和 Herdr",
+                "almaOnly": "仅 Alma",
+                "herdrOnly": "仅 Herdr"
+            },
             "confirmThreadDelete": "删除对话前先确认",
             "logs": "日志",
             "openLogFolder": "打开日志文件夹",

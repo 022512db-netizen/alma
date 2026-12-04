@@ -296,7 +296,10 @@ func (a *App) hdsBadge(n int) {
 // only working stays out of it, as it does out of the sidebar's list
 // (ux_inbox.go). Run each frame; it sets the badge only on a change.
 func (a *App) hdsBadgeSync() {
-	n := hdsWaitingThreads(a)
+	n := 0
+	if a.hdsAlmaOn() { // hds_off.go: Herdr only leaves Alma's threads out
+		n = hdsWaitingThreads(a)
+	}
 	if a.hdsHerdrOn() {
 		n += a.hds.herdrBadge
 	}
@@ -480,7 +483,22 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyA) || (ui.Cmd != ui.Ctrl && c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA)) {
+	cmdShiftA := c.Shortcut(ui.Cmd|ui.Shift, ui.KeyA) || (ui.Cmd != ui.Ctrl && c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA))
+	if !a.hdsAlmaOn() { // hds_off.go: Herdr only
+		switch {
+		case hdsAlmaRoute(route):
+			// In place of the Alma page, not after it: Back does not
+			// return to it (routeAlive skips Alma's while it is off).
+			r.hdsReplace(r.hdsSidePath(true))
+		case !cmdShiftA:
+		case hdsOnScreen(route):
+			r.navigate(r.hdsSidePath(true))
+		case r.hdsHasOtherComputer():
+			r.navigate(r.hdsScreenPath())
+		}
+		return
+	}
+	if cmdShiftA {
 		if agents {
 			a.navigate(a.hdsSidePath(false))
 		} else {

@@ -72,3 +72,129 @@ func TestHdsOffKeepsBoards(t *testing.T) {
 		t.Error("Boards with Herdr on is not beside the herdr sidebar")
 	}
 }
+
+// Use: Herdr only (X: @MINGIEGIE1) is general.almaEnabled false. Alma is
+// on by default, and kept when a settings file has both sides off.
+func TestHdsAlmaOnSetting(t *testing.T) {
+	a := &App{}
+	if !a.hdsAlmaOn() {
+		t.Error("no settings: Alma off")
+	}
+	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": false}}
+	if a.hdsAlmaOn() || !a.hdsHerdrOn() {
+		t.Error("almaEnabled false: not Herdr only")
+	}
+	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": false, "herdrEnabled": false}}
+	if !a.hdsAlmaOn() {
+		t.Error("both off: Alma off as well, nothing left to show")
+	}
+	if settingsDefaults["general.almaEnabled"] != true {
+		t.Error("general.almaEnabled has no default of on")
+	}
+}
+
+// The one choice in Settings sets the two switches, and reads back as
+// itself; no choice turns both off.
+func TestHdsModeChoice(t *testing.T) {
+	for _, m := range []string{hdsModeBoth, hdsModeAlma, hdsModeHerdr} {
+		almaOn, herdrOn := hdsModeSettings(m)
+		if !almaOn && !herdrOn {
+			t.Errorf("%s turns both off", m)
+		}
+		if got := hdsMode(almaOn, herdrOn); got != m {
+			t.Errorf("%s reads back as %s", m, got)
+		}
+	}
+	if hdsMode(false, false) != hdsModeAlma {
+		t.Error("both off does not read as Alma only")
+	}
+}
+
+// Herdr only: the toggle has no Alma tab. With Remote Desktop's side shown
+// it is Herdr and Desktop; on Herdr's with only this computer there is
+// nothing to switch to, so no toggle.
+func TestHdsHerdrOnlyToggle(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": false}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		pl := a.palette(c)
+		ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+	}, 280, 60)
+	a.navigate(herdr.ScreenRoute(herdr.LocalHostID))
+	for range 4 {
+		tt.Frame()
+	}
+	if _, ok := tt.Find("Alma"); ok {
+		t.Errorf("an Alma tab with Herdr only; texts %v", tt.Texts())
+	}
+	for _, s := range []string{"Herdr", "Desktop"} {
+		if _, ok := tt.Find(s); !ok {
+			t.Errorf("no %s tab; texts %v", s, tt.Texts())
+		}
+	}
+	a.navigate("/agents")
+	for range 4 {
+		tt.Frame()
+	}
+	if _, ok := tt.Find("Herdr"); ok {
+		t.Errorf("a toggle with Herdr alone; texts %v", tt.Texts())
+	}
+}
+
+// Herdr only: the window opens on Herdr, an Alma route goes to Herdr's
+// side without leaving Back a way to it, Boards and Remote Desktop stay,
+// and ⌘⇧A goes from Remote Desktop to Herdr and otherwise stays.
+func TestHdsHerdrOnlyRoutes(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": false}}
+	tt := ui.NewTester(func(c *ui.Context) { a.hdsShortcuts(c) }, 200, 100)
+	tt.Frame()
+	if a.cvRoute() != "/agents" {
+		t.Fatalf("opened on %q, not Herdr", a.cvRoute())
+	}
+	if a.canGoBack() {
+		t.Error("Back leads to Alma's new chat")
+	}
+	a.navigate(bdRoute)
+	tt.Frame()
+	if a.cvRoute() != bdRoute || !a.hdsOn() {
+		t.Fatalf("Boards went to %q", a.cvRoute())
+	}
+	a.navigate("") // a menu's New Chat
+	tt.Frame()
+	if r := a.cvRoute(); r != bdRoute {
+		t.Errorf("an Alma route went to %q, not Herdr's last page", r)
+	}
+	a.navigate("/agents")
+	tt.Frame()
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
+	tt.Frame()
+	if r := a.cvRoute(); r != "/agents" {
+		t.Errorf("⌘⇧A with only this computer went to %q", r)
+	}
+	scr := herdr.ScreenRoute(herdr.LocalHostID)
+	a.navigate(scr)
+	tt.Frame()
+	if a.cvRoute() != scr {
+		t.Fatalf("Remote Desktop went to %q", a.cvRoute())
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
+	tt.Frame()
+	if r := a.cvRoute(); r != "/agents" {
+		t.Errorf("⌘⇧A on Remote Desktop went to %q, not Herdr", r)
+	}
+	a.settingsTree = map[string]any{}
+	a.navigate("")
+	tt.Frame()
+	if a.cvRoute() != "" {
+		t.Errorf("Alma and Herdr: the new chat went to %q", a.cvRoute())
+	}
+}

@@ -1433,6 +1433,12 @@
             "herdrSkipPermissions": "Claude Code と Codex を権限確認なしで起動",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
             "herdrEnabled": "Herdr を使う",
+            "use": {
+                "title": "使用",
+                "both": "Alma と Herdr",
+                "almaOnly": "Alma のみ",
+                "herdrOnly": "Herdr のみ"
+            },
             "confirmThreadDelete": "会話を削除する前に確認する",
             "logs": "ログ",
             "openLogFolder": "ログフォルダを開く",
@@ -6571,6 +6577,7 @@
         "title": "リード",
         "openPanel": "リードを開く",
         "mode": "リードモード",
+        "unsupported": "このコンピュータの Alma にはまだ Lead がありません。アップデートしてからもう一度お試しください。",
         "newLead": "新しいリード",
         "placeholder": "目標を書いてください。リードがスレッドに分けて進めます",
         "threads_one": "{{count}} スレッド",

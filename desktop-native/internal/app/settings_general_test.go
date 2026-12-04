@@ -30,6 +30,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"ambient", "settings-general-ambient-mode", ""},
 	{"title instructions", "settings-general-title-instructions", ""},
 	{"auto-approve", "settings-general-permissions", ""},
+	{"herdr only", "settings-general-herdr", ""},
 	{"notify when", "settings-general-herdr-notifications", ""},
 	{"notification sound", "settings-general-notification-sound", ""},
 	{"analytics", "settings-general-analytics", ""},

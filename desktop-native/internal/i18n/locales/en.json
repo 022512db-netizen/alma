@@ -1333,6 +1333,12 @@
             "herdrSkipPermissions": "Start Claude Code and Codex without permission prompts",
             "installAgentSkills": "Install Alma's skills for coding agents",
             "herdrEnabled": "Use Herdr",
+            "use": {
+                "title": "Use",
+                "both": "Alma and Herdr",
+                "almaOnly": "Alma only",
+                "herdrOnly": "Herdr only"
+            },
             "confirmThreadDelete": "Ask before deleting a chat",
             "logs": "Logs",
             "openLogFolder": "Open Log Folder",
