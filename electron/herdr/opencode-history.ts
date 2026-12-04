@@ -317,9 +317,12 @@ export function opencodeLines(db: string, id: string): OpencodeLine[] | null {
 /**
  * The session OpenCode most recently worked on in `cwd`: for a pane whose
  * OpenCode doesn't report its session to herdr (no herdr plugin). Sessions
- * of subagents and archived ones are left out.
+ * of subagents and archived ones are left out, and so are those last
+ * worked on before `since` (ms): a tab just opened is not the session its
+ * folder had before it, so a new OpenCode shows no chat of its own until
+ * its first message, not the last one's (Discord: treeMan).
  */
-export function opencodeSessionIn(db: string, cwd: string, platform: NodeJS.Platform = process.platform): string | null {
+export function opencodeSessionIn(db: string, cwd: string, platform: NodeJS.Platform = process.platform, since = 0): string | null {
     if (!cwd) return null;
     const conn = open(db);
     if (!conn) return null;
@@ -334,8 +337,8 @@ export function opencodeSessionIn(db: string, cwd: string, platform: NodeJS.Plat
         const latest = (table: string) =>
             hasTable(conn, table)
                 ? (conn
-                      .prepare(`SELECT id, time_updated AS t FROM ${table} WHERE ${where} AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT 1`)
-                      .get(dir) as { id: string; t: number } | undefined)
+                      .prepare(`SELECT id, time_updated AS t FROM ${table} WHERE ${where} AND parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC LIMIT 1`)
+                      .get(dir, since) as { id: string; t: number } | undefined)
                 : undefined;
         const v2 = latest('session_v2');
         const v1 = latest('session');
@@ -356,17 +359,68 @@ export function opencodeCopiesDir(): string {
 /** The database's state each copy was last brought up to, by file. */
 const stamps = new Map<string, string>();
 
+/** A connection held open on each database, asked only whether another has written to it since. */
+const watchers = new Map<string, Database.Database>();
+
+/**
+ * SQLite's own count of the writes other connections made, as one held
+ * connection sees it (`PRAGMA data_version`). The files' times and sizes
+ * alone may not move with a write: the WAL OpenCode reuses from its start
+ * after a checkpoint keeps its size, and a time can lag the write.
+ */
+function dataVersion(db: string): string {
+    let c = watchers.get(db);
+    if (!c) {
+        const opened = open(db);
+        if (!opened) return '-';
+        c = opened;
+        watchers.set(db, c);
+        if (watchers.size > 8) {
+            const [first, old] = watchers.entries().next().value as [string, Database.Database];
+            watchers.delete(first);
+            try {
+                old.close();
+            } catch {
+                /* closed */
+            }
+        }
+    }
+    try {
+        return String(c.pragma('data_version', { simple: true }));
+    } catch {
+        watchers.delete(db);
+        try {
+            c.close();
+        } catch {
+            /* closed */
+        }
+        return '-';
+    }
+}
+
 function dbStamp(db: string): string | null {
     const st = (f: string) => {
         try {
             const s = fs.statSync(f);
-            return `${s.mtimeMs}:${s.size}`;
+            return `${s.ino}:${s.mtimeMs}:${s.size}`;
         } catch {
             return '-';
         }
     };
     const main = st(db);
-    return main === '-' ? null : `${main}/${st(`${db}-wal`)}`;
+    if (main === '-') {
+        const c = watchers.get(db);
+        if (c) {
+            watchers.delete(db);
+            try {
+                c.close();
+            } catch {
+                /* closed */
+            }
+        }
+        return null;
+    }
+    return `${main}/${st(`${db}-wal`)}/${dataVersion(db)}`;
 }
 
 /** What each copy has, by file: its size when last seen and the keys of its lines. */
@@ -451,14 +505,45 @@ export function opencodeWinDir(cwd: string): string {
 const inDir = new Map<string, { stamp: string; id: string | null }>();
 
 /** `opencodeSessionIn`, read again only when the database has changed. */
-export function opencodeSessionFor(cwd: string, db = opencodeDb()): string | null {
+export function opencodeSessionFor(cwd: string, since = 0, db = opencodeDb()): string | null {
     if (!cwd) return null;
     const stamp = dbStamp(db);
     if (stamp === null) return null;
-    const known = inDir.get(cwd);
+    const key = `${db}\0${cwd}\0${since}`;
+    const known = inDir.get(key);
     if (known?.stamp === stamp) return known.id;
-    const id = opencodeSessionIn(db, cwd);
-    inDir.set(cwd, { stamp, id });
+    const id = opencodeSessionIn(db, cwd, process.platform, since);
+    inDir.set(key, { stamp, id });
     if (inDir.size > 64) inDir.delete(inDir.keys().next().value as string);
     return id;
+}
+
+/**
+ * When each pane's OpenCode was first seen: the fence `opencodeSessionFor`
+ * reads a pane's session after. A pane already running OpenCode when Alma
+ * started (seen within `settle` of it) has no fence: its session may be
+ * one it resumed and has not written to since.
+ */
+export class OpencodeTabStarts {
+    private readonly seen = new Map<string, number>();
+    constructor(
+        private readonly born = Date.now(),
+        private readonly settle = 15_000,
+        private readonly slack = 2_000
+    ) {}
+
+    /** The fence for a pane, in ms; 0 when it isn't OpenCode's (its next OpenCode starts afresh). */
+    since(paneId: string, agent: string | null | undefined, now = Date.now()): number {
+        if (agent !== 'opencode') {
+            this.seen.delete(paneId);
+            return 0;
+        }
+        let t = this.seen.get(paneId);
+        if (t === undefined) {
+            t = now - this.born < this.settle ? 0 : now - this.slack;
+            this.seen.set(paneId, t);
+            if (this.seen.size > 256) this.seen.delete(this.seen.keys().next().value as string);
+        }
+        return t;
+    }
 }

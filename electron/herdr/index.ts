@@ -31,7 +31,7 @@ import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-s
 import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
-import { opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
+import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
@@ -582,6 +582,8 @@ export class HerdrService {
     private readonly transportRetries = new HerdrTransportRetries();
     private readonly transportRetryTimers = new Map<string, NodeJS.Timeout>();
     private followedTimer: NodeJS.Timeout | null = null;
+    /** When each pane's OpenCode started: its session is one worked on since (opencode-history.ts). */
+    private readonly opencodeStarts = new OpencodeTabStarts();
 
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
@@ -659,10 +661,12 @@ export class HerdrService {
             const found = pane.agent === 'agy' ? this.agy.get(id) : undefined;
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
             // OpenCode without herdr's plugin reports no session: the one it
-            // last worked on in the pane's folder.
+            // last worked on in the pane's folder since the pane's OpenCode
+            // started, not the folder's session from before it.
+            const ocSince = this.opencodeStarts.since(id, pane.agent);
             const oc =
                 pane.agent === 'opencode' && !this.remoteAddress(id) && !(pane as unknown as PaneSession).agent_session?.value
-                    ? opencodeSessionFor(((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '')
+                    ? opencodeSessionFor(((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '', ocSince)
                     : null;
             // agy's question (its ask_question tool) is in its transcript
             // only; neither herdr knows it (see agyAsks).

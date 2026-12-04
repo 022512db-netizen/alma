@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionIn, opencodeTool, opencodeWinDir } from './opencode-history';
+import { OpencodeTabStarts, isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionFor, opencodeSessionIn, opencodeTool, opencodeWinDir } from './opencode-history';
 import { HerdrTranscript } from './transcript';
 
 const dirs: string[] = [];
@@ -186,6 +186,52 @@ describe('opencode history', () => {
         expect(opencodeSessionIn(d.db, '/work/elsewhere')).toBeNull();
         expect(opencodeHistoryCopy('ses_missing', d.db, path.join(dir, 'copies'))).toBeNull();
         expect(opencodeHistoryCopy('../x', d.db, path.join(dir, 'copies'))).toBeNull();
+    });
+
+    it("a tab just opened is not its folder's last session (Discord: treeMan)", () => {
+        const dir = tmp();
+        const d = v2Db(dir);
+        // ses_newer was last worked on at 5: a tab started at 3 may be on it, one started at 6 is not.
+        expect(opencodeSessionIn(d.db, '/work/probe', process.platform, 3)).toBe('ses_newer');
+        expect(opencodeSessionIn(d.db, '/work/probe', process.platform, 6)).toBeNull();
+        expect(opencodeSessionFor('/work/probe', 6, d.db)).toBeNull();
+        // Its first message makes its session, which it then reads.
+        const w = new Database(d.db);
+        w.prepare('INSERT INTO session_v2 VALUES (?, NULL, ?, 8, NULL)').run('ses_fresh', '/work/probe');
+        w.close();
+        expect(opencodeSessionFor('/work/probe', 6, d.db)).toBe('ses_fresh');
+        expect(opencodeSessionFor('/work/probe', 0, d.db)).toBe('ses_fresh');
+
+        const starts = new OpencodeTabStarts(1_000, 15_000, 2_000);
+        // Already running when Alma started: no fence.
+        expect(starts.since('p1', 'opencode', 5_000)).toBe(0);
+        // Started later: its first sighting, less a little, and the same after.
+        expect(starts.since('p2', 'opencode', 60_000)).toBe(58_000);
+        expect(starts.since('p2', 'opencode', 90_000)).toBe(58_000);
+        // OpenCode quit and started again in the pane: a new fence.
+        expect(starts.since('p2', null, 91_000)).toBe(0);
+        expect(starts.since('p2', 'opencode', 95_000)).toBe(93_000);
+    });
+
+    it("sees a write that left the database's time and size as they were", () => {
+        const dir = tmp();
+        const d = v2Db(dir);
+        const copies = path.join(dir, 'copies');
+        d.add('msg_u', 'user', 4, user);
+        const running = { time: { created: 1796401629419 }, content: [{ type: 'text', text: 'Wrot' }] };
+        d.add('msg_a', 'assistant', 7, running);
+        const size = fs.statSync(d.db).size;
+        fs.utimesSync(d.db, 1_000, 1_000);
+        const file = opencodeHistoryCopy(SES, d.db, copies)!;
+        expect(items(file).map(i => i.kind)).toEqual(['user']);
+        d.update('msg_a', { ...running, time: { created: 1796401629419, completed: 1796401632852 } });
+        fs.utimesSync(d.db, 1_000, 1_000);
+        expect(fs.statSync(d.db).size).toBe(size);
+        expect(opencodeHistoryCopy(SES, d.db, copies)).toBe(file);
+        expect(items(file).map(i => [i.kind, i.text])).toEqual([
+            ['user', user.text],
+            ['assistant', 'Wrot'],
+        ]);
     });
 
     it('finds a Windows folder however herdr writes it (Discord: treeMan)', () => {
