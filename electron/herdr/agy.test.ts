@@ -131,6 +131,44 @@ describe('agy transcripts', () => {
         expect(items.filter(i => i.tool).every(i => !i.tool!.done)).toBe(true);
     });
 
+    describe('a question agy asks (X: @deyun_ma)', () => {
+        // As agy 1.x writes it: the questions are one JSON text, the answers "A<n>: …".
+        const questions = [
+            { is_multi_select: false, options: ['(Recommended) 保留 2 位小数', '保留 4 位小数'], question: '计算结果希望保留多少精度？' },
+            { is_multi_select: false, options: ['纯文本', 'JSON'], question: '结果希望使用哪种输出格式？' },
+        ];
+        const ask = step(1, 'PLANNER_RESPONSE', { thinking: 'Ask first.', tool_calls: [{ name: 'ask_question', args: { questions: JSON.stringify(questions) } }] });
+        const answer = (a1: string, a2: string) =>
+            step(2, 'GENERIC', {
+                content: `Created At: 2026-12-03T21:15:07+08:00\nCompleted At: 2026-12-03T21:15:07+08:00\nCreated At: 2026-12-03T21:15:07+08:00\nCompleted At: 2026-12-03T21:15:07+08:00\nA1: ${a1}\nA2: ${a2}`,
+            });
+
+        it('is a question the clients draw, waiting until it is answered', () => {
+            const t = write(tmp(), USER, ask);
+            const call = t.readBefore(-1, 100).items.find(i => i.tool)!.tool!;
+            expect(call.name).toBe('ask_user_question');
+            expect(call.done).toBe(false);
+            expect(call.input).toEqual({
+                questions: [
+                    { question: '计算结果希望保留多少精度？', options: [{ label: '(Recommended) 保留 2 位小数' }, { label: '保留 4 位小数' }], multiSelect: false },
+                    { question: '结果希望使用哪种输出格式？', options: [{ label: '纯文本' }, { label: 'JSON' }], multiSelect: false },
+                ],
+            });
+        });
+
+        it("reads its answers in Claude Code's words, a skipped one left out", () => {
+            const both = write(tmp(), USER, ask, answer('精度要 6 位小数', 'JSON')).readBefore(-1, 100).items.find(i => i.tool)!.tool!;
+            expect(both.done).toBe(true);
+            expect(both.result).toBe(
+                'Your questions have been answered: "计算结果希望保留多少精度？"="精度要 6 位小数", "结果希望使用哪种输出格式？"="JSON". You can now continue with these answers in mind.'
+            );
+            const one = write(tmp(), USER, ask, answer('User Skipped', 'JSON')).readBefore(-1, 100).items.find(i => i.tool)!.tool!;
+            expect(one.result).toBe('Your questions have been answered: "结果希望使用哪种输出格式？"="JSON". You can now continue with these answers in mind.');
+            const none = write(tmp(), USER, ask, answer('User Skipped', 'User Skipped')).readBefore(-1, 100).items.find(i => i.tool)!.tool!;
+            expect(none.result).toBe('The user did not answer the questions.');
+        });
+    });
+
     describe('a step agy cut short in its compact transcript (Discord: xiaochoupi)', () => {
         const report = '# 财务报告\n\n' + Array.from({ length: 40 }, (_, i) => `| 项目 ${i} | ${i * 100} | ${i}% |`).join('\n');
         const cutReport = report.slice(0, 200) + '\n<truncated 9000 bytes>';

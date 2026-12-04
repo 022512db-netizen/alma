@@ -150,6 +150,10 @@ describe('coreSnapshot', () => {
         // Amp from npm: node runs its package's script; its own installer leaves an `amp` binary.
         expect(coreAgentOf(fg(['node', '/opt/homebrew/lib/node_modules/@sourcegraph/amp/dist/main.js']))).toBe('amp');
         expect(coreAgentOf(fg(['/Users/u/.amp/bin/amp']))).toBe('amp');
+        // Devin's CLI: its installer links ~/.local/bin/devin to a versioned binary (X: @deyun_ma).
+        expect(coreAgentOf(fg(['/Users/u/.local/share/devin/cli/_versions/2026.12.1/bin/devin']))).toBe('devin');
+        expect(coreAgentOf(fg(['devin', '--continue']))).toBe('devin');
+        expect(coreAgentOf(fg(['C:\\Users\\u\\AppData\\Local\\devin\\bin\\devin.exe']))).toBe('devin');
         expect(coreAgentOf(fg(['pnpm', 'dlx', '@openai/codex']))).toBe('codex');
         expect(coreAgentOf(fg(['bunx', '@mariozechner/pi-coding-agent']))).toBe('pi');
         expect(coreAgentOf(fg(['npx', '@earendil-works/pi-coding-agent@latest']))).toBe('pi');

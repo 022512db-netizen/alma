@@ -56,6 +56,7 @@ val HerdrPane.agentName: String
         "omp" -> "omp"
         "amp" -> "Amp"
         "opencode" -> "OpenCode"
+        "devin" -> "Devin"
         "agy" -> "Antigravity"
         null -> "the agent"
         else -> capitalized(a)

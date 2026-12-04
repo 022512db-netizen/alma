@@ -185,6 +185,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "agy": "Antigravity"
         case "amp": "Amp"
         case "opencode": "OpenCode"
+        case "devin": "Devin"
         case let other?: other.capitalized
         case nil: String(localized: "the agent")
         }
@@ -896,6 +897,8 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case amp
     /// OpenCode: shown as its terminal, Alma reads no transcript of it.
     case opencode
+    /// Cognition's Devin CLI: shown as its terminal, Alma reads no transcript of it.
+    case devin
     /// Antigravity's CLI: shown as its terminal, Alma reads no transcript of it.
     case agy
 
@@ -909,6 +912,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .omp: "omp"
         case .amp: "Amp"
         case .opencode: "OpenCode"
+        case .devin: "Devin"
         case .agy: "Antigravity"
         }
     }
@@ -921,6 +925,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .pi, .omp: "AgentPi"
         case .amp: "AgentAmp"
         case .opencode: "AgentOpenCode"
+        case .devin: "AgentDevin"
         case .agy: "AgentAgy"
         }
     }

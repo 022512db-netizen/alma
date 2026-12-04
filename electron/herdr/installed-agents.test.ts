@@ -23,11 +23,12 @@ function binDir(names: string[], mode = 0o755): string {
 describe('installed herdr agents', () => {
     it.skipIf(process.platform === 'win32')('finds only the commands present in PATH', () => {
         const a = binDir(['claude', 'codex']);
-        const b = binDir(['amp']);
+        const b = binDir(['amp', 'devin']);
         const found = agentsOnPath([a, b].join(path.delimiter));
         expect(found.has('claude')).toBe(true);
         expect(found.has('codex')).toBe(true);
         expect(found.has('amp')).toBe(true);
+        expect(found.has('devin')).toBe(true);
         expect(found.has('pi')).toBe(false);
         expect(found.has('omp')).toBe(false);
     });

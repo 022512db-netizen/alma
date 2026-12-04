@@ -21,7 +21,7 @@ import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from '
 import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
-import { claudeTurn, piTurn, piTurnRuns, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { agyAsks, claudeTurn, piTurn, piTurnRuns, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
@@ -650,18 +650,28 @@ export class HerdrService {
             const claudeAsks = this.asksPerson(p);
             // pi says it is working while its approval ("→ Yes / No") is up.
             const piAsks = this.piAsksOnScreen(id, p);
-            const asks = (claudeAsks || piAsks) && p.agent_status !== 'blocked';
-            // herdr may have dropped pi's or omp's own "working" (see piTurnRuns).
-            const runs = !asks && this.piRunsByTranscript(id, p);
-            // What a blocked agent waits for: an answer to its question, or
-            // leave to go on. herdr-core panes say so in their snapshot.
-            const kind = !isCoreId(id) && (asks || p.agent_status === 'blocked') ? (claudeAsks ? 'ask' : 'approve') : undefined;
             // agy reports its session to herdr only through herdr's optional
             // hook, and that report outlives the conversation (it is kept
             // across restarts and a /new). The lock its process holds now is
             // the truth; a guess from the pane's folder only fills a gap.
             const found = pane.agent === 'agy' ? this.agy.get(id) : undefined;
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
+            // agy's question (its ask_question tool) is in its transcript
+            // only; neither herdr knows it (see agyAsks).
+            const agyAsking = this.agyAsksPerson(id, p, agy ?? p.agent_session?.value);
+            const asks = (claudeAsks || piAsks || agyAsking) && p.agent_status !== 'blocked';
+            // herdr may have dropped pi's or omp's own "working" (see piTurnRuns).
+            const runs = !asks && this.piRunsByTranscript(id, p);
+            // What a blocked agent waits for: an answer to its question, or
+            // leave to go on. herdr-core panes say so in their snapshot,
+            // except for agy's question, which hc doesn't know either.
+            const kind = agyAsking
+                ? 'ask'
+                : !isCoreId(id) && (asks || p.agent_status === 'blocked')
+                  ? claudeAsks
+                      ? 'ask'
+                      : 'approve'
+                  : undefined;
             // omp's chat opens as pi's (see ompSessionAsPi).
             const omp = agy ? null : ompSessionAsPi((pane as unknown as PaneSession).agent_session);
             // omp's terminal title as pi's, which the clients read (ompTitle).
@@ -1429,6 +1439,42 @@ export class HerdrService {
         const asks = claudeTurn(tailLines(known.file))?.asks === true;
         this.claudeTurns.set(known.file, { mtime, asks });
         return asks;
+    }
+
+    /** agy transcripts as last read, by pane, for agyAsksPerson. */
+    private readonly agyTurns = new Map<string, { session: string; file: string | null; at: number; mtime: number; size: number; asks: boolean }>();
+
+    /**
+     * Whether an agy pane on this computer waits on an answer to the
+     * question it asked (agyAsks). The transcript is read again only when it
+     * changes; the hub's poll looks every 2 s.
+     */
+    private agyAsksPerson(id: string, p: PaneSession, session: string | undefined): boolean {
+        if (p.agent !== 'agy' || !session || this.remoteAddress(id)) {
+            this.agyTurns.delete(id);
+            return false;
+        }
+        const now = Date.now();
+        let e = this.agyTurns.get(id);
+        // A conversation's transcript appears with its first step.
+        if (!e || e.session !== session || (!e.file && now - e.at > 5_000)) {
+            e = { session, file: findAgyTranscript(session), at: now, mtime: 0, size: -1, asks: false };
+            this.agyTurns.set(id, e);
+        }
+        if (!e.file) return false;
+        let st: fs.Stats;
+        try {
+            st = fs.statSync(e.file);
+        } catch {
+            e.file = null;
+            return false;
+        }
+        if (st.mtimeMs !== e.mtime || st.size !== e.size) {
+            e.mtime = st.mtimeMs;
+            e.size = st.size;
+            e.asks = agyAsks(tailLines(e.file));
+        }
+        return e.asks;
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */

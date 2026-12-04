@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, showsChoice, tailLines, waitsOnPerson } from './core-status';
+import { agyAsks, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, showsChoice, tailLines, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -137,6 +137,35 @@ describe('piTurn', () => {
         expect(piTurn(j(m('user'), m('assistant', 'toolUse')))).toEqual({ state: 'working', toolPending: true });
         expect(piTurn(j(m('user'), m('assistant', 'toolUse'), m('toolResult')))).toEqual({ state: 'working', toolPending: false });
         for (const r of ['stop', 'aborted', 'error', 'length']) expect(piTurn(j(m('user'), m('assistant', r)))?.state).toBe('done');
+    });
+});
+
+describe('agyAsks', () => {
+    const step = (step_index: number, type: string, more: object = {}) => ({ step_index, type, ...more });
+    const call = (name: string) => ({ name, args: {} });
+    const ask = step(1, 'PLANNER_RESPONSE', { tool_calls: [call('ask_question')] });
+
+    it('waits on the person from the question until its answer (X: @deyun_ma)', () => {
+        expect(agyAsks([])).toBe(false);
+        expect(agyAsks(j(step(0, 'USER_INPUT'), ask))).toBe(true);
+        expect(agyAsks(j(step(0, 'USER_INPUT'), ask, step(2, 'GENERIC', { content: 'A1: JSON' })))).toBe(false);
+        expect(agyAsks(j(step(0, 'USER_INPUT'), ask, step(2, 'GENERIC'), step(3, 'PLANNER_RESPONSE', { content: 'ok' })))).toBe(false);
+        // Asked after another call: that one's result alone isn't the answer.
+        const second = step(1, 'PLANNER_RESPONSE', { tool_calls: [call('view_file'), call('ask_question')] });
+        expect(agyAsks(j(step(0, 'USER_INPUT'), second, step(2, 'GENERIC')))).toBe(true);
+        expect(agyAsks(j(step(0, 'USER_INPUT'), second, step(2, 'GENERIC'), step(3, 'GENERIC')))).toBe(false);
+        // Other tools waiting are no question.
+        expect(agyAsks(j(step(0, 'USER_INPUT'), step(1, 'PLANNER_RESPONSE', { tool_calls: [call('run_command')] })))).toBe(false);
+        // A new prompt, or an error, ends it.
+        expect(agyAsks(j(ask, step(2, 'USER_INPUT')))).toBe(false);
+        expect(agyAsks(j(ask, step(2, 'ERROR_MESSAGE')))).toBe(false);
+    });
+
+    it('reads the branch a rewind went on with', () => {
+        // Rewound to before the question: the steps from 1 on started again.
+        expect(agyAsks(j(step(0, 'USER_INPUT'), ask, step(1, 'PLANNER_RESPONSE', { content: 'again' })))).toBe(false);
+        // The question asked again on the new branch.
+        expect(agyAsks(j(step(0, 'USER_INPUT'), step(1, 'PLANNER_RESPONSE'), step(2, 'GENERIC'), step(1, 'PLANNER_RESPONSE', { tool_calls: [call('ask_question')] })))).toBe(true);
     });
 });
 

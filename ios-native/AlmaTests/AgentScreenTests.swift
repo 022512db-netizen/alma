@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Alma
 
@@ -690,6 +691,18 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(named?.canRestart, true)
         XCTAssertEqual(named?.agentName, "omp")
         XCTAssertEqual(named?.commandShowsOnScreen("/model"), true)
+    }
+
+    /// Devin's CLI is in the new-tab menu with its mark, and opens as its
+    /// terminal: Alma reads no transcript of it (X: @deyun_ma).
+    func testDevinIsKnownByName() {
+        XCTAssertEqual(AgentKind(rawValue: "devin"), .devin)
+        XCTAssertEqual(AgentKind.devin.title, "Devin")
+        XCTAssertEqual(AgentKind.devin.image, "AgentDevin")
+        XCTAssertNotNil(UIImage(named: AgentKind.devin.image))
+        XCTAssertNotNil(UIImage(named: AgentKind.devin.menuImage))
+        XCTAssertEqual(pane(#","agent":"devin""#)?.opensInChat, false)
+        XCTAssertEqual(pane(#","agent":"devin""#)?.agentName, "Devin")
     }
 }
 

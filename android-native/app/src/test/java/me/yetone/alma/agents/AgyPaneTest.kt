@@ -15,9 +15,18 @@ class AgyPaneTest {
 
     @Test fun newTabListsEveryAgentTheComputerStarts() {
         // desktop-native/internal/herdr/types.go AgentKinds, in its order.
-        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "agy"), AgentKind.entries.map { it.raw })
+        assertEquals(listOf("claude", "codex", "pi", "omp", "amp", "opencode", "devin", "agy"), AgentKind.entries.map { it.raw })
         assertEquals(AgentKind.Agy, AgentKind.of("agy"))
         assertEquals("Antigravity", AgentKind.Agy.title)
+    }
+
+    /** Devin's CLI is named and marked like Amp: its terminal, no chat (X: @deyun_ma). */
+    @Test fun devinIsKnownByName() {
+        assertEquals(AgentKind.Devin, AgentKind.of("devin"))
+        assertEquals("Devin", AgentKind.Devin.title)
+        val devin = pane(""","agent":"devin"""")
+        assertFalse(devin.opensInChat)
+        assertEquals("Devin", devin.agentName)
     }
 
     @Test fun agyOpensAsAChat() {

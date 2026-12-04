@@ -1,7 +1,7 @@
 // Which agents a new herdr tab can start on this computer: the kinds whose
 // command a terminal here would find. The New Tab menus (desktop, iOS,
-// Android) list only these, so pi, omp or Amp don't show for someone who
-// never installed them (Discord: flyingcrp).
+// Android) list only these, so pi, omp, Amp or Devin don't show for
+// someone who never installed them (Discord: flyingcrp).
 //
 // herdr types the agent's command into the user's shell, so the shell's
 // own PATH is the one that counts: a login + interactive shell answers
@@ -17,7 +17,7 @@ import path from 'path';
 import { augmentedAcpPath, defaultAgyBinaryPath } from '../acp-launch';
 
 /** Every kind a herdr tab can start, in menu order (desktop-native herdr.AgentKinds). */
-export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'agy'] as const;
+export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy'] as const;
 
 const TTL_MS = 60_000;
 const SHELL_TIMEOUT_MS = 6_000;

@@ -746,6 +746,8 @@ enum class AgentKind(val raw: String) {
     Amp("amp"),
     /** OpenCode: shown as its terminal, Alma reads no transcript of it. */
     OpenCode("opencode"),
+    /** Cognition's Devin CLI: shown as its terminal, Alma reads no transcript of it. */
+    Devin("devin"),
     /** Antigravity's CLI: its chat is read from the transcript of the
      *  conversation the computer finds by the lock agy holds. */
     Agy("agy");
@@ -760,6 +762,7 @@ enum class AgentKind(val raw: String) {
             Omp -> "omp"
             Amp -> "Amp"
             OpenCode -> "OpenCode"
+            Devin -> "Devin"
             Agy -> "Antigravity"
         }
 
@@ -771,6 +774,7 @@ enum class AgentKind(val raw: String) {
             Pi, Omp -> "AgentPi"
             Amp -> "AgentAmp"
             OpenCode -> "AgentOpenCode"
+            Devin -> "AgentDevin"
             Agy -> "AgentAgy"
         }
 
@@ -782,6 +786,7 @@ enum class AgentKind(val raw: String) {
             Pi, Omp -> me.yetone.alma.R.drawable.agent_pi
             Amp -> me.yetone.alma.R.drawable.agent_amp
             OpenCode -> me.yetone.alma.R.drawable.agent_opencode
+            Devin -> me.yetone.alma.R.drawable.agent_devin
             Agy -> me.yetone.alma.R.drawable.agent_agy
         }
 
@@ -795,6 +800,7 @@ enum class AgentKind(val raw: String) {
             Pi, Omp -> me.yetone.alma.R.drawable.agent_pi_menu
             Amp -> me.yetone.alma.R.drawable.agent_amp_menu
             OpenCode -> me.yetone.alma.R.drawable.agent_opencode_menu
+            Devin -> me.yetone.alma.R.drawable.agent_devin_menu
             Agy -> me.yetone.alma.R.drawable.agent_agy_menu
         }
 

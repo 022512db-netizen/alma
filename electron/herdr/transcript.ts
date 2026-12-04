@@ -1838,6 +1838,9 @@ interface AgyStep {
     truncated_fields?: unknown;
 }
 
+/** The name agy's question goes by: the one pi's has, which every client draws as a question. */
+const AGY_ASK = 'ask_user_question';
+
 /**
  * Antigravity's (agy's) transcript: one step per line,
  * `brain/<id>/.system_generated/logs/transcript.jsonl`. The user's turns
@@ -1936,7 +1939,8 @@ export function parseAgy(
                 if (!item?.tool) break;
                 // A call from an earlier read goes out again with its result.
                 if (!local.has(item.id)) out.push(item);
-                item.tool.result = truncate(agyResult(e.content ?? e.error ?? ''), 6000) || undefined;
+                const result = agyResult(e.content ?? e.error ?? '');
+                item.tool.result = truncate(item.tool.name === AGY_ASK && e.status !== 'ERROR' ? agyAnswers(result, item.tool.input) : result, 6000) || undefined;
                 item.tool.is_error = e.status === 'ERROR' || undefined;
                 item.tool.done = true;
                 break;
@@ -2188,9 +2192,47 @@ export function agyTool(name: string, rawArgs: Record<string, unknown>): { name:
             return { name: 'Grep', input: { pattern: a.Query ?? a.query, path: a.SearchPath ?? a.SearchDirectory } };
         case 'find_by_name':
             return { name: 'Glob', input: { pattern: a.Pattern, path: a.SearchDirectory } };
+        case 'ask_question': {
+            // A question for the person, as the clients know pi's: the chat
+            // draws it as one, and a pane with it unanswered waits on them.
+            const list = Array.isArray(a.questions) ? (a.questions as Record<string, unknown>[]) : [];
+            const questions = list
+                .filter(q => q && typeof q === 'object' && typeof q.question === 'string')
+                .map(q => ({
+                    question: q.question,
+                    options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: typeof o === 'string' ? o : String((o as { label?: unknown })?.label ?? '') })),
+                    multiSelect: q.is_multi_select === true,
+                }));
+            return { name: AGY_ASK, input: { questions } };
+        }
         default:
             return { name: name || 'tool', input: a };
     }
+}
+
+
+/**
+ * agy's answers ("A1: …", "A2: User Skipped") in the words Claude Code
+ * answers with, which the clients read the choices out of. A question
+ * skipped has no answer; none answered reads as Claude's own.
+ */
+export function agyAnswers(result: string, input: Record<string, unknown> | undefined): string {
+    const questions = Array.isArray(input?.questions) ? (input.questions as { question?: unknown }[]) : [];
+    const lines = result.split(/\r?\n/);
+    const pairs: string[] = [];
+    let seen = false;
+    for (const line of lines) {
+        const m = /^A(\d+):\s?(.*)$/.exec(line);
+        if (!m) continue;
+        seen = true;
+        const q = questions[Number(m[1]) - 1]?.question;
+        const answer = m[2].trim();
+        if (typeof q !== 'string' || !answer || answer === 'User Skipped') continue;
+        pairs.push(`"${q}"="${answer}"`);
+    }
+    if (!seen) return result;
+    if (!pairs.length) return 'The user did not answer the questions.';
+    return `Your questions have been answered: ${pairs.join(', ')}. You can now continue with these answers in mind.`;
 }
 
 /** A pi tool call as the Claude Code tool it matches, so the phone draws it the same way. */

@@ -153,6 +153,41 @@ export function piTurnRuns(turn: Turn | null, writtenAt: number, now: number): b
     return now - writtenAt < (turn.toolPending ? 30 * 60_000 : 3 * 60_000);
 }
 
+/**
+ * Whether agy (Antigravity CLI) waits on an answer to its own question: the
+ * latest response in its transcript called `ask_question`, and the step
+ * with that call's result hasn't been written. agy writes each call's
+ * result as a GENERIC step after the response, in the order of the calls.
+ * herdr knows agy's permission prompt only, so the question went
+ * unnoticed until someone looked at the terminal.
+ */
+export function agyAsks(lines: string[]): boolean {
+    let results = 0;
+    // A rewind starts the steps again from an earlier index: the lines it went back over are abandoned.
+    let floor = Infinity;
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const e = parse(lines[i]);
+        const step = typeof e?.step_index === 'number' ? e.step_index : -1;
+        if (!e || step < 0 || step >= floor) continue;
+        floor = step;
+        switch (e.type) {
+            case 'GENERIC':
+                results++;
+                break;
+            case 'USER_INPUT':
+            case 'ERROR_MESSAGE':
+            case 'CHECKPOINT':
+                return false;
+            case 'PLANNER_RESPONSE': {
+                const calls = Array.isArray(e.tool_calls) ? (e.tool_calls as { name?: unknown }[]) : [];
+                const at = calls.findIndex(c => c?.name === 'ask_question');
+                return at >= 0 && results <= at;
+            }
+        }
+    }
+    return false;
+}
+
 export const TURN_READERS: Record<string, (lines: string[]) => Turn | null> = { claude: claudeTurn, codex: codexTurn, pi: piTurn, omp: piTurn };
 
 /** The last whole lines of a file, from its final `bytes`. */
