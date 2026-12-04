@@ -59,11 +59,6 @@ struct ComposerView: View {
     @State private var holdAim = HoldToTalk.Aim.none
     /// How tall the hold-to-talk card is; the composer's glass grows up by it.
     @State private var holdCardHeight: CGFloat = 0
-    /// A finger on the resting field: its glass swells into the + and
-    /// send beside it, as WeChat's does, and lets go of them after.
-    @State private var fieldPressed = false
-    @State private var fieldPressedAt = Date.distantPast
-    @State private var fieldPressTick = 0
     @Namespace private var glassSpace
     /// The field holds words said by hold to talk and put there by Edit:
     /// when they are sent, the personal chat reads the reply out, as it
@@ -167,18 +162,15 @@ struct ComposerView: View {
     private var barRadius: CGFloat { card ? 22 : 26 }
 
     /// iOS 26.1+, a one-line bar: +, the field and send are three pieces of
-    /// glass, as in WeChat, so a pressed field can swell into its
-    /// neighbours and part from them again. A card, a hold or a dictation
+    /// glass, as in WeChat. The field's glass is the system's interactive
+    /// glass: under a finger it lights up and swells into its neighbours,
+    /// then parts from them again. A card, a hold or a dictation
     /// is one pane, which the pieces flow into.
     private var pieces: Bool { ComposerGlass.available && !card && hold == nil && !tapDictating }
     private static let pieceSize: CGFloat = 48
-    /// Between pieces at rest, and how near they must come to join: the
-    /// swollen field (`swellX` each side) closes the gap past it.
+    /// Between pieces at rest, and how near they must come to join.
     private static let pieceGap: CGFloat = 6
     private static let blend: CGFloat = 4
-    private static let swellX: CGFloat = 4
-    private static let swellY: CGFloat = 3
-    private var fieldSwell: Bool { fieldPressed && pieces && !reduceMotion }
     private var sendSize: CGFloat { pieces ? Self.pieceSize : 36 }
 
     var body: some View {
@@ -338,21 +330,13 @@ struct ComposerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: pieces ? Self.pieceSize : nil)
-                // The field's own capsule of glass. Pressed, it grows past
-                // its frame until it meets + and send; the field stays put.
-                .padding(.horizontal, fieldSwell ? Self.swellX : 0)
-                .padding(.vertical, fieldSwell ? Self.swellY : 0)
-                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, on: pieces)
-                .padding(.horizontal, fieldSwell ? -Self.swellX : 0)
-                .padding(.vertical, fieldSwell ? -Self.swellY : 0)
                 .overlay {
                     if holdZone {
                         HoldToTalkZone(onTap: { focused = true },
                                        onHoldBegan: { beginHold(byZone: true) },
                                        onMove: aimHold,
                                        onRelease: endHold,
-                                       onInterrupted: interruptHold,
-                                       onPress: pressField)
+                                       onInterrupted: interruptHold)
                     }
                 }
                 .background {
@@ -367,6 +351,9 @@ struct ComposerView: View {
                                      onEnded: endHold,
                                      onCancelled: interruptHold)
                 }
+                // The field's own capsule of glass. Its touches sit inside
+                // it, so the interactive glass feels the press.
+                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: true, on: pieces)
 
                 if hold == nil && !tapDictating {
                     Menu {
@@ -488,10 +475,6 @@ struct ComposerView: View {
             .composerGlassPiece(RoundedRectangle(cornerRadius: barRadius, style: .continuous),
                                 id: "bar", in: glassSpace, on: !pieces)
             .padding(.top, -holdLift)
-            #if DEBUG
-            // ALMA_DEV_COMPOSER_PRESS=1: the field held swollen, for shots.
-            .onAppear { if ProcessInfo.processInfo.environment["ALMA_DEV_COMPOSER_PRESS"] == "1" { fieldPressed = true } }
-            #endif
             .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
             .onTapGesture { focused = true }
             .overlay {
@@ -995,24 +978,6 @@ struct ComposerView: View {
     /// How far the composer's glass reaches above the field: the card's
     /// height while held, nothing otherwise.
     private var holdLift: CGFloat { hold == nil ? 0 : holdCardHeight }
-
-    /// The resting field under a finger: it swells at once, and a quick
-    /// tap still stays swollen long enough to be seen meeting + and send.
-    private func pressField(_ down: Bool) {
-        fieldPressTick &+= 1
-        if down {
-            fieldPressedAt = Date()
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) { fieldPressed = true }
-            return
-        }
-        let tick = fieldPressTick
-        let wait = max(0, 0.16 - Date().timeIntervalSince(fieldPressedAt))
-        Task { @MainActor in
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            guard tick == fieldPressTick else { return }
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.72)) { fieldPressed = false }
-        }
-    }
 
     private func beginHold(byZone: Bool) {
         Haptics.impact(.medium)

@@ -122,8 +122,6 @@ struct HoldToTalkZone: View {
     let onRelease: (_ outcome: HoldToTalk.Outcome) -> Void
     /// The system took the touch (an alert, the app leaving).
     let onInterrupted: () -> Void
-    /// The finger landed (true) or left (false), whatever it turns out to be.
-    var onPress: ((Bool) -> Void)? = nil
 
     @GestureState private var pressing = false
     @State private var pressedAt: Date?
@@ -154,7 +152,6 @@ struct HoldToTalkZone: View {
             .onChanged { value in
                 if pressedAt == nil {
                     pressedAt = Date()
-                    onPress?(true)
                     holdTimer = Task { @MainActor in
                         try? await Task.sleep(for: HoldToTalk.holdAfter)
                         guard !Task.isCancelled, pressedAt != nil else { return }
@@ -187,7 +184,6 @@ struct HoldToTalkZone: View {
     private func reset() {
         holdTimer?.cancel()
         holdTimer = nil
-        if pressedAt != nil { onPress?(false) }
         pressedAt = nil
         began = false
         lastAim = .none

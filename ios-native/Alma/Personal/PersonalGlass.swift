@@ -53,10 +53,12 @@ extension View {
     /// send). Before 26.1 it is Magpie's card, and only ever `on` or off
     /// for good (the bar is never pieces there).
     func composerGlassPiece<S: InsettableShape>(_ shape: S, id: String, in space: Namespace.ID,
-                                                tint: Color? = nil, on: Bool = true) -> AnyView {
+                                                tint: Color? = nil, interactive: Bool = false,
+                                                on: Bool = true) -> AnyView {
         if #available(iOS 26.1, *) {
             var glass: Glass = on ? .regular : .identity
             if on, let tint { glass = glass.tint(tint) }
+            if on, interactive { glass = glass.interactive() }
             return AnyView(glassEffect(glass, in: shape).glassEffectID(id, in: space))
         }
         return on ? AnyView(personalGlass(shape)) : AnyView(self)
