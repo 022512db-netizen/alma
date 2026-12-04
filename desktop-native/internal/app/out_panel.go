@@ -8,6 +8,7 @@ package app
 // shows a subagent's own files (else its answer) in the same place.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -900,12 +901,12 @@ func artCollect(col *outCollector, memo *outMemo, links *outLinkMemo, key, msgID
 		if callKey == "" {
 			callKey = key + "#" + strconv.Itoa(j)
 		}
-		switch name {
-		case "Task":
+		switch {
+		case artIsSubagentCall(name, pt):
 			if task != nil {
 				task(callKey, pt)
 			}
-		case "Write", "Edit", "MultiEdit", "apply_patch":
+		case name == "Write" || name == "Edit" || name == "MultiEdit" || name == "apply_patch":
 			failed := pt.State == "output-error" || pt.ErrorText != ""
 			if artToolActive(pt.State) {
 				continue // still streaming in
@@ -921,11 +922,31 @@ func artCollect(col *outCollector, memo *outMemo, links *outLinkMemo, key, msgID
 	}
 }
 
+// artIsSubagentCall is a tool call that started a subagent: Alma's Task,
+// Claude Code's Agent, or a Claude Code Task run through ACP, whose part
+// is named after the task's title ("tool-Explore auth code") and so is
+// known only by its input's subagent_type (Discord: GuanM).
+func artIsSubagentCall(name string, pt *api.Part) bool {
+	switch name {
+	case "Task", "Agent":
+		return true
+	case "Write", "Edit", "MultiEdit", "apply_patch", "Bash", "Read":
+		return false
+	}
+	if !bytes.Contains(pt.Input, []byte(`"subagent_type"`)) {
+		return false
+	}
+	in := msgInput(pt)
+	kind, _ := in["subagent_type"].(string)
+	_, hasPrompt := in["prompt"]
+	return kind != "" && hasPrompt
+}
+
 // artOutputs reads an Alma chat's files and subagents from its tool parts,
 // worked out again only when they change.
-func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask) {
+func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]outFile, []outTask) {
 	st := &s.outputs
-	sig := outSig(0, s.wsPath, len(msgs))
+	sig := outSig(0, threadID+"\x00"+s.wsPath, len(msgs))
 	for i := range msgs {
 		m := &msgs[i]
 		sig = artOutSig(sig, m.ID, m.Role() == "assistant", m.Message.Parts)
@@ -935,7 +956,7 @@ func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask)
 	}
 	col := outCollector{cwd: s.wsPath, home: hdcHome()}
 	var tasks []outTask
-	threadID, wsPath := s.threadID, s.wsPath
+	wsPath := s.wsPath
 	for i := range msgs {
 		m := &msgs[i]
 		at := outParseTime(m.CreatedAt)
@@ -1026,8 +1047,8 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	var files []outFile
 	var tasks []outTask
-	if ts := a.states[s.threadID]; ts != nil && ts.data != nil {
-		files, tasks = a.artOutputs(s, ts.data.Messages)
+	if id := a.artChatThread(s); a.states[id] != nil && a.states[id].data != nil {
+		files, tasks = a.artOutputs(s, id, a.states[id].data.Messages)
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{

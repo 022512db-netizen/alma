@@ -20,8 +20,8 @@ import (
 // the chat the dock is on, worked out with the Outputs tab's memo.
 func (a *App) artAgentTasks(s *artState) []outTask {
 	if !s.hd {
-		if ts := a.states[s.threadID]; s.threadID != "" && ts != nil && ts.data != nil {
-			_, tasks := a.artOutputs(s, ts.data.Messages)
+		if id := a.artChatThread(s); id != "" && a.states[id] != nil && a.states[id].data != nil {
+			_, tasks := a.artOutputs(s, id, a.states[id].data.Messages)
 			return tasks
 		}
 		return nil
@@ -35,6 +35,17 @@ func (a *App) artAgentTasks(s *artState) []outTask {
 	st := hs.store.State()
 	_, tasks := a.hdcOutputs(ps, herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes))
 	return tasks
+}
+
+// artChatThread is the Alma chat whose transcript the Subagents and
+// Outputs tabs read: the chat on screen. s.threadID is set only once a
+// workspace binds, so a chat with no folder showed nothing — or, after a
+// switch, the last bound chat's subagents (Discord: GuanM).
+func (a *App) artChatThread(s *artState) string {
+	if id := a.artThread(); id != "" && !artIsHd(id) {
+		return id
+	}
+	return s.threadID
 }
 
 // artAgentsFrame keeps the tab shown while the chat has a subagent.
