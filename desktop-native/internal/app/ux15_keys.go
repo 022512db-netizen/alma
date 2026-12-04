@@ -294,11 +294,12 @@ func (a *App) ux15CycleTheme() {
 	for i := range paletteToggles {
 		if it := &paletteToggles[i]; it.path == "general.theme" {
 			a.paletteToggle(it)
-			v := a.themeSetting
-			if v != "light" && v != "dark" {
-				v = "system"
+			v := themeOf(a.themeSetting)
+			key := v
+			if v == themeSoftDark {
+				key = "softDark"
 			}
-			a.showToast(i18n.T("settings.theme", "Theme") + ": " + i18n.T("settings.appearance."+v, it.cycleLabels[v]))
+			a.showToast(i18n.T("settings.theme", "Theme") + ": " + i18n.T("settings.appearance."+key, it.cycleLabels[v]))
 			if a.win != nil {
 				a.win.Invalidate()
 			}

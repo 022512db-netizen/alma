@@ -1137,6 +1137,7 @@
         "cancel": "キャンセル",
         "appearance": {
             "light": "ライト",
+            "softDark": "ソフトダーク",
             "dark": "ダーク",
             "system": "システムに従う",
             "sidebarProject": "プロジェクト"
@@ -4529,6 +4530,7 @@
         },
         "theme": {
             "light": "ライト",
+            "softDark": "ソフトダーク",
             "dark": "ダーク",
             "system": "システム"
         },

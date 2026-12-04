@@ -107,7 +107,7 @@ func settingsSame(a, b any) bool {
 
 // themeOf is a.themeSetting as the theme picker shows it.
 func themeOf(v string) string {
-	if v != "light" && v != "dark" {
+	if v != "light" && v != "dark" && v != themeSoftDark {
 		return "system"
 	}
 	return v

@@ -61,11 +61,8 @@ func (a *App) ux19ToggleThemes(dark bool) {
 
 // ux19Dark is whether the window is in dark mode, as palette() decides.
 func (a *App) ux19Dark(c *ui.Context) bool {
-	switch a.themeSetting {
-	case "dark":
-		return true
-	case "light":
-		return false
+	if dark, forced := themeForced(a.themeSetting); forced {
+		return dark
 	}
 	return c.Theme().Dark
 }

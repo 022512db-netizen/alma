@@ -94,6 +94,37 @@ func Dark() *Palette {
 	}
 }
 
+// SoftDark is Dark lifted a step for long reading (Settings → Theme → Soft
+// Dark): Magpie's #1a1a1e window (L* 9) under #ededf1 text (14.9:1) makes
+// thin strokes, CJK above all, halo on the near-black. Every layer moves up
+// about one step, the same neutral hue and the same gaps between layers,
+// and body text eases to #e2e2e7 (12.3:1, near ChatGPT's #212121/#ececec).
+func SoftDark() *Palette {
+	return &Palette{
+		Dark:       true,
+		Background: ui.Hex("#222226"), Foreground: ui.Hex("#e2e2e7"),
+		Card: ui.Hex("#2a2a2f"), CardForeground: ui.Hex("#e2e2e7"),
+		Popover: ui.Hex("#2d2d33"), PopoverForeground: ui.Hex("#e2e2e7"),
+		Primary: ui.Hex("#c6c8ce"), PrimaryForeground: ui.Hex("#17181b"),
+		Secondary: ui.Hex("#34343a"), SecondaryFg: ui.Hex("#b9b9c1"),
+		Muted: ui.Hex("#34343a"), MutedForeground: ui.Hex("#96969f"),
+		Accent: ui.Hex("#3c3c43"), AccentForeground: ui.Hex("#e2e2e7"),
+		Destructive: ui.Hex("#f28b82"),
+		Border:      ui.Hex("#3a3a41"), Input: ui.Hex("#3a3a41"), Ring: ui.Hex("#c6c8ce"),
+		Sidebar: ui.Hex("#222226"), SidebarForeground: ui.Hex("#b9b9c1"),
+		SidebarAccent: ui.Hex("#2a2a2f"), SidebarAccFg: ui.Hex("#e2e2e7"),
+		SidebarBorder: ui.Hex("#3a3a41"),
+		ChatUserBg:    ui.Hex("#2a2a2f"), ChatUserFg: ui.Hex("#e2e2e7"),
+		Scrollbar: ui.Hex("#5c5c66"),
+		Sel:       ui.Hex("#37383e"),
+		CardEdge:  ui.Hex("#3a3a41"), CardShadow: ui.RGBA(0, 0, 0, 0.55),
+		RowFg:       ui.Hex("#b9b9c1"),
+		CodeBlockBg: ui.Hex("#26262b"), CodeBlockEdge: ui.Hex("#333339"),
+		ComposerBg: ui.Hex("#2a2a2f"),
+		Radius:     10, FontSize: 13,
+	}
+}
+
 // For returns the palette for an appearance.
 func For(dark bool) *Palette {
 	if dark {

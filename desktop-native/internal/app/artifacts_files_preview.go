@@ -337,10 +337,10 @@ func artSize(n int64) string {
 // artMdOptions is the preview's prose theme (13px at 1.4, github code).
 func (a *App) artMdOptions(p *theme.Palette, s *artState) *markdown.Options {
 	st := &s.files
-	if st.mdSet && st.mdDark == p.Dark && a.w1MdFresh(s) {
+	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && a.w1MdFresh(s) {
 		return &st.md
 	}
-	st.mdSet, st.mdDark = true, p.Dark
+	st.mdSet, st.mdDark, st.mdBg = true, p.Dark, p.Background
 	th := markdown.DefaultTheme(p.UI())
 	th.FontSize = textBody
 	th.CodeFont = theme.FontMono

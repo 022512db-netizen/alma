@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -47,7 +49,8 @@ func (a *App) w2MdSchemeStale(p *theme.Palette) bool {
 	w2MdPal[a] = p
 	_, _, name := a.e1TermScheme(p.Dark)
 	if p.Dark {
-		name = "d:" + name
+		// Dark and Soft Dark are both dark: the background tells them apart.
+		name = fmt.Sprintf("d:%02x%02x%02x:", p.Background.R, p.Background.G, p.Background.B) + name
 	} else {
 		name = "l:" + name
 	}

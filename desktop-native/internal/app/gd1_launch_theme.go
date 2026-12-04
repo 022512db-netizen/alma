@@ -24,7 +24,7 @@ func (a *App) Gd1LaunchTheme(settingsJSON string) {
 		return
 	}
 	switch s.General.Theme {
-	case "dark", "light", "system":
+	case "dark", themeSoftDark, "light", "system":
 		a.themeSetting = s.General.Theme
 	}
 	// The color theme too, so a window in Dracula doesn't open in One Dark
@@ -36,16 +36,22 @@ func (a *App) Gd1LaunchTheme(settingsJSON string) {
 const (
 	gd1BgLight = "#ffffff"
 	gd1BgDark  = "#1d1e21"
+	// theme.SoftDark's.
+	gd1BgSoftDark = "#222226"
 )
 
 // WindowBackground is the main window's background before its view paints:
 // the theme setting's, or the system appearance's.
 func (a *App) WindowBackground() string {
-	light, dark := a.gd1Bg(false, gd1BgLight), a.gd1Bg(true, gd1BgDark)
-	switch a.themeSetting {
-	case "dark":
-		return dark
-	case "light":
+	darkDef := gd1BgDark
+	if a.themeSetting == themeSoftDark {
+		darkDef = gd1BgSoftDark
+	}
+	light, dark := a.gd1Bg(false, gd1BgLight), a.gd1Bg(true, darkDef)
+	if d, forced := themeForced(a.themeSetting); forced {
+		if d {
+			return dark
+		}
 		return light
 	}
 	return "light-dark(" + light + ", " + dark + ")"

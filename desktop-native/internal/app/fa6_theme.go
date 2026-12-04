@@ -12,11 +12,11 @@ var fa6ThemeSource mygo.ThemeSource
 // a change only.
 func (a *App) fa6SyncThemeSource() {
 	src := mygo.ThemeSystem
-	switch a.themeSetting {
-	case "dark":
-		src = mygo.ThemeDark
-	case "light":
+	if dark, forced := themeForced(a.themeSetting); forced {
 		src = mygo.ThemeLight
+		if dark {
+			src = mygo.ThemeDark
+		}
 	}
 	if src == fa6ThemeSource {
 		return

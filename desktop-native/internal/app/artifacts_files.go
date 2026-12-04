@@ -92,6 +92,7 @@ type artFilesState struct {
 
 	md     markdown.Options
 	mdDark bool
+	mdBg   ui.Color // Dark and Soft Dark are both dark
 	mdSet  bool
 }
 

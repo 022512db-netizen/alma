@@ -141,10 +141,11 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				control: func() {
 					opts := []selOpt{
 						{"light", T("settings.appearance.light", "Light")},
+						{themeSoftDark, T("settings.appearance.softDark", "Soft Dark")},
 						{"dark", T("settings.appearance.dark", "Dark")},
 						{"system", T("settings.appearance.system", "System")},
 					}
-					if v, ok := sSegmented(c, p, "theme", cur, opts, siUiSun, siUiMoon, siUiLaptopMinimal); ok {
+					if v, ok := sSegmented(c, p, "theme", cur, opts, siUiSun, siUiSunMoon, siUiMoon, siUiLaptopMinimal); ok {
 						a.themeSetting = v
 						s.set("general.theme", v)
 						a.a2PutTheme(v) // a2_settings.go: setTheme saves at once

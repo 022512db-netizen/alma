@@ -1032,6 +1032,7 @@
         "cancel": "Cancel",
         "appearance": {
             "light": "Light",
+            "softDark": "Soft Dark",
             "dark": "Dark",
             "system": "System",
             "sidebarProject": "Projects"
@@ -4622,6 +4623,7 @@
         },
         "theme": {
             "light": "Light",
+            "softDark": "Soft Dark",
             "dark": "Dark",
             "system": "System"
         },

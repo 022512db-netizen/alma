@@ -44,9 +44,18 @@ const (
 
 var (
 	paletteLight = theme.Light()
-	paletteDark  = theme.Dark()
 	uiLight      = paletteLight.UI()
-	uiDark       = paletteDark.UI()
+
+	// paletteDark is the dark look in use: Dark, or Soft Dark while the
+	// theme setting is soft-dark (themeSetDarkBase). The dark fallbacks
+	// across the views (code blocks, diagrams, infographics) read it.
+	paletteDark = paletteHardDark
+	uiDark      = uiHardDark
+
+	paletteHardDark = theme.Dark()
+	uiHardDark      = paletteHardDark.UI()
+	paletteSoftDark = theme.SoftDark()
+	uiSoftDark      = paletteSoftDark.UI()
 
 	// paletteLightCanvas is the light palette over the conversation pane: as
 	// the ADEs of the day draw it (T3 Code, Orca, Paseo), the work sits on a
@@ -76,12 +85,10 @@ func canvasPalette(p *theme.Palette) *theme.Palette {
 func (a *App) palette(c *ui.Context) *theme.Palette {
 	a.fa6SyncThemeSource() // fa6_theme.go: nativeTheme.themeSource
 	dark := c.Theme().Dark
-	switch a.themeSetting {
-	case "dark":
-		dark = true
-	case "light":
-		dark = false
+	if d, forced := themeForced(a.themeSetting); forced {
+		dark = d
 	}
+	themeSetDarkBase(a.themeSetting == themeSoftDark)
 	ui.FlatShadows = !dark // light: hairlines and fills part the surfaces, no shadows
 	if tp, tu := a.tcPalette(dark); tp != nil {
 		c.SetTheme(a.uiSTheme(tu))
