@@ -214,6 +214,22 @@ func (a *App) sbWorkspace(id string) *api.Workspace {
 	return nil
 }
 
+// sbWsArchived is whether a project is archived: the sidebar leaves it
+// out, and so does every list of projects to pick from.
+func sbWsArchived(ws *api.Workspace) bool {
+	return ws != nil && ws.ArchivedAt != nil && *ws.ArchivedAt != ""
+}
+
+// sbWsLive is whether project id is one the sidebar lists: Uncategorized,
+// or a project that is there and not archived.
+func (a *App) sbWsLive(id string) bool {
+	if id == sbUncat {
+		return true
+	}
+	ws := a.sbWorkspace(id)
+	return ws != nil && !sbWsArchived(ws)
+}
+
 // sbWsThreadCount is how many listed threads a project's delete would
 // move to Uncategorized (its own and its worktrees').
 func (a *App) sbWsThreadCount(id string) int {

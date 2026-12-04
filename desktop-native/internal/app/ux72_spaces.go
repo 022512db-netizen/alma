@@ -101,8 +101,8 @@ func (a *App) ux72Cur() *ux72Space {
 	return nil
 }
 
-// ux72Scopes are the picked workspace's projects that still exist, and
-// whether one is picked.
+// ux72Scopes are the picked workspace's projects that still exist and
+// are not archived, and whether one is picked.
 func (a *App) ux72Scopes() ([]string, bool) {
 	sp := a.ux72Cur()
 	if sp == nil {
@@ -110,7 +110,7 @@ func (a *App) ux72Scopes() ([]string, bool) {
 	}
 	var out []string
 	for _, id := range sp.Projects {
-		if id == sbUncat || a.sbWorkspace(id) != nil {
+		if a.sbWsLive(id) {
 			out = append(out, id)
 		}
 	}
@@ -242,11 +242,13 @@ func (a *App) ux72Adopt(t *api.Thread) {
 	}
 }
 
-// ux72Count is the label of how many projects sp holds.
+// ux72Count is the label of how many listed projects sp holds; an
+// archived one stays filed (it comes back if unarchived) but is not
+// counted.
 func (a *App) ux72Count(sp ux72Space) string {
 	n := 0
 	for _, id := range sp.Projects {
-		if id == sbUncat || a.sbWorkspace(id) != nil {
+		if a.sbWsLive(id) {
 			n++
 		}
 	}

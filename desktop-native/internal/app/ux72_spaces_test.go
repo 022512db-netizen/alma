@@ -378,3 +378,48 @@ func TestUx72SpacesOnRemoteChatAreTheHosts(t *testing.T) {
 		t.Fatalf("this computer's workspaces changed: %+v", sps)
 	}
 }
+
+// An archived project is gone from the sidebar; the footer's picker and
+// a workspace's count leave it out too, though it stays filed in the
+// workspace in case it comes back (Discord: Lifesign).
+func TestUx72ArchivedProject(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+		ux42 = ux42State{}
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+
+	at := "2026-12-04T01:00:00Z"
+	a := &App{unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}, settingsTree: map[string]any{}}
+	a.sb.workspaces = []api.Workspace{
+		{ID: "p", Name: "Proj"},
+		{ID: "z", Name: "Gone", ArchivedAt: &at},
+	}
+	for _, ws := range a.ux42Projects("") {
+		if ws.ID == "z" {
+			t.Fatalf("picker lists the archived project")
+		}
+	}
+	if n := len(a.mvProjects()); n != 1 {
+		t.Fatalf("move-to lists %d projects", n)
+	}
+	focus := a.ux72Create("Focus")
+	a.ux72Move("p", focus)
+	a.ux72Move("z", focus)
+	if got := a.ux72Count(*a.ux72Cur()); got != "1" {
+		t.Fatalf("count %q", got)
+	}
+	if sc, ok := a.ux72Scopes(); !ok || len(sc) != 1 || sc[0] != "p" {
+		t.Fatalf("scopes %v %v", sc, ok)
+	}
+	a.sb.workspaces[1].ArchivedAt = nil // unarchived, it is back in place
+	if got := a.ux72Count(*a.ux72Cur()); got != "2" {
+		t.Fatalf("count after unarchive %q", got)
+	}
+}

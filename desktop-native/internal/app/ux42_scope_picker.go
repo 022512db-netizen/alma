@@ -37,13 +37,16 @@ type ux42State struct {
 var ux42 ux42State
 
 // ux42Projects are the projects to pick from, as the sidebar orders them:
-// no worktrees (they file under their project) and no temporary folders.
+// no worktrees (they file under their project), no temporary folders and
+// no archived projects. The list is fetched with the archived ones, which
+// the sidebar hides; this picker showed them still, so a project gone
+// from All projects could be checked into a workspace (Discord: Lifesign).
 func (a *App) ux42Projects(q string) []*api.Workspace {
 	q = strings.ToLower(strings.TrimSpace(q))
 	var out []*api.Workspace
 	for i := range a.sb.workspaces {
 		ws := &a.sb.workspaces[i]
-		if ws.IsWorktree || ws.IsTemporary {
+		if ws.IsWorktree || ws.IsTemporary || sbWsArchived(ws) {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(sbWsName(ws)), q) {

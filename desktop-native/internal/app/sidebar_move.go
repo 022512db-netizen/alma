@@ -56,9 +56,6 @@ func (a *App) mvProjects() []*api.Workspace {
 	}
 	var out []*api.Workspace
 	for _, ws := range a.ux42Projects("") {
-		if ws.ArchivedAt != nil && *ws.ArchivedAt != "" {
-			continue
-		}
 		if _, ok := last[ws.ID]; !ok {
 			last[ws.ID] = sbParseTime(ws.UpdatedAt)
 		}
