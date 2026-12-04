@@ -92,17 +92,32 @@ export interface RepaintCursor {
  * as the bytes need them, so history above the screen stays; `rows`, when
  * given, keeps only the last that many.
  */
-export function renderRepaint(data: string, cols: number, rows?: number): string {
-    return renderRepaintScreen(data, cols, rows).text;
+export function renderRepaint(data: string, cols: number, rows?: number, height?: number): string {
+    return renderRepaintScreen(data, cols, rows, height).text;
 }
 
-/** `renderRepaint`, and where the bytes leave the cursor (null when that row was cut off). */
+/**
+ * `renderRepaint`, and where the bytes leave the cursor (null when that row was cut off).
+ *
+ * `height`: the terminal's rows, for a redraw with history. herdr-core
+ * writes the history, scrolls it off with newlines, then homes the cursor
+ * and clears the screen (`CSI H`, `CSI 2J`) and draws it: positions count
+ * from the screen's top and the clear spares what scrolled above it, as in
+ * a terminal. Without it the clear took the history too, so a read of the
+ * lines above the screen (0.1.22 has no colored read of its own) came back
+ * with the screen alone and the phone fell back to plain text: scrolled up,
+ * the terminal went grey and its rows jumped (Discord: tangcuyu).
+ */
 export function renderRepaintScreen(
     data: string,
     cols: number,
-    rows?: number
+    rows?: number,
+    height?: number
 ): { text: string; cursor: RepaintCursor | null; mouse: RepaintMouse | null; alt: boolean } {
     const width = Math.max(1, cols);
+    const tall = height && height > 0 ? Math.floor(height) : 0;
+    // The grid row the screen's first row is (rows above it: history).
+    let screenTop = 0;
     let tracking: RepaintMouse['tracking'] | null = null;
     let sgrMouse = false;
     // A repaint opens with a soft reset (`CSI ! p`), which shows the cursor; `CSI ? 25 l` hides it.
@@ -113,7 +128,7 @@ export function renderRepaintScreen(
     // redraw paints the main screen first (a shell's old prompts, say),
     // then `CSI ? 1049 h` and the app's screen: drawn onto one grid, the
     // app's rows came out with the prompts showing through past their ends.
-    let main: { grid: Cell[][]; r: number; c: number } | null = null;
+    let main: { grid: Cell[][]; r: number; c: number; screenTop: number } | null = null;
     let r = 0;
     let c = 0;
     let sgr = '';
@@ -122,6 +137,11 @@ export function renderRepaintScreen(
     const row = (n: number) => {
         while (grid.length <= n) grid.push([]);
         return grid[n];
+    };
+    // Down n rows; past the screen's bottom the top row scrolls into history.
+    const down = (n: number) => {
+        r += n;
+        if (tall && r - screenTop >= tall) screenTop = r - tall + 1;
     };
     const put = (ch: string, w: number) => {
         if (w === 0) {
@@ -134,7 +154,7 @@ export function renderRepaintScreen(
             return;
         }
         if (pendingWrap || c + w > width) {
-            r += 1;
+            down(1);
             c = 0;
             pendingWrap = false;
         }
@@ -177,11 +197,16 @@ export function renderRepaintScreen(
                         else if (mode === '1049' || mode === '1047' || mode === '47') {
                             if (on && !main) {
                                 // A blank screen of its own, with no history above it.
-                                main = { grid, r, c };
+                                main = { grid, r, c, screenTop };
                                 grid = [[]];
+                                // The cursor keeps its place on the screen.
+                                r -= screenTop;
+                                screenTop = 0;
                             } else if (!on && main) {
                                 grid = main.grid;
+                                screenTop = main.screenTop;
                                 if (mode === '1049') ({ r, c } = main);
+                                else r += screenTop;
                                 main = null;
                             }
                             pendingWrap = false;
@@ -210,7 +235,7 @@ export function renderRepaintScreen(
                         break;
                     case 'H':
                     case 'f':
-                        r = n1 - 1;
+                        r = screenTop + n1 - 1;
                         c = Math.min(width - 1, (Number.isFinite(nums[1]) && nums[1] > 0 ? nums[1] : 1) - 1);
                         pendingWrap = false;
                         break;
@@ -220,16 +245,16 @@ export function renderRepaintScreen(
                         pendingWrap = false;
                         break;
                     case 'd':
-                        r = n1 - 1;
+                        r = screenTop + n1 - 1;
                         pendingWrap = false;
                         break;
                     case 'A':
-                        r = Math.max(0, r - n1);
+                        r = Math.max(screenTop, r - n1);
                         pendingWrap = false;
                         break;
                     case 'B':
                     case 'e':
-                        r += n1;
+                        r = tall ? Math.min(screenTop + tall - 1, r + n1) : r + n1;
                         pendingWrap = false;
                         break;
                     case 'C':
@@ -242,12 +267,12 @@ export function renderRepaintScreen(
                         pendingWrap = false;
                         break;
                     case 'E':
-                        r += n1;
+                        r = tall ? Math.min(screenTop + tall - 1, r + n1) : r + n1;
                         c = 0;
                         pendingWrap = false;
                         break;
                     case 'F':
-                        r = Math.max(0, r - n1);
+                        r = Math.max(screenTop, r - n1);
                         c = 0;
                         pendingWrap = false;
                         break;
@@ -266,13 +291,13 @@ export function renderRepaintScreen(
                         const mode = Number.isFinite(nums[0]) ? nums[0] : 0;
                         if (mode === 2 || mode === 3) {
                             // The screen, not the history above it: the redraw clears first.
-                            grid.length = 0;
-                            grid.push([]);
+                            grid.length = Math.min(grid.length, screenTop);
+                            row(screenTop);
                         } else if (mode === 0) {
                             erase(row(r), c, Infinity);
                             grid.length = Math.min(grid.length, r + 1);
                         } else {
-                            for (let k = 0; k < r; k++) grid[k] = [];
+                            for (let k = screenTop; k < r; k++) grid[k] = [];
                             erase(row(r), 0, c + 1);
                         }
                         break;
@@ -301,7 +326,7 @@ export function renderRepaintScreen(
                 c = 0;
                 pendingWrap = false;
             } else if (ch === '\n') {
-                r += 1;
+                down(1);
                 pendingWrap = false;
                 row(r);
             } else if (ch === '\t') {

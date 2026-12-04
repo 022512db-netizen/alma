@@ -48,6 +48,22 @@ describe('renderRepaint', () => {
         expect(renderRepaint(data, 10, 2)).toBe('three\nfour');
     });
 
+    it('keeps the history an attach scrolls above the screen before clearing it (Discord: tangcuyu)', () => {
+        // hc 0.1.22's redraw with history: the history, newlines to scroll it
+        // off a 3-row screen, then home, clear and the screen itself.
+        const data =
+            '\x18\x1b[!p\x1b[H\x1b[2J' +
+            '\x1b[31mh1\x1b[0m\r\n\x1b[32mh2\x1b[0m\r\n\n\n' +
+            '\x1b[H\x1b[2J\x1b[H\x1b[33ms1\x1b[0m\r\n\x1b[34ms2\x1b[0m\r\n\x1b[35ms3\x1b[0m\x1b[3;1H';
+        const all = renderRepaintScreen(data, 20, undefined, 3);
+        expect(all.text).toBe(['\x1b[0;31mh1\x1b[0m', '\x1b[0;32mh2\x1b[0m', '\x1b[0;33ms1\x1b[0m', '\x1b[0;34ms2\x1b[0m', '\x1b[0;35ms3\x1b[0m'].join('\n'));
+        expect(all.cursor).toEqual({ row: 4, col: 0, visible: true });
+        // Moves stay on the screen: up stops at its top, down at its bottom.
+        expect(renderRepaint('h\r\na\r\nb\r\nc\x1b[9Ax\x1b[9By', 10, undefined, 3)).toBe('h\nax\nb\nc y');
+        // A full-screen app's screen has no history; leaving it, the shell's is back.
+        expect(renderRepaint('h\r\na\r\nb\r\nc\x1b[?1049h\x1b[Happ\x1b[?1049l', 10, undefined, 3)).toBe('h\na\nb\nc');
+    });
+
     it("draws a full-screen app on a screen of its own, not over the shell's", () => {
         // The main screen comes first in a redraw, then the alternate one.
         const shell = '\x1b[48;5;236m~/workspace/projects/magpie on main ⇣5759\x1b[0m\r\n$ claude\r\n';

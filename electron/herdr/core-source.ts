@@ -1649,7 +1649,7 @@ export class HerdrCoreSource {
                     }
                     // Older cores read text only; the colors are in what an attach draws.
                     const screen = await this.client.observe(pane, lines, timeoutMs);
-                    const drawn = renderRepaintScreen(screen.data, screen.cols, lines ? undefined : screen.rows);
+                    const drawn = renderRepaintScreen(screen.data, screen.cols, lines ? undefined : screen.rows, lines ? screen.rows : undefined);
                     return {
                         read: {
                             pane_id: params.pane_id,
