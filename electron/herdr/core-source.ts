@@ -32,7 +32,8 @@ import {
     piSessionTouchedSince,
     piSessionWrittenAt,
 } from './pi-session';
-import { TURN_READERS, composerHoldsPaste, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
 /** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
@@ -1738,30 +1739,42 @@ export class HerdrCoreSource {
                     if (r && waitsOnPerson(r.text ?? ''))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                 }
+                const text = String(params.text ?? '');
+                let sent: { started?: boolean } | null;
                 try {
-                    const sent = (await this.client.call('terminal.send', { terminal: address, text: String(params.text ?? '') }, timeoutMs)) as {
-                        started?: boolean;
-                    } | null;
-                    // Images alone (a phone's message with no words) are
-                    // still being read when herdr presses Enter, which then
-                    // does nothing. The agent never started: press it again.
-                    if (sent?.started !== true) {
-                        const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
-                            text?: string;
-                        } | null;
-                        if (r && composerHoldsPaste(r.text ?? '')) {
-                            const t = await this.terminal(address);
-                            await this.client.type(address, '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
-                            this.typedAt.set(address, Date.now());
-                            return { ...sent, started: true };
-                        }
-                    }
-                    return sent;
+                    sent = (await this.client.call('terminal.send', { terminal: address, text }, timeoutMs)) as { started?: boolean } | null;
                 } catch (err) {
                     // The old herdr's code for an agent waiting on its own question.
                     if (err instanceof HerdrRpcError && err.code === 'blocked') throw new HerdrRpcError('agent_blocked', err.message);
                     throw err;
                 }
+                // The agent never started (hc watched for it), or doesn't
+                // say: the Enter after the paste may have been lost while
+                // the paste was still going in (images Claude was still
+                // reading, a long paste, an Enter turned newline), and the
+                // message sits in its input box. Press Enter again while
+                // it does; fail if it never goes (submit.ts).
+                if (sent?.started !== true) {
+                    const pressed = await ensureSubmitted(
+                        {
+                            read: async () =>
+                                ((await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs)) as { text?: string } | null)?.text ?? null,
+                            enter: async () => {
+                                const t = await this.terminal(address);
+                                await this.client.type(address, '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+                                this.typedAt.set(address, Date.now());
+                            },
+                            sleep: async ms => {
+                                await sleep(ms);
+                            },
+                        },
+                        text,
+                        // hc gave it a moment already when it says it didn't start.
+                        sent?.started === false ? 0 : SUBMIT_SETTLE_MS
+                    );
+                    if (pressed) return { ...sent, started: true };
+                }
+                return sent;
             }
 
             case 'tab.create': {

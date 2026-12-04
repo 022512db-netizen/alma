@@ -22,6 +22,7 @@ import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
 import { agyAsks, claudeTurn, piTurn, piTurnRuns, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
@@ -812,7 +813,35 @@ export class HerdrService {
                 (method === 'ping' && (backend === 'hc' || (!on.herdr && on.core)));
             if (toCore) return this.core.call(method, p, timeoutMs);
         }
-        return this.client.call(method, p, timeoutMs);
+        const out = this.client.call(method, p, timeoutMs);
+        return method === 'agent.prompt' ? out.then(r => this.promptWent(r, String(p.text ?? ''), timeoutMs)) : out;
+    }
+
+    /**
+     * The old herdr presses Enter 300 ms after the paste and says it was
+     * sent, whether or not the agent took it: in a Claude whose input box
+     * still holds the message, press Enter again (submit.ts, as Herdr
+     * Core's agent.prompt does).
+     */
+    private async promptWent(result: unknown, text: string, timeoutMs: number): Promise<unknown> {
+        const agent = (result as { agent?: { pane_id?: unknown; agent?: unknown; display_agent?: unknown } } | null)?.agent;
+        const pane = typeof agent?.pane_id === 'string' ? agent.pane_id : '';
+        if (!pane || (agent?.agent !== 'claude' && agent?.display_agent !== 'claude')) return result;
+        await ensureSubmitted(
+            {
+                read: async () => {
+                    const r = (await this.client.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, timeoutMs)) as {
+                        read?: { text?: string };
+                    } | null;
+                    return r?.read?.text ?? null;
+                },
+                enter: async () => void (await this.client.call('pane.send_keys', { pane_id: pane, keys: ['enter'] }, timeoutMs)),
+                sleep: ms => new Promise(r => setTimeout(r, ms)),
+            },
+            text,
+            SUBMIT_SETTLE_MS
+        );
+        return result;
     }
 
     /** Tells herdr the sessions of Codex panes its hook left unnamed. */

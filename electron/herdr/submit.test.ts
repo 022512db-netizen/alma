@@ -1,0 +1,147 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { HerdrService } from './index';
+import { SUBMIT_TRIES, composerHolds, ensureSubmitted } from './submit';
+
+// X: @Lemo369 — "in Alma's Herdr window a message sometimes fails with no
+// reaction, as if it was never sent, and has to be sent again". The Enter
+// pressed after the paste was lost and the message sat in the agent's input
+// box while herdr said it was sent: the chat showed it for 20 s, then
+// dropped it.
+
+const box = (held: string) => ['❯ earlier message', '⏺ Done.', '──────────────────', `❯ ${held}`, '──────────────────', '  Opus 5.5 │ ◑ thinking'].join('\n');
+
+describe('composerHolds', () => {
+    it('sees the message, wrapped or with the newline Enter became', () => {
+        expect(composerHolds(box('fix the build'), 'fix the build')).toBe(true);
+        expect(composerHolds(box('fix the build on\n  Windows please\n  '), 'fix the build on Windows please')).toBe(true);
+        expect(composerHolds(box('看一下这个函数为什么\n  会失败'), '看一下这个函数为什么会失败')).toBe(true);
+        // The paste Claude folded, and image paths it is still reading.
+        expect(composerHolds(box('[Pasted text #1 +40 lines]'), 'a\n'.repeat(40))).toBe(true);
+        expect(composerHolds(box('[Image #1] [Image #2]'), '/u/a.png /u/b.png')).toBe(true);
+    });
+
+    it('is false once the box let go of it', () => {
+        expect(composerHolds(box(''), 'fix the build')).toBe(false);
+        expect(composerHolds(box('Try "refactor <filepath>"'), 'fix the build')).toBe(false);
+        // The talk above repeats it after a ❯, outside the box.
+        expect(composerHolds(['❯ fix the build', '⏺ On it.', '────', '❯ ', '────'].join('\n'), 'fix the build')).toBe(false);
+        // Not Claude's screen.
+        expect(composerHolds('$ fix the build', 'fix the build')).toBe(false);
+    });
+
+    it('is false for something else typed there', () => {
+        expect(composerHolds(box('half a thought'), 'fix the build')).toBe(false);
+    });
+});
+
+/** An agent screen whose input box empties after the nth Enter (never, for Infinity). */
+function agent(text: string, goesAfter: number) {
+    let enters = 0;
+    let reads = 0;
+    const io = {
+        read: async () => {
+            reads++;
+            return box(enters >= goesAfter ? '' : text);
+        },
+        enter: async () => {
+            enters++;
+        },
+        sleep: async () => {},
+    };
+    return { io, enters: () => enters, reads: () => reads };
+}
+
+describe('ensureSubmitted', () => {
+    it('leaves a message that went alone', async () => {
+        const a = agent('fix the build', 0);
+        expect(await ensureSubmitted(a.io, 'fix the build')).toBe(false);
+        expect(a.enters()).toBe(0);
+    });
+
+    it('presses Enter again while the box holds the message', async () => {
+        const a = agent('fix the build', 2);
+        expect(await ensureSubmitted(a.io, 'fix the build')).toBe(true);
+        expect(a.enters()).toBe(2);
+    });
+
+    it('fails when Enter never sends it, so the client keeps the message', async () => {
+        const a = agent('fix the build', Infinity);
+        await expect(ensureSubmitted(a.io, 'fix the build')).rejects.toMatchObject({ code: 'not_submitted' });
+        expect(a.enters()).toBe(SUBMIT_TRIES);
+    });
+
+    it('gives the box time to let go by itself before pressing', async () => {
+        let reads = 0;
+        const io = { read: async () => box(++reads > 3 ? '' : 'fix the build'), enter: async () => expect.fail('pressed Enter'), sleep: async () => {} };
+        expect(await ensureSubmitted(io, 'fix the build', 1_500)).toBe(false);
+    });
+
+    it('leaves a slash command alone: its Enter may have opened a menu', async () => {
+        const a = agent('/model', Infinity);
+        expect(await ensureSubmitted(a.io, '/model')).toBe(false);
+        expect(a.reads()).toBe(0);
+        const b = agent('/compact keep the tests', Infinity);
+        expect(await ensureSubmitted(b.io, '/compact keep the tests')).toBe(false);
+        expect(b.reads()).toBe(0);
+    });
+
+    it('still checks a message that starts with a path', async () => {
+        const a = agent('/u/a.png what is this', 1);
+        expect(await ensureSubmitted(a.io, '/u/a.png what is this')).toBe(true);
+        expect(a.enters()).toBe(1);
+    });
+
+    it('treats a screen it cannot read as gone', async () => {
+        const io = { read: async () => Promise.reject(new Error('gone')), enter: async () => expect.fail('pressed Enter'), sleep: async () => {} };
+        expect(await ensureSubmitted(io, 'fix the build')).toBe(false);
+    });
+});
+
+describe('HerdrService: a prompt to the old herdr', () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+        for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+    });
+
+    function fake(agentName: string, goesAfter: number) {
+        const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-herdr-submit-'));
+        dirs.push(dataDir);
+        const svc = new HerdrService({ dataDir });
+        const s = svc as unknown as Record<string, any>;
+        const calls: string[] = [];
+        let enters = 0;
+        s.core = null;
+        s.client = {
+            call: async (m: string) => {
+                calls.push(m);
+                if (m === 'agent.prompt') return { type: 'agent_prompted', agent: { pane_id: 'w1:p1', agent: agentName, agent_status: 'idle' } };
+                if (m === 'pane.read') return { read: { text: box(enters >= goesAfter ? '' : String('fix the build')) } };
+                if (m === 'pane.send_keys') enters++;
+                return {};
+            },
+        };
+        return { s, calls, enters: () => enters };
+    }
+
+    it("presses Enter again in a Claude whose box still holds the message", async () => {
+        const { s, calls, enters } = fake('claude', 1);
+        await s.callDirect('agent.prompt', { target: 'w1:p1', text: 'fix the build' });
+        expect(enters()).toBe(1);
+        expect(calls.filter(m => m === 'pane.send_keys')).toHaveLength(1);
+    }, 15_000);
+
+    it('fails the prompt when it never goes', async () => {
+        const { s, enters } = fake('claude', Infinity);
+        await expect(s.callDirect('agent.prompt', { target: 'w1:p1', text: 'fix the build' })).rejects.toMatchObject({ code: 'not_submitted' });
+        expect(enters()).toBe(SUBMIT_TRIES);
+    }, 20_000);
+
+    it("doesn't read the screen of an agent whose box it can't read", async () => {
+        const { s, calls } = fake('codex', Infinity);
+        await s.callDirect('agent.prompt', { target: 'w1:p1', text: 'fix the build' });
+        expect(calls).toEqual(['agent.prompt']);
+    });
+});

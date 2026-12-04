@@ -262,6 +262,8 @@ class FakeCore {
     readText = 'hello\n';
     /** What terminal.send answers, e.g. `{ started: false }` when the agent never began. */
     sendResult: Record<string, unknown> = {};
+    /** Called with what is typed on an attach, as the program would take it in. */
+    onTyped: ((data: string) => void) | null = null;
     features: string[] = [];
     ansi = { text: '', complete: true };
     private server: net.Server;
@@ -330,6 +332,7 @@ class FakeCore {
                     }
                 } else if (f.type === 0) {
                     this.typed.push(f.payload.toString());
+                    this.onTyped?.(f.payload.toString());
                 } else if (f.type === 1) {
                     this.credits.push(f.payload.readUInt32LE(0));
                 } else if (f.type === 3) {
@@ -1767,8 +1770,13 @@ describe('HerdrCoreSource', () => {
         const stuck = ['❯ earlier', '  ⎿  Interrupted', '────────────', '❯ [Image #1] [Image #2]', '────────────', '  Opus 5.5 │ ◑ thinking'].join('\n');
         core.readText = stuck;
         core.sendResult = { started: false, status: 'idle', turn: 3 };
+        // Enter now sends it: the box empties.
+        core.onTyped = data => {
+            if (data === '\r') core.readText = stuck.replace('❯ [Image #1] [Image #2]', '❯ ');
+        };
         expect(await source.call('agent.prompt', { target: 'hc:t1', text: '/u/a.png /u/b.jpg' }, 1_000)).toMatchObject({ started: true });
         expect(core.typed).toEqual(['\r']);
+        core.onTyped = null;
 
         // Taken: nothing more is pressed, and the screen is not read for it.
         core.typed = [];
@@ -1784,6 +1792,33 @@ describe('HerdrCoreSource', () => {
         await source.call('agent.prompt', { target: 'hc:t1', text: 'hi' }, 1_000);
         expect(core.typed).toEqual([]);
     });
+
+    // X: @Lemo369 — "a message sent in the Herdr window sometimes fails with
+    // no reaction, as if it was never sent". The Enter after the paste was
+    // lost (or turned into a newline) and the words sat in Claude's input
+    // box, while agent.prompt said it was sent: the chat showed the message
+    // for 20 s, then dropped it.
+    it('presses Enter again when the words themselves sat in the composer', async () => {
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
+        const box = (held: string) => ['❯ earlier', '⏺ Done.', '────────────', `❯ ${held}`, '────────────', '  Opus 5.5 │ ◑ thinking'].join('\n');
+        const text = '帮我看一下这个函数为什么在 Windows 上会失败，然后修好它，并且补一个测试';
+        // The box wraps the message, and holds the newline Enter became.
+        core.readText = box('帮我看一下这个函数为什么在 Windows 上会失败，然后修好\n  它，并且补一个测试\n  ');
+        core.sendResult = { started: false, status: 'idle', turn: 3 };
+        core.onTyped = data => {
+            if (data === '\r') core.readText = box('');
+        };
+        expect(await source.call('agent.prompt', { target: 'hc:t1', text }, 1_000)).toMatchObject({ started: true });
+        expect(core.typed).toEqual(['\r']);
+    });
+
+    it('fails a prompt whose words never leave the composer, so the chat keeps them', async () => {
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
+        core.readText = ['────────────', '❯ fix the build', '────────────'].join('\n');
+        core.sendResult = { started: false, status: 'idle', turn: 3 };
+        await expect(source.call('agent.prompt', { target: 'hc:t1', text: 'fix the build' }, 1_000)).rejects.toMatchObject({ code: 'not_submitted' });
+        expect(core.typed).toEqual(['\r', '\r', '\r']);
+    }, 15_000);
 
     it("says a blocked agent's prompt was turned away the way the old herdr does", async () => {
         core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'blocked' } }));

@@ -1,0 +1,90 @@
+import { HerdrRpcError } from './client';
+import { claudeComposer } from './core-status';
+
+/**
+ * A message from the chat is pasted into the agent and Enter pressed a
+ * moment later. When the paste is still being taken in (a long one, image
+ * paths Claude turns into `[Image #N]`, an `@` that opened completions, a
+ * slow ConPTY), that Enter is lost or lands inside it as a newline: the
+ * message sits in the agent's input box, herdr says it was sent, and the
+ * chat shows it a while and then drops it, as if it was never sent
+ * (X: @Lemo369). So after a prompt the input box is looked at: while it
+ * still holds the message, Enter is pressed again, a few times, and if it
+ * never goes the send fails, so the client keeps the message and says so.
+ */
+
+/**
+ * How long the box is given to let go of the message by itself before
+ * Enter is pressed again, when nothing said whether the agent started.
+ */
+export const SUBMIT_SETTLE_MS = 1_500;
+/** How many more times Enter is pressed. */
+export const SUBMIT_TRIES = 3;
+/** How long each Enter is given to send the message. */
+const SUBMIT_WATCH_MS = 1_200;
+const POLL_MS = 150;
+
+const PASTE_PLACEHOLDER = /\[(?:Image|Pasted text) #\d+/;
+
+/** All whitespace out: the box wraps lines (and CJK text has no spaces to wrap at). */
+function compact(s: string): string {
+    return s.replace(/<\/?pasted_content[^>]*>/g, '').replace(/\s+/g, '');
+}
+
+/**
+ * Whether Claude's input box (the `❯` box at the bottom of its screen)
+ * still holds `text`, or the placeholder Claude turned its paste into.
+ */
+export function composerHolds(screen: string, text: string): boolean {
+    const box = claudeComposer(screen);
+    if (!box) return false;
+    if (PASTE_PLACEHOLDER.test(box)) return true;
+    const held = compact(box);
+    const sent = compact(text);
+    if (!held || !sent) return false;
+    // Its start, or (a box scrolled to its end) a good part of it.
+    return held.includes(sent.slice(0, 40)) || (held.length >= Math.min(sent.length, 12) && sent.includes(held));
+}
+
+export interface SubmitIo {
+    /** The agent's screen now, as text; null when it can't be read. */
+    read(): Promise<string | null>;
+    /** Presses Enter in the agent's terminal. */
+    enter(): Promise<void>;
+    sleep(ms: number): Promise<void>;
+}
+
+/**
+ * Makes sure the Enter after `text` went: waits up to `settleMs` for the
+ * input box to let go of it on its own, then presses Enter while it still
+ * holds it, up to SUBMIT_TRIES times. True when Enter was pressed again
+ * and the message went. Throws `not_submitted` when it never did. A
+ * slash command is left alone: its Enter may have opened a menu, which
+ * another Enter would answer.
+ */
+export async function ensureSubmitted(io: SubmitIo, text: string, settleMs = 0): Promise<boolean> {
+    // `/model`, `/compact keep the tests`; not a path like `/u/a.png`.
+    if (!text.trim() || /^\/[\w:-]+(?:\s|$)/.test(text.trimStart())) return false;
+    const holds = async () => {
+        const screen = await io.read().catch(() => null);
+        return screen !== null && composerHolds(screen, text);
+    };
+    /** Whether the box let go of the message within ms. */
+    const goes = async (ms: number) => {
+        for (let waited = 0; ; waited += POLL_MS) {
+            if (!(await holds())) return true;
+            if (waited >= ms) return false;
+            await io.sleep(POLL_MS);
+        }
+    };
+    if (await goes(settleMs)) return false;
+    for (let attempt = 0; attempt < SUBMIT_TRIES; attempt++) {
+        await io.enter();
+        await io.sleep(POLL_MS);
+        if (await goes(SUBMIT_WATCH_MS)) return true;
+    }
+    throw new HerdrRpcError(
+        'not_submitted',
+        "The message reached the agent's input box, but Enter didn't send it. It is still there: press Enter in the agent's terminal to send it."
+    );
+}
