@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import org.java_websocket.client.WebSocketClient
 import org.java_websocket.framing.Framedata
 import org.java_websocket.handshake.ServerHandshake
+import java.net.InetAddress
 import java.net.URI
 import java.nio.ByteBuffer
 import javax.net.SocketFactory
@@ -19,7 +20,9 @@ sealed class WsIn {
     class Closed(val code: Int, val reason: String, val status: Int?) : WsIn()
 }
 
-class WsLink(uri: URI, socketFactory: SocketFactory? = null) {
+/** `address`: dial this resolved address of the URI's host (TLS and the
+ *  Host header still use the name); null resolves it the library's way. */
+class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddress? = null) {
     val incoming = Channel<WsIn>(Channel.UNLIMITED)
     val opened = CompletableDeferred<Unit>()
     @Volatile var lastPongAt = 0L
@@ -68,6 +71,7 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null) {
     init {
         client.connectionLostTimeout = 0
         if (socketFactory != null) client.setSocketFactory(socketFactory)
+        if (address != null) client.setDnsResolver { address }
         client.isTcpNoDelay = true
     }
 

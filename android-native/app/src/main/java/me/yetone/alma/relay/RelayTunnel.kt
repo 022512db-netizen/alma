@@ -172,6 +172,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private var installedAt: Long? = null
     private var lanUpgrade: Job? = null
     private var tryingDirect = false
+    /** The epoch whose dial is on the relay (see [dropRelayDialIfMacNearby]). */
+    private var relayDialEpoch: Int? = null
+    /** Which of the relay's addresses the next relay handshake dials (see [relayAddress]). */
+    private val relayAddressTurn = java.util.concurrent.atomic.AtomicInteger()
     /** The Mac proved this code was replaced: every dial from now on is pointless. */
     @Volatile var pairingReplaced = false
         private set
@@ -283,6 +287,18 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         /** Whether a failure of the ready tunnel marks this network's direct road as failed. */
         fun directLinkFlapped(route: TunnelRoute?, installedAt: Long?, now: Long): Boolean =
             route == TunnelRoute.Direct && installedAt != null && now - installedAt < DIRECT_FLAP_WINDOW
+        /** Coming back to the app, whether to look for the Mac on the LAN
+         *  to replace the dial in flight: only while this connect's own
+         *  relay dial is still pending and direct is allowed. */
+        fun shouldProbeForPendingRelayDial(state: TunnelState, relayDialEpoch: Int?, epoch: Int, tryingDirect: Boolean, shutDown: Boolean, allowsDirect: Boolean): Boolean =
+            state == TunnelState.Connecting && relayDialEpoch == epoch && !tryingDirect && !shutDown && allowsDirect
+
+        /** The address a relay handshake dials: each one takes the next of
+         *  the relay's addresses, so a retry or the hedged second attempt
+         *  doesn't go back to the one that just stalled. */
+        fun <T> pickRelayAddress(addresses: List<T>, turn: Int): T? =
+            if (addresses.isEmpty()) null else addresses[Math.floorMod(turn, addresses.size)]
+
         const val ROUTE_SWITCH_WINDOW = 8_000L
         const val ROUTE_SWITCH_REASON = "Switching connection route"
 
@@ -400,6 +416,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         } catch (e: CancellationException) {
             if (dial.isCancelled && epoch == myEpoch && state == TunnelState.Connecting) {
                 fail("Encrypted relay connection was interrupted", LinkDropCause.DialFailed, "relay dial cancelled")
+            }
+            throw e
+        } catch (e: Throwable) {
+            // Anything else the dial threw past its own handling (installing
+            // the link, a store it reads) left no teardown behind it either:
+            // without one the tunnel sat in Connecting and every later
+            // connect, request and socket waited on it until the process died.
+            if (epoch == myEpoch && state == TunnelState.Connecting) {
+                fail("Encrypted relay connection failed", LinkDropCause.DialFailed, "dial threw ${e.javaClass.simpleName}: ${e.message}")
             }
             throw e
         }
@@ -562,6 +587,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             replaced
         }
         is RelayDialFailure.Down -> {
+            // Both roads are down, so a direct failure remembered from
+            // before (often the Mac restarting) proves nothing any more.
+            // Kept, it left the direct road out of the next connects while
+            // the Mac sat on the same Wi-Fi (iOS 7206949aa).
+            lanFailures.clear()
             fail(failure.reason, LinkDropCause.DialFailed)
             RelayError.Closed(failure.reason)
         }
@@ -585,6 +615,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** [onFailure] hears every failed attempt, the first one before any retry. */
     private suspend fun dialRelay(myEpoch: Int, onFailure: () -> Unit = {}): Link {
         val url = relayURL ?: throw RelayDialFailure.InvalidPairing()
+        relayDialEpoch = myEpoch
         var attempt = 0
         while (true) {
             try {
@@ -745,6 +776,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         shutDown = true
         RoutePreference.removeListener(preferenceListener)
         teardown("Client disconnected", LinkDropCause.Client)
+        // Its two ConnectivityManager callbacks stayed registered after every
+        // computer switch, forget and closed peer tunnel; Android allows an
+        // app about a hundred, and past that a new tunnel's watch registers
+        // nothing and never sees the network (no direct road at all).
+        if (watchingNetwork) network.close()
     }
 
     /**
@@ -896,7 +932,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     private suspend fun handshake(url: URI, route: TunnelRoute, timeoutMs: Long, net: NetworkSnapshot?): Link {
         // The Mac's LAN address means nothing over cellular: bind to the local network.
-        val ws = WsLink(url, if (route == TunnelRoute.Direct) net?.network?.socketFactory else null)
+        val address = if (route == TunnelRoute.Relay) relayAddress(url) else null
+        val ws = WsLink(url, if (route == TunnelRoute.Direct) net?.network?.socketFactory else null, address)
         val closed = if (route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
         try {
             return withTimeout(timeoutMs) {
@@ -967,6 +1004,29 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             ws.cancel()
             throw e
         }
+    }
+
+    /**
+     * One of the relay's addresses, a different one each handshake. The
+     * socket library dials only the first address the resolver gives, and
+     * Android keeps that order for the record's lifetime, so with one of the
+     * relay's addresses unreachable from this network (a carrier dropping
+     * one edge IP) every dial, retry and hedge went to it, for as long as
+     * the cached record lived, relaunches included. iOS and OkHttp move on
+     * to the next address. Null leaves the lookup to the library.
+     */
+    private suspend fun relayAddress(url: URI): java.net.InetAddress? {
+        val host = url.host ?: return null
+        val all = try {
+            kotlinx.coroutines.runInterruptible(Dispatchers.IO) { java.net.InetAddress.getAllByName(host).toList() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return null
+        }
+        val picked = pickRelayAddress(all, relayAddressTurn.getAndIncrement())
+        if (all.size > 1) Log.relay.debug("relay handshake via ${picked?.hostAddress} (${all.size} addresses)")
+        return picked
     }
 
     private fun install(l: Link) {
@@ -1365,7 +1425,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** Foreground / network change: prove the tunnel is still there before anything is sent over it. */
     suspend fun checkAlive() = withContext(actor) {
         val ws = link
-        if (state != TunnelState.Ready || ws == null) return@withContext
+        if (state != TunnelState.Ready || ws == null) {
+            dropRelayDialIfMacNearby()
+            return@withContext
+        }
         val myEpoch = epoch
         val pinged = now()
         // A direct socket answers from the Mac itself within milliseconds
@@ -1387,6 +1450,38 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             return@withContext
         }
         Log.relay.info("tunnel alive after resume")
+        // Back in the app, maybe back home: look for the Mac nearby now
+        // rather than at the next periodic check (as iOS does).
+        if (route == TunnelRoute.Relay) scope.launch { tryDirect("resume") }
+    }
+
+    /**
+     * Back in the app while a relay handshake is still pending (up to
+     * [RELAY_HANDSHAKE_TIMEOUT] a try, retried): if the Mac answers on this
+     * network, drop the relay dial and connect again, direct this time,
+     * instead of waiting it out. Port of iOS `dropRelayDialIfMacNearby`.
+     */
+    private suspend fun dropRelayDialIfMacNearby() {
+        lanFailures.clear()
+        if (!shouldProbeForPendingRelayDial(state, relayDialEpoch, epoch, tryingDirect, shutDown, RoutePreference.current.allowsDirect)) return
+        val candidates = LanCandidateStore.load(code) ?: return
+        val net = network.current(300) ?: return
+        if (!net.local || net.tunnelOnly) return
+        tryingDirect = true
+        try {
+            val myEpoch = epoch
+            val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = true) ?: return
+            if (epoch != myEpoch || state != TunnelState.Connecting || shutDown) return
+            Log.relay.info("route: Mac answers at ${reach.host} on the LAN; dropping the pending relay dial")
+            // "Relay last time on this network" would leave the direct road
+            // out of the redial again; the Mac just answered here.
+            RouteMemory.forget(code, net.key)
+            routeSwitch.mark(ROUTE_SWITCH_WINDOW)
+            teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch, "Mac found on the LAN while the relay dialled")
+            scope.launch { runCatching { connect() } }
+        } finally {
+            tryingDirect = false
+        }
     }
 
     private val uploading: Boolean get() = lastBulkSend?.let { now() - it < SEND_GRACE } ?: false
