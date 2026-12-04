@@ -26,6 +26,10 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null) {
         private set
     @Volatile var closed = false
         private set
+    /** What broke a socket that never opened: Java-WebSocket hands it to
+     *  onError and then closes with a blank reason, so without it the log
+     *  read "Couldn't reach the relay: " and nothing more (Discord: starryard). */
+    @Volatile private var lastError: Exception? = null
 
     private val client = object : WebSocketClient(uri) {
         override fun onOpen(handshakedata: ServerHandshake?) {
@@ -50,13 +54,14 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null) {
             closed = true
             val status = reason?.let { STATUS.find(it)?.groupValues?.get(1)?.toIntOrNull() }
             val c = WsIn.Closed(code, reason ?: "", status)
-            opened.completeExceptionally(DialFailure(status, reason ?: "closed ($code)"))
+            val why = reason?.takeIf { it.isNotBlank() } ?: lastError?.let(::describe) ?: "closed ($code)"
+            opened.completeExceptionally(DialFailure(status, why))
             incoming.trySend(c)
             incoming.close()
         }
 
         override fun onError(ex: Exception?) {
-            // onClose follows.
+            lastError = ex // onClose follows.
         }
     }
 
@@ -102,6 +107,22 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null) {
     class DialFailure(val status: Int?, message: String) : Exception(message)
 
     companion object {
+        /** A failure as "Type: message", down its causes to the one that
+         *  says what happened (an SSLHandshakeException's trust anchor, a
+         *  ConnectException's refused port). */
+        fun describe(t: Throwable): String {
+            val parts = mutableListOf<String>()
+            var e: Throwable? = t
+            val seen = HashSet<Throwable>()
+            while (e != null && seen.add(e) && parts.size < 3) {
+                val m = e.message?.trim().orEmpty()
+                val name = e.javaClass.simpleName.ifEmpty { e.javaClass.name }
+                val part = if (m.isEmpty()) name else "$name: $m"
+                if (parts.none { it.endsWith(m) && m.isNotEmpty() }) parts += part
+                e = e.cause
+            }
+            return parts.joinToString(" ← ")
+        }
         private val STATUS = Regex("""(?:status code received|HTTP/1\.1)\D{0,4}(\d{3})""", RegexOption.IGNORE_CASE)
     }
 }

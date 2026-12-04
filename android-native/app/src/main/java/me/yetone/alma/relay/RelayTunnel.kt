@@ -313,7 +313,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
         fun dialFailureReason(status: Int?, error: Throwable): String = when (status) {
             502, 503 -> "Your computer isn't connected to the relay right now. Make sure it's awake with Alma running, then try again."
-            null -> "Couldn't reach the relay: ${error.message ?: error.javaClass.simpleName}"
+            null -> "Couldn't reach the relay: ${error.message?.takeIf { it.isNotBlank() } ?: WsLink.describe(error)}"
             else -> "The relay refused the connection (HTTP $status)."
         }
 
