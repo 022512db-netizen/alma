@@ -46,7 +46,7 @@ import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan } from './keep-going';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
-import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
+import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
@@ -3572,6 +3572,21 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 home: svc.homeFor(pane),
                 file: found.transcript.path,
             });
+        } catch (err) {
+            res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // Every message the user sent in a pane's session, for the chat's
+    // message rail: the chat page holds only what was read so far.
+    app.get('/api/herdr/chat/turns', async (req: Request, res: Response) => {
+        const pane = String(req.query.pane ?? '');
+        await svc.prepareTranscript(pane);
+        const found = svc.transcriptFor(pane);
+        if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
+        try {
+            const branch = found.transcript.agyBranch();
+            res.json({ session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId, turns: chatTurns(found.transcript) });
         } catch (err) {
             res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
         }

@@ -1214,6 +1214,44 @@ final class AgentChatModel {
 
     var hasOlder: Bool { start > 0 }
 
+    /// Every message the reader sent in the session, as the Mac lists them:
+    /// the rail's marks. The items hold only the pages read so far, so marks
+    /// taken from them left the earlier messages out and numbered the rest
+    /// from there. Nil until the Mac answers, or from a Mac without the list.
+    private(set) var turns: [TurnRailMark]?
+    @ObservationIgnored private var turnsKey: String?
+    @ObservationIgnored private var turnsLoading = false
+
+    func has(_ id: String) -> Bool { index[id] != nil }
+
+    /// Asks the Mac for the list again when there is something new to list:
+    /// another session, or another message sent.
+    private func refreshTurns(_ backend: any Backend) async {
+        while !turnsLoading {
+            let key = "\(session ?? "")\u{1F}\(items.last { $0.kind == .user }?.id ?? "")"
+            guard key != turnsKey, phase == .ready else { return }
+            turnsLoading = true
+            defer { turnsLoading = false }
+            var c = URLComponents()
+            c.path = "/api/herdr/chat/turns"
+            c.queryItems = [URLQueryItem(name: "pane", value: paneID)]
+            let asked = generation
+            guard let r = try? await backend.get(c.string ?? c.path) else { return }
+            guard asked == generation else { continue }
+            turnsKey = key
+            // A Mac from before the list: the rail keeps to what is loaded.
+            guard r.isOK, let json = r.json, json["error"] == nil, let list = json["turns"]?.array else {
+                turns = nil
+                return
+            }
+            let fresh = list.compactMap { t -> TurnRailMark? in
+                guard let id = t["id"]?.string else { return nil }
+                return TurnRailMark(id: id, text: t["text"]?.string ?? "")
+            }
+            if fresh != turns { turns = fresh }
+        }
+    }
+
     private let cache: AgentCache?
 
     /// Starts from the page last seen of this pane, if any, until the Mac
@@ -1242,6 +1280,7 @@ final class AgentChatModel {
         defer { running = false }
         while !Task.isCancelled {
             await loadLatest(backend)
+            await refreshTurns(backend)
             // A new chat has no transcript until its first message: keep
             // asking, so what is sent next shows without leaving the chat.
             if case .unavailable = phase {
@@ -1310,6 +1349,8 @@ final class AgentChatModel {
                         end = 0
                         generation += 1
                     }
+                    turns = nil
+                    turnsKey = nil
                 }
                 miss = SessionMiss(json?["error"]?["detail"])
                 phase = .unavailable(code)
@@ -1417,6 +1458,9 @@ final class AgentChatModel {
                 for item in fresh { upsert(item) }
                 if let e = j["end"]?.double { end = Int64(e) }
                 if !fresh.isEmpty { appendCount += 1 }
+                if fresh.contains(where: { $0.kind == .user }) {
+                    Task { await refreshTurns(backend) }
+                }
             case "queued":
                 setQueued(HerdrQueuedMessage.list(j["queued"]))
             case "settings":

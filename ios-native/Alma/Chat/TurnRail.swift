@@ -34,11 +34,15 @@ final class TurnRailTracker {
         guard !marks.isEmpty, viewport > 0 else { return nil }
         let line = atEnd ? viewport : viewport * 0.4
         var found: Int?
+        var first: Int?
         for (i, m) in marks.enumerated() {
             guard let y = tops[m.id] else { continue }
+            if first == nil { first = i }
             if y <= line { found = i } else { break }
         }
-        return found ?? 0
+        // Above the first message laid out is the reply to the one before
+        // it, which may be one not loaded yet.
+        return found ?? max(0, (first ?? 0) - 1)
     }
 }
 

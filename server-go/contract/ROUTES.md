@@ -331,6 +331,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/herdr/archive/reopen` | herdr | electron/herdr/index.ts:3034 |  |
 | PUT | `/api/herdr/archive/settings` | herdr | electron/herdr/index.ts:2983 |  |
 | GET | `/api/herdr/chat` | herdr | electron/herdr/index.ts:3424 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
+| GET | `/api/herdr/chat/turns` | herdr | electron/herdr/index.ts:3582 |  |
 | POST | `/api/herdr/close` | herdr | electron/herdr/index.ts:3231 |  |
 | GET | `/api/herdr/commands` | herdr | electron/herdr/index.ts:3544 | TestCtHerdrTranscripts |
 | GET | `/api/herdr/computers` | herdr | electron/herdr/computers.ts:67 | TestCtHerdrComputers |

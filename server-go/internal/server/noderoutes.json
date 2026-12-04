@@ -236,6 +236,7 @@
 {"method":"POST","path":"/api/herdr/archive/reopen"},
 {"method":"PUT","path":"/api/herdr/archive/settings"},
 {"method":"GET","path":"/api/herdr/chat"},
+{"method":"GET","path":"/api/herdr/chat/turns"},
 {"method":"POST","path":"/api/herdr/close"},
 {"method":"GET","path":"/api/herdr/commands"},
 {"method":"GET","path":"/api/herdr/computers"},

@@ -46,14 +46,17 @@ function timeOf(s: string | undefined): number | null {
     return Number.isFinite(t) ? t : null;
 }
 
-/** Calls `fn` with every line of `file` and where it starts. */
-function eachLine(file: string, fn: (line: Buffer, at: number) => void): void {
+/**
+ * Calls `fn` with every whole line of `file` from `from` on and where it
+ * starts; returns where the first line not read yet starts.
+ */
+function eachLine(file: string, fn: (line: Buffer, at: number) => void, from = 0): number {
     const fd = fs.openSync(file, 'r');
     try {
         const size = fs.fstatSync(fd).size;
         let carry = Buffer.alloc(0);
-        let base = 0;
-        for (let pos = 0; pos < size; ) {
+        let base = from;
+        for (let pos = from; pos < size; ) {
             const n = Math.min(CHUNK, size - pos);
             const chunk = Buffer.alloc(n);
             fs.readSync(fd, chunk, 0, n, pos);
@@ -70,6 +73,7 @@ function eachLine(file: string, fn: (line: Buffer, at: number) => void): void {
             base += start;
         }
         // A last line still being written is left out: it isn't whole yet.
+        return base;
     } finally {
         fs.closeSync(fd);
     }
@@ -112,6 +116,56 @@ export function rewindPoints(transcript: HerdrTranscript): RewindPoint[] {
         }
     });
     return points;
+}
+
+/** A message the user sent, as the chat's message rail lists it. */
+export interface ChatTurn {
+    id: string;
+    text: string;
+    /** Sent while the agent worked and taken in mid-turn: a bubble of its own, not a new turn. */
+    queued?: true;
+}
+
+/** What a rail mark carries of a message: enough for its card. */
+const TURN_TEXT = 400;
+
+const turnIndexes = new Map<string, { size: number; end: number; turns: ChatTurn[] }>();
+
+/**
+ * Every message the user sent in the session, oldest first: the rail's
+ * marks. The chat holds only the pages read so far, so marks taken from it
+ * left out everything before them and numbered the rest from there. A
+ * session file only grows, so what was read is kept and only what came
+ * after it is read again; a file that shrank (rewritten) is read anew.
+ */
+export function chatTurns(transcript: HerdrTranscript): ChatTurn[] {
+    const clip = (id: string, text: string, queued?: boolean): ChatTurn => ({ id, text: text.length > TURN_TEXT ? text.slice(0, TURN_TEXT) : text, ...(queued ? { queued: true as const } : {}) });
+    if (transcript.format === 'agy') return agyPoints(transcript).map(p => clip(p.id, p.text));
+    const size = fs.statSync(transcript.path).size;
+    let known = turnIndexes.get(transcript.path);
+    if (!known || size < known.size) known = { size: 0, end: 0, turns: [] };
+    if (size !== known.size) {
+        const turns = known.turns.slice();
+        const end = eachLine(
+            transcript.path,
+            line => {
+                let items: HerdrChatItem[];
+                try {
+                    items = transcript.parse(line, null);
+                } catch {
+                    return;
+                }
+                for (const it of items) if (it.kind === 'user') turns.push(clip(it.id, it.text ?? '', it.queued));
+            },
+            known.end
+        );
+        known = { size, end, turns };
+        turnIndexes.delete(transcript.path);
+        turnIndexes.set(transcript.path, known);
+        // A handful of sessions are open at a time; the oldest goes first.
+        if (turnIndexes.size > 32) turnIndexes.delete(turnIndexes.keys().next().value!);
+    }
+    return known.turns;
 }
 
 /** agy's points, as its chat shows them (its own rewinds already applied). */

@@ -797,6 +797,12 @@ private struct AgentChatView: View {
     /// The wake a finger leaves as it slides over the conversation.
     @State private var touchRipples = TouchRipples()
     @State private var composerFrame: CGRect = .zero
+    /// The reply chips over the composer, and the band they're in: the ↓
+    /// sits on the chips' line when they leave room for it, rather than
+    /// above the whole band (Ship and nothing else on that line).
+    @State private var chipLane: CGRect?
+    @State private var bandFrame: CGRect = .zero
+    @State private var endTaps = 0
     /// Whether new items keep the end in view. Only the reader changes it:
     /// a drag stops following, and coming to rest at the end, sending, or
     /// the arrow resumes it. Growth alone never does, since rows that just
@@ -1045,7 +1051,7 @@ private struct AgentChatView: View {
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
-                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }) { message in
+                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }, onChipLane: { chipLane = $0 }) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
@@ -1072,6 +1078,18 @@ private struct AgentChatView: View {
                 .opacity(finding ? 0 : 1)
                 .allowsHitTesting(!finding)
                 .accessibilityHidden(finding)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bandFrame = $0 }
+            // On the chips' line, centred on them, at the trailing edge.
+            .overlay(alignment: .topTrailing) {
+                ZStack {
+                    if showsEndArrow, let lane = arrowLane {
+                        endArrow
+                            .padding(.trailing, 16)
+                            .offset(y: lane.midY - bandFrame.minY - Self.endArrowSize / 2)
+                    }
+                }
+                .animation(Motion.snappy, value: showsEndArrow)
             }
             .readableColumn()
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
@@ -1438,7 +1456,7 @@ private struct AgentChatView: View {
         let turn = AgentChatGroup.turn(model.items, sending: model.sending, opening: turnOpeners)
         let ends = AgentTurnEnd.ends(turn, working: working)
         let held = AgentChatGroup.held(turn, working: working)
-        let marks = Self.railMarks(model.items, sending: model.sending)
+        let marks = AgentRail.marks(model.items, sending: model.sending, all: model.turns)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1613,39 +1631,48 @@ private struct AgentChatView: View {
                 // Only the arrow animates: on the whole scroll view this animated
                 // every row's layout each time the end came in or out of view.
                 ZStack {
-                    if !atBottom && !model.items.isEmpty {
-                        Button {
-                            Haptics.selection()
-                            following = true
-                            scrollToEnd(proxy)
-                        } label: {
-                            Image(systemName: "arrow.down")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.Text.primary)
-                                .frame(width: 38, height: 38)
-                                // Interactive glass would take the tap.
-                                .floatingChrome(Circle(), interactive: false)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.pressable)
-                        .padding(16)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                        .accessibilityLabel("Scroll to bottom")
+                    if showsEndArrow && arrowLane == nil {
+                        endArrow.padding(16)
                     }
                 }
-                .animation(Motion.snappy, value: atBottom || model.items.isEmpty)
+                .animation(Motion.snappy, value: showsEndArrow)
+            }
+            .onChange(of: endTaps) {
+                following = true
+                scrollToEnd(proxy)
             }
         }
     }
 
-    /// The messages the reader sent, in order: the transcript's, then those
-    /// on their way.
-    static func railMarks(_ items: some Collection<HerdrChatItem>, sending: [HerdrChatItem]) -> [TurnRailMark] {
-        let listed = Set(items.lazy.map(\.id))
-        return (Array(items) + sending.filter { !listed.contains($0.id) })
-            .filter { $0.kind == .user }
-            .map { TurnRailMark(id: $0.id, text: $0.text ?? "") }
+    private var showsEndArrow: Bool { !atBottom && !model.items.isEmpty }
+
+    /// The chips' line, when the ↓ fits at its end beside them.
+    private var arrowLane: CGRect? {
+        guard let lane = chipLane, !finding, lane.height > 0, bandFrame.width > 0 else { return nil }
+        return lane.maxX + 8 <= bandFrame.maxX - 16 - Self.endArrowSize ? lane : nil
     }
+
+    private static let endArrowSize: CGFloat = 38
+
+    private var endArrow: some View {
+        Button {
+            Haptics.selection()
+            endTaps += 1
+        } label: {
+            Image(systemName: "arrow.down")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: Self.endArrowSize, height: Self.endArrowSize)
+                // Interactive glass would take the tap.
+                .floatingChrome(Circle(), interactive: false)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .transition(.scale(scale: 0.92).combined(with: .opacity))
+        .accessibilityLabel("Scroll to bottom")
+        .accessibilityIdentifier("agent-end-arrow")
+    }
+
 
     private func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark]) {
         let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom)
@@ -1653,9 +1680,25 @@ private struct AgentChatView: View {
     }
 
     /// Lands the message picked on the rail at the top of the reading area.
+    /// One from before the pages read is loaded first, page by page.
     private func railJump(_ id: String, _ proxy: ScrollViewProxy) {
         following = false
         Task { @MainActor in
+            if !model.has(id) {
+                let backend = agents.backend
+                for _ in 0..<40 where !model.has(id) && model.hasOlder {
+                    // A page the scroll asked for is on its way: that one first.
+                    while model.loadingOlder { try? await Task.sleep(for: .milliseconds(50)) }
+                    guard !model.has(id) else { break }
+                    let before = model.olderCount
+                    prependHold.hold()
+                    await model.loadOlder(backend)
+                    if model.olderCount == before && model.hasOlder { break }
+                }
+                guard model.has(id) else { return }
+                // The rows just laid out before they are scrolled to.
+                try? await Task.sleep(for: .milliseconds(60))
+            }
             withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .top) }
             // Rows the lazy stack only estimated are measured on the way:
             // once more, where they really are.
@@ -2918,6 +2961,8 @@ private struct AgentComposer: View {
     /// A rewind done: its message comes back into the field.
     var rewound: RewoundPrompt? = nil
     var onRewind: () -> Void = {}
+    /// Where the chips over the field are on screen; nil while there are none.
+    var onChipLane: (CGRect?) -> Void = { _ in }
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -3254,11 +3299,13 @@ private struct AgentComposer: View {
                 if ships { shipButton }
                 ForEach(replies, id: \.self) { replyChip($0) }
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onChipLane($0) }
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.vertical, 4)
         }
         .scrollClipDisabled()
         .disabled(sending)
+        .onDisappear { onChipLane(nil) }
     }
 
     private var shipButton: some View {
@@ -4087,5 +4134,44 @@ struct AgentAppsMenu: View {
         }
         .padding(.bottom, 8)
         .frame(width: 248)
+    }
+}
+
+/// The agent chat's message rail.
+enum AgentRail {
+    /// The messages the reader sent, in order: the whole session's as the
+    /// Mac lists them (`all`), with what is loaded but not listed yet (just
+    /// sent, the list a moment behind) where it sits among them.
+    static func marks(_ items: some Collection<HerdrChatItem>, sending: [HerdrChatItem], all: [TurnRailMark]? = nil) -> [TurnRailMark] {
+        let listed = Set(items.lazy.map(\.id))
+        let own = (Array(items) + sending.filter { !listed.contains($0.id) })
+            .filter { $0.kind == .user }
+            .map { TurnRailMark(id: $0.id, text: $0.text ?? "") }
+        guard let all, !all.isEmpty else { return own }
+        var out = all
+        var at: [String: Int] = [:]
+        for (i, m) in all.enumerated() where at[m.id] == nil { at[m.id] = i }
+        // None of the loaded messages in the list: it is another session's,
+        // or ids this Mac gives differently. What is loaded is right.
+        guard own.isEmpty || own.contains(where: { at[$0.id] != nil }) else { return own }
+        var after: Int?
+        var pending: [TurnRailMark] = []
+        for m in own {
+            if let i = at[m.id] {
+                if !pending.isEmpty {
+                    let put = after.map { $0 + 1 } ?? i
+                    out.insert(contentsOf: pending, at: put)
+                    for (k, v) in at where v >= put { at[k] = v + pending.count }
+                    pending = []
+                }
+                after = at[m.id]
+            } else {
+                pending.append(m)
+            }
+        }
+        if !pending.isEmpty {
+            out.insert(contentsOf: pending, at: after.map { $0 + 1 } ?? out.count)
+        }
+        return out
     }
 }

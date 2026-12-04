@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HerdrTranscript } from './transcript';
-import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, forkClaude, forkCodex, forkPi, rewindPoints } from './rewind';
+import { agyRewindKeys, agyRowMatches, agySelectedRow, chatTurns, checkpointWindow, forkClaude, forkCodex, forkPi, rewindPoints } from './rewind';
 import { checkpointFor, HerdrCheckpoints } from './checkpoints';
 
 let dir: string;
@@ -50,6 +50,29 @@ describe('Claude Code', () => {
         expect(pts[0].activityAfter).toBe(Date.parse('2026-11-30T10:00:05.000Z'));
         expect(pts[1].activityBefore).toBe(Date.parse('2026-11-30T10:00:05.000Z'));
         expect(pts[1].activityAfter).toBe(Date.parse('2026-11-30T10:01:04.000Z'));
+    });
+
+    it("lists every message sent for the chat's rail, the same ids as its page, reading only what was added", () => {
+        const file = write();
+        const t = new HerdrTranscript(file, null);
+        expect(chatTurns(t)).toEqual([
+            { id: 'u1', text: 'make a.txt' },
+            { id: 'u2', text: 'now b.txt' },
+        ]);
+        expect(chatTurns(t).map(x => x.id)).toEqual(t.readBefore(-1, 100).items.filter(i => i.kind === 'user').map(i => i.id));
+        // A line still being written isn't a message yet; once whole, it is.
+        const u3 = { parentUuid: 'a2', type: 'user', message: { role: 'user', content: 'and c.txt' }, uuid: 'u3', timestamp: '2026-11-30T10:02:00.000Z', sessionId: OLD };
+        const json = JSON.stringify(u3);
+        fs.appendFileSync(file, json.slice(0, 20));
+        expect(chatTurns(t).map(x => x.id)).toEqual(['u1', 'u2']);
+        fs.appendFileSync(file, json.slice(20) + '\n');
+        expect(chatTurns(t).map(x => x.id)).toEqual(['u1', 'u2', 'u3']);
+        // Rewritten shorter, it is read anew.
+        write();
+        expect(chatTurns(t).map(x => x.id)).toEqual(['u1', 'u2']);
+        // A long message is clipped to what a card shows.
+        fs.appendFileSync(file, JSON.stringify({ ...u3, message: { role: 'user', content: 'x'.repeat(5000) } }) + '\n');
+        expect(chatTurns(t)[2].text.length).toBe(400);
     });
 
     it('forks the session before the prompt, without what was written for it', () => {
