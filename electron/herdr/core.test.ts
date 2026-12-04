@@ -256,6 +256,8 @@ class FakeCore {
     /** What the program keeps drawing after the redraw, a frame every few ms, as an animating TUI does. */
     drawing = '';
     readText = 'hello\n';
+    /** What terminal.send answers, e.g. `{ started: false }` when the agent never began. */
+    sendResult: Record<string, unknown> = {};
     features: string[] = [];
     ansi = { text: '', complete: true };
     private server: net.Server;
@@ -354,7 +356,7 @@ class FakeCore {
             case 'terminal.send':
                 // hc turns a prompt away from a program waiting on its own question.
                 if (t?.status?.state === 'blocked') return fail('blocked');
-                return t ? ok({}) : fail('not_found');
+                return t ? ok(this.sendResult) : fail('not_found');
             case 'terminal.label':
                 // Kept, as hc does; an empty value takes the label off.
                 if (t) {
@@ -1754,6 +1756,29 @@ describe('HerdrCoreSource', () => {
         await source.call('pane.send_keys', { pane_id: 'hc:t1', keys: ['left'] }, 1_000);
         expect(core.typed).toEqual(['git', '\x1bOC', '\x1b[1;5D\x1bOA\r', '\x1b[D']);
         expect(core.calls.some(c => c.method === 'terminal.keys')).toBe(false);
+    });
+
+    it('presses Enter again when images alone sat in the composer and the agent never started', async () => {
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
+        const stuck = ['❯ earlier', '  ⎿  Interrupted', '────────────', '❯ [Image #1] [Image #2]', '────────────', '  Opus 5.5 │ ◑ thinking'].join('\n');
+        core.readText = stuck;
+        core.sendResult = { started: false, status: 'idle', turn: 3 };
+        expect(await source.call('agent.prompt', { target: 'hc:t1', text: '/u/a.png /u/b.jpg' }, 1_000)).toMatchObject({ started: true });
+        expect(core.typed).toEqual(['\r']);
+
+        // Taken: nothing more is pressed, and the screen is not read for it.
+        core.typed = [];
+        core.calls = [];
+        core.sendResult = { started: true };
+        await source.call('agent.prompt', { target: 'hc:t1', text: '/u/a.png' }, 1_000);
+        expect(core.typed).toEqual([]);
+        expect(core.calls.some(c => c.method === 'terminal.read')).toBe(false);
+
+        // Not started, but the composer holds no paste: left alone.
+        core.sendResult = { started: false };
+        core.readText = ['────────────', '❯ Try "refactor <filepath>"', '────────────'].join('\n');
+        await source.call('agent.prompt', { target: 'hc:t1', text: 'hi' }, 1_000);
+        expect(core.typed).toEqual([]);
     });
 
     it("says a blocked agent's prompt was turned away the way the old herdr does", async () => {

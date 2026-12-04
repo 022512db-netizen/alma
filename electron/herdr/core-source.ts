@@ -32,7 +32,7 @@ import {
     piSessionTouchedSince,
     piSessionWrittenAt,
 } from './pi-session';
-import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { TURN_READERS, composerHoldsPaste, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
 /** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
@@ -1739,7 +1739,24 @@ export class HerdrCoreSource {
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                 }
                 try {
-                    return await this.client.call('terminal.send', { terminal: address, text: String(params.text ?? '') }, timeoutMs);
+                    const sent = (await this.client.call('terminal.send', { terminal: address, text: String(params.text ?? '') }, timeoutMs)) as {
+                        started?: boolean;
+                    } | null;
+                    // Images alone (a phone's message with no words) are
+                    // still being read when herdr presses Enter, which then
+                    // does nothing. The agent never started: press it again.
+                    if (sent?.started !== true) {
+                        const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                            text?: string;
+                        } | null;
+                        if (r && composerHoldsPaste(r.text ?? '')) {
+                            const t = await this.terminal(address);
+                            await this.client.type(address, '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+                            this.typedAt.set(address, Date.now());
+                            return { ...sent, started: true };
+                        }
+                    }
+                    return sent;
                 } catch (err) {
                     // The old herdr's code for an agent waiting on its own question.
                     if (err instanceof HerdrRpcError && err.code === 'blocked') throw new HerdrRpcError('agent_blocked', err.message);

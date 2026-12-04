@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { claudeTurn, codexTurn, piTurn, piTurnRuns, showsChoice, tailLines, waitsOnPerson } from './core-status';
+import { claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, showsChoice, tailLines, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -266,5 +266,37 @@ describe('piTurnRuns', () => {
             JSON.stringify({ type: 'custom', customType: 'tool_execution_start' }),
         ];
         expect(piTurnRuns(piTurn(lines), now - 5_000, now)).toBe(true);
+    });
+});
+
+describe('claudeComposer', () => {
+    // Read off a Claude whose Enter was lost after a paste of two image paths.
+    const stuck = [
+        '❯ [Image #1] [Image #2]',
+        '  ⎿  [Image #1]',
+        '  ⎿  [Image #2]',
+        '  ⎿  Interrupted · What should Claude do instead?',
+        '──────────────────────────────────────────',
+        '❯ [Image #3] [Image #4]',
+        '──────────────────────────────────────────',
+        '  Opus 5.5 │ ✍️ 26% │ imgtest │ ◑ thinking',
+        '  ⏵⏵ bypass permissions on (shift+tab to cycle)',
+    ].join('\n');
+
+    it('reads the box between the rules, not a sent message above', () => {
+        expect(claudeComposer(stuck)).toBe('[Image #3] [Image #4]');
+        expect(composerHoldsPaste(stuck)).toBe(true);
+        expect(composerHoldsPaste(stuck.replace('❯ [Image #3] [Image #4]', '❯ '))).toBe(false);
+    });
+
+    it('reads a named border, several lines, and a long paste', () => {
+        const s = ['⏺ done', '──── Greeting ⑂ ─', '❯ [Pasted text #1 +40 lines]', '  and more', '────────', '  status'].join('\n');
+        expect(claudeComposer(s)).toBe('[Pasted text #1 +40 lines]\nand more');
+        expect(composerHoldsPaste(s)).toBe(true);
+    });
+
+    it('is null without a composer', () => {
+        expect(claudeComposer('❯ [Image #1]\n  ⎿  [Image #1]')).toBeNull();
+        expect(composerHoldsPaste('$ ls\n────\nfoo\n────')).toBe(false);
     });
 });

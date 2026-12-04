@@ -265,3 +265,38 @@ export function showsChoice(screen: string): boolean {
     }
     return false;
 }
+
+const RULE = /^\s*─{3,}/;
+
+/**
+ * What waits in Claude's composer, the `❯` box between the last two rules
+ * at the bottom of its screen; null when the screen shows no such box. The
+ * talk above repeats sent messages after a `❯` too, but without the rules.
+ */
+export function claudeComposer(screen: string): string | null {
+    const rows = screen.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+    for (let end = rows.length - 1; end > 0; end--) {
+        if (!RULE.test(rows[end])) continue;
+        let start = end - 1;
+        while (start >= 0 && !RULE.test(rows[start])) start--;
+        if (start < 0) return null;
+        const box = rows.slice(start + 1, end);
+        const first = box[0]?.match(/^\s*❯\s?(.*)$/);
+        if (!first) {
+            end = start + 1; // the rule above may close an earlier box
+            continue;
+        }
+        return [first[1], ...box.slice(1).map(l => l.trim())].join('\n').trim();
+    }
+    return null;
+}
+
+/**
+ * Claude turns a paste of nothing but image paths into `[Image #1]` (and a
+ * long one into `[Pasted text #1 …]`) while it reads them, which can take
+ * longer than herdr waits before Enter: that Enter is lost, and the paste
+ * sits in the composer until someone presses it on the Mac.
+ */
+export function composerHoldsPaste(screen: string): boolean {
+    return /\[(?:Image|Pasted text) #\d+/.test(claudeComposer(screen) ?? '');
+}
