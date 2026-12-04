@@ -15,6 +15,8 @@ import SwiftUI
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
 /// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
+/// ALMA_DEV_HERDR_FILE_ROOT=<dir>: /api/herdr/file answers from that folder,
+/// by file name (the pictures of an ALMA_DEV_HERDR_CHAT_FILE chat).
 /// ALMA_DEV_HERDR_ECHO=1: a message sent goes as on a real Mac — the pane
 /// turns working 1.5s on, the transcript has the message 1.5s after that,
 /// a reply follows 2.5s later and the pane is done.
@@ -1015,6 +1017,15 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }
             json = .object(out)
+        } else if path.hasPrefix("/api/herdr/file?"), let root = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_FILE_ROOT"] {
+            // The pictures a saved chat (ALMA_DEV_HERDR_CHAT_FILE) shows, by
+            // file name, from a folder beside it.
+            let file = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value ?? ""
+            let name = (file as NSString).lastPathComponent
+            guard let data = FileManager.default.contents(atPath: (root as NSString).appendingPathComponent(name)) else {
+                return HTTPResponse(status: 404, headers: [:], body: Data())
+            }
+            return HTTPResponse(status: 200, headers: ["content-type": "image/png"], body: data)
         } else if path.hasPrefix("/api/herdr/sent") {
             // Only what sentChat sent and is still there; the build is gone.
             let file = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value ?? ""

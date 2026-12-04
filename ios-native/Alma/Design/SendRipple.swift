@@ -44,7 +44,7 @@ extension View {
     /// One row the wave passes through: its text lines (`sendRippleLeaf()`)
     /// swell as the ring crosses them.
     func sendRippleRow() -> some View {
-        environment(\.sendRippleLeaves, true)
+        modifier(SendRippleRow())
     }
 
     /// Text the wave swells, inside a `sendRippleRow()`. Only text: a layer
@@ -64,6 +64,36 @@ extension View {
 extension EnvironmentValues {
     /// In a row the wave passes; nowhere else does text carry its effect.
     @Entry var sendRippleLeaves = false
+}
+
+/// Only a row on screen follows the finger's water. Every text line of a
+/// row reads the water on each of its 120 ticks a second, and an agent's
+/// chat lays out its whole latest page (250 items in a long session), so a
+/// drag redrew some 300 lines a tick, nearly all of them off screen, and
+/// the scroll stuttered (about 350 ms of main thread a frame on a
+/// simulator; 50 with this). Off screen, a row's lines see no water.
+private struct SendRippleRow: ViewModifier {
+    @Environment(\.touchRipples) private var ripples
+    @State private var onScreen = false
+
+    #if DEBUG
+    /// ALMA_DEV_RIPPLE_ALL_ROWS=1: every row follows the water, as before
+    /// (the scroll benchmark's baseline).
+    private static let allRows = ProcessInfo.processInfo.environment["ALMA_DEV_RIPPLE_ALL_ROWS"] == "1"
+    #else
+    private static let allRows = false
+    #endif
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *), !Self.allRows {
+            content
+                .environment(\.sendRippleLeaves, true)
+                .environment(\.touchRipples, onScreen ? ripples : nil)
+                .onScrollVisibilityChange(threshold: 0.001) { onScreen = $0 }
+        } else {
+            content.environment(\.sendRippleLeaves, true)
+        }
+    }
 }
 
 private struct SendRippleHost: ViewModifier {

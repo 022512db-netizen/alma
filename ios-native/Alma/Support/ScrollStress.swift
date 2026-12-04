@@ -4,6 +4,10 @@
 // duration is recorded: the summary (frames, hitches, worst frame) goes to
 // the log and to Documents/scroll-stress.txt, so a headless simulator run
 // can compare builds without a finger on the glass.
+// ALMA_DEV_SCROLL_STRESS_FINGER=1 also slides a finger through the chat's
+// water (TouchRipple) with the page, as a real drag stirs it. Each leg
+// reports the main thread's CPU time per frame too (`main=`), which a
+// busy test host disturbs far less than frame times.
 
 #if DEBUG
 import QuartzCore
@@ -12,6 +16,7 @@ import UIKit
 @MainActor
 final class ScrollStress: NSObject {
     static let speed = Double(ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_STRESS"] ?? "") ?? 0
+    static let finger = ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_STRESS_FINGER"] == "1"
     private static var running: ScrollStress?
 
     /// Starts once per launch, a few seconds after the chat has opened.
@@ -32,6 +37,10 @@ final class ScrollStress: NSObject {
     private var goingUp = true
     private var legs: [String] = []
     private var started: CFTimeInterval = 0
+    private var cpuAtLeg = ScrollStress.mainCPU()
+    /// The simulated finger, in window space; it lifts and lands again
+    /// when it nears the window's edge, as a reader's next swipe.
+    private var fingerAt: CGPoint?
 
     private func begin() {
         guard let sv = Self.longestScrollView() else {
@@ -44,6 +53,8 @@ final class ScrollStress: NSObject {
         l.add(to: .main, forMode: .common)
         link = l
         started = CACurrentMediaTime()
+        cpuAtLeg = Self.mainCPU()
+        TouchRippleLeaf.devBodies = 0
     }
 
     @objc private func tick(_ l: CADisplayLink) {
@@ -63,7 +74,19 @@ final class ScrollStress: NSObject {
             finish()
             return
         }
+        let moved = y - sv.contentOffset.y
         sv.contentOffset.y = y
+        if Self.finger, let ripples = TouchRipples.devLatest, let w = sv.window {
+            var at = fingerAt ?? CGPoint(x: w.bounds.midX, y: w.bounds.height * (goingUp ? 0.3 : 0.7))
+            at.y -= moved
+            if at.y < w.bounds.height * 0.2 || at.y > w.bounds.height * 0.8 {
+                ripples.devFinger(nil)
+                fingerAt = nil
+            } else {
+                ripples.devFinger(at)
+                fingerAt = at
+            }
+        }
         if CACurrentMediaTime() - started > 120 { report(goingUp ? "up (timeout)" : "down (timeout)"); finish() }
     }
 
@@ -72,9 +95,14 @@ final class ScrollStress: NSObject {
         let hitches = frames.filter { $0 > expected * 1.5 }
         let hitchTime = hitches.reduce(0) { $0 + ($1 - expected) }
         let total = frames.reduce(0, +)
-        let line = String(format: "%@: frames=%d time=%.2fs hitches=%d hitchTime=%.0fms hitchRatio=%.1fms/s worst=%.0fms",
+        let cpu = Self.mainCPU()
+        let perFrame = frames.isEmpty ? 0 : (cpu - cpuAtLeg) * 1000 / Double(frames.count)
+        cpuAtLeg = cpu
+        let lines = frames.isEmpty ? 0 : Double(TouchRippleLeaf.devBodies) / Double(frames.count)
+        TouchRippleLeaf.devBodies = 0
+        let line = String(format: "%@: frames=%d time=%.2fs hitches=%d hitchTime=%.0fms hitchRatio=%.1fms/s worst=%.0fms main=%.2fms/frame wetLines=%.0f/frame",
                           leg, frames.count, total, hitches.count, hitchTime * 1000,
-                          total > 0 ? hitchTime * 1000 / total : 0, (frames.max() ?? 0) * 1000)
+                          total > 0 ? hitchTime * 1000 / total : 0, (frames.max() ?? 0) * 1000, perFrame, lines)
         Log.view.info("scroll stress \(line)")
         legs.append(line)
         frames = []
@@ -87,6 +115,13 @@ final class ScrollStress: NSObject {
         if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? out.write(to: dir.appendingPathComponent("scroll-stress.txt"), atomically: true, encoding: .utf8)
         }
+    }
+
+    /// CPU seconds the main thread has used (it runs this, on the main thread).
+    private static func mainCPU() -> Double {
+        var t = timespec()
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
+        return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9
     }
 
     private static func longestScrollView() -> UIScrollView? {

@@ -1500,6 +1500,7 @@ private struct AgentChatView: View {
                 }
             }
             #if DEBUG
+            .onAppear { ScrollStress.startIfAsked() }
             .task {
                 // A row at the top, the rest running under the composer:
                 // ALMA_DEV_SCROLL_TO=<item id>.

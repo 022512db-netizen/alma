@@ -84,6 +84,20 @@ final class TouchRipples {
     }
 
     #if DEBUG
+    /// The water last laid over a chat, for ScrollStress's finger.
+    static weak var devLatest: TouchRipples?
+
+    /// A finger the scroll benchmark slides (nil lifts it), as `track` reads a real one.
+    func devFinger(_ at: CGPoint?) {
+        if let at {
+            if let from = finger { press(from, at) }
+            finger = at
+            wake()
+        } else {
+            finger = nil
+        }
+    }
+
     /// `ALMA_DEV_TOUCH_RIPPLE=<seconds>`: a finger sliding across the middle
     /// of the window on that beat, to film the wake on a still page.
     func devStroke(across bounds: CGRect) {
@@ -267,6 +281,9 @@ struct TouchRippleLeaf: ViewModifier {
         let state = ripples?.state ?? TouchRipples.State()
         let heights = state.heights
         let grid = state.grid
+        #if DEBUG
+        let _ = heights.map { _ in Self.devBodies += 1 }
+        #endif
         content.visualEffect { line, proxy in
             let frame = proxy.frame(in: .global)
             // Past a GPU texture's side the text would draw blank.
@@ -278,6 +295,11 @@ struct TouchRippleLeaf: ViewModifier {
                 isEnabled: on)
         }
     }
+
+    #if DEBUG
+    /// Lines drawn with water under them, for ScrollStress.
+    nonisolated(unsafe) static var devBodies = 0
+    #endif
 
     /// Stands in while the water is still (the effect is off then).
     private static let still: Image = {
@@ -336,6 +358,9 @@ struct TouchRippleProbe: View {
         private func attach() {
             guard let window else { return }
             ripples?.cover(window.bounds.size)
+            #if DEBUG
+            TouchRipples.devLatest = ripples
+            #endif
             var v = superview
             while let s = v, !(s is UIScrollView) { v = s.superview }
             guard let scroll = v as? UIScrollView else { return }
