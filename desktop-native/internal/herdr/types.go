@@ -267,6 +267,8 @@ func PaneAgentName(p Pane) string {
 		return "omp"
 	case "agy":
 		return "Antigravity"
+	case "opencode":
+		return "OpenCode"
 	case "":
 		return "the agent"
 	}
@@ -635,7 +637,7 @@ type AgentKindInfo struct {
 
 // AgentKinds is the agents a new tab can start, in menu order. omp
 // (oh-my-pi) keeps pi's session files, so its chat is read as pi's.
-var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"agy", "Antigravity"}}
+var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"opencode", "OpenCode"}, {"agy", "Antigravity"}}
 
 // InstalledKinds is AgentKinds narrowed to the ones installed (State.Installed);
 // every kind when installed is nil (unknown) or names none of them.

@@ -32,6 +32,11 @@ describe('installed herdr agents', () => {
         expect(found.has('omp')).toBe(false);
     });
 
+    it('finds OpenCode, also as the opencode.cmd npm leaves on Windows (Discord: treeMan)', () => {
+        expect(agentsOnPath(binDir(['opencode'])).has('opencode')).toBe(true);
+        expect(agentsOnPath(binDir(['opencode.cmd']), 'win32').has('opencode')).toBe(true);
+    });
+
     it.skipIf(process.platform === 'win32')('a file that is not executable is not an install', () => {
         expect(agentsOnPath(binDir(['pi'], 0o644)).has('pi')).toBe(false);
     });

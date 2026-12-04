@@ -117,6 +117,8 @@ var (
 	// Amp's three chevrons (lobehub), in its red or muted.
 	hdsAmpSVG      = hdsAmp("#F34E3F")
 	hdsAmpMutedSVG = hdsAmp("currentColor")
+	// OpenCode's mark is one ink, so it takes the text's colour.
+	hdsOpenCodeSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M16.8 4.8H7.2V19.2H16.8V4.8ZM21.6 24H2.4V0H21.6V24Z"/><path fill="currentColor" opacity="0.35" d="M16.8 19.2H7.2V9.6H16.8V19.2Z"/></svg>`))
 	hdsPiSVG       = hdsPi([]string{"#F09082", "#4D9ABF", "#F1BE58"})
 	hdsPiMutedSVG  = hdsPi([]string{"currentColor", "currentColor", "currentColor"})
 )
@@ -191,6 +193,12 @@ func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float3
 			} else {
 				ui.Image(c, hdsAmpSVG).Size(box-2*unit, box-2*unit).Fit(ui.Contain)
 			}
+		case "opencode":
+			ink := p.Foreground
+			if muted {
+				ink = grey
+			}
+			ui.Icon(c, hdsOpenCodeSVG).Size(box-2*unit, box-2*unit).TextColor(ink)
 		case "agy":
 			if muted {
 				ui.Icon(c, hdsAgyMutedSVG).Size(box-unit, box-unit).TextColor(grey)

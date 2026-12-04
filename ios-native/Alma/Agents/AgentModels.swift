@@ -184,6 +184,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "omp": "omp"
         case "agy": "Antigravity"
         case "amp": "Amp"
+        case "opencode": "OpenCode"
         case let other?: other.capitalized
         case nil: String(localized: "the agent")
         }
@@ -893,6 +894,8 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case omp
     /// Sourcegraph's Amp: shown as its terminal, Alma reads no transcript of it.
     case amp
+    /// OpenCode: shown as its terminal, Alma reads no transcript of it.
+    case opencode
     /// Antigravity's CLI: shown as its terminal, Alma reads no transcript of it.
     case agy
 
@@ -905,6 +908,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .pi: "pi"
         case .omp: "omp"
         case .amp: "Amp"
+        case .opencode: "OpenCode"
         case .agy: "Antigravity"
         }
     }
@@ -916,6 +920,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .codex: "AgentCodex"
         case .pi, .omp: "AgentPi"
         case .amp: "AgentAmp"
+        case .opencode: "AgentOpenCode"
         case .agy: "AgentAgy"
         }
     }

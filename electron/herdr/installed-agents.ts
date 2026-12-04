@@ -17,7 +17,7 @@ import path from 'path';
 import { augmentedAcpPath, defaultAgyBinaryPath } from '../acp-launch';
 
 /** Every kind a herdr tab can start, in menu order (desktop-native herdr.AgentKinds). */
-export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'agy'] as const;
+export const HERDR_AGENT_KINDS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'agy'] as const;
 
 const TTL_MS = 60_000;
 const SHELL_TIMEOUT_MS = 6_000;
