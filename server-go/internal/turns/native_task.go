@@ -139,9 +139,12 @@ func taskNeedsNode(in *jsjson.Object) bool {
 			return true
 		}
 	}
-	// A run's own step budget is task.ts's (it lands on the record Node keeps).
-	if v, ok := in.Get("max_steps"); ok && !jsjson.IsUndefined(v) && v != nil {
-		return true
+	// A run's own step budget and reasoning effort are task.ts's (they land
+	// on the record Node keeps).
+	for _, k := range []string{"max_steps", "reasoning_effort"} {
+		if v, ok := in.Get(k); ok && !jsjson.IsUndefined(v) && v != nil {
+			return true
+		}
 	}
 	return false
 }

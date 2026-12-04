@@ -313,6 +313,19 @@
             "description": "Optional model (\"providerId:modelId\") to use for this agent. If not specified, inherits from parent. Ignored when agent_id names an agent the user pinned to a model. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.",
             "type": "string"
           },
+          "reasoning_effort": {
+            "description": "Optional reasoning effort for this agent's model (on the model passed in `model`, or the inherited one). Leave unset to keep the agent's configured effort. Use it when the user asks for one, e.g. \"run a subagent at high effort\".",
+            "type": "string",
+            "enum": [
+              "off",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ]
+          },
           "resume": {
             "description": "Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript.",
             "type": "string"

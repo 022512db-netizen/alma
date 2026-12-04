@@ -175,6 +175,10 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	// resolvePreferredBuiltinModel: a Task model is Go's when it is the
 	// parent's own (the template's preferred lane) with no reasoning effort.
 	preferred := false
+	// A Task call's own reasoning_effort (on any model) is go-task-run.ts's.
+	if e, has := recDefined(rec, "reasoningEffortFromCaller"); has && e == true {
+		return t.skipTaskSetup(3)
+	}
 	if m, has := recDefined(rec, "model"); has && m != nil {
 		s, isStr := m.(string)
 		if !isStr {

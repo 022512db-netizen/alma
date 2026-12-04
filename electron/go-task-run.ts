@@ -210,7 +210,9 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         visionInput: subagentVisionInput,
     };
     const statelessResponsesOptions = await getStatelessResponsesProviderOptions(executionModelString);
-    const reasoningOptions = preferredModel ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
+    // A Task call's own reasoning_effort applies to the inherited model too.
+    const reasoningOptions =
+        preferredModel || task.reasoningEffortFromCaller ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
     if (reasoningOptions) notes.push(`Reasoning effort: ${task.reasoningEffort}`);
     const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
     const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId, task.agentProfileId);

@@ -147,7 +147,7 @@ export const taskTool = tool({
     description: taskDescription,
     inputSchema: zodSchema(taskInputSchema),
     outputSchema: zodSchema(taskOutputSchema),
-    execute: async ({ description, prompt, subagent_type, agent_id, model, resume, run_in_background, max_steps, handoff }, options) => {
+    execute: async ({ description, prompt, subagent_type, agent_id, model, reasoning_effort, resume, run_in_background, max_steps, handoff }, options) => {
         // Extract toolCallId from AI SDK options for parent-child linking
         const parentToolCallId = (options as { toolCallId?: string })?.toolCallId;
         const subagentInfo = getSubagentExecutionInfo();
@@ -171,6 +171,10 @@ export const taskTool = tool({
             if (resumed) {
                 task = resumed;
                 if (max_steps !== undefined) task.maxSteps = normalizeSubagentMaxSteps(max_steps);
+                if (reasoning_effort !== undefined) {
+                    task.reasoningEffort = reasoning_effort;
+                    task.reasoningEffortFromCaller = true;
+                }
             }
         }
 
@@ -182,9 +186,11 @@ export const taskTool = tool({
                 parentThreadId: subagentInfo?.threadId,
                 parentMessageId: subagentInfo?.parentMessageId,
                 parentToolCallId,
-                // The profile's effort only means something for the profile's
-                // own model; an explicit `model` override runs at its default.
-                reasoningEffort: fromCaller ? undefined : managedAgent?.reasoningEffort,
+                // The call's own reasoning_effort wins (Discord: youngw). The
+                // profile's effort only means something for the profile's own
+                // model; an explicit `model` override runs at its default.
+                reasoningEffort: reasoning_effort ?? (fromCaller ? undefined : managedAgent?.reasoningEffort),
+                reasoningEffortFromCaller: reasoning_effort !== undefined,
                 maxSteps: normalizeSubagentMaxSteps(max_steps),
             });
         }

@@ -1828,7 +1828,9 @@ export async function executeAgent(
         // The profile's reasoning effort applies to the profile's own model. It
         // used to be dropped here entirely, so a subagent pinned to a reasoning
         // model always ran at the provider default.
-        const reasoningOptions = preferredModel ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
+        // A Task call's own reasoning_effort applies to the inherited model too.
+        const reasoningOptions =
+            preferredModel || task.reasoningEffortFromCaller ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
         if (reasoningOptions) {
             appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
         }

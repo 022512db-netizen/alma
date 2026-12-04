@@ -124,6 +124,12 @@ export type TaskRecord = {
     model?: string;
     /** Reasoning effort for `model` (from the managed agent profile); unset = provider default. */
     reasoningEffort?: ReasoningEffort;
+    /**
+     * The Task call's own reasoning_effort: applies to whichever model the run
+     * gets (an inherited one too), where a profile's effort only goes with the
+     * profile's own model.
+     */
+    reasoningEffortFromCaller?: boolean;
     /** The Task call's max_steps; unset = Settings → Agents (resolveSubagentMaxSteps). */
     maxSteps?: number;
     resumeFrom?: string;
@@ -269,6 +275,7 @@ export function createTask(
         parentToolCallId?: string;
         workspacePath?: string;
         reasoningEffort?: ReasoningEffort;
+        reasoningEffortFromCaller?: boolean;
         maxSteps?: number;
     }
 ): TaskRecord {
@@ -286,6 +293,7 @@ export function createTask(
         handoffId: metadata?.handoffId,
         model,
         reasoningEffort: metadata?.reasoningEffort,
+        ...(metadata?.reasoningEffortFromCaller ? { reasoningEffortFromCaller: true } : {}),
         resumeFrom,
         runInBackground,
         parentThreadId: metadata?.parentThreadId,

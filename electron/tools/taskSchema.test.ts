@@ -62,3 +62,19 @@ describe('Task JSON schema (what the model sees) survives the preprocess wrapper
         expect(handoff.properties?.harness?.properties?.enabled).toBeTruthy();
     });
 });
+
+describe('taskInputSchema reasoning_effort (Discord: youngw)', () => {
+    const base = { description: 'Review the diff', prompt: 'review it', subagent_type: 'general-purpose' as const };
+
+    it('takes an effort for the subagent, with or without a model', () => {
+        expect(taskInputSchema.parse({ ...base, reasoning_effort: 'high' }).reasoning_effort).toBe('high');
+        expect(taskInputSchema.parse({ ...base, model: 'p:m', reasoning_effort: 'low' }).reasoning_effort).toBe('low');
+        expect(taskInputSchema.parse(base).reasoning_effort).toBeUndefined();
+        expect(() => taskInputSchema.parse({ ...base, reasoning_effort: 'extreme' })).toThrow();
+    });
+
+    it('is in the JSON schema the model sees', () => {
+        const props = (taskInputJsonSchema as unknown as { jsonSchema: { properties?: Record<string, { enum?: string[] }> } }).jsonSchema.properties;
+        expect(props?.reasoning_effort?.enum).toContain('xhigh');
+    });
+});

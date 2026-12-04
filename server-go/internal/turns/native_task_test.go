@@ -229,3 +229,20 @@ func skipTaskOnWindows(t *testing.T) {
 		t.Skip("Task goes to Node on Windows")
 	}
 }
+
+// A Task call's own max_steps or reasoning_effort lands on the record task.ts
+// keeps (Discord: youngw).
+func TestTaskNeedsNodeForOwnStepsAndEffort(t *testing.T) {
+	skipTaskOnWindows(t)
+	call := func(kv ...any) *jsjson.Object {
+		return jsjson.Obj(append([]any{"description", "d", "prompt", "p", "subagent_type", "general-purpose"}, kv...)...)
+	}
+	if taskNeedsNode(call()) {
+		t.Fatal("a plain call is Go's")
+	}
+	for _, k := range []string{"max_steps", "reasoning_effort"} {
+		if !taskNeedsNode(call(k, "high")) {
+			t.Errorf("%s: Go ran it", k)
+		}
+	}
+}
