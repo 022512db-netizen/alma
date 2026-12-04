@@ -33,7 +33,7 @@ type ChatPane struct {
 
 // HasChat is paneHasChat.
 func (p ChatPane) HasChat() bool {
-	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy") && p.SessionKind == "id") || (p.SessionAgent == "pi" && p.SessionKind != "")
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode") && p.SessionKind == "id") || (p.SessionAgent == "pi" && p.SessionKind != "")
 }
 
 // OpensAsChat is paneOpensAsChat.
@@ -44,7 +44,7 @@ func (p ChatPane) OpensAsChat() bool {
 // CanRestart is paneCanRestart. agy has no resume Alma can run; omp's
 // session reopens with `omp --resume <file>`.
 func (p ChatPane) CanRestart() bool {
-	return p.HasChat() && p.Agent != "" && p.Agent != "agy"
+	return p.HasChat() && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode"
 }
 
 func chatCapitalize(s string) string {
@@ -116,7 +116,7 @@ func (p ChatPane) CommandShowsOnScreen(message string) bool {
 	// Whose agent it is, as the "/" list reads it: herdr may not name the
 	// process (Windows), while the session still says codex (Discord: sukkk).
 	switch SlashAgent(p.Agent, p.SessionAgent) {
-	case "pi", "omp", "codex", "agy":
+	case "pi", "omp", "codex", "agy", "opencode":
 		return reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
 	}
 	return false

@@ -38,13 +38,13 @@ import java.util.UUID
  *  and agy keep their commands out of the session, and most open a picker
  *  on the terminal. A message that starts with a path isn't one. */
 fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
-    if (agent != "pi" && agent != "omp" && agent != "codex" && agent != "agy") return false
+    if (agent != "pi" && agent != "omp" && agent != "codex" && agent != "agy" && agent != "opencode") return false
     return Regex("""^/[A-Za-z][\w:.\-]*(\s|$)""").containsMatchIn(message.trimStart())
 }
 
 /** Whether the computer can quit the agent and open its session again (agy
  *  has no resume the computer can run). */
-val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy"
+val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy" && agent != "opencode"
 
 /** The agent's name in a sentence ("Restart Claude"). omp's session
  *  comes as pi's, but it's still omp. */

@@ -150,7 +150,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
 
     /// Whether the pane can be shown as a chat rather than a screen.
     var hasChat: Bool {
-        ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
+        ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != nil)
     }
 
     /// Whether the pane opens as a chat: one with a session, or a new one
@@ -165,14 +165,14 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// Codex and agy keep their commands out of the session, and most open a
     /// picker on the terminal. A message that starts with a path isn't one.
     func commandShowsOnScreen(_ message: String) -> Bool {
-        guard agent == "pi" || agent == "omp" || agent == "codex" || agent == "agy" else { return false }
+        guard agent == "pi" || agent == "omp" || agent == "codex" || agent == "agy" || agent == "opencode" else { return false }
         let m = message.drop { $0.isWhitespace }
         return m.firstMatch(of: /^\/[A-Za-z][\w:.\-]*(\s|$)/) != nil
     }
 
     /// Whether the Mac can quit the agent and open its session again (agy
     /// has no resume the Mac can run).
-    var canRestart: Bool { hasChat && agent != nil && agent != "agy" }
+    var canRestart: Bool { hasChat && agent != nil && agent != "agy" && agent != "opencode" }
 
     /// The agent's name in a sentence ("Restart Claude"). omp's session
     /// comes as pi's, but it's still omp.

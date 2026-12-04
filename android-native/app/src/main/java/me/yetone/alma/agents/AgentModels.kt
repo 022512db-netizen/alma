@@ -122,7 +122,7 @@ data class HerdrPane(
 
     /** Whether the pane can be shown as a chat rather than a screen. */
     val hasChat: Boolean
-        get() = ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
+        get() = ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy" || sessionAgent == "opencode") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
 
     /** Whether the pane opens as a chat: one with a session, or a new one
      *  whose agent keeps chats. Codex names its session only with the

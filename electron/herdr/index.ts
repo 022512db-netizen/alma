@@ -30,6 +30,7 @@ import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-s
 import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
+import { opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
@@ -656,6 +657,12 @@ export class HerdrService {
             // the truth; a guess from the pane's folder only fills a gap.
             const found = pane.agent === 'agy' ? this.agy.get(id) : undefined;
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
+            // OpenCode without herdr's plugin reports no session: the one it
+            // last worked on in the pane's folder.
+            const oc =
+                pane.agent === 'opencode' && !this.remoteAddress(id) && !(pane as unknown as PaneSession).agent_session?.value
+                    ? opencodeSessionFor(((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '')
+                    : null;
             // agy's question (its ask_question tool) is in its transcript
             // only; neither herdr knows it (see agyAsks).
             const agyAsking = this.agyAsksPerson(id, p, agy ?? p.agent_session?.value);
@@ -679,7 +686,7 @@ export class HerdrService {
             const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
             const active = this.lastActiveMinute(id);
-            if (!title && !asks && !runs && !heldSession && !kind && !agy && !omp && ompName === null && !zz.overlay && active === undefined) return undefined;
+            if (!title && !asks && !runs && !heldSession && !kind && !agy && !omp && !oc && ompName === null && !zz.overlay && active === undefined) return undefined;
             return {
                 ...(zz.overlay ?? {}),
                 ...(heldSession ? { agent_session: heldSession } : {}),
@@ -691,6 +698,7 @@ export class HerdrService {
                 ...(kind ? { blocked_kind: kind } : {}),
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
                 ...(omp ? { agent_session: omp } : {}),
+                ...(oc ? { agent_session: { agent: 'opencode', kind: 'id', value: oc } } : {}),
             };
         });
         this.hub.join(message => {
@@ -2330,7 +2338,12 @@ export class HerdrService {
      */
     async prepareTranscript(paneId: string): Promise<void> {
         const address = this.remoteAddress(paneId);
-        if (!address) return;
+        if (!address) {
+            // An OpenCode session's copy, brought up to what its database has now.
+            const s = this.paneSession(paneId)?.agent_session;
+            if (s?.agent === 'opencode' && s.kind === 'id' && s.value) opencodeHistoryCopy(s.value);
+            return;
+        }
         const s = this.paneSession(paneId)?.agent_session;
         if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && !isPiAgent(s.agent))) {
             this.remoteFiles.delete(paneId);
@@ -2385,6 +2398,12 @@ export class HerdrService {
             const file = findAgyTranscript(s.value) ?? agyHistoryCopy(s.value, agyDataDirs());
             if (!file) return { error: 'transcript_not_found' };
             return { transcript: new HerdrTranscript(file, this.images, false, 'agy'), sessionId: s.value };
+        }
+        if (s.agent === 'opencode') {
+            // OpenCode keeps its sessions in a database: a copy in Claude Code's lines.
+            const file = opencodeHistoryCopy(s.value);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'opencode'), sessionId: s.value };
         }
         if (s.agent === 'codex') {
             const file = findCodexTranscript(s.value);

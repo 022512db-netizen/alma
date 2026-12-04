@@ -212,7 +212,7 @@ func TabDisplayName(t Tab) string {
 
 // PaneHasChat is whether the pane can be shown as a chat rather than a screen.
 func PaneHasChat(p Pane) bool {
-	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy") && p.SessionKind == "id") ||
+	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode") && p.SessionKind == "id") ||
 		(p.SessionAgent == "pi" && p.SessionKind != "")
 }
 
@@ -237,7 +237,7 @@ func AgentHasChat(agent string) bool {
 // PaneCanRestart is whether the computer can quit the agent and reopen it
 // (agy has no resume Alma can run).
 func PaneCanRestart(p Pane) bool {
-	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy"
+	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode"
 }
 
 func capitalize(s string) string {

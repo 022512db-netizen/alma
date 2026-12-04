@@ -98,8 +98,12 @@ export class HerdrTranscript {
         private readonly images: HerdrImageStore | null,
         /** A subagent's own file, where every line is a sidechain line. */
         private readonly sidechain = false,
-        /** Whose session file this is: Claude Code's, pi's, Codex's or Antigravity's (agy). */
-        readonly format: 'claude' | 'pi' | 'codex' | 'agy' = 'claude'
+        /**
+         * Whose session file this is: Claude Code's, pi's, Codex's or
+         * Antigravity's (agy). An OpenCode session is a copy in Claude
+         * Code's lines (opencode-history.ts), read as Claude Code's.
+         */
+        readonly format: 'claude' | 'pi' | 'codex' | 'agy' | 'opencode' = 'claude'
     ) {}
 
     /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
@@ -227,7 +231,7 @@ export class HerdrTranscript {
         let buf: Buffer;
         let head = Buffer.alloc(0);
         try {
-            if (this.format !== 'claude') {
+            if (this.format !== 'claude' && this.format !== 'opencode') {
                 // pi and Codex name the folder in the file's first line, which the tail may not reach.
                 head = readAt(fd, 0, Math.min(HEAD_LINE_MAX, fs.fstatSync(fd).size));
                 const i = head.indexOf(NEWLINE);
@@ -244,6 +248,11 @@ export class HerdrTranscript {
             fs.closeSync(fd);
         }
         if (this.format === 'claude') return readAgentSettings(buf);
+        if (this.format === 'opencode') {
+            const out = readAgentSettings(buf);
+            if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
+            return out;
+        }
         const out = this.format === 'pi' ? readPiSettings(buf, head) : readCodexSettings(buf, head);
         // Neither records the branch as it is now: the folder's checkout says.
         if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
