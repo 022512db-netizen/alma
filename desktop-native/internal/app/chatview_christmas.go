@@ -551,7 +551,7 @@ func (s *cvSnowAccum) build() {
 			// a little more downward (the contact shadow on the input).
 			up, dy := float32(0), float32(0)
 			if layer == 0 {
-				up, dy = -0.5*s.scale, 1.2*s.scale
+				up, dy = -0.5*s.scale, 0.7*s.scale
 			}
 			x0, y0, _ := at(0)
 			pth.MoveTo(x0, top+dy).LineTo(x0, y0+up)
@@ -652,7 +652,7 @@ func cvSnowDrifts(span float32, n int) (top, lip []float32) {
 	}
 	drips := make([]bump, 2+int(span/150))
 	for i := range drips {
-		drips[i] = bump{rnd() * float64(span), 5 + rnd()*10, 0.8 + rnd()*1.8}
+		drips[i] = bump{rnd() * float64(span), 6 + rnd()*10, 0.5 + rnd()*0.7}
 	}
 	// Value noise: random heights on a lattice, eased in between.
 	lattice := func(step float64) func(x float64) float64 {
@@ -685,14 +685,18 @@ func cvSnowDrifts(span float32, n int) (top, lip []float32) {
 				h += d.h * math.Exp(-u*u)
 			}
 		}
-		l := 0.6 + 0.3*front(x)
+		// The front just covers the edge; only where the snow lies thick
+		// does it bulge a little over it, never more than ~1px, or it
+		// reads as sliding off.
+		l := 0.0
 		for _, d := range drips {
 			u := (x - d.c) / d.w
 			l += d.h * math.Exp(-u*u)
 		}
 		t := smooth(x)
 		top[i] = float32(math.Min(2+(math.Max(h, 1.2)-2)*t, 10))
-		lip[i] = float32(math.Max(l, 0.2) * t)
+		thick := math.Min(math.Max((float64(top[i])-3)/4, 0), 1)
+		lip[i] = float32((0.3 + 0.1*front(x) + l*thick) * t)
 	}
 	return top, lip
 }
