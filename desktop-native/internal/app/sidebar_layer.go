@@ -196,7 +196,12 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	if s.width > 0 {
 		rot = 180 * (1 - min(max(s.fv.layerW/s.width, 0), 1))
 	}
-	a.cgRevealFade(c, ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(chromeTop, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center), cgRevButtons).Children(func() { // cg_reveal.go
+	split := a.sbClusterSplit()
+	row := ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(chromeTop, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center)
+	if split > 0 {
+		row.PassThrough() // the room between the halves is the window's, not the row's
+	}
+	a.cgRevealFade(c, row, cgRevButtons).Children(func() { // cg_reveal.go
 		tog := a.sbIconButton(c, p, luPanelLeftDashed, "Toggle sidebar", rot)
 		if !a.sidebarShown && len(a.unread) > 0 {
 			tog.Children(func() {
@@ -214,7 +219,11 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 				a.goForward()
 			}
 		}
-		if a.sbIconButton(c, p, luSearch, "Search", 0).Clicked() {
+		search := a.sbIconButton(c, p, luSearch, "Search", 0)
+		if split > 0 {
+			search.MarginStart(split)
+		}
+		if search.Clicked() {
 			if r := a.rcRoot(); r.hds.reg != nil && herdr.IsAgentsPath(r.cvRoute()) {
 				r.hdsOpenSearch() // the herdr chat list's own search (hds_search.go)
 			} else {
@@ -223,6 +232,22 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 		}
 		a.sbNewButton(c, p)
 	})
+}
+
+// sbClusterSplit is the extra room before search on Windows and Linux,
+// where the cluster stays at the window's top left: over an open
+// sidebar the toggle, back and forward keep the corner, and search and
+// new chat end where the sidebar's rows end, as the cluster does on
+// macOS (Discord: Alex). It follows the layer as it closes, so the two
+// halves meet again past forward.
+func (a *App) sbClusterSplit() float32 {
+	s := &a.sb
+	if gwmGOOS == "darwin" || !sbNavInCluster() || s.width <= 0 {
+		return 0
+	}
+	lead := s.fv.clusterX + 3*iconBtn + 3*sbClusterGap // where search sits, joined
+	end := s.fv.layerW - sbClusterEndPad - 2*iconBtn - sbClusterGap
+	return max(end-lead, 0)
 }
 
 // sbNewButton is the cluster's one new-chat button, for the side shown:

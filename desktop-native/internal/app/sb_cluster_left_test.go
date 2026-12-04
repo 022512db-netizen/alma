@@ -44,3 +44,31 @@ func TestSbMinWFitsCluster(t *testing.T) {
 		}
 	}
 }
+
+// TestSbClusterSplitOffMac: on Windows and Linux an open sidebar keeps
+// toggle, back and forward at the corner and puts search and new chat
+// where the rows end (Discord: Alex); closed, or on macOS, the cluster
+// is one group.
+func TestSbClusterSplitOffMac(t *testing.T) {
+	defer func(g string) { gwmGOOS = g }(gwmGOOS)
+	a := &App{}
+	a.sb.width = 300
+	for _, goos := range []string{"windows", "linux"} {
+		gwmGOOS = goos
+		a.sb.fv.clusterX, a.sb.fv.layerW = a.sbClusterRest(true), 300
+		split := a.sbClusterSplit()
+		end := a.sb.fv.clusterX + sbClusterW + split
+		if split <= 0 || end < 300-sbClusterEndPad-0.01 || end > 300-sbClusterEndPad+0.01 {
+			t.Fatalf("%s open: split %v, pen ends at %v; want it at %v", goos, split, end, 300-sbClusterEndPad)
+		}
+		a.sb.fv.layerW = 0
+		if split := a.sbClusterSplit(); split != 0 {
+			t.Fatalf("%s closed: split %v, want one group", goos, split)
+		}
+	}
+	gwmGOOS = "darwin"
+	a.sb.fv.clusterX, a.sb.fv.layerW = a.sbClusterRest(true), 300
+	if split := a.sbClusterSplit(); split != 0 {
+		t.Fatalf("darwin: split %v, want one group", split)
+	}
+}
