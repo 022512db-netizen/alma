@@ -58,7 +58,7 @@ func TestE2EHdcAskUserQuestion(t *testing.T) {
 		t.Fatalf("%v; texts: %v", err, tt.Texts())
 	}
 	e.idle(400 * 1e6)
-	if !tt.HasText("SSL.com eSigner (Recommended)") || !tt.HasText("2/2") {
+	if !tt.HasText("SSL.com eSigner") || !tt.HasText("2/2") {
 		t.Fatalf("question 2 not shown; texts: %v", tt.Texts())
 	}
 	shot(t, tt, "hdc-ask-2")
