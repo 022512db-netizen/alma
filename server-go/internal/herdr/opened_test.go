@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -16,6 +17,9 @@ func TestTaskTildeCwdOpensItsOwnWorkspace(t *testing.T) {
 	old := lookupHome
 	defer func() { lookupHome = old }()
 	lookupHome = func() (string, bool) { return "/u", true }
+	oldDir := isDir
+	defer func() { isDir = oldDir }()
+	isDir = func(string) bool { return true }
 	f := newHub()
 	v, _ := jsonx.Parse([]byte(`{"workspaces":[{"workspace_id":"wh","label":"~"}],
 		"tabs":[{"tab_id":"t1","workspace_id":"wh","number":1}],
@@ -57,4 +61,33 @@ func TestMarkOpenedKeepsTheNewest(t *testing.T) {
 		t.Fatal(js(s.readOpened()))
 	}
 	(&Service{}).markOpened("x") // no DataDir: nothing, no panic
+}
+
+// A handoff from another computer named that computer's folder; herdr's
+// shell could not start in it and said only `cannot start "/bin/zsh": No
+// such file or directory`. A folder that is not here is said so, and
+// nothing is opened.
+func TestTaskCwdThatIsNotHere(t *testing.T) {
+	old := lookupHome
+	defer func() { lookupHome = old }()
+	home := t.TempDir()
+	lookupHome = func() (string, bool) { return home, true }
+	f := newHub()
+	v, _ := jsonx.Parse([]byte(`{"workspaces":[],"tabs":[],"panes":[]}`))
+	f.snap = v
+	opened := false
+	f.calls["workspace.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		opened = true
+		return map[string]any{"workspace": map[string]any{"workspace_id": "w7"}, "root_pane": map[string]any{"pane_id": "w7:p1"}}, nil
+	}
+	reg, s := hubReg(f)
+	s.DataDir = t.TempDir()
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"/Users/someone-else/code/app/","agent":"claude","text":"go"}`, 200)
+	wantJSON(t, got, `{"error":{"code":"not_found","message":"there is no folder /Users/someone-else/code/app here"}}`)
+	got = routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"~/code/app","agent":"claude","text":"go"}`, 200)
+	msg, _ := json.Marshal("there is no folder " + home + "/code/app here")
+	wantJSON(t, got, `{"error":{"code":"not_found","message":`+string(msg)+`}}`)
+	if opened {
+		t.Fatal("opened a workspace for a folder that is not here")
+	}
 }

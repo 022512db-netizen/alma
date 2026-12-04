@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { almaState, herdrState, leadBashRefusal, leadContext, parseRef, reportText } from './core';
+import { almaState, herdrState, leadBashRefusal, leadContext, parseRef, remoteCwd, reportText } from './core';
 import { LeadError, LeadService, type LeadHost } from './lead';
 import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
 import { LEAD_SKILL_BODY } from './skill';
@@ -19,6 +19,16 @@ describe('lead core', () => {
         expect(parseRef('herdr:')).toBeNull();
         expect(parseRef('thread:x')).toBeNull();
         expect(parseRef(3)).toBeNull();
+    });
+
+    it("sends a folder under this computer's home to another computer as ~/…", () => {
+        expect(remoteCwd('/Users/me/code/app', '/Users/me')).toBe('~/code/app');
+        expect(remoteCwd('/Users/me/code/app/', '/Users/me/')).toBe('~/code/app');
+        expect(remoteCwd('/Users/me', '/Users/me')).toBe('~');
+        expect(remoteCwd('/Users/meg/app', '/Users/me')).toBe('/Users/meg/app');
+        expect(remoteCwd('/opt/src', '/Users/me')).toBe('/opt/src');
+        expect(remoteCwd('C:\\Users\\Me\\code\\app', 'c:\\users\\me')).toBe('~/code/app');
+        expect(remoteCwd('~/code/app', '/Users/me')).toBe('~/code/app');
     });
 
     it('maps states', () => {
@@ -68,6 +78,7 @@ function fakeHost() {
     const leadTurns: { threadId: string; text: string }[] = [];
     const notices: { threadId: string; text: string }[] = [];
     const herdrStarts: Record<string, unknown>[] = [];
+    const sentRemote: unknown[] = [];
     let nextId = 1;
     let leadBusy = false;
     const host: LeadHost = {
@@ -122,7 +133,8 @@ function fakeHost() {
         }),
         herdrMessages: async () => [{ role: 'user', text: 'hello' }],
         computers: async () => [{ id: '0123456789abcdef', label: 'mac1', state: 'ready' }],
-        remote: async (_id, method, p) => {
+        remote: async (_id, method, p, body) => {
+            if (method === 'POST' && p === 'task') sentRemote.push(body);
             if (method === 'POST' && p === 'task') return { status: 200, body: { result: { pane_id: 'w9:p1' } } };
             if (p === 'workspaces') return { status: 200, body: { workspaces: [{ chats: [{ pane_id: 'w9:p1', agent: 'codex', status: 'working', title: 'Remote' }] }] } };
             return { status: 200, body: { page: { items: [] } } };
@@ -139,6 +151,7 @@ function fakeHost() {
         leadTurns,
         notices,
         herdrStarts,
+        sentRemote,
         setLeadBusy: (b: boolean) => (leadBusy = b),
     };
 }
@@ -256,7 +269,8 @@ describe('LeadService', () => {
         const here = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', title: 'Fix', brief: 'fix it' });
         expect(here).toMatchObject({ agent: 'codex', kind: 'herdr', computer: null, state: 'starting' });
         expect(f.herdrStarts[0]).toMatchObject({ agent: 'codex', cwd: '/code/app', title: 'Fix' });
-        const there = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', computer: 'mac1', cwd: '/x', title: 'GPU', brief: 'train' });
+        const there = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', computer: 'mac1', cwd: path.join(os.homedir(), 'code', 'gpu'), title: 'GPU', brief: 'train' });
+        expect((f.sentRemote.at(-1) as { cwd?: string }).cwd).toBe('~/code/gpu');
         expect(there).toMatchObject({ ref: 'herdr:0123456789abcdef/w9:p1', computer: { id: '0123456789abcdef', label: 'mac1' } });
         await expect(svc.spawn({ lead: 'alma:lead1', agent: 'alma', computer: 'mac1', title: 'x', brief: 'y' })).rejects.toBeInstanceOf(LeadError);
 

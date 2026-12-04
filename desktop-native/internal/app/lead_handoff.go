@@ -130,6 +130,10 @@ func (a *App) leadHandoffSubmit() {
 			h.busy = false
 			if err != nil {
 				h.err = leadErrText(err)
+				// Most often the folder is not on that computer: show it, to change.
+				if to.Computer != "" && leadCoding(to.Agent) {
+					h.advanced = true
+				}
 				return
 			}
 			h.open = false

@@ -24,6 +24,8 @@ export interface TaskDeps {
     opened?(workspaceId: string): void;
     /** Whether this Mac's codex takes --no-daemon (swarm.ts probeCodexNoDaemon); left out, it isn't passed. */
     codexNoDaemon?(): Promise<boolean>;
+    /** Whether a folder is there; left out, any is taken. */
+    isDir?(path: string): boolean;
 }
 
 interface SnapWorkspace {
@@ -435,6 +437,10 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     // A new chat in a workspace, opening the workspace first when there is none for the folder.
     // `~/code` from a caller on another computer (alma herdr --computer) is this computer's home.
     if (req.cwd) req = { ...req, cwd: req.cwd.replace(/^~(?=\/|$)/, process.env.HOME || process.env.USERPROFILE || '~') };
+    // herdr's shell cannot start in a folder that is not there, and says only
+    // `cannot start "/bin/zsh": No such file or directory` (a handoff from
+    // another computer, with that computer's folder).
+    if (req.cwd && deps.isDir && !deps.isDir(req.cwd)) throw new HerdrRpcError('not_found', `there is no folder ${trimSlash(req.cwd)} here`);
     const ws = req.workspace ? findWorkspace(all, req.workspace) : req.cwd ? findWorkspace(all, req.cwd) : undefined;
     if (req.workspace && !ws && !req.cwd) {
         throw new HerdrRpcError('not_found', `no herdr workspace matches "${req.workspace}"; run \`alma herdr workspaces\`, or pass --cwd to open one`);

@@ -326,6 +326,23 @@ export function childBrief(input: { leadTitle: string; leadRef: string; title: s
     ].join('\n');
 }
 
+/**
+ * A folder as another computer should read it: one under this computer's
+ * home goes as `~/…`, which that computer's Alma takes as its own home
+ * (herdr task.ts). A path of this computer only (/Users/me/…) would name a
+ * folder the other one does not have, and herdr's shell would not start in it.
+ */
+export function remoteCwd(cwd: string, home: string): string {
+    const h = home.replace(/[\\/]+$/, '');
+    if (!h) return cwd;
+    const same = (a: string, b: string) => (/^[A-Za-z]:/.test(h) ? a.toLowerCase() === b.toLowerCase() : a === b);
+    if (same(cwd.replace(/[\\/]+$/, ''), h)) return '~';
+    const head = cwd.slice(0, h.length);
+    const sep = cwd[h.length];
+    if (same(head, h) && (sep === '/' || sep === '\\')) return '~/' + cwd.slice(h.length + 1).replace(/\\/g, '/').replace(/\/+$/, '');
+    return cwd;
+}
+
 /** The first message of a conversation handed off. */
 export function handoffBrief(input: { fromRef: string; fromTitle: string; fromAgent: LeadAgent; summary: string; note: string; readCommand: string }): string {
     const out = [

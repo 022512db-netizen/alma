@@ -6,6 +6,7 @@
  */
 import { createHash } from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import type { BoardHerdrHost } from '../herdr';
 import {
@@ -17,6 +18,7 @@ import {
     clip,
     excerptSummary,
     handoffBrief,
+    remoteCwd,
     herdrRef,
     herdrState,
     isAgent,
@@ -617,6 +619,7 @@ export class LeadService {
         body: { text: string; agent: string; title: string; cwd?: string; workspace?: string; args?: string[] }
     ): Promise<string> {
         if (computer) {
+            if (body.cwd) body = { ...body, cwd: remoteCwd(body.cwd, os.homedir()) };
             const r = await this.host.remote(computer.id, 'POST', 'task', body);
             const o = r.body as { result?: { pane_id?: string }; error?: { message?: string } } | null;
             if (o?.result?.pane_id) return o.result.pane_id;

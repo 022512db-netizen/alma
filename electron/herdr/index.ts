@@ -2825,6 +2825,13 @@ async function startHerdrTask(
                 }),
             opened: id => markOpened(openedFile, id),
             codexNoDaemon: probeCodexNoDaemon,
+            isDir: p => {
+                try {
+                    return fs.statSync(p).isDirectory();
+                } catch {
+                    return false;
+                }
+            },
         },
         {
             text,

@@ -185,6 +185,18 @@ describe('sendTask', () => {
         expect(r).toMatchObject({ pane_id: 'w7:p1', workspace_id: 'w7', workspace: 'blog', agent: 'codex', reused: false });
     });
 
+    it('says a folder is not here instead of letting herdr fail to start its shell in it', async () => {
+        const { deps, calls } = fakeDeps();
+        deps.isDir = p => p === '/Users/me/code/alma';
+        await expect(sendTask(deps, { text: 'go', cwd: '/Users/someone-else/code/app/', agent: 'claude' })).rejects.toMatchObject({
+            code: 'not_found',
+            message: 'there is no folder /Users/someone-else/code/app here',
+        });
+        expect(calls).toEqual([]);
+        await sendTask(deps, { text: 'go', cwd: '/Users/me/code/alma', agent: 'claude' });
+        expect(calls[0].method).toBe('tab.create');
+    });
+
     it('asks a Codex whose output has not settled again instead of failing (Discord: lzyleo.)', async () => {
         const { deps, calls } = fakeDeps({ startingTimes: 4 });
         await sendTask(deps, { text: 'add rss', workspace: 'alma', agent: 'codex' });

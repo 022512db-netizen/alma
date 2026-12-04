@@ -299,6 +299,12 @@ func jsLower(s string) (string, bool) {
 // lookupHome is process.env.HOME; tests replace it.
 var lookupHome = func() (string, bool) { return os.LookupEnv("HOME") }
 
+// isDir is whether a folder is there (task.ts deps.isDir); tests replace it.
+var isDir = func(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
 var tildeRe = regexp.MustCompile(`^~(/|$)`)
 
 // findWorkspace is a workspace by id, then label, then the folder its code
@@ -774,6 +780,12 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 			return nil, errHubDefer // a replacement pattern
 		}
 		req.cwd = home + req.cwd[1:]
+	}
+	// herdr's shell cannot start in a folder that is not there, and says only
+	// `cannot start "/bin/zsh": No such file or directory` (a handoff from
+	// another computer, with that computer's folder).
+	if req.cwd != "" && !isDir(req.cwd) {
+		return nil, rpcErr("not_found", "there is no folder "+trimSlash(req.cwd)+" here")
 	}
 
 	var ws *workspaceSummary
