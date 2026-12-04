@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
@@ -31,6 +32,8 @@ func newSettingsHarness(t *testing.T, tab string, h int) *settingsHarness {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
 	t.Cleanup(func() { i18n.SetLanguage(prev) })
+	// Its own prefs file: More's open state is kept there.
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	sh := &settingsHarness{ch: make(chan func(), 256)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut && r.URL.Path == "/api/settings" {
@@ -212,19 +215,65 @@ func TestSettingsSidebarGroups(t *testing.T) {
 
 	sh := newSettingsHarness(t, "general", 2400)
 	sh.frames(20)
+	// Closed at first: the sections people use often, then More.
+	sh.inOrder(t, "General", "Chat", "Speech", "Providers", "MCP Servers", "Channels", "Remote Access", "About", "More")
+	for _, folded := range []string{"AI", "Prompts", "Text-to-Speech", "Computer", "Activity Recorder", "Connect", "People", "System", "Git", "Network", "Usage"} {
+		if sh.navHas(folded) {
+			t.Errorf("%q in the sidebar while More is closed", folded)
+		}
+	}
+	sh.clickNav(t, "More")
+	sh.frames(3)
 	firstComputer := "Computer Use" // macOS-only (settingsMacOnlyTabs)
 	if runtime.GOOS != "darwin" {
 		firstComputer = "Activity Recorder"
 		for _, gone := range []string{"Computer Use", "Appshots"} {
-			if sh.tt.HasText(gone) {
+			if sh.navHas(gone) {
 				t.Errorf("%q in the sidebar off macOS", gone)
 			}
 		}
 	}
-	order := []string{"Text-to-Speech", "AI", "Providers", "Scheduled Tasks", "Computer", firstComputer, "Connect", "Channels", "Code", "Projects", "Git", "Network", "About"}
+	sh.inOrder(t, "About", "More", "AI", "Prompts", "Text-to-Speech", "Computer", firstComputer, "Connect", "People", "System", "Git", "Network", "Usage")
+	if !artPrefBool(settingsFoldPref, false) {
+		t.Error("More's click was not kept")
+	}
+	sh.clickNav(t, "More")
+	sh.frames(3)
+	if sh.navHas("Network") || artPrefBool(settingsFoldPref, true) {
+		t.Errorf("More did not close (pref %v): %q", artPrefBool(settingsFoldPref, true), sh.tt.Texts())
+	}
+}
+
+// navHas: a sidebar row (or heading) shows text.
+func (sh *settingsHarness) navHas(text string) bool {
+	_, ok := sh.navFind(text)
+	return ok
+}
+
+func (sh *settingsHarness) navFind(text string) (ui.Rect, bool) {
+	for _, r := range sh.tt.FindAll(text) {
+		if r.X < swSidebarW && r.H > 0 {
+			return r, true
+		}
+	}
+	return ui.Rect{}, false
+}
+
+func (sh *settingsHarness) clickNav(t *testing.T, text string) {
+	t.Helper()
+	r, ok := sh.navFind(text)
+	if !ok {
+		t.Fatalf("no %q in the sidebar: %q", text, sh.tt.Texts())
+	}
+	sh.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+}
+
+// inOrder: each text is in the sidebar, below the one before.
+func (sh *settingsHarness) inOrder(t *testing.T, texts ...string) {
+	t.Helper()
 	prev := float32(-1)
-	for _, s := range order {
-		r, ok := sh.tt.Find(s)
+	for _, s := range texts {
+		r, ok := sh.navFind(s)
 		if !ok {
 			t.Fatalf("no %q in the sidebar: %q", s, sh.tt.Texts())
 		}
@@ -232,5 +281,43 @@ func TestSettingsSidebarGroups(t *testing.T) {
 			t.Errorf("%q at y=%v is not below the row before (y=%v)", s, r.Y, prev)
 		}
 		prev = r.Y
+	}
+}
+
+// A section under More opened from elsewhere opens More for this window
+// and keeps the stored state; a search reaches a section under More.
+func TestSettingsSidebarMoreOpensForItsSection(t *testing.T) {
+	sh := newSettingsHarness(t, "network", 2400) // a deep link (showSettings)
+	sh.frames(20)
+	if !sh.a.sw.foldOpen || !sh.navHas("Network") || !sh.navHas("Usage") {
+		t.Fatalf("More closed with Network open: %q", sh.tt.Texts())
+	}
+	if artPrefBool(settingsFoldPref, false) {
+		t.Error("opening Network stored More as open")
+	}
+
+	sh = newSettingsHarness(t, "general", 2400)
+	sh.frames(20)
+	if sh.a.sw.foldOpen || sh.navHas("Network") {
+		t.Fatalf("More open on General: %q", sh.tt.Texts())
+	}
+	sh.tt.Key(0, ui.KeySlash)
+	sh.frames(2)
+	sh.tt.Type("proxy")
+	sh.frames(10)
+	if r, ok := sh.navFind("Proxy Settings"); !ok {
+		t.Fatalf("search found no Proxy Settings: %q", sh.tt.Texts())
+	} else {
+		sh.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	}
+	sh.frames(5)
+	if sh.a.sw.tab != "network" || !sh.a.sw.foldOpen || !sh.navHas("Network") {
+		t.Fatalf("tab %q, More open %v: %q", sh.a.sw.tab, sh.a.sw.foldOpen, sh.tt.Texts())
+	}
+	// A visible section afterwards leaves More as it is.
+	sh.clickNav(t, "Chat")
+	sh.frames(3)
+	if sh.a.sw.tab != "chat" || !sh.a.sw.foldOpen {
+		t.Fatalf("tab %q, More open %v", sh.a.sw.tab, sh.a.sw.foldOpen)
 	}
 }

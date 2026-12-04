@@ -46,6 +46,7 @@ func shotKeybindings() map[string]any {
 // $ALMA_SETTINGS_SHOTS as <name>-<mode>.png.
 func TestSettingsPageShots(t *testing.T) {
 	dir := os.Getenv("ALMA_SETTINGS_SHOTS")
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json")) // More closed
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
 	defer i18n.SetLanguage(prev)
@@ -85,11 +86,12 @@ func TestSettingsPageShots(t *testing.T) {
 	}
 }
 
-// TestSettingsShots writes the Settings window's General page and a
-// search for "dock", light and dark, into $ALMA_SETTINGS_SHOTS (for
+// TestSettingsShots writes the Settings window's General page, a search
+// for "dock" and Network with More open, light and dark, into $ALMA_SETTINGS_SHOTS (for
 // design review); without it the test only draws them.
 func TestSettingsShots(t *testing.T) {
 	dir := os.Getenv("ALMA_SETTINGS_SHOTS")
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json")) // More closed
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
 	defer i18n.SetLanguage(prev)
@@ -142,5 +144,10 @@ func TestSettingsShots(t *testing.T) {
 		a.sw.search = "dock"
 		settle()
 		save("search")
+		// A section under More (Network) opens it.
+		a.sw.search = ""
+		a.sw.tab, a.settingsTab = "network", "network"
+		settle()
+		save("more")
 	}
 }

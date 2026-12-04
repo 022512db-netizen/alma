@@ -11,9 +11,9 @@ import (
 )
 
 // TestE2ESettingsNavEnd: the section list scrolled to its end leaves room
-// under About, its last row, rather than setting it on the window's bottom
-// edge where the rounded corner cuts it (the user: "滑不到最底部，导致这里
-// 被切边").
+// under its last row (Usage, at the end of More, which opening Usage
+// opens) rather than setting it on the window's bottom edge where the
+// rounded corner cuts it (the user: "滑不到最底部，导致这里被切边").
 func TestE2ESettingsNavEnd(t *testing.T) {
 	base := os.Getenv("ALMA_E2E_URL")
 	if base == "" {
@@ -39,7 +39,7 @@ func TestE2ESettingsNavEnd(t *testing.T) {
 			tt.Frame()
 		}
 	}
-	a.sw.tab = "about"
+	a.sw.tab = "usage"
 	settle(600 * time.Millisecond)
 	for range 20 {
 		tt.Scroll(100, h/2, 0, 200)
@@ -48,16 +48,16 @@ func TestE2ESettingsNavEnd(t *testing.T) {
 	settle(600 * time.Millisecond)
 	shot(t, tt, "settings-nav-end")
 	var row ui.Rect
-	for _, r := range tt.FindAll("About") {
+	for _, r := range tt.FindAll("Usage") {
 		if r.X < swSidebarW && r.H > 0 && r.Y > row.Y {
 			row = r
 		}
 	}
 	if row.H == 0 {
-		t.Fatalf("no About row; texts %q", tt.Texts())
+		t.Fatalf("no Usage row; texts %q", tt.Texts())
 	}
 	// The row is 30 tall around its text; under it, swNavEndPad.
 	if end := row.Y + row.H/2 + 15; end > h-swNavEndPad+0.5 {
-		t.Fatalf("About's row ends at %.1f, %.1f from the bottom (want %v)", end, h-end, swNavEndPad)
+		t.Fatalf("Usage's row ends at %.1f, %.1f from the bottom (want %v)", end, h-end, swNavEndPad)
 	}
 }

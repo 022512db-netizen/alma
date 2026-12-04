@@ -1011,7 +1011,8 @@
             "computer": "Computer",
             "connect": "Connect",
             "code": "Code",
-            "system": "System"
+            "system": "System",
+            "more": "More"
         },
         "generalGroups": {
             "models": "Models",

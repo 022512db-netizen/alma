@@ -1010,7 +1010,8 @@
             "computer": "电脑",
             "connect": "连接",
             "code": "代码",
-            "system": "系统"
+            "system": "系统",
+            "more": "更多"
         },
         "generalGroups": {
             "models": "模型",

@@ -1116,7 +1116,8 @@
             "computer": "コンピューター",
             "connect": "接続",
             "code": "コード",
-            "system": "システム"
+            "system": "システム",
+            "more": "その他"
         },
         "generalGroups": {
             "models": "モデル",

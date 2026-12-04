@@ -2,6 +2,7 @@ package app
 
 import (
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -19,22 +20,46 @@ import (
 // the setting's card, which pulses (a2_anchor.go).
 
 // settingsNavGroup is one run of sections in the sidebar, under a heading
-// unless key is empty.
+// unless key is empty. A folded group sits under More (settingsNavFold).
 type settingsNavGroup struct {
 	key, fallback string
 	ids           []string
+	folded        bool
 }
 
 // settingsNavGroups orders every settingsTabs entry once (a test holds it
-// to that); settingsTabs keeps its own order for the retro tab strip.
+// to that); settingsTabs keeps its own order for the retro tab strip. The
+// sections people open often come first, without headings; the rest fold
+// under More, closed until opened, so the list reads short at a glance
+// (X: @Alex540545947 — "好多功能不知道是啥…是不是做做减法").
 var settingsNavGroups = []settingsNavGroup{
-	{"", "", []string{"general", "mobileRelay", "ui", "themeConfig", "keybindings", "chat", "whisper", "tts"}},
-	{"settings.navGroups.ai", "AI", []string{"providers", "agents", "prompts", "memory", "skills", "mcp", "plugins", "hooks", "imageGen", "websearch", "rtkSavings", "cron"}},
-	{"settings.navGroups.computer", "Computer", []string{"computer-use", "activity", "appshots", "chromeRelay"}},
-	{"settings.navGroups.connect", "Connect", []string{"channels", "people", "team", "personal"}},
-	{"settings.navGroups.code", "Code", []string{"workspace", "git"}},
-	{"settings.navGroups.system", "System", []string{"network", "secrets", "permissions", "data", "usage", "about"}},
+	{"", "", []string{"general", "chat", "ui", "themeConfig", "keybindings", "whisper"}, false},
+	{"", "", []string{"providers", "agents", "workspace", "skills", "mcp", "channels", "mobileRelay"}, false},
+	{"", "", []string{"about"}, false},
+	{"settings.navGroups.ai", "AI", []string{"prompts", "memory", "plugins", "hooks", "cron", "imageGen", "websearch", "tts", "rtkSavings"}, true},
+	{"settings.navGroups.computer", "Computer", []string{"computer-use", "activity", "appshots", "chromeRelay"}, true},
+	{"settings.navGroups.connect", "Connect", []string{"people", "team", "personal"}, true},
+	{"settings.navGroups.system", "System", []string{"git", "network", "secrets", "permissions", "data", "usage"}, true},
 }
+
+// settingsTabFolded: the section is under More.
+func settingsTabFolded(id string) bool {
+	for _, g := range settingsNavGroups {
+		if !g.folded {
+			continue
+		}
+		for _, x := range g.ids {
+			if x == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// settingsFoldPref keeps More open or closed across windows and launches,
+// as it was last clicked.
+const settingsFoldPref = "alma:settings-nav-more-open"
 
 // settingsTabByID finds a section by id.
 func settingsTabByID(id string) (settingsTab, bool) {
@@ -55,8 +80,25 @@ func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
 }
 
 func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	if !s.foldInit {
+		s.foldInit = true
+		s.foldOpen = artPrefBool(settingsFoldPref, false)
+	}
+	// A section under More opened from elsewhere (search, a deep link, a
+	// menu) opens More and brings its row into view; the stored state is
+	// the user's click alone.
+	if s.tab != s.foldTab {
+		s.foldTab = s.tab
+		if settingsTabFolded(s.tab) {
+			s.foldOpen, s.navReveal = true, true
+		}
+	}
 	listed := map[string]bool{}
-	for gi, g := range settingsNavGroups {
+	group := func(gi int, g settingsNavGroup) {
+		if !slices.ContainsFunc(g.ids, a.swTabShown) {
+			return // none of it here (a remote chat's Settings): no gap either
+		}
 		if g.key != "" {
 			settingsNavHeading(c.Key(gi), p, i18n.T(g.key, g.fallback))
 		} else if gi > 0 {
@@ -69,10 +111,67 @@ func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 			}
 		}
 	}
+	anyFolded := false
+	for gi, g := range settingsNavGroups {
+		if !g.folded {
+			group(gi, g)
+			continue
+		}
+		for _, id := range g.ids {
+			anyFolded = anyFolded || a.swTabShown(id)
+		}
+	}
+	if anyFolded {
+		ui.Box(c.Key("fold-gap")).Height(sgStep10)
+		a.settingsNavFold(c, p)
+		if s.foldOpen {
+			for gi, g := range settingsNavGroups {
+				if g.folded {
+					group(gi, g)
+				}
+			}
+		}
+	}
 	for _, t := range settingsTabs { // a section added later still shows
-		if !listed[t.id] && a.swTabShown(t.id) {
+		if !listed[t.id] && a.swTabShown(t.id) && !settingsTabFolded(t.id) {
 			a.settingsNavRow(c, p, t)
 		}
+	}
+}
+
+type navFoldChevKey struct{}
+
+// settingsNavFold is More's row: a nav row in --muted whose chevron turns
+// down as it opens (120ms, strong ease-out), as a page's Advanced fold
+// does (sAdvanced); the sections under it appear at once.
+func (a *App) settingsNavFold(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	open := s.foldOpen
+	label := i18n.T("settings.navGroups.more", "More")
+	b := ui.ButtonBase(c.Key("nav-fold")).Height(swNavH).Margin(swNavSeam, sgStep10).Padding(0, sgStep8).Radius(mgRowRadius).
+		Gap(mgNavGap).AlignItems(ui.Center).Label(label)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		b.Background(sbHoverFill(p))
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	deg := float32(-90)
+	if open {
+		deg = 0
+	}
+	deg = b.AnimateWith(navFoldChevKey{}, deg, hoverDuration, a2PulseEase)
+	b.Children(func() {
+		ui.Box(c).Size(swNavIcon, swNavIcon).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg).Rotate(deg)
+		})
+		ui.Text(c, label).Grow(1).TextAlign(ui.Start).FontSize(mgText).FontWeight(sbRowWeight(false)).LineHeight(1.25).
+			TextColor(fg).MaxLines(1).Ellipsis("…")
+	})
+	if b.Clicked() {
+		s.foldOpen = !open
+		artPrefSet(settingsFoldPref, s.foldOpen)
 	}
 }
 

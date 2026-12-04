@@ -50,6 +50,12 @@ type settingsWindow struct {
 	sel      map[string]*selectState // open Select dropdowns, by id
 	navHover string
 
+	// The sidebar's More fold (settings_search.go): open, read from the
+	// prefs yet, the tab it last saw, and a row to bring into view.
+	foldOpen, foldInit bool
+	foldTab            string
+	navReveal          bool
+
 	toolPick, visionPick modelPick
 	skillPick            modelPick // Chat → Tools: chat.skillModel
 	ltPick               modelPick // Chat → Advanced: liveTranslation.model (lt_settings.go)
@@ -644,6 +650,10 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 		fg, ic = p.Foreground, p.Foreground
 	}
 	b.Transition(colorFade(hoverDuration))
+	if active && s.navReveal {
+		s.navReveal = false
+		b.ScrollIntoView()
+	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	ic = fadeColor(b, navIconKey{}, ic, hoverDuration)
 	b.Children(func() {
