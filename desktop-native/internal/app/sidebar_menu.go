@@ -712,6 +712,21 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				}
 				canOpen = true // the delete below goes under a separator
 			}
+			if tpTrustable(ws) { // trust_project.go (X: @fukui_wuzhi)
+				if canOpen {
+					menuSeparator(c, p)
+				}
+				on := a.tpTrusted(ws.ID)
+				var tr func()
+				if on {
+					tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
+				}
+				if sbMenuItem(c, p, "trust", luShieldCheck, p.Foreground, i18n.T("workspace.trustProject", "Trust This Project"), p.Foreground, tr).Clicked() && open {
+					a.tpSet(ws.ID, !on)
+					s.wsMenu = nil
+				}
+				canOpen = true
+			}
 			if ids := a.ux38ProjectThreads(ws.ID); len(ids) > 0 && ws.ID != sbUncat { // ux38_archive.go
 				if canOpen {
 					menuSeparator(c, p)

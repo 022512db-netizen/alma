@@ -645,3 +645,44 @@ func TestNoWindowWaitsForPairedPhone(t *testing.T) {
 		t.Fatalf("no phone %+v", got)
 	}
 }
+
+// A trusted project (security.trustedWorkspaceIds) and its worktrees run
+// without asking; other projects, project-less chats and a malformed list
+// still ask (X: @fukui_wuzhi).
+func TestTrustedWorkspaceSkips(t *testing.T) {
+	ask_(t)
+	db, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	for _, q := range []string{
+		`CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, created_at TEXT, updated_at TEXT)`,
+		`CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_chat_id TEXT, external_user_id TEXT, is_active INTEGER)`,
+		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, tools TEXT, skill_ids TEXT, metadata TEXT, workspace_id TEXT)`,
+		`CREATE TABLE workspaces (id TEXT PRIMARY KEY, parent_workspace_id TEXT)`,
+		`INSERT INTO workspaces VALUES ('proj',NULL), ('wt','proj'), ('other',NULL)`,
+		`INSERT INTO chat_threads VALUES ('in','a',NULL,NULL,NULL,'proj'), ('wtc','b',NULL,NULL,NULL,'wt'), ('else','c',NULL,NULL,NULL,'other'), ('none','d',NULL,NULL,NULL,NULL)`,
+		`INSERT INTO app_settings VALUES ('default','{"security":{"trustedWorkspaceIds":["proj"]}}','','')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := &Dispatcher{DB: func() *sql.DB { return db }}
+	skipped := func(tid string) bool {
+		_, ok := d.Decide(InputFrom(obj(t, `{"source":"bash","threadId":"`+tid+`"}`)))
+		return ok
+	}
+	for tid, want := range map[string]bool{"in": true, "wtc": true, "else": false, "none": false} {
+		if got := skipped(tid); got != want {
+			t.Errorf("%s skipped=%v, want %v", tid, got, want)
+		}
+	}
+	if _, err := db.Exec(`UPDATE app_settings SET settings_data = '{"security":{"trustedWorkspaceIds":"proj"}}'`); err != nil {
+		t.Fatal(err)
+	}
+	if skipped("in") {
+		t.Error("a string trustedWorkspaceIds skipped")
+	}
+}

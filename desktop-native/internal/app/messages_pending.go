@@ -1432,9 +1432,8 @@ func msgDecisionOf(raw json.RawMessage) *api.ApprovalResponse {
 // was there, but people asked at every step never found it (X:
 // @qsx08148863). Off again in Settings.
 func (a *App) msgApproveAllLink(c *ui.Context, p *theme.Palette, r *api.ApprovalRequest, busy bool) {
-	label := i18n.T("chat.toolPermission.allowAllTools", "Run every tool without asking from now on")
-	ui.Row(c).Margin(6.5, 0, 0, 0).Justify(ui.End).Children(func() {
-		b := ui.ButtonBase(c.Key("approve-all")).Label(label).Padding(1.625, 1.625).Transition(colorFade(150 * time.Millisecond))
+	link := func(key, label string) bool {
+		b := ui.ButtonBase(c.Key(key)).Label(label).Padding(1.625, 1.625).Transition(colorFade(150 * time.Millisecond))
 		fg := p.MutedForeground.Alpha(.8)
 		if b.Hovered() && !busy {
 			fg = p.Foreground
@@ -1445,7 +1444,17 @@ func (a *App) msgApproveAllLink(c *ui.Context, p *theme.Palette, r *api.Approval
 		b.Children(func() {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 		})
-		if b.Clicked() && !busy {
+		return b.Clicked() && !busy
+	}
+	ui.Row(c).Margin(6.5, 0, 0, 0).Justify(ui.End).Gap(13).Wrap().Children(func() {
+		// trust_project.go: this project only (X: @fukui_wuzhi).
+		if ws := a.tpProjectOf(r.ThreadID); ws != nil {
+			if link("trust-project", i18n.T("chat.toolPermission.trustProject", "Trust this project — stop asking for its tools")) {
+				a.tpSet(ws.ID, true)
+				a.msgRespondApproval(r, api.ApprovalResponse{Action: "allow_once"})
+			}
+		}
+		if link("approve-all", i18n.T("chat.toolPermission.allowAllTools", "Run every tool without asking from now on")) {
 			a.msgSetAutoApprove()
 			a.msgRespondApproval(r, api.ApprovalResponse{Action: "allow_once"})
 		}

@@ -469,6 +469,34 @@ function sendApprovalRequestToWindows(request: ToolApprovalDialogRequest): boole
     return sent;
 }
 
+/**
+ * security.trustedWorkspaceIds: projects whose chats run every tool without
+ * asking ("Trust This Project" on the card, the project's menu). A worktree
+ * of a trusted project is trusted with it. (X: @fukui_wuzhi)
+ */
+export function trustedWorkspaceIdsOf(settings: unknown): string[] {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ids = (settings as any)?.security?.trustedWorkspaceIds;
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id !== '') : [];
+}
+
+function shouldSkipApprovalForTrustedWorkspace(threadId?: string): boolean {
+    if (!threadId) return false;
+    try {
+        const settingsRow = databaseService.getSettings();
+        if (!settingsRow) return false;
+        const trusted = trustedWorkspaceIdsOf(JSON.parse(settingsRow.settingsData));
+        if (trusted.length === 0) return false;
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread?.workspaceId) return false;
+        if (trusted.includes(thread.workspaceId)) return true;
+        const parent = databaseService.getWorkspaceById(thread.workspaceId)?.parentWorkspaceId;
+        return !!parent && trusted.includes(parent);
+    } catch {
+        return false;
+    }
+}
+
 function shouldSkipApprovalGlobally(): boolean {
     try {
         const settingsRow = databaseService.getSettings();
@@ -506,7 +534,8 @@ export function approvalWithoutAsking(input: ToolApprovalRequestInput): ToolAppr
         shouldSkipApprovalForSubagent(input) ||
         shouldSkipApprovalForChannelSource(input) ||
         shouldSkipApprovalForThread(input.threadId) ||
-        shouldSkipApprovalForCronThread(input.threadId)
+        shouldSkipApprovalForCronThread(input.threadId) ||
+        shouldSkipApprovalForTrustedWorkspace(input.threadId)
     ) {
         return {
             requestId: createRequestId(),

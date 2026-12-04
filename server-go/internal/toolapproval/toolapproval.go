@@ -354,6 +354,49 @@ func skipsGlobally(db *sql.DB) bool {
 	return ok && sec.Val("autoApproveToolRequests") == true
 }
 
+// skipsForTrustedWorkspace is shouldSkipApprovalForTrustedWorkspace: the
+// thread's project, or the project its worktree came from, is in
+// security.trustedWorkspaceIds (X: @fukui_wuzhi).
+func skipsForTrustedWorkspace(db *sql.DB, tid string) bool {
+	var data string
+	if err := db.QueryRow(`SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&data); err != nil {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(data))
+	if err != nil {
+		return false
+	}
+	s, ok := jsonx.AsObject(v)
+	if !ok {
+		return false
+	}
+	sec, ok := jsonx.AsObject(s.Val("security"))
+	if !ok {
+		return false
+	}
+	ids, ok := sec.Val("trustedWorkspaceIds").([]any)
+	if !ok || len(ids) == 0 {
+		return false
+	}
+	trusted := map[string]bool{}
+	for _, id := range ids {
+		if s, ok := id.(string); ok && s != "" {
+			trusted[s] = true
+		}
+	}
+	var ws, parent sql.NullString
+	if err := db.QueryRow(`SELECT workspace_id FROM chat_threads WHERE id = ?`, tid).Scan(&ws); err != nil || !ws.Valid || ws.String == "" {
+		return false
+	}
+	if trusted[ws.String] {
+		return true
+	}
+	if err := db.QueryRow(`SELECT parent_workspace_id FROM workspaces WHERE id = ?`, ws.String).Scan(&parent); err != nil {
+		return false
+	}
+	return parent.Valid && trusted[parent.String]
+}
+
 // skipsForThread is shouldSkipApprovalForThread: the thread's active
 // channel mapping decides; without one, any mapping (inactive included).
 func skipsForThread(db *sql.DB, tid string) bool {
@@ -435,7 +478,8 @@ func (d *Dispatcher) Decide(in Input) (Decision, bool) {
 		meta != nil && meta.Val("isSubagent") == true,
 		skipsForChannelSource(in),
 		db != nil && hasTID && skipsForThread(db, tid),
-		db != nil && hasTID && skipsForCronThread(db, tid):
+		db != nil && hasTID && skipsForCronThread(db, tid),
+		db != nil && hasTID && skipsForTrustedWorkspace(db, tid):
 		return quick(true, "approved", "allow_once")
 	}
 	keys := policyKeys(in)

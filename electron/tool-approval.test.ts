@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ windows: vi.fn(), ipc: vi.fn(), settings: vi.fn(), grants: new Map<string, string>() }));
+const mocks = vi.hoisted(() => ({ windows: vi.fn(), ipc: vi.fn(), settings: vi.fn(), grants: new Map<string, string>(), threads: new Map<string, { workspaceId: string | null }>(), workspaces: new Map<string, { parentWorkspaceId: string | null }>() }));
 vi.mock('./headless/electron-shim', () => ({ BrowserWindow: { getAllWindows: mocks.windows }, ipcMain: { handle: mocks.ipc } }));
 vi.mock('./database-sqlite', () => ({
     databaseService: {
         getSettings: mocks.settings,
-        getThreadById: () => null,
+        getThreadById: (id: string) => mocks.threads.get(id) ?? null,
+        getWorkspaceById: (id: string) => mocks.workspaces.get(id),
         addToolApprovalGrants: (threadId: string, keys: string[]) => keys.forEach(key => mocks.grants.set(key, threadId)),
         hasToolApprovalGrant: (keys: string[]) => keys.some(key => mocks.grants.has(key)),
     },
@@ -182,5 +183,37 @@ describe('Always Allow outlives the server', () => {
         respondToToolApproval(getPendingToolApprovals()[0].requestId, { action: 'allow_always' });
         expect(await decision).toMatchObject({ approved: true });
         expect(mocks.grants.size).toBe(size);
+    });
+});
+
+describe('trusted projects (X: @fukui_wuzhi)', () => {
+    const ask = (threadId: string) => approvalWithoutAsking({ source: 'bash', title: 'Bash', message: 'rm -rf build', threadId, metadata: { command: 'rm -rf build' } });
+    const trust = (ids: unknown) => mocks.settings.mockReturnValue({ settingsData: JSON.stringify({ security: { trustedWorkspaceIds: ids } }) });
+    beforeEach(() => {
+        mocks.threads.set('in-project', { workspaceId: 'ws-proj' });
+        mocks.threads.set('in-worktree', { workspaceId: 'ws-wt' });
+        mocks.threads.set('elsewhere', { workspaceId: 'ws-other' });
+        mocks.threads.set('no-project', { workspaceId: null });
+        mocks.workspaces.set('ws-proj', { parentWorkspaceId: null });
+        mocks.workspaces.set('ws-wt', { parentWorkspaceId: 'ws-proj' });
+        mocks.workspaces.set('ws-other', { parentWorkspaceId: null });
+    });
+    afterEach(() => {
+        mocks.threads.clear();
+        mocks.workspaces.clear();
+    });
+    it('runs a trusted project and its worktrees without asking', () => {
+        trust(['ws-proj']);
+        expect(ask('in-project')).toMatchObject({ approved: true, action: 'allow_once' });
+        expect(ask('in-worktree')).toMatchObject({ approved: true, action: 'allow_once' });
+    });
+    it('still asks in other projects, chats without one, and with nothing trusted', () => {
+        trust(['ws-proj']);
+        expect(ask('elsewhere')).toBeNull();
+        expect(ask('no-project')).toBeNull();
+        trust([]);
+        expect(ask('in-project')).toBeNull();
+        trust('ws-proj');
+        expect(ask('in-project')).toBeNull();
     });
 });
