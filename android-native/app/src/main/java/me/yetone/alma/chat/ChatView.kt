@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.draw.drawBehind
 import me.yetone.alma.personal.isPostedWhole
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -295,6 +294,9 @@ fun ChatView(
     val tail = messages.subList(min(tailStart, messages.size), messages.size)
     val tailIndex = head.size
     val bottomIndex = head.size + 1
+    // Rows are keyed by send, not by id (postmortem/364): the server's row
+    // taking the sent bubble's place is the same row, not a new one.
+    val rowKeys = remember(messages) { RowKeys.of(messages) }
 
     val gapPx = with(density) { Theme.Spacing.messageGap.toPx() }
     val eightPx = with(density) { 8.dp.toPx() }
@@ -701,7 +703,8 @@ fun ChatView(
                     contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad + 8.dp),
                     verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
                 ) {
-                    items(head, key = { it.id }) { m ->
+                    items(head.size, key = { rowKeys[it] }) { i ->
+                        val m = head[i]
                         Box(Modifier.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
                             MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
                         }
@@ -728,8 +731,8 @@ fun ChatView(
                                 verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
                             ) {
                                 val lastId = messages.lastOrNull()?.id
-                                tail.forEach { m ->
-                                    key(m.id) {
+                                tail.forEachIndexed { i, m ->
+                                    key(rowKeys[tailIndex + i]) {
                                         Box(Modifier.onGloballyPositioned { c ->
                                             memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
                                         }.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {

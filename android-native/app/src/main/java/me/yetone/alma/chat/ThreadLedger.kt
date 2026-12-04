@@ -227,3 +227,43 @@ class ThreadLedger {
         }
     }
 }
+
+// Row identity (postmortem/364)
+
+/**
+ * The message's identity across the optimistic → server swap: the
+ * placeholder's id, which goes out as optimisticId and which the server
+ * keeps in its row's metadata, so the placeholder, its echo and every later
+ * fetch agree. A row with none is its own key.
+ *
+ * Whatever the chat keeps per row — the list's key, a row's remembered
+ * state, an appear animation — is keyed by this, never by [ChatMessage.id]:
+ * the id changes when the server's row takes the placeholder's place, and a
+ * row keyed by it is composed again from scratch. On the desktop that played
+ * the sent bubble's float-in a second time, again and again; in herdr's chat
+ * here it faded the sent row out and its echo in (bd528836d).
+ */
+val ChatMessage.sendKey: String get() = metadata.optimisticId ?: id
+
+object RowKeys {
+    /**
+     * The row keys of [messages], keyed by send. Two rows of one send (the
+     * ledger never keeps both) fall back to their ids, then to id
+     * and index: a LazyColumn throws
+     * on a repeated key.
+     */
+    fun of(messages: List<ChatMessage>): List<String> {
+        val seen = HashSet<String>(messages.size * 2)
+        return messages.mapIndexed { i, m ->
+            var k = m.sendKey
+            if (!seen.add(k)) {
+                k = m.id
+                if (!seen.add(k)) {
+                    k = "${m.id}#$i"
+                    seen.add(k)
+                }
+            }
+            k
+        }
+    }
+}

@@ -105,3 +105,52 @@ struct ThreadLedger: Sendable {
         return (base, dropped)
     }
 }
+
+// MARK: - Row identity (postmortem/364)
+
+extension ChatMessage {
+    /// The message's identity across the optimistic → server swap: the
+    /// placeholder's id, which goes out as optimisticId and which the
+    /// server keeps in its row's metadata, so the placeholder, its echo and
+    /// every later fetch agree. A row with none is its own key.
+    ///
+    /// Whatever the chat keeps per row — the list's identity, a row's
+    /// state, an appear animation — is keyed by this, never by `id`: the id
+    /// changes when the server's row takes the placeholder's place, and a
+    /// view keyed by it is torn down and built again. On the desktop that
+    /// played the sent bubble's float-in a second time, again and again.
+    var sendKey: String { metadata.optimisticId ?? id }
+}
+
+/// A chat list row: a message under its row key (`sendKey`, unique).
+struct KeyedMessage: Identifiable {
+    let id: String
+    let message: ChatMessage
+}
+
+enum RowKeys {
+    /// The rows of `messages`, keyed by send. Two rows of one send (the
+    /// ledger never keeps both) fall back to their ids, then to
+    /// id and index: keys must differ.
+    static func keyed(_ messages: [ChatMessage]) -> [KeyedMessage] {
+        var seen = Set<String>()
+        seen.reserveCapacity(messages.count)
+        return messages.enumerated().map { i, m in
+            var k = m.sendKey
+            if !seen.insert(k).inserted {
+                k = m.id
+                if !seen.insert(k).inserted {
+                    k = "\(m.id)#\(i)"
+                    seen.insert(k)
+                }
+            }
+            return KeyedMessage(id: k, message: m)
+        }
+    }
+
+    /// The row key of message `id` in `messages` (what a scroll to it
+    /// targets); `id` itself when it is not there.
+    static func key(of id: String, in messages: [ChatMessage]) -> String {
+        keyed(messages).first { $0.message.id == id }?.id ?? id
+    }
+}

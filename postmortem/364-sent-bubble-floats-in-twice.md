@@ -67,4 +67,16 @@
 - 同一个 bug 反复回归，说明修的是症状。应该问：是哪种做法让这一类 bug 能出现？这次是“渲染时推断 + 用会变的 id 作身份”。
 - 只要状态的 key 会在对象的一生中变化，挂在上面的 UI 状态（动画、高度、展开、滚动锚点）都会被重置。key 必须选在对象一生中都不变的那个。
 - 修复要带着测试一起移植。Electron 修过的问题，在 Go 重写时因为没有测试、CI 也不跑 Go，被原样带回来了。
-- 后续：iOS `ForEach(model.messages)` 和 Android `items(key = { it.id })` 也按 id 作行身份（herdr 在 `bd528836d` 里单独修过）。它们的聊天列表换行时是否重播，应按同一条规则检查。
+
+## 移动端按同一规则检查（2026-12-05）
+
+- **现状**：iOS 和 Android 聊天里的用户气泡都没有入场动画，乐观行换成服务器行时也不做过渡；iOS 发送的水波由 `ripple.id` 计数器触发，属于事件驱动。所以今天看不到“浮入两次”。
+- **违反规则 1 的地方**：两端的聊天列表都按原始 id 作行身份。iOS 是 `ForEach(model.messages)` 加 `.id(m.id)`，Android 是 `items(head, key = { it.id })` 和尾部的 `key(m.id)`。换行时整行会被销毁重建，行内的 `@State`、`remember`、测得的高度、滚动锚点都会归零。以后只要给行加上任何出现动画或行内状态，这个 bug 就会以新形式回来。Android herdr 的 `animateItem` 在 `bd528836d` 里已经因此出过一次事。
+- **修复**：
+  - iOS 新增 `ChatMessage.sendKey` 和 `RowKeys.keyed`/`RowKeys.key(of:in:)`（`Chat/ThreadLedger.swift`）。聊天的两个 `ForEach` 和 `.id` 改用行 key，所有按消息 id 的 `scrollTo`（pin、宽度变化保位、加载更早、跳转）都先映射成行 key。
+  - Android 新增 `ChatMessage.sendKey` 和 `RowKeys.of`（`chat/ThreadLedger.kt`）。`LazyColumn` 的 key 和尾部的 `key()` 改用行 key；滚动按 index 进行，不受影响。
+  - 两端的 key 都保证不重复：同一次发送若出现两行，先退回 id，再退回 `id#index`。Android 上 key 重复会直接崩溃。
+- **防回归**：`ios-native/AlmaTests/RowKeysTests.swift` 和 `android-native/app/src/test/java/me/yetone/alma/chat/RowKeysTest.kt` 覆盖三件事：
+  - 回传和之后的 fetch 拿到的行 key 与乐观行相同；
+  - key 不重复；
+  - 源码守卫：聊天视图里不准再出现按 id 作行身份的写法。

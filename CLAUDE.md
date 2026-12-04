@@ -94,14 +94,18 @@ port and the mobile herdr view, each time by a new path. Rules for every client:
    never the raw message id.** On desktop that is `ledger.SendKey(m)`
    (`metadata.optimisticId`, else the id): the optimistic bubble and the
    server's row that replaces it share it, so animations, measured heights,
-   expansion and scroll anchors survive the swap.
+   expansion and scroll anchors survive the swap. iOS: `ChatMessage.sendKey`
+   / `RowKeys.keyed` (chat `ForEach` + `.id`, scroll targets via
+   `RowKeys.key(of:in:)`); Android: `ChatMessage.sendKey` / `RowKeys.of`
+   (chat `LazyColumn` keys and the tail's `key()`), both in `ThreadLedger`.
 2. **Entry motion is earned by an event (this client's send, a live
    `message_added`), never inferred at draw time** ("first drawn + recent
    timestamp"). A message first drawn with no event is latched still.
    Desktop: `mpNoteWrite` / `mpNoteArrival`; `mpEntryOf` only starts it.
 3. `desktop-native/internal/app/sent_float_once_test.go` must stay green
    (CI job "Desktop-native fences"); extend it for any new path that writes
-   a user row.
+   a user row. Mobile guards: `ios-native/AlmaTests/RowKeysTests.swift`,
+   `android-native/.../chat/RowKeysTest.kt`.
 
 ## Development Commands
 

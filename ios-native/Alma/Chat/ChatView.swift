@@ -516,6 +516,10 @@ struct ChatView: View {
         }
     }
 
+    /// The list's row key of message `id`: what a scroll to it targets
+    /// (rows are keyed by send, RowKeys).
+    private func rowKey(_ id: String) -> String { RowKeys.key(of: id, in: model.messages) }
+
     /// Where a follow lands. While the newest exchange is held at the top
     /// and still fits under the hold, the pin is the last user message's
     /// own top edge — never the bottom sentinel. A bottom pin under a hold
@@ -529,7 +533,7 @@ struct ChatView: View {
     /// from then on a follow keeps the end they scrolled to.
     private func pin(_ proxy: ScrollViewProxy) {
         if holdTail, pinToBubble, holdHeight > 0, let id = model.messages.last(where: { $0.role == .user })?.id {
-            proxy.scrollTo(id, anchor: .top)
+            proxy.scrollTo(rowKey(id), anchor: .top)
         } else {
             proxy.scrollTo("bottom", anchor: .bottom)
         }
@@ -557,7 +561,7 @@ struct ChatView: View {
         func settle() {
             guard round == scrollMemo.widthRound, !dragging else { return }
             switch target {
-            case .row(let id): proxy.scrollTo(id, anchor: .top)
+            case .row(let id): proxy.scrollTo(rowKey(id), anchor: .top)
             case .end: pin(proxy)
             case .none: break
             }
@@ -763,6 +767,9 @@ struct ChatView: View {
         // a property read inside each row it was rebuilt per row.
         let stamps = personalChat ? PersonalStamp.stamped(walked) : []
         let lastId = model.messages.last?.id
+        // Rows are keyed by send, not by id (postmortem/364): the server's
+        // row taking the sent bubble's place is the same row.
+        let rows = RowKeys.keyed(model.messages)
         let folds = TurnFold.turns(walked, generating: model.isGenerating)
         let recoveryRepeats = RecoveryMessage.repeats(walked)
         let compactions = CompactionInline.place(walked)
@@ -812,7 +819,7 @@ struct ChatView: View {
                                         if historyStart > 0 {
                                             setFloor(max(0, historyStart - Self.historyPage))
                                             // Keep the reader on the row that was on top.
-                                            DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
+                                            DispatchQueue.main.async { proxy.scrollTo(rowKey(first), anchor: .top) }
                                             return
                                         }
                                         // Every held row is showing: the Mac has the
@@ -822,7 +829,7 @@ struct ChatView: View {
                                             let added = await model.loadEarlier()
                                             guard added > 0 else { return }
                                             setFloor(max(0, added - Self.historyPage))
-                                            DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
+                                            DispatchQueue.main.async { proxy.scrollTo(rowKey(first), anchor: .top) }
                                         }
                                     } label: {
                                         if model.loadingEarlier {
@@ -835,13 +842,14 @@ struct ChatView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 6)
                                 }
-                                ForEach(model.messages[historyStart..<split]) { m in
+                                ForEach(rows[historyStart..<split]) { r in
+                                    let m = r.message
                                     MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                         .equatable()
                                         .sendRippleRow()
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                         .background { ReplyFlash(on: flashedRow == m.id) }
-                                        .id(m.id)
+                                        .id(r.id)
                                         .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
                                 }
                                 ZStack(alignment: .top) {
@@ -860,13 +868,14 @@ struct ChatView: View {
                                         return holdTail && !capped ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
                                     }
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                        ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
+                                        ForEach(rows.suffix(from: min(split, rows.count))) { r in
+                                            let m = r.message
                                             MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                                 .equatable()
                                                 .sendRippleRow()
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                                 .background { ReplyFlash(on: flashedRow == m.id) }
-                                                .id(m.id)
+                                                .id(r.id)
                                                 .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
                                                 // Not targets of the lazy stack (they share
                                                 // one child of it), so each says when it is
@@ -1141,11 +1150,11 @@ struct ChatView: View {
                         // Reduce Motion: there at once, no glide past the rows between.
                         let glide: Animation? = reduceMotion ? nil : Motion.settle
                         let anchor: UnitPoint = request.top ? .top : .center
-                        withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: anchor) }
+                        withAnimation(glide) { proxy.scrollTo(rowKey(request.messageId), anchor: anchor) }
                         // Again once the rows passed on the way have measured.
                         try? await Task.sleep(for: .milliseconds(350))
                         guard model.jumpRequest == request else { return }
-                        if !dragging { withAnimation(glide) { proxy.scrollTo(request.messageId, anchor: anchor) } }
+                        if !dragging { withAnimation(glide) { proxy.scrollTo(rowKey(request.messageId), anchor: anchor) } }
                         // The rail's jump lands without a light: the reader
                         // picked the message from its card.
                         if request.top { return }
