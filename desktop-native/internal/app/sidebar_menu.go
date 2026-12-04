@@ -190,6 +190,18 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.nwOpen(t.ID) // nw_window.go
 				close()
 			}
+			// Split view, as dragging the row to the chat's edge or ⌘↵ in
+			// the palette does (chatview_split.go): beside the open thread.
+			if a.nwCan() && a.current != "" && t.ID != a.current {
+				if item("split-right", cvsiColumns2, p.Foreground, i18n.T("chat.splitPane.openRight", "Open on the right"), p.Foreground) {
+					a.cvSplitDrop(a.current, t.ID, "right")
+					close()
+				}
+				if item("split-bottom", cvsiRows2, p.Foreground, i18n.T("chat.splitPane.openBottom", "Open below"), p.Foreground) {
+					a.cvSplitDrop(a.current, t.ID, "bottom")
+					close()
+				}
+			}
 			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
 				close()
