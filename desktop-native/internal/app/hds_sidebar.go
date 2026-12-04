@@ -71,6 +71,7 @@ type (
 	hdsSpinKey     struct{}
 	hdsDragKey     struct{}
 	hdsPressKey    struct{}
+	hdsUngroupKey  struct{}
 )
 
 // hdsReveal is Reveal: a body opening by its height on the spring.
@@ -1370,7 +1371,7 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 			u := u
 			cv := u.Lead
 			id := cv.RowID()
-			dragging := d != nil && d.id == id && d.moved
+			dragging := d != nil && d.id == id && d.moved && !d.out
 			w := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7)
 			lb := w.LayoutBounds()
 			s.rowTop[id], s.rowH[id] = lb.Y, lb.H
@@ -1391,7 +1392,9 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 				}
 			}
 			w.Children(func() {
+				s.liftRows = canDrag
 				row := a.hdsUnitRows(c, p, sel, u, ws.Label, showProject, activeTab, now, false)
+				s.liftRows = false
 				if !canDrag {
 					return
 				}
@@ -1401,13 +1404,18 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 						for _, o := range order {
 							ids = append(ids, o.Lead.RowID())
 						}
-						s.drag = &hdsDrag{ws: ws.ID, id: id, order: ids, originY: lb.Y}
+						s.drag = &hdsDrag{ws: ws.ID, id: id, order: ids, order0: ids, originY: lb.Y}
 					}
 					s.drag.dy += dy
 					if !s.drag.moved && (s.drag.dy > 3 || s.drag.dy < -3) {
 						s.drag.moved = true
 					}
-					if s.drag.moved {
+					// Dragged out over a chat, the row is the chat to split
+					// (hdc_split_drag.go): it goes back to its place.
+					s.drag.out = a.hdsSplitDragging()
+					if s.drag.out {
+						s.drag.order = s.drag.order0
+					} else if s.drag.moved {
 						s.drag.order = a.hdsDragOrder(s.drag, order)
 					}
 				} else if s.drag != nil && s.drag.id == id && !row.Pressed() {
@@ -1456,7 +1464,7 @@ func (a *App) hdsDrop(sel hdsSel, t herdr.Tab, tabIDs []string) {
 	s := &a.hds
 	d := s.drag
 	s.drag = nil
-	if d == nil || !d.moved {
+	if d == nil || !d.moved || d.out {
 		return
 	}
 	s.dragged = time.Now()
@@ -1531,7 +1539,18 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		task = ""
 	}
 	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(w3Num(9, 8)).Radius(mgRowRadius).Padding(0, 8).Label(cv.Title)
-	if task != "" {
+	// A chat in a split group names the chats beside it under its title
+	// (hdc_split_drag.go), as Alma's thread rows do.
+	splitID := ""
+	if sel.Host != nil && cv.Pane.ID != "" {
+		splitID = hdcSplitID(sel.Host.ID, cv.Pane.ID)
+	}
+	partners, partnerColumn, inSplit := "", false, false
+	if splitID != "" {
+		partners, partnerColumn, inSplit = a.hdsSplitPartners(splitID)
+	}
+	twoLine := task != "" || inSplit
+	if twoLine {
 		b.MinHeight(32).Padding(5, 8).AlignItems(ui.Start)
 	} else {
 		b.Height(w3Num(mgRowH, 32)).AlignItems(ui.Center)
@@ -1584,7 +1603,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		}
 		var lit *sbLit // the torch lights the row's icons with its title
 		m := hdsAgentMark(c, p, agent, true, !active)
-		if task != "" {
+		if twoLine {
 			m.Margin(4.5, 0, 0, 0)
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -1612,12 +1631,15 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			} else if task != "" {
 				ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
+			if inSplit {
+				hdsSplitPartnerLine(c, p, partners, partnerColumn)
+			}
 		})
 		// On a two-line row the trailing marks sit on the title's line: a
 		// box its height, each mark centred in it (fixed top margins left
 		// the badge and the time ~2pt under the title).
 		line := func(el ui.Element) ui.Element {
-			if task != "" {
+			if twoLine {
 				el.Height(textSm * lhSm)
 			}
 			return el
@@ -1640,6 +1662,21 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		}
 		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW).Transition(hdsPop(.8))
 		line(box)
+		if inSplit {
+			// Hovered, the row's end offers Ungroup in the accessory's place.
+			op := float32(1)
+			if hov {
+				op = 0
+			}
+			if op = fadeValue(box, hdsUngroupKey{}, op, rowDuration); op < 1 {
+				box.Opacity(op)
+			}
+			line(ui.Row(c.Key("ungroup")).Absolute().Right(4.875).Top(0)).AlignItems(ui.Center).Children(func() {
+				if a.hdsSplitUngroup(c, p, splitID, hov) {
+					s.dragged = time.Now() // the row under it does not open
+				}
+			})
+		}
 		box.Children(func() {
 			switch acc {
 			case string(herdr.StatusBlocked):
@@ -1662,6 +1699,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			}
 		})
 	})
+	if sel.Host != nil {
+		a.hdsSplitDragRow(b, p, sel.Host.ID, cv, agent) // hdc_split_drag.go: drag it beside a chat
+	}
 	if b.Clicked() && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil {
 		a.hdsOpenPane(sel.Host.ID, cv.Pane.ID)
 	}

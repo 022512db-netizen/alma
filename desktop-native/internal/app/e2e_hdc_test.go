@@ -60,6 +60,10 @@ var hdcE2EFixture func(*hdcFixture)
 // it, as view.go does (e2e_lead_test.go).
 var hdcE2ELead bool
 
+// hdcE2ERealSel leaves the selection to the window's own path: the page
+// follows the route and hdcSelection reads the registry, no stand-in.
+var hdcE2ERealSel bool
+
 // hdcE2EMux adds routes to the fake host.
 var hdcE2EMux func(*http.ServeMux)
 
@@ -352,16 +356,19 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 	srv := hdcFakeHerdr(t, fx, more...)
 	b := herdr.NewChatBackend("local", srv.URL)
 	e := &hdcE2E{cur: "p1"}
+	cvSplitLocalDel(hdcSplitTreesKey) // no split left by an earlier test
 	sels := map[string]*hdcSel{}
-	hdcTestSelect = func(a *App) *hdcSel {
-		s := sels[e.cur]
-		if s == nil {
-			s = &hdcSel{HostID: "local", HostName: "This Mac", Backend: b, Pane: fx.pane(e.cur)}
-			sels[e.cur] = s
+	if !hdcE2ERealSel {
+		hdcTestSelect = func(a *App) *hdcSel {
+			s := sels[e.cur]
+			if s == nil {
+				s = &hdcSel{HostID: "local", HostName: "This Mac", Backend: b, Pane: fx.pane(e.cur)}
+				sels[e.cur] = s
+			}
+			return s
 		}
-		return s
+		t.Cleanup(func() { hdcTestSelect = nil })
 	}
-	t.Cleanup(func() { hdcTestSelect = nil })
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()
 	a.post = p.post
@@ -405,7 +412,11 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 				a.bpOverlays(c, pl) // tab restore, PiP, parked pages, as view.go draws them
 			} else {
 				ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
-					a.hdcPane(c, pl)
+					if hdcE2ERealSel {
+						a.hdsPage(c, pl) // the route picks the pane, as the window does
+					} else {
+						a.hdcPane(c, pl)
+					}
 				})
 			}
 			if hdcE2EChrome {
@@ -426,6 +437,7 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 			if hdcE2EOverlay != nil {
 				hdcE2EOverlay(a, c, pl)
 			}
+			a.hdsSplitGhost(c) // a row dragged out to split, as view.go draws it
 		})
 	}
 	a.sbInit() // the sidebar's width, as the window's first frame sets it

@@ -147,7 +147,12 @@ func (a *App) hdcSplitHost(c *ui.Context, p *theme.Palette, sel *hdcSel, body fu
 	tree := cvSplitTreeOf(s.trees, cur)
 	a.hdcSplitForget(tree, cur)
 	if tree == nil {
-		body()
+		// A sidebar row dragged over it opens beside it (hdc_split_drag.go).
+		solo := ui.Column(c.Key("hdc-split-solo")).Grow(1).MinHeight(0).FillWidth()
+		solo.Children(func() {
+			body()
+			a.hdcSplitDropZone(c, p, solo, cur, cur)
+		})
 		return
 	}
 	ui.Column(c.Key("hdc-split")).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -156,10 +161,14 @@ func (a *App) hdcSplitHost(c *ui.Context, p *theme.Palette, sel *hdcSel, body fu
 			key:     func(id string) any { return a.hdcSplitPaneOf(id) },
 			leaf: func(c *ui.Context, p *theme.Palette, id string, _ bool) {
 				if id == cur {
-					ui.Column(c).Fill().MinHeight(0).Children(body)
+					el := ui.Column(c).Fill().MinHeight(0)
+					el.Children(func() {
+						body()
+						a.hdcSplitDropZone(c, p, el, id, cur)
+					})
 					return
 				}
-				a.hdcSplitLeaf(c, p, id)
+				a.hdcSplitLeaf(c, p, id, cur)
 			},
 			store: func() { a.hdcSplitSet(s.trees) },
 		})
@@ -271,10 +280,12 @@ func (a *App) hdcSplitSel(sp *hdcSplitPane, id string) *hdcSel {
 
 // hdcSplitLeaf is a chat beside the routed one: Alma's secondary pane
 // frame (a slim row with the title and a close), then the chat.
-func (a *App) hdcSplitLeaf(c *ui.Context, p *theme.Palette, id string) {
+func (a *App) hdcSplitLeaf(c *ui.Context, p *theme.Palette, id, cur string) {
 	sp := a.hdcSplitPaneOf(id)
 	sel := a.hdcSplitSel(sp, id)
-	ui.Column(c).Fill().MinHeight(0).Children(func() {
+	leaf := ui.Column(c).Fill().MinHeight(0)
+	defer leaf.Children(func() { a.hdcSplitDropZone(c, p, leaf, id, cur) })
+	leaf.Children(func() {
 		ui.Row(c.Key("hdc-split-head")).Height(29.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 6.5, 0, 9.75).Children(func() {
 			title := ""
 			if sel != nil {

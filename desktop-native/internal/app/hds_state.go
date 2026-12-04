@@ -61,6 +61,8 @@ type hdsCtxMenu struct {
 type hdsDrag struct {
 	ws, id  string
 	order   []string // the order while it goes
+	order0  []string // the order it started from
+	out     bool     // dragged out of the sidebar, to split (hdc_split_drag.go)
 	dy      float32  // how far the pointer moved since the press
 	originY float32  // the row's top when the drag began
 	moved   bool
@@ -152,6 +154,10 @@ type hdsState struct {
 	ctxPres  presence
 	drag     *hdsDrag
 	dragged  time.Time // a drop's click is not an open
+	// split is a row pressed, maybe dragged out beside a chat
+	// (hdc_split_drag.go); liftRows: the rows built now reorder their space.
+	split    *hdsSplitDrag
+	liftRows bool
 	rowTop   map[string]float32
 	rowH     map[string]float32
 

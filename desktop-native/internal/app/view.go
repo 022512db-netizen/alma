@@ -185,6 +185,7 @@ func (a *App) View(c *ui.Context) {
 	a.hdcFindFrame()     // ⌘F finds in the agent chat built (hdc_find.go)
 	a.ux22SyncTitle()    // the window title: the open thread's state and name (ux22_title.go)
 	a.w8DragLayer(c)     // a dragged reference chip's copy (w8_dnd.go)
+	a.hdsSplitGhost(c)   // a herdr row dragged out to split (hdc_split_drag.go)
 }
 
 func (a *App) shortcuts(c *ui.Context) {
