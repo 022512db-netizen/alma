@@ -202,7 +202,8 @@ func (a *App) gwLbNext() {
 }
 
 // gwLbToThread is handleNavigateToThread: the main window enters the
-// thread; the lightbox and the gallery close.
+// thread and the lightbox closes. The Gallery stays open where it was, to
+// go back to after reading the conversation.
 func (a *App) gwLbToThread(threadID string) {
 	if threadID == "" {
 		return
@@ -210,7 +211,6 @@ func (a *App) gwLbToThread(threadID string) {
 	a.navigate(threadID)
 	a.menusShowWindow() // restore a minimized window, show, focus
 	a.gwCloseLightbox()
-	a.gwCloseGallery()
 }
 
 func (a *App) gwLightboxView(c *ui.Context) {

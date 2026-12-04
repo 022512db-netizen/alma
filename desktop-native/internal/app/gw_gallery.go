@@ -37,6 +37,9 @@ type gwGal struct {
 	layN   int
 	layout []gwCell
 	layH   float32
+
+	tl     gwTl // the timeline at the right edge (gw_timeline.go)
+	allGen int  // the generation whose whole index was asked for
 }
 
 type gwCell struct{ x, y, w, h float32 }
@@ -122,6 +125,38 @@ func (a *App) gwGalleryFetch(offset int, appendPage bool) {
 			g.total = page.Total
 			// A lightbox opened from here pages with the gallery.
 			a.gwLightboxSyncFromGallery()
+			if g.hasMore && g.total > gwTlMin && g.allGen != g.gen {
+				a.gwGalleryFetchAll()
+			}
+		})
+	}()
+}
+
+// gwGalleryFetchAll reads the whole index once the first page shows, for
+// the timeline to place every month: some hundred bytes a picture, its
+// pixels still loaded only as cards come into view.
+func (a *App) gwGalleryFetchAll() {
+	g := &a.gw().gal
+	client := a.client
+	if client == nil || g.busy {
+		return
+	}
+	g.allGen = g.gen
+	g.busy, g.loadingMore = true, true
+	gen, want := g.gen, g.total+gwPageSize
+	go func() {
+		page, err := client.GwGalleryImages(a.ctx, want, 0)
+		a.update(func() {
+			if g.gen != gen {
+				return
+			}
+			g.busy, g.loadingMore = false, false
+			if err != nil || len(page.Images) < len(g.images) {
+				return // paging on as before
+			}
+			g.images, g.hasMore, g.total = page.Images, page.HasMore, page.Total
+			g.layout = nil
+			a.gwLightboxSyncFromGallery()
 		})
 	}()
 }
@@ -195,6 +230,12 @@ func gwAspect(img *api.GwImage, pic *gwPic) float32 {
 	return 1
 }
 
+// gwSized reports whether the index gives the image's shape.
+func gwSized(img *api.GwImage) bool {
+	return img.Width != nil && img.Height != nil && *img.Width > 0 && *img.Height > 0 ||
+		img.AspectRatio != nil && *img.AspectRatio > 0
+}
+
 // gwMasonry lays the cards into columns, each into the shortest, as
 // masonic's useMasonry does.
 func (a *App) gwMasonry(width float32) {
@@ -221,7 +262,11 @@ func (a *App) gwMasonry(width float32) {
 		if u := img.URL; u != "" {
 			pic = s.thumbs[u]
 		}
-		h := colW * gwAspect(img, pic)
+		asp := gwAspect(img, pic)
+		if r, ok := s.aspects[img.ID]; ok && !gwSized(img) {
+			asp = r
+		}
+		h := colW * asp
 		g.layout = append(g.layout, gwCell{x: float32(col) * (colW + gwGutter), y: heights[col], w: colW, h: h})
 		heights[col] += h + gwGutter
 	}
@@ -229,6 +274,7 @@ func (a *App) gwMasonry(width float32) {
 	for _, h := range heights {
 		g.layH = max(g.layH, h-gwGutter)
 	}
+	g.tl.marks = gwTlMarks(g.images, g.layout)
 }
 
 func (a *App) gwGalleryView(c *ui.Context) {
@@ -351,12 +397,35 @@ func gwGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Ele
 
 func (a *App) gwGalleryGrid(c *ui.Context, p *theme.Palette) {
 	g := &a.gw().gal
+	// A long Gallery gives its right edge to the timeline, which also
+	// stands for the scroll bar.
+	rail := g.total > gwTlMin
+	inset := float32(26)
+	if rail {
+		inset += gwTlW - 13
+	}
+	ui.Column(c.Key("gw-gal-body")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		a.gwGalleryScroll(c, p, inset, rail)
+		if rail {
+			a.gwTimeline(c, p)
+			if g.tl.moved {
+				c.Invalidate() // the grid shows the new place next frame
+			}
+		}
+	})
+}
+
+func (a *App) gwGalleryScroll(c *ui.Context, p *theme.Palette, inset float32, rail bool) {
+	g := &a.gw().gal
 	sc := ui.Scroll(c.Key("gw-gal-scroll")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&g.sc)
+	if rail {
+		sc.Scrollbars(false)
+	}
 	vb := sc.LayoutBounds()
-	width := vb.W - 26
+	width := vb.W - inset
 	if width <= 0 {
 		ww, _ := c.Size()
-		width = float32(ww) - 26
+		width = float32(ww) - inset
 	}
 	a.gwMasonry(width)
 	// Within 300px of the end (or a page that does not fill the window).
@@ -400,8 +469,9 @@ func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
 	var pic *gwPic
 	if u != "" {
 		pic = a.gwThumb(u)
-		if pic.src != nil && img.Width == nil && img.AspectRatio == nil && g.layN == len(g.images) {
-			// The picture told its shape: lay out again.
+		if pic.src != nil && pic.w > 0 && !gwSized(img) && g.layN == len(g.images) {
+			// The picture told its shape: keep it, and lay out again.
+			a.gw().aspects[img.ID] = pic.h / pic.w
 			if want := cell.w * pic.h / pic.w; want-cell.h > 0.5 || cell.h-want > 0.5 {
 				g.layout = nil
 			}

@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"runtime"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"golang.org/x/image/draw"
 
@@ -31,6 +33,14 @@ type gwState struct {
 	full     map[string]*gwPic
 	thumbs   map[string]*gwPic
 	thumbLRU []string
+	// thumbSem holds a slot per thumbnail being fetched and decoded: a
+	// fling through the Gallery queued a decode for every card it passed,
+	// all at once, so the backlog (and the lag) grew the further it went.
+	thumbSem chan struct{}
+	// aspects is each gallery image's height over width once its picture
+	// told it (by image id), kept after its thumbnail leaves the cache: a
+	// tile laid out again as a square shifted everything below it.
+	aspects map[string]float32
 	// urls resolves gallery ids without a URL (fetchImageUrl): "" while
 	// asked, gwNoURL when the server has none.
 	urls map[string]string
@@ -52,14 +62,23 @@ type gwPic struct {
 	data   []byte
 	w, h   float32
 	failed bool
+	// want is when a frame last drew it (UnixNano): a gallery tile still
+	// queued once it has scrolled away is dropped, not decoded.
+	want atomic.Int64
 }
+
+// gwThumbStale is how long a queued gallery tile may go undrawn before
+// its decode is skipped (the placeholder pulses, so a tile in view is
+// drawn every frame).
+const gwThumbStale = 300 * time.Millisecond
 
 var gwStates = map[*App]*gwState{}
 
 func (a *App) gw() *gwState {
 	s := gwStates[a]
 	if s == nil {
-		s = &gwState{full: map[string]*gwPic{}, thumbs: map[string]*gwPic{}, urls: map[string]string{}, extra: map[*mygo.Window]bool{}}
+		s = &gwState{full: map[string]*gwPic{}, thumbs: map[string]*gwPic{}, urls: map[string]string{}, extra: map[*mygo.Window]bool{}, aspects: map[string]float32{},
+			thumbSem: make(chan struct{}, max(2, min(4, runtime.NumCPU()/2)))}
 		gwStates[a] = s
 	}
 	return s
@@ -186,25 +205,31 @@ func (a *App) gwKeepFull(keep ...string) {
 	}
 }
 
-// gwThumb is the picture at u scaled to gwThumbPx wide at most.
-func (a *App) gwThumb(u string) *gwPic { return a.gwThumbFit(u, gwThumbPx, 0) }
+// gwThumb is a gallery tile: the picture at u scaled to gwThumbPx wide at
+// most, skipped while it waits if it scrolls out of view.
+func (a *App) gwThumb(u string) *gwPic { return a.gwThumbLoad(u, gwThumbPx, 0, true) }
 
 // gwThumbFit is the picture at u scaled down to fit maxW x maxH pixels
 // (0 = no bound on that side). Each size is its own cache entry: a chat
 // picture drawn 260 DIPs tall needs far more pixels than a gallery tile.
-func (a *App) gwThumbFit(u string, maxW, maxH int) *gwPic {
+func (a *App) gwThumbFit(u string, maxW, maxH int) *gwPic { return a.gwThumbLoad(u, maxW, maxH, false) }
+
+func (a *App) gwThumbLoad(u string, maxW, maxH int, lazy bool) *gwPic {
 	key := u
 	if maxW != gwThumbPx || maxH != 0 {
 		key = fmt.Sprintf("%s#%dx%d", u, maxW, maxH)
 	}
 	s := a.gw()
+	now := time.Now().UnixNano()
 	if pic := s.thumbs[key]; pic != nil {
+		pic.want.Store(now)
 		return pic
 	}
 	if a.client == nil { // m2: not connected yet: loading, asked again once connected (no cached failure)
 		return &gwPic{}
 	}
 	pic := &gwPic{}
+	pic.want.Store(now)
 	s.thumbs[key] = pic
 	s.thumbLRU = append(s.thumbLRU, key)
 	if len(s.thumbLRU) > gwThumbCap {
@@ -217,13 +242,23 @@ func (a *App) gwThumbFit(u string, maxW, maxH int) *gwPic {
 		pic.failed = true
 		return pic
 	}
+	sem := s.thumbSem
 	go func() {
+		sem <- struct{}{}
+		if lazy && time.Since(time.Unix(0, pic.want.Load())) > gwThumbStale {
+			<-sem
+			// Scrolled away while it waited: forget it, so a frame that
+			// shows it again asks anew.
+			a.update(func() { s.dropThumb(key, pic) })
+			return
+		}
 		b, err := gwFetchBytes(a, client, u)
 		var src ui.ImageSource
 		var w, h float32
 		if err == nil {
 			src, w, h, err = gwShrink(b, maxW, maxH)
 		}
+		<-sem
 		a.update(func() {
 			if err != nil {
 				pic.failed = true
@@ -233,6 +268,20 @@ func (a *App) gwThumbFit(u string, maxW, maxH int) *gwPic {
 		})
 	}()
 	return pic
+}
+
+// dropThumb forgets a tile that never loaded.
+func (s *gwState) dropThumb(key string, pic *gwPic) {
+	if s.thumbs[key] != pic {
+		return
+	}
+	delete(s.thumbs, key)
+	for i, k := range s.thumbLRU {
+		if k == key {
+			s.thumbLRU = append(s.thumbLRU[:i:i], s.thumbLRU[i+1:]...)
+			break
+		}
+	}
 }
 
 // gwShrink decodes b and scales it down to fit maxW x maxH pixels (0 = no
