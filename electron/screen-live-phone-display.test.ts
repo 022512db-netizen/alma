@@ -23,6 +23,7 @@ const h = vi.hoisted(() => {
         closed: [] as number[],
         closeError: null as null | Error,
         movedOnto: [] as string[],
+        fitted: [] as string[],
     };
     return { mac, state };
 });
@@ -82,6 +83,11 @@ vi.mock('./tools/computerUseManager', () => {
                 if (prop === 'isAvailable') return () => true;
                 if (prop === 'sessionState') return async () => ({ locked: false });
                 if (prop === 'focusWindow') return () => h.state.focus ?? Promise.resolve({});
+                if (prop === 'fitWindow')
+                    return async (id: number, w: number, hh: number) => {
+                        h.state.fitted.push(`${id} ${w}x${hh}`);
+                        return { before: { x: 0, y: 25, width: 1200, height: 800 }, frame: { x: 0, y: 25, width: w, height: hh } };
+                    };
                 if (prop === 'closeWindow')
                     return async (id: number) => {
                         h.state.closed.push(id);
@@ -335,6 +341,22 @@ describe('Fit to phone screen (screen-live)', () => {
         ws.emit('close');
         await settle();
         expect(phoneDisplays.current).toBeNull();
+    });
+
+    // 2026-12-04 (X: @sunbelife, Sill on a Duo): a window shown alone takes
+    // the phone's shape on the Mac, so it fills the phone as an app would;
+    // the phone turning on its side asks again and the window follows.
+    it("fits a chosen window to the phone's shape, and again as the phone turns", async () => {
+        h.state.fitted = [];
+        const { ws } = await connected({ windowId: 42 });
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        ws.phone({ type: 'phone_display', size: { w: 852, h: 393 } });
+        await settle();
+        expect(h.state.fitted).toEqual(['42 393x852', '42 852x393']);
+        expect(h.state.vdCalls).toEqual([]);
+        ws.emit('close');
+        await settle();
     });
 
     // 2026-12-02 (Discord: fengweilin): a resolution picked in BetterDisplay

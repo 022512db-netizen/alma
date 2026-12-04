@@ -164,6 +164,56 @@ enum RemoteWindows {
         try AXBridge.close(pid: info.pid, windowId: info.id)
     }
 
+    /// The window at the phone's shape: `want` points (the phone's picture,
+    /// as its display would be made), cut to the room its screen leaves
+    /// under the menu bar and beside the Dock, the aspect kept, its middle
+    /// where the window's was as far as the room allows. Shown alone on
+    /// the phone it fills the picture as an app of the phone's own would.
+    static func fit(_ info: Info, to want: CGSize) throws -> CGRect {
+        guard AXIsProcessTrusted() else { throw CUError.axDenied() }
+        let room = visibleRoom(for: info.bounds)
+        let f = fitted(want, around: info.bounds, in: room)
+        return try AXBridge.setFrame(pid: info.pid, windowId: info.id, to: f)
+    }
+
+    /// Where `fit` puts a window now at `now` for `want` points in `room`.
+    static func fitted(_ want: CGSize, around now: CGRect, in room: CGRect) -> CGRect {
+        guard want.width > 0, want.height > 0, room.width > 0, room.height > 0 else { return now }
+        let s = min(1, room.width / want.width, room.height / want.height)
+        let w = (want.width * s).rounded(.down), h = (want.height * s).rounded(.down)
+        let x = min(max(now.midX - w / 2, room.minX), room.maxX - w)
+        let y = min(max(now.midY - h / 2, room.minY), room.maxY - h)
+        return CGRect(x: x.rounded(), y: y.rounded(), width: w, height: h)
+    }
+
+    /// Back to `frame`, unless the window has since been moved or resized
+    /// on the Mac (`expect` is where the phone left it): that was someone
+    /// at the computer, and theirs stays.
+    static func place(_ info: Info, at frame: CGRect, expect: CGRect?) throws -> CGRect? {
+        guard AXIsProcessTrusted() else { throw CUError.axDenied() }
+        if let expect, !near(info.bounds, expect) { return nil }
+        return try AXBridge.setFrame(pid: info.pid, windowId: info.id, to: frame)
+    }
+
+    private static func near(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 3 && abs(a.minY - b.minY) <= 3 && abs(a.width - b.width) <= 3 && abs(a.height - b.height) <= 3
+    }
+
+    /// The screen's visible frame (no menu bar, no Dock) in top-left global points.
+    static func visibleRoom(for rect: CGRect) -> CGRect {
+        let id = displayID(for: rect)
+        let screens = NSScreen.screens
+        let primaryHeight = screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+        guard let screen = screens.first(where: {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id
+        }) else {
+            let b = CGDisplayBounds(id)
+            return CGRect(x: b.minX, y: b.minY + 25, width: b.width, height: b.height - 25)
+        }
+        let v = screen.visibleFrame
+        return CGRect(x: v.minX, y: primaryHeight - v.maxY, width: v.width, height: v.height)
+    }
+
     /// Before typing: keys go to the frontmost app, so make it the window's.
     static func ensureFrontmostApp(_ info: Info) {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier != info.pid else { return }

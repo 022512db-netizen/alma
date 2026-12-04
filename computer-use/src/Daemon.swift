@@ -1404,6 +1404,34 @@ final class Daemon {
             try RemoteWindows.close(w)
             return ["ok": true]
 
+        case "fit_window":
+            // The window shown alone at the phone's shape; `before` is where
+            // it was, for `place_window` to put it back.
+            let wid = CGWindowID(try requireInt(req, "window_id"))
+            guard let w = RemoteWindows.find(wid) else {
+                throw CUError.internalError("window_closed: the window is no longer on screen")
+            }
+            let want = CGSize(width: req.args.double("width") ?? 0, height: req.args.double("height") ?? 0)
+            guard want.width >= 100, want.height >= 100 else { throw CUError.internalError("fit_window: no size") }
+            let now = try RemoteWindows.fit(w, to: want)
+            func dict(_ r: CGRect) -> [String: Any] { ["x": r.minX, "y": r.minY, "width": r.width, "height": r.height] }
+            return ["before": dict(w.bounds), "frame": dict(now)]
+
+        case "place_window":
+            // Back where `fit_window` found it, if nobody at the Mac moved it since.
+            let wid = CGWindowID(try requireInt(req, "window_id"))
+            guard let w = RemoteWindows.find(wid) else { return ["placed": false] }
+            // Flat numbers: frame_x/_y/_width/_height, the same for expect_.
+            func rect(_ key: String) -> CGRect? {
+                guard let x = req.args.double("\(key)_x"), let y = req.args.double("\(key)_y"),
+                      let width = req.args.double("\(key)_width"), let height = req.args.double("\(key)_height")
+                else { return nil }
+                return CGRect(x: x, y: y, width: width, height: height)
+            }
+            guard let to = rect("frame") else { throw CUError.internalError("place_window: no frame") }
+            let now = try RemoteWindows.place(w, at: to, expect: rect("expect"))
+            return ["placed": now != nil]
+
         case "session_state":
             // `wake` lights a sleeping display first, so a phone that just
             // opened the screen sees the lock screen rather than black.

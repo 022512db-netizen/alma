@@ -763,6 +763,28 @@ enum AXBridge {
         try throwIfAXError(err, context: "closing window", ref: "(window \(windowId))")
     }
 
+    /// The window's frame (top-left global points, as CGWindowList's) set
+    /// as a drag of its edges would, and where it really landed: an app
+    /// keeps its own least size, and a full-screen window none at all.
+    /// Position, size, then position again: a window grown past the
+    /// screen's edge is pushed back by macOS before the second move.
+    static func setFrame(pid: pid_t, windowId: CGWindowID, to frame: CGRect) throws -> CGRect {
+        let app = try resolveApp(bundle: nil, pid: pid)
+        guard let target = try windows(of: app).first(where: { $0.id == windowId }) else {
+            throw CUError.internalError("window_closed: the window is no longer on screen")
+        }
+        var origin = frame.origin
+        var size = frame.size
+        guard let pos = AXValueCreate(.cgPoint, &origin), let sz = AXValueCreate(.cgSize, &size) else {
+            throw CUError.internalError("could not encode the window's frame")
+        }
+        _ = AXUIElementSetAttributeValue(target.element, kAXPositionAttribute as CFString, pos)
+        let err = AXUIElementSetAttributeValue(target.element, kAXSizeAttribute as CFString, sz)
+        try throwIfAXError(err, context: "resizing window", ref: "(window \(windowId))")
+        _ = AXUIElementSetAttributeValue(target.element, kAXPositionAttribute as CFString, pos)
+        return CGRect(origin: axPoint(target.element) ?? origin, size: axSize(target.element) ?? size)
+    }
+
     // MARK: - Visibility gating
     //
     // The lens overlay is a visual-feedback affordance. It must NEVER appear

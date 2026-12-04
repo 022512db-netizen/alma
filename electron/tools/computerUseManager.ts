@@ -190,6 +190,14 @@ export interface RemoteCursorShape {
     scale?: number;
 }
 
+/** A window's frame in the Mac's global points, top-left origin. */
+export interface WindowFrame {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
 export interface ScreenWindowRow {
     id: number;
     pid: number;
@@ -245,6 +253,11 @@ type Cmd =
     | 'shot_window'
     | 'focus_window'
     | 'close_window'
+    | 'fit_window'
+    | 'place_window'
+    | 'remote_cursor'
+    | 'remote_cursor_shape'
+    | 'remote_focus'
     | 'lock_screen'
     | 'unlock_screen'
     | 'lens'
@@ -541,6 +554,22 @@ class ComputerUseManager {
     /** Presses the window's own close button (the app may ask to save first). */
     async closeWindow(windowId: number): Promise<{ ok: boolean }> {
         return this.call('close_window', { window_id: windowId }, 5000) as Promise<{ ok: boolean }>;
+    }
+
+    /**
+     * The window at the phone's shape (`width`×`height` points, cut to its
+     * screen's room): where it was, and where it is now.
+     */
+    async fitWindow(windowId: number, width: number, height: number): Promise<{ before: WindowFrame; frame: WindowFrame }> {
+        return this.call('fit_window', { window_id: windowId, width, height }, 5000) as Promise<{ before: WindowFrame; frame: WindowFrame }>;
+    }
+
+    /** The window back at `frame`, unless it is no longer at `expect` (moved at the Mac since). */
+    async placeWindow(windowId: number, frame: WindowFrame, expect?: WindowFrame): Promise<{ placed: boolean }> {
+        const flat = (k: string, r: WindowFrame) => ({ [`${k}_x`]: r.x, [`${k}_y`]: r.y, [`${k}_width`]: r.width, [`${k}_height`]: r.height });
+        return this.call('place_window', { window_id: windowId, ...flat('frame', frame), ...(expect ? flat('expect', expect) : {}) }, 5000) as Promise<{
+            placed: boolean;
+        }>;
     }
 
     /** Whether the Mac's session sits behind the lock screen. */

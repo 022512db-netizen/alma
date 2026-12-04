@@ -91,6 +91,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession, type VirtualDisplayInfo } from './iab-rtc-bridge';
 import { parsePhoneSize, PhoneDisplays } from './screen-phone-display';
+import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
@@ -342,6 +343,11 @@ function scheduleRelock() {
 
 /** The display at the phone's shape (one for the Mac, see screen-phone-display.ts). */
 export const phoneDisplays = new PhoneDisplays(iabRtcBridge);
+/** Windows shown alone at the phone's shape, each put back once its phone has let it go. */
+const windowFits = new WindowFits({
+    fit: (id, w, h) => computerUseManager.fitWindow(id, w, h),
+    place: (id, frame, expect) => computerUseManager.placeWindow(id, frame, expect),
+});
 
 function displayInfo(displayId?: number) {
     // The phone's display, before (and while) the Mac's list has it.
@@ -631,6 +637,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     const windowGone = () => {
         if (windowId === undefined) return;
         console.log('[screen-live] window closed, showing the display');
+        windowFits.release(phoneKey, windowId);
         windowId = undefined;
         windowInfo = null;
         if (rtc) stopRtc('closed');
@@ -1428,6 +1435,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (closed) return;
                 if (!size) {
                     phoneError = undefined;
+                    windowFits.release(phoneKey);
                     if (phoneShown) await leavePhoneDisplay();
                     else sendStatus();
                     return;
@@ -1442,9 +1450,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     // shape, and a display made now would take its place (the
                     // phone asks on every connection, a window chosen included,
                     // so the choice fell back to the whole desktop at once).
-                    // Kept in phoneWant for when the window goes.
+                    // Kept in phoneWant for when the window goes. The window
+                    // itself takes the phone's shape instead, so it fills the
+                    // phone as an app of its own would.
                     phoneError = undefined;
                     sendStatus();
+                    fitWindow(size);
                     return;
                 }
                 let info: VirtualDisplayInfo;
@@ -1481,6 +1492,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             })
             .catch(e => console.warn('[screen-live] phone display:', e instanceof Error ? e.message : e));
         return phoneOps;
+    };
+    /** The window shown alone, at the phone's shape (the helper resizes it; WindowFits puts it back). */
+    const fitWindow = (size: { w: number; h: number }) => {
+        if (closed || windowId === undefined || ownGrabs || process.platform !== 'darwin' || !helper) return;
+        void windowFits.fit(phoneKey, windowId, size.w, size.h).then(frame => {
+            if (frame && !closed) schedule(0);
+        });
     };
     /** Back to what showed before the phone's display, then the display goes. */
     const leavePhoneDisplay = async (why?: string) => {
@@ -1891,6 +1909,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         phoneWant = null;
         phoneShown = null;
         void phoneDisplays.hide(phoneKey);
+        // A window it fitted goes back, unless the phone comes straight back for it.
+        windowFits.release(phoneKey);
         void fs.unlink(tmpPath).catch(() => undefined);
     });
 }
