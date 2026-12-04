@@ -26,7 +26,7 @@ import (
 // it covers poppy-session and authorization (Poppy), and the target, body,
 // ucp-agent, signature-agent and idempotency-key (UCP).
 //
-// The operator key lives in Alma's identity service (poppy-identity), never
+// The operator key lives in Alma's identity service (poppy.alma.now), never
 // here. This builds the signature base and sends only its SHA-256 to the
 // service's /sign, so the service never sees the Company or the request.
 //

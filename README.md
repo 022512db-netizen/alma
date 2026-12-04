@@ -1,175 +1,60 @@
-# Alma - AI Provider Management Desktop App
+# Alma
 
-A desktop application built with Electron + React + TypeScript, implementing a frontend-backend separation architecture that supports configuration management of multiple LLM providers and OpenAI-compatible API forwarding.
+Alma is an AI agent harness and the GUI client for [herdr](https://herdr.dev)
+on macOS, Windows, Linux, iPhone and Android. It shows every Claude Code, Codex
+and pi agent as a chat, tells you which one needs you, and lets you answer from
+your desk or your phone. It also has its own agent with every major model
+provider, skills, MCP, a built-in browser and local memory.
 
-## Project Features
+Downloads and docs: [alma.now](https://alma.now)
 
-- 🖥️ **Desktop Application**: Cross-platform desktop app built with Electron 30
-- 🔄 **Frontend-Backend Separation**: Frontend React application + backend Express API server
-- 🤖 **Multi-Provider Support**: Supports multiple AI providers including OpenAI, Anthropic, Google, etc.
-- 🔌 **OpenAI Compatible API**: Provides standard OpenAI-compatible interface
-- 📡 **Streaming Response**: Supports Server-Sent Events (SSE) for real-time streaming chat
-- 🎨 **Modern UI**: Uses Tailwind CSS + shadcn/ui component library
-- 🔧 **TypeScript**: Full-stack TypeScript support with type safety
+## Repository layout
 
-## Tech Stack
+| Path | What it is |
+| --- | --- |
+| `desktop-native/` | The desktop app: Go + [Mygo](https://github.com/egoist/mygo) (vendored and patched in `third_party/mygo`), native windows on macOS, Windows and Linux |
+| `electron/` | `alma-server`, the headless Node.js backend the desktop app runs as a sidecar: REST + WebSocket API, SQLite (Drizzle), AI SDK providers, channels, relay and push |
+| `server-go/` | The Go port of `alma-server`; it owns the port and runs the Node server as a child for what is not ported yet |
+| `ios-native/` | iOS / iPadOS app (Swift 6, SwiftUI) |
+| `android-native/` | Android app (Kotlin, Jetpack Compose) |
+| `relay-server/` | Deployment of the end-to-end encrypted relay that connects phones to a desktop |
+| `src/`, `web/` | The retired Electron React renderer. It still builds the browser Web UI (`web/`) and holds shared contracts (`src/locales`, `src/lib/threadStateLedger.ts`) |
+| `website/` | alma.now and its docs |
+| `postmortem/` | Incident write-ups. Read the related ones before changing an area |
 
-### Frontend
+## Building
 
-- **React 18** - User interface library
-- **TypeScript** - Type safety
-- **React Router v7** - Routing management
-- **Tailwind CSS v4** - Styling framework
-- **shadcn/ui** - Component library
-- **Vite** - Build tool
+Requirements: Go (version in `desktop-native/go.mod`), Node.js 22+, pnpm 10.
 
-### Backend
-
-- **Node.js + Express** - API server
-- **Vercel AI SDK** - AI integration (to be implemented)
-- **JSON File Storage** - Provider configuration persistence
-
-### Desktop
-
-- **Electron 30** - Desktop application framework
-- **Custom Title Bar** - Cross-platform unified window experience
-- **IPC Communication** - Communication between main process and renderer process
-
-## Architecture Overview
-
-### Overall Architecture
-
-```
-┌─────────────────┐    ┌─────────────────┐
-│   React Frontend   │────│  Express Backend  │
-│  (Renderer Process) │    │  (Main Process)    │
-└─────────────────┘    └─────────────────┘
-         │                       │
-         │                       │
-    HTTP Requests          AI Provider
-         │                   API Calls
-         │                       │
-┌─────────────────┐    ┌─────────────────┐
-│  Electron Main Process │    │   LLM Providers │
-│   Window Management   │    │ OpenAI/Anthropic│
-└─────────────────┘    └─────────────────┘
-```
-
-### API Design
-
-#### Provider Management
-
-- `GET /api/providers` - Get all provider configurations
-- `POST /api/providers` - Create new provider
-- `PUT /api/providers/:id` - Update provider configuration
-- `DELETE /api/providers/:id` - Delete provider
-
-#### OpenAI Compatible API
-
-- `POST /api/chat/completions` - Chat completion interface (supports streaming response)
-- `GET /api/models` - Get available model list
-
-#### Others
-
-- `GET /api/health` - Health check
-
-## Quick Start
-
-### Environment Requirements
-
-- Node.js 18+
-- pnpm (recommended) or npm
-
-### Install Dependencies
-
-```bash
+```sh
 pnpm install
+pnpm build:server              # bin/server.mjs, the alma-server bundle
+cd desktop-native && go run .  # the desktop app; it starts alma-server on 23001+
 ```
 
-### Development Mode
+Packaging: `desktop-native/scripts/package.sh` (see `desktop-native/PACKAGING.md`).
 
-```bash
-pnpm dev
+Mobile:
+
+```sh
+cd ios-native && xcodegen generate && open Alma.xcodeproj
+cd android-native && ./gradlew :app:assembleDebug
 ```
 
-### Build Application
+## Tests
 
-```bash
-pnpm build
+```sh
+cd desktop-native && go test ./...   # desktop
+cd server-go && go test ./...        # Go server
+pnpm exec vitest run                 # Node server and shared TypeScript
+pnpm typecheck
+cd android-native && ./gradlew :app:testDebugUnitTest
 ```
 
-### Publish & Auto Update
+## Contributing
 
-1. Export a `GITHUB_TOKEN` that has permission to publish releases to `yetone/alma`.
-2. Run `pnpm publish` to package the app and upload the platform binaries via the configured Electron Forge GitHub publisher.
-3. Once the release is published (not in draft state), packaged apps will ping the public Electron update service every 30 minutes and prompt users to restart when a newer version is downloaded.
-
-The auto-update flow is only enabled for packaged builds; running `pnpm dev` continues to skip update checks.
-
-### Code Linting
-
-```bash
-pnpm lint
-```
-
-## Usage
-
-### 1. Configure Provider
-
-1. Launch the application
-2. Go to "Providers" page
-3. Click "Add Provider" to add new AI providers
-4. Fill in relevant information (name, type, API Key, model, etc.)
-
-### 2. Start Chatting
-
-1. Go to "Chat" page
-2. Select the model to use
-3. Enter a message to start the conversation
-
-### Supported Provider Types
-
-- **OpenAI**: Supports GPT series models
-- **Anthropic**: Supports Claude series models
-- **Google**: Supports Gemini series models
-- **Custom**: Supports any OpenAI-compatible API
-
-## Project Structure
-
-```
-alma/
-├── electron/              # Electron main process code
-│   ├── main.ts            # Main process entry
-│   ├── preload.ts         # Preload script
-│   └── server.ts          # Express API server
-├── src/                   # React frontend code
-│   ├── components/        # React components
-│   ├── lib/              # Utility libraries
-│   ├── pages/            # Page components
-│   └── App.tsx           # Application entry
-├── dist/                 # Standalone frontend build output
-├── .vite/                # Electron Forge Vite build artifacts (generated)
-└── out/                  # Electron Forge packages
-```
-
-## Development Roadmap
-
-- [x] Basic architecture setup
-- [x] Provider configuration management
-- [x] OpenAI compatible API framework
-- [x] Streaming response support
-- [x] Basic chat interface
-- [ ] Integrate Vercel AI SDK
-- [ ] Real AI Provider integration
-- [ ] Conversation history management
-- [ ] Advanced configuration options
-- [ ] Import/export configuration
-- [ ] Multi-language support
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT License
-
-## Recommended Development Environment
-
-- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
+[MIT](LICENSE). Bundled third-party code keeps its own license: see `desktop-native/THIRD_PARTY_NOTICES.md` and the `LICENSE` files next to vendored code.

@@ -13,7 +13,7 @@
     "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TunnelDO"] }],
     "routes": [{ "pattern": "relay.alma.now", "custom_domain": true }],
     // Secrets (wrangler secret put):
-    //   RELAY_TOKEN_SECRET  shared with community-api; desktops need an Alma account token
+    //   RELAY_TOKEN_SECRET  shared with the Alma account service; desktops need an Alma account token
     //   APNS_KEY < AuthKey_XXXX.p8, APNS_KEY_ID, APNS_TEAM_ID   phone notifications
     //   FCM_SERVICE_ACCOUNT < firebase-adminsdk.json   Android notifications (project alma-1ea26)
     //   TURN_SECRET         coturn static-auth-secret on the VPS

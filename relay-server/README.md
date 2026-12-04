@@ -27,8 +27,8 @@ What relay.alma.now sets on top of the defaults:
 
 ## Community-account gate
 
-The same `RELAY_TOKEN_SECRET` is set on this relay and on the `community-api`
-worker. It works like this:
+The same `RELAY_TOKEN_SECRET` is set on this relay and on the Alma
+account service (alma.now). It works like this:
 
 1. A signed-in user mints a relay token at `/connect-desktop`
    (`POST /relay/token`).

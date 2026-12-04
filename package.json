@@ -4,7 +4,7 @@
   "version": "0.4.1558",
   "packageManager": "pnpm@10.14.0",
   "type": "module",
-  "description": "AI Provider Management Desktop App",
+  "description": "AI agent harness and herdr GUI client for desktop and mobile",
   "author": {
     "name": "yetone",
     "email": "yetoneful@gmail.com"
@@ -43,16 +43,10 @@
     "typecheck": "tsc --noEmit",
     "websearch:beijing": "tsx electron/tools/webSearch.integration.ts",
     "prepare": "husky",
-    "dev:ios": "vite --config ios/vite.config.ts",
-    "build:ios": "vite build --config ios/vite.config.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build:web": "vite build --config web/vite.config.ts",
     "build:connected": "vite build --config vite.connected.config.ts",
     "package:server": "tsx scripts/build-server-package.ts",
-    "cap:add:ios": "cd ios && cap add ios",
-    "cap:sync:ios": "cd ios && cap sync ios",
-    "cap:open:ios": "cd ios && cap open ios",
-    "cap:run:ios": "cd ios && cap run ios",
     "verify:release": "tsx scripts/verify-release-feed.ts"
   },
   "pnpm": {

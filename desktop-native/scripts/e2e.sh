@@ -1,7 +1,7 @@
 #!/bin/sh
 # End-to-end test of the native app against a real headless alma-server.
-# Run from the repo root (it builds the server): on mac1,
-#   mac-run -C <repo> sh desktop-native/scripts/e2e.sh
+# Run from the repo root (it builds the server): on macOS,
+#   sh desktop-native/scripts/e2e.sh
 # E2E_SERVER=go runs the same suite against server-go's alma-server, which
 # starts bin/server.mjs as its child (ALMA_GO_ROUTES passes through).
 set -eu

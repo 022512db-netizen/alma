@@ -11,7 +11,7 @@
 # TS source without Node.
 #   sh server-go/scripts/gen-compaction-prompts.sh          # write the file
 #   sh server-go/scripts/gen-compaction-prompts.sh --check  # fail when it is stale
-# Needs Node; run on a remote runner: mac-run -C <repo> sh ...
+# Needs Node; run on a remote runner: sh ...
 set -eu
 [ -f server-go/go.mod ] || { echo "run from the repo root"; exit 2; }
 out=server-go/internal/compaction/compaction_prompts.json

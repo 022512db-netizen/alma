@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 /**
  * UIKit-style haptic feedback that no-ops on non-iOS platforms.
  *
- * The iOS shim layer (ios/src/electron-shim/install.ts) installs the real
+ * The shim layer (src/shim/electron-shim/install.ts) installs the real
  * `window.almaHaptics`; everywhere else this hook returns no-op callbacks so
  * call sites can fire-and-forget without platform branching.
  */

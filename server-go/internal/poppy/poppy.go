@@ -26,7 +26,7 @@ import (
 )
 
 // DefaultSigner is Alma's identity service: client metadata, JWKS and
-// delegations (poppy-identity/ in the repo).
+// delegations.
 const DefaultSigner = "https://poppy.alma.now"
 
 // Service holds discovery caches, User IDs, Sessions and delegated keys.

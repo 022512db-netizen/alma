@@ -1,6 +1,0 @@
-# Worktrunk configuration for something project
-# Docs: https://worktrunk.dev
-
-[post-create]
-# Link node_modules from main worktree (faster than pnpm install)
-node-modules = "ln -sf {{ main_worktree_path }}/node_modules ./node_modules"

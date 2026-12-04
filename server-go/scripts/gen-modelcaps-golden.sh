@@ -6,8 +6,8 @@
 # the AIHubMix catalog answer with the cases' feeds ("feed"), or reject
 # ("offline").
 #   sh server-go/scripts/gen-modelcaps-golden.sh >server-go/internal/modelcaps/testdata/caps_golden.json
-# Needs esbuild on NODE_PATH; run on mac1 or mac2:
-#   mac-run -C <repo> sh -c 'NODE_PATH=$HOME/alma-srv-f2/node_modules sh server-go/scripts/gen-modelcaps-golden.sh'
+# Needs esbuild on NODE_PATH; run on macOS:
+#   sh -c 'NODE_PATH=$HOME/alma-srv-f2/node_modules sh server-go/scripts/gen-modelcaps-golden.sh'
 set -eu
 [ -f server-go/go.mod ] || { echo "run from the repo root" >&2; exit 2; }
 node --input-type=module -e "

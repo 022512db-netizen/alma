@@ -9,8 +9,8 @@
 #                                           # route off (ALMA_GO_ROUTES=off):
 #                                           # the reverse proxy alone
 #
-# Run from the repo root, on mac1:
-#   mac-run -C <repo> sh server-go/scripts/contract.sh node
+# Run from the repo root, on macOS:
+#   sh server-go/scripts/contract.sh node
 #
 # Environment:
 #   CT_RUN        -run pattern for go test (default: all)
@@ -30,7 +30,7 @@
 #   CT_CACHE      build cache (default ~/.cache/alma-ct), see below
 #   E2E_REBUILD=1 rebuild bin/server.mjs even when the sources look unchanged
 #
-# Build cache. mac-run copies only git's files into ~/runs/<name>-<hash> and
+# Build cache. A remote runner copies only git's files into ~/runs/<name>-<hash> and
 # deletes everything else (node_modules, bin/server.mjs) on the next run, so
 # a `pnpm install` + `pnpm build:server` would run every time (minutes). This
 # script keeps one persistent build tree, $CT_CACHE/tree: it rsyncs the
@@ -94,7 +94,7 @@ rsync -a --delete \
 	--exclude /.git --exclude node_modules --exclude /bin/server.mjs --exclude /out --exclude /dist \
 	--exclude /dist-electron --exclude /desktop-native --exclude /ios-native --exclude /android-native \
 	--exclude /server-go --exclude /eval --exclude /postmortem --exclude /website --exclude /community-web \
-	--exclude /.mac-run-files \
+	--exclude "/.*-run-files" \
 	"$root/" "$tree/"
 
 fingerprint() {

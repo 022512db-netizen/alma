@@ -14679,7 +14679,7 @@ path replacement stays one transaction.
   `TestCtGenB28SafetyNet` checks the settle line too.
 - **The `-race` timeout in turns.** No deadlock. Under `-race`,
   TestRunLongOneWordStreamFinishes and TestSubagentLongOneWordStreamFinishes
-  take 20–40 s (their bound was 20 s), and a full pass is 53–56 s on mac1,
+  take 20–40 s (their bound was 20 s), and a full pass is 53–56 s on macOS,
   ~100 s on WSL; `-count>1` also failed on global state
   (TestReserveCitationBlock's fixed key, TestToolSearchRun's cache). The
   time bound is skipped under race (`raceEnabled`, build-tagged), the

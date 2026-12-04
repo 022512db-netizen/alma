@@ -15,7 +15,7 @@ import (
 // arguments.meta["ucp-agent"] — the same URL in each (extension 4).
 
 // ucpVersions are the UCP versions Alma has a platform profile for,
-// newest first; poppy-identity's UCP_VERSIONS lists the same.
+// newest first; the identity service's UCP_VERSIONS lists the same.
 var ucpVersions = []string{"2026-08-25"}
 
 // selectUCPVersion is the newest version Alma speaks that the business

@@ -6,7 +6,7 @@
 //   tokens signed with the shared RELAY_TOKEN_SECRET.
 //
 // The token signer here is byte-for-byte the community API's signer
-// (community-api/src/routes/relay.ts). Runs the real MobileRelayClient against
+// (the Alma account service's /relay/token route). Runs the real MobileRelayClient against
 // a local wrangler dev of the relay with the secret injected.
 //
 // Run: pnpm tsx scripts/relay-auth-e2e.mjs
@@ -32,7 +32,7 @@ const check = (name, ok, detail = '') => {
 
 const b64url = buf => Buffer.from(buf).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 
-// Byte-identical to community-api/src/routes/relay.ts signRelayToken.
+// Byte-identical to the account service's signRelayToken.
 function mintToken(claims, secret = SECRET) {
     const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
     const body = b64url(JSON.stringify(claims));

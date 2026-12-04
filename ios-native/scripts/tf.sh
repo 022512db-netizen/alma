@@ -8,7 +8,7 @@
 # helper scripts (train-floor.mjs, asc-submit.mjs) stay in
 # ~/.local/share/alma-tf, outside the repo.
 #
-# Built with the iOS 27 SDK (Xcode 27.2 on mac1, or mac2 with TF_HOST=mac2):
+# Built with the iOS 27 SDK (Xcode 27.2 on the build Mac, TF_HOST):
 # with the iOS 26 SDK the app is letterboxed in a phone-sized window on iPhone
 # Duo's inner display. Xcode 27 refuses ad hoc signing, so the build host
 # archives unsigned and this Mac signs: frameworks, then the widget and the
@@ -23,11 +23,17 @@
 # what stage.
 set -e
 P=$HOME/.local/share/alma-tf
-G=/Users/me/workspace/projects/alma
+# Machine settings live outside the repo, in $P/tf.env, e.g.
+#   : ${TF_HOST:=buildmac}              # ssh alias of the Xcode 27 Mac (TF_HOST=... tf.sh overrides)
+#   : ${TF_REMOTE_XDEV:=/Volumes/ssd/dev}  # roomy disk on it, when mounted
+#   ALMA_REPO=$HOME/src/alma            # this Mac's clone
+# "$TF_HOST-run" must be a runner that copies the cwd to the host and runs a command there.
+[ -f $P/tf.env ] && . $P/tf.env
+G=${ALMA_REPO:-$HOME/workspace/projects/alma}
 W=${TMPDIR:-/tmp}/alma-tf; mkdir -p $W
 [[ $0 == $W/tf.sh.<-> ]] && rm -f $0   # the launcher's copy of origin/main's script
 [ -n "$1" ] && echo "note: ignoring $1 — always building origin/main; push your commits first"
-H=${TF_HOST:-mac1}   # mac2 when mac1 has no room
+H=${TF_HOST:?set TF_HOST (the build Mac) in $P/tf.env}
 LOCK=$P/.tf.lock     # "<pid> <run dir>" of the newest run
 
 # Run dirs of runs that are gone (a failed run keeps its dir for a look).
@@ -117,7 +123,8 @@ B=$(date +%Y%m%d%H%M); LB=$(cat $P/.tf.lastbuild 2>/dev/null || echo 0)
 while [[ $B -le $LB ]]; do sleep 5; B=$(date +%Y%m%d%H%M); done
 print $B >| $P/.tf.lastbuild; info build $B
 echo "build $V $B (iOS 27 SDK on $H)"
-RB=$(ssh -o ConnectTimeout=10 $H 'if [ -d /Volumes/external/dev ]; then echo /Volumes/external/dev/alma-tf27; else echo $HOME/alma-tf27; fi') || true
+XD=${TF_REMOTE_XDEV:-/nonexistent}
+RB=$(ssh -o ConnectTimeout=10 $H "if [ -d '$XD' ]; then echo '$XD'/alma-tf27; else echo \$HOME/alma-tf27; fi") || true
 [ -n "$RB" ] || { echo "$H does not answer"; exit 1; }
 R=$RB/$B-$$; info remote $R
 # Swift packages are fetched once per host into $RB/SourcePackages; only the

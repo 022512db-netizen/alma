@@ -12,7 +12,7 @@
 #     "sqlite-vec" (package.json), so both processes run the same vec0.
 #
 # Needs bash, curl, perl, tar and Go; downloads ~200 MB of toolchain into a
-# temporary directory. Run it on mac1: `mac-run -C <wt> sh -c 'cd
+# temporary directory. Run it on macOS: `sh -c 'cd
 # server-go && internal/sqlitevec/build/gen.sh'` then copy ../vec back.
 set -euo pipefail
 cd -P -- "$(dirname -- "$0")"

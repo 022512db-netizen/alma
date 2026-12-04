@@ -4,7 +4,7 @@
 # settings port embeds to normalize `agents` exactly as Node does.
 #   sh server-go/scripts/gen-agent-defaults.sh          # write the file
 #   sh server-go/scripts/gen-agent-defaults.sh --check  # fail when it is stale
-# Needs Node 22.18+ (type stripping); run on mac1: mac-run -C <repo> sh ...
+# Needs Node 22.18+ (type stripping); run on macOS: sh ...
 set -eu
 [ -f server-go/go.mod ] || { echo "run from the repo root"; exit 2; }
 out=server-go/internal/settings/agent_defaults.json

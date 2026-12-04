@@ -2,10 +2,9 @@ module.exports = {
     root: true,
     env: { browser: true, es2020: true },
     extends: ['eslint:recommended', 'plugin:@typescript-eslint/recommended', 'plugin:react-hooks/recommended', 'plugin:prettier/recommended'],
-    // community-api / community-web are independent sub-projects with their own
-    // tsconfig + lint setup (like `website`); the root type-aware lint can't
-    // process them. relay-server is plain Node/Worker JS, linted separately.
-    ignorePatterns: ['dist', '.eslintrc.cjs', 'website', 'community-api', 'community-web', 'relay-server'],
+    // website has its own tsconfig + lint setup; the root type-aware lint can't
+    // process it. relay-server is plain Node/Worker JS, linted separately.
+    ignorePatterns: ['dist', '.eslintrc.cjs', 'website', 'relay-server'],
     parser: '@typescript-eslint/parser',
     plugins: ['react-refresh'],
     rules: {

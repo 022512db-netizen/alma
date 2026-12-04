@@ -50,8 +50,8 @@ vi.mock('@/lib/relayE2E/client', () => ({
     },
 }));
 
-import { installE2EBridge } from '../../ios/src/relay-e2e/bridge';
-import { setSessionE2EConfig } from '../../ios/src/relay-e2e/config';
+import { installE2EBridge } from '../shim/relay-e2e/bridge';
+import { setSessionE2EConfig } from '../shim/relay-e2e/config';
 
 describe('handoff window LAN-direct road (Discord: jym)', () => {
     it('dials the LAN socket first, takes the relay when it fails, and never resends a request the LAN carried', async () => {

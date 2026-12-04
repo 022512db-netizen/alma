@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const casesDir = pkg => path.join(here, '..', 'cases', pkg);
-// GOLDEN_OUT redirects output (e.g. outside a mac-run copy, which is
+// GOLDEN_OUT redirects output (e.g. outside a remote runner copy, which is
 // pruned to the local tree on every run).
 export const goldenDir = pkg => path.join(process.env.GOLDEN_OUT ?? path.join(here, '..', 'golden'), pkg);
 

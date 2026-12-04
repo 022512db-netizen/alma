@@ -2,8 +2,6 @@
 .runta-work/
 *-work/
 results*/
-# ...except the compact FrontierHarness run evidence (REPORT.md, candidate.json, per-trial trial.json/reward.json)
-!frontierharness/results/
 node-cache/
 node-linux-*
 # Task repos are cloned locally, not vendored

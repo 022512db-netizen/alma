@@ -19,7 +19,7 @@
 #      then starts the native app with a sandboxed HOME and checks it runs
 #      alma-server and imports the Electron state.
 #
-#   mac-run -C <desktop-native> bash scripts/z1-electron-takeover-mac.sh
+#   bash scripts/z1-electron-takeover-mac.sh
 #
 # Install on quit, not quitAndInstall(): ShipIt relaunches the app through
 # LaunchServices, without this script's environment, so a relaunched app

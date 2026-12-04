@@ -1,7 +1,7 @@
 // E2E: drive the real generateChatResponse path over /ws/threads with the
 // claude-subscription provider (HTTP cloaking) + Bash tool. Verifies native
 // tool calls work and that NO `claude -p` subprocess is spawned.
-import WebSocket from '/Users/me/workspace/projects/alma/node_modules/ws/wrapper.mjs';
+import WebSocket from 'ws';
 
 const BASE = 'http://localhost:23001';
 const MODEL = process.argv[2] || 'claude-subscription:claude-haiku-4-5-20251001';

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Reference screenshots of the Electron renderer (as alma-server's web UI).
-#   mac-run -C <repo> sh desktop-native/scripts/reference.sh
+#   sh desktop-native/scripts/reference.sh
 set -eu
 root=$(pwd)
 pnpm install --frozen-lockfile >/tmp/alma-ref-install.log 2>&1 || true

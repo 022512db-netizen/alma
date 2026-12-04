@@ -49,8 +49,8 @@ haptictool/HapticTool.app/Contents/MacOS/
 simtool/SimTool.app/
 
 # VitePress
-.vitepress/dist
-.vitepress/cache
+**/.vitepress/dist
+**/.vitepress/cache
 website/docs/
 website/zh/
 docs-publish/
@@ -67,3 +67,6 @@ bin/server.mjs
 bin/*.worker.js
 bin/alma-computer-use-mcp.mjs
 .verify-shots/
+
+# TypeScript incremental build info
+*.tsbuildinfo

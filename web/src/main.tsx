@@ -1,4 +1,4 @@
-import { installElectronShim } from '../../ios/src/electron-shim/install';
+import { installElectronShim } from '../../src/shim/electron-shim/install';
 import { installConnectedWindowBridges } from '@/connected/windowBridges';
 import { downloadHostFile, readHostFileAsDataUrl } from '@/connected/hostFiles';
 import { pickHostFolder } from '@/connected/hostFolderPicker';

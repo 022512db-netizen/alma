@@ -20,7 +20,7 @@ import (
 // {DataDir}/poppy/state.json (0600) and never derived from anything about
 // the user. Delegated keys are generated here and live only in memory, one
 // per User ID; Alma's identity service signs a delegation for each
-// (poppy-identity/). Its private key never reaches this machine.
+// (poppy.alma.now). Its private key never reaches this machine.
 
 const renewBefore = time.Hour
 

@@ -7,7 +7,7 @@
 # builtin_tools.json first (TURN_TOOLS_GOLDEN_UPDATE=1 on
 # electron/turn-tools.golden.test.ts) when the catalog moved too.
 #   sh server-go/scripts/gen-tool-tokens.sh
-# Runs vitest: on mac1, mac2 or WSL (mac-run -C <repo> sh server-go/scripts/gen-tool-tokens.sh),
+# Runs vitest: on macOS or WSL (sh server-go/scripts/gen-tool-tokens.sh),
 # then copy the file back to the local tree.
 set -eu
 [ -f server-go/go.mod ] || { echo "run from the repo root" >&2; exit 2; }

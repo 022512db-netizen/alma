@@ -18,14 +18,11 @@
    at index.js alone meant Tailwind never generated them, so headings rendered
    flat and ordered/bullet lists lost their markers. */
 @source "../node_modules/streamdown/dist/**/*.js";
-/* When this CSS is imported from the iOS Vite build (root=ios/), Tailwind's
-   automatic class detection is scoped to ios/ and ignores files in src/.
-   Force-scan src/ + ios/src/ + ios/index.html with explicit globs (paths are
-   relative to this file). The desktop build already scans src/ implicitly,
-   so the duplicate is harmless. */
+/* When this CSS is imported from a Vite build rooted elsewhere (web/),
+   Tailwind's automatic class detection is scoped to that root and ignores
+   files in src/. Force-scan src/ (shim included) with an explicit glob (relative
+   to this file); where src/ is already scanned the duplicate is harmless. */
 @source "./**/*.{ts,tsx,js,jsx}";
-@source "../ios/src/**/*.{ts,tsx,js,jsx}";
-@source "../ios/index.html";
 
 @font-face {
     font-family: 'Slabo 27px';

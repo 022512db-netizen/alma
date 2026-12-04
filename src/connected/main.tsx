@@ -1,6 +1,6 @@
-import { installElectronShim } from '../../ios/src/electron-shim/install';
-import { installE2EBridge, E2E_SENTINEL_BASE } from '../../ios/src/relay-e2e/bridge';
-import { setSessionE2EConfig } from '../../ios/src/relay-e2e/config';
+import { installElectronShim } from '../shim/electron-shim/install';
+import { installE2EBridge, E2E_SENTINEL_BASE } from '../shim/relay-e2e/bridge';
+import { setSessionE2EConfig } from '../shim/relay-e2e/config';
 import { consumeConnectedDirect, consumeConnectedPairing } from './pairing';
 import { installRendererFetchTimeoutGuard } from '@/services/fetchWithTimeout';
 import '@/index.css';

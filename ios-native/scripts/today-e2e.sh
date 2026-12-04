@@ -3,8 +3,8 @@
 # this tree, seeds a main conversation (150 messages, the report 130 back)
 # and a day of runs, checks GET /api/personal/today, then opens the page in
 # the simulator and taps the routine's row, which must page the
-# conversation back to its message. Run on mac1 after today-shots.sh built
-# the app: mac-run zsh ios-native/scripts/today-e2e.sh
+# conversation back to its message. Run on macOS after today-shots.sh built
+# the app: zsh ios-native/scripts/today-e2e.sh
 set -euo pipefail
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 cd ${0:a:h}/../..
