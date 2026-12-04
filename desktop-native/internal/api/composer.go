@@ -3,12 +3,16 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -84,10 +88,20 @@ func (c *Client) cmpRaw(ctx context.Context, path string, body []byte, headers m
 		if e.Error == "" {
 			e.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
 		}
-		return fmt.Errorf("%s", e.Error)
+		return &CmpStatusError{Status: resp.StatusCode, Msg: e.Error, Body: data}
 	}
 	return json.Unmarshal(data, out)
 }
+
+// CmpStatusError is a non-2xx answer to an upload: its status, the
+// server's message and the body it came with.
+type CmpStatusError struct {
+	Status int
+	Msg    string
+	Body   []byte
+}
+
+func (e *CmpStatusError) Error() string { return e.Msg }
 
 // CmpUploadedImage is POST /api/attachments/image's answer.
 type CmpUploadedImage struct {
@@ -128,6 +142,79 @@ func (c *Client) CmpUploadFile(ctx context.Context, data []byte, mediaType, file
 		"X-Alma-Filename": url.PathEscape(filename),
 	}, &out)
 	return out, err
+}
+
+// CmpChunkSize is how much of a big file one POST /api/attachments/chunk
+// carries: small enough that a slow link (through the relay) sends it well
+// inside the client's timeout.
+const CmpChunkSize = 4 << 20
+
+// ErrCmpNoChunks: the server is older than chunked uploads.
+var ErrCmpNoChunks = errors.New("the server takes no chunked uploads")
+
+// CmpUploadFileChunks is CmpUploadFile for a file too big for one request
+// (a remote chat's attachment over 50 MB): read from r in CmpChunkSize
+// pieces, each appended where the upload has reached, then moved to its
+// content-addressed name. A chunk whose answer was lost is sent again from
+// where the server says it is. progress, when set, hears the bytes sent.
+func (c *Client) CmpUploadFileChunks(ctx context.Context, r io.ReaderAt, size int64, filename string, progress func(sent int64)) (CmpUploadedFile, error) {
+	var out CmpUploadedFile
+	var idb [12]byte
+	if _, err := rand.Read(idb[:]); err != nil {
+		return out, err
+	}
+	id := hex.EncodeToString(idb[:])
+	buf := make([]byte, CmpChunkSize)
+	tries := 0
+	for off := int64(0); off < size; {
+		n := int64(len(buf))
+		if size-off < n {
+			n = size - off
+		}
+		if _, err := r.ReadAt(buf[:n], off); err != nil && !(errors.Is(err, io.EOF) && n > 0) {
+			return out, err
+		}
+		var got struct {
+			Size int64 `json:"size"`
+		}
+		err := c.cmpRaw(ctx, "/api/attachments/chunk", buf[:n], map[string]string{
+			"Content-Type":  "application/octet-stream",
+			"X-Alma-Upload": id,
+			"X-Alma-Offset": strconv.FormatInt(off, 10),
+		}, &got)
+		if err != nil {
+			var se *CmpStatusError
+			if errors.As(err, &se) && se.Status == http.StatusNotFound && off == 0 {
+				return out, ErrCmpNoChunks
+			}
+			if ctx.Err() != nil || tries >= 3 {
+				return out, err
+			}
+			tries++
+			if errors.As(err, &se) && se.Status == http.StatusConflict {
+				_ = json.Unmarshal(se.Body, &got) // where the server is
+				off = got.Size
+			}
+			continue // a lost answer: the 409 says where to go on from
+		}
+		tries = 0
+		off = got.Size
+		if progress != nil {
+			progress(off)
+		}
+	}
+	err := c.cmpJSON(ctx, "/api/attachments/chunk/finish", map[string]any{
+		"upload": id, "size": size, "filename": url.PathEscape(filename),
+	}, &out)
+	return out, err
+}
+
+func (c *Client) cmpJSON(ctx context.Context, path string, body any, out any) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return c.cmpRaw(ctx, path, b, map[string]string{"Content-Type": "application/json"}, out)
 }
 
 // CmpCompactResult is POST /api/threads/:id/compact's answer.

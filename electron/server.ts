@@ -490,7 +490,7 @@ import {
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
-import { persistBinaryAttachment } from './attachmentPersistence';
+import { appendAttachmentChunk, ChunkedUploadError, finishChunkedAttachment, persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { steeringModelMessages } from './steeringModelMessages';
 import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
@@ -8631,6 +8631,8 @@ export class APIServer {
         // return a small path instead of constructing a multi-megabyte data URL
         // in renderer state (notably PPTX on Windows).
         this.app.post('/api/attachments/file', express.raw({ type: () => true, limit: '50mb' }), this.uploadAttachmentFile.bind(this));
+        this.app.post('/api/attachments/chunk', express.raw({ type: () => true, limit: '16mb' }), this.uploadAttachmentChunk.bind(this));
+        this.app.post('/api/attachments/chunk/finish', express.json(), this.finishAttachmentChunks.bind(this));
 
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
@@ -34713,6 +34715,42 @@ ${memoryList}`;
             console.error('Error uploading attachment image:', error);
             res.status(500).json({ error: `Failed to upload image: ${error instanceof Error ? error.message : String(error)}` });
         }
+    }
+
+    // A file over the single-request limit, in chunks (attachmentPersistence.ts):
+    // a remote chat's attachment sent from another computer.
+    private async uploadAttachmentChunk(req: express.Request, res: express.Response) {
+        try {
+            const buffer = req.body as Buffer;
+            if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+                return res.status(400).json({ error: 'No file bytes in request body' });
+            }
+            const id = String(req.headers['x-alma-upload'] || '');
+            const offset = Number(req.headers['x-alma-offset']);
+            res.json(await appendAttachmentChunk(this.galleryCacheDir, id, offset, buffer));
+        } catch (error) {
+            this.sendChunkedUploadError(res, error);
+        }
+    }
+
+    private async finishAttachmentChunks(req: express.Request, res: express.Response) {
+        try {
+            const { upload, size, filename } = (req.body || {}) as { upload?: unknown; size?: unknown; filename?: unknown };
+            if (typeof upload !== 'string' || typeof size !== 'number') {
+                return res.status(400).json({ error: 'upload and size are required' });
+            }
+            res.json(await finishChunkedAttachment(this.galleryCacheDir, upload, size, typeof filename === 'string' ? filename : undefined));
+        } catch (error) {
+            this.sendChunkedUploadError(res, error);
+        }
+    }
+
+    private sendChunkedUploadError(res: express.Response, error: unknown) {
+        if (error instanceof ChunkedUploadError) {
+            return res.status(error.status).json({ error: error.message, ...(error.size !== undefined ? { size: error.size } : {}) });
+        }
+        console.error('Error in chunked attachment upload:', error);
+        res.status(500).json({ error: `Failed to upload file: ${error instanceof Error ? error.message : String(error)}` });
     }
 
     private async uploadAttachmentFile(req: express.Request, res: express.Response) {

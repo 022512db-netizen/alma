@@ -28,6 +28,8 @@
 {"method":"GET","path":"/api/agents/tasks/:taskId"},
 {"method":"POST","path":"/api/agents/tasks/:taskId/resume"},
 {"method":"GET","path":"/api/alma/vitals"},
+{"method":"POST","path":"/api/attachments/chunk"},
+{"method":"POST","path":"/api/attachments/chunk/finish"},
 {"method":"POST","path":"/api/attachments/file"},
 {"method":"POST","path":"/api/attachments/image"},
 {"method":"GET","path":"/api/attachments/resolve-path"},

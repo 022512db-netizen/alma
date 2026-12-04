@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -27,6 +28,15 @@ import (
 // rcFileMax is the most a remote file read or upload carries (the
 // server's attachment limit, and the tunnel's body cap).
 const rcFileMax = 50 << 20
+
+// rcUploadMax is the most a file sent to a remote chat may be: one over
+// rcChunkFrom goes in chunks (api.CmpUploadFileChunks), which the remote
+// computer takes up to 8 GB of (Discord: GuanM — a file over 50 MB could
+// not be sent at all).
+const (
+	rcUploadMax = 8 << 30
+	rcChunkFrom = 8 << 20
+)
 
 // rcAbsURL is the server route that reads the absolute path p on the
 // chat's computer.
@@ -177,22 +187,26 @@ func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
 	if cl == nil {
 		return
 	}
-	if size > rcFileMax {
-		a.update(func() { a.showError(fmt.Sprintf("File %q exceeds 50MB limit", name)) })
+	if size > rcUploadMax {
+		a.update(func() { a.showError(fmt.Sprintf("File %q exceeds 8GB limit", name)) })
 		return
 	}
 	at := &cmpAtt{name: name, mediaType: mediaType, size: size, uploading: true}
 	a.update(func() { a.cmpAppend(key, at) })
 	go func() {
-		data, err := os.ReadFile(path)
-		var up api.CmpUploadedFile
-		if err == nil {
-			up, err = cl.CmpUploadFile(a.ctx, data, mediaType, name)
-		}
+		up, err := rcUpload(a.ctx, cl, path, mediaType, name, size)
 		a.update(func() {
 			if err != nil || up.FilePath == "" {
 				a.ux24Failed(key) // ux24_upload.go, before the removal could send it
 				a.cmpRemoveAtt(key, at.id)
+				if errors.Is(err, api.ErrCmpNoChunks) {
+					host := a.rcHostName()
+					if host == "" {
+						host = "the other computer"
+					}
+					a.showError(fmt.Sprintf("File %q exceeds 50MB limit. Update Alma on %s to send bigger files.", name, host))
+					return
+				}
 				a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
 				return
 			}
@@ -200,4 +214,26 @@ func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
 			a.ux24Landed(key)
 		})
 	}()
+}
+
+// rcUpload sends the file at path to the remote computer: a big one in
+// chunks read straight off the disk, a small one (or a big-ish one to a
+// host older than chunks) in one request.
+func rcUpload(ctx context.Context, cl *api.Client, path, mediaType, name string, size int64) (api.CmpUploadedFile, error) {
+	if size > rcChunkFrom {
+		f, err := os.Open(path)
+		if err != nil {
+			return api.CmpUploadedFile{}, err
+		}
+		up, err := cl.CmpUploadFileChunks(ctx, f, size, name, nil)
+		_ = f.Close()
+		if !errors.Is(err, api.ErrCmpNoChunks) || size > rcFileMax {
+			return up, err
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return api.CmpUploadedFile{}, err
+	}
+	return cl.CmpUploadFile(ctx, data, mediaType, name)
 }
