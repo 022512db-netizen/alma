@@ -1335,7 +1335,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			if p.ContextWindow != nil {
 				window = int(*p.ContextWindow)
 			}
-			if replay := acpsession.BoundReplayMessages(current, acpsession.ReplayBudgetTokens(window), 0); replay.Changed {
+			// agy also cuts any prompt past ~192 KB, newest text first to go.
+			maxBytes := acpsession.ReplayBudgetBytes(acpsession.IsAgyCommand(p.ACP.AcpCommand), p.SystemPrompt)
+			if replay := acpsession.BoundReplayMessagesWithin(current, acpsession.ReplayBudgetTokens(window), maxBytes, 0); replay.Changed {
 				log.Printf("[ACP] Bounded the history replay: %d oldest messages left out, %d parts clipped", replay.OmittedMessages, replay.ClippedParts)
 				turnMessages = replay.Messages
 			}

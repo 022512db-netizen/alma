@@ -122,3 +122,57 @@ func TestClipTextUTF16(t *testing.T) {
 		t.Fatal("estimate")
 	}
 }
+
+// agy keeps only the first ~192 KB of a prompt, whatever the window: a 481 KB
+// replay lost its tail, the newest question (Discord: watsonldac, tovelo).
+func TestReplayAgyByteBudget(t *testing.T) {
+	var ms []ai.ModelMessage
+	for i := range 40 {
+		s := strconv.Itoa(i)
+		ms = append(ms, rbUser("第 "+s+" 个问题"), rbCall("c"+s, map[string]any{"command": "qm status " + s}), rbResult("c"+s, strings.Repeat("日志输出", 1000)),
+			ai.ModelMessage{Role: "assistant", Parts: []ai.ModelPart{ai.TextPart("第 " + s + " 轮的结论")}})
+	}
+	ms = append(ms, rbUser("哪个插件好用？"))
+	bytesOf := func(list []ai.ModelMessage) int {
+		n := 0
+		for _, m := range list {
+			n += messageBytes(m)
+		}
+		return n
+	}
+	if bytesOf(ms) < 400_000 {
+		t.Fatalf("thread too small: %d", bytesOf(ms))
+	}
+	maxT := ReplayBudgetTokens(1_000_000)
+	if r := BoundReplayMessagesWithin(ms, maxT, 0, 0); r.Changed {
+		t.Fatal("token budget alone should let it through")
+	}
+	sys := strings.Repeat("你是 Alma。", 2000)
+	maxB := ReplayBudgetBytes(IsAgyCommand("/opt/homebrew/bin/agy"), sys)
+	if maxB != ReplayAgyPromptBytes-len(sys) {
+		t.Fatalf("maxBytes %d", maxB)
+	}
+	r := BoundReplayMessagesWithin(ms, maxT, maxB, 0)
+	if bytesOf(r.Messages) > maxB || r.OmittedMessages == 0 {
+		t.Fatalf("bytes %d omitted %d", bytesOf(r.Messages), r.OmittedMessages)
+	}
+	if !reflect.DeepEqual(r.Messages[len(r.Messages)-1], ms[len(ms)-1]) {
+		t.Fatal("latest user message changed")
+	}
+	all := ""
+	for _, m := range r.Messages {
+		all += m.Content
+		for _, p := range m.Parts {
+			all += p.Text
+		}
+	}
+	if !strings.Contains(all, "第 39 轮的结论") || strings.Contains(all, "第 0 个问题") {
+		t.Fatal("kept the wrong end")
+	}
+	if ReplayBudgetBytes(false, "x") != 0 || ReplayBudgetBytes(true, strings.Repeat("x", 500_000)) != 16_000 {
+		t.Fatal("budget bytes")
+	}
+	if !IsAgyCommand("agy-acp") || IsAgyCommand("claude-code-acp") {
+		t.Fatal("IsAgyCommand")
+	}
+}

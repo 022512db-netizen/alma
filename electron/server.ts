@@ -295,7 +295,7 @@ import {
     type AcpSessionResponseLike,
 } from './acp-session-model';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
-import { acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
+import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
@@ -30098,7 +30098,11 @@ ${memoryList}`;
             // later turn fails too. Keep the replay within budget (acp-replay-budget.ts).
             let turnMessages = currentModelMessages;
             if (isAcpProvider) {
-                const replay = boundAcpReplayMessages(currentModelMessages, { maxTokens: acpReplayBudgetTokens(contextWindow) });
+                // agy also cuts any prompt past ~192 KB, newest text first to go.
+                const replay = boundAcpReplayMessages(currentModelMessages, {
+                    maxTokens: acpReplayBudgetTokens(contextWindow),
+                    maxBytes: acpReplayBudgetBytes(isAgyCommand(provider?.acpCommand), systemPrompt),
+                });
                 if (replay.messages !== currentModelMessages) {
                     console.log(`[ACP] Bounded the history replay: ${replay.omittedMessages} oldest messages left out, ${replay.clippedParts} parts clipped`);
                     turnMessages = replay.messages;

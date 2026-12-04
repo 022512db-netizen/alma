@@ -3,6 +3,7 @@ package acpsession
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"strconv"
 	"unicode/utf16"
 
@@ -14,12 +15,33 @@ import (
 // into one prompt, so the replay is kept within a token budget — the latest
 // user message is never touched, older oversized parts are clipped, and if
 // that is still too much the oldest turns are left out at a user boundary.
+// agy also keeps only the first ~192 KB of any prompt, so its replay is held
+// under a byte budget too, or the newest question is the part it cuts
+// (Discord: watsonldac, tovelo).
 
 const (
 	ReplayWindowShare   = 0.5
 	ReplayDefaultWindow = 200_000
 	ReplayPartCharCap   = 8_000
+	// ReplayAgyPromptBytes is ACP_AGY_PROMPT_BYTES.
+	ReplayAgyPromptBytes     = 160_000
+	replayAgyMinHistoryBytes = 16_000
 )
+
+// IsAgyCommand is acp-launch.ts isAgyCommand: agy's own ACP server or the
+// community agy-acp adapter.
+func IsAgyCommand(command string) bool {
+	base := shimExtRE.ReplaceAllString(lastPathSegment(command), "")
+	return base == "agy" || base == "agy-acp"
+}
+
+// ReplayBudgetBytes is acpReplayBudgetBytes (0 = no byte limit).
+func ReplayBudgetBytes(isAgy bool, systemPrompt string) int {
+	if !isAgy {
+		return 0
+	}
+	return max(replayAgyMinHistoryBytes, ReplayAgyPromptBytes-len(systemPrompt))
+}
 
 // ReplayResult is AcpReplayResult; Changed is false when Messages is the
 // input itself.
@@ -80,6 +102,33 @@ func messageTokens(m ai.ModelMessage) int {
 		return EstimateTokens(m.Content) + 4
 	}
 	return EstimateTokens(jsStringify(m.Parts)) + 4
+}
+
+// messageBytes is acp-replay-budget.ts messageBytes: the message as the ACP
+// flattening writes it, images and files left out.
+func messageBytes(m ai.ModelMessage) int {
+	if !m.HasParts() {
+		return len(m.Content) + 16
+	}
+	n := 16
+	for _, p := range m.Parts {
+		switch p.Type {
+		case "text", "reasoning":
+			n += len(p.Text)
+		case "tool-call":
+			n += len(p.ToolName) + len(jsStringify(p.Input)) + 16
+		case "tool-result":
+			if p.Output == nil {
+				n += len("null")
+			} else {
+				n += len(jsStringify(p.Output))
+			}
+		case "file", "image":
+		default:
+			n += len(jsStringify(p))
+		}
+	}
+	return n
 }
 
 // clipText keeps 70% from the head and the rest from the tail, counted in
@@ -161,6 +210,23 @@ func omittedNote(count int) ai.ModelMessage {
 
 // BoundReplayMessages is boundAcpReplayMessages; partCharCap 0 = default.
 func BoundReplayMessages(messages []ai.ModelMessage, maxTokens, partCharCap int) ReplayResult {
+	return BoundReplayMessagesWithin(messages, maxTokens, 0, partCharCap)
+}
+
+// BoundReplayMessagesWithin is boundAcpReplayMessages with maxBytes (0 = no
+// byte limit).
+func BoundReplayMessagesWithin(messages []ai.ModelMessage, maxTokens, maxBytes, partCharCap int) ReplayResult {
+	if maxBytes <= 0 {
+		maxBytes = math.MaxInt
+	}
+	fits := func(list []ai.ModelMessage) bool {
+		tokens, bytes := 0, 0
+		for _, m := range list {
+			tokens += messageTokens(m)
+			bytes += messageBytes(m)
+		}
+		return tokens <= maxTokens && bytes <= maxBytes
+	}
 	unchanged := ReplayResult{Messages: messages}
 	lastUser := -1
 	for i := len(messages) - 1; i >= 0; i-- {
@@ -172,11 +238,7 @@ func BoundReplayMessages(messages []ai.ModelMessage, maxTokens, partCharCap int)
 	if lastUser < 0 {
 		return unchanged
 	}
-	total := 0
-	for _, m := range messages {
-		total += messageTokens(m)
-	}
-	if total <= maxTokens {
+	if fits(messages) {
 		return unchanged
 	}
 	capChars := partCharCap
@@ -194,31 +256,34 @@ func BoundReplayMessages(messages []ai.ModelMessage, maxTokens, partCharCap int)
 		clippedParts += n
 		clipped[i] = out
 	}
+	if fits(clipped) {
+		return ReplayResult{Messages: clipped, ClippedParts: clippedParts, Changed: true}
+	}
 	sizes := make([]int, len(clipped))
-	clippedTotal := 0
+	byteSizes := make([]int, len(clipped))
 	for i, m := range clipped {
 		sizes[i] = messageTokens(m)
-		clippedTotal += sizes[i]
-	}
-	if clippedTotal <= maxTokens {
-		return ReplayResult{Messages: clipped, ClippedParts: clippedParts, Changed: true}
+		byteSizes[i] = messageBytes(m)
 	}
 	leadingSystem := 0
 	for leadingSystem < lastUser && clipped[leadingSystem].Role == "system" {
 		leadingSystem++
 	}
-	fixed := 0
-	for i := 0; i < leadingSystem; i++ {
-		fixed += sizes[i]
+	fixed, fixedBytes := 0, 0
+	for i := range sizes {
+		if i < leadingSystem || i >= lastUser {
+			fixed += sizes[i]
+			fixedBytes += byteSizes[i]
+		}
 	}
-	for i := lastUser; i < len(sizes); i++ {
-		fixed += sizes[i]
-	}
-	remaining := maxTokens - fixed - messageTokens(omittedNote(len(messages)))
-	start, used := lastUser, 0
+	note := omittedNote(len(messages))
+	remaining := maxTokens - fixed - messageTokens(note)
+	remainingBytes := maxBytes - fixedBytes - messageBytes(note)
+	start, used, usedBytes := lastUser, 0, 0
 	for i := lastUser - 1; i >= leadingSystem; i-- {
 		used += sizes[i]
-		if used > remaining {
+		usedBytes += byteSizes[i]
+		if used > remaining || usedBytes > remainingBytes {
 			break
 		}
 		if clipped[i].Role == "user" {

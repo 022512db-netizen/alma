@@ -18,6 +18,13 @@
  * older messages are clipped, and if that is still too much the oldest turns
  * are left out, cut at a user-message boundary so tool calls keep their
  * results.
+ *
+ * agy also has a byte limit of its own: it keeps only the first ~192 KB of a
+ * prompt and cuts the rest, whatever the model's window (Gemini's is 1M
+ * tokens, so the token budget never bit). A replay of 481 KB lost its tail,
+ * which is the newest question, and agy answered the previous one again
+ * (Discord: watsonldac, tovelo). For agy the replay is also kept under
+ * `maxBytes`, measured as agy sees the flattened text.
  */
 
 import type { ModelMessage } from 'ai';
@@ -29,10 +36,19 @@ export const ACP_REPLAY_WINDOW_SHARE = 0.5;
 export const ACP_REPLAY_DEFAULT_WINDOW = 200_000;
 /** Characters an older text / tool part keeps once the replay is over budget. */
 export const ACP_REPLAY_PART_CHAR_CAP = 8_000;
+/**
+ * Bytes of one prompt agy keeps (it cut a 481,018-byte replay at 192,025),
+ * with room for the flattening's role prefixes and estimation error.
+ */
+export const ACP_AGY_PROMPT_BYTES = 160_000;
+/** Byte budget the history keeps even under a very large system prompt. */
+const ACP_AGY_MIN_HISTORY_BYTES = 16_000;
 
 export interface AcpReplayBudget {
     /** Token budget for the whole replay (messages only). */
     maxTokens: number;
+    /** Byte budget for the flattened history, for an agent that cuts long prompts (agy). */
+    maxBytes?: number;
     /** Character cap for one part of an older message once clipping starts. */
     partCharCap?: number;
 }
@@ -51,12 +67,58 @@ export function acpReplayBudgetTokens(contextWindow: number | undefined): number
     return Math.floor(window * ACP_REPLAY_WINDOW_SHARE);
 }
 
+/**
+ * The byte budget of an ACP agent's replayed history, or undefined when the
+ * agent takes a prompt as long as its window (everything but agy).
+ */
+export function acpReplayBudgetBytes(isAgy: boolean, systemPrompt: string | undefined): number | undefined {
+    if (!isAgy) return undefined;
+    return Math.max(ACP_AGY_MIN_HISTORY_BYTES, ACP_AGY_PROMPT_BYTES - utf8Bytes(systemPrompt ?? ''));
+}
+
 type AnyPart = { type?: string; [key: string]: unknown };
 
 function messageTokens(message: ModelMessage): number {
     const content = message.content as unknown;
     if (typeof content === 'string') return estimateTokensFromText(content) + 4;
     return estimateTokensFromText(JSON.stringify(content) ?? '') + 4;
+}
+
+function utf8Bytes(text: string): number {
+    return Buffer.byteLength(text, 'utf8');
+}
+
+/**
+ * The message's bytes as the ACP flattening writes them: text as is, a tool
+ * call as its name and JSON input, a tool result as its JSON output, plus a
+ * role prefix. Images and files go as blocks of their own, not prompt text.
+ */
+function messageBytes(message: ModelMessage): number {
+    const content = message.content as unknown;
+    if (typeof content === 'string') return utf8Bytes(content) + 16;
+    if (!Array.isArray(content)) return 16;
+    let bytes = 16;
+    for (const part of content as AnyPart[]) {
+        if (!part || typeof part !== 'object') continue;
+        switch (part.type) {
+            case 'text':
+            case 'reasoning':
+                bytes += utf8Bytes(typeof part.text === 'string' ? part.text : '');
+                break;
+            case 'tool-call':
+                bytes += utf8Bytes(String(part.toolName ?? '')) + utf8Bytes(JSON.stringify(part.input ?? null) ?? 'null') + 16;
+                break;
+            case 'tool-result':
+                bytes += utf8Bytes(JSON.stringify(part.output ?? null) ?? 'null');
+                break;
+            case 'file':
+            case 'image':
+                break;
+            default:
+                bytes += utf8Bytes(JSON.stringify(part) ?? '');
+        }
+    }
+    return bytes;
 }
 
 function clipText(text: string, cap: number): string {
@@ -120,8 +182,10 @@ export function boundAcpReplayMessages(messages: ModelMessage[], budget: AcpRepl
     const lastUser = messages.findLastIndex(m => m.role === 'user');
     if (lastUser < 0) return unchanged;
 
-    const total = messages.reduce((sum, m) => sum + messageTokens(m), 0);
-    if (total <= budget.maxTokens) return unchanged;
+    const maxBytes = budget.maxBytes ?? Infinity;
+    const fits = (list: ModelMessage[]) =>
+        list.reduce((sum, m) => sum + messageTokens(m), 0) <= budget.maxTokens && list.reduce((sum, m) => sum + messageBytes(m), 0) <= maxBytes;
+    if (fits(messages)) return unchanged;
 
     const cap = budget.partCharCap ?? ACP_REPLAY_PART_CHAR_CAP;
     let clippedParts = 0;
@@ -132,27 +196,30 @@ export function boundAcpReplayMessages(messages: ModelMessage[], budget: AcpRepl
         clippedParts += out.clipped;
         return out.message;
     });
+    if (fits(clipped)) return { messages: clipped, omittedMessages: 0, clippedParts };
     const sizes = clipped.map(messageTokens);
-    const clippedTotal = sizes.reduce((sum, n) => sum + n, 0);
-    if (clippedTotal <= budget.maxTokens) return { messages: clipped, omittedMessages: 0, clippedParts };
+    const byteSizes = clipped.map(messageBytes);
 
     // Still too big: leave out the oldest turns. Leading system messages and
     // everything from the latest user message on always stay.
     let leadingSystem = 0;
     while (leadingSystem < lastUser && clipped[leadingSystem].role === 'system') leadingSystem++;
-    const fixed = sizes.slice(0, leadingSystem).reduce((s, n) => s + n, 0) + sizes.slice(lastUser).reduce((s, n) => s + n, 0);
+    const fixedOf = (list: number[]) => list.slice(0, leadingSystem).reduce((s, n) => s + n, 0) + list.slice(lastUser).reduce((s, n) => s + n, 0);
     const note = (count: number): ModelMessage => ({
         role: 'user',
         content: `[The ${count} earliest messages of this conversation were left out to fit the context window.]`,
     });
-    const remaining = budget.maxTokens - fixed - messageTokens(note(messages.length));
+    const remaining = budget.maxTokens - fixedOf(sizes) - messageTokens(note(messages.length));
+    const remainingBytes = maxBytes - fixedOf(byteSizes) - messageBytes(note(messages.length));
 
     // The earliest user message whose suffix (up to the latest user message) fits.
     let start = lastUser;
     let used = 0;
+    let usedBytes = 0;
     for (let i = lastUser - 1; i >= leadingSystem; i--) {
         used += sizes[i];
-        if (used > remaining) break;
+        usedBytes += byteSizes[i];
+        if (used > remaining || usedBytes > remainingBytes) break;
         if (clipped[i].role === 'user') start = i;
     }
     const omittedMessages = start - leadingSystem;
