@@ -128,9 +128,6 @@ func (t settingsTab) name() string {
 	if t.key != "" {
 		n = i18n.T(t.key, t.fallback)
 	}
-	if t.id == "mobileRelay" {
-		n += " (Beta)"
-	}
 	return n
 }
 

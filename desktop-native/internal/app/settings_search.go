@@ -28,10 +28,10 @@ type settingsNavGroup struct {
 // settingsNavGroups orders every settingsTabs entry once (a test holds it
 // to that); settingsTabs keeps its own order for the retro tab strip.
 var settingsNavGroups = []settingsNavGroup{
-	{"", "", []string{"general", "ui", "themeConfig", "keybindings", "chat", "whisper", "tts"}},
+	{"", "", []string{"general", "mobileRelay", "ui", "themeConfig", "keybindings", "chat", "whisper", "tts"}},
 	{"settings.navGroups.ai", "AI", []string{"providers", "agents", "prompts", "memory", "skills", "mcp", "plugins", "hooks", "imageGen", "websearch", "rtkSavings", "cron"}},
 	{"settings.navGroups.computer", "Computer", []string{"computer-use", "activity", "appshots", "chromeRelay"}},
-	{"settings.navGroups.connect", "Connect", []string{"channels", "mobileRelay", "people", "team", "personal"}},
+	{"settings.navGroups.connect", "Connect", []string{"channels", "people", "team", "personal"}},
 	{"settings.navGroups.code", "Code", []string{"workspace", "git"}},
 	{"settings.navGroups.system", "System", []string{"network", "secrets", "permissions", "data", "usage", "about"}},
 }
