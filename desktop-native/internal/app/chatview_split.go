@@ -901,6 +901,8 @@ func (a *App) cvSplitForget(tree *cvSplitBranch) {
 func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, topRight bool, body func(ts *threadState)) {
 	a.splitBranch(c, p, b, topRight, &splitFrame{
 		current: a.current,
+		lift:    cvSplitLift,
+		top:     true,
 		key:     func(id string) any { return a.cvSplitPaneOf(id) },
 		leaf:    func(c *ui.Context, p *theme.Palette, id string, tr bool) { a.cvSplitLeaf(c, p, id, tr, body) },
 		store:   func() { a.cvSplitSet(a.cvs.trees) },
@@ -913,9 +915,13 @@ func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, t
 // threads (cvSplitHost) and herdr's chats (hdc_split.go) share it.
 type splitFrame struct {
 	current string
-	key     func(id string) any
-	leaf    func(c *ui.Context, p *theme.Palette, id string, topRight bool)
-	store   func()
+	// lift is how far the host reaches up past the header's hairline;
+	// dividers at the top start under it rather than poke through it.
+	lift  float32
+	top   bool // the branch being built touches the host's top
+	key   func(id string) any
+	leaf  func(c *ui.Context, p *theme.Palette, id string, topRight bool)
+	store func()
 }
 
 // splitBranch builds b for f (cvSplitBranch).
@@ -962,6 +968,11 @@ func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, top
 		b.drag, b.live = 0, nil
 	}
 	n := end - start
+	top := f.top
+	var liftTop float32
+	if top {
+		liftTop = f.lift
+	}
 	box.Children(func() {
 		var lines [cvSplitMaxVisible]ui.Element
 		for k := range n {
@@ -969,7 +980,9 @@ func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, top
 			if k > 0 {
 				line := ui.Box(c).Shrink(0)
 				if row {
-					line.Width(0.8125).FillHeight()
+					// Stretched by the row (not FillHeight), so a top
+					// margin shortens it rather than pushing it down.
+					line.Width(0.8125).Margin(liftTop, 0, 0, 0)
 				} else {
 					line.Height(0.8125).FillWidth()
 				}
@@ -989,7 +1002,9 @@ func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, top
 			}
 			cell.Children(func() {
 				if ch.br != nil {
+					f.top = top && (row || k == 0)
 					a.splitBranch(c, p, ch.br, tr, f)
+					f.top = top
 				} else {
 					f.leaf(c, p, ch.id, tr)
 				}
@@ -1003,7 +1018,7 @@ func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, top
 			hit := ui.Box(c).Absolute()
 			off := float32(k-1)*0.8125 - 3.25
 			if row {
-				hit.Top(0).Bottom(0).LeftPercent(float32(cum*100)).Width(0.8125+6.5).Translate(off, 0).Cursor(ui.CursorResizeColumn)
+				hit.Top(liftTop).Bottom(0).LeftPercent(float32(cum*100)).Width(0.8125+6.5).Translate(off, 0).Cursor(ui.CursorResizeColumn)
 			} else {
 				hit.Left(0).Right(0).TopPercent(float32(cum*100)).Height(0.8125+6.5).Translate(0, off).Cursor(ui.CursorResizeRow)
 			}
