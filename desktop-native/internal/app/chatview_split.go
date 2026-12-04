@@ -899,14 +899,15 @@ func (a *App) cvSplitForget(tree *cvSplitBranch) {
 // a divider between each pair. When more children than fit along the axis
 // (MIN_PANE_PX each), only as many as fit show, the routed one among them.
 func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, topRight bool, body func(ts *threadState)) {
-	a.splitBranch(c, p, b, topRight, &splitFrame{
+	f := &splitFrame{
 		current: a.current,
 		lift:    cvSplitLift,
 		top:     true,
 		key:     func(id string) any { return a.cvSplitPaneOf(id) },
-		leaf:    func(c *ui.Context, p *theme.Palette, id string, tr bool) { a.cvSplitLeaf(c, p, id, tr, body) },
 		store:   func() { a.cvSplitSet(a.cvs.trees) },
-	})
+	}
+	f.leaf = func(c *ui.Context, p *theme.Palette, id string, tr bool) { a.cvSplitLeaf(c, p, id, tr, f.top, body) }
+	a.splitBranch(c, p, b, topRight, f)
 }
 
 // splitFrame is what a split host hands splitBranch: the pane routed to
@@ -918,7 +919,7 @@ type splitFrame struct {
 	// lift is how far the host reaches up past the header's hairline;
 	// dividers at the top start under it rather than poke through it.
 	lift  float32
-	top   bool // the branch being built touches the host's top
+	top   bool // the branch or leaf being built touches the host's top
 	key   func(id string) any
 	leaf  func(c *ui.Context, p *theme.Palette, id string, topRight bool)
 	store func()
@@ -1001,13 +1002,13 @@ func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, top
 				cell.FillWidth().MinHeight(0)
 			}
 			cell.Children(func() {
+				f.top = top && (row || k == 0)
 				if ch.br != nil {
-					f.top = top && (row || k == 0)
 					a.splitBranch(c, p, ch.br, tr, f)
-					f.top = top
 				} else {
 					f.leaf(c, p, ch.id, tr)
 				}
+				f.top = top
 			})
 		}
 		// The dividers' hit areas, wider than the hairlines they draw and
@@ -1091,7 +1092,9 @@ func cvSplitSettle(b *cvSplitBranch, start, end int, settled []float64) bool {
 
 // cvSplitLeaf is renderLeaf: the routed thread renders as the window's
 // own conversation; any other as a split pane under its slim title row.
-func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail bool, body func(ts *threadState)) {
+// atTop is whether the pane touches the host's top, which reaches up past
+// the header's hairline: a side pane's title row then starts under it.
+func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail, atTop bool, body func(ts *threadState)) {
 	if id == a.current {
 		ui.Column(c).Fill().Padding(cvSplitLift, 0, 0, 0).Children(func() { body(a.state(a.current)) })
 		return
@@ -1118,7 +1121,11 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail 
 		}
 	}
 	// SecondaryPaneFrame.
-	ui.Column(c).Fill().Children(func() {
+	var lift float32
+	if atTop {
+		lift = cvSplitLift
+	}
+	ui.Column(c).Fill().Padding(lift, 0, 0, 0).Children(func() {
 		// A pane under the floating artifact rail steps its close control
 		// left of that strip (pr-12) instead of hiding beneath it.
 		pr := float32(6.5)
