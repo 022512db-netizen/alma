@@ -26,6 +26,8 @@ type sbPersonal struct {
 	stale bool // personal_state_changed: read it again
 	ti    int  // its index in a.threads while it shows, else -1
 
+	mascot *mascotState // her figure on the card (mascot.go)
+
 	cached bool          // the last known main thread was read from disk
 	retry  time.Duration // the wait before reading it again after a failed read
 
@@ -174,8 +176,10 @@ func persMainCachePut(base, id string) {
 	_ = os.WriteFile(p, b, 0o644)
 }
 
-// sbPersonalCard is the card: Alma's face and name, the working spinner
-// or the unread dot at its end; picked, hovered and pressed as a row is.
+// sbPersonalCard is the card: Alma herself, alive (mascot.go), centred and
+// two title lines tall, with no name beside her, as the phones show her
+// (Discord: Alex); the working spinner or the unread dot at its end;
+// picked, hovered and pressed as a row is.
 func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ti := a.sb.pers.ti
 	if ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != a.sb.pers.id {
@@ -185,8 +189,8 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	active := a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
 	name := persName()
-	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(6.5, 8.125).Gap(8.125).AlignItems(ui.Center).
-		Margin(0, 0, 6.5, 0).Border(1, p.Border.Alpha(.5)).Label(name)
+	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(6.5, 8.125).AlignItems(ui.Center).Justify(ui.Center).
+		Margin(0, 0, 6.5, 0).Border(1, p.Border.Alpha(.5)).Label(name).Tooltip(name)
 	switch {
 	case active:
 		card.Background(p.Secondary)
@@ -196,21 +200,18 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 		card.Background(p.Muted.Alpha(0.3))
 	}
 	card.Transition(colorFade(rowDuration))
-	fg := p.SidebarForeground
-	if active {
-		fg = p.SecondaryFg
-	}
-	hdsBitmaps()
+	working := a.generating[id]
 	card.Children(func() {
-		if icon := hdsAlmaIcon(); icon != nil {
-			ui.Image(c, icon).Size(22, 22).Radius(6.5).Shrink(0)
-		}
-		ui.Text(c, name).Grow(1).TextAlign(ui.Start).MaxLines(1).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(fg)
+		a.sbMascot(c, p, working)
 		switch {
-		case a.generating[id]:
-			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).MarginEnd(1.625)
+		case working:
+			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
+				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
+			})
 		case a.unread[id] && !active:
-			ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).MarginEnd(1.625).Tooltip(a.ux26DotTip(id))
+			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
+			})
 		}
 	})
 	if card.RightClicked() {
@@ -221,4 +222,56 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	if card.Clicked() && !active {
 		a.ux21OpenRow(id)
 	}
+}
+
+// sbMascotSize is her disc on the card: two lines of a row's title.
+const sbMascotSize = 2 * textSm * lhSm * 1.05
+
+// sbMascot draws her, moving at a calm rate while the window has focus
+// and only to finish a blink or a glance behind other apps; held still
+// when the system asks for less motion. Without her art, the app icon.
+func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool) {
+	if !mascotLoad() {
+		hdsBitmaps()
+		if icon := hdsAlmaIcon(); icon != nil {
+			ui.Image(c, icon).Size(sbMascotSize, sbMascotSize).Radius(sbMascotSize / 2).Shrink(0)
+		}
+		return
+	}
+	m := a.sb.pers.mascot
+	now := c.Now()
+	if m == nil {
+		m = newMascotState(now)
+		a.sb.pers.mascot = m
+	}
+	m.setWorking(working, now)
+	still := c.Preferences().ReduceMotion
+	focused := c.WindowFocused()
+	disc := mascotDisc(p)
+	ui.Box(c.Key("sbMascot")).Size(sbMascotSize, sbMascotSize).Shrink(0).PassThrough().Draw(func(pt *ui.Painter, r ui.Rect) {
+		if !still {
+			m.advance(pt.Now())
+		}
+		m.paint(pt, r, disc)
+		switch {
+		case still:
+		case focused || !m.settled():
+			pt.AnimationFrameRate(mascotFPS)
+		default:
+			pt.After(m.untilNext(pt.Now()))
+		}
+	})
+}
+
+// mascotFPS is her frame rate: her motion is slow and small, so a calm
+// rate looks as smooth as the display's.
+const mascotFPS = 30
+
+// mascotDisc is the soft disc behind her, as the phones' (Theme.Personal
+// .mascotDisc): grey, so her white line art never runs into the page.
+func mascotDisc(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#2d2d33")
+	}
+	return ui.Hex("#e9e9ee")
 }
