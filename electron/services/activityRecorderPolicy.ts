@@ -26,7 +26,10 @@ export function isWaylandSession(env: Record<string, string | undefined> = proce
  * system dialog instead of grabbing the screen silently.
  */
 export function screenCaptureWouldPrompt(platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env): boolean {
-    return platform === 'linux' && isWaylandSession(env);
+    // Hyprland and Sway grab through grim (wlr-screencopy), which asks
+    // nothing (screen-linux.ts wlrootsCompositor; Discord: Alex).
+    const wlroots = !!env.WAYLAND_DISPLAY && !!(env.HYPRLAND_INSTANCE_SIGNATURE || env.SWAYSOCK);
+    return platform === 'linux' && isWaylandSession(env) && !wlroots;
 }
 
 /**

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./headless/electron-shim', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: {} }));
 
-const { jpegSize, matchOutputs, parseHyprMonitors, parseSwayOutputs, wtypeKey, xdotoolKey } = await import('./screen-linux');
+const { jpegSize, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, wlrootsCompositor, wtypeKey, xdotoolKey } =
+    await import('./screen-linux');
 
 describe('xdotoolKey', () => {
     it('speaks the helper combos as X keysyms', () => {
@@ -402,5 +403,53 @@ describe('workspaces (Hyprland, Sway)', async () => {
         ]);
         expect(swayWorkspaceArgs('2:web')).toEqual(['workspace', '"2:web"']);
         expect(swayWorkspaceArgs('a "b"')).toEqual(['workspace', '"a \\"b\\""']);
+    });
+});
+
+describe('the focused window on wlroots (activity recorder, Discord: Alex)', () => {
+    it('knows Hyprland and Sway only in their Wayland session', () => {
+        expect(wlrootsCompositor({ WAYLAND_DISPLAY: 'wayland-1', HYPRLAND_INSTANCE_SIGNATURE: 'x' })).toBe('hyprland');
+        expect(wlrootsCompositor({ WAYLAND_DISPLAY: 'wayland-1', SWAYSOCK: '/s' })).toBe('sway');
+        expect(wlrootsCompositor({ WAYLAND_DISPLAY: 'wayland-0' })).toBeNull();
+        expect(wlrootsCompositor({ HYPRLAND_INSTANCE_SIGNATURE: 'x' })).toBeNull();
+    });
+
+    it('reads hyprctl -j activewindow', () => {
+        const json = JSON.stringify({ address: '0x5', class: 'firefox', initialClass: 'firefox', title: 'Alma — Mozilla Firefox', pid: 42 });
+        expect(parseHyprActiveWindow(json)).toEqual({ appName: 'firefox', title: 'Alma — Mozilla Firefox' });
+        expect(parseHyprActiveWindow('{}')).toBeNull();
+        expect(parseHyprActiveWindow(JSON.stringify({ class: '', initialClass: 'kitty', title: 'nvim' }))).toEqual({ appName: 'kitty', title: 'nvim' });
+    });
+
+    it('finds the focused window in the sway tree, tiled or floating', () => {
+        const tree = (focused: object) =>
+            JSON.stringify({
+                type: 'root',
+                focused: false,
+                nodes: [
+                    {
+                        type: 'output',
+                        nodes: [
+                            {
+                                type: 'workspace',
+                                focused: false,
+                                nodes: [{ type: 'con', focused: false, app_id: 'foot', name: 'zsh' }],
+                                floating_nodes: [focused],
+                            },
+                        ],
+                    },
+                ],
+            });
+        expect(parseSwayFocused(tree({ type: 'floating_con', focused: true, app_id: 'org.gnome.Nautilus', name: 'Home' }))).toEqual({
+            appName: 'org.gnome.Nautilus',
+            title: 'Home',
+        });
+        // XWayland windows have no app_id, only their X class.
+        expect(parseSwayFocused(tree({ focused: true, app_id: null, window_properties: { class: 'Steam' }, name: 'Steam' }))).toEqual({
+            appName: 'Steam',
+            title: 'Steam',
+        });
+        // An empty workspace has focus: no window.
+        expect(parseSwayFocused(JSON.stringify({ focused: false, nodes: [{ type: 'workspace', focused: true, name: '2', nodes: [] }] }))).toBeNull();
     });
 });

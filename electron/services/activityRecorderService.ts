@@ -27,6 +27,7 @@
 import { execFile, spawn, ChildProcess } from 'child_process';
 import { desktopCapturer, nativeImage, powerMonitor, screen as electronScreen } from '../headless/electron-shim';
 import { hasNativeHost, nativeScreenShot } from '../window-capture-native-host';
+import { wlrootsActiveWindow, wlrootsCompositor, wlrootsScreenShot } from '../screen-linux';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -1264,6 +1265,9 @@ export class ActivityRecorderService {
                 console.warn('[ActivityRecorder] native capture unavailable, falling back to desktopCapturer:', err instanceof Error ? err.message : err);
             }
         }
+        if (process.platform === 'linux' && wlrootsCompositor()) {
+            return this.captureViaGrim(opts);
+        }
         if ((process.platform === 'win32' || process.platform === 'linux') && this.config.captureFormat === 'jpg' && hasNativeHost()) {
             return this.captureViaNativeHost(opts);
         }
@@ -1293,6 +1297,33 @@ export class ActivityRecorderService {
     }
 
     private hostCaptureLogged = false;
+
+    /** Hyprland/Sway: grim's JPEG of the focused monitor. The X11 grab the
+     *  native app does elsewhere on Linux sees no Wayland window, and
+     *  desktopCapturer would open the portal's picker for every frame
+     *  (Discord: Alex). */
+    private async captureViaGrim(opts: { compareOnly?: boolean }): Promise<{ image: Electron.NativeImage; jpegPath: string | null }> {
+        const maxLongEdge = opts.compareOnly ? Math.max(CMP_SIZE.width, CMP_SIZE.height) : FULL_CAPTURE_MAX_LONG_EDGE;
+        const quality = opts.compareOnly ? 0.4 : Math.max(0.1, Math.min(1, this.config.jpegQuality / 100));
+        const buf = await wlrootsScreenShot({ maxLongEdge, quality });
+        // The monitor is asleep: an empty frame, which the caller skips.
+        if (!buf) return { image: nativeImage.createEmpty(), jpegPath: null };
+        const image = nativeImage.createFromBuffer(buf);
+        if (image.isEmpty()) throw new Error('grim gave a picture that did not decode');
+        if (!this.grimCaptureLogged) {
+            this.grimCaptureLogged = true;
+            console.log('[ActivityRecorder] capturing through grim');
+        }
+        // PNG snapshots re-encode from the image; only JPEG keeps grim's bytes.
+        if (opts.compareOnly || this.config.captureFormat !== 'jpg') return { image, jpegPath: null };
+        const dir = this.captureTmpDir();
+        await fs.promises.mkdir(dir, { recursive: true });
+        const outPath = path.join(dir, `cap-${randomUUID().slice(0, 8)}.jpg`);
+        await fs.promises.writeFile(outPath, buf);
+        return { image, jpegPath: outPath };
+    }
+
+    private grimCaptureLogged = false;
 
     private shouldTryNativeCapture(): boolean {
         if (this.useNativeCapture === false) return false;
@@ -1462,6 +1493,26 @@ export class ActivityRecorderService {
                         resolve();
                     }
                 );
+            });
+        }
+        if (process.platform === 'linux' && wlrootsCompositor()) {
+            // xdotool sees only XWayland windows here.
+            return wlrootsActiveWindow().then(w => {
+                if (!w) return;
+                if (w.appName !== this.frontmost.appName) {
+                    this.onFrontmostChanged({ appName: w.appName, bundleId: w.appName });
+                }
+                // The compositor names the title too: the analyzer's title
+                // stream, as the macOS window poll gives it.
+                const prev = this.lastWindowTitle;
+                if (!w.title || !this.currentSession || (prev && prev.app === w.appName && prev.title === w.title)) return;
+                this.store.insertEvent(this.currentSession.id, {
+                    timestamp: Date.now(),
+                    kind: 'window_title',
+                    appName: w.appName,
+                    data: { title: w.title, bundleId: w.appName, source: 'window' },
+                });
+                this.lastWindowTitle = { app: w.appName, title: w.title };
             });
         }
         if (process.platform === 'linux') {

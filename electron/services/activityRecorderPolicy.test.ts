@@ -42,6 +42,15 @@ describe('screenCaptureWouldPrompt', () => {
         expect(screenCaptureWouldPrompt('darwin', { XDG_SESSION_TYPE: 'wayland' })).toBe(false);
         expect(screenCaptureWouldPrompt('win32', {})).toBe(false);
     });
+
+    it('grabs silently on Hyprland and Sway (grim), not on GNOME or KDE', () => {
+        const wl = { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-1' };
+        expect(screenCaptureWouldPrompt('linux', { ...wl, HYPRLAND_INSTANCE_SIGNATURE: 'abc' })).toBe(false);
+        expect(screenCaptureWouldPrompt('linux', { ...wl, SWAYSOCK: '/run/user/1000/sway.sock' })).toBe(false);
+        expect(screenCaptureWouldPrompt('linux', { ...wl, XDG_CURRENT_DESKTOP: 'GNOME' })).toBe(true);
+        // A leftover signature without a Wayland display is not Hyprland's session.
+        expect(screenCaptureWouldPrompt('linux', { XDG_SESSION_TYPE: 'wayland', HYPRLAND_INSTANCE_SIGNATURE: 'abc' })).toBe(true);
+    });
 });
 
 describe('shouldAutoStartActivityRecorder', () => {

@@ -468,6 +468,92 @@ function compositorOutputs(): Promise<CompositorOutput[] | null> {
     return Promise.resolve(null);
 }
 
+/**
+ * Hyprland or Sway in a Wayland session: grim (wlr-screencopy) grabs the
+ * screen and the compositor's IPC names the focused window, neither asking
+ * at the computer. The activity recorder used X11 for both there, which
+ * sees no Wayland window (Discord: Alex).
+ */
+export function wlrootsCompositor(env: Record<string, string | undefined> = process.env): 'hyprland' | 'sway' | null {
+    if (!env.WAYLAND_DISPLAY) return null;
+    if (env.HYPRLAND_INSTANCE_SIGNATURE) return 'hyprland';
+    if (env.SWAYSOCK) return 'sway';
+    return null;
+}
+
+/** The focused window as the compositor names it: its app (class / app_id) and title. */
+export interface ActiveWindow {
+    appName: string;
+    title: string;
+}
+
+/** `hyprctl -j activewindow`; `{}` when nothing has focus. */
+export function parseHyprActiveWindow(json: string): ActiveWindow | null {
+    const w: unknown = JSON.parse(json);
+    if (!w || typeof w !== 'object') return null;
+    const { class: cls, initialClass, title } = w as Record<string, unknown>;
+    const app = typeof cls === 'string' && cls ? cls : typeof initialClass === 'string' ? initialClass : '';
+    const t = typeof title === 'string' ? title : '';
+    if (!app && !t) return null;
+    return { appName: app || t, title: t };
+}
+
+/** `swaymsg -r -t get_tree`: the focused node, when it is a window (not a workspace or output). */
+export function parseSwayFocused(json: string): ActiveWindow | null {
+    type Node = { focused?: boolean; nodes?: Node[]; floating_nodes?: Node[]; app_id?: unknown; name?: unknown; window_properties?: { class?: unknown } };
+    const find = (n: Node | null | undefined): Node | null => {
+        if (!n || typeof n !== 'object') return null;
+        if (n.focused === true) return n;
+        for (const c of [...(Array.isArray(n.nodes) ? n.nodes : []), ...(Array.isArray(n.floating_nodes) ? n.floating_nodes : [])]) {
+            const f = find(c);
+            if (f) return f;
+        }
+        return null;
+    };
+    const n = find(JSON.parse(json));
+    if (!n) return null;
+    const app = typeof n.app_id === 'string' && n.app_id ? n.app_id : typeof n.window_properties?.class === 'string' ? n.window_properties.class : '';
+    if (!app) return null;
+    return { appName: app, title: typeof n.name === 'string' ? n.name : '' };
+}
+
+/** The focused window on Hyprland or Sway; null when unknown or nothing has focus. */
+export async function wlrootsActiveWindow(env: Record<string, string | undefined> = process.env): Promise<ActiveWindow | null> {
+    const which = wlrootsCompositor(env);
+    const [tool, args, parse] =
+        which === 'hyprland'
+            ? (['hyprctl', ['-j', 'activewindow'], parseHyprActiveWindow] as const)
+            : which === 'sway'
+              ? (['swaymsg', ['-r', '-t', 'get_tree'], parseSwayFocused] as const)
+              : [null, null, null];
+    if (!tool) return null;
+    const out = await readTool(tool, [...args]);
+    if (out === null) return null;
+    try {
+        return parse(out);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * A JPEG of the focused monitor through grim, its long edge at most
+ * `maxLongEdge`. Null while that monitor is asleep (DPMS): grim would only
+ * hang on it, and nobody is looking at it.
+ */
+export async function wlrootsScreenShot(opts: { maxLongEdge: number; quality: number }): Promise<Buffer | null> {
+    const outputs = await compositorOutputs();
+    const o = outputs?.find(x => x.focused) ?? outputs?.[0];
+    if (o?.dpms === false) return null;
+    const args = ['-t', 'jpeg', '-q', String(Math.round(Math.max(0.1, Math.min(1, opts.quality)) * 100))];
+    if (o && o.width > 0 && o.height > 0) {
+        const s = Math.min(2, opts.maxLongEdge / Math.max(o.width, o.height));
+        args.push('-s', s.toFixed(3), '-o', o.name);
+    }
+    args.push('-');
+    return run('grim', args, { buffer: true, timeoutMs: GRIM_TIMEOUT_MS });
+}
+
 /** The workspaces on the monitor showing `displayId` (the focused one when unknown), on Hyprland or Sway. */
 export async function linuxWorkspaces(displayId?: number): Promise<ScreenWorkspace[] | null> {
     const hypr = !!process.env.HYPRLAND_INSTANCE_SIGNATURE;
