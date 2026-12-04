@@ -588,7 +588,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         var attempt = 0
         while (true) {
             try {
-                return dial(url, TunnelRoute.Relay, RELAY_HANDSHAKE_TIMEOUT, null)
+                val started = now()
+                // The round trip a slow relay shows up in (Discord: starryard:
+                // behind a Cloudflare proxy, every chat opened slowly).
+                return dial(url, TunnelRoute.Relay, RELAY_HANDSHAKE_TIMEOUT, null).also {
+                    Log.relay.info("route: relay ${url.host}${if (url.port > 0) ":${url.port}" else ""} in ${now() - started}ms (rtt ${it.rttMs}ms)")
+                }
             } catch (e: DialError.Unreachable) {
                 if (epoch != myEpoch || !currentCoroutineContext().isActive) throw RelayDialFailure.Cancelled()
                 onFailure()
@@ -855,7 +860,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private fun describeError(e: Throwable): String = when (e) {
         is DialError.Unreachable -> "unreachable (status ${e.status ?: "none"}): ${e.cause?.message}"
         is DialError.Failed -> e.message ?: "failed"
-        else -> e.message ?: e.javaClass.simpleName
+        else -> e.message?.takeIf { it.isNotBlank() } ?: WsLink.describe(e)
     }
 
     /** Open `url` and run the handshake over it, relay or direct alike.
