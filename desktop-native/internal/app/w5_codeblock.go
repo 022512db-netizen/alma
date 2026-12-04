@@ -33,7 +33,18 @@ func (a *App) w5CodeBlock(c *ui.Context, b *markdown.CodeBlockView) bool {
 	if a.mdDark {
 		p = paletteDark
 	}
-	return a.w5CodeBlockOn(c, b, p, p.Background)
+	return a.w5CodeBlockOn(c, b, p, a.w5Page(p))
+}
+
+// w5Page is the colour a reply's code block lies on: the pane's, which in
+// the light look is the conversation's white canvas, not the grey window
+// paletteLight.Background names. Worked out over the grey, the copy
+// button's patch showed as a darker square on the white page.
+func (a *App) w5Page(p *theme.Palette) ui.Color {
+	if a.mdPal != nil {
+		return canvasPalette(a.mdPal).Background
+	}
+	return canvasPalette(p).Background
 }
 
 // w5CodeBlockOn builds b over bg: the page in a reply, the bubble in a
@@ -90,11 +101,17 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 	lane.Children(func() {
 		// 5px in from the corner, over the block's own surface, which
 		// hides any code running under it.
-		wrap := ui.Row(c).Margin(5, 5, 0, 0).Padding(1, 1, 1, 8).Gap(4).AlignItems(ui.Center)
+		wrap := ui.Row(c).Margin(5, 5, 0, 0).Padding(1).Gap(4).AlignItems(ui.Center)
 		if tall {
 			wrap.Sticky(6)
 		}
 		stuck := tall && wrap.Bounds().Y > col.Bounds().Y+5.5
+		// 8px before the language label; with no label the button sits in
+		// the middle of its patch (it sat 3.5px right of the middle).
+		lang := b.Language != "" && !stuck
+		if lang {
+			wrap.PaddingStart(8)
+		}
 		g := ghostIcon{w: 22, radius: radiusSm, icon: 12.5, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.MutedForeground.Alpha(.1)}
 		if stuck {
 			g.hoverBg = surface.Alpha(0)
@@ -109,7 +126,7 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 		op = wrap.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.25, .1, .25, 1))
 		wrap.Opacity(op)
 		wrap.Children(func() {
-			if b.Language != "" && !stuck {
+			if lang {
 				ui.Text(c, b.Language).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 			}
 			btn := g.build(c, p, icon, label)

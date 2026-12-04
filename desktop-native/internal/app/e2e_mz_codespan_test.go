@@ -45,6 +45,43 @@ func TestE2EMzCodeSpan(t *testing.T) {
 		tt.Move(1076, 164)
 		tt.Advance(400 * time.Millisecond)
 		shot(t, tt, scheme+"-codehover")
+		// The reply's fence hovered: its copy button's patch is the
+		// block's own colour on the white canvas, not a darker square
+		// worked out over the grey window, and the button sits in its
+		// middle.
+		btns := tt.FindAll("Copy code")
+		if len(btns) == 0 {
+			t.Fatal("no Copy code button")
+		}
+		btn := btns[0]
+		for _, r := range btns[1:] {
+			if r.Y > btn.Y {
+				btn = r
+			}
+		}
+		tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+		tt.Advance(400 * time.Millisecond)
+		shot(t, tt, scheme+"-replycodehover")
+		img := tt.Image()
+		px := func(x, y float32) [3]int {
+			r, g, b, _ := img.At(int(x*2), int(y*2)).RGBA()
+			return [3]int{int(r >> 8), int(g >> 8), int(b >> 8)}
+		}
+		near := func(a, b [3]int) bool {
+			for i := range a {
+				if d := a[i] - b[i]; d > 2 || d < -2 {
+					return false
+				}
+			}
+			return true
+		}
+		cy := btn.Y + btn.H/2
+		block := px(btn.X-14, cy)
+		for _, x := range []float32{btn.X - .75, btn.X + btn.W + .75} {
+			if got := px(x, cy); !near(got, block) {
+				t.Errorf("%s: patch beside the copy button is %v, the block %v", scheme, got, block)
+			}
+		}
 	}
 	if got := a.mzUserSource(u, ask); got != mzBreaks(mzBlockEnds(ask)) {
 		t.Logf("source: %q", got)

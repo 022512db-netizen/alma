@@ -210,6 +210,7 @@ type App struct {
 
 	incognito bool
 	mdDark    bool
+	mdPal     *theme.Palette // the palette the window's Markdown was last themed for (w5_codeblock.go)
 	msgUI     msgUIState
 	msgPend   *msgPendState
 	copiedAt  map[string]time.Time

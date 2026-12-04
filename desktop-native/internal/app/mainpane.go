@@ -573,6 +573,7 @@ func (a *App) versionNav(c *ui.Context, p *theme.Palette, ts *threadState, m *ap
 // applyMarkdownTheme styles assistant Markdown as the Electron renderer:
 // 13px at 1.6, Ioskeley Mono code, shiki one-light / one-dark-pro.
 func (a *App) applyMarkdownTheme(p *theme.Palette) {
+	a.mdPal = p
 	if a.w2MdSchemeStale(p) {
 		a.md.Theme = nil
 	}
