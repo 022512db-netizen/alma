@@ -2058,6 +2058,8 @@
         },
         "rtk": {
             "title": "トークン節約",
+            "enable": "RTK でコマンド出力を圧縮",
+            "enableDesc": "オフ：コマンドはそのまま実行され、出力は全文モデルに返ります",
             "overview": "RTK 圧縮概要",
             "overviewDesc": "RTK コマンド出力圧縮によるトークン節約統計",
             "tokensSaved": "節約トークン",

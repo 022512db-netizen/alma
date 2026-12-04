@@ -387,6 +387,7 @@ var settingsDefaults = map[string]any{
 	"general.installAgentSkills":       true, // electron/herdr/send-skill.ts: default on
 	"general.herdrEnabled":             true, // hds_off.go: default on
 	"general.almaEnabled":              true, // hds_off.go: default on
+	"advanced.rtkEnabled":              true, // settings_rtk.go: electron/tools/rtkBridge.ts, default on
 }
 
 // saveSettings writes the changed top-level sections back, and the main

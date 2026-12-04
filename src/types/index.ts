@@ -199,6 +199,8 @@ export interface AppSettings {
         customJs?: string;
         /** Programmatic Tool Calling: let any model orchestrate tools via the run_script sandbox. Defaults to true. */
         programmaticToolCalling?: boolean;
+        /** RTK: compress supported Bash commands' output with the bundled rtk CLI. Defaults to true. */
+        rtkEnabled?: boolean;
     };
 
     // Keybinding settings

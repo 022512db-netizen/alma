@@ -115,6 +115,18 @@ func rtkWhen(ts string) string {
 	return fxSysDayHM(t.Local(), false) // system locale (fx_sysdates.go)
 }
 
+// rtkSwitch turns RTK off and on (advanced.rtkEnabled, default on): off,
+// rtkBridge.ts rewrites no command and the model reads each one's full
+// output. (Discord: humorce)
+func (a *App) rtkSwitch(c *ui.Context, p *theme.Palette) {
+	T := i18n.T
+	sGroup(c.Key("rtk-switch"), p, "", func() {
+		a.sw.toggleRow(c, p, "settings-rtk-enabled", "advanced.rtkEnabled",
+			T("settings.rtk.enable", "Compress command output with RTK"),
+			T("settings.rtk.enableDesc", "Off: commands run as written and their full output goes back to the model"), false)
+	})
+}
+
 func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	st := pageState[rtkState](&a.sw, "rtkSavings")
@@ -124,6 +136,7 @@ func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 	if !st.rtkDone {
 		// isLoading: the centered spinner.
 		page.Children(func() {
+			a.rtkSwitch(c, p)
 			sgBlock(c, func() {
 				ui.Column(c).Height(sgLoadingH).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 					sp := ui.Box(c.Key("spin")).Size(26, 26).Radius(13).BorderWidth(0, 0, 1.625, 0).BorderColor(p.Primary).Margin(0, 0, sgStackY, 0)
@@ -138,6 +151,7 @@ func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 	stats := st.rtk
 	hasData := stats != nil && stats.Available && stats.Summary.TotalCommands > 0
 	page.Children(func() {
+		a.rtkSwitch(c, p)
 		if st.ptc != nil && st.ptc.Available {
 			a.rtkPtcCard(c, p, st.ptc)
 		}

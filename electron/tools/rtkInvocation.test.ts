@@ -48,6 +48,19 @@ describe('actual RTK packaged invocation contract', () => {
         expect(api.isRtkPrefixed(result)).toBe(true);
         expect(api.isRtkPrefixed('/Self App/Resources/rtk/not-rtk git status')).toBe(false);
     });
+    it('rewrites nothing and gives a Go turn no RTK config when Settings turns RTK off', async () => {
+        const api = await import('./rtkBridge');
+        api.setRtkEnabledCheck(() => false);
+        expect(api.maybeApplyRtk('git status')).toBe('git status');
+        expect(api.rtkNativeConfig()).toBeNull();
+        api.setRtkEnabledCheck(() => true);
+        expect(api.maybeApplyRtk('git status')).toBe("'/Self App/Resources/rtk/rtk' git status");
+        expect(api.rtkNativeConfig()?.prefix).toBe("'/Self App/Resources/rtk/rtk' ");
+        api.setRtkEnabledCheck(() => {
+            throw new Error('settings unreadable');
+        });
+        expect(api.maybeApplyRtk('git status')).toBe("'/Self App/Resources/rtk/rtk' git status");
+    });
     it('keeps environment assignments before the executable', async () => {
         const api = await import('./rtkBridge');
         const result = api.maybeApplyRtk('TASK_LABEL=value TASK_MODE=plain git status');

@@ -181,12 +181,32 @@ function getRtkInvocationPrefix(rtkDir: string): string | null {
 // ---------------------------------------------------------------------------
 
 /**
+ * Whether RTK is on: Settings → Token Savings → RTK
+ * (settings.advanced.rtkEnabled, default on). server.ts installs the check
+ * that reads the stored settings; off, no command is rewritten and a Go
+ * turn's native Bash gets no RTK config.
+ */
+let rtkEnabledCheck: () => boolean = () => true;
+
+export function setRtkEnabledCheck(check: () => boolean): void {
+    rtkEnabledCheck = check;
+}
+
+function rtkEnabled(): boolean {
+    try {
+        return rtkEnabledCheck();
+    } catch {
+        return true;
+    }
+}
+
+/**
  * If the command is a simple invocation of an RTK-supported tool and the RTK
  * binary is available, return the command prefixed with `rtk`.
  * Otherwise return the command unchanged.
  */
 export function maybeApplyRtk(command: string): string {
-    if (getWorkspaceHostId() !== null) return command;
+    if (getWorkspaceHostId() !== null || !rtkEnabled()) return command;
     const rtkDir = getRtkBinaryDir();
     if (!rtkDir) return command;
 
@@ -220,7 +240,7 @@ export function isRtkPrefixed(command: string): boolean {
  * no binary, a non-bash shell); Go then never rewrites a command.
  */
 export function rtkNativeConfig(): { prefix: string; dbPath: string } | null {
-    if (getWorkspaceHostId() !== null) return null;
+    if (getWorkspaceHostId() !== null || !rtkEnabled()) return null;
     if (getShellInfo().type !== 'bash') return null;
     const rtkDir = getRtkBinaryDir();
     if (!rtkDir) return null;

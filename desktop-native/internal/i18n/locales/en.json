@@ -2098,6 +2098,8 @@
         },
         "rtk": {
             "title": "Token Savings",
+            "enable": "Compress command output with RTK",
+            "enableDesc": "Off: commands run as written and their full output goes back to the model",
             "overview": "RTK Compression Overview",
             "overviewDesc": "Token savings from RTK command output compression",
             "tokensSaved": "Tokens Saved",

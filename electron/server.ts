@@ -263,7 +263,7 @@ import {
 } from './tools/bashStreamingContext';
 import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell } from './tools/shellManager';
 import { bashApprovalGate, detectAndPersistPRFromOutput } from './tools/bash'; // go-bridge(turns): native_bash.go
-import { rtkNativeConfig } from './tools/rtkBridge';
+import { rtkNativeConfig, setRtkEnabledCheck } from './tools/rtkBridge';
 import type {
     SubagentStreamPayload,
     SubagentMessageAddedPayload,
@@ -4546,6 +4546,12 @@ export class APIServer {
         this.port = port;
         this.app = express();
         recordRouteTable(this.app); // ALMA_NODE_ROUTE_TABLE only (route-table.ts)
+        // Settings → Token Savings → RTK: settings.advanced.rtkEnabled, default on.
+        setRtkEnabledCheck(() => {
+            const row = databaseService.getSettings();
+            if (!row?.settingsData) return true;
+            return JSON.parse(row.settingsData)?.advanced?.rtkEnabled !== false;
+        });
         const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
         this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
         this.attachmentsDir = path.join(userDataPath, 'attachments');

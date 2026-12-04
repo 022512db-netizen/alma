@@ -2097,6 +2097,8 @@
         },
         "rtk": {
             "title": "Token 节省",
+            "enable": "用 RTK 压缩命令输出",
+            "enableDesc": "关闭后命令按原样执行，完整输出交给模型",
             "overview": "RTK 压缩概览",
             "overviewDesc": "RTK 命令输出压缩节省的 Token 统计",
             "tokensSaved": "已节省 Token",
