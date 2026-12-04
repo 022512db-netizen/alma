@@ -228,6 +228,13 @@ fun ThreadsView(app: AppModel) {
             if (path.ids != home) path.set(home)
             return
         }
+        // herdr's list itself (All Computers, from the device menu): as
+        // the switch over the list opens it.
+        if (id == AgentRoute.HOME) {
+            val target = agentsPath(path.ids, overList = personalHome)
+            if (path.ids != target) path.set(target)
+            return
+        }
         val overAgents = id.startsWith(AgentRoute.PANE_PREFIX) || id == AgentRoute.SPACES || id == AgentRoute.ALL_AGENTS ||
             id == AgentRoute.BOARDS || id.startsWith(AgentRoute.BOARD_PREFIX)
         val target = if (overAgents) listOf(AgentRoute.HOME, id) else overList(id)

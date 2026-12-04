@@ -1258,10 +1258,14 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// The title: the space shown, else the computer the list is filtered to.
+    /// The title: the space shown, else the computers listed, as the chat
+    /// list's title names its computer (X: @Orz_C).
     private func title(_ snapshot: HerdrSnapshot) -> String {
         if let ws = current(snapshot) { return ws.label }
-        if workspaceID == nil, !computerFilter.isEmpty, let one = fleet?.single, app.agentComputers.count > 1 { return one.title }
+        if workspaceID == nil, app.agentComputers.count > 1 {
+            if !computerFilter.isEmpty, let one = fleet?.single { return one.title }
+            return String(localized: "All Computers")
+        }
         return String(localized: "Agents")
     }
 

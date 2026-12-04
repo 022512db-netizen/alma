@@ -85,6 +85,12 @@ struct ThreadsView: View {
             if path != [PersonalRoute.home] { path = [PersonalRoute.home] }
             return
         }
+        // herdr's list itself (All Computers, from the device menu): as
+        // the switch over the list opens it.
+        if id == AgentRoute.home {
+            path = Self.agentsPath(path, overList: personalHomeShown)
+            return
+        }
         // An agent's notification opens it over the agents list.
         // The agents' indexes, opened from the agents page's menu, too.
         let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents || id == AgentRoute.boards || id == AgentRoute.archived || id.hasPrefix(AgentRoute.archivedPrefix)

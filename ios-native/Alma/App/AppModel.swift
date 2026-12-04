@@ -1768,6 +1768,13 @@ extension AppModel {
         reasoningEffort = effort
     }
 
+    /// ALMA_DEV_HERDR_PAIRED=1: the stand-in Mac and its peers as paired
+    /// computers, so the device menu lists them.
+    func devSeedPairings(_ here: Pairing) {
+        pairing = here
+        pairings = [here] + devPeers
+    }
+
     func devUsePeer(_ pairing: Pairing, _ model: AgentsModel, snapshot: JSONValue?) {
         devPeers.append(pairing)
         if let snapshot { model.devShow(snapshot) }

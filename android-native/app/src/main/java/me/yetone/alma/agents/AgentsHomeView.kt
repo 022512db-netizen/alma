@@ -538,9 +538,10 @@ fun AgentsHomeView(workspaceID: String? = null) {
     val hour24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
 
     val computers = app.agentComputers
-    // The space shown, else the computer the list is filtered to.
+    // The space shown, else the computers listed, as the chat list's title
+    // names its computer (X: @Orz_C).
     val titleText = current(snapshot)?.label
-        ?: agents?.single?.title?.takeIf { workspaceID == null && computerFilter.isNotEmpty() && computers.size > 1 }
+        ?: (if (workspaceID == null && computers.size > 1) agents?.single?.title?.takeIf { computerFilter.isNotEmpty() } ?: "All Computers" else null)
         ?: "Agents"
     /** The list on screen is last time's while the computer isn't
      *  answering, and the title says so. */

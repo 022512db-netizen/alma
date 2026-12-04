@@ -65,6 +65,8 @@ struct DevHerdrSurface: View {
             }
             // …and on every space, whichever the last run picked.
             UserDefaults.standard.removeObject(forKey: MacScope.active("agents.workspace"))
+            // …and on every computer.
+            UserDefaults.standard.removeObject(forKey: "agents.computer")
             let env = ProcessInfo.processInfo.environment
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
@@ -79,6 +81,12 @@ struct DevHerdrSurface: View {
                 let peer = FakeHerdrBackend(reachable: !offline, snapshot: snapshot, name: name)
                 let link = PairingLink(target: URL(string: "https://peer\(i).local")!, e2e: false, code: "")
                 app.devUsePeer(Pairing(id: "dev-peer-\(i)", link: link, pairedAt: .now, name: name), AgentsModel(backend: peer), snapshot: offline ? snapshot : nil)
+            }
+            // ALMA_DEV_HERDR_PAIRED=1: the stand-in Mac ("Mac mini") and the
+            // peers as paired computers, for the device menu.
+            if env["ALMA_DEV_HERDR_PAIRED"] == "1" {
+                let link = PairingLink(target: URL(string: "https://here.local")!, e2e: false, code: "")
+                app.devSeedPairings(Pairing(id: "dev-here", link: link, pairedAt: .now, name: "Mac mini"))
             }
             if env["ALMA_DEV_HERDR_ARCHIVED"] == "open" { path = [AgentRoute.archived] }
             // ALMA_DEV_HERDR_ROUTE=<route>: that page open, e.g. herdr-ws:w1 (one space's chats).

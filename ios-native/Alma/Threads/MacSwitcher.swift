@@ -7,6 +7,7 @@ import SwiftUI
 
 struct MacSwitcherItems: View {
     @AppEnvironment private var app
+    @AppStorage("agents.computer") private var agentsComputer = ""
     let onAdd: () -> Void
 
     var body: some View {
@@ -23,6 +24,18 @@ struct MacSwitcherItems: View {
             }
         }
         .pickerStyle(.inline)
+        // Chats are each computer's own, but herdr lists every computer's
+        // agents as one: that list is a pick here too, not a detour through
+        // one computer's herdr page (X: @Orz_C).
+        if app.agentComputers.count > 1 {
+            Button {
+                Haptics.selection()
+                agentsComputer = ""
+                app.requestedThreadId = AgentRoute.home
+            } label: {
+                Label("All Computers", systemImage: "square.stack")
+            }
+        }
         Button(action: onAdd) { Label("Add a Device", systemImage: "plus") }
     }
 }

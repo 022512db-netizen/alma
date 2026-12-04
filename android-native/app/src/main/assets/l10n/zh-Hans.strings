@@ -51,6 +51,7 @@
 "All" = "全部";
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
+"All Computers" = "全部电脑";
 "All Spaces · %lld" = "全部空间 · %lld";
 "Archived · %lld" = "已归档 · %lld";
 "All kinds" = "全部类型";

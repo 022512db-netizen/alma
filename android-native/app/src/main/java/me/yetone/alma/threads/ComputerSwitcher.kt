@@ -22,13 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.RouteTitle
 import me.yetone.alma.design.*
 import me.yetone.alma.pairing.PairingView
+import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 
-/** The menu's rows: every computer, then Add a Device. */
+/** The menu's rows: every computer, All Computers (herdr's merged list,
+ *  when several computers have herdr), then Add a Device. */
 internal fun computerMenuItems(app: AppModel, add: () -> Unit): List<MenuItem> =
     app.pairings.map { p ->
         MenuItem(p.title, "desktopcomputer", checked = p.id == app.pairing?.id) {
@@ -37,7 +40,20 @@ internal fun computerMenuItems(app: AppModel, add: () -> Unit): List<MenuItem> =
                 app.switchTo(p.id)
             }
         }
-    } + MenuItem.Divider + MenuItem("Add a Device", "plus") { add() }
+    } + allComputersItem(app) + MenuItem.Divider + MenuItem("Add a Device", "plus") { add() }
+
+/** Chats are each computer's own, but herdr lists every computer's agents
+ *  as one: that list is a pick here too, not a detour through one
+ *  computer's herdr page (X: @Orz_C). */
+private fun allComputersItem(app: AppModel): List<MenuItem> =
+    if (app.agentComputers.size < 2) emptyList()
+    else listOf(
+        MenuItem("All Computers", "square.stack") {
+            Haptics.selection()
+            Defaults.set("agents.computer", "")
+            app.requestedThreadId = AgentRoute.HOME
+        },
+    )
 
 /** The bar's title. With more than one computer it names the one on screen. */
 @Composable
