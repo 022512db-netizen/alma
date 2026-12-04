@@ -1249,7 +1249,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** The pane moved to another session: the next load starts over. */
     private var mustReplace = true
     /** The session the items are from, as the computer said. */
-    private var session: String? = null
+    var session by mutableStateOf<String?>(null); private set
+    /** Every message sent in the session, oldest first, as the computer
+     *  lists them for the rail (`/api/herdr/chat/turns`); the loaded page
+     *  holds only the latest. Null: not known (a Mac too old to list them,
+     *  or the session changed since). */
+    var turns by mutableStateOf<List<HerdrChatTurn>?>(null); private set
 
     private var start by mutableStateOf(0L)
     private var end = 0L
@@ -1356,6 +1361,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 if (code != "read_failed") {
                     mustReplace = true
                     session = null
+                    turns = null
                     // The next session's first message shows on its own,
                     // not under the last session's talk.
                     if (items.isNotEmpty()) {
@@ -1379,7 +1385,10 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // (the link dropped while the pane moved on): merged, the new
             // session's page sat below the old one's whole talk.
             json?.get("session_id")?.string?.takeIf { it.isNotEmpty() }?.let { id ->
-                if (session != null && session != id) mustReplace = true
+                if (session != null && session != id) {
+                    mustReplace = true
+                    turns = null
+                }
                 session = id
             }
             // More arrived while the link was down than one page holds: the
@@ -1482,6 +1491,23 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
         }
         return false
+    }
+
+    /** Asks the computer for every message of the session ([turns]). A
+     *  Mac that doesn't list them (an error, or no such route) leaves the
+     *  rail to the loaded messages; a dropped link keeps what was known. */
+    suspend fun loadTurns(backend: Backend) {
+        val asked = session
+        val j = try {
+            backend.get("/api/herdr/chat/turns?pane=${queryEncode(paneID)}").json
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return
+        }
+        // Another session's list, read while the pane moved on.
+        if (session != asked) return
+        turns = j?.get("turns")?.array?.mapNotNull { HerdrChatTurn.from(it) }
     }
 
     suspend fun loadOlder(backend: Backend) {

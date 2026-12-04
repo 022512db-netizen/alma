@@ -87,8 +87,10 @@ data class TurnRailMark(val id: String, val text: String) {
 /**
  * The message being read, from where the list has its rows: the last one
  * whose top is above the upper part of the reading area; at the end, the
- * last one in view. [rowOf] gives a message's row in the list, [within] how
- * far down that row it starts (rows that hold more than one message).
+ * last one in view. [rowOf] gives a message's row in the list (null: not
+ * loaded, before every row), [within] how far down that row it starts (rows
+ * that hold more than one message). With none above the line, the one just
+ * before the first that has a row.
  */
 @Composable
 fun rememberTurnRailCurrent(
@@ -112,8 +114,12 @@ fun rememberTurnRailCurrent(
             val height = info.viewportEndOffset - info.afterContentPadding
             val line = if (atEnd) height else (height * 0.4f).toInt()
             var found: Int? = null
+            // The first message with a row: those before it aren't loaded
+            // (older pages of a herdr chat), so they're above what's read.
+            var firstPlaced: Int? = null
             for ((i, m) in ms.withIndex()) {
                 val row = currentRowOf(m.id) ?: continue
+                if (firstPlaced == null) firstPlaced = i
                 val top = when {
                     row < first -> Int.MIN_VALUE
                     row > last -> Int.MAX_VALUE
@@ -121,7 +127,7 @@ fun rememberTurnRailCurrent(
                 }
                 if (top <= line) found = i else break
             }
-            found ?: 0
+            found ?: maxOf(0, (firstPlaced ?: 0) - 1)
         }
     }
     return current

@@ -678,6 +678,9 @@ private fun AgentChatView(
         }
     }
     var insetHeight by remember { mutableIntStateOf(0) }
+    val endArrow = remember(pane.id) { AgentEndArrow() }
+    // Finding, the composer folds away, its chips and all.
+    SideEffect { endArrow.folded = find.open }
     val density = LocalDensity.current
     /** The question just answered from the banner, which goes at once: the
      *  agent moves on. It comes back if the agent still asks, with the next
@@ -916,6 +919,7 @@ private fun AgentChatView(
                     },
                     find = find,
                     onBlur = { runCatching { keyFocus.requestFocus() } },
+                    endArrow = endArrow,
                 )
             }
         }
@@ -1057,6 +1061,7 @@ private fun AgentChatView(
                     fileReference = fileQuote?.takeIf { it.kind != AgentFileQuote.Kind.Quote },
                     onFileReference = { onFileQuote(null) },
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
+                    endArrow = endArrow,
                 ) { message ->
                     if (pane.commandShowsOnScreen(message)) showScreen()
                     suggestion = null
@@ -1091,6 +1096,7 @@ private fun AgentTranscript(
     find: AgentFindState = remember { AgentFindState() },
     /** A tap on the conversation let go of the keyboard. */
     onBlur: () -> Unit = {},
+    endArrow: AgentEndArrow = remember { AgentEndArrow() },
 ) {
     val list = rememberLazyListState()
     val computer = LocalHerdrComputer.current
@@ -1112,6 +1118,7 @@ private fun AgentTranscript(
     val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
+    val groupsOf = model.items
     // Messages sent while the agent was idle and not yet in the transcript:
     // each starts the next turn (AgentChatGroup.turn).
     var turnOpeners by remember { mutableStateOf(emptySet<String>()) }
@@ -1445,20 +1452,25 @@ private fun AgentTranscript(
         }
     }
 
-    // The messages the reader sent, a tick each at the right edge.
-    val railMarks = remember(model.items, model.sending) {
-        val listed = model.items.mapTo(HashSet()) { it.id }
-        (model.items + model.sending.filter { it.id !in listed })
-            .filter { it.kind == HerdrChatItem.Kind.User }
-            .map { me.yetone.alma.chat.TurnRailMark.of(it.id, it.text.orEmpty()) }
+    // Every message sent in the session, a tick each at the right edge:
+    // the computer lists them all, the loaded page holding only the latest.
+    // Asked again when the session changes or a message comes in.
+    val newestSent = model.items.lastOrNull { it.kind == HerdrChatItem.Kind.User }?.id
+    LaunchedEffect(app.connectionGeneration, model.session, newestSent) {
+        val backend = app.backend(computer) ?: return@LaunchedEffect
+        model.loadTurns(backend)
     }
-    /** The list row of a sent message: its own group, or its row among those being sent. */
+    val railMarks = remember(model.turns, model.items, model.sending) { AgentRail.marks(model.turns, model.items, model.sending) }
+    /** The list row of a sent message: its own group, or its row among
+     *  those being sent; null while it's on a page not loaded. Read from
+     *  the model as it is now, for a jump that loads pages on the way. */
     fun railRow(id: String): Int? {
         val older = if (model.hasOlder) 1 else 0
-        val g = groups.indexOfFirst { it.id == id }
+        val gs = if (model.items === groupsOf) groups else AgentChatGroup.grouping(model.items)
+        val g = gs.indexOfFirst { it.id == id }
         if (g >= 0) return g + older
         val s = model.sending.indexOfFirst { it.id == id }
-        return if (s >= 0) older + groups.size + s else null
+        return if (s >= 0) older + gs.size + s else null
     }
     val railCurrent = me.yetone.alma.chat.rememberTurnRailCurrent(list, railMarks, ::railRow)
     me.yetone.alma.chat.TurnRail(
@@ -1466,9 +1478,21 @@ private fun AgentTranscript(
         railCurrent,
         Modifier.padding(top = top, bottom = inset),
     ) { id ->
-        val row = railRow(id) ?: return@TurnRail
         following = false
         scope.launch {
+            // A message on an earlier page: those load first, the row being
+            // read staying put, until it's there.
+            var row = railRow(id)
+            var pages = 0
+            while (row == null && model.hasOlder && pages < 40) {
+                val had = model.items.size
+                if (!loadOlderHolding() || model.items.size == had) break
+                pages += 1
+                row = railRow(id)
+            }
+            row ?: return@launch
+            // The rows just loaded are in the list from the next frame.
+            if (pages > 0) withFrameNanos { }
             if (reduceMotion) list.scrollToItem(row) else list.animateScrollToItem(row)
             // Again, where it really is once the rows on the way measured.
             delay(350)
@@ -1476,26 +1500,57 @@ private fun AgentTranscript(
         }
     }
 
-    // Only the arrow animates.
+    // Only the arrow animates. It sits on the reply chips' line when they
+    // leave room for it there (the composer draws it then), else above
+    // the composer.
+    val away = !atBottom && model.items.isNotEmpty()
+    SideEffect {
+        endArrow.away = away
+        endArrow.go = {
+            following = true
+            scrollToEnd()
+        }
+    }
+    DisposableEffect(endArrow) { onDispose { endArrow.away = false } }
     Box(Modifier.fillMaxSize().padding(bottom = inset), contentAlignment = Alignment.BottomEnd) {
         AnimatedVisibility(
-            !atBottom && model.items.isNotEmpty(),
+            away && !endArrow.onChips,
             enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
             exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
         ) {
-            Box(
-                Modifier.padding(16.dp).size(38.dp)
-                    .floatingChrome(CircleShape)
-                    .pressable {
-                        Haptics.selection()
-                        following = true
-                        scrollToEnd()
-                    }
-                    .semantics { contentDescription = "Scroll to bottom" },
-                contentAlignment = Alignment.Center,
-            ) { Sym("arrow.down", IosFont.body.semibold, Theme.Text.primary) }
+            EndArrowButton(Modifier.padding(16.dp)) { endArrow.go() }
         }
     }
+}
+
+/** Where the transcript's scroll-to-bottom arrow goes: above the composer,
+ *  or on the reply chips' line when they leave room at its end, as the
+ *  chips are a row of 38dp buttons with nothing beside them. */
+@Stable
+class AgentEndArrow {
+    /** The transcript is away from its end: the arrow shows. */
+    var away by mutableStateOf(false)
+    /** The chips are up and leave room at their end. */
+    var chipRoom by mutableStateOf(false)
+    /** The composer is folded away (finding). */
+    var folded by mutableStateOf(false)
+    /** Back to the end, following again. */
+    var go: () -> Unit = {}
+    val onChips: Boolean get() = chipRoom && !folded
+}
+
+@Composable
+private fun EndArrowButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.size(38.dp)
+            .floatingChrome(CircleShape)
+            .pressable {
+                Haptics.selection()
+                onClick()
+            }
+            .semantics { contentDescription = "Scroll to bottom" },
+        contentAlignment = Alignment.Center,
+    ) { Sym("arrow.down", IosFont.body.semibold, Theme.Text.primary) }
 }
 
 /** Folded to no height and faded out ([visible] 0), still composed, so
@@ -2269,6 +2324,8 @@ private fun AgentComposer(
     /** /rewind, sent or picked: Alma answers it (AgentRewind.kt), not the
      *  agent. Null where the chat can't rewind. */
     onRewind: (() -> Unit)? = null,
+    /** The scroll-to-bottom arrow, which sits on the chips' line when they leave room. */
+    endArrow: AgentEndArrow? = null,
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -2593,11 +2650,38 @@ private fun AgentComposer(
                 }) { CiteText(q.cite) }
             }
         }
-        AnimatedVisibility((ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quote == null, enter = floatUpEnter(), exit = floatUpExit()) {
+        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quote == null
+        // Whether the chips leave room at their end for the scroll-to-bottom
+        // arrow: measured, the chips' width against the row's.
+        var chipRoom by remember { mutableStateOf(false) }
+        if (endArrow != null) {
+            val room = chipsUp && chipRoom
+            SideEffect { endArrow.chipRoom = room }
+            DisposableEffect(endArrow) { onDispose { endArrow.chipRoom = false } }
+        }
+        AnimatedVisibility(chipsUp, enter = floatUpEnter(), exit = floatUpExit()) {
             var lastReplies by remember { mutableStateOf(replies) }
             var lastShips by remember { mutableStateOf(ships) }
             if (ships || replies.isNotEmpty()) { lastReplies = replies; lastShips = ships }
-            ChipRow(lastShips, lastReplies, sending, onEdit = { text = it; draftFocus += 1 }, onSend = { send(it) })
+            val density = LocalDensity.current
+            var rowWidth by remember { mutableIntStateOf(0) }
+            var chipsWidth by remember { mutableIntStateOf(0) }
+            // Gutters both sides, a gap, the arrow.
+            val fits = chipsWidth > 0 && rowWidth > 0 &&
+                chipsWidth + with(density) { (Theme.Spacing.gutter * 2 + 12.dp + 38.dp).roundToPx() } <= rowWidth
+            SideEffect { chipRoom = fits }
+            Box(Modifier.fillMaxWidth().onSizeChanged { rowWidth = it.width }, contentAlignment = Alignment.CenterEnd) {
+                ChipRow(lastShips, lastReplies, sending, onEdit = { text = it; draftFocus += 1 }, onSend = { send(it) }, onChipsWidth = { chipsWidth = it })
+                if (endArrow != null) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        fits && chipsUp && endArrow.away && !endArrow.folded,
+                        enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
+                        exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
+                    ) {
+                        EndArrowButton(Modifier.padding(end = Theme.Spacing.gutter)) { endArrow.go() }
+                    }
+                }
+            }
         }
         AnimatedVisibility(slash != null, enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf("") }
@@ -2882,14 +2966,18 @@ private fun SlashCommandList(commands: List<AgentCommand>, pick: (AgentCommand) 
  *  chevron, the rest of what finishing a change takes), then the replies,
  *  each sent with a tap; long-pressed, a reply goes into the field to edit. */
 @Composable
-private fun ChipRow(ships: Boolean, replies: List<String>, sending: Boolean, onEdit: (String) -> Unit, onSend: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (ships) ShipButton(sending, onSend)
-        replies.forEach { key(it) { ReplyChip(it, sending, onEdit, onSend) } }
+private fun ChipRow(ships: Boolean, replies: List<String>, sending: Boolean, onEdit: (String) -> Unit, onSend: (String) -> Unit, onChipsWidth: (Int) -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp)) {
+        // Their own width, not the row's: what's left at the end is where
+        // the scroll-to-bottom arrow can sit.
+        Row(
+            Modifier.onSizeChanged { onChipsWidth(it.width) },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (ships) ShipButton(sending, onSend)
+            replies.forEach { key(it) { ReplyChip(it, sending, onEdit, onSend) } }
+        }
     }
 }
 

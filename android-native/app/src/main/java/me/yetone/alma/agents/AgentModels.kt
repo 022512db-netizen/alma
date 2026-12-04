@@ -486,6 +486,18 @@ data class HerdrChatItem(
     }
 }
 
+/** A message sent in a herdr chat, as `/api/herdr/chat/turns` lists every
+ *  one of the session for the rail: the id its chat item has, its text cut
+ *  to 400 characters. */
+data class HerdrChatTurn(val id: String, val text: String) {
+    companion object {
+        fun from(j: JsonValue): HerdrChatTurn? {
+            val id = j["id"]?.string ?: return null
+            return HerdrChatTurn(id, j["text"]?.string.orEmpty())
+        }
+    }
+}
+
 /** A message waiting in Claude Code's queue until the agent takes it. */
 data class HerdrQueuedMessage(val id: String, val text: String) {
     companion object {
