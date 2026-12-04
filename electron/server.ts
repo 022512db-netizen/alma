@@ -753,6 +753,7 @@ import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
+import { AGY_SUBAGENT_TASK_PREFIX } from './acp-agy-subagents';
 import { AcpAgentStartError, acpSessionManager, agentLaunch, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { SubagentTranscriptReader } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
@@ -2373,6 +2374,9 @@ async function* processACPFullStream(
     const parts: UIPart[] = [];
     let currentTextId: string | null = null;
     let currentTextContent = '';
+    // The finished text part the current segment continues in place, when only a
+    // subagent's nested calls came between the two (see reopenSplitText).
+    let textInPlace: number | null = null;
     let currentReasoningId: string | null = null;
     let currentReasoningContent = '';
 
@@ -2411,6 +2415,13 @@ async function* processACPFullStream(
 
     // Helper to flush current text to parts
     const flushCurrentText = () => {
+        if (currentTextId && textInPlace !== null) {
+            parts[textInPlace] = { type: 'text', text: currentTextContent, state: 'done' } as UIPart;
+            currentTextId = null;
+            currentTextContent = '';
+            textInPlace = null;
+            return;
+        }
         if (currentTextId && currentTextContent) {
             parts.push({
                 type: 'text',
@@ -2453,7 +2464,9 @@ async function* processACPFullStream(
         const messageParts: UIPart[] = [...parts];
 
         // Add current streaming text if any
-        if (currentTextId) {
+        if (currentTextId && textInPlace !== null) {
+            messageParts[textInPlace] = { type: 'text', text: currentTextContent, state: 'streaming' } as UIPart;
+        } else if (currentTextId) {
             messageParts.push({
                 type: 'text',
                 text: currentTextContent,
@@ -2543,6 +2556,33 @@ async function* processACPFullStream(
         }
     };
 
+    // A subagent's call that arrives while the main agent is writing ends the
+    // provider's text segment, and the rest of the sentence would start a new
+    // paragraph under it (Discord: GuanM, agy). When only nested calls — and agy's
+    // synthetic subagent Task — came after the last main text, the new segment
+    // continues that text in place instead.
+    const isNestedPart = (p: UIPart): boolean => {
+        const r = p as unknown as { parentToolCallId?: string; toolCallId?: string };
+        if (r.parentToolCallId) return true;
+        if (typeof r.toolCallId !== 'string') return false;
+        if (r.toolCallId.startsWith(AGY_SUBAGENT_TASK_PREFIX)) return true;
+        return !!toolCalls.get(r.toolCallId)?.parentToolCallId;
+    };
+    const reopenSplitText = (id: string): boolean => {
+        for (let i = parts.length - 1; i >= 0; i--) {
+            const p = parts[i] as unknown as { type?: string; text?: string; parentToolCallId?: string };
+            if (p.type === 'text' && !p.parentToolCallId) {
+                if (i === parts.length - 1) return false;
+                currentTextId = id;
+                currentTextContent = p.text ?? '';
+                textInPlace = i;
+                return true;
+            }
+            if (!isNestedPart(parts[i])) return false;
+        }
+        return false;
+    };
+
     // ACP subagent text and thinking: acp-extension-claude forwards only a subagent's
     // tool calls, so the Task card showed tools and nothing else (Discord: ferock).
     // Read them from the subagent's Claude Code transcript and add them as parts
@@ -2580,8 +2620,10 @@ async function* processACPFullStream(
                 case 'text-start':
                     // Flush any previous text and start new text segment
                     flushCurrentText();
-                    currentTextId = part.id;
-                    currentTextContent = '';
+                    if (!reopenSplitText(part.id)) {
+                        currentTextId = part.id;
+                        currentTextContent = '';
+                    }
                     break;
 
                 case 'text-delta': {
@@ -2589,8 +2631,10 @@ async function* processACPFullStream(
                     if (currentTextId !== part.id) {
                         // Flush any existing text and start new segment with this id
                         flushCurrentText();
-                        currentTextId = part.id;
-                        currentTextContent = '';
+                        if (!reopenSplitText(part.id)) {
+                            currentTextId = part.id;
+                            currentTextContent = '';
+                        }
                     }
                     // ACP SDK sends 'delta' property, AI SDK expects 'text' property
                     // Handle both for compatibility
@@ -2601,7 +2645,10 @@ async function* processACPFullStream(
                 }
 
                 case 'text-end':
-                    if (currentTextId === part.id) {
+                    if (currentTextId === part.id && textInPlace !== null) {
+                        flushCurrentText();
+                        yield buildUIMessage();
+                    } else if (currentTextId === part.id) {
                         // Finalize current text part
                         if (currentTextContent) {
                             parts.push({
@@ -2890,6 +2937,13 @@ async function* processACPFullStream(
         // one that never reported any is an error saying so, not a success with
         // output '' (which reads as "ran and printed nothing").
         for (const [, tool] of toolCalls) {
+            // agy's synthetic subagent Task has no result of its own: done when the turn is.
+            if ((tool.state === 'input-streaming' || tool.state === 'input-available') && tool.originalPartId?.startsWith(AGY_SUBAGENT_TASK_PREFIX)) {
+                tool.state = 'output-available';
+                tool.output = '';
+                if (parts[tool.partIndex]) Object.assign(parts[tool.partIndex] as object, { state: tool.state, output: '' });
+                continue;
+            }
             if (tool.state === 'input-streaming' || tool.state === 'input-available') {
                 const fromState = tool.state;
                 adoptSideChannelResult(tool);

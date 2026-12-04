@@ -24,7 +24,8 @@ import {
     parseAskUserQuestionPermissionMeta,
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
-import { buildAcpEnv, codexAcpAuthMethodId } from './acp-launch';
+import { AgySubagentFolder } from './acp-agy-subagents';
+import { buildAcpEnv, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
 import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
 import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
@@ -448,6 +449,8 @@ class ACPSessionManager {
             if (client && typeof client.sessionUpdate === 'function' && !client.__almaSessionUpdatePatched) {
                 const originalSessionUpdate = client.sessionUpdate.bind(client);
                 client.__almaSessionUpdatePatched = true;
+                // agy's subagent calls fold under a Task of their own (acp-agy-subagents.ts).
+                const agyFolder = isAgyCommand(session.config.agent?.command ?? session.config.command) ? new AgySubagentFolder() : null;
                 client.sessionUpdate = (params: ACPSessionUpdateNotification) => {
                     // The agent's own compaction arrives as assistant text ("Compacting...",
                     // "Compacting completed."). Show it with Alma's compacting indicator and
@@ -505,6 +508,24 @@ class ACPSessionManager {
                         }
                     } catch {
                         /* capture must never break the notification flow */
+                    }
+                    if (agyFolder && params?.update && typeof params.sessionId === 'string') {
+                        let folded: ReturnType<AgySubagentFolder['fold']> | null = null;
+                        try {
+                            folded = agyFolder.fold(params.sessionId, params.update as unknown as Record<string, unknown>);
+                            if (folded.parent) {
+                                if (this.acpToolParents.size > 5000) this.acpToolParents.clear();
+                                this.acpToolParents.set(folded.parent[0], folded.parent[1]);
+                            }
+                        } catch {
+                            folded = null;
+                        }
+                        if (folded && (folded.updates.length !== 1 || folded.updates[0] !== (params.update as unknown))) {
+                            const base = params;
+                            // In order, synchronously: the Task before its first call.
+                            const sent = folded.updates.map(update => originalSessionUpdate({ ...base, update } as unknown as typeof base));
+                            return Promise.all(sent).then(() => undefined);
+                        }
                     }
                     return originalSessionUpdate(params);
                 };
