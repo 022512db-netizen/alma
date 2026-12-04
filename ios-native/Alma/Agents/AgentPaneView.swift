@@ -2142,6 +2142,10 @@ private struct AgentPromptBanner: View {
     /// The question as read off the screen.
     @State private var parsed: PendingPrompt?
     @State private var screen = ""
+    /// `screen` as text, for finding which of a few questions it shows.
+    @State private var plain = ""
+    /// Reads in a row that failed or timed out.
+    @State private var misses = 0
     @State private var showScreen = false
     /// The choice just sent, ticked until the agent moves on.
     @State private var chosen: String?
@@ -2161,8 +2165,10 @@ private struct AgentPromptBanner: View {
     /// "Chat about this" was chosen: the composer takes over.
     var onChat: () -> Void = {}
 
-    /// The question as shown and answered: the screen's, in the transcript's words.
-    private var prompt: PendingPrompt? { parsed?.aligned(with: pending) }
+    /// The question as shown and answered: the screen's, in the transcript's
+    /// words; or, while the screen isn't read or makes no sense, the
+    /// transcript's question alone.
+    private var prompt: PendingPrompt? { parsed?.aligned(with: pending) ?? PendingPrompt.fromCall(pending, screen: plain) }
     @Environment(\.promptCeiling) private var ceiling
     /// What the question is about, laid out whole, and as tall as it is shown.
     @State private var aboutHeight: CGFloat = 0
@@ -2193,6 +2199,14 @@ private struct AgentPromptBanner: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(3)
                         .contentTransition(.interpolate)
+                    // The screen hasn't come through for a while: say so,
+                    // rather than look stuck.
+                    if prompt == nil, misses >= 2 {
+                        Text("Reconnecting…")
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .transition(.opacity)
+                    }
                 }
                 Spacer(minLength: 0)
                 if let prompt, prompt.cancel {
@@ -2344,9 +2358,10 @@ private struct AgentPromptBanner: View {
         // Mac) moves the agent on to the next with its status unchanged, so
         // nothing above reads the screen again: read it now and then while
         // the question shows.
+        // Sooner while no question has been read off the screen.
         .task(id: pane.id) {
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: parsed == nil ? .milliseconds(800) : .seconds(2))
                 guard !Task.isCancelled else { return }
                 await reread()
             }
@@ -2440,7 +2455,8 @@ private struct AgentPromptBanner: View {
             // A box toggles and the question stays: read it again.
             Task {
                 guard let now = await confirm(seen) else { return }
-                try? await press(option.number, row: now.row(ofOption: index), in: now)
+                let i = Self.index(index, of: seen, in: now)
+                try? await press(now.options[i].number, row: now.row(ofOption: i), in: now)
                 try? await Task.sleep(for: .milliseconds(300))
                 await reread()
             }
@@ -2450,9 +2466,11 @@ private struct AgentPromptBanner: View {
             withAnimation(Motion.bouncy) { chosen = option.number }
             onAnswer(seen)
             Task {
-                guard let now = await confirm(seen) else { return onNotSent(nil) }
+                var reason: String?
+                guard let now = await confirm(seen, failed: { reason = $0 }) else { return onNotSent(reason) }
                 do {
-                    try await press(option.number, row: now.row(ofOption: index), in: now)
+                    let i = Self.index(index, of: seen, in: now)
+                    try await press(now.options[i].number, row: now.row(ofOption: i), in: now)
                     // Denied, Claude waits to be told what to do instead:
                     // the composer takes over, as for "Chat about this".
                     if option.label.hasPrefix("Chat about this") || option.label.hasPrefix("No, and tell") { return onChat() }
@@ -2476,7 +2494,8 @@ private struct AgentPromptBanner: View {
         Haptics.selection()
         onAnswer(seen)
         Task {
-            guard await confirm(seen) != nil else { return onNotSent(nil) }
+            var reason: String?
+            guard await confirm(seen, failed: { reason = $0 }) != nil else { return onNotSent(reason) }
             do {
                 try await agents.sendKeys(pane, ["esc"])
             } catch {
@@ -2484,6 +2503,16 @@ private struct AgentPromptBanner: View {
                 onNotSent(error.localizedDescription)
             }
         }
+    }
+
+    /// `option` of a question built from the transcript, among the screen's
+    /// choices once it reads (the same words, Claude Code's rows trimmed).
+    private static func index(_ i: Int, of seen: PendingPrompt, in now: PendingPrompt) -> Int {
+        guard seen.fromCall, !now.fromCall else { return i }
+        let label = seen.options[i].label
+        return now.options.firstIndex { $0.label == label }
+            ?? now.options.firstIndex { $0.label.hasPrefix(label.trimmingCharacters(in: .punctuationCharacters)) }
+            ?? i
     }
 
     /// Enter on `row`, or the option's number when the cursor can't be seen.
@@ -2499,23 +2528,43 @@ private struct AgentPromptBanner: View {
     /// question with the same options and boxes, wherever the cursor went.
     /// Anything else (answered on the Mac, a new question drawn) shows in
     /// the banner instead, and nothing is sent.
-    private func confirm(_ seen: PendingPrompt) async -> PendingPrompt? {
+    /// A question built from the transcript (`fromCall`) goes to the screen's
+    /// when it reads as the same question; when the screen makes no sense
+    /// but shows the question's words, by its numbers.
+    /// `failed` hears why the screen couldn't be read: a choice hides the
+    /// banner as it goes, so the one that comes back says it.
+    private func confirm(_ seen: PendingPrompt, failed: (String) -> Void = { _ in }) async -> PendingPrompt? {
         let text: String
         do {
-            text = try await agents.screen(pane, ansi: true)
+            text = try await read()
+            misses = 0
             if failure != nil { withAnimation(Motion.snappy) { failure = nil } }
         } catch {
+            let reason = error is HedgedDial.Timeout ? String(localized: "Timed out") : error.localizedDescription
+            failed(reason)
             withAnimation(Motion.snappy) {
                 chosen = nil
-                failure = error.localizedDescription
+                failure = reason
             }
             Haptics.notify(.error)
             return nil
         }
         screen = text
-        let read = PendingPrompt.parse(ANSIText.strip(text))
+        plain = ANSIText.strip(text)
+        let read = PendingPrompt.parse(plain)
+        // Its first choice must be on screen too, as a numbered row: the
+        // answer's line in the transcript repeats the question after it's
+        // answered, and a number then would go into the message field.
+        if read == nil, seen.fromCall, let built = PendingPrompt.fromCall(pending, screen: plain), built.isSameQuestion(as: seen),
+           let first = built.options.first {
+            let shown = Self.unspaced(plain)
+            if shown.contains(String(Self.unspaced(built.question ?? "").prefix(24))),
+               shown.contains(String(Self.unspaced("1. " + first.label).prefix(16))) {
+                return built
+            }
+        }
         let now = read?.aligned(with: pending)
-        guard let now, now.isSameQuestion(as: seen) else {
+        guard let now, seen.fromCall ? now.question == seen.question : now.isSameQuestion(as: seen) else {
             withAnimation(Motion.snappy) {
                 parsed = read
                 chosen = nil
@@ -2534,13 +2583,21 @@ private struct AgentPromptBanner: View {
         withAnimation(Motion.snappy) { editing = nil }
         guard !words.isEmpty else { return }
         Task {
-            guard let now = await confirm(seen), let steps = now.steps(to: now.row(ofOption: index)) else { return }
-            let old = now.options[index].label
+            guard let now = await confirm(seen) else { return }
+            let i = Self.index(index, of: seen, in: now)
+            let old = now.options[i].label
             let erase = old.hasPrefix("Type something") ? 0 : old.count
-            try? await agents.sendKeys(pane, Self.move(steps) + Array(repeating: "backspace", count: erase))
+            if let steps = now.steps(to: now.row(ofOption: i)) {
+                try? await agents.sendKeys(pane, Self.move(steps) + Array(repeating: "backspace", count: erase))
+            } else if now.fromCall {
+                // No cursor seen: the row's number takes the cursor to it.
+                try? await agents.sendText(pane, now.options[i].number)
+            } else {
+                return
+            }
             try? await agents.sendText(pane, words)
             if now.submit == nil {
-                withAnimation(Motion.bouncy) { chosen = now.options[index].number }
+                withAnimation(Motion.bouncy) { chosen = now.options[i].number }
                 try? await agents.sendKeys(pane, ["enter"])
             }
             try? await Task.sleep(for: .milliseconds(300))
@@ -2579,10 +2636,33 @@ private struct AgentPromptBanner: View {
         .transition(.offset(y: 8).combined(with: .opacity))
     }
 
+    /// The screen, or a throw a few seconds on: a read stuck behind a
+    /// dropping link (the relay waits up to 45 s for an answer) held up
+    /// every read after it, and the question never showed. A second read
+    /// starts if the first hasn't come back in a second and a half.
+    private func read() async throws -> String {
+        let agents = agents, pane = pane
+        return try await HedgedDial.run(attempts: 2, stagger: .milliseconds(1500), deadline: .seconds(4)) { _ in
+            try await agents.screen(pane, ansi: true)
+        }
+    }
+
+    /// Without spaces and frame bars: a question wrapped in Claude Code's
+    /// box carries a bar on every line.
+    private static func unspaced(_ s: String) -> String {
+        String(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !"│┃║".unicodeScalars.contains($0) })
+    }
+
     private func reread() async {
-        guard let text = try? await agents.screen(pane, ansi: true) else { return }
+        guard let text = try? await read() else {
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.snappy) { misses += 1 }
+            return
+        }
+        if misses != 0 { withAnimation(Motion.snappy) { misses = 0 } }
         screen = text
-        let next = PendingPrompt.parse(ANSIText.strip(text))
+        plain = ANSIText.strip(text)
+        let next = PendingPrompt.parse(plain)
         guard next != parsed else { return }
         withAnimation(Motion.snappy) {
             // Another question (the next of a few): nothing on it is chosen yet.

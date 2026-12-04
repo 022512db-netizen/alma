@@ -41,4 +41,25 @@ final class HerdrAskStepsUITests: XCTestCase {
         XCTAssertTrue(text(app, "Run the tests before each sync?").waitForExistence(timeout: 15), "the banner stayed on the first question")
         save("ask-3-mac")
     }
+
+    /// The screen's reads hang (a link dropping): the question shows from
+    /// the transcript's call meanwhile, a choice tapped then isn't sent, and
+    /// once the screen reads again it goes, by the screen's own row.
+    func testScreenStalled() throws {
+        let app = launch("ask-stall")
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'SQLite'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 12), "the question isn't shown while the screen hangs")
+        XCTAssertTrue(text(app, "Which database should the sync use?").exists)
+        save("ask-4-stalled")
+        first.tap()
+        XCTAssertTrue(text(app, "Not sent").waitForExistence(timeout: 10), "a choice tapped while the screen hangs didn't say it wasn't sent")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Postgres'")).firstMatch.exists, "the question didn't come back")
+        save("ask-5-not-sent")
+        // The reads come through 20s after the first.
+        Thread.sleep(forTimeInterval: 16)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'SQLite'")).firstMatch.tap()
+        // (The transcript's card lists both questions: the banner's choices tell.)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Every time'")).firstMatch.waitForExistence(timeout: 15), "the choice didn't go once the screen read again")
+        save("ask-6-second")
+    }
 }

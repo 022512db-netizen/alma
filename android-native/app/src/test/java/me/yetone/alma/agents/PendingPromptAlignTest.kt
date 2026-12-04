@@ -151,4 +151,43 @@ conversation with Alma. How should the real app work?  counts.
         val rows = (0 until 12).map { "word ".repeat(10 + it % 5) + "end of a line that wraps somewhere" }
         assertNull(PendingPrompt.panelColumn(rows))
     }
+
+    /** The screen not read (a phone's link dropping) or making no sense:
+     *  the question comes from the transcript, numbered as Claude Code
+     *  numbers its rows, rather than a bare "Waiting for you". */
+    @Test fun questionFromTheCallAlone() {
+        val ask = call("""{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Which license?","header":"License","options":[{"label":"MIT","description":"Most permissive"},{"label":"Apache-2.0"}]},{"question":"How far should this cleanup go?","header":"Scope","options":[{"label":"Scrub only"},{"label":"Survey only"}]}]}}""")
+        val p = PendingPrompt.fromCall(listOf(ask))!!
+        assertTrue(p.fromCall)
+        assertEquals("Which license?", p.question)
+        assertEquals("License", p.header)
+        assertEquals(listOf("1", "2", "3", "4"), p.options.map { it.number })
+        assertEquals(listOf("MIT", "Apache-2.0", "Type something.", "Chat about this"), p.options.map { it.label })
+        assertEquals(listOf("Most permissive", null, null, null), p.options.map { it.detail })
+        assertNull(p.cursor)
+        assertNull(p.steps(1))
+        assertTrue(p.isFreeText(2))
+        // The screen shows the second question: that one.
+        assertEquals("Scope", PendingPrompt.fromCall(listOf(ask), "│ How far should this\n│ cleanup go?\n❯ 1. Scrub only")!!.header)
+        // Read off the screen once it comes through: the same question, its
+        // rows found by their words.
+        val screen = "Which license?\n❯ 1. MIT\n  2. Apache-2.0\n  3. Type something.\n  4. Chat about this\nEnter to select · Esc to cancel"
+        val now = PendingPrompt.parse(screen)!!.aligned(listOf(ask))
+        assertFalse(now.fromCall)
+        assertEquals(p.question, now.question)
+        assertEquals(2, p.indexIn(now, 2))
+        assertTrue(p.shownOn(screen))
+        // The answer's line repeats the question, with no choices under it.
+        assertFalse(p.shownOn("⏺ User answered Claude's questions:\n  · Which license? → MIT"))
+    }
+
+    @Test fun choicesOfOtherKindsFromTheCall() {
+        val multi = PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}]}]}}""")))!!
+        assertEquals(listOf("A", "B"), multi.options.map { it.label })
+        assertEquals(listOf(false, false), multi.options.map { it.checked })
+        val pi = PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"选哪个？","options":["甲","乙"]}]}}""")))!!
+        assertEquals(listOf("甲", "乙"), pi.options.map { it.label })
+        assertNull(PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"Bash","input":{"command":"ls"}}"""))))
+        assertNull(PendingPrompt.fromCall(emptyList()))
+    }
 }

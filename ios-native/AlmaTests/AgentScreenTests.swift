@@ -266,6 +266,76 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertEqual(raw.aligned(with: [ask]), raw)
     }
 
+    /// The files-changed panel Claude Code keeps at the right, beside a
+    /// question of a few: the rows read on their own.
+    func testQuestionBesideTheFilesPanel() throws {
+        let screen = """
+        ────────────────────────────────────────────────────────────────────────────────────────  │ 3
+        ←  ☐ License  ☐ Scope  ✔ Submit  →                                                        
+                                                                                                  │──────────────────────
+        │ Which license should the app use? (package.json says MIT, but there is no LICENSE file.)│f5.txt         [ ask ]
+                                                                                                  │──────────────────────
+        ❯ 1. MIT (Recommended)                                                                    │ 1  v5
+             Matches what package.json already says. Most permissive.                             │ 2 +edited
+          2. Apache-2.0                                                                           │
+             Permissive, plus an explicit patent grant.                                           │+3 files edited before
+          3. AGPL-3.0                                                                             │this session (show)
+             Copyleft: anyone who runs a modified server must publish their changes.              │
+          4. Type something.                                                                      │
+        ────────────────────────────────────────────────────────────────────────────────────────  │
+          5. Chat about this                                                                      │
+                                                                                                  │
+        Enter to select · Tab/Arrow keys to navigate · Esc to cancel                              │
+        """
+        let ask = try call(#"{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Which license should the app use? (package.json says MIT, but there is no LICENSE file.)","header":"License","options":[{"label":"MIT (Recommended)","description":"Matches what package.json already says. Most permissive."},{"label":"Apache-2.0"},{"label":"AGPL-3.0"}]},{"question":"How far should this go?","header":"Scope","options":[{"label":"Scrub only"},{"label":"Survey only"}]}]}}"#)
+        let p = try XCTUnwrap(PendingPrompt.parse(screen)).aligned(with: [ask])
+        XCTAssertEqual(p.header, "License")
+        XCTAssertEqual(p.options.map(\.label), ["MIT (Recommended)", "Apache-2.0", "AGPL-3.0", "Type something.", "Chat about this"])
+        XCTAssertEqual(p.cursor, 0)
+    }
+
+    /// The screen not read (a phone's link dropping) or making no sense:
+    /// the question comes from the transcript, numbered as Claude Code
+    /// numbers its rows, rather than a bare "Waiting for you".
+    func testQuestionFromTheCallAlone() throws {
+        let ask = try call(#"{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Which license?","header":"License","options":[{"label":"MIT","description":"Most permissive"},{"label":"Apache-2.0"}]},{"question":"How far should this cleanup go?","header":"Scope","options":[{"label":"Scrub only"},{"label":"Survey only"}]}]}}"#)
+        let p = try XCTUnwrap(PendingPrompt.fromCall([ask]))
+        XCTAssertTrue(p.fromCall)
+        XCTAssertEqual(p.question, "Which license?")
+        XCTAssertEqual(p.header, "License")
+        XCTAssertEqual(p.options.map(\.number), ["1", "2", "3", "4"])
+        XCTAssertEqual(p.options.map(\.label), ["MIT", "Apache-2.0", "Type something.", "Chat about this"])
+        XCTAssertEqual(p.options.map(\.detail), ["Most permissive", nil, nil, nil])
+        XCTAssertNil(p.cursor)
+        XCTAssertNil(p.steps(to: 1))
+        XCTAssertTrue(p.cancel)
+        XCTAssertTrue(p.isFreeText(2))
+        // The screen shows the second question: that one.
+        let q = try XCTUnwrap(PendingPrompt.fromCall([ask], screen: "│ How far should this\n│ cleanup go?\n❯ 1. Scrub only"))
+        XCTAssertEqual(q.header, "Scope")
+        XCTAssertEqual(q.options.map(\.label), ["Scrub only", "Survey only", "Type something.", "Chat about this"])
+        // Read off the screen once it comes through, it is the same question.
+        let screen = "Which license?\n❯ 1. MIT\n  2. Apache-2.0\n  3. Type something.\n  4. Chat about this\nEnter to select · Esc to cancel"
+        let read = try XCTUnwrap(PendingPrompt.parse(screen)).aligned(with: [ask])
+        XCTAssertEqual(read.question, p.question)
+        XCTAssertFalse(read.fromCall)
+    }
+
+    func testManyChoicesFromTheCall() throws {
+        let ask = try call(#"{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}]}]}}"#)
+        let p = try XCTUnwrap(PendingPrompt.fromCall([ask]))
+        XCTAssertEqual(p.options.map(\.label), ["A", "B"])
+        XCTAssertEqual(p.options.map(\.checked), [false, false])
+        let pi = try call(#"{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"选哪个？","options":["甲","乙"]}]}}"#)
+        XCTAssertEqual(PendingPrompt.fromCall([pi])?.options.map(\.label), ["甲", "乙"])
+    }
+
+    func testNoQuestionNoPromptFromTheCall() throws {
+        let bash = try call(#"{"id":"t1","name":"Bash","input":{"command":"ls"}}"#)
+        XCTAssertNil(PendingPrompt.fromCall([bash]))
+        XCTAssertNil(PendingPrompt.fromCall([]))
+    }
+
     func testPermissionTakesTheWholeCommand() throws {
         let screen = """
         ──────────────────────────────────────────

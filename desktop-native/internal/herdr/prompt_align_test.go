@@ -166,3 +166,70 @@ func TestPendingCalls(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func askCall(t *testing.T, raw string) ToolCall {
+	t.Helper()
+	var c struct {
+		Name  string         `json:"name"`
+		Input map[string]any `json:"input"`
+	}
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		t.Fatal(err)
+	}
+	return ToolCall{ID: "t1", Name: c.Name, Input: c.Input}
+}
+
+// The screen not read (a link to a remote computer dropping) or making no
+// sense: the question comes from the transcript, numbered as Claude Code
+// numbers its rows, rather than a bare "Waiting for you".
+func TestPromptFromCall(t *testing.T) {
+	call := askCall(t, `{"name":"AskUserQuestion","input":{"questions":[
+		{"question":"Which license?","header":"License","options":[{"label":"MIT","description":"Most permissive"},{"label":"Apache-2.0"}]},
+		{"question":"How far should this cleanup go?","header":"Scope","options":[{"label":"Scrub only"},{"label":"Survey only"}]}]}}`)
+	p := PromptFromCall([]ToolCall{call}, "")
+	if p == nil || !p.FromCall || *p.Question != "Which license?" || *p.Header != "License" || p.Cursor != -1 || !p.Cancel {
+		t.Fatalf("got %+v", p)
+	}
+	if got, want := labels(p), []string{"MIT", "Apache-2.0", "Type something.", "Chat about this"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("labels %q, want %q", got, want)
+	}
+	if p.Options[0].Detail != "Most permissive" || p.Options[3].Number != "4" || !p.IsFreeText(2) {
+		t.Fatalf("options %+v", p.Options)
+	}
+	if _, ok := p.StepsTo(1); ok {
+		t.Fatal("no cursor, no steps")
+	}
+	// The screen shows the second question: that one.
+	q := PromptFromCall([]ToolCall{call}, "│ How far should this\n│ cleanup go?\n❯ 1. Scrub only")
+	if *q.Header != "Scope" {
+		t.Fatalf("header %q", *q.Header)
+	}
+	// Read off the screen once it comes through: the same question, and
+	// its rows found by their words.
+	screen := "Which license?\n❯ 1. MIT\n  2. Apache-2.0\n  3. Type something.\n  4. Chat about this\nEnter to select · Esc to cancel"
+	now := AlignPrompt(ParsePrompt(screen), []ToolCall{call})
+	if now.FromCall || *now.Question != *p.Question || PromptIndex(2, p, now) != 2 {
+		t.Fatalf("now %+v", now)
+	}
+	if !PromptShown(p, screen) {
+		t.Fatal("question and its first choice are on screen")
+	}
+	// The answer's line repeats the question, with no choices under it.
+	if PromptShown(p, "⏺ User answered Claude's questions:\n  · Which license? → MIT") {
+		t.Fatal("an answered question is not shown")
+	}
+}
+
+func TestPromptFromCallKinds(t *testing.T) {
+	multi := PromptFromCall([]ToolCall{askCall(t, `{"name":"AskUserQuestion","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}]}]}}`)}, "")
+	if got := labels(multi); !reflect.DeepEqual(got, []string{"A", "B"}) || multi.Options[0].Checked == nil {
+		t.Fatalf("multi %q", got)
+	}
+	pi := PromptFromCall([]ToolCall{askCall(t, `{"name":"ask_user_question","input":{"questions":[{"question":"选哪个？","options":["甲","乙"]}]}}`)}, "")
+	if got := labels(pi); !reflect.DeepEqual(got, []string{"甲", "乙"}) {
+		t.Fatalf("pi %q", got)
+	}
+	if PromptFromCall([]ToolCall{{Name: "Bash", Input: map[string]any{"command": "ls"}}}, "") != nil || PromptFromCall(nil, "") != nil {
+		t.Fatal("no question, no prompt")
+	}
+}

@@ -415,6 +415,10 @@ data class PendingPrompt(
     val header: String? = null,
     /** The keys line under the choices ("Esc to cancel · Tab to amend"). */
     val hints: String? = null,
+    /** Built from the transcript's question alone ([fromCall]), the screen
+     *  not read or not making sense: no cursor, and its rows go by Claude
+     *  Code's numbers. */
+    val fromCall: Boolean = false,
 ) {
     /** What the question is about, from the panel above it: the tool, what
      *  it does and the command, so "Do you want to proceed?" isn't asked blind. */
@@ -547,7 +551,62 @@ data class PendingPrompt(
 
     private class Submit(val label: String, val after: Int, val selected: Boolean)
 
+    /** Whether `screen` shows this question with its first choice as a
+     *  numbered row. The answer's line in the transcript repeats the question
+     *  once it is answered, and a number sent then would go into the
+     *  message field. */
+    fun shownOn(screen: String): Boolean {
+        val first = options.firstOrNull() ?: return false
+        val seen = flat(screen)
+        return seen.contains(flat(question ?: return false).take(24)) && seen.contains(flat("1. " + first.label).take(16))
+    }
+
+    /** Option `i` of this question, built from the transcript, among `now`'s
+     *  rows once the screen reads: the same words, Claude Code's rows trimmed. */
+    fun indexIn(now: PendingPrompt, i: Int): Int {
+        if (!fromCall || now.fromCall) return i
+        val label = options[i].label
+        return now.options.indexOfFirst { it.label == label }.takeIf { it >= 0 }
+            ?: now.options.indexOfFirst { it.label.startsWith(label.trimEnd('.')) }.takeIf { it >= 0 }
+            ?: i
+    }
+
     companion object {
+        /** The question the agent waits on, from its transcript alone, for
+         *  when the screen can't be read (a phone's link dropping, a read
+         *  stuck behind it) or reads as no question: the banner said only
+         *  "Waiting for you" while the transcript already held the question
+         *  and its choices. Of a few questions, the one `screen` shows, else
+         *  the first. Claude Code's own rows follow the choices, numbered as
+         *  it numbers them, so a choice goes by its number. */
+        fun fromCall(calls: List<HerdrToolCall>, screen: String = ""): PendingPrompt? {
+            val call = calls.lastOrNull { it.name in me.yetone.alma.chat.questionToolNames } ?: return null
+            val questions = call.input["questions"]?.array?.takeIf { it.isNotEmpty() } ?: return null
+            val seen = flat(screen)
+            val q = questions.firstOrNull { q ->
+                val words = flat(q["question"]?.string ?: "")
+                words.length >= 8 && seen.contains(words.take(24))
+            } ?: questions[0]
+            val question = q["question"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            val multi = q["multiSelect"]?.bool ?: false
+            val options = (q["options"]?.array ?: emptyList()).mapIndexed { i, choice ->
+                Option(
+                    number = (i + 1).toString(),
+                    label = choice["label"]?.string ?: choice.string ?: "",
+                    selected = false,
+                    checked = if (multi) false else null,
+                    detail = choice["description"]?.string?.takeIf { it.isNotEmpty() },
+                )
+            }.toMutableList()
+            if (options.isEmpty()) return null
+            if (call.name == "AskUserQuestion" && !multi) {
+                for (label in listOf("Type something.", "Chat about this")) {
+                    options += Option(number = (options.size + 1).toString(), label = label, selected = false)
+                }
+            }
+            return PendingPrompt(question = question, options = options, header = q["header"]?.string, fromCall = true)
+        }
+
         private val frameChars = setOf('│', '┃', '║', ' ', '\t')
         private val pattern = Regex("""^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$""")
         private val closing = Regex("""^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$""")
@@ -558,6 +617,9 @@ data class PendingPrompt(
 
         /** `s` without its whitespace. */
         private fun bare(s: String): String = s.filterNot { it.isWhitespace() }
+        /** Without spaces and frame bars: a question wrapped in Claude
+         *  Code's box carries a bar on every line. */
+        private fun flat(s: String): String = s.filterNot { it.isWhitespace() || it in "│┃║" }
 
         private fun codePoints(s: String): List<String> = s.codePoints().toArray().map { String(Character.toChars(it)) }
 

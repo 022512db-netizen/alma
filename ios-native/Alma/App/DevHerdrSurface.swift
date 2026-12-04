@@ -695,6 +695,16 @@ enum DevHerdrFixture {
     Enter to select · Tab/Arrow keys to navigate · Esc to cancel
     """]
 
+    /// The AskUserQuestion call `askScreens` draws, still waiting.
+    static var askCall: JSONValue {
+        ["id": "c9", "kind": "tool", "time": iso(20), "tool": ["id": "q1", "name": "AskUserQuestion", "done": false, "input": ["questions": [
+            ["question": "Which database should the sync use?", "header": "Database", "multiSelect": false,
+             "options": [["label": "SQLite", "description": "One file beside the app"], ["label": "Postgres", "description": "A server to run"]]],
+            ["question": "Run the tests before each sync?", "header": "Tests", "multiSelect": false,
+             "options": [["label": "Every time"], ["label": "Never"]]],
+        ]]]]
+    }
+
     /// The terminal while Claude Code asks to run it.
     static let screen = """
     ╭────────────────────────────────────────────────────────────────────────╮
@@ -735,9 +745,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// Wheel turns a pane got (ALMA_DEV_HERDR_FULLSCREEN=1: p1 scrolls
     /// itself), shown on its screen as "wheel ↑n ↓m".
     private var wheel: [String: (up: Int, down: Int)] = [:]
-    /// ALMA_DEV_HERDR_APPROVAL=ask|ask-mac: which of p1's two questions it
-    /// asks, and when its screen was first read (ask-mac: the first is
-    /// answered in the Mac's terminal 5s on).
+    /// ALMA_DEV_HERDR_APPROVAL=ask|ask-mac|ask-stall: which of p1's two
+    /// questions it asks, and when its screen was first read (ask-mac: the
+    /// first is answered in the Mac's terminal 5s on; ask-stall: the
+    /// transcript holds the AskUserQuestion call, and the screen's reads
+    /// hang for 20s, as behind a link that drops).
     private var askStage = 0
     private var askFirstRead: Date?
     /// The agent dock's git (AgentDockSheet): what is staged, by path, and
@@ -981,6 +993,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
             var page = Self.page(pane, edit: edit)
+            if pane == "p1", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "ask-stall", case .object(var o) = page {
+                o["items"] = .array((page["items"]?.array ?? []) + [DevHerdrFixture.askCall])
+                page = .object(o)
+            }
             if Self.echo, let more = lock.withLock({ echoed[pane] }), case .object(var o) = page {
                 o["items"] = .array((page["items"]?.array ?? []) + more)
                 o["end"] = .number(Double(4000 + more.count * 10))
@@ -1038,7 +1054,15 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 echo(text, pane: pane)
             }
             let ask = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] ?? ""
-            if paneID == "p1", ask == "ask" || ask == "ask-mac" {
+            if paneID == "p1", ask == "ask" || ask == "ask-mac" || ask == "ask-stall" {
+                if ask == "ask-stall", method == "pane.read" {
+                    let first = lock.withLock { () -> Date in
+                        let first = askFirstRead ?? Date()
+                        askFirstRead = first
+                        return first
+                    }
+                    if Date().timeIntervalSince(first) < 20 { try await Task.sleep(for: .seconds(60)) }
+                }
                 let stage = lock.withLock { () -> Int in
                     let keys = method == "pane.send_keys" ? params?["keys"]?.array ?? [] : []
                     if keys.contains(where: { $0.string == "enter" }) || (method == "pane.send_text" && params?["text"]?.string?.first?.isNumber == true) {

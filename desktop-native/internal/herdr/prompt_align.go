@@ -150,6 +150,17 @@ func alignSqueezed(s string) string { return strings.Join(strings.Fields(s), " "
 // alignBare is s without its whitespace.
 func alignBare(s string) string { return strings.Join(strings.Fields(s), "") }
 
+// alignFlat: without spaces and frame bars, as a question wrapped in Claude
+// Code's box reads with a bar on every line.
+func alignFlat(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '│' || r == '┃' || r == '║' {
+			return -1
+		}
+		return r
+	}, alignBare(s))
+}
+
 // alignSameStart: whether a label read off the screen starts as the
 // transcript's does.
 func alignSameStart(word, seen string) bool {
@@ -165,4 +176,106 @@ func alignOwnColumn(label string) string {
 		return strings.TrimSpace(label[:i])
 	}
 	return label
+}
+
+// PromptFromCall is PendingPrompt.fromCall: the question the agent waits on,
+// from its transcript alone, for when the screen can't be read (a link to a
+// remote computer dropping, a read stuck behind it) or reads as no question.
+// The banner said only "Waiting for you" while the transcript already held
+// the question and its choices. Of a few questions, the one screen shows,
+// else the first. Claude Code's own rows follow the choices, numbered as it
+// numbers them, so a choice goes by its number.
+func PromptFromCall(calls []ToolCall, screen string) *PendingPrompt {
+	var call *ToolCall
+	for k := len(calls) - 1; k >= 0; k-- {
+		if calls[k].Name == "AskUserQuestion" || calls[k].Name == "ask_user_question" {
+			call = &calls[k]
+			break
+		}
+	}
+	if call == nil {
+		return nil
+	}
+	questions, _ := call.Input["questions"].([]any)
+	if len(questions) == 0 {
+		return nil
+	}
+	seen := alignFlat(screen)
+	q, _ := questions[0].(map[string]any)
+	for _, raw := range questions {
+		c, _ := raw.(map[string]any)
+		text, _ := c["question"].(string)
+		if words := []rune(alignFlat(text)); len(words) >= 8 && strings.Contains(seen, string(words[:min(24, len(words))])) {
+			q = c
+			break
+		}
+	}
+	question, _ := q["question"].(string)
+	if question == "" {
+		return nil
+	}
+	multi, _ := q["multiSelect"].(bool)
+	out := &PendingPrompt{Question: &question, Cursor: -1, Cancel: true, FromCall: true}
+	choices, _ := q["options"].([]any)
+	for i, raw := range choices {
+		o := PromptOption{Number: chatItoa(i + 1)}
+		switch c := raw.(type) {
+		case string:
+			o.Label = c
+		case map[string]any:
+			o.Label, _ = c["label"].(string)
+			o.Detail, _ = c["description"].(string)
+		}
+		if multi {
+			f := false
+			o.Checked = &f
+		}
+		out.Options = append(out.Options, o)
+	}
+	if len(out.Options) == 0 {
+		return nil
+	}
+	if call.Name == "AskUserQuestion" && !multi {
+		for _, l := range []string{"Type something.", "Chat about this"} {
+			out.Options = append(out.Options, PromptOption{Number: chatItoa(len(out.Options) + 1), Label: l})
+		}
+	}
+	if h, ok := q["header"].(string); ok && h != "" {
+		out.Header = &h
+	}
+	return out
+}
+
+// PromptShown: whether screen shows p's question with its first choice as a
+// numbered row. The answer's line in the transcript repeats the question once
+// it is answered, and a number sent then would go into the message field.
+func PromptShown(p *PendingPrompt, screen string) bool {
+	if p == nil || p.Question == nil || len(p.Options) == 0 {
+		return false
+	}
+	seen := alignFlat(screen)
+	q := []rune(alignFlat(*p.Question))
+	first := []rune(alignFlat("1. " + p.Options[0].Label))
+	return strings.Contains(seen, string(q[:min(24, len(q))])) && strings.Contains(seen, string(first[:min(16, len(first))]))
+}
+
+// PromptIndex is the row of seen's option i in now, the screen's prompt, when
+// seen was built from the call: the same words, Claude Code's rows trimmed.
+func PromptIndex(i int, seen, now *PendingPrompt) int {
+	if !seen.FromCall || now.FromCall {
+		return i
+	}
+	label := seen.Options[i].Label
+	for k, o := range now.Options {
+		if o.Label == label {
+			return k
+		}
+	}
+	trimmed := strings.TrimRight(label, ".")
+	for k, o := range now.Options {
+		if strings.HasPrefix(o.Label, trimmed) {
+			return k
+		}
+	}
+	return i
 }

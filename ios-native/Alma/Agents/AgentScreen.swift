@@ -318,10 +318,14 @@ struct PendingPrompt: Equatable, Sendable {
     var cancel = false
     /// The keys line under the choices ("Esc to cancel · Tab to amend").
     var hints: String?
+    /// Built from the transcript's question alone (`fromCall`), the screen
+    /// not read or not making sense: no cursor, and which row is which is
+    /// Claude Code's numbering.
+    var fromCall = false
 
     static func == (a: Self, b: Self) -> Bool {
         a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header && a.bare == b.bare && a.cancel == b.cancel
-            && a.hints == b.hints
+            && a.hints == b.hints && a.fromCall == b.fromCall
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -412,13 +416,50 @@ struct PendingPrompt: Equatable, Sendable {
         return out
     }
 
+    /// The question the agent waits on, from its transcript alone, for when
+    /// the screen can't be read (a phone's link dropping, a read stuck
+    /// behind it) or reads as no question: the banner said only "Waiting
+    /// for you" while the transcript already held the question and its
+    /// choices. Of a few questions, the one `screen` shows, else the first.
+    /// Claude Code's own rows follow the choices, numbered as it numbers
+    /// them, so a choice goes by its number.
+    static func fromCall(_ calls: [HerdrToolCall], screen: String = "") -> PendingPrompt? {
+        guard let call = calls.last(where: { Part.questionToolNames.contains($0.name) }),
+              let questions = call.input["questions"]?.array, !questions.isEmpty else { return nil }
+        let seen = unspaced(screen)
+        let q = questions.first { q in
+            let words = unspaced(q["question"]?.string ?? "")
+            return words.count >= 8 && seen.contains(String(words.prefix(24)))
+        } ?? questions[0]
+        guard let question = q["question"]?.string, !question.isEmpty else { return nil }
+        let multi = q["multiSelect"]?.bool ?? false
+        var options = (q["options"]?.array ?? []).enumerated().map { i, choice in
+            Option(number: String(i + 1), label: choice["label"]?.string ?? choice.string ?? "", selected: false,
+                   checked: multi ? false : nil,
+                   detail: choice["description"]?.string.flatMap { $0.isEmpty ? nil : $0 })
+        }
+        guard !options.isEmpty else { return nil }
+        if call.name == "AskUserQuestion", !multi {
+            for label in ["Type something.", "Chat about this"] {
+                options.append(Option(number: String(options.count + 1), label: label, selected: false))
+            }
+        }
+        var out = PendingPrompt(question: question, options: options)
+        out.header = q["header"]?.string
+        out.cancel = true
+        out.fromCall = true
+        return out
+    }
+
     private static func squeezed(_ s: String) -> String {
         s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// `s` without its whitespace.
+    /// Without spaces and frame bars: a question wrapped in Claude Code's
+    /// box carries a bar on every line.
     private static func unspaced(_ s: String) -> String {
-        s.split(whereSeparator: \.isWhitespace).joined()
+        String(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !"│┃║".unicodeScalars.contains($0) })
     }
 
     /// Whether a label read off the screen starts as the transcript's does.

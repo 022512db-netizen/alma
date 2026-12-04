@@ -89,9 +89,11 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.Dictation
@@ -1812,9 +1814,15 @@ internal fun AgentPromptBanner(
     val scope = rememberCoroutineScope()
     /** The question as read off the screen. */
     var parsed by remember { mutableStateOf<PendingPrompt?>(null) }
-    /** The question as shown and answered: the screen's, in the transcript's words. */
-    val prompt = parsed?.aligned(pending)
     var screen by remember { mutableStateOf("") }
+    /** `screen` as text, for finding which of a few questions it shows. */
+    var plain by remember { mutableStateOf("") }
+    /** Reads in a row that failed or timed out. */
+    var misses by remember { mutableStateOf(0) }
+    /** The question as shown and answered: the screen's, in the transcript's
+     *  words; or, while the screen isn't read or makes no sense, the
+     *  transcript's question alone. */
+    val prompt = parsed?.aligned(pending) ?: PendingPrompt.fromCall(pending, plain)
     var showScreen by remember { mutableStateOf(false) }
     /** The choice just sent, ticked until the agent moves on. */
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -1826,10 +1834,27 @@ internal fun AgentPromptBanner(
     var draft by remember { mutableStateOf("") }
     val draftFocus = remember { FocusRequester() }
 
+    /** The screen, or a failure a few seconds on: a read stuck behind a
+     *  dropping link held up every read after it, and the question never
+     *  showed. The read runs apart, so one that won't stop doesn't hold
+     *  this up either. */
+    suspend fun read(): Result<String> {
+        val call = pageScope.async { runCatching { agents.screen(pane, ansi = true) } }
+        return withTimeoutOrNull(4000) { call.await() } ?: run {
+            call.cancel()
+            Result.failure(java.util.concurrent.TimeoutException("Timed out"))
+        }
+    }
+
     suspend fun reread() {
-        val text = try { agents.screen(pane, ansi = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { return }
+        val text = read().getOrElse {
+            misses += 1
+            return
+        }
+        misses = 0
         screen = text
-        val next = PendingPrompt.parse(ANSIText.strip(text))
+        plain = ANSIText.strip(text)
+        val next = PendingPrompt.parse(plain)
         if (next == parsed) return
         // Another question (the next of a few): nothing on it is chosen yet.
         val old = parsed
@@ -1847,21 +1872,30 @@ internal fun AgentPromptBanner(
      *  question with the same options and boxes, wherever the cursor went.
      *  Anything else (answered on the computer, a new question drawn) shows
      *  in the banner instead, and nothing is sent. */
-    suspend fun confirm(seen: PendingPrompt): PendingPrompt? {
-        val text = try {
-            agents.screen(pane, ansi = true).also { failure = null }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
+    // `failed` hears why the screen couldn't be read: a choice hides the
+    // banner as it goes, so the one that comes back says it.
+    suspend fun confirm(seen: PendingPrompt, failed: (String) -> Unit = {}): PendingPrompt? {
+        val text = read().getOrElse { e ->
             chosen = null
-            failure = me.yetone.alma.support.ErrorText.of(e, "The computer didn't answer.")
+            failure = if (e is java.util.concurrent.TimeoutException) "Timed out" else me.yetone.alma.support.ErrorText.of(e, "The computer didn't answer.")
+            failure?.let(failed)
             Haptics.notify(Haptics.Notify.Error)
             return null
         }
+        failure = null
+        misses = 0
         screen = text
-        val read = PendingPrompt.parse(ANSIText.strip(text))
+        plain = ANSIText.strip(text)
+        val read = PendingPrompt.parse(plain)
+        // A question built from the transcript goes to the screen's when it
+        // reads as the same question; when the screen makes no sense but
+        // shows the question and its choices, by its numbers.
+        if (read == null && seen.fromCall) {
+            val built = PendingPrompt.fromCall(pending, plain)
+            if (built != null && built.isSameQuestion(seen) && built.shownOn(plain)) return built
+        }
         val now = read?.aligned(pending)
-        if (now == null || !now.isSameQuestion(seen)) {
+        if (now == null || !(if (seen.fromCall) now.question == seen.question else now.isSameQuestion(seen))) {
             parsed = read
             chosen = null
             Haptics.notify(Haptics.Notify.Warning)
@@ -1889,7 +1923,8 @@ internal fun AgentPromptBanner(
             // A box toggles and the question stays: read it again.
             scope.launch {
                 val now = confirm(seen) ?: return@launch
-                runCatching { press(option.number, now.row(index), now) }
+                val i = seen.indexIn(now, index)
+                runCatching { press(now.options[i].number, now.row(i), now) }
                 delay(300)
                 reread()
             }
@@ -1900,9 +1935,11 @@ internal fun AgentPromptBanner(
             onAnswer(seen)
             // The banner leaves composition: the press must outlive it.
             pageScope.launch {
-                val now = confirm(seen) ?: return@launch onNotSent(null)
+                var reason: String? = null
+                val now = confirm(seen) { reason = it } ?: return@launch onNotSent(reason)
                 try {
-                    press(option.number, now.row(index), now)
+                    val i = seen.indexIn(now, index)
+                    press(now.options[i].number, now.row(i), now)
                     if (option.label.startsWith("Chat about this")) {
                         onChat()
                         return@launch
@@ -1932,13 +1969,21 @@ internal fun AgentPromptBanner(
         if (words.isEmpty()) return
         scope.launch {
             val now = confirm(seen) ?: return@launch
-            val steps = now.steps(now.row(index)) ?: return@launch
-            val old = now.options[index].label
-            val erase = if (old.startsWith("Type something")) 0 else graphemes(old).size
-            runCatching { agents.sendKeys(pane, move(steps) + List(erase) { "backspace" }) }
+            val i = seen.indexIn(now, index)
+            val steps = now.steps(now.row(i))
+            if (steps != null) {
+                val old = now.options[i].label
+                val erase = if (old.startsWith("Type something")) 0 else graphemes(old).size
+                runCatching { agents.sendKeys(pane, move(steps) + List(erase) { "backspace" }) }
+            } else if (now.fromCall) {
+                // No cursor seen: the row's number takes the cursor to it.
+                runCatching { agents.sendText(pane, now.options[i].number) }
+            } else {
+                return@launch
+            }
             runCatching { agents.sendText(pane, words) }
             if (now.submit == null) {
-                chosen = now.options[index].number
+                chosen = now.options[i].number
                 runCatching { agents.sendKeys(pane, listOf("enter")) }
             }
             delay(300)
@@ -1960,9 +2005,10 @@ internal fun AgentPromptBanner(
     // nothing above reads the screen again: read it now and then while the
     // question shows. The banner coming back before it had quite gone keeps
     // what it held, the question before and its tick, until this reads.
+    // Sooner while no question has been read off the screen.
     LaunchedEffect(pane.id) {
         while (true) {
-            delay(2000)
+            delay(if (parsed == null) 800 else 2000)
             reread()
         }
     }
@@ -1988,6 +2034,9 @@ internal fun AgentPromptBanner(
                     T(header, IosFont.caption.semibold, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 T(prompt?.question ?: "Waiting for you", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                // The screen hasn't come through for a while: say so, rather
+                // than look stuck.
+                if (prompt == null && misses >= 2) T("Reconnecting…", IosFont.caption, Theme.Text.secondary)
             }
             Box(
                 Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))

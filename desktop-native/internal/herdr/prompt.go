@@ -69,6 +69,9 @@ type PendingPrompt struct {
 	Cancel bool
 	// Hints: the keys line under the choices ("Esc to cancel · Tab to amend").
 	Hints *string
+	// FromCall: built from the transcript's question alone (PromptFromCall),
+	// the screen not read or making no sense; its rows go by their numbers.
+	FromCall bool
 }
 
 // RowOfOption is rowOfOption.
@@ -149,7 +152,7 @@ func SamePrompt(a, b *PendingPrompt) bool {
 	jb, _ := json.Marshal(b.Context)
 	oa, _ := json.Marshal(a.Options)
 	ob, _ := json.Marshal(b.Options)
-	return IsSameQuestion(a, b) && a.Cursor == b.Cursor && strPtrEq(a.Header, b.Header) && strPtrEq(a.Hints, b.Hints) && string(ja) == string(jb) && string(oa) == string(ob)
+	return IsSameQuestion(a, b) && a.Cursor == b.Cursor && a.FromCall == b.FromCall && strPtrEq(a.Header, b.Header) && strPtrEq(a.Hints, b.Hints) && string(ja) == string(jb) && string(oa) == string(ob)
 }
 
 // MoveKeys is moveKeys.

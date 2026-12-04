@@ -343,11 +343,30 @@ func (ps *hdcPaneSt) stopEffect(name string) {
 // readPrompt is the question on screen, in the words of the transcript's
 // call waiting for its answer (herdr.AlignPrompt).
 func (ps *hdcPaneSt) readPrompt(screen string) *herdr.PendingPrompt {
-	var calls []herdr.ToolCall
-	if c := ps.pendingCalls.Load(); c != nil {
-		calls = *c
+	calls := ps.calls()
+	plain := herdr.PromptStripAnsi(screen)
+	if p := herdr.AlignPrompt(herdr.ParsePrompt(plain), calls); p != nil {
+		return p
 	}
-	return herdr.AlignPrompt(herdr.ParsePrompt(herdr.PromptStripAnsi(screen)), calls)
+	// No question on screen that makes sense: the transcript's, if it
+	// waits on one.
+	return herdr.PromptFromCall(calls, plain)
+}
+
+func (ps *hdcPaneSt) calls() []herdr.ToolCall {
+	if c := ps.pendingCalls.Load(); c != nil {
+		return *c
+	}
+	return nil
+}
+
+// hdcPromptRead is the screen, or an error a few seconds on: a read stuck
+// behind a dropping link to a remote computer held up every read after it,
+// and the question never showed.
+func hdcPromptRead(ctx context.Context, sel *hdcSel) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	return sel.Backend.Screen(ctx, sel.Pane.ID, true)
 }
 
 // hdcPendingCalls keeps the chat's waiting calls for the banner's reads;
@@ -427,12 +446,13 @@ func hdcPromptUnmatched(p *herdr.PendingPrompt) bool {
 	return p != nil && p.Context != nil && p.Context.Command != nil && !p.Context.FromCall
 }
 
-// hdcPromptReread reads the screen and takes the question on it.
-func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) {
+// hdcPromptReread reads the screen and takes the question on it; false
+// when it read no question of its own (nothing, or only the transcript's).
+func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) bool {
 	sel := ps.sel
-	text, err := sel.Backend.Screen(ctx, sel.Pane.ID, true)
+	text, err := hdcPromptRead(ctx, sel)
 	if err != nil {
-		return
+		return false
 	}
 	next := ps.readPrompt(text)
 	a.update(func() {
@@ -450,18 +470,39 @@ func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) {
 			pr.prompt = next
 		}
 	})
+	return next != nil && !next.FromCall
 }
 
 // hdcPromptConfirm is confirm: the question on screen now, if it is still
 // seen; anything else shows instead, and nothing is sent.
+// A question built from the transcript goes to the screen's when it reads
+// as the same question; when the screen makes no sense but shows the
+// question and its choices, by its numbers.
 func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen *herdr.PendingPrompt) *herdr.PendingPrompt {
 	sel := ps.sel
-	text, err := sel.Backend.Screen(ctx, sel.Pane.ID, true)
+	text, err := hdcPromptRead(ctx, sel)
 	if err != nil {
+		// The choice ticked goes back, and says why: a link that drops
+		// otherwise left it ticked, nothing sent.
+		a.update(func() {
+			if ps.prompt.gen == gen {
+				ps.prompt.chosen = ""
+			}
+			a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
+		})
 		return nil
 	}
 	now := ps.readPrompt(text)
-	same := now != nil && herdr.IsSameQuestion(now, seen)
+	var same bool
+	switch {
+	case now == nil:
+	case now.FromCall:
+		same = seen.FromCall && herdr.IsSameQuestion(now, seen) && herdr.PromptShown(now, herdr.PromptStripAnsi(text))
+	case seen.FromCall:
+		same = now.Question != nil && seen.Question != nil && *now.Question == *seen.Question
+	default:
+		same = herdr.IsSameQuestion(now, seen)
+	}
 	a.update(func() {
 		pr := &ps.prompt
 		if pr.gen != gen {
@@ -514,7 +555,8 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 			if now == nil {
 				return
 			}
-			hdcPromptPress(ctx, sel, option.Number, now.RowOfOption(index), now)
+			i := herdr.PromptIndex(index, seen, now)
+			hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now)
 			hdcSleep(ctx, 300*time.Millisecond)
 			a.hdcPromptReread(ctx, ps, gen)
 		}()
@@ -527,7 +569,8 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 			if now == nil {
 				return
 			}
-			hdcPromptPress(ctx, sel, option.Number, now.RowOfOption(index), now)
+			i := herdr.PromptIndex(index, seen, now)
+			hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now)
 			if strings.HasPrefix(option.Label, "Chat about this") {
 				a.update(onChat)
 				return
@@ -560,20 +603,25 @@ func (a *App) hdcPromptType(ps *hdcPaneSt, text string, index int, seen *herdr.P
 		if now == nil {
 			return
 		}
-		steps, ok := now.StepsTo(now.RowOfOption(index))
-		if !ok {
+		index := herdr.PromptIndex(index, seen, now)
+		var err error
+		if steps, ok := now.StepsTo(now.RowOfOption(index)); ok {
+			old := now.Options[index].Label
+			erase := 0
+			if !strings.HasPrefix(old, "Type something") {
+				erase = len([]rune(old))
+			}
+			keys := herdr.MoveKeys(steps)
+			for i := 0; i < erase; i++ {
+				keys = append(keys, "backspace")
+			}
+			err = sel.Backend.SendKeys(ctx, sel.Pane.ID, keys...)
+		} else if now.FromCall {
+			// No cursor seen: the row's number takes the cursor to it.
+			err = sel.Backend.SendText(ctx, sel.Pane.ID, now.Options[index].Number)
+		} else {
 			return
 		}
-		old := now.Options[index].Label
-		erase := 0
-		if !strings.HasPrefix(old, "Type something") {
-			erase = len([]rune(old))
-		}
-		keys := herdr.MoveKeys(steps)
-		for i := 0; i < erase; i++ {
-			keys = append(keys, "backspace")
-		}
-		err := sel.Backend.SendKeys(ctx, sel.Pane.ID, keys...)
 		if err == nil {
 			err = sel.Backend.SendText(ctx, sel.Pane.ID, words)
 		}
@@ -647,13 +695,22 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 		// Answered in the terminal, a question of a few moves on to the
 		// next with no change of status: the screen is read now and then
 		// while the question shows.
+		// Sooner while no question has been read off the screen.
 		ps.effect("prompt-watch", sel.Pane.ID+"|"+itoa(gen), func(ctx context.Context) {
-			for hdcSleep(ctx, 2*time.Second) {
-				a.hdcPromptReread(ctx, ps, gen)
+			wait := 800 * time.Millisecond
+			for hdcSleep(ctx, wait) {
+				wait = 800 * time.Millisecond
+				if a.hdcPromptReread(ctx, ps, gen) {
+					wait = 2 * time.Second
+				}
 			}
 		})
 	}
 	prompt := pr.prompt
+	if prompt == nil && !pr.ghost {
+		// The screen not read yet, or not at all: the transcript's question.
+		prompt = herdr.PromptFromCall(ps.calls(), "")
+	}
 	bg := p.Background
 	if p.Dark {
 		bg = p.Foreground.Alpha(.04)
