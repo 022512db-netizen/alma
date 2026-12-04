@@ -92,7 +92,10 @@ final class LogStore: @unchecked Sendable {
     private init() {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
         file = dir?.appendingPathComponent("connection.log")
-        restore()
+        // The first thing on the queue, so every line appended meanwhile is
+        // written after the tail it rewrites. Read here, it held the first
+        // frames of every launch on parsing the last launch's dates.
+        io.async { [self] in restore() }
     }
 
     func append(_ e: LogEntry) {
@@ -149,7 +152,7 @@ final class LogStore: @unchecked Sendable {
     }
 
     /// Reads the tail of the previous launch, rewrites the file to just
-    /// that tail, and opens it for appending.
+    /// that tail, and opens it for appending. Runs on `io`.
     private func restore() {
         guard let file else { return }
         let fm = FileManager.default
@@ -157,8 +160,13 @@ final class LogStore: @unchecked Sendable {
         if let data = try? Data(contentsOf: file), let s = String(data: data, encoding: .utf8) {
             previous = s.split(separator: "\n").suffix(carried).compactMap(Self.parse)
         }
+        if let last = previous.last {
+            let gap = Int(Date().timeIntervalSince(last.at))
+            previous.append(.init(level: .info, category: "app", message: "— relaunch (\(gap)s after the last line above) —"))
+        }
         lock.lock()
-        entries = previous
+        entries = previous + entries
+        if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
         lock.unlock()
         let tail = previous.map(Self.serialize).joined(separator: "\n")
         try? (tail.isEmpty ? "" : tail + "\n").write(to: file, atomically: true, encoding: .utf8)
@@ -169,9 +177,5 @@ final class LogStore: @unchecked Sendable {
         if !fm.fileExists(atPath: file.path) { fm.createFile(atPath: file.path, contents: nil) }
         handle = try? FileHandle(forWritingTo: file)
         _ = try? handle?.seekToEnd()
-        if !previous.isEmpty {
-            let gap = previous.last.map { Date().timeIntervalSince($0.at) } ?? 0
-            append(.init(level: .info, category: "app", message: "— relaunch (\(Int(gap))s after the last line above) —"))
-        }
     }
 }

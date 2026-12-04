@@ -1567,7 +1567,11 @@ enum AgentAttention {
     /// shell's busy prompt is not one, and the tab's own status is the
     /// Mac's roll-up, which an older herdr leaves out.
     static func isWorking(_ tab: HerdrTab, _ snapshot: HerdrSnapshot, under: [String: String] = [:]) -> Bool {
-        snapshot.panes.contains { $0.agent != nil && $0.agentStatus == .working && home($0.tabID, under) == tab.id }
+        // The tab's own panes, unless it is itself a worker, and its
+        // workers' — by the index, as this runs for every row.
+        var homes = under[tab.id] == nil ? [tab.id] : []
+        if !under.isEmpty { homes += under.lazy.filter { $0.value == tab.id }.map(\.key) }
+        return homes.contains { id in snapshot.panes(inTab: id).contains { $0.agent != nil && $0.agentStatus == .working } }
     }
 }
 

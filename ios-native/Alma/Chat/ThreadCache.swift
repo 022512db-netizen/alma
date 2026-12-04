@@ -25,7 +25,7 @@ struct ThreadCache: Sendable {
 
     // MARK: The list
 
-    struct List {
+    struct List: Sendable {
         var threads: [ChatThread]
         var workspaces: [Workspace]
     }

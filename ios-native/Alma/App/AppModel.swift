@@ -429,10 +429,22 @@ final class AppModel {
                 self.handleApproval(e)
             }
         }
-        // The list as it was last time, until the Mac's own answer.
-        if !threadsLoaded, threads.isEmpty, let cached = threadCache?.list() {
-            threads = cached.threads.sorted { $0.updatedAt > $1.updatedAt }
-            if workspaces.isEmpty { workspaces = cached.workspaces }
+        // The list as it was last time, until the Mac's own answer. Read
+        // off the main thread: a Mac with a couple of thousand chats keeps a
+        // list of megabytes, and parsing it here held the first frames of
+        // every cold start.
+        if !threadsLoaded, threads.isEmpty, let cache = threadCache {
+            let mac = pairing.id
+            Task { [weak self] in
+                let cached = await Task.detached(priority: .userInitiated) { () -> ThreadCache.List? in
+                    guard var l = cache.list() else { return nil }
+                    l.threads.sort { $0.updatedAt > $1.updatedAt }
+                    return l
+                }.value
+                guard let self, let cached, self.pairing?.id == mac, !self.threadsLoaded, self.threads.isEmpty else { return }
+                self.threads = cached.threads
+                if self.workspaces.isEmpty { self.workspaces = cached.workspaces }
+            }
         }
         let agents = AgentsModel(backend: b, cache: AgentCache(pairing: pairing.id))
         agents.activity = AgentsActivity(backend: b, pairing: pairing.id)

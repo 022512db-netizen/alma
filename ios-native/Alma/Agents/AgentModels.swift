@@ -231,8 +231,49 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
 struct HerdrSnapshot: Equatable, Sendable {
     var version: String?
     var workspaces: [HerdrWorkspace] = []
-    var tabs: [HerdrTab] = []
-    var panes: [HerdrPane] = []
+    var tabs: [HerdrTab] = [] { didSet { indexTabs() } }
+    var panes: [HerdrPane] = [] { didSet { indexPanes() } }
+
+    /// Where each tab and pane sits, kept with the arrays. The agents page
+    /// asks for a tab's panes for every row and in every sort comparison;
+    /// a scan of all the panes each time made the page's first frames after
+    /// a launch quadratic, a second of a stalled main thread on an iPhone
+    /// with a hundred-odd panes.
+    private var at = Positions()
+
+    private struct Positions: Sendable {
+        var tab: [String: Int] = [:]
+        var tabsOf: [String: [Int]] = [:]
+        var pane: [String: Int] = [:]
+        var panesOf: [String: [Int]] = [:]
+    }
+
+    private mutating func indexTabs() {
+        var tab: [String: Int] = [:], of: [String: [Int]] = [:]
+        tab.reserveCapacity(tabs.count)
+        for (i, t) in tabs.enumerated() {
+            if tab[t.id] == nil { tab[t.id] = i }
+            of[t.workspaceID, default: []].append(i)
+        }
+        at.tab = tab
+        at.tabsOf = of
+    }
+
+    private mutating func indexPanes() {
+        var pane: [String: Int] = [:], of: [String: [Int]] = [:]
+        pane.reserveCapacity(panes.count)
+        for (i, p) in panes.enumerated() {
+            if pane[p.id] == nil { pane[p.id] = i }
+            of[p.tabID, default: []].append(i)
+        }
+        at.pane = pane
+        at.panesOf = of
+    }
+
+    /// The index is derived from the arrays, so it takes no part.
+    static func == (a: Self, b: Self) -> Bool {
+        a.version == b.version && a.workspaces == b.workspaces && a.tabs == b.tabs && a.panes == b.panes
+    }
 
     static let empty = HerdrSnapshot()
 
@@ -252,6 +293,8 @@ struct HerdrSnapshot: Equatable, Sendable {
             if let w = into[p.workspaceID] { p.workspaceID = w }
             return p
         }
+        indexTabs()
+        indexPanes()
     }
 
     /// The old herdr's workspace and Herdr Core's of the same name are one
@@ -294,16 +337,17 @@ struct HerdrSnapshot: Equatable, Sendable {
 
     /// In herdr's order, which is the order on screen. `number` can lag
     /// behind a tab that was moved, so it isn't used for sorting.
-    func tabs(in workspace: HerdrWorkspace) -> [HerdrTab] { tabs.filter { $0.workspaceID == workspace.id } }
-    func panes(in tab: HerdrTab) -> [HerdrPane] { panes.filter { $0.tabID == tab.id } }
+    func tabs(in workspace: HerdrWorkspace) -> [HerdrTab] { (at.tabsOf[workspace.id] ?? []).map { tabs[$0] } }
+    func panes(in tab: HerdrTab) -> [HerdrPane] { panes(inTab: tab.id) }
+    func panes(inTab id: String) -> [HerdrPane] { (at.panesOf[id] ?? []).map { panes[$0] } }
     /// A tab's status read from its agents' panes, as the desktop does:
     /// the Mac corrects a pane (a turn its transcript shows still running)
     /// where an older Mac leaves the tab's roll-up at herdr's word.
     func status(of tab: HerdrTab) -> AgentStatus {
-        panes(in: tab).filter { $0.agent != nil }.map(\.agentStatus).min() ?? tab.agentStatus
+        (at.panesOf[tab.id] ?? []).lazy.filter { self.panes[$0].agent != nil }.map { self.panes[$0].agentStatus }.min() ?? tab.agentStatus
     }
-    func pane(_ id: String) -> HerdrPane? { panes.first { $0.id == id } }
-    func tab(_ id: String) -> HerdrTab? { tabs.first { $0.id == id } }
+    func pane(_ id: String) -> HerdrPane? { at.pane[id].map { panes[$0] } }
+    func tab(_ id: String) -> HerdrTab? { at.tab[id].map { tabs[$0] } }
     func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id || $0.also.contains(id) } }
 
     /// What to call a pane's conversation, as on the Mac: the tab's name when
@@ -326,7 +370,7 @@ struct HerdrSnapshot: Equatable, Sendable {
 
     /// When the tab's chat last moved: its latest pane's.
     func lastActive(of tab: HerdrTab) -> Date? {
-        panes.lazy.filter { $0.tabID == tab.id }.compactMap(\.lastActive).max()
+        (at.panesOf[tab.id] ?? []).lazy.compactMap { self.panes[$0].lastActive }.max()
     }
 
     /// Whether the Mac says when chats last moved (an older one doesn't).

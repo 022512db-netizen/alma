@@ -54,10 +54,13 @@ struct AgentCache: Sendable {
         return JSONValue.parse(data)
     }
 
+    /// Encoded on the queue, not the caller's thread: every herdr snapshot
+    /// and delta lands here from the main actor, and a Mac with a hundred
+    /// panes made each one a main-thread encode of the whole snapshot.
     private func write(_ value: JSONValue, _ name: String) {
-        let data = value.encoded()
         let dir = dir
         Self.io.async {
+            let data = value.encoded()
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? data.write(to: dir.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
