@@ -60,7 +60,7 @@ func (a *App) menusA3CloseHook() {
 	// tray icon, which shows it again (menusShowWindow restores it).
 	w.OnMinimize(func() {
 		s := &a.menus.sys
-		if menusMinimizeHides(runtime.GOOS, s.tray != nil, truthy(a.settingAt("general.minimizeToTray"))) {
+		if menusMinimizeHides(runtime.GOOS, s.tray != nil, a.minimizeToTray()) {
 			go mygo.RunOnMain(func() {
 				if !w.IsDestroyed() && w.IsMinimized() {
 					w.Hide()
@@ -69,6 +69,19 @@ func (a *App) menusA3CloseHook() {
 		}
 	})
 }
+
+// minimizeToTrayPath is where Minimize to tray is kept. Not
+// general.minimizeToTray: Electron's General page saved the whole section
+// with each change, its default included, and that default was true, so
+// most profiles that ever ran Electron hold minimizeToTray: true nobody
+// chose. Electron never acted on it; once the native app did (0.4.1388),
+// minimizing (the − button, or a click on the taskbar button) took Alma
+// off Windows' taskbar into the tray (X: @Suxinnai_, 2026-12-04). The
+// setting starts again under a name only this app writes, off.
+const minimizeToTrayPath = "general.minimizeHidesToTray"
+
+// minimizeToTray is whether Minimize to tray is switched on.
+func (a *App) minimizeToTray() bool { return truthy(a.settingAt(minimizeToTrayPath)) }
 
 // menusMinimizeHides is whether minimizing the main window hides it into
 // the tray: only with a tray icon to bring it back, and never on macOS,

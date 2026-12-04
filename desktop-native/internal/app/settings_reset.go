@@ -23,7 +23,7 @@ func init() {
 		"general.theme":                        "system",
 		"general.autoStart":                    false,
 		"general.closeToTray":                  false,
-		"general.minimizeToTray":               false, // never did anything before 0.4.1388: off keeps minimize as it was
+		minimizeToTrayPath:                     false, // menus_a3.go: off keeps minimize as it was
 		"general.startMinimized":               false,
 		"general.hideDockIcon":                 false,
 		"general.dockIconWithWindows":          false,
@@ -54,7 +54,7 @@ func init() {
 var settingsResetPaths = map[string][]string{
 	"general": {
 		"security.autoApproveToolRequests", "security.askOnlyForHighRiskCommands", "general.quickChatHideOnBlur", "general.autoStart",
-		"general.minimizeToTray", "general.closeToTray", "general.analyticsEnabled", "general.startMinimized",
+		minimizeToTrayPath, "general.closeToTray", "general.analyticsEnabled", "general.startMinimized",
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound", "general.notificationsStay",
 		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions",

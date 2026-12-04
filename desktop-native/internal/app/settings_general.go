@@ -130,7 +130,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			}))
 			s.toggleRow(c, p, "settings-general-startup", "general.autoStart",
 				T("settings.startup.autoStart", "Launch at login"), "", false)
-			s.toggleRow(c, p, "settings-general-window", "general.minimizeToTray",
+			s.toggleRow(c, p, "settings-general-window", minimizeToTrayPath,
 				T("settings.window.minimizeToTray", "Minimize to tray"), "", false)
 			s.toggleRow(c, p, "settings-general-close-to-tray", "general.closeToTray",
 				T("settings.window.closeToTray", "Close to tray"), "", false)

@@ -111,3 +111,24 @@ func TestMenusMinimizeHides(t *testing.T) {
 		}
 	}
 }
+
+// TestMinimizeToTrayIgnoresElectronDefault: Electron saved its default
+// minimizeToTray: true into most profiles; that must not hide a minimized
+// window off the taskbar. Only the native setting turns it on.
+func TestMinimizeToTrayIgnoresElectronDefault(t *testing.T) {
+	a := &App{}
+	if a.minimizeToTray() {
+		t.Fatal("no settings: Minimize to tray on")
+	}
+	a.settingsTree = map[string]any{"general": map[string]any{"minimizeToTray": true, "closeToTray": false}}
+	if a.minimizeToTray() {
+		t.Fatal("Electron's stored minimizeToTray: true switched Minimize to tray on")
+	}
+	a.settingsTree["general"].(map[string]any)["minimizeHidesToTray"] = true
+	if !a.minimizeToTray() {
+		t.Fatal("Minimize to tray switched on in Settings stays off")
+	}
+	if settingsDefaults[minimizeToTrayPath] != false {
+		t.Fatalf("default = %v, want false", settingsDefaults[minimizeToTrayPath])
+	}
+}
