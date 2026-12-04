@@ -349,9 +349,9 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 	}
 	var name, key, baseURL, customHeaders sql.NullString
 	var useMaxCompletion, isResponseAPI sql.NullBool
-	var apiFormat sql.NullString
-	err := db.QueryRow(`select "name","api_key","base_url","custom_headers","use_max_completion_tokens","is_response_api","api_format" from "providers" where "id"=?`, p.ProviderID).
-		Scan(&name, &key, &baseURL, &customHeaders, &useMaxCompletion, &isResponseAPI, &apiFormat)
+	var apiFormat, availableModels sql.NullString
+	err := db.QueryRow(`select "name","api_key","base_url","custom_headers","use_max_completion_tokens","is_response_api","api_format","available_models" from "providers" where "id"=?`, p.ProviderID).
+		Scan(&name, &key, &baseURL, &customHeaders, &useMaxCompletion, &isResponseAPI, &apiFormat, &availableModels)
 	if err != nil {
 		return nil, fmt.Errorf("provider %s: %w", p.ProviderID, err)
 	}
@@ -388,14 +388,10 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 			// these turns in Node).
 			fetch = func(*http.Request) (*http.Response, error) { return nil, hErr }
 		}
-		// format = apiFormat || (isResponseAPI ? 'openai-responses' : 'openai-chat')
-		format := apiFormat.String
-		if format == "" {
-			format = "openai-chat"
-			if isResponseAPI.Bool {
-				format = "openai-responses"
-			}
-		}
+		// resolveCustomApiFormat: apiFormat || (isResponseAPI ?
+		// 'openai-responses' : 'openai-chat'), with a model the gateway
+		// passes Responses through for (Magpie) raised to Responses.
+		format := providers.CustomAPIFormat(apiFormat.String, isResponseAPI.Bool, availableModels.String, p.ModelID)
 		switch format {
 		case "anthropic":
 			// createAnthropic({apiKey, baseURL: baseURL || undefined, headers}): no beta header.

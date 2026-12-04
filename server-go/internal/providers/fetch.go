@@ -56,6 +56,9 @@ type fetched struct {
 	id   string
 	name any
 	caps *jsonx.Object
+	// apiFormat is the stored model's apiFormat ("" for none): a custom
+	// gateway's Responses-native model (GatewayModelAPIFormat).
+	apiFormat string
 }
 
 // get is networkFetch: a *thrown for a rejection, errDefer for anything
@@ -93,7 +96,7 @@ func (s *Service) withCaps(ctx context.Context, ids []string, names []any, typ s
 		if names != nil {
 			name = names[i]
 		}
-		out[i] = fetched{id, name, caps[i]}
+		out[i] = fetched{id: id, name: name, caps: caps[i]}
 	}
 	return out, nil
 }
@@ -182,6 +185,9 @@ func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ 
 	}
 	for i := range list {
 		list[i].caps = applyGatewayModelHints(list[i].caps, items[i])
+		if typ == "custom" {
+			list[i].apiFormat = GatewayModelAPIFormat(items[i])
+		}
 	}
 	return list, nil
 }
@@ -315,6 +321,9 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		o.Set("id", f.id)
 		o.Set("name", f.name)
 		o.Set("capabilities", f.caps)
+		if f.apiFormat != "" {
+			o.Set("apiFormat", f.apiFormat)
+		}
 		for _, k := range []string{"capabilityOverrides", "providerOptions", "customHeaders", "extraBody", "imageGenerationMode"} {
 			copyIfPresent(o, ex, k)
 		}
@@ -560,7 +569,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 
 	case "kimi-coding-plan":
 		fb := func() ([]fetched, error) {
-			return []fetched{{"kimi-for-coding", "kimi-for-coding", kimiCaps(jsonx.NewObject())}}, nil
+			return []fetched{{id: "kimi-for-coding", name: "kimi-for-coding", caps: kimiCaps(jsonx.NewObject())}}, nil
 		}
 		list, er, err := s.standard(ctx, false, or("https://api.kimi.com/coding/v1")+"/models", bearer(apiKey),
 			func(data any) ([]fetched, error) {
@@ -588,7 +597,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 					if d := m.Val("display_name"); jsonx.Truthy(d) {
 						name = d
 					}
-					out = append(out, fetched{mid, name, kimiCaps(m)})
+					out = append(out, fetched{id: mid, name: name, caps: kimiCaps(m)})
 				}
 				return out, nil
 			}, fb)

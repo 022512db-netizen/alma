@@ -333,13 +333,14 @@ export async function resolveReasoningProviderContext(modelString: string | null
     if (!raw) return null;
     // Lazy: these pull in the database and Electron `app`; the pure mapping
     // above must stay importable from unit tests.
-    const [{ parseModelString }, { providerRegistry }, { resolveModelCapabilities }, { getUnifiedProvider }, { getOpenCodeGoModelApiFormat }] =
+    const [{ parseModelString }, { providerRegistry }, { resolveModelCapabilities }, { getUnifiedProvider }, { getOpenCodeGoModelApiFormat }, { resolveCustomApiFormat }] =
         await Promise.all([
             import('./model-utils'),
             import('./plugins/providerRegistry'),
             import('./resolve-model-capabilities'),
             import('./ai-model'),
             import('./opencode-go-provider'),
+            import('./gateway-model-hints'),
         ]);
     const parsed = parseModelString(raw);
     if (!parsed) return null;
@@ -368,7 +369,7 @@ export async function resolveReasoningProviderContext(modelString: string | null
         modelId,
         providerType: provider.type,
         pluginSdkType: null,
-        customApiFormat: provider.type === 'custom' ? db?.apiFormat || (db?.isResponseAPI ? 'openai-responses' : 'openai-chat') : null,
+        customApiFormat: provider.type === 'custom' ? resolveCustomApiFormat(db ?? {}, modelId) : null,
         customOptionsKey: provider.type === 'custom' ? getOpenAICompatibleOptionsKey(db?.name) : null,
         openCodeGoFormat: provider.type === 'opencode-go' ? getOpenCodeGoModelApiFormat(modelId, db?.availableModels) : null,
         modelSupportsReasoning,

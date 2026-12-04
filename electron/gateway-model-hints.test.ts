@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyGatewayModelHints, gatewayListHeaders } from './gateway-model-hints';
+import { applyGatewayModelHints, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
 
 describe('applyGatewayModelHints', () => {
     it('takes magpie-style reasoning levels and limits from the gateway', () => {
@@ -55,5 +55,38 @@ describe('gatewayListHeaders', () => {
         expect(gatewayListHeaders({ id: 'p1', baseURL: 'http://127.0.0.1:3425/v1' })).toEqual({ 'X-Magpie-Drawers': '1' });
         expect(gatewayListHeaders({ id: 'p2', baseURL: 'https://mac.lan:3425/v1', apiKey: 'sk-magpie-abc' })).toEqual({ 'X-Magpie-Drawers': '1' });
         expect(gatewayListHeaders({ id: 'openai', baseURL: 'https://api.openai.com/v1', apiKey: 'sk-proj-x' })).toEqual({});
+    });
+});
+
+// X: @NotForPenny — Magpie's Responses-native models went through chat.
+describe('gatewayModelApiFormat', () => {
+    it('picks Responses for a model the gateway passes /v1/responses through for', () => {
+        expect(gatewayModelApiFormat({ id: 'gpt-5.5', native_endpoints: ['/v1/responses'] })).toBe('openai-responses');
+        expect(gatewayModelApiFormat({ id: 'openai/gpt-5.5', native_endpoints: ['/v1/chat/completions', '/v1/responses/'] })).toBe('openai-responses');
+        expect(gatewayModelApiFormat({ id: 'o3', native_endpoints: ['/v1/chat/completions', '/v1/responses'] })).toBe('openai-responses');
+    });
+    it('leaves chat models, open-weight ones behind both APIs, and routing groups alone', () => {
+        expect(gatewayModelApiFormat({ id: 'gpt-oss-120b', native_endpoints: ['/v1/chat/completions', '/v1/responses'] })).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'deepseek-v4', native_endpoints: ['/v1/chat/completions', '/v1/responses'] })).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'claude-opus-4-7', native_endpoints: ['/v1/messages'] })).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'auto/coding' })).toBeUndefined();
+        expect(gatewayModelApiFormat({ id: 'x', native_endpoints: '/v1/responses' })).toBeUndefined();
+        expect(gatewayModelApiFormat(null)).toBeUndefined();
+    });
+});
+
+describe('resolveCustomApiFormat', () => {
+    const availableModels = [{ id: 'r', apiFormat: 'openai-responses' }, { id: 'c' }, { id: 'a', apiFormat: 'anthropic' }];
+    it('raises a chat provider to Responses only for a model stored on Responses', () => {
+        expect(resolveCustomApiFormat({ apiFormat: 'openai-chat', availableModels }, 'r')).toBe('openai-responses');
+        expect(resolveCustomApiFormat({ availableModels }, 'r')).toBe('openai-responses');
+        expect(resolveCustomApiFormat({ apiFormat: 'openai-chat', availableModels }, 'c')).toBe('openai-chat');
+        expect(resolveCustomApiFormat({ apiFormat: 'openai-chat', availableModels }, 'a')).toBe('openai-chat');
+        expect(resolveCustomApiFormat({ apiFormat: 'openai-chat', availableModels }, 'missing')).toBe('openai-chat');
+    });
+    it('keeps the provider-wide format otherwise', () => {
+        expect(resolveCustomApiFormat({ isResponseAPI: true, availableModels }, 'c')).toBe('openai-responses');
+        expect(resolveCustomApiFormat({ apiFormat: 'anthropic', availableModels }, 'r')).toBe('anthropic');
+        expect(resolveCustomApiFormat({ apiFormat: 'openai-chat', availableModels: null }, 'r')).toBe('openai-chat');
     });
 });

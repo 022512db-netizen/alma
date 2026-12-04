@@ -22,16 +22,16 @@ func parseJSON(t *testing.T, s string) any {
 func TestApplyGatewayLimits(t *testing.T) {
 	stored := parseJSON(t, `[{"id":"a","name":"A","capabilities":{"contextWindow":128000,"maxOutputTokens":8192,"vision":true}},{"id":"b","name":"B"},{"id":"c","name":"C","capabilities":{"contextWindow":1000}}]`).([]any)
 	items := parseJSON(t, `[{"id":"a","context_length":262144,"max_completion_tokens":32768},{"id":"b","max_input_tokens":200000,"max_output_tokens":0},{"id":"c","context_window":1000},{"id":"x","context_window":5}]`).([]any)
-	got := applyGatewayLimits(stored, items)
+	got := applyGatewayLimits(stored, items, false)
 	want := `[{"id":"a","name":"A","capabilities":{"contextWindow":262144,"maxOutputTokens":32768,"vision":true}},{"id":"b","name":"B","capabilities":{"contextWindow":200000}},{"id":"c","name":"C","capabilities":{"contextWindow":1000}}]`
 	if jsonx.MarshalString(got) != want {
 		t.Fatalf("got %s", jsonx.MarshalString(got))
 	}
 	// Unchanged: nil, so nothing is written.
-	if applyGatewayLimits(got, items) != nil {
+	if applyGatewayLimits(got, items, false) != nil {
 		t.Fatal("a second apply changed something")
 	}
-	if applyGatewayLimits(stored, parseJSON(t, `[{"id":"a"},{"id":"b","context_window":-1}]`).([]any)) != nil {
+	if applyGatewayLimits(stored, parseJSON(t, `[{"id":"a"},{"id":"b","context_window":-1}]`).([]any), false) != nil {
 		t.Fatal("limits without positive numbers changed something")
 	}
 }
@@ -59,7 +59,7 @@ func TestGatewayLimitsRefresh(t *testing.T) {
 		switch req.URL.Path {
 		case "/gw/v1/models":
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"data":[{"id":"m1","context_length":262144,"max_completion_tokens":65536}]}`))
+			w.Write([]byte(`{"data":[{"id":"m1","context_length":262144,"max_completion_tokens":65536,"native_endpoints":["/v1/responses"]}]}`))
 		default:
 			w.WriteHeader(404)
 		}
@@ -90,12 +90,73 @@ func TestGatewayLimitsRefresh(t *testing.T) {
 		}
 		return s
 	}
-	if got, want := read("gw"), `[{"id":"m1","name":"M1","capabilities":{"contextWindow":262144,"maxOutputTokens":65536}}]`; got != want {
+	if got, want := read("gw"), `[{"id":"m1","name":"M1","capabilities":{"contextWindow":262144,"maxOutputTokens":65536},"apiFormat":"openai-responses"}]`; got != want {
 		t.Fatalf("gw models %s, want %s", got, want)
 	}
 	for _, id := range []string{"off", "anth"} {
 		if got := read(id); got != models {
 			t.Fatalf("%s changed: %s", id, got)
+		}
+	}
+}
+
+// A custom gateway's models follow the API it passes through for them
+// (X: @NotForPenny): Responses when native, dropped when no longer.
+func TestApplyGatewayLimitsAPIFormat(t *testing.T) {
+	stored := parseJSON(t, `[{"id":"r","name":"R","capabilities":{"contextWindow":1000}},{"id":"gone","apiFormat":"openai-responses","capabilities":{}},{"id":"a","apiFormat":"anthropic"},{"id":"c","capabilities":{"contextWindow":5}}]`).([]any)
+	items := parseJSON(t, `[{"id":"r","native_endpoints":["/v1/responses"]},{"id":"gone","native_endpoints":["/v1/chat/completions"]},{"id":"a"},{"id":"c","context_window":9,"native_endpoints":["/v1/chat/completions","/v1/responses"]}]`).([]any)
+	if applyGatewayLimits(stored, items[:3], false) != nil {
+		t.Fatal("apiFormats=false changed an apiFormat")
+	}
+	got := applyGatewayLimits(stored, items, true)
+	want := `[{"id":"r","name":"R","capabilities":{"contextWindow":1000},"apiFormat":"openai-responses"},{"id":"gone","capabilities":{}},{"id":"a","apiFormat":"anthropic"},{"id":"c","capabilities":{"contextWindow":9}}]`
+	if jsonx.MarshalString(got) != want {
+		t.Fatalf("got %s", jsonx.MarshalString(got))
+	}
+	if applyGatewayLimits(got, items, true) != nil {
+		t.Fatal("a second apply changed something")
+	}
+}
+
+func TestGatewayModelAPIFormat(t *testing.T) {
+	for _, c := range []struct{ item, want string }{
+		{`{"id":"gpt-5.5","native_endpoints":["/v1/responses"]}`, "openai-responses"},
+		{`{"id":"openai/gpt-5.5","native_endpoints":["/v1/chat/completions","/v1/responses/"]}`, "openai-responses"},
+		{`{"id":"o3","native_endpoints":["/v1/chat/completions","/v1/responses"]}`, "openai-responses"},
+		{`{"id":"gpt-oss-120b","native_endpoints":["/v1/chat/completions","/v1/responses"]}`, ""},
+		{`{"id":"deepseek-v4","native_endpoints":["/v1/chat/completions","/v1/responses"]}`, ""},
+		{`{"id":"claude-opus-4-7","native_endpoints":["/v1/messages"]}`, ""},
+		{`{"id":"auto/coding"}`, ""},
+		{`{"id":"x","native_endpoints":"/v1/responses"}`, ""},
+	} {
+		o, _ := jsonx.AsObject(parseJSON(t, c.item))
+		if got := GatewayModelAPIFormat(o); got != c.want {
+			t.Errorf("%s: %q, want %q", c.item, got, c.want)
+		}
+	}
+}
+
+func TestCustomAPIFormat(t *testing.T) {
+	models := `[{"id":"r","apiFormat":"openai-responses"},{"id":"c"},{"id":"a","apiFormat":"anthropic"}]`
+	for _, c := range []struct {
+		format string
+		isResp bool
+		models any
+		id     string
+		want   string
+	}{
+		{"", false, models, "r", "openai-responses"},
+		{"openai-chat", false, parseJSON(t, models), "r", "openai-responses"},
+		{"", false, models, "c", "openai-chat"},
+		{"", false, models, "a", "openai-chat"},
+		{"", false, models, "missing", "openai-chat"},
+		{"", true, models, "c", "openai-responses"},
+		{"anthropic", false, models, "r", "anthropic"},
+		{"", false, "not json", "r", "openai-chat"},
+		{"", false, nil, "r", "openai-chat"},
+	} {
+		if got := CustomAPIFormat(c.format, c.isResp, c.models, c.id); got != c.want {
+			t.Errorf("%q/%v/%s: %q, want %q", c.format, c.isResp, c.id, got, c.want)
 		}
 	}
 }

@@ -221,3 +221,73 @@ func isASCII(s string) bool {
 	}
 	return true
 }
+
+// openAIOwnModel is gateway-model-hints.ts OPENAI_OWN_MODEL.
+var openAIOwnModel = regexp.MustCompile(`^(gpt-|o\d|chatgpt-|chat-latest|codex-)`)
+
+// GatewayModelAPIFormat is gateway-model-hints.ts gatewayModelApiFormat:
+// "openai-responses" for a gateway item whose native_endpoints (Magpie's:
+// the APIs a request passes straight through on) hold Responses and not
+// chat, or both for an OpenAI model; "" for the provider's own format
+// (X: @NotForPenny).
+func GatewayModelAPIFormat(item *jsonx.Object) string {
+	if item == nil {
+		return ""
+	}
+	arr, _ := item.Val("native_endpoints").([]any)
+	takes := func(path string) bool {
+		for _, e := range arr {
+			if s, ok := e.(string); ok && strings.HasSuffix(strings.TrimRight(s, "/"), path) {
+				return true
+			}
+		}
+		return false
+	}
+	if !takes("/responses") {
+		return ""
+	}
+	if !takes("/chat/completions") {
+		return "openai-responses"
+	}
+	id, _ := item.Val("id").(string)
+	bare := strings.ToLower(id[strings.LastIndex(id, "/")+1:])
+	if openAIOwnModel.MatchString(bare) && !strings.HasPrefix(bare, "gpt-oss") {
+		return "openai-responses"
+	}
+	return ""
+}
+
+// CustomAPIFormat is gateway-model-hints.ts resolveCustomApiFormat: a
+// custom provider's API for one model, apiFormat || (isResponseAPI ?
+// 'openai-responses' : 'openai-chat'), raised from chat to Responses for a
+// model stored with apiFormat "openai-responses" (GatewayModelAPIFormat).
+// availableModels is the parsed list ([]any of objects) or its JSON text.
+func CustomAPIFormat(apiFormat string, isResponseAPI bool, availableModels any, modelID string) string {
+	format := apiFormat
+	if format == "" {
+		format = "openai-chat"
+		if isResponseAPI {
+			format = "openai-responses"
+		}
+	}
+	if format != "openai-chat" {
+		return format
+	}
+	if raw, ok := availableModels.(string); ok {
+		v, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			return format
+		}
+		availableModels = v
+	}
+	list, _ := availableModels.([]any)
+	for _, e := range list {
+		if m, ok := jsonx.AsObject(e); ok && m.Val("id") == modelID {
+			if m.Val("apiFormat") == "openai-responses" {
+				return "openai-responses"
+			}
+			return format
+		}
+	}
+	return format
+}

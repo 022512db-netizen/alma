@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./database-sqlite', () => ({ databaseService: {} }));
 vi.mock('./network', () => ({ networkFetch: vi.fn() }));
 
+import type { StoredProviderModel } from './database-schema';
 import { applyGatewayLimits, gatewayModelsUrls } from './gateway-limits-refresh';
 
 describe('applyGatewayLimits', () => {
@@ -37,6 +38,35 @@ describe('applyGatewayLimits', () => {
     it('ignores nonsense values', () => {
         const stored = [{ id: 'm', name: 'm', capabilities: { contextWindow: 128_000 } }];
         expect(applyGatewayLimits(stored, [{ id: 'm', context_window: 0, max_output_tokens: -1 }, null, 'x'])).toBeNull();
+    });
+});
+
+describe('applyGatewayLimits apiFormats', () => {
+    // X: @NotForPenny — a custom gateway's models follow the API it passes through for them.
+    const stored: StoredProviderModel[] = [
+        { id: 'r', name: 'R', capabilities: { contextWindow: 1000 } },
+        { id: 'gone', name: 'gone', apiFormat: 'openai-responses', capabilities: {} },
+        { id: 'a', name: 'A', apiFormat: 'anthropic' },
+        { id: 'c', name: 'C', capabilities: { contextWindow: 5 } },
+    ];
+    const items = [
+        { id: 'r', native_endpoints: ['/v1/responses'] },
+        { id: 'gone', native_endpoints: ['/v1/chat/completions'] },
+        { id: 'a' },
+        { id: 'c', context_window: 9, native_endpoints: ['/v1/chat/completions', '/v1/responses'] },
+    ];
+    it('leaves apiFormat alone unless asked', () => {
+        expect(applyGatewayLimits(stored, items.slice(0, 3))).toBeNull();
+    });
+    it('sets Responses where the gateway passes it through and drops it where it no longer does', () => {
+        const next = applyGatewayLimits(stored, items, true);
+        expect(next).toEqual([
+            { id: 'r', name: 'R', capabilities: { contextWindow: 1000 }, apiFormat: 'openai-responses' },
+            { id: 'gone', name: 'gone', capabilities: {} },
+            { id: 'a', name: 'A', apiFormat: 'anthropic' },
+            { id: 'c', name: 'C', capabilities: { contextWindow: 9 } },
+        ]);
+        expect(applyGatewayLimits(next!, items, true)).toBeNull();
     });
 });
 

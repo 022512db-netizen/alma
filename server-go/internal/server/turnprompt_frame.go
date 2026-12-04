@@ -291,7 +291,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	providerWhy := ""
 	if res == nil {
 		providerWhy = "no thread row"
-	} else if provider, providerWhy = turnProviderInputs(ctx, db, str("providerId"), res.Thread); provider == nil && providerWhy == "" {
+	} else if provider, providerWhy = turnProviderInputs(ctx, db, str("providerId"), str("modelId"), res.Thread); provider == nil && providerWhy == "" {
 		providerWhy = "no provider"
 	}
 	var stream *jsonx.Object
@@ -694,7 +694,10 @@ func activityRecorderOn(ctx context.Context, db *sql.DB) bool {
 
 // turnProviderInputs is the provider options request's database inputs:
 // the provider block (a provider row's) and the thread's reasoningEffort.
-func turnProviderInputs(ctx context.Context, db *sql.DB, providerID string, thread *jsonx.Object) (*jsonx.Object, string) {
+// A custom provider's model the gateway passes Responses through for
+// carries apiFormat "openai-responses" (resolveCustomApiFormat), as the
+// model built for the turn does.
+func turnProviderInputs(ctx context.Context, db *sql.DB, providerID, modelID string, thread *jsonx.Object) (*jsonx.Object, string) {
 	if providerID == "" {
 		return nil, "no providerId"
 	}
@@ -709,7 +712,16 @@ func turnProviderInputs(ctx context.Context, db *sql.DB, providerID string, thre
 	b := jsonx.NewObject()
 	b.Set("type", row.Val("type"))
 	b.Set("baseURL", orNull("baseURL"))
-	b.Set("apiFormat", orNull("apiFormat"))
+	if row.Val("type") == "custom" {
+		format, _ := row.Val("apiFormat").(string)
+		if providers.CustomAPIFormat(format, jsonx.Truthy(row.Val("isResponseAPI")), row.Val("availableModels"), modelID) == "openai-responses" {
+			b.Set("apiFormat", "openai-responses")
+		} else {
+			b.Set("apiFormat", orNull("apiFormat"))
+		}
+	} else {
+		b.Set("apiFormat", orNull("apiFormat"))
+	}
 	b.Set("isResponseAPI", jsonx.Truthy(row.Val("isResponseAPI")))
 	b.Set("name", orNull("name"))
 	if row.Val("type") == "opencode-go" {

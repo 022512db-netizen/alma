@@ -38,8 +38,11 @@ const (
 )
 
 // applyGatewayLimits is applyGatewayLimits: stored with the gateway's
-// current limits applied, or nil when nothing changed.
-func applyGatewayLimits(stored []any, items []any) []any {
+// current limits applied, or nil when nothing changed. apiFormats (a
+// custom provider in an OpenAI format) also sets each model's apiFormat to
+// GatewayModelAPIFormat's, or drops a Responses one the gateway no longer
+// passes through.
+func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 	byID := map[string]*jsonx.Object{}
 	for _, it := range items {
 		if o, ok := jsonx.AsObject(it); ok {
@@ -89,12 +92,27 @@ func applyGatewayLimits(stored []any, items []any) []any {
 				modelChanged = true
 			}
 		}
-		if !modelChanged {
+		var nm *jsonx.Object
+		if apiFormats {
+			want := GatewayModelAPIFormat(item)
+			if have, _ := model.Get("apiFormat"); want != "" && have != want {
+				nm = model.Clone()
+				nm.Set("apiFormat", want)
+			} else if want == "" && have == "openai-responses" {
+				nm = model.Clone()
+				nm.Delete("apiFormat")
+			}
+		}
+		if !modelChanged && nm == nil {
 			continue
 		}
 		changed = true
-		nm := model.Clone()
-		nm.Set("capabilities", caps)
+		if nm == nil {
+			nm = model.Clone()
+		}
+		if modelChanged {
+			nm.Set("capabilities", caps)
+		}
 		next[i] = nm
 	}
 	if !changed {
@@ -217,7 +235,7 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 		if !ok {
 			continue // offline, not ok, or not JSON: the next URL
 		}
-		if g.store(ctx, db, id, items) {
+		if g.store(ctx, db, id, items, typ == "custom") {
 			log.Printf("[GatewayLimits] %s: limits updated from %s", id, u)
 		}
 		return
@@ -252,7 +270,7 @@ func (g *GatewayLimits) fetchItems(ctx context.Context, f *netFetcher, u string,
 // them (updateProviderAvailableModels) when something changed. It reads
 // the row again inside the write, so a model list changed while the
 // gateway answered is kept.
-func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items []any) bool {
+func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items []any, apiFormats bool) bool {
 	s := g.Service
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -266,7 +284,7 @@ func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items 
 		return false
 	}
 	stored, _ := cur.Val("availableModels").([]any)
-	next := applyGatewayLimits(stored, items)
+	next := applyGatewayLimits(stored, items, apiFormats)
 	if next == nil {
 		return false
 	}

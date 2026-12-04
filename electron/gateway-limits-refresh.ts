@@ -12,9 +12,13 @@
  *
  * Only the two numbers change, and only when the gateway states them; the
  * user's own overrides live in `capabilityOverrides` and are never touched.
+ * A custom provider's models also keep the API the gateway passes through
+ * for them (gatewayModelApiFormat), so a Magpie model that speaks only
+ * Responses goes on Responses without the models being fetched again.
  */
 import { databaseService } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
+import { gatewayModelApiFormat } from './gateway-model-hints';
 import { networkFetch } from './network';
 
 function positive(...values: unknown[]): number | undefined {
@@ -24,9 +28,11 @@ function positive(...values: unknown[]): number | undefined {
 
 /**
  * The stored models with the gateway's current limits applied, or null when
- * nothing changed.
+ * nothing changed. apiFormats (a custom provider in an OpenAI format) also
+ * sets each model's apiFormat to gatewayModelApiFormat's, or drops a
+ * Responses one the gateway no longer passes through.
  */
-export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown[]): StoredProviderModel[] | null {
+export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown[], apiFormats = false): StoredProviderModel[] | null {
     const byId = new Map<string, Record<string, unknown>>();
     for (const item of items) {
         if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
@@ -49,9 +55,19 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
             caps.maxOutputTokens = maxOutputTokens;
             modelChanged = true;
         }
-        if (!modelChanged) return model;
+        let out: StoredProviderModel = model;
+        if (apiFormats) {
+            const want = gatewayModelApiFormat(item);
+            if (want && model.apiFormat !== want) {
+                out = { ...model, apiFormat: want };
+            } else if (!want && model.apiFormat === 'openai-responses') {
+                out = { ...model };
+                delete out.apiFormat;
+            }
+        }
+        if (!modelChanged && out === model) return model;
         changed = true;
-        return { ...model, capabilities: caps };
+        return modelChanged ? { ...out, capabilities: caps } : out;
     });
     return changed ? next : null;
 }
@@ -96,7 +112,7 @@ async function refreshProvider(provider: ProviderRow): Promise<void> {
             if (!response.ok) continue;
             const data = (await response.json()) as { data?: unknown };
             const items = Array.isArray(data?.data) ? data.data : [];
-            const next = applyGatewayLimits(stored, items);
+            const next = applyGatewayLimits(stored, items, provider.type === 'custom');
             if (next) {
                 databaseService.updateProviderAvailableModels(provider.id, next);
                 console.log(`[GatewayLimits] ${provider.id}: limits updated from ${url}`);

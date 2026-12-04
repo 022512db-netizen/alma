@@ -436,7 +436,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
-import { applyGatewayModelHints, gatewayListHeaders } from './gateway-model-hints';
+import { applyGatewayModelHints, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
 import { imagePromptOf } from './image-prompt';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
@@ -1577,7 +1577,7 @@ interface ModelWithCapabilities {
     /** Optional description/subtitle (e.g. ACP agents expose one per model). */
     description?: string;
     capabilities: ModelCapabilities;
-    /** Per-model wire protocol for mixed-protocol providers such as OpenCode Go. */
+    /** Per-model wire protocol for mixed-protocol providers such as OpenCode Go (and a gateway's Responses models, gatewayModelApiFormat). */
     apiFormat?: OpenCodeGoApiFormat;
 }
 
@@ -11935,15 +11935,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             modelsWithCapabilities = await Promise.all(
                                 items
                                     .filter((item): item is { id: string } => typeof item?.id === 'string' && item.id.length > 0)
-                                    .map(async item => ({
-                                        id: item.id,
-                                        name: item.id,
-                                        // The gateway's own hints (reasoning levels, context window) win over models.dev.
-                                        capabilities: applyGatewayModelHints(
-                                            await getModelCapabilitiesForApi(item.id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom'),
-                                            item
-                                        ),
-                                    }))
+                                    .map(async item => {
+                                        // A model the gateway passes Responses through for goes on Responses (resolveCustomApiFormat).
+                                        const apiFormat = provider.apiFormat === 'anthropic' ? undefined : gatewayModelApiFormat(item);
+                                        return {
+                                            id: item.id,
+                                            name: item.id,
+                                            // The gateway's own hints (reasoning levels, context window) win over models.dev.
+                                            capabilities: applyGatewayModelHints(
+                                                await getModelCapabilitiesForApi(item.id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom'),
+                                                item
+                                            ),
+                                            ...(apiFormat ? { apiFormat } : {}),
+                                        };
+                                    })
                             );
                         } else {
                             // Fall through to stored models fallback below
@@ -13369,8 +13374,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         console.error('Failed to parse custom headers:', e);
                     }
                 }
-                // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility
-                const format = provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat');
+                // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility;
+                // a model its gateway passes Responses through for goes on Responses (Magpie's Codex/Grok/Copilot GPT).
+                const format = resolveCustomApiFormat(provider, modelId);
 
                 if (format === 'anthropic') {
                     // Use Anthropic SDK for Anthropic-compatible APIs
@@ -28020,7 +28026,11 @@ ${memoryList}`;
                 ? {
                       type: provider.type,
                       baseURL: provider.baseURL ?? null,
-                      apiFormat: provider.apiFormat ?? null,
+                      // The model's own API (resolveCustomApiFormat), as getAIModel builds it.
+                      apiFormat:
+                          provider.type === 'custom' && resolveCustomApiFormat(provider, modelId) === 'openai-responses'
+                              ? 'openai-responses'
+                              : (provider.apiFormat ?? null),
                       isResponseAPI: Boolean(provider.isResponseAPI),
                       name: provider.name ?? null,
                       availableModels: provider.type === 'opencode-go' ? (provider.availableModels ?? null) : null,

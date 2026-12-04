@@ -84,3 +84,46 @@ export function applyGatewayModelHints(base: ModelCapabilities, item: unknown): 
         ...(imageOutput ? { imageOutput: true } : {}),
     };
 }
+
+/**
+ * The API a custom provider's model is best sent on, as a gateway's /models
+ * item tells it, or undefined for the provider's own format.
+ *
+ * Magpie lists `native_endpoints` per model: the APIs a request for it passes
+ * straight through on (any other is translated). The Magpie preset is a
+ * Chat Completions provider, so a Codex, Grok or Copilot GPT model that
+ * speaks only Responses had every request turned from chat into Responses
+ * and back by Magpie (X: @NotForPenny). Such a model goes on Responses; so
+ * does an OpenAI model that takes both, as Alma's OpenAI provider always
+ * sends Responses. A model that takes chat as it is otherwise (DeepSeek,
+ * Kimi …) stays on chat, and so does a routing group (no native_endpoints).
+ */
+export function gatewayModelApiFormat(item: unknown): 'openai-responses' | undefined {
+    if (!item || typeof item !== 'object') return undefined;
+    const m = item as Record<string, unknown>;
+    const native = Array.isArray(m.native_endpoints) ? m.native_endpoints.filter((e): e is string => typeof e === 'string') : [];
+    const takes = (path: string) => native.some(e => e.replace(/\/+$/, '').endsWith(path));
+    if (!takes('/responses')) return undefined;
+    if (!takes('/chat/completions')) return 'openai-responses';
+    const bare = typeof m.id === 'string' ? m.id.slice(m.id.lastIndexOf('/') + 1).toLowerCase() : '';
+    return OPENAI_OWN_MODEL.test(bare) && !bare.startsWith('gpt-oss') ? 'openai-responses' : undefined;
+}
+
+/** OpenAI's own model names (gpt-5.5, o3, chatgpt-4o-latest, codex-mini …). */
+const OPENAI_OWN_MODEL = /^(gpt-|o\d|chatgpt-|chat-latest|codex-)/;
+
+/**
+ * A custom provider's API for one model: the provider's format (apiFormat,
+ * else isResponseAPI's), raised to Responses for a model its gateway passes
+ * Responses through for (gatewayModelApiFormat, stored on the model). Only
+ * chat is raised: an Anthropic or Responses provider stays as the user set it.
+ */
+export function resolveCustomApiFormat(
+    provider: { apiFormat?: string | null; isResponseAPI?: boolean | null; availableModels?: unknown },
+    modelId: string
+): string {
+    const format = provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat');
+    if (format !== 'openai-chat' || !Array.isArray(provider.availableModels)) return format;
+    const model = provider.availableModels.find(m => m && typeof m === 'object' && (m as { id?: unknown }).id === modelId) as { apiFormat?: unknown } | undefined;
+    return model?.apiFormat === 'openai-responses' ? 'openai-responses' : format;
+}

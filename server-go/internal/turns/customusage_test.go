@@ -98,3 +98,56 @@ func TestCustomChatTurnUsage(t *testing.T) {
 		})
 	}
 }
+
+// TestCustomResponsesNativeModel: a custom provider's model stored with
+// apiFormat "openai-responses" (Magpie lists it as passing /v1/responses
+// straight through) goes on Responses; the provider's other models stay on
+// chat (X: @NotForPenny).
+func TestCustomResponsesNativeModel(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":{"message":"stop here"}}`)
+	}))
+	defer srv.Close()
+
+	db, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`create table "providers" ("id" text primary key, "name" text, "api_key" text, "base_url" text, "custom_headers" text, "use_max_completion_tokens" integer, "is_response_api" integer, "api_format" text, "available_models" text)`); err != nil {
+		t.Fatal(err)
+	}
+	models := `[{"id":"gpt-5.5","name":"gpt-5.5","apiFormat":"openai-responses"},{"id":"glm-5","name":"glm-5"}]`
+	if _, err := db.Exec(`insert into "providers" ("id","name","api_key","base_url","api_format","available_models") values (?,?,?,?,?,?)`, "magpie", "Magpie", "magpie-alma", srv.URL+"/v1", "openai-chat", models); err != nil {
+		t.Fatal(err)
+	}
+	r := New(newFakeBridge(), func() *sqlDB { return db }, &fakeThreads{})
+	prompt := provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "hi"}}}}
+	for _, c := range []struct{ model, path string }{
+		{"gpt-5.5", "/v1/responses"},
+		{"glm-5", "/v1/chat/completions"},
+	} {
+		p := &nodebridge.TurnPrepareResponse{ProviderID: "magpie", ModelID: c.model, Provider: &nodebridge.TurnProvider{Type: "custom"}}
+		m, err := r.dbModelWith(p, http.DefaultClient.Do, func(string, string) string { return "" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res, err := m.DoStream(context.Background(), provider.CallOptions{Prompt: prompt}); err == nil {
+			for range res.Stream {
+			}
+		}
+		mu.Lock()
+		got := paths
+		paths = nil
+		mu.Unlock()
+		if len(got) == 0 || got[0] != c.path {
+			t.Fatalf("%s: requests %v, want %s", c.model, got, c.path)
+		}
+	}
+}
