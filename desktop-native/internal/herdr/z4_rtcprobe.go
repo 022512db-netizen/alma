@@ -16,6 +16,19 @@ package herdr
 // first, and pads only past that; padding would need RTX, which the
 // phone's answer may not have). z4BWE wraps GCC: the estimate is the larger
 // of GCC's and the last probe result, until GCC sees congestion or loss.
+//
+// A remote screen mostly sends far less than the link carries (a still
+// picture costs next to nothing), and GCC then cannot climb: it backs off
+// to 0.85x what it last saw arrive and grows no further than 1.5x that.
+// One jittery moment on a long link would so leave the video at its
+// minimum for good. So, as libwebrtc's ProbeController does for a screen
+// share, a probe goes again while the link is under-used: at 0.85x the
+// estimate before a large drop, and every z4ProbeAlrEvery at twice the
+// estimate. A still screen sends no key frame for a long while, so these
+// (and the probes that follow on from them) ride on the next new picture
+// big enough to be a cluster. A refinement pass of a still picture never
+// carries one: its passes come one after the other, and a cluster's
+// backlog would hold the next one back.
 
 import (
 	"encoding/binary"
@@ -48,6 +61,15 @@ const (
 	z4ProbeMinRecv    = 0.8         // kMinReceivedProbesRatio
 	z4ProbeMaxSpan    = time.Second // kMaxProbeInterval
 	z4ProbeWait       = time.Second // results not in by then are given up
+	// Probing again (libwebrtc ProbeController, AlrDetector).
+	z4ProbeAlrEvery   = 5 * time.Second // kAlrPeriodicProbingInterval, kMinTimeBetweenAlrProbes
+	z4ProbeAlrUsage   = 0.65            // sending under this share of the estimate is app-limited
+	z4ProbeDropShare  = 0.66            // kBitrateDropThreshold
+	z4ProbeAfterDrop  = 0.85            // kProbeFractionAfterDrop
+	z4ProbeDropWithin = 5 * time.Second // kBitrateDropTimeout
+	// z4ProbeMinBytes is a picture big enough to make a cluster (about
+	// z4ProbeMinPackets packets); a key frame always may.
+	z4ProbeMinBytes = z4ProbeMinPackets * 1100
 )
 
 type z4Paced struct {
@@ -157,6 +179,13 @@ func (p *z4Pacer) arm(rate int) bool {
 	}
 	p.probe = &z4Probe{rate: rate, open: true, sent: map[uint16]z4ProbePkt{}, got: map[uint16]int64{}}
 	return true
+}
+
+// busy: a probe cluster is still out.
+func (p *z4Pacer) busy() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.probe != nil
 }
 
 // effective is the estimate the encoder and the pacer go by.
@@ -352,11 +381,26 @@ type z4BWE struct {
 	log   func(string) // set before the first packet
 
 	mu        sync.Mutex
+	now       func() time.Time
 	onChange  func(int)
 	last      int  // the effective estimate last reported
 	nextProbe int  // the rate of the next probe, 0 for none
 	lastProbe int  // the rate of the probe in flight
 	probed    bool // a probe result has come in
+	// nextAny: the next probe may ride on any new picture big enough, not
+	// only a key frame (a probe again, or one that follows on from it);
+	// lastAny is the same for the probe in flight.
+	nextAny, lastAny bool
+	// congested tells whether GCC now sees congestion or heavy loss
+	// (read afresh: at its floor, GCC's target stops changing).
+	congested func() bool
+	probeAt   time.Time // the last probe armed
+	// The estimate before the last large drop, and when it dropped.
+	dropFrom int
+	dropAt   time.Time
+	dropDone bool // its probe went
+	// sent is the pictures of the last second, to tell an under-used link.
+	sent []z4ProbePkt
 }
 
 func newZ4BWE(start, minRate, maxRate int) (*z4BWE, error) {
@@ -371,8 +415,9 @@ func newZ4BWE(start, minRate, maxRate int) (*z4BWE, error) {
 		pacer.Close()
 		return nil, err
 	}
-	b := &z4BWE{SendSideBWE: inner, pacer: pacer, last: start, nextProbe: start * z4ProbeFirst}
+	b := &z4BWE{SendSideBWE: inner, pacer: pacer, now: time.Now, last: start, nextProbe: start * z4ProbeFirst}
 	b.max.Store(int64(maxRate))
+	b.congested = func() bool { return z4Congested(inner.GetStats()) }
 	inner.OnTargetBitrateChange(b.gccChanged)
 	return b, nil
 }
@@ -399,7 +444,7 @@ func (b *z4BWE) WriteRTCP(pkts []rtcp.Packet, a interceptor.Attributes) error {
 			case r < 0:
 				b.mu.Lock()
 				if b.nextProbe == 0 {
-					b.nextProbe = b.lastProbe // the next key frame then
+					b.nextProbe, b.nextAny = b.lastProbe, b.lastAny // the next key frame then
 				}
 				b.mu.Unlock()
 			}
@@ -425,10 +470,16 @@ func (b *z4BWE) OnTargetBitrateChange(f func(int)) {
 }
 
 // gccChanged: congestion or loss ends a probe result's hold.
-func (b *z4BWE) gccChanged(int) {
-	st := b.SendSideBWE.GetStats()
+func (b *z4BWE) gccChanged(int) { b.gccSays(b.congested()) }
+
+// z4Congested: GCC's stats say it backs off for delay or heavy loss.
+func z4Congested(st map[string]any) bool {
 	loss, _ := st["averageLoss"].(float64)
-	if st["state"] == "decrease" || loss > 0.1 {
+	return st["state"] == "decrease" || loss > 0.1
+}
+
+func (b *z4BWE) gccSays(congested bool) {
+	if congested {
 		b.pacer.mu.Lock()
 		b.pacer.floor = 0
 		b.pacer.mu.Unlock()
@@ -450,7 +501,7 @@ func (b *z4BWE) probeResult(r int) {
 	b.mu.Lock()
 	b.probed = true
 	if r >= int(z4ProbeFurther*float64(b.lastProbe)) && r < b.cap() {
-		b.nextProbe = min(int(z4ProbeGrow*float64(r)), b.cap())
+		b.nextProbe, b.nextAny = min(int(z4ProbeGrow*float64(r)), b.cap()), b.lastAny
 	} else {
 		b.nextProbe = 0
 	}
@@ -468,6 +519,10 @@ func (b *z4BWE) report() {
 	b.mu.Lock()
 	f := b.onChange
 	changed := eff != b.last
+	if float64(eff) < z4ProbeDropShare*float64(b.last) {
+		// A large drop: probed again once the link is clean and under-used.
+		b.dropFrom, b.dropAt, b.dropDone = b.last, b.now(), false
+	}
 	b.last = eff
 	b.mu.Unlock()
 	if changed && f != nil {
@@ -475,12 +530,65 @@ func (b *z4BWE) report() {
 	}
 }
 
-// keyFrame is told a key frame is about to go: it becomes a probe cluster
-// when a probe is due.
-func (b *z4BWE) keyFrame() {
+// frame is told a picture of size bytes is about to go: it becomes a probe
+// cluster when a probe is due and it is a key frame, or, for a probe
+// again, a new picture big enough to be one (refine: a refinement pass of
+// the picture before).
+func (b *z4BWE) frame(size int, key, refine bool) {
+	eff := b.GetTargetBitrate()
+	congested := b.congested()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.nextProbe > 0 && b.pacer.arm(b.nextProbe) {
-		b.lastProbe, b.nextProbe = b.nextProbe, 0
+	now := b.now()
+	// What went before this picture: the first big one after a still
+	// spell is what a due probe rides on.
+	used := b.use(now, size)
+	if b.nextProbe == 0 && !refine {
+		if b.nextProbe = b.probeAgain(now, eff, used, congested); b.nextProbe > 0 {
+			b.nextAny = true
+		}
 	}
+	carries := key || b.nextAny && !refine && size >= z4ProbeMinBytes
+	if b.nextProbe > 0 && carries && b.pacer.arm(b.nextProbe) {
+		b.lastProbe, b.lastAny, b.nextProbe = b.nextProbe, b.nextAny, 0
+		b.probeAt = now
+	}
+}
+
+// use returns the bits of the pictures sent in the second before now, then
+// adds one of size bytes (mu held).
+func (b *z4BWE) use(now time.Time, size int) int {
+	drop := 0
+	for drop < len(b.sent) && now.Sub(b.sent[drop].at) > time.Second {
+		drop++
+	}
+	b.sent = b.sent[drop:]
+	bits := 0
+	for _, p := range b.sent {
+		bits += p.size * 8
+	}
+	b.sent = append(b.sent, z4ProbePkt{at: now, size: size})
+	return bits
+}
+
+// probeAgain is the rate of a probe due now, 0 for none (mu held; asked
+// once the start's probe went). Only while GCC sees no congestion and the
+// link carries well under the estimate eff (a full one has GCC's own
+// growth): back to 0.85x the estimate before a recent large drop, once,
+// else twice the estimate at most every z4ProbeAlrEvery.
+func (b *z4BWE) probeAgain(now time.Time, eff, used int, congested bool) int {
+	limit := b.cap()
+	if congested || eff >= limit || float64(used) >= z4ProbeAlrUsage*float64(eff) || b.pacer.busy() {
+		return 0
+	}
+	if !b.dropDone && now.Sub(b.dropAt) < z4ProbeDropWithin {
+		b.dropDone = true
+		if r := min(int(z4ProbeAfterDrop*float64(b.dropFrom)), limit); r > eff {
+			return r
+		}
+	}
+	if now.Sub(b.probeAt) < z4ProbeAlrEvery {
+		return 0
+	}
+	return min(int(z4ProbeGrow*float64(eff)), limit)
 }

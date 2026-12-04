@@ -172,16 +172,23 @@ func TestZ4RTCSendLoop(t *testing.T) {
 	// A picture that holds still is encoded again (Airhand's refine) —
 	// at most z4RefineFrames more times, and a flat one stops as soon as
 	// a pass adds next to nothing.
-	frames := func() int { s.mu.Lock(); defer s.mu.Unlock(); return s.frames }
+	// Settled: no picture or pass left to encode, and none came out for
+	// a while (the encoder's rate control may skip passes for most of a
+	// second after a big picture, and those go again).
+	frames := func() (int, bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.frames, !s.dirty && s.refineLeft <= 0
+	}
 	settle := func() int {
-		n := frames()
-		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
+		n, _ := frames()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
 			time.Sleep(400 * time.Millisecond)
-			if m := frames(); m == n {
+			m, idle := frames()
+			if m == n && idle {
 				return n
-			} else {
-				n = m
 			}
+			n = m
 		}
 		return n
 	}
@@ -192,16 +199,41 @@ func TestZ4RTCSendLoop(t *testing.T) {
 			detail.Pix[i] = byte(i * 2246822519 >> 11)
 		}
 	}
+	// A sharper key frame (the estimate grew past z4RTCRefreshGrow, as
+	// once a probe follows on to the preset) is the picture again, and is
+	// refined over.
+	refreshes := func() int { s.mu.Lock(); defer s.mu.Unlock(); return s.refreshes }
+	k := refreshes()
 	s.Frame(detail)
-	if got := settle() - before; got < 2 || got > 1+z4RefineFrames {
-		t.Errorf("a still detailed picture went %d times, want 2..%d", got, 1+z4RefineFrames)
+	if got, most := settle()-before, (1+refreshes()-k)*(1+z4RefineFrames); got < 2 || got > most {
+		t.Errorf("a still detailed picture went %d times, want 2..%d", got, most)
 	}
-	before = settle()
+	before, k = settle(), refreshes()
 	s.Frame(flat(1280, 720, red))
-	if got := settle() - before; got < 1 || got > 3 {
-		t.Errorf("a still flat picture went %d times, want 1..3", got)
+	if got, most := settle()-before, 3*(1+refreshes()-k); got < 1 || got > most {
+		t.Errorf("a still flat picture went %d times, want 1..%d", got, most)
 	}
-	t.Logf("profile %s, %d frames decoded, estimate %d", z4ProfileOf(s.track.bound()), r.Frames(), s.bwe.GetTargetBitrate())
+	t.Logf("profile %s, %d frames decoded, estimate %d, %d refreshes", z4ProfileOf(s.track.bound()), r.Frames(), s.bwe.GetTargetBitrate(), refreshes())
+}
+
+// After a picture far over a frame's budget the encoder's rate control
+// skips pictures for most of a second; refinement passes it skips go again
+// rather than being spent, so the picture still sharpens (a bounded number
+// of times).
+func TestZ4RTCRefineSkipGoesAgain(t *testing.T) {
+	s := &Z4RTCSend{wake: make(chan struct{}, 1), refining: true, refineLeft: 3}
+	passes := 0
+	for s.refineLeft > 0 && passes < 100 {
+		s.refineLeft-- // the loop spends a pass, and the encoder skips it
+		passes++
+		s.out(nil, false)
+		if passes == 1 && time.Until(s.refineAt) <= 0 {
+			t.Fatal("the pass that goes again is not timed")
+		}
+	}
+	if passes != z4RefineSkips+3 || s.refineSkip != z4RefineSkips {
+		t.Fatalf("%d passes, %d went again; want %d, %d", passes, s.refineSkip, z4RefineSkips+3, z4RefineSkips)
+	}
 }
 
 // The sidebar browser's page comes at any width; some Android phones'

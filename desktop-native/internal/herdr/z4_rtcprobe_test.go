@@ -160,3 +160,132 @@ func TestZ4PacerDrainsBigFrameFast(t *testing.T) {
 		t.Fatalf("drained, backlog %v", d)
 	}
 }
+
+// z4TestBWE is a z4BWE on a hand-moved clock whose GCC says congested
+// when told to; GCC's own estimate is what the pacer is given.
+func z4TestBWE(t *testing.T, start, minRate, maxRate int) (*z4BWE, *time.Time, *bool) {
+	t.Helper()
+	b, err := newZ4BWE(start, minRate, maxRate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	now := time.Unix(1_000_000, 0)
+	congested := false
+	b.now = func() time.Time { return now }
+	b.congested = func() bool { return congested }
+	return b, &now, &congested
+}
+
+// armed is the rate of the probe cluster now out (0 for none), which then
+// counts as done.
+func z4Armed(b *z4BWE) int {
+	b.pacer.mu.Lock()
+	defer b.pacer.mu.Unlock()
+	if b.pacer.probe == nil {
+		return 0
+	}
+	r := b.pacer.probe.rate
+	b.pacer.probe = nil
+	return r
+}
+
+// A long link's jitter makes GCC back off once: it drops to 0.85x what it
+// last saw arrive, which for a screen that holds still is next to nothing,
+// so its floor (the viewer's minimum), and it grows no further than 1.5x
+// what then arrives. Probes ended at the first congestion, so the video
+// stayed at its minimum whatever the preset (X: @rubbzha). Once the link
+// is clean and under-used, a probe goes back to 0.85x where it was.
+func TestZ4BWEProbesAgainAfterDrop(t *testing.T) {
+	b, now, congested := z4TestBWE(t, 4_000_000, 1_000_000, 8_000_000)
+	b.frame(60_000, true, false) // the first key frame: the start's probe
+	if r := z4Armed(b); r != 24_000_000 {
+		t.Fatalf("start probe %d", r)
+	}
+	b.probeResult(20_000_000)
+	if e := b.GetTargetBitrate(); e != 8_000_000 {
+		t.Fatalf("after the start probe: %d, want the preset's 8 Mbit/s", e)
+	}
+
+	*now = now.Add(2 * time.Second)
+	*congested = true
+	b.pacer.SetTargetBitrate(1_000_000) // GCC at its floor
+	b.gccSays(true)
+	if e := b.GetTargetBitrate(); e != 1_000_000 {
+		t.Fatalf("after congestion: %d", e)
+	}
+	*now = now.Add(500 * time.Millisecond)
+	b.frame(40_000, false, false)
+	if r := z4Armed(b); r != 0 {
+		t.Fatalf("probed into congestion at %d", r)
+	}
+
+	// GCC is clean again but stuck at its floor; the picture held still.
+	*congested = false
+	*now = now.Add(1500 * time.Millisecond)
+	b.frame(300, false, false) // too small to be a cluster
+	if r := z4Armed(b); r != 0 {
+		t.Fatalf("a tiny picture carried a probe at %d", r)
+	}
+	b.frame(40_000, false, true) // a refinement pass of the picture before
+	if r := z4Armed(b); r != 0 {
+		t.Fatalf("a refinement pass carried a probe at %d", r)
+	}
+	*now = now.Add(100 * time.Millisecond)
+	b.frame(40_000, false, false) // the next real change carries it
+	if r := z4Armed(b); r != 6_800_000 {
+		t.Fatalf("probe after the drop: %d, want 6.8 Mbit/s", r)
+	}
+	b.probeResult(6_500_000)
+	if e := b.GetTargetBitrate(); e != 6_500_000 {
+		t.Fatalf("after the probe: %d", e)
+	}
+	// And on up to the preset, as at the start.
+	*now = now.Add(100 * time.Millisecond)
+	b.frame(40_000, false, false)
+	if r := z4Armed(b); r != 8_000_000 {
+		t.Fatalf("next probe %d", r)
+	}
+}
+
+// A link that never got its estimate up (a small start probe result) is
+// probed again every z4ProbeAlrEvery at twice the estimate, while what is
+// sent leaves it under-used; not while the link is full, nor past the
+// preset.
+func TestZ4BWEProbesWhileUnderUsed(t *testing.T) {
+	b, now, _ := z4TestBWE(t, 4_000_000, 1_000_000, 16_000_000)
+	b.frame(60_000, true, false)
+	if r := z4Armed(b); r == 0 {
+		t.Fatal("no start probe")
+	}
+	b.probeResult(3_000_000) // under 0.7x what was probed: probing stops
+	*now = now.Add(time.Second)
+	b.frame(40_000, false, false)
+	if r := z4Armed(b); r != 0 {
+		t.Fatalf("probed again after 1 s at %d", r)
+	}
+	*now = now.Add(5 * time.Second)
+	b.frame(40_000, false, false)
+	if r := z4Armed(b); r != 8_000_000 {
+		t.Fatalf("periodic probe %d, want twice the 4 Mbit/s estimate", r)
+	}
+
+	// A full link: 30 pictures a second at the estimate, for longer than
+	// the probes' interval (the first, after a still spell, may carry one).
+	*now = now.Add(6 * time.Second)
+	for i := range 30 * 7 {
+		*now = now.Add(33 * time.Millisecond)
+		b.frame(4_000_000/8/30, false, false)
+		if r := z4Armed(b); r != 0 && i > 0 {
+			t.Fatalf("probed a full link at %d (picture %d)", r, i)
+		}
+	}
+
+	// At the preset's cap there is nothing to look for.
+	b.setMax(4_000_000)
+	*now = now.Add(6 * time.Second)
+	b.frame(40_000, false, false)
+	if r := z4Armed(b); r != 0 {
+		t.Fatalf("probed past the preset at %d", r)
+	}
+}

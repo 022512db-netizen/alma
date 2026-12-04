@@ -62,10 +62,14 @@ const (
 	// encoded again, up to z4RefineFrames times: the encoder only adds the
 	// residual, and within a few frames the picture is close to the
 	// source. It stops early once a frame comes out smaller than
-	// z4RefineDoneBytes (nothing left to add).
+	// z4RefineDoneBytes (nothing left to add). A pass the encoder's rate
+	// control skips (it does, for a while after a picture far over a
+	// frame's budget) is not spent: it goes again after z4RTCRedo, up to
+	// z4RefineSkips times a picture.
 	z4RefineAfter     = 200 * time.Millisecond
 	z4RefineFrames    = 8
 	z4RefineDoneBytes = 512
+	z4RefineSkips     = 16
 )
 
 // Z4RTCHandlers are told what the peer connection does (iab-rtc-bridge.ts
@@ -240,6 +244,7 @@ type Z4RTCSend struct {
 	refineLeft int
 	refineAt   time.Time
 	refineWait bool
+	refineSkip int // passes the encoder skipped and that went again
 	// refining: the picture in the encoder is a refinement (mu).
 	refining bool
 	started  time.Time
@@ -866,7 +871,7 @@ func (s *Z4RTCSend) loop() {
 			s.refineAt = time.Now().Add(s.gap())
 		} else if s.fresh || key {
 			// A new picture (or a key frame) starts the refinement over.
-			s.refineLeft = z4RefineFrames
+			s.refineLeft, s.refineSkip = z4RefineFrames, 0
 			s.refineAt = time.Now().Add(z4RefineAfter)
 		}
 		s.refining = refine
@@ -1354,10 +1359,19 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 	if au == nil {
 		// The encoder's rate control skipped the picture: a page that then
 		// holds still would never show it, so it goes again shortly. A
-		// refinement pass needn't: the picture is up, and the next pass
-		// is already timed (a redo on top of it only resent the picture).
+		// refinement pass needn't: the picture is up, and the pass itself
+		// goes again (a redo on top of it only resent the picture). After
+		// a big picture the encoder skips for most of a second, and the
+		// passes, a frame apart, were all spent in it: the picture never
+		// sharpened.
 		s.mu.Lock()
 		refining := s.refining
+		if refining && s.refineSkip < z4RefineSkips && !s.closed {
+			s.refineSkip++
+			s.refineLeft++
+			s.refineAt = time.Now().Add(z4RTCRedo)
+			s.wakeAfter(&s.refineWait, z4RTCRedo)
+		}
 		s.mu.Unlock()
 		if refining {
 			return
@@ -1373,8 +1387,11 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 		})
 		return
 	}
-	if b, ok := s.bwe.(*z4BWE); ok && (key || z4IsIDR(au)) {
-		b.keyFrame() // a probe cluster when one is due
+	if b, ok := s.bwe.(*z4BWE); ok {
+		s.mu.Lock()
+		refining := s.refining
+		s.mu.Unlock()
+		b.frame(len(au), key || z4IsIDR(au), refining) // a probe cluster when one is due
 	}
 	_ = s.track.writeAU(au, time.Now())
 	s.mu.Lock()
