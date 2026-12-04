@@ -1,16 +1,14 @@
 package app
 
-// The remote computer's window browses through that computer (Discord:
-// _hyvex_a). The window shows the host's Alma, but its in-app browser has
-// no <webview> there, and a page opened in this computer's browser goes out
-// from here: at a café, the home LAN's pages never answer. So a page the
-// in-app browser offers opens in a window of its own whose session uses a
-// proxy on 127.0.0.1 that carries every connection over the pairing's
-// encrypted tunnel to the host's /ws/net-tunnel (server-go nettunnel),
-// which dials it from there: the host's LAN, intranet and internet.
+// Browsing through a remote computer (Discord: _hyvex_a): a page opened
+// from a remembered host's chat goes out from there, not from here (at a
+// café, the home LAN's pages never answer). A proxy on 127.0.0.1 carries
+// every connection over the host's encrypted tunnel to its /ws/net-tunnel
+// (server-go nettunnel), which dials it from there: the host's LAN,
+// intranet and internet. rc_net.go opens the windows that use it.
 //
 // Loopback hosts are the exception: the web engines reach them directly,
-// whatever the proxy, so http://localhost in that window is this
+// whatever the proxy, so http://localhost in such a window is this
 // computer's.
 
 import (
@@ -26,35 +24,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// hoNetOpenHost is the address the in-app browser's link asks for: the
-// page it names (?u=) opens in a window that browses through the host.
-// .invalid never resolves, so the link can't reach a real site.
-const hoNetOpenHost = "remote-network.alma.invalid"
-
 // hoNetTunnelPath is server-go's nettunnel.Path.
 const hoNetTunnelPath = "/ws/net-tunnel"
-
-// hoNetTarget is the page a window request asks to open through the host:
-// a user's click on the in-app browser's link, naming a web page.
-func hoNetTarget(r mygo.WindowOpenRequest) (string, bool) {
-	if !r.UserInitiated {
-		return "", false
-	}
-	u, err := url.Parse(r.URL)
-	if err != nil || u.Scheme != "https" || u.Host != hoNetOpenHost {
-		return "", false
-	}
-	page := u.Query().Get("u")
-	if !hoOpensOutside(mygo.WindowOpenRequest{URL: page, UserInitiated: true}) {
-		return "", false
-	}
-	return page, true
-}
 
 // ---- The tunnel's connections ----
 
@@ -347,95 +321,3 @@ var hoNetProxies = struct {
 	sync.Mutex
 	m map[string]*hoNetProxy
 }{m: map[string]*hoNetProxy{}}
-
-// hoNetProxyFor is the proxy that browses through p's host.
-func hoNetProxyFor(p hoPairing) (*hoNetProxy, error) {
-	hoNetProxies.Lock()
-	defer hoNetProxies.Unlock()
-	if px := hoNetProxies.m[p.code]; px != nil {
-		return px, nil
-	}
-	client := herdr.NewRemoteClient(herdr.RemoteClientOptions{
-		ServerURL:      p.relayOrigin,
-		Code:           p.code,
-		ConnectTimeout: 20 * time.Second,
-		HTTPClient:     hoNetRelayClient(),
-	})
-	open := func(path string, h herdr.RemoteSocketHandlers) hoNetSocket { return client.OpenWebSocket(path, h) }
-	px, err := hoStartNetProxy(func(ctx context.Context, addr string) (net.Conn, error) {
-		return hoNetDial(ctx, open, addr)
-	})
-	if err != nil {
-		return nil, err
-	}
-	hoNetProxies.m[p.code] = px
-	return px, nil
-}
-
-// hoNetRelayClient reaches the relay as the app's other tunnels do: through
-// Settings → Network's proxy, trusting its custom CA (hdmRemote).
-func hoNetRelayClient() *http.Client {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.Proxy = herdr.RemoteProxyFunc(fxNetProxyGet)
-	if c := x3CustomTLS(); c != nil {
-		tr.TLSClientConfig = c
-	}
-	return &http.Client{Transport: tr}
-}
-
-// ---- The window ----
-
-// hoOpenThroughHost opens page in a window that browses through p's host.
-// It runs on the UI loop.
-func (a *App) hoOpenThroughHost(p hoPairing, page string) {
-	go func() {
-		px, err := hoNetProxyFor(p)
-		if err != nil {
-			log.Printf("[handoff] remote network proxy: %v", err)
-			return
-		}
-		sess := mygo.NewEphemeralSession()
-		err = sess.SetProxy(mygo.Proxy{Mode: mygo.ProxyFixed, Scheme: "http", Host: "127.0.0.1", Port: px.Port()})
-		if err != nil {
-			// Without the proxy the window would browse from here.
-			log.Printf("[handoff] remote network proxy: %v", err)
-			return
-		}
-		a.update(func() { a.hoNetWindow(sess, page) })
-	}()
-}
-
-func (a *App) hoNetWindow(sess *mygo.Session, page string) {
-	w := mygo.NewWindow(mygo.WindowOptions{
-		Title:           page,
-		Width:           1200,
-		Height:          820,
-		MinWidth:        480,
-		MinHeight:       360,
-		AutoHideMenuBar: true,
-		Page: mygo.PageOptions{
-			Session:   sess,
-			Untrusted: true,
-		},
-	})
-	pg := w.Page()
-	pg.SetWindowOpenHandler(func(r mygo.WindowOpenRequest) *mygo.WindowOptions {
-		// A link that opens a window opens here instead, through the
-		// host too.
-		if u, err := url.Parse(r.URL); err == nil && (u.Scheme == "http" || u.Scheme == "https") && r.UserInitiated {
-			go mygo.RunOnMain(func() { _ = pg.LoadURL(r.URL) })
-		}
-		return nil
-	})
-	pg.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
-		if e.Title != "" {
-			w.SetTitle(e.Title)
-		}
-	})
-	w.OnClosed(func() {
-		go func() { _ = sess.ClearData(mygo.SiteDataAll) }()
-	})
-	if err := pg.LoadURL(page); err != nil {
-		w.Close()
-	}
-}

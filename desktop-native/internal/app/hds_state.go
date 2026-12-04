@@ -242,6 +242,23 @@ func (a *App) hdsConnect(base string) {
 	})
 }
 
+// hdsConnectClientOnly starts the registry of a client-only process: the
+// remembered computers only, with no local server behind it, so their
+// chats can show in the main window (rc_open.go). No notifier: it watches
+// this computer's herdr too, which is not running.
+func (a *App) hdsConnectClientOnly() {
+	a.update(func() {
+		if a.hds.reg != nil {
+			return
+		}
+		reg := herdr.NewRegistry("", hdmRemote(), hdsPrefs{})
+		hdmRemote().OnStatus(reg.TakeStatus)
+		a.hds.reg = reg
+		a.hds.watched = map[string]bool{}
+		reg.Subscribe(func() { a.update(func() {}) })
+	})
+}
+
 // hdsAlert shows a desktop alert: one key once in 5s, none for the agent
 // the focused window shows; a click focuses the window and opens it.
 func (a *App) hdsAlert(al herdr.Alert) {

@@ -2,11 +2,14 @@ package app
 
 // The project-handoff block of Remote Access settings
 // (MobileRelaySettings.tsx, {window.almaRemoteHandoff && …}): saved hosts
-// (Open / Forget), the pairing-link field, "Remember this host" with an
-// optional name, "Open project handoff", and the security note. Errors go
-// to the page's shared error line (mobileRelayState.err), as setError does.
+// (Open / Forget), the pairing-link field with an optional name, "Open
+// project handoff", and the security note. A host opens in this window's
+// native chat (rc_open.go). Errors go to the page's shared error line
+// (mobileRelayState.err), as setError does.
 
 import (
+	"errors"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -19,7 +22,6 @@ type hoState struct {
 	canRemem   bool
 	link       string
 	label      string
-	remember   bool
 	busy       bool
 	openingID  string
 	hostsGen   int
@@ -91,7 +93,7 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 		if !open {
 			return
 		}
-		xs(T("remoteHandoff.description", "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. A separate window uses that host's projects, conversations, models, skills and MCP. Uploads go to the host; downloads go to this PC. The host must stay online."), p.MutedForeground)
+		xs(T("remoteHandoff.description", "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. Its chat opens in this window, with that host's projects, conversations, models, skills and MCP. The host must stay online."), p.MutedForeground)
 
 		if len(st.hosts) > 0 {
 			ui.Column(c.Key("ho-hosts")).Radius(swCardRadius).Border(1, p.Border).Clip().Children(func() {
@@ -106,19 +108,10 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 		ph := T("remoteHandoff.placeholder", "Paste your own host's encrypted Alma pairing link")
 		g5Input(c.Key("ho-link"), p, &st.link, ph).Password().Label(ph)
 
-		if st.canRemem {
-			ui.Column(c).Gap(sgFieldY).Children(func() {
-				if szHoCheckbox(c.Key("ho-remember"), p, T("remoteHandoff.remember", "Remember this host on this computer"), st.remember) {
-					st.remember = !st.remember
-				}
-				if st.remember {
-					lph := T("remoteHandoff.labelPlaceholder", "Name (optional), e.g. Office Mac")
-					g5Input(c.Key("ho-label"), p, &st.label, lph).Label(lph)
-					if t := hoTruncate(st.label, hoMaxLabel); t != st.label { // maxLength={60}
-						st.label = t
-					}
-				}
-			})
+		lph := T("remoteHandoff.labelPlaceholder", "Name (optional), e.g. Office Mac")
+		g5Input(c.Key("ho-label"), p, &st.label, lph).Label(lph)
+		if t := hoTruncate(st.label, hoMaxLabel); t != st.label { // maxLength={60}
+			st.label = t
 		}
 
 		_, valid := hoParsePairing(st.link)
@@ -133,38 +126,52 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 			}
 		})
 		errLine()
-		xs(T("remoteHandoff.security", "The pairing link is a key to your host; never share it. The window uses a temporary isolated session: closing it clears this computer's cache, without stopping work on the host. A remembered host keeps only its pairing link, encrypted by the system keychain; remove it with ×. Local-machine actions are unavailable."), p.MutedForeground)
+		xs(T("remoteHandoff.security", "The pairing link is a key to your host; never share it. Alma keeps only the link, encrypted by the system keychain; remove the host with ×."), p.MutedForeground)
 	})
 }
 
-// hoConnect is the Open project handoff click: open, then remember (only
-// after the window opened, so a broken link is never saved) and reset.
+// hoConnect is the Open project handoff click: prove the link reaches an
+// Alma with herdr, remember it (the native chat opens only remembered
+// computers), then show its chat in this window (rc_open.go). A broken
+// link is never saved.
 func (a *App) hoConnect(st *hoState, mr *mobileRelayState) {
 	st.busy, mr.err, mr.errHo = true, "", true
-	link, label, remember := st.link, st.label, st.remember
-	var pend *gd1Pending
-	if remember {
-		pend = a.gd1Expect(link, "", label) // openHandoff(link, label) titles the window
-	}
-	a.hoOpen(link, func(err error) {
-		a.gd1Unexpect(link, pend)
-		if err == nil && remember {
-			var h hoHost
-			if h, err = hoStoreFn().remember(link, label); err == nil {
-				a.gd1Remembered(link, h.ID)
-			}
-		}
-		st.busy = false
-		if err != nil {
-			mr.err = err.Error()
-			return
-		}
-		st.link, st.label, st.remember = "", "", false
-		if remember {
+	link, label := st.link, st.label
+	go func() {
+		err := a.hoConnectOpen(link, label)
+		a.update(func() {
+			st.busy = false
 			a.hoRefresh(st)
-		}
-	})
+			if err != nil {
+				mr.err = err.Error()
+				return
+			}
+			st.link, st.label = "", ""
+		})
+	}()
 }
+
+// hoConnectOpen remembers link and opens it. It blocks; not on the UI
+// thread.
+func (a *App) hoConnectOpen(link, label string) error {
+	if !hoStoreFn().canRemember() {
+		return errors.New(i18n.T("remoteHandoff.cannotRemember", "This computer can't keep the pairing link: the system keychain is unavailable."))
+	}
+	h, err := hoConnectAdd(a.ctx, link, label)
+	if err != nil {
+		return err
+	}
+	if reg := a.rcRoot().hds.reg; reg != nil {
+		reg.Refresh()
+	}
+	if !a.rcOpenHostWait(h.ID) {
+		return errors.New(gd1LaunchCopy(gd1Locale()).chatUnavailable)
+	}
+	return nil
+}
+
+// hoConnectAdd is hdmAdd (tests swap it).
+var hoConnectAdd = hdmAdd
 
 // hoHostRow is one saved host: flex items-center gap-3 py-2 pr-2 pl-3,
 // Monitor 15, label/relayHost truncating, the sm outline Open button (a
@@ -211,33 +218,18 @@ func (a *App) hoHostRow(c *ui.Context, p *theme.Palette, st *hoState, mr *mobile
 	})
 }
 
-// hoOpenSaved is a saved host's Open: unseal its link (marking it opened)
-// and open it; the list refreshes either way.
+// hoOpenSaved is a saved host's Open: its chat shows in this window, once
+// the host answers; the list refreshes either way.
 func (a *App) hoOpenSaved(st *hoState, mr *mobileRelayState, id string) {
-	if w := a.gd1HostWindow(id); w != nil { // remote-handoff-saved-open: focus the open one
-		gd1FocusWindow(w)
-		return
-	}
 	st.openingID, mr.err, mr.errHo = id, "", true
 	go func() {
-		link, err := hoStoreFn().open(id)
+		err := a.gd1OpenRemoteHost(id)
 		a.update(func() {
-			done := func(err error) {
-				st.openingID = ""
-				if err != nil {
-					mr.err = err.Error()
-				}
-				a.hoRefresh(st)
-			}
+			st.openingID = ""
 			if err != nil {
-				done(err)
-				return
+				mr.err = err.Error()
 			}
-			if a.rcOpenHost(id) { // rc_open.go: the native chat, not connected.html
-				done(nil)
-				return
-			}
-			a.gd1OpenHandoff(link, id, gd1LabelOf(gd1HostRefs(), id), done)
+			a.hoRefresh(st)
 		})
 	}()
 }

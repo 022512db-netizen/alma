@@ -3,10 +3,9 @@
 package app
 
 import (
+	"context"
 	"encoding/base64"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,7 +34,7 @@ func (s hoE2ESealer) unseal(v string) (string, error) {
 }
 
 // TestE2EHandoffPairing: parseRemoteHandoffPairing / remoteHandoffHash,
-// the saved-host store's rules, the content rules and the scheme handler.
+// and the saved-host store's rules.
 func TestE2EHandoffPairing(t *testing.T) {
 	code := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123-_Z"
 	cases := []struct {
@@ -65,9 +64,6 @@ func TestE2EHandoffPairing(t *testing.T) {
 		if ok && p.code != code {
 			t.Errorf("code %q", p.code)
 		}
-	}
-	if h := hoHash(hoPairing{relayOrigin: "https://relay.alma.now/r~x", code: code}); h != "connect?u=https%3A%2F%2Frelay.alma.now%2Fr%7Ex&k="+code+"&e2e=1" {
-		t.Errorf("hash %q", h)
 	}
 
 	// Store.
@@ -140,51 +136,11 @@ func TestE2EHandoffPairing(t *testing.T) {
 		t.Errorf("unseal: %q %v", back, err)
 	}
 
-	// Content rules: valid JSON; a loopback relay is let through.
-	var rules []map[string]any
-	if err := json.Unmarshal([]byte(hoRules(hoPairing{relayOrigin: "http://127.0.0.1:8787"})), &rules); err != nil || len(rules) != 8 {
-		t.Errorf("rules: %d %v", len(rules), err)
-	}
-	if strings.Contains(hoRules(hoPairing{relayOrigin: "https://relay.alma.now"}), "ignore-previous") {
-		t.Error("https relay should not be exempted")
-	}
-
-	// The scheme serves the renderer directory and nothing outside it.
-	rd := t.TempDir()
-	_ = os.WriteFile(filepath.Join(rd, "connected.html"), []byte("<title>Alma — Project handoff</title>"), 0o644)
-	_ = os.MkdirAll(filepath.Join(rd, "assets"), 0o755)
-	_ = os.WriteFile(filepath.Join(rd, "assets", "a.js"), []byte("export {}"), 0o644)
-	_ = os.WriteFile(filepath.Join(filepath.Dir(rd), "secret.txt"), []byte("x"), 0o644)
-	t.Setenv("ALMA_CONNECTED_DIR", rd)
-	if d, err := hoRendererDir(); err != nil || d != rd {
-		t.Fatalf("renderer dir %q %v", d, err)
-	}
-	hoProtoMu.Lock()
-	hoProtoDir = rd
-	hoProtoMu.Unlock()
-	get := func(u string) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		hoServe(w, httptest.NewRequest(http.MethodGet, u, nil))
-		return w
-	}
-	if w := get("alma-handoff://localhost/connected.html"); w.Code != 200 || !strings.Contains(w.Body.String(), "Project handoff") {
-		t.Errorf("connected.html: %d", w.Code)
-	}
-	if w := get("alma-handoff://localhost/assets/a.js"); w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "javascript") {
-		t.Errorf("asset: %d %q", w.Code, w.Header().Get("Content-Type"))
-	}
-	if w := get("alma-handoff://localhost/../secret.txt"); w.Code != 404 {
-		t.Errorf("escape: %d", w.Code)
-	}
-	if w := get("alma-handoff://localhost/%2e%2e/secret.txt"); w.Code != 404 {
-		t.Errorf("escape2: %d", w.Code)
-	}
 }
 
 // TestE2EHandoffSettings: the Remote Access card's handoff block with two
-// saved hosts, hovering a host's ×, and a typed link with "Remember" and a
-// name; light and dark. Then the flows: open without a window reports an
-// error, Open of a saved host marks it opened, × forgets it.
+// saved hosts, hovering a host's ×, and a typed link with a name; light
+// and dark. Then the flows: an unreachable link reports an error, Open of a saved host marks it opened, × forgets it.
 func TestE2EHandoffSettings(t *testing.T) {
 	base := os.Getenv("ALMA_E2E_URL")
 	if base == "" {
@@ -236,7 +192,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 	link := hoE2ELink("https://relay.alma.now", hoE2ECode)
 	for _, scheme := range []string{"light", "dark"} {
 		tt.SetDark(scheme == "dark")
-		st.link, st.label, st.remember = "", "", false
+		st.link, st.label = "", ""
 		tt.Move(1, 1)
 		settle(500 * time.Millisecond)
 		shot(t, tt, scheme+"-ho-hosts")
@@ -246,7 +202,7 @@ func TestE2EHandoffSettings(t *testing.T) {
 		settle(400 * time.Millisecond)
 		shot(t, tt, scheme+"-ho-hover-forget")
 		tt.Move(1, 1)
-		st.link, st.remember, st.label = link, true, "Home iMac"
+		st.link, st.label = link, "Home iMac"
 		settle(200 * time.Millisecond)
 		if r, ok := tt.Find("Name (optional), e.g. Office Mac"); ok { // focus the name field, as the reference leaves it
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
@@ -257,13 +213,20 @@ func TestE2EHandoffSettings(t *testing.T) {
 	}
 	tt.SetDark(false)
 
-	// Open project handoff: here there is no main window, so it fails and
-	// nothing is remembered; the error lands on the page's error line.
+	// Open project handoff: an unreachable host is never remembered; the
+	// error lands on the page's error line.
+	prevAdd, prevProbe := hoConnectAdd, gd1ProbeFn
+	hoConnectAdd = func(context.Context, string, string) (hoHost, error) {
+		return hoHost{}, errors.New("Can't reach the host.")
+	}
+	gd1ProbeFn = func(context.Context, string) error { return nil }
+	a.gd1.openFn = func(string) bool { return true }
+	defer func() { hoConnectAdd, gd1ProbeFn = prevAdd, prevProbe }()
 	if err := tt.Click("Open project handoff"); err != nil {
 		t.Fatal(err)
 	}
 	p.until(t, "open error", 5*time.Second, tt, func() bool { return !st.busy && mr.err != "" })
-	if !strings.Contains(mr.err, "main window") || len(s.list()) != 2 || st.link != link {
+	if mr.err != "Can't reach the host." || len(s.list()) != 2 || st.link != link {
 		t.Errorf("connect without window: err=%q hosts=%d", mr.err, len(s.list()))
 	}
 	settle(300 * time.Millisecond)

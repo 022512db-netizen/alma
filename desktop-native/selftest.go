@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,14 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 
-	"github.com/yetone/alma/desktop-native/internal/app"
 	"github.com/yetone/alma/desktop-native/internal/nupdate"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
@@ -140,11 +137,6 @@ func selfTest(args []string) int {
 		return fail(fmt.Errorf("/api/health: %s", resp.Status))
 	}
 	if l.Bundled {
-		h, err := selfTestHandoffPage(exe)
-		report["handoffPage"] = h
-		if err != nil {
-			return fail(err)
-		}
 		sw, err := selfTestServerWorkers(ctx, sidecar.BundleDir(exe))
 		report["serverWorkers"] = sw
 		if err != nil {
@@ -159,30 +151,6 @@ func selfTest(args []string) int {
 	report["ok"] = true
 	return 0
 }
-
-// selfTestHandoffPage: desktop → desktop remote connection opens the
-// bundled connected.html (internal/app/handoff_window.go); a package
-// without it, or without the scripts and styles it loads, cannot connect
-// to another computer.
-func selfTestHandoffPage(exe string) (string, error) {
-	dir := app.HandoffPageInBundle(exe)
-	if dir == "" {
-		return "", errors.New("the project handoff page (connected.html) is not in the app")
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "connected.html"))
-	if err != nil {
-		return dir, err
-	}
-	for _, m := range handoffAssetRe.FindAllStringSubmatch(string(b), -1) {
-		ref := strings.TrimPrefix(strings.TrimPrefix(m[1], "./"), "/")
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(ref))); err != nil {
-			return dir, fmt.Errorf("connected.html loads %s, which is not in the app", m[1])
-		}
-	}
-	return dir, nil
-}
-
-var handoffAssetRe = regexp.MustCompile(`(?:src|href)="(\.?/?assets/[^"]+)"`)
 
 // selfTestWorkerBundles are the worker bundles the server starts from
 // beside lib/server.mjs (scripts/server-workers.ts; almapack's

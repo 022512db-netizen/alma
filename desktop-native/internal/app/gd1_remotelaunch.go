@@ -209,7 +209,7 @@ func gd1LanguageFromJSON(js string) string {
 type gd1Copy struct {
 	askTitle, askMessage, thisComputer, cannotReachFmt, retry, otherHost,
 	chooseHost, useClipboardLink, runLocally, quit, cancel, noHostMessage,
-	noHostDetail, clientOnlyDetail, hostsMenu string
+	noHostDetail, clientOnlyDetail, hostsMenu, chatUnavailable string
 }
 
 func (c gd1Copy) cannotReach(host string) string { return fmt.Sprintf(c.cannotReachFmt, host) }
@@ -235,6 +235,7 @@ func gd1LaunchCopy(locale string) gd1Copy {
 			noHostDetail:     "这台电脑设置为只作为客户端运行。复制主机的配对链接（设置 → 远程访问）后选「使用剪贴板里的配对链接」，或以本地模式运行 Alma 再去设置里添加。",
 			clientOnlyDetail: "这台电脑只作为客户端运行，没有启动本地的 Alma。",
 			hostsMenu:        "主机",
+			chatUnavailable:  "这台主机的对话没能打开，请稍后重试。",
 		}
 	case strings.HasPrefix(lang, "ja"):
 		return gd1Copy{
@@ -253,6 +254,7 @@ func gd1LaunchCopy(locale string) gd1Copy {
 			noHostDetail:     "このコンピューターはクライアント専用に設定されています。ホストのペアリングリンク（設定 → リモートアクセス）をコピーして「クリップボードのペアリングリンクを使う」を選ぶか、ローカルモードで起動して設定から追加してください。",
 			clientOnlyDetail: "このコンピューターはクライアント専用で、ローカルの Alma は起動していません。",
 			hostsMenu:        "ホスト",
+			chatUnavailable:  "このホストの会話を開けませんでした。しばらくしてからもう一度お試しください。",
 		}
 	}
 	return gd1Copy{
@@ -271,5 +273,6 @@ func gd1LaunchCopy(locale string) gd1Copy {
 		noHostDetail:     "This computer is set to run only as a client. Copy your host’s pairing link (Settings → Remote Access) and choose “Use the pairing link on the clipboard”, or run Alma locally and add the host in Settings.",
 		clientOnlyDetail: "This computer runs only as a client; its own Alma is not running.",
 		hostsMenu:        "Hosts",
+		chatUnavailable:  "The host's chat couldn't open. Try again in a moment.",
 	}
 }

@@ -3,11 +3,11 @@ package app
 // The launch target (electron/main.ts, "Launch target: this computer's
 // Alma, a remembered host, or (client-only) only hosts"): what opens when
 // Alma starts, and on a Dock click / second launch with no window open. A
-// host window is opened only after its host answered, so a launch never
-// shows an empty window; an unreachable host falls back to the local
-// window with a notice (or, client-only, to a dialog that can always
-// leave). The local window is main.go's, created hidden unless the launch
-// opens it.
+// host opens in the main window's native chat (rc_open.go) only after it
+// answered, so a launch never shows an empty window; an unreachable host
+// falls back to this computer's chat with a notice (or, client-only, to a
+// dialog that can always leave). The main window is main.go's, created
+// hidden unless the launch shows it.
 
 import (
 	"context"
@@ -37,15 +37,12 @@ type gd1State struct {
 	launching  bool
 	ready      bool    // apiServerReady || clientOnlyMode
 	settings   *string // the settings JSON read before the window, for the first launch
-	hostWins   map[string]*mygo.Window
-	pending    map[string]*gd1Pending  // by pairing code, until hoCreate
-	opened     map[string]*mygo.Window // handoff windows by pairing code
-	lastNoted  string                  // lastNotedWindow
+	lastNoted  string  // lastNotedWindow
 	saves      chan map[string]any
 
 	// Tests swap these.
-	openFn     func(link, id, label string, done func(error)) // openHandoff + trackRemoteHostWindow
-	showFn     func()                                         // showLocalWindow
+	openFn     func(id string) bool // rcOpenHostWait
+	showFn     func()               // showLocalWindow
 	relaunchFn func(args []string)
 	quitFn     func()
 
@@ -56,11 +53,6 @@ type gd1State struct {
 	// afterLaunch runs once the first launch target has opened (client-only:
 	// initializeAutoUpdater after openLaunchTarget).
 	afterLaunch func()
-}
-
-type gd1Pending struct {
-	id, label string
-	w         *mygo.Window
 }
 
 var (
@@ -145,6 +137,7 @@ func (a *App) Gd1Start(shown bool) {
 		go gd1InstallCLI() // main.go's go sidecar.Fa6InstallCLI(), which the backend path runs
 		log.Printf("[RemoteLaunch] Client-only mode: not starting the local backend")
 		gd1ClientOnlySystem(a)
+		a.hdsConnectClientOnly() // hds_state.go: the hosts' chats, with no local server
 		s.mu.Lock()
 		s.afterLaunch = a.gd1ClientOnlyUpdater
 		s.mu.Unlock()
@@ -245,10 +238,6 @@ func (a *App) gd1OnActivate() bool {
 	if !on || (local && a.win != nil && !a.win.IsDestroyed()) {
 		return false
 	}
-	if w := a.gd1AnyHostWindow(); w != nil {
-		gd1FocusWindow(w)
-		return true
-	}
 	if ready {
 		a.gd1Launch()
 	}
@@ -261,28 +250,6 @@ func gd1FocusWindow(w *mygo.Window) {
 	}
 	w.Show()
 	w.Focus()
-}
-
-func (a *App) gd1AnyHostWindow() *mygo.Window {
-	s := &a.gd1
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, w := range s.hostWins {
-		if w != nil && !w.IsDestroyed() {
-			return w
-		}
-	}
-	return nil
-}
-
-func (a *App) gd1HostWindow(id string) *mygo.Window {
-	s := &a.gd1
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if w := s.hostWins[id]; w != nil && !w.IsDestroyed() {
-		return w
-	}
-	return nil
 }
 
 // gd1HostRefs is the remembered hosts, most recently opened first.
@@ -426,16 +393,11 @@ func (a *App) gd1ShowLocal() {
 	})
 }
 
-// gd1OpenRemoteHost is openRemoteHost: it opens (or focuses) a remembered
-// host's window, only once the host is reachable. It blocks; not on the
-// UI thread.
+// gd1OpenRemoteHost is openRemoteHost: it shows a remembered host's chat
+// in the main window (rc_open.go), only once the host is reachable. It
+// blocks; not on the UI thread.
 func (a *App) gd1OpenRemoteHost(id string) error {
-	if w := a.gd1HostWindow(id); w != nil {
-		a.update(func() { gd1FocusWindow(w) })
-		return nil
-	}
 	store := hoStoreFn()
-	label := gd1LabelOf(gd1HostRefs(), id)
 	link, err := store.hdmLink(id)
 	if err != nil {
 		return err
@@ -446,152 +408,15 @@ func (a *App) gd1OpenRemoteHost(id string) error {
 	if _, err := store.open(id); err != nil {
 		return err
 	}
-	if a.rcOpenHostWait(id) { // rc_open.go: the native chat, not connected.html
-		return nil
-	}
-	ch := make(chan error, 1)
-	a.update(func() { a.gd1OpenHandoff(link, id, label, func(err error) { ch <- err }) })
-	return <-ch
-}
-
-// gd1OpenHandoff is openHandoff(link, label) then, for a remembered host,
-// trackRemoteHostWindow. done runs on the UI loop.
-func (a *App) gd1OpenHandoff(link, id, label string, done func(error)) {
+	open := a.rcOpenHostWait
 	if fn := a.gd1.openFn; fn != nil {
-		fn(link, id, label, func(err error) {
-			if err == nil && id != "" {
-				a.gd1Track(id, nil)
-			}
-			done(err)
-		})
-		return
+		open = fn
 	}
-	pend := a.gd1Expect(link, id, label)
-	a.hoOpen(link, func(err error) {
-		a.gd1Unexpect(link, pend)
-		if err == nil && pend != nil && pend.id != "" && pend.w != nil {
-			a.gd1Track(pend.id, pend.w)
-		}
-		done(err)
-	})
-}
-
-// gd1Expect registers the label (and host id) the next handoff window for
-// link opens with; hoCreate picks it up.
-func (a *App) gd1Expect(link, id, label string) *gd1Pending {
-	p, ok := hoParsePairing(link)
-	if !ok {
-		return nil
-	}
-	pend := &gd1Pending{id: id, label: strings.TrimSpace(label)}
-	s := &a.gd1
-	s.mu.Lock()
-	if s.pending == nil {
-		s.pending = map[string]*gd1Pending{}
-	}
-	s.pending[p.code] = pend
-	s.mu.Unlock()
-	return pend
-}
-
-func (a *App) gd1Unexpect(link string, pend *gd1Pending) {
-	p, ok := hoParsePairing(link)
-	if !ok || pend == nil {
-		return
-	}
-	s := &a.gd1
-	s.mu.Lock()
-	if s.pending[p.code] == pend {
-		delete(s.pending, p.code)
-	}
-	s.mu.Unlock()
-}
-
-// gd1Remembered is remote-handoff-open's remember: the window just opened
-// for link is tracked as host id's.
-func (a *App) gd1Remembered(link, id string) {
-	p, ok := hoParsePairing(link)
-	if !ok {
-		return
-	}
-	s := &a.gd1
-	s.mu.Lock()
-	w := s.opened[p.code]
-	delete(s.opened, p.code)
-	s.mu.Unlock()
-	if w != nil {
-		a.gd1Track(id, w)
-	}
-}
-
-// gd1HostWindowCreated is called by hoCreate with each handoff window: a
-// remembered host's is titled with its name (not the page's generic
-// title), and kept for tracking.
-func (a *App) gd1HostWindowCreated(code string, w *mygo.Window) {
-	s := &a.gd1
-	s.mu.Lock()
-	pend := s.pending[code]
-	if pend != nil {
-		pend.w = w
-		delete(s.pending, code)
-	}
-	if s.opened == nil {
-		s.opened = map[string]*mygo.Window{}
-	}
-	s.opened[code] = w
-	s.mu.Unlock()
-	w.OnClosed(func() {
-		s.mu.Lock()
-		if s.opened[code] == w {
-			delete(s.opened, code)
-		}
-		s.mu.Unlock()
-	})
-	if pend != nil && pend.label != "" {
-		w.SetTitle("Alma — " + pend.label)
-		w.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) { e.PreventDefault() })
-	}
-}
-
-// gd1Track is trackRemoteHostWindow.
-func (a *App) gd1Track(id string, w *mygo.Window) {
-	s := &a.gd1
-	s.mu.Lock()
-	if s.hostWins == nil {
-		s.hostWins = map[string]*mygo.Window{}
-	}
-	s.hostWins[id] = w
-	s.mu.Unlock()
-	if w != nil {
-		w.OnFocus(func() { a.gd1NoteFocused("remote", id) })
-		w.OnClosed(func() {
-			s.mu.Lock()
-			if s.hostWins[id] == w {
-				delete(s.hostWins, id)
-			}
-			s.mu.Unlock()
-			a.gd1LastWindowClosed()
-		})
+	if !open(id) {
+		return errors.New(gd1LaunchCopy(gd1Locale()).chatUnavailable)
 	}
 	a.gd1NoteFocused("remote", id)
-}
-
-// gd1LastWindowClosed is window-all-closed off macOS for a launch that
-// never opened the local window (Electron has none then; here it is the
-// hidden main window, which would keep the app running).
-func (a *App) gd1LastWindowClosed() {
-	if runtime.GOOS == "darwin" {
-		return
-	}
-	s := &a.gd1
-	s.mu.Lock()
-	local, launching := s.localShown, s.launching
-	s.mu.Unlock()
-	if local || launching || a.gd1AnyHostWindow() != nil {
-		return
-	}
-	lcNoteQuit("window-all-closed", nil)
-	a.gd1Quit()
+	return nil
 }
 
 func (a *App) gd1Quit() {

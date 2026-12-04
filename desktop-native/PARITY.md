@@ -39,7 +39,7 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
 - [x] Gallery window; Lightbox window (zoom, arrows, copy/save, annotate → chat) — eye-checked
 - [x] Live Coding window (native editor; Strudel engine+visualizer in a loopback web view) — eye-checked
 - [x] Notifications panel (stacked toasts, actions, chime, TTS) — fed from generation_completed / inbox_item_new
-- [x] Project handoff window (sandboxed partition): handoff_*.go — ephemeral untrusted web view of out/renderer/connected.html; media E2E via preload
+- [x] Project handoff: handoff_*.go remembers the host; its chat opens natively in the main window (rc_open.go), client-only included
 - [x] Permission overlay (drag icon into System Settings; macOS only as in Electron)
 - [x] More-menu popover (0.6–1.1% light/dark incl. in/out frames)
 - [x] Minesweeper (game, help, scores, record) for Win98 theme — chord is double-click

@@ -79,11 +79,12 @@ type gd1E2ELog struct {
 }
 
 func (r *gd1E2ERig) install(t *testing.T, a *App) {
-	a.gd1.openFn = func(link, id, label string, done func(error)) {
+	a.gd1.openFn = func(id string) bool {
+		label := gd1LabelOf(gd1HostRefs(), id)
 		r.mu.Lock()
 		r.opened = append(r.opened, id+"|"+label)
 		r.mu.Unlock()
-		done(nil)
+		return true
 	}
 	a.gd1.showFn = func() {
 		r.mu.Lock()

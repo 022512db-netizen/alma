@@ -159,6 +159,12 @@ func (a *App) rcSelect(id string) {
 		id = ""
 	}
 	r.rc.menu = false
+	if id == "" && r.gd1IsClientOnly() {
+		// Client-only has no chat of its own: this computer's is Run
+		// Alma locally (gd1_launch.go), as the Hosts menu offers.
+		go r.gd1RunLocally()
+		return
+	}
 	if id == "" || id == r.rc.sel {
 		r.rc.pending = ""
 		r.rcCommit(id)
@@ -216,7 +222,7 @@ func (a *App) rcKid(id string) *App {
 		return k
 	}
 	reg := r.hds.reg
-	if reg == nil || r.client == nil {
+	if reg == nil { // client-only has no local server, only the registry
 		return nil
 	}
 	st := reg.State()

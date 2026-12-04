@@ -109,10 +109,6 @@ func (a *App) a2AnnounceReady(version string) {
 	title, body := a2ReadyCopy(i18n.Language(), version)
 	_ = hdnShow(mygo.NotificationOptions{Title: title, Body: body, Silent: true}, func() {
 		a.update(func() {
-			if w := a.gd1AnyHostWindow(); w != nil && a.gd1IsClientOnly() { // gd1_launch.go: the local window is not in use
-				gd1FocusWindow(w)
-				return
-			}
 			if a.win != nil {
 				a.win.Show()
 				a.win.Focus()

@@ -2,8 +2,9 @@ package app
 
 // The project-handoff pairing link (src/lib/remoteHandoff.ts) and the
 // remembered hosts (electron/remoteHandoffHosts.ts): another desktop's
-// end-to-end encrypted alma://connect link, opened in a sandboxed window
-// (handoff_window.go) from Remote Access settings (handoff_settings.go).
+// end-to-end encrypted alma://connect link, remembered from Remote Access
+// settings (handoff_settings.go) and opened in the main window's native
+// chat (rc_open.go).
 
 import (
 	"crypto/aes"
@@ -83,15 +84,6 @@ func hoParsePairing(link string) (hoPairing, bool) {
 // hoQueryEscape is URLSearchParams' encoding of one value.
 func hoQueryEscape(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "~", "%7E")
-}
-
-// hoHash is remoteHandoffHash: the fragment connected.html consumes.
-func hoHash(p hoPairing) string {
-	h := "connect?u=" + hoQueryEscape(p.relayOrigin) + "&k=" + hoQueryEscape(p.code) + "&e2e=1"
-	if p.direct != "" {
-		h += "&d=" + hoQueryEscape(p.direct)
-	}
-	return h
 }
 
 // ---- Remembered hosts ----

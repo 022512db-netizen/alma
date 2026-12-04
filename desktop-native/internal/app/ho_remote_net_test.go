@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
@@ -148,29 +146,5 @@ func TestHoNetProxyRefusesNonProxyRequests(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest || dials.Load() != 0 {
 		t.Fatalf("status %d dials %d", resp.StatusCode, dials.Load())
-	}
-}
-
-func TestHoNetTarget(t *testing.T) {
-	link := func(page string) string {
-		return "https://" + hoNetOpenHost + "/?u=" + url.QueryEscape(page)
-	}
-	for _, c := range []struct {
-		url  string
-		user bool
-		want string
-	}{
-		{link("http://192.168.1.10:5000/"), true, "http://192.168.1.10:5000/"},
-		{link("https://nas.lan/"), true, "https://nas.lan/"},
-		{link("https://nas.lan/"), false, ""},             // a script's pop-up
-		{link("http://localhost:3000/"), true, ""},        // never this computer's
-		{link("file:///etc/passwd"), true, ""},            // web pages only
-		{"https://example.com/?u=https://a.b/", true, ""}, // not the link
-		{"http://" + hoNetOpenHost + "/?u=https://a.b/", true, ""},
-	} {
-		got, ok := hoNetTarget(mygo.WindowOpenRequest{URL: c.url, UserInitiated: c.user})
-		if got != c.want || ok != (c.want != "") {
-			t.Errorf("hoNetTarget(%q, %v) = %q %v, want %q", c.url, c.user, got, ok, c.want)
-		}
 	}
 }
