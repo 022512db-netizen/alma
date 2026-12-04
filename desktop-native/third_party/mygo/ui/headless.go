@@ -235,6 +235,7 @@ type Tester struct {
 	// that of the last frame.
 	now     time.Time
 	frameAt time.Time
+	onFrame func(*image.RGBA) // OnFrame
 }
 
 // NewTester starts testing view in a window of width×height DIPs. Two
@@ -261,6 +262,9 @@ func (t *Tester) settle() {
 		t.h.invalidated.Store(false)
 		t.runLater()
 		t.rt.runFrame()
+		if t.onFrame != nil {
+			t.onFrame(t.h.image())
+		}
 		if !t.asked() {
 			return
 		}
@@ -450,6 +454,12 @@ func (t *Tester) SetRefreshRate(hz float32) { t.h.hz = hz }
 
 // Frame renders another frame, as when the view's state changed.
 func (t *Tester) Frame() { t.h.requested.Store(true); t.settle() }
+
+// OnFrame calls fn with the image of every frame the Tester runs, the
+// ones a call settles through included (nil stops it): a frame drawn
+// wrong and put right by the next is still shown for a refresh, though
+// Image only ever sees the last. fn must copy what it keeps.
+func (t *Tester) OnFrame(fn func(*image.RGBA)) { t.onFrame = fn }
 
 // FramePending reports whether the view still asks for a frame, as one
 // that animates or never settles does after an input or Frame. The

@@ -135,6 +135,11 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		}
 		szTitleTip(c, p, group, offMacKeys(i18n.T("herdr.toggle.shortcut", "Switch sidebar (⌘⇧A)"))) // z6: title=, the system tooltip
 		gw := group.LayoutBounds().W
+		if gw > 0 {
+			a.hds.togW = gw
+		} else if a.hds.togW > 0 { // mounted this frame: as the last toggle was
+			gw = a.hds.togW
+		}
 		segs := []hdsSegDef{
 			{hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread},
 			{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
@@ -174,7 +179,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			}
 			hug = need <= gw-4
 		}
-		rects := ui.Local(group, hdsSegRectsKey{}, func() [hdsSides]ui.Rect { return [hdsSides]ui.Rect{} })
+		rects := &a.hds.togRects
 		group.Children(func() {
 			// The segments sit over the thumb: absolute children paint
 			// above the ones in flow, so they are a layer of their own
@@ -225,7 +230,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 					}
 					lb := b.LayoutBounds()
 					lb.X -= ox
-					if rects[i] != lb {
+					if lb.W > 0 && rects[i] != lb { // not laid out yet: keep the last toggle's
 						rects[i] = lb
 						c.Invalidate()
 					}
@@ -237,8 +242,6 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 
 // hdsSegGap is the room between hugging tabs.
 const hdsSegGap = 2
-
-type hdsSegRectsKey struct{}
 
 // hdsSegDef is one tab of the toggle.
 type hdsSegDef struct {

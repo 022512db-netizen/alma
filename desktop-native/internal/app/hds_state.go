@@ -96,6 +96,14 @@ type hdsState struct {
 	thumbFrom  float32
 	thumbStart time.Time
 	thumbInit  bool
+	// The toggle's width and its tabs' boxes as last laid out. Each
+	// sidebar builds a toggle of its own, so a switch mounts a new one:
+	// measured on the element, its first frame had nothing to go on, and
+	// drew the tabs centred in halves with no thumb under them before
+	// they snapped to their places a frame later — a flash across the
+	// top of the sidebar at every switch (the user).
+	togW     float32
+	togRects [hdsSides]ui.Rect
 
 	// The sidebar.
 	hostMenu, moreMenu, newTabMenu bool

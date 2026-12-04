@@ -81,23 +81,26 @@ func (g *navGlide) end(list ui.Element) {
 	if g.hasPress {
 		to, ok = g.press, true
 	}
-	if ok && to.LayoutBounds().W <= 0 { // built for the first time: placed next frame
-		ok = false
-	}
 	if !ok || !glideOn() {
 		g.ok, g.shown = false, false
 		return
 	}
+	// A row built for the first time (the list just mounted: back from
+	// Herdr, another sidebar mode) has no box yet, but paint runs after
+	// this frame's layout and finds it there. Waiting a frame for it left
+	// the open row bare for one frame at every sidebar switch — the
+	// selection blinking out and back (the user).
+	fresh := to.LayoutBounds().W <= 0
 	list.Draw(g.paint)
 	switch {
-	case g.shown && to.ID() != g.toID && g.hasPrevOld:
+	case g.shown && to.ID() != g.toID && g.hasPrevOld && !fresh:
 		// From where it is now, at the old row plus its offset, to the new row.
 		o, n := g.prevOld, to.LayoutBounds()
 		from := [4]float32{o.X + g.off[0] - n.X, o.Y + g.off[1] - n.Y, o.W + g.off[2] - n.W, o.H + g.off[3] - n.H}
 		for i := range from {
 			list.Jump(glideKey(i), from[i])
 		}
-	case !g.shown || to.ID() != g.toID:
+	case !g.shown || to.ID() != g.toID || fresh:
 		for i := range g.off {
 			list.Jump(glideKey(i), 0)
 		}
