@@ -1163,7 +1163,15 @@ final class AgentScreenFeed {
     /// no lines above the screen for the phone to read back, and moves its
     /// own transcript on the mouse wheel. A swipe goes to it as wheel turns
     /// then, as a trackpad's would on the Mac.
-    private(set) var wheel = false
+    var wheel: Bool { Self.wheelGoesToApp(agent: agentName, linesAbove: linesAbove, alt: alt, sgrMouse: sgrMouse) }
+    /// What pane.get last said: the agent, and the lines herdr keeps above
+    /// the screen (nil: not said, as herdr-core never does).
+    private var agentName: String?
+    private var linesAbove: Double?
+    /// What the screen's reads say: the program has the alternate screen,
+    /// and asked for the mouse in SGR reports (herdr-core says both).
+    private var alt = false
+    private var sgrMouse = false
     /// Agents that draw full-screen and take the wheel. A program that
     /// doesn't ask for the mouse would get the turns as typed text, so it
     /// takes being sure.
@@ -1172,6 +1180,25 @@ final class AgentScreenFeed {
     nonisolated static func scrollsItself(agent: String?, scroll: JSONValue?) -> Bool {
         guard let agent, wheelAgents.contains(agent), let above = scroll?["max_offset_from_bottom"]?.double else { return false }
         return above == 0
+    }
+
+    /// Whether a swipe goes to the program as the wheel, as on desktop
+    /// (hdtScrollback, wheelTracked): herdr-core reports no lines above the
+    /// screen, but says when the alternate screen is up, which has none;
+    /// there a program that asked for the mouse takes the wheel too.
+    /// Reading history over herdr-core's full-screen Claude Code found
+    /// nothing, so the screen did not move (Discord: tangcuyu).
+    nonisolated static func wheelGoesToApp(agent: String?, linesAbove: Double?, alt: Bool, sgrMouse: Bool) -> Bool {
+        guard let above = linesAbove ?? (alt ? 0 : nil), above == 0 else { return false }
+        return sgrMouse || scrollsItself(agent: agent, scroll: ["max_offset_from_bottom": .number(above)])
+    }
+
+    /// The alternate screen and the mouse, from a read of the screen.
+    private func applyModes(_ read: JSONValue?) {
+        let a = read?["alt"]?.bool == true
+        let m = read?["mouse"].map { $0["tracking"]?.string != nil && $0["sgr"]?.bool == true } == true
+        if a != alt { alt = a }
+        if m != sgrMouse { sgrMouse = m }
     }
 
     /// Turns of the wheel at a cell of the pane, as an xterm SGR report;
@@ -1188,8 +1215,9 @@ final class AgentScreenFeed {
             if let res = try? await agents.rpc("pane.get", ["pane_id": .string(paneID)]) {
                 let pane = res["pane"]
                 let agent = pane?["agent"]?.string ?? agents.snapshot.pane(paneID)?.agent
-                let now = Self.scrollsItself(agent: agent, scroll: pane?["scroll"])
-                if now != wheel { wheel = now }
+                let above = pane?["scroll"]?["max_offset_from_bottom"]?.double
+                if agent != agentName { agentName = agent }
+                if above != linesAbove { linesAbove = above }
             }
             try? await Task.sleep(for: .seconds(4))
         }
@@ -1335,6 +1363,7 @@ final class AgentScreenFeed {
         }
         let res = try? await agents.rpc("pane.read", ["pane_id": .string(paneID), "source": "visible", "format": "ansi", "cursor": true])
         if let raw = res?["read"]?["text"]?.string { apply(raw, cursor: TerminalCursor.from(res?["read"]?["cursor"])) }
+        if let read = res?["read"] { applyModes(read) }
     }
 
     /// Follows the pushed screen until the socket closes.
@@ -1370,6 +1399,7 @@ final class AgentScreenFeed {
                 seq = n
                 apply(cols: j["cols"]?.double, rows: j["rows"]?.double)
                 apply(j["read"]?["text"]?.string ?? "", cursor: TerminalCursor.from(j["cursor"] ?? j["read"]?["cursor"]))
+                applyModes(j["read"])
             case "closed":
                 return .gone
             default:

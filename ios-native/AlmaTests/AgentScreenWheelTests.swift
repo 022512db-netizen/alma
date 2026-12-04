@@ -14,6 +14,17 @@ final class AgentScreenWheelTests: XCTestCase {
         XCTAssertFalse(AgentScreenFeed.scrollsItself(agent: "claude", scroll: nil), "a terminal herdr has no scroll for")
     }
 
+    /// herdr-core reports no lines above the screen, only that the
+    /// alternate screen is up (Discord: tangcuyu).
+    func testHerdrCoreAlternateScreenTakesTheWheel() {
+        XCTAssertTrue(AgentScreenFeed.wheelGoesToApp(agent: "claude", linesAbove: nil, alt: true, sgrMouse: false))
+        XCTAssertTrue(AgentScreenFeed.wheelGoesToApp(agent: nil, linesAbove: nil, alt: true, sgrMouse: true), "a full-screen TUI that asked for the mouse")
+        XCTAssertFalse(AgentScreenFeed.wheelGoesToApp(agent: "pi", linesAbove: nil, alt: true, sgrMouse: false), "pi without the mouse")
+        XCTAssertFalse(AgentScreenFeed.wheelGoesToApp(agent: "claude", linesAbove: nil, alt: false, sgrMouse: true), "the main screen reads its history")
+        XCTAssertFalse(AgentScreenFeed.wheelGoesToApp(agent: "claude", linesAbove: 120, alt: true, sgrMouse: true), "reported lines above win")
+        XCTAssertTrue(AgentScreenFeed.wheelGoesToApp(agent: "claude", linesAbove: 0, alt: false, sgrMouse: false), "herdr's own report")
+    }
+
     func testWheelReportsAreSGR() {
         XCTAssertEqual(AgentScreenFeed.wheelReport(up: true, turns: 2, col: 40, row: 12), "\u{1B}[<64;40;12M\u{1B}[<64;40;12M")
         XCTAssertEqual(AgentScreenFeed.wheelReport(up: false, turns: 1, col: 0, row: 0), "\u{1B}[<65;1;1M")

@@ -1196,7 +1196,15 @@ class AgentScreenFeed {
      *  no lines above the screen for the phone to read back, and moves its
      *  own transcript on the mouse wheel. A swipe goes to it as wheel turns
      *  then, as a trackpad's would on the Mac. */
-    var wheel by mutableStateOf(false); private set
+    val wheel: Boolean get() = wheelGoesToApp(agentName, linesAbove, alt, sgrMouse)
+    /** What pane.get last said: the agent, and the lines herdr keeps above
+     *  the screen (null: not said, as herdr-core never does). */
+    private var agentName by mutableStateOf<String?>(null)
+    private var linesAbove by mutableStateOf<Double?>(null)
+    /** What the screen's reads say: the program has the alternate screen,
+     *  and asked for the mouse in SGR reports (herdr-core says both). */
+    private var alt by mutableStateOf(false)
+    private var sgrMouse by mutableStateOf(false)
     private val wheelOut = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     /** Whether the pane's program scrolls itself, asked again every few
@@ -1209,8 +1217,8 @@ class AgentScreenFeed {
             if (p != null) {
                 val agent = p["agent"]?.string ?: agents.snapshot.pane(paneID)?.agent
                 val above = p["scroll"]?.get("max_offset_from_bottom")?.double
-                val now = scrollsItself(agent, above)
-                if (now != wheel) wheel = now
+                if (agent != agentName) agentName = agent
+                if (above != linesAbove) linesAbove = above
             }
             delay(4000)
         }
@@ -1283,6 +1291,17 @@ class AgentScreenFeed {
         fun scrollsItself(agent: String?, linesAbove: Double?): Boolean =
             agent != null && agent in WHEEL_AGENTS && linesAbove == 0.0
 
+        /** Whether a swipe goes to the program as the wheel, as on desktop
+         *  (hdtScrollback, wheelTracked): herdr-core reports no lines above
+         *  the screen, but says when the alternate screen is up, which has
+         *  none; there a program that asked for the mouse takes the wheel
+         *  too. Reading history over herdr-core's full-screen Claude Code
+         *  found nothing, so the screen did not move (Discord: tangcuyu). */
+        fun wheelGoesToApp(agent: String?, linesAbove: Double?, alt: Boolean, sgrMouse: Boolean): Boolean {
+            val above = linesAbove ?: if (alt) 0.0 else null
+            return above == 0.0 && (sgrMouse || scrollsItself(agent, above))
+        }
+
         /** Turns of the wheel at a cell of the pane, as xterm SGR reports. */
         fun wheelReport(up: Boolean, turns: Int, col: Int, row: Int): String =
             "\u001B[<${if (up) 64 else 65};${max(1, col)};${max(1, row)}M".repeat(max(0, turns))
@@ -1333,6 +1352,15 @@ class AgentScreenFeed {
             agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "visible", "format" to "ansi", "cursor" to true))
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         res?.get("read")?.get("text")?.string?.let { apply(it, TerminalCursor.from(res["read"]?.get("cursor"))) }
+        res?.get("read")?.let { applyModes(it) }
+    }
+
+    /** The alternate screen and the mouse, from a read of the screen. */
+    private fun applyModes(read: JsonValue?) {
+        val a = read?.get("alt")?.bool == true
+        val m = read?.get("mouse")?.let { it["tracking"]?.string != null && it["sgr"]?.bool == true } == true
+        if (a != alt) alt = a
+        if (m != sgrMouse) sgrMouse = m
     }
 
     /** Follows the pushed screen until the socket closes. */
@@ -1365,6 +1393,7 @@ class AgentScreenFeed {
                         seq = n
                         apply(j["cols"]?.double, j["rows"]?.double)
                         apply(j["read"]?.get("text")?.string ?: "", TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
+                        applyModes(j["read"])
                     }
                     "closed" -> return FollowEnd.Gone
                 }
