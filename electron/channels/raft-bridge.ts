@@ -18,6 +18,7 @@ import path from 'path';
 import { createRaftAgent, type RaftAgent, type RaftMessage, type RaftStateStore } from '@botiverse/raft-sdk/agent';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
+import { RaftStatusReporter, raftToolName, type RaftStatusReport } from './raft-status';
 
 export const RAFT_DEFAULT_SERVER_URL = 'https://api.raft.build';
 
@@ -42,6 +43,8 @@ interface PendingTurn {
     threadId: string;
     target: string;
     startedAt: number;
+    /** The tool the turn is running, if any: the status is working while it runs. */
+    tool?: string;
 }
 
 /** A Raft conversation's messages, as one Alma user message. Channel messages keep who said them. */
@@ -124,6 +127,7 @@ export class RaftBridge {
     private startedAt: number | null = null;
     private lastEventTime: number | null = null;
     private lastError: string | null = null;
+    private status: RaftStatusReporter | null = null;
 
     constructor(
         private settings: RaftSettings,
@@ -151,8 +155,10 @@ export class RaftBridge {
         this.running = true;
         this.startedAt = Date.now();
         this.abort = new AbortController();
+        const serverUrl = this.settings.serverUrl?.trim() || RAFT_DEFAULT_SERVER_URL;
+        this.status = new RaftStatusReporter(serverUrl, credential, undefined, log);
         this.raft = createRaftAgent({
-            serverUrl: this.settings.serverUrl?.trim() || RAFT_DEFAULT_SERVER_URL,
+            serverUrl,
             credential,
             state: fileStateStore(stateFile(credential)),
             onStateError: (err, ctx) => log(`state ${ctx.phase} failed:`, err instanceof Error ? err.message : err),
@@ -166,6 +172,7 @@ export class RaftBridge {
             this.serverName = me.data.server.name;
             this.lastError = null;
             log('connected as', this.agentName, 'on', this.serverName);
+            this.status.report({ status: 'online' });
         }
         this.connectWebSocket();
         void this.wakeLoop(this.abort.signal);
@@ -186,6 +193,21 @@ export class RaftBridge {
         }
         this.ws = null;
         this.pending.clear();
+        const status = this.status;
+        this.status = null;
+        if (status) {
+            status.report({ status: 'offline', hookEventName: 'SessionEnd' });
+            await Promise.race([status.idle(), new Promise(r => setTimeout(r, 3000))]);
+        }
+    }
+
+    /** The dot follows every open turn: working while one runs a tool, thinking while one runs, else online. */
+    private reportStatus(hook?: Pick<RaftStatusReport, 'hookEventName' | 'toolName'>): void {
+        if (!this.status) return;
+        const turns = [...this.pending.values()];
+        const tool = turns.find(t => t.tool)?.tool;
+        const status = tool ? 'working' : turns.length ? 'thinking' : 'online';
+        this.status.report({ status, detail: tool ? `Running ${tool}` : undefined, ...hook });
     }
 
     // ── Raft side ──
@@ -303,9 +325,11 @@ export class RaftBridge {
         const userMessage = { role: 'user', parts: [{ type: 'text', text }] };
         if (this.pending.has(threadId)) {
             this.ws.send(JSON.stringify({ type: 'steer_generation', data: { threadId, model, userMessage, source: 'raft' } }));
+            this.reportStatus({ hookEventName: 'MessageReceived' });
             return;
         }
         this.pending.set(threadId, { threadId, target, startedAt: Date.now() });
+        this.reportStatus({ hookEventName: 'MessageReceived' });
         const dm = target.startsWith('dm:');
         const ephemeralContext = `[System: This message came from Raft (raft.build), where you are the agent @${this.agentName ?? 'alma'}${
             this.serverName ? ` on the server "${this.serverName}"` : ''
@@ -350,18 +374,46 @@ export class RaftBridge {
         if (!threadId) return;
         if (msg.type === 'generation_completed') void this.complete(threadId, msg.data.assistantMessageId);
         else if (msg.type === 'generation_error') void this.fail(threadId, String(msg.data.error || 'Unknown error'));
+        else if (msg.type === 'generation_stopped') this.stopped(threadId);
+        else if (msg.type === 'message_delta') this.trackTool(threadId, msg.data.deltas);
         this.expireStale();
     }
 
     private expireStale(): void {
         const now = Date.now();
-        for (const [id, turn] of this.pending) if (now - turn.startedAt > RaftBridge.TURN_MAX_MS) this.pending.delete(id);
+        let expired = false;
+        for (const [id, turn] of this.pending) {
+            if (now - turn.startedAt > RaftBridge.TURN_MAX_MS) {
+                this.pending.delete(id);
+                expired = true;
+            }
+        }
+        if (expired) this.reportStatus();
+    }
+
+    /** A new tool part starts working; a new text or reasoning part is the model again. */
+    private trackTool(threadId: string, deltas: unknown): void {
+        const turn = this.pending.get(threadId);
+        if (!turn || !Array.isArray(deltas)) return;
+        for (const d of deltas as Array<Record<string, any>>) {
+            if (d?.type !== 'part_add') continue;
+            const tool = raftToolName(d.part);
+            if (tool === turn.tool) continue;
+            turn.tool = tool ?? undefined;
+            this.reportStatus(tool ? { hookEventName: 'PreToolUse', toolName: tool } : undefined);
+        }
+    }
+
+    private stopped(threadId: string): void {
+        if (!this.pending.delete(threadId)) return;
+        this.reportStatus({ hookEventName: 'Stop' });
     }
 
     private async complete(threadId: string, assistantMessageId?: string): Promise<void> {
         const turn = this.pending.get(threadId);
         if (!turn) return;
         this.pending.delete(threadId);
+        this.reportStatus({ hookEventName: 'Stop' });
         const messages = databaseService.getMessagesByThreadId(threadId);
         const parse = (m: any) => (typeof m.message === 'string' ? JSON.parse(m.message) : m.message);
         const answer =
@@ -380,6 +432,7 @@ export class RaftBridge {
         const turn = this.pending.get(threadId);
         if (!turn) return;
         this.pending.delete(threadId);
+        this.status?.report({ status: 'error', detail: error, hookEventName: 'StopFailure' });
         await this.send(turn.target, `⚠️ ${error}`);
     }
 
