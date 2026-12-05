@@ -354,3 +354,44 @@ func TestSidebarPersonalRing(t *testing.T) {
 		}
 	}
 }
+
+// Opening her conversation grows her to twice her size, smoothly, and
+// closing it shrinks her back (Discord: Alex).
+func TestSidebarPersonalGrows(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "main", Title: "Morning plans", UpdatedAt: now}, api.Thread{ID: "other", Title: "Trip to Kyoto", UpdatedAt: now})
+	a.sidebarShown = true
+	a.sb.pers = sbPersonal{id: "main", asked: true}
+	a.current = "other"
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1100, 720)
+	settle := func(d time.Duration) float32 {
+		for el := time.Duration(0); el < d; el += 8 * time.Millisecond {
+			tt.Advance(8 * time.Millisecond)
+			tt.Frame()
+		}
+		r, ok := tt.Find("Alma")
+		if !ok {
+			t.Fatal("no Alma card")
+		}
+		return r.H
+	}
+	rest := settle(400 * time.Millisecond)
+	a.current = "main"
+	mid := settle(sbMascotGrowDur / 2)
+	open := settle(400 * time.Millisecond)
+	if d := open - rest; d < sbMascotSize-1 || d > sbMascotSize+1 {
+		t.Fatalf("open, her card grew by %v, want her size %v (rest %v, open %v)", d, sbMascotSize, rest, open)
+	}
+	if mid <= rest+1 || mid >= open-1 {
+		t.Fatalf("halfway she is %v, want between %v and %v: she jumped instead of growing", mid, rest, open)
+	}
+	a.current = "other"
+	if back := settle(400 * time.Millisecond); back != rest {
+		t.Fatalf("closed, her card is %v tall, want %v again", back, rest)
+	}
+}

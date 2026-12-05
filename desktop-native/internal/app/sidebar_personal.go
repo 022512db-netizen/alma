@@ -178,9 +178,10 @@ func persMainCachePut(base, id string) {
 
 // sbPersonalCard is Alma herself, alive (mascot.go): her round figure,
 // centred and two title lines tall, with no name and no box around her
-// (Discord: Alex); a ring around her while her conversation is open, a
-// faint one under the pointer; the working spinner or the unread dot at
-// the row's end.
+// (Discord: Alex); while her conversation is open she grows to twice that
+// and a ring circles her, back as it closes (Discord: Alex); a faint ring
+// under the pointer; the working spinner or the unread dot at the row's
+// end.
 func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ti := a.sb.pers.ti
 	if ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != a.sb.pers.id {
@@ -194,10 +195,13 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 		Margin(0, 0, 6.5, 0).Label(name).Tooltip(name)
 	ring := sbMascotRing(p, active, menuOpen || card.Hovered())
 	working := a.generating[id]
+	// The layout itself grows, frame by frame, so the rows under her make
+	// room as she grows rather than jumping.
+	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active), sbMascotGrowDur, sbMascotGrowEase))
 	card.Children(func() {
-		ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).Radius(sbMascotSize/2+sbMascotRingGap+sbMascotRingWidth).
+		ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).Radius(size/2+sbMascotRingGap+sbMascotRingWidth).
 			Border(sbMascotRingWidth, ring).Transition(colorFade(rowDuration)).PassThrough().Children(func() {
-			a.sbMascot(c, p, working)
+			a.sbMascot(c, p, working, size)
 		})
 		switch {
 		case working:
@@ -219,6 +223,16 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 		a.ux21OpenRow(id)
 	}
 }
+
+// sbMascotGrowKey is her growth as her conversation opens: 0 at rest, 1
+// at twice her size.
+type sbMascotGrowKey struct{}
+
+// She grows on screen, so she moves on a strong ease-in-out, under 300 ms;
+// with less motion asked for she changes size at once (AnimateWith).
+const sbMascotGrowDur = 260 * time.Millisecond
+
+var sbMascotGrowEase = ui.CubicBezier(.77, 0, .175, 1)
 
 // The ring around her: a hairline gap from her disc, then the line.
 const (
@@ -244,11 +258,11 @@ const sbMascotSize = 2 * textSm * lhSm * 1.05
 // sbMascot draws her, moving at a calm rate while the window has focus
 // and only to finish a blink or a glance behind other apps; held still
 // when the system asks for less motion. Without her art, the app icon.
-func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool) {
+func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool, size float32) {
 	if !mascotLoad() {
 		hdsBitmaps()
 		if icon := hdsAlmaIcon(); icon != nil {
-			ui.Image(c, icon).Size(sbMascotSize, sbMascotSize).Radius(sbMascotSize / 2).Shrink(0)
+			ui.Image(c, icon).Size(size, size).Radius(size / 2).Shrink(0)
 		}
 		return
 	}
@@ -262,7 +276,7 @@ func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool) {
 	still := c.Preferences().ReduceMotion
 	focused := c.WindowFocused()
 	disc := mascotDisc(p)
-	ui.Box(c.Key("sbMascot")).Size(sbMascotSize, sbMascotSize).Shrink(0).PassThrough().Draw(func(pt *ui.Painter, r ui.Rect) {
+	ui.Box(c.Key("sbMascot")).Size(size, size).Shrink(0).PassThrough().Draw(func(pt *ui.Painter, r ui.Rect) {
 		if !still {
 			m.advance(pt.Now())
 		}
