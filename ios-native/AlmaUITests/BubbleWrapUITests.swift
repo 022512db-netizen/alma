@@ -75,6 +75,50 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertFalse(tip.exists, "the hint came back after the bubble wrap was opened")
     }
 
+    /// Roll Up curls the film into a tube; two fingers turned on it wring
+    /// it and bubbles give; Unroll lays it flat with the popped ones shown.
+    func testRollAndWring() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip"]
+        app.launchArguments = ["-agentGames.game", "bubbles"]
+        app.launch()
+        let tip = app.buttons["bubbleWrapTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
+        tip.tap()
+        let film = app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 10), "no film in the bubble wrap")
+        sleep(1)
+        if popped(app) != 0 {
+            app.buttons["bubbleWrapFresh"].tap()
+            sleep(2)
+        }
+        XCTAssertEqual(popped(app), 0)
+
+        let roll = app.buttons["bubbleWrapRoll"]
+        XCTAssertTrue(roll.exists, "no Roll Up")
+        let rollUp = roll.label
+        roll.tap()
+        sleep(1)
+        shot("tube")
+        XCTAssertEqual(popped(app), 0, "rolling it up popped bubbles")
+        XCTAssertNotEqual(roll.label, rollUp, "Roll Up didn't turn into Unroll")
+
+        for (i, turn) in [1.4, -1.4, 1.4, -1.4].enumerated() {
+            film.rotate(turn, withVelocity: turn > 0 ? 4 : -4)
+            if i == 2 { shot("wrung") }
+        }
+        sleep(1)
+        let wrung = popped(app)
+        XCTAssertGreaterThan(wrung, 3, "wringing the tube popped nothing")
+
+        roll.tap()
+        sleep(1)
+        shot("unrolled")
+        XCTAssertEqual(roll.label, rollUp)
+        XCTAssertEqual(popped(app), wrung, "unrolling changed the count")
+    }
+
     /// The header's switcher picks the woodyard; blows split rounds and
     /// count them; the count and the choice are still there after the app
     /// is quit and opened again.

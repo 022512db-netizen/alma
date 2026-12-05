@@ -19,7 +19,13 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +60,12 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Platform
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -74,6 +86,8 @@ internal object BubbleFilmState {
     const val LEVELS = 8
     const val SAVED_KEY = "agentGames.bubbles.sheet"
     const val TOTAL_KEY = "bubbleWrap.total"
+    const val MAX_TWIST = 2.4f
+    const val ROLL_MS = 450f
 
     fun grid(w: Float, h: Float): Pair<Int, Int> {
         val r = RADIUS; val pitch = 2 * r + GAP; val rowH = pitch * 0.866f
@@ -96,6 +110,11 @@ private class Sheet(val cols: Int, val rows: Int, val seed: Long, w: Float, h: F
     val pressedAt = LongArray(n) { -1 }
     /** How long it holds before it gives (ms). */
     val need = LongArray(n) { 150 }
+    /** How much wringing each one takes before it gives: those in the
+     *  middle of the tube, where it's squeezed most, give first. */
+    val limits = FloatArray(n)
+    var left = 0f
+    var span = 1f
 
     init {
         val r = BubbleFilmState.RADIUS; val pitch = 2 * r + BubbleFilmState.GAP; val rowH = pitch * 0.866f
@@ -108,10 +127,38 @@ private class Sheet(val cols: Int, val rows: Int, val seed: Long, w: Float, h: F
             cy[k] = top + j * rowH
             seeds[k] = (seed xor (k.toLong() * -0x61c8864680b583ebL)) ushr 7
             popped[k] = k in gone
+            val g = SeededRandom(seeds[k] or 1L)
+            g.next()
+            val u = (cx[k] - left + r) / max(used, 1f)
+            limits[k] = (0.3f + 12.7f * g.next().toFloat()) * (0.7f + 1.2f * abs(u - 0.5f))
         }
+        this.left = left
+        span = max((cols - 1) * pitch + pitch / 2, 1f)
     }
 
     val poppedCount get() = popped.count { it }
+}
+
+/** Rolled up: the film curled into a tube along its width, to be wrung. */
+private class Tube {
+    /** How far it's rolled, 0 flat ... 1 a tube. */
+    var roll = 0f
+    var from = 0f
+    var start = 0L
+    var on = false
+    /** Turned about its axis, and the right end against the left. */
+    var spin = 0f
+    var twist = 0f
+    /** Wringing done so far; a bubble gives when it passes its limit. */
+    var strain = 0f
+    val cracking = ArrayDeque<Int>()
+    var nextCrack = 0L
+    var lastWring = 0L
+    var lastFrame = 0L
+    var hold = false
+    /** The phone's turn rate from the gyroscope (rad/s), read each frame. */
+    @Volatile var rate = 0f
+    val fingers = HashMap<PointerId, Offset>()
 }
 
 /**
@@ -122,13 +169,23 @@ private class Sheet(val cols: Int, val rows: Int, val seed: Long, w: Float, h: F
  * gone, a new sheet slides in.
  */
 @Composable
-internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit, onPop: () -> Unit, modifier: Modifier) {
+internal fun BubbleFilm(
+    fresh: Int,
+    rolled: Boolean,
+    sound: PopSound,
+    onCount: (Int, Int) -> Unit,
+    onPop: () -> Unit,
+    onRolled: (Boolean) -> Unit,
+    modifier: Modifier,
+) {
     val density = LocalDensity.current.density
     val dark = LocalDark.current
     val reduce = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val count by rememberUpdatedState(onCount)
     val popCb by rememberUpdatedState(onPop)
+    val rolledCb by rememberUpdatedState(onRolled)
+    val tube = remember { Tube() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var old by remember { mutableStateOf<Sheet?>(null) }
@@ -166,6 +223,12 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
 
     fun newSheet() {
         val next = make(resume = false) ?: return
+        if (tube.on || tube.roll > 0) {
+            tube.on = false; tube.roll = 0f; tube.spin = 0f; tube.twist = 0f; tube.hold = false
+            rolledCb(false)
+        }
+        tube.strain = 0f
+        tube.cracking.clear()
         held.clear()
         old = sheet
         sheet = next
@@ -180,13 +243,13 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
         }
     }
 
-    fun pop(s: Sheet, i: Int) {
+    fun pop(s: Sheet, i: Int, wrung: Boolean = false) {
         if (s.popped[i]) return
         s.popped[i] = true
         s.pressedAt[i] = -1
         held.entries.removeAll { it.value == i }
-        Haptics.impact(Haptics.Impact.Rigid)
-        sound.pop()
+        Haptics.impact(if (wrung) Haptics.Impact.Light else Haptics.Impact.Rigid)
+        sound.pop(if (wrung) Random.nextDouble(0.45, 0.85).toFloat() else 1f)
         popCb()
         frame++
         report(); save(s)
@@ -194,8 +257,54 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
             refilling = true
             scope.launch {
                 delay(650)
+                if (refilling && sheet === s && tube.on) {
+                    // Wrung out: open it to show, then a new one.
+                    tube.on = false; tube.from = tube.roll; tube.start = android.os.SystemClock.uptimeMillis(); tube.hold = false
+                    rolledCb(false)
+                    delay(900)
+                }
                 if (refilling && sheet === s) { newSheet(); Haptics.selection() }
             }
+        }
+    }
+
+    /** Turns to `t`; only tightening wrings, so letting go and twisting
+     *  back the other way squeezes again from flat. */
+    fun wring(s: Sheet, t: Float, now: Long) {
+        val new = t.coerceIn(-BubbleFilmState.MAX_TWIST, BubbleFilmState.MAX_TWIST)
+        val tighter = if ((new >= 0) == (tube.twist >= 0)) max(0f, abs(new) - abs(tube.twist)) else abs(new)
+        tube.twist = new
+        tube.lastWring = now
+        if (!tube.on || tighter <= 0) return
+        tube.strain += tighter
+        val gave = (0 until s.n).filter { !s.popped[it] && s.limits[it] <= tube.strain && it !in tube.cracking }.shuffled()
+        tube.cracking.addAll(gave)
+    }
+
+    fun stepTube(s: Sheet, now: Long) {
+        val dt = (if (tube.lastFrame > 0) (now - tube.lastFrame).coerceIn(1, 50) else 16) / 1000f
+        tube.lastFrame = now
+        val target = if (tube.on) 1f else 0f
+        if (tube.roll != target) {
+            tube.roll = if (reduce) target else {
+                val t = min(1f, (now - tube.start) / BubbleFilmState.ROLL_MS)
+                if (t >= 1) target else tube.from + (target - tube.from) * ROLL_EASE.transform(t)
+            }
+            if (tube.roll == 0f) { tube.spin = 0f; tube.twist = 0f }
+        }
+        if (tube.on) {
+            val a = tube.rate
+            val live = abs(a) - 0.35f
+            if (live > 0) wring(s, tube.twist + live * (if (a > 0) 1 else -1) * 1.4f * dt, now)
+            if (!tube.hold && now - tube.lastWring > 400 && tube.twist != 0f) {
+                // Let go: it unwinds.
+                tube.twist *= exp(-4f * dt)
+                if (abs(tube.twist) < 0.005f) tube.twist = 0f
+            }
+        }
+        if (tube.cracking.isNotEmpty() && now >= tube.nextCrack) {
+            pop(s, tube.cracking.removeFirst(), wrung = true)
+            tube.nextCrack = now + Random.nextLong(12, 46)
         }
     }
 
@@ -207,7 +316,8 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
             while (true) {
                 val now = withFrameNanos { it } / 1_000_000
                 val s = sheet ?: break
-                var busy = false
+                var busy = tube.on || tube.roll > 0 || tube.cracking.isNotEmpty()
+                stepTube(s, now)
                 for (i in 0 until s.n) {
                     if (s.popped[i]) continue
                     val at = s.pressedAt[i]
@@ -224,8 +334,23 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
                 frame++
                 if (!busy) break
             }
+            tube.lastFrame = 0
             running = false
         }
+    }
+
+    // One finger up or down turns the tube; two, one on each side, moved
+    // opposite ways wring it.
+    fun turn(s: Sheet, moves: List<Triple<PointerId, Offset, Offset>>, now: Long) {
+        if (moves.isEmpty()) return
+        val r = tubeRadius(s)
+        val dys = moves.map { (_, from, to) -> to.x / density to (to.y - from.y) / density }
+        tube.spin += dys.map { it.second }.average().toFloat() / r
+        if (dys.size >= 2) {
+            val sorted = dys.sortedBy { it.first }
+            wring(s, tube.twist + (sorted.last().second - sorted.first().second) / r, now)
+        }
+        animate()
     }
 
     fun index(s: Sheet, p: Offset): Int? {
@@ -307,6 +432,38 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
             report()
         }
     }
+    // Roll Up / Unroll from the footer.
+    LaunchedEffect(rolled) {
+        if (rolled == tube.on) return@LaunchedEffect
+        tube.on = rolled
+        tube.from = tube.roll
+        tube.start = android.os.SystemClock.uptimeMillis()
+        tube.fingers.clear()
+        if (rolled) {
+            val now = tube.start
+            for (id in held.keys.toList()) release(id, burst = false, now = now)
+            tube.spin = 0f; tube.twist = 0f
+        } else {
+            tube.hold = false
+            // Unwinds the shortest way round.
+            tube.spin = Math.IEEEremainder(tube.spin.toDouble(), 2 * PI).toFloat()
+        }
+        animate()
+    }
+    // The phone turned like a wheel, or tipped about the tube, wrings it.
+    DisposableEffect(rolled) {
+        val sm = if (rolled) Platform.context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager else null
+        val gyro = sm?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val x = e.values[0]; val z = e.values[2]
+                tube.rate = if (abs(z) >= abs(x)) z else -x
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        if (gyro != null) sm.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_GAME)
+        onDispose { sm?.unregisterListener(listener); tube.rate = 0f }
+    }
     // New Sheet from the header.
     var seenFresh by remember { mutableIntStateOf(fresh) }
     LaunchedEffect(fresh) {
@@ -316,8 +473,21 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
     LaunchedEffect(sheet != null, art != null) {
         val dev = DevFlags.env("ALMA_DEV_BUBBLES") ?: return@LaunchedEffect
         val s = sheet ?: return@LaunchedEffect
-        if (art == null || !(dev.contains("play") || dev.contains("all"))) return@LaunchedEffect
+        if (art == null || !(dev.contains("play") || dev.contains("all") || dev.contains("twist"))) return@LaunchedEffect
         delay(1000)
+        if (dev.contains("twist")) {
+            // ALMA_DEV_BUBBLES=twist: rolled up and wrung, then held twisted for a still.
+            rolledCb(true)
+            delay(800)
+            for (k in 0 until 5) {
+                wring(s, if (k % 2 == 0) BubbleFilmState.MAX_TWIST else -BubbleFilmState.MAX_TWIST, android.os.SystemClock.uptimeMillis())
+                animate()
+                delay(500)
+            }
+            tube.hold = true
+            wring(s, 1.9f, android.os.SystemClock.uptimeMillis())
+            return@LaunchedEffect
+        }
         val g = SeededRandom(42)
         for (i in 0 until s.n) if (dev.contains("all") || g.next() < 0.35) pop(s, i)
         if (dev.contains("play")) for ((i, sq) in listOf(s.n / 2 to 0.55f, s.n / 2 + 3 to 1f)) {
@@ -335,6 +505,16 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
                     while (true) {
                         val ev = awaitPointerEvent()
                         val now = android.os.SystemClock.uptimeMillis()
+                        if (tube.on) {
+                            val moves = ArrayList<Triple<PointerId, Offset, Offset>>()
+                            for (c in ev.changes) {
+                                if (c.pressed && c.previousPressed) moves += Triple(c.id, c.previousPosition, c.position)
+                                c.consume()
+                            }
+                            val s = sheet
+                            if (s != null) turn(s, moves, now)
+                            continue
+                        }
                         for (c in ev.changes) {
                             when {
                                 c.pressed && !c.previousPressed -> take(c.id, c.position, now)
@@ -354,13 +534,76 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
         Canvas(Modifier.matchParentSize()) {
             frame // redraw on every step
             val a = art
-            drawBacking(a, dark)
             val h = this.size.height
             val o = old
             val p = slide.value
-            if (o != null) translate(top = -h * p) { drawSheet(o, a, density) }
-            sheet?.let { s -> translate(top = if (o != null) h * (1 - p) else 0f) { drawSheet(s, a, density) } }
+            val s = sheet
+            if (s != null && tube.roll > 0 && o == null) {
+                drawTube(s, a, dark, density, tube)
+            } else {
+                drawBacking(a, dark)
+                if (o != null) translate(top = -h * p) { drawSheet(o, a, density) }
+                s?.let { translate(top = if (o != null) h * (1 - p) else 0f) { drawSheet(it, a, density) } }
+            }
         }
+    }
+}
+
+private val ROLL_EASE = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
+
+private fun tubeRadius(s: Sheet): Float =
+    max(s.rows, 3) * (2 * BubbleFilmState.RADIUS + BubbleFilmState.GAP) * 0.866f / (2 * PI.toFloat())
+
+/** The film as far as it's rolled: each row bends round a circle as the
+ *  curl tightens, so flat is flat and fully rolled is a tube as long as
+ *  the sheet is wide. The backing is as tall as the curl reaches, pinched
+ *  to a waist where it's wrung. */
+private fun DrawScope.drawTube(s: Sheet, art: BubbleArt?, dark: Boolean, density: Float, t: Tube) {
+    val c = drawContext.canvas.nativeCanvas
+    val w = size.width / density; val hh = size.height / density
+    val cy = hh / 2
+    val r = tubeRadius(s); val k = t.roll / r
+    val turn = t.spin * t.roll * t.roll
+    val pinch = 0.16f * abs(t.twist) / BubbleFilmState.MAX_TWIST * t.roll
+    fun waist(u: Float) = 1 - pinch * sin(PI.toFloat() * u.coerceIn(0f, 1f))
+    val reach = min(PI.toFloat() / 2, s.rows * (2 * BubbleFilmState.RADIUS + BubbleFilmState.GAP) * 0.866f / 2 * k)
+    val curled = sin(reach) / k + BubbleFilmState.RADIUS * 0.6f
+    val half = curled + (hh / 2 - curled) * (1 - t.roll) * (1 - t.roll)
+    val corner = min(14f, half) * t.roll
+    val path = android.graphics.Path()
+    val steps = 24
+    fun edge(i: Int): Pair<Float, Float> {
+        val x = w * i / steps
+        return x to half * waist((x - s.left) / s.span)
+    }
+    path.moveTo(corner * density, (cy - edge(0).second) * density)
+    for (i in 1..steps) { val (x, e) = edge(i); path.lineTo(min(x, w - corner) * density, (cy - e) * density) }
+    val (_, eR) = edge(steps); val (_, eL) = edge(0)
+    path.quadTo(w * density, (cy - eR) * density, w * density, (cy - eR + corner) * density)
+    path.lineTo(w * density, (cy + eR - corner) * density)
+    path.quadTo(w * density, (cy + eR) * density, (w - corner) * density, (cy + eR) * density)
+    for (i in steps - 1 downTo 0) { val (x, e) = edge(i); path.lineTo(max(x, corner) * density, (cy + e) * density) }
+    path.quadTo(0f, (cy + eL) * density, 0f, (cy + eL - corner) * density)
+    path.lineTo(0f, (cy - eL + corner) * density)
+    path.quadTo(0f, (cy - eL) * density, corner * density, (cy - eL) * density)
+    path.close()
+    c.drawPath(path, art?.backing ?: BubbleArt.backingPaint(dark, density))
+    art ?: return
+    val box = BubbleArt.BOX * density
+    val dst = RectF()
+    val paint = Paint(art.paint)
+    for (i in 0 until s.n) {
+        val u = (s.cx[i] - s.left) / s.span
+        val phi = (s.cy[i] - cy) * k + (turn + t.twist * (u - 0.5f)) * t.roll
+        val facing = cos(phi)
+        if (facing < 0.04f) continue
+        val bmp = (if (s.popped[i]) art.popped(s.seeds[i]) else art.intact(s.seeds[i], (s.squeeze[i] * (BubbleFilmState.LEVELS - 1)).roundToInt())) ?: continue
+        val x = s.cx[i] * density
+        val y = (cy + sin(phi) / k * waist(u)) * density
+        val sy = max(0.04f, facing) * (0.9f + 0.1f * waist(u))
+        dst.set(x - box / 2, y - box / 2 * sy, x + box / 2, y + box / 2 * sy)
+        paint.alpha = (min(1f, facing / 0.3f) * 255).roundToInt()
+        c.drawBitmap(bmp, null, dst, paint)
     }
 }
 

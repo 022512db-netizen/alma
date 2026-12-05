@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -117,6 +118,7 @@ fun BubbleWrapSheet(agentName: String, status: AgentStatus, working: Boolean, ac
     var split by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(Defaults.double(BubbleFilmState.TOTAL_KEY)?.toInt() ?: 0) }
     var fresh by remember { mutableIntStateOf(0) }
+    var rolled by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val game = AgentGame.current
     var was by remember { mutableStateOf(working) }
@@ -166,16 +168,27 @@ fun BubbleWrapSheet(agentName: String, status: AgentStatus, working: Boolean, ac
             when (game) {
                 AgentGame.Bubbles -> {
                     BubbleFilm(
-                        fresh, sound,
+                        fresh, rolled, sound,
                         onCount = { p, c -> popped = p; count = c },
                         onPop = { total += 1; Defaults.set(BubbleFilmState.TOTAL_KEY, total.toDouble()) },
+                        onRolled = { rolled = it },
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).testTag("bubbleWrapFilm"),
                     )
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        T("$total popped in all", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, Modifier.weight(1f), maxLines = 1)
+                        T(
+                            if (rolled) "Turn the phone to wring it" else "$total popped in all",
+                            IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary,
+                            Modifier.weight(1f).padding(end = 8.dp).testTag("bubbleWrapFooter"), maxLines = 2,
+                        )
+                        Box(
+                            Modifier.clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.07f))
+                                .pressable { Haptics.selection(); rolled = !rolled }
+                                .padding(horizontal = 14.dp, vertical = 7.dp).testTag("bubbleWrapRoll"),
+                        ) { T(if (rolled) "Unroll" else "Roll Up", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1) }
+                        Spacer(Modifier.width(8.dp))
                         Box(
                             Modifier.clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.07f))
                                 .pressable { Haptics.selection(); fresh += 1 }
@@ -364,7 +377,8 @@ class PopSound {
         }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
 
-    fun pop() = play(Kind.Pop)
+    /** A softer one for the crackle of a wrung tube. */
+    fun pop(volume: Float = 1f) = play(Kind.Pop, volume)
     fun chop() = play(Kind.Chop)
     fun split() = play(Kind.Split)
     fun knock() = play(Kind.Knock)
@@ -372,10 +386,10 @@ class PopSound {
     fun glance() = play(Kind.Glance)
     fun clatter() = play(Kind.Clatter)
 
-    private fun play(kind: Kind) {
+    private fun play(kind: Kind, volume: Float = 1f) {
         val p = pool ?: return
         val id = synchronized(ids) { ids[kind]?.randomOrNull() } ?: return
-        p.play(id, 1f, 1f, 1, 0, 1f)
+        p.play(id, volume, volume, 1, 0, 1f)
     }
 
     fun stop() {

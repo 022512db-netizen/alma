@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMotion
 import ImageIO
 import SwiftUI
 import UIKit
@@ -48,6 +49,7 @@ struct BubbleWrapSheet: View {
     @State private var count = 0
     @State private var split = 0
     @State private var fresh = 0
+    @State private var rolled = false
     @State private var sound = PopSound()
 
     var body: some View {
@@ -86,7 +88,7 @@ struct BubbleWrapSheet: View {
 
             switch game {
             case .bubbles:
-                BubbleFilm(fresh: fresh, sound: sound) { popped, count in
+                BubbleFilm(fresh: fresh, rolled: $rolled, sound: sound) { popped, count in
                     self.popped = popped
                     self.count = count
                 } onPop: {
@@ -96,24 +98,25 @@ struct BubbleWrapSheet: View {
                 .padding(.horizontal, 12)
                 .accessibilityIdentifier("bubbleWrapFilm")
 
-                HStack {
-                    Text("\(total) popped in all")
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(Theme.Text.tertiary)
-                    Spacer()
-                    Button {
-                        Haptics.selection()
-                        fresh += 1
-                    } label: {
-                        Text("New Sheet")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.Text.primary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(Theme.Text.primary.opacity(0.07), in: Capsule())
+                HStack(spacing: 8) {
+                    Group {
+                        if rolled {
+                            Text("Turn the phone to wring it")
+                        } else {
+                            Text("\(total) popped in all")
+                        }
                     }
-                    .buttonStyle(.pressable)
-                    .accessibilityIdentifier("bubbleWrapFresh")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("bubbleWrapFooter")
+                    Spacer(minLength: 4)
+                    footerButton(rolled ? "Unroll" : "Roll Up", id: "bubbleWrapRoll") {
+                        rolled.toggle()
+                    }
+                    footerButton("New Sheet", id: "bubbleWrapFresh") {
+                        fresh += 1
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
@@ -134,6 +137,23 @@ struct BubbleWrapSheet: View {
         .onChange(of: working) { was, now in
             if was && !now { Haptics.notify(status == .blocked ? .warning : .success) }
         }
+    }
+
+    private func footerButton(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Theme.Text.primary.opacity(0.07), in: Capsule())
+                .fixedSize()
+        }
+        .buttonStyle(.pressable)
+        .accessibilityIdentifier(id)
     }
 
     /// The title, which is also the way to the other game.
@@ -289,6 +309,8 @@ private struct TipShape: Shape {
 private struct BubbleFilm: UIViewRepresentable {
     /// Bumped for a new sheet.
     let fresh: Int
+    /// Rolled up into a tube, to be wrung.
+    @Binding var rolled: Bool
     let sound: PopSound
     let onCount: (_ popped: Int, _ count: Int) -> Void
     let onPop: () -> Void
@@ -303,6 +325,9 @@ private struct BubbleFilm: UIViewRepresentable {
     func updateUIView(_ v: BubbleFilmView, context: Context) {
         v.onCount = onCount
         v.onPop = onPop
+        let rolled = $rolled
+        v.onRolled = { rolled.wrappedValue = $0 }
+        if v.rolledUp != rolled.wrappedValue { v.setRolled(rolled.wrappedValue, notify: false) }
         if v.fresh != fresh {
             v.fresh = fresh
             // Not inside the view update: the count it reports back is
@@ -352,9 +377,41 @@ final class BubbleFilmView: UIView {
     private let burst = UIImpactFeedbackGenerator(style: .rigid)
     private var refilling = false
 
+    // Rolled up: the film curls into a tube along its width, and wringing
+    // it (the phone turned, or two fingers moved apart up and down) pops
+    // what's squeezed too tight.
+    private(set) var rolledUp = false
+    var onRolled: ((Bool) -> Void)?
+    /// How far it's rolled, 0 flat ... 1 a tube.
+    private var roll: CGFloat = 0
+    private var rollFrom: CGFloat = 0
+    private var rollStart: CFTimeInterval = 0
+    /// The tube turned about its axis, and the right end against the left.
+    private var spin: CGFloat = 0
+    private var twist: CGFloat = 0
+    /// Wringing done so far; a bubble gives when it passes its own limit.
+    private var strain: CGFloat = 0
+    private var limits: [CGFloat] = []
+    /// Bubbles that have given and are waiting their turn to sound.
+    private var cracking: [Int] = []
+    private var nextCrack: CFTimeInterval = 0
+    private var lastWring: CFTimeInterval = 0
+    private var lastTick: CFTimeInterval = 0
+    private var fingers: [ObjectIdentifier: CGPoint] = [:]
+    private let motion = CMMotionManager()
+    private let body = CALayer()
+    private let bodyShape = CAShapeLayer()
+    static let maxTwist: CGFloat = 2.4
+    static let rollTime: CFTimeInterval = 0.45
+
     init() {
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
+        body.actions = ["backgroundColor": NSNull(), "bounds": NSNull(), "position": NSNull(), "hidden": NSNull()]
+        bodyShape.actions = ["path": NSNull()]
+        body.mask = bodyShape
+        body.isHidden = true
+        layer.addSublayer(body)
         layer.addSublayer(sheet)
         // Claims drags that start on the film, so the sheet doesn't pull
         // down while a finger rolls from one bubble to the next.
@@ -369,6 +426,13 @@ final class BubbleFilmView: UIView {
         isAccessibilityElement = true
         accessibilityTraits = .allowsDirectInteraction
         accessibilityLabel = String(localized: "Bubble Wrap")
+        accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: String(localized: "Wring")) { [weak self] _ in
+                guard let self, self.rolledUp else { return false }
+                self.wring(to: self.twist >= 0 ? -1.6 : 1.6)
+                return true
+            },
+        ]
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -386,11 +450,16 @@ final class BubbleFilmView: UIView {
             save()
         }
         sheet.frame = bounds
+        body.frame = bounds
+        bodyShape.frame = bounds
         redraw()
+        shape()
         #if DEBUG
         devPlay()
         #endif
     }
+
+    private var devHold = false
 
     #if DEBUG
     private var devPlayed = false
@@ -399,8 +468,24 @@ final class BubbleFilmView: UIView {
     /// comes in.
     private func devPlay() {
         let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"] ?? ""
-        guard !devPlayed, !bubbles.isEmpty, dev.contains("play") || dev.contains("all") else { return }
+        guard !devPlayed, !bubbles.isEmpty, dev.contains("play") || dev.contains("all") || dev.contains("twist") else { return }
         devPlayed = true
+        if dev.contains("twist") {
+            // ALMA_DEV_BUBBLES=twist: rolled up and wrung, then held twisted
+            // for a still.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                setRolled(true, notify: true)
+                try? await Task.sleep(for: .seconds(0.8))
+                for k in 0..<5 {
+                    wring(to: k % 2 == 0 ? Self.maxTwist : -Self.maxTwist)
+                    try? await Task.sleep(for: .seconds(0.5))
+                }
+                devHold = true
+                wring(to: 1.9)
+            }
+            return
+        }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
             var g = SeededRandom(seed: 42)
@@ -473,12 +558,30 @@ final class BubbleFilmView: UIView {
             }
         }
         held = [:]
+        limits = bubbles.map { b in
+            // Each bubble's share of the wringing it takes: those in the
+            // middle of the tube, where it's squeezed most, give first.
+            var g = SeededRandom(seed: b.seed | 1)
+            _ = g.next()
+            let u = (b.center.x - left + r) / max(used, 1)
+            return (0.3 + 12.7 * g.next()) * (0.7 + 1.2 * abs(u - 0.5))
+        }
+        strain = 0
+        cracking = []
         return s
     }
 
     /// The used sheet slides up and away and a new one is pushed up under it.
     func newSheet() {
         guard bounds.height > 0 else { return }
+        if rolledUp || roll > 0 {
+            rolledUp = false
+            roll = 0
+            spin = 0
+            twist = 0
+            stopMotion()
+            onRolled?(false)
+        }
         let old = sheet
         sheet = makeSheet()
         layer.addSublayer(sheet)
@@ -504,6 +607,7 @@ final class BubbleFilmView: UIView {
             old.removeFromSuperlayer()
         }
         CATransaction.commit()
+        shape()
         refilling = false
     }
 
@@ -515,7 +619,9 @@ final class BubbleFilmView: UIView {
 
     private func redraw() {
         let dark = traitCollection.userInterfaceStyle == .dark, scale = traitCollection.displayScale
-        layer.backgroundColor = BubbleArt.film(dark: dark).cgColor
+        let film = BubbleArt.film(dark: dark).cgColor
+        body.backgroundColor = film
+        layer.backgroundColor = roll > 0 ? nil : film
         if let art = BubbleArt.cached(dark: dark, scale: scale) {
             apply(art)
             return
@@ -555,10 +661,20 @@ final class BubbleFilmView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if rolledUp {
+            for t in touches { fingers[ObjectIdentifier(t)] = t.location(in: self) }
+            sound?.prime()
+            burst.prepare()
+            return
+        }
         for t in touches { take(t, at: t.location(in: self)) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if rolledUp {
+            turn(touches)
+            return
+        }
         for t in touches {
             let key = ObjectIdentifier(t)
             let from = t.previousLocation(in: self), p = t.location(in: self)
@@ -600,11 +716,35 @@ final class BubbleFilmView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { fingers.removeValue(forKey: ObjectIdentifier(t)) }
         for t in touches { release(ObjectIdentifier(t), burst: true) }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { fingers.removeValue(forKey: ObjectIdentifier(t)) }
         for t in touches { release(ObjectIdentifier(t), burst: false) }
+    }
+
+    /// On the tube: one finger up or down turns it; two fingers, one on
+    /// each side, moved opposite ways wring it.
+    private func turn(_ touches: Set<UITouch>) {
+        let moved = Dictionary(touches.map { (ObjectIdentifier($0), $0.location(in: self)) }, uniquingKeysWith: { a, _ in a })
+        var delta: [(x: CGFloat, dy: CGFloat)] = []
+        for (k, was) in fingers {
+            let now = moved[k] ?? was
+            delta.append((now.x, now.y - was.y))
+            fingers[k] = now
+        }
+        guard !delta.isEmpty else { return }
+        let r = tubeRadius
+        let mean = delta.map(\.dy).reduce(0, +) / CGFloat(delta.count)
+        spin += mean / r
+        if delta.count >= 2 {
+            let sorted = delta.sorted { $0.x < $1.x }
+            wring(to: twist + (sorted.last!.dy - sorted.first!.dy) / r)
+        }
+        animate()
+        shape()
     }
 
     private func take(_ t: UITouch, at p: CGPoint) {
@@ -632,13 +772,13 @@ final class BubbleFilmView: UIView {
         return false
     }
 
-    private func pop(_ i: Int) {
+    private func pop(_ i: Int, wrung: Bool = false) {
         guard !bubbles[i].popped else { return }
         bubbles[i].popped = true
         bubbles[i].pressedAt = nil
         held = held.filter { $0.value != i }
-        burst.impactOccurred(intensity: .random(in: 0.75...1))
-        sound?.pop()
+        burst.impactOccurred(intensity: wrung ? .random(in: 0.45...0.8) : .random(in: 0.75...1))
+        sound?.pop(volume: wrung ? .random(in: 0.45...0.85) : 1)
         if let art {
             let fade = CATransition()
             fade.type = .fade
@@ -654,6 +794,12 @@ final class BubbleFilmView: UIView {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(650))
                 guard let self, self.refilling else { return }
+                if self.rolledUp {
+                    // Wrung out: open it to show, then a new one.
+                    self.setRolled(false, notify: true)
+                    try? await Task.sleep(for: .milliseconds(900))
+                    guard self.refilling else { return }
+                }
                 self.newSheet()
                 Haptics.selection()
             }
@@ -671,7 +817,10 @@ final class BubbleFilmView: UIView {
 
     @objc private func tick() {
         let now = CACurrentMediaTime()
-        var busy = false
+        var busy = rolledUp || roll > 0 || !cracking.isEmpty
+        let dt = CGFloat(min(0.05, lastTick > 0 ? now - lastTick : 1.0 / 60))
+        lastTick = now
+        stepRoll(now, dt)
         for i in bubbles.indices where !bubbles[i].popped {
             let before = bubbles[i].squeeze
             if let at = bubbles[i].pressedAt {
@@ -689,6 +838,7 @@ final class BubbleFilmView: UIView {
         if !busy {
             link?.invalidate()
             link = nil
+            lastTick = 0
         }
     }
 
@@ -697,7 +847,180 @@ final class BubbleFilmView: UIView {
         if newWindow == nil {
             link?.invalidate()
             link = nil
+            lastTick = 0
+            stopMotion()
+        } else if rolledUp {
+            startMotion()
+            animate()
         }
+    }
+
+    // MARK: Rolled up
+
+    private var tubeRadius: CGFloat {
+        let rowH = (2 * Self.radius + Self.gap) * 0.866
+        return max(CGFloat(grid.rows), 3) * rowH / (2 * .pi)
+    }
+
+    func setRolled(_ on: Bool, notify: Bool) {
+        guard on != rolledUp else { return }
+        rolledUp = on
+        rollFrom = roll
+        rollStart = CACurrentMediaTime()
+        fingers = [:]
+        if on {
+            // Whatever was held lets go: the tube is wrung, not pressed.
+            for k in Array(held.keys) { release(k, burst: false) }
+            spin = 0
+            twist = 0
+            startMotion()
+            sound?.prime()
+        } else {
+            stopMotion()
+            devHold = false
+            // Unwinds the shortest way round.
+            spin = spin.remainder(dividingBy: 2 * .pi)
+        }
+        if notify { onRolled?(on) }
+        animate()
+    }
+
+    /// Turns to `t`; only tightening wrings, so letting go and twisting
+    /// back the other way squeezes again from flat.
+    private func wring(to t: CGFloat) {
+        let new = max(-Self.maxTwist, min(Self.maxTwist, t))
+        let tighter = (new >= 0) == (twist >= 0) ? max(0, abs(new) - abs(twist)) : abs(new)
+        twist = new
+        lastWring = CACurrentMediaTime()
+        guard rolledUp, tighter > 0 else { return }
+        strain += tighter
+        var gave: [Int] = []
+        for i in bubbles.indices where !bubbles[i].popped && i < limits.count && limits[i] <= strain && !cracking.contains(i) {
+            gave.append(i)
+        }
+        cracking.append(contentsOf: gave.shuffled())
+        if !gave.isEmpty { animate() }
+    }
+
+    private func startMotion() {
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 60
+        motion.startDeviceMotionUpdates()
+    }
+
+    private func stopMotion() {
+        if motion.isDeviceMotionActive { motion.stopDeviceMotionUpdates() }
+    }
+
+    private func stepRoll(_ now: CFTimeInterval, _ dt: CGFloat) {
+        let target: CGFloat = rolledUp ? 1 : 0
+        if roll != target {
+            if UIAccessibility.isReduceMotionEnabled {
+                roll = target
+            } else {
+                let t = min(1, (now - rollStart) / Self.rollTime)
+                roll = rollFrom + (target - rollFrom) * Self.inOut(CGFloat(t))
+                if t >= 1 { roll = target }
+            }
+            if roll == 0 { spin = 0; twist = 0 }
+            layer.backgroundColor = roll > 0 ? nil : body.backgroundColor
+        }
+        if rolledUp {
+            // The phone turned like a wheel, or tipped about the tube, wrings it.
+            if let rate = motion.deviceMotion?.rotationRate {
+                let a = abs(rate.z) >= abs(rate.x) ? rate.z : -rate.x
+                let live = abs(a) - 0.35
+                if live > 0 { wring(to: twist + CGFloat(live * (a > 0 ? 1 : -1)) * 1.4 * dt) }
+            }
+            if !devHold, now - lastWring > 0.4, twist != 0 {
+                // Let go: it unwinds.
+                twist *= exp(-dt * 4)
+                if abs(twist) < 0.005 { twist = 0 }
+            }
+        }
+        if !cracking.isEmpty, now >= nextCrack {
+            let i = cracking.removeFirst()
+            pop(i, wrung: true)
+            nextCrack = now + .random(in: 0.012...0.045)
+        }
+        shape()
+    }
+
+    /// Strong ease-in-out, cubic-bezier(.77, 0, .175, 1).
+    private static func inOut(_ x: CGFloat) -> CGFloat {
+        let (x1, y1, x2, y2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0.77, 0, 0.175, 1)
+        func bez(_ t: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
+            let u = 1 - t
+            return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+        }
+        var lo: CGFloat = 0, hi: CGFloat = 1
+        for _ in 0..<24 {
+            let mid = (lo + hi) / 2
+            if bez(mid, x1, x2) < x { lo = mid } else { hi = mid }
+        }
+        return bez((lo + hi) / 2, y1, y2)
+    }
+
+    /// Places the bubbles and the backing for how far it's rolled: each
+    /// row bends round a circle as the curl tightens, so flat is flat and
+    /// fully rolled is a tube as long as the sheet is wide.
+    private func shape() {
+        guard bounds.width > 0, !bubbles.isEmpty else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if roll <= 0 {
+            for b in bubbles where b.layer.transform.m22 != 1 || b.layer.isHidden || b.layer.position != b.center {
+                b.layer.position = b.center
+                b.layer.transform = CATransform3DIdentity
+                b.layer.isHidden = false
+                b.layer.opacity = 1
+            }
+            body.isHidden = true
+            return
+        }
+        let R = tubeRadius, k = roll / R, cy = bounds.midY
+        let left = bubbles.first?.center.x ?? 0, right = bubbles.map(\.center.x).max() ?? bounds.width
+        let span = max(right - left, 1)
+        let turn = spin * roll * roll
+        /// How much the waist pulls in at the middle when wrung.
+        let pinch = 0.16 * abs(twist) / Self.maxTwist * roll
+        func waist(_ u: CGFloat) -> CGFloat { 1 - pinch * sin(.pi * max(0, min(1, u))) }
+        for b in bubbles {
+            let u = (b.center.x - left) / span
+            let s = b.center.y - cy
+            let phi = s * k + (turn + twist * (u - 0.5)) * roll
+            let y = cy + sin(phi) / k * waist(u)
+            let facing = cos(phi)
+            b.layer.position = CGPoint(x: b.center.x, y: y)
+            b.layer.isHidden = facing < 0.04
+            b.layer.transform = CATransform3DMakeScale(1, max(0.04, facing) * (0.9 + 0.1 * waist(u)), 1)
+            b.layer.opacity = Float(min(1, facing / 0.3))
+        }
+        // The backing: as tall as the curl reaches, pinched to the waist.
+        let flatHalf = bounds.height / 2
+        let reach = min(.pi / 2, CGFloat(grid.rows) * (2 * Self.radius + Self.gap) * 0.866 / 2 * k)
+        let curled = sin(reach) / k + Self.radius * 0.6
+        let half = curled + (flatHalf - curled) * (1 - roll) * (1 - roll)
+        let corner = min(14, half) * roll
+        let path = CGMutablePath()
+        let x0: CGFloat = 0, x1 = bounds.width, steps = 24
+        func edge(_ i: Int) -> (x: CGFloat, h: CGFloat) {
+            let x = x0 + (x1 - x0) * CGFloat(i) / CGFloat(steps)
+            return (x, half * waist((x - left) / span))
+        }
+        path.move(to: CGPoint(x: x0 + corner, y: cy - edge(0).h))
+        for i in 1...steps { let e = edge(i); path.addLine(to: CGPoint(x: min(e.x, x1 - corner), y: cy - e.h)) }
+        path.addQuadCurve(to: CGPoint(x: x1, y: cy - edge(steps).h + corner), control: CGPoint(x: x1, y: cy - edge(steps).h))
+        path.addLine(to: CGPoint(x: x1, y: cy + edge(steps).h - corner))
+        path.addQuadCurve(to: CGPoint(x: x1 - corner, y: cy + edge(steps).h), control: CGPoint(x: x1, y: cy + edge(steps).h))
+        for i in stride(from: steps - 1, through: 0, by: -1) { let e = edge(i); path.addLine(to: CGPoint(x: max(e.x, x0 + corner), y: cy + e.h)) }
+        path.addQuadCurve(to: CGPoint(x: x0, y: cy + edge(0).h - corner), control: CGPoint(x: x0, y: cy + edge(0).h))
+        path.addLine(to: CGPoint(x: x0, y: cy - edge(0).h + corner))
+        path.addQuadCurve(to: CGPoint(x: x0 + corner, y: cy - edge(0).h), control: CGPoint(x: x0, y: cy - edge(0).h))
+        path.closeSubpath()
+        bodyShape.path = path
+        body.isHidden = false
     }
 }
 
@@ -890,7 +1213,8 @@ final class PopSound {
         if !running || !engine.isRunning { running = false; start() }
     }
 
-    func pop() { play(.pop) }
+    /// A softer one for the crackle of a wrung tube.
+    func pop(volume: Float = 1) { play(.pop, volume: volume) }
     func chop() { play(.chop) }
     func split() { play(.split) }
     func knock() { play(.knock) }
@@ -898,11 +1222,12 @@ final class PopSound {
     func glance() { play(.glance) }
     func clatter() { play(.clatter) }
 
-    private func play(_ kind: Kind) {
+    private func play(_ kind: Kind, volume: Float = 1) {
         prime()
         guard running, let buf = buffers[kind]?.randomElement() else { return }
         let p = players[next % players.count]
         next &+= 1
+        p.volume = volume
         p.scheduleBuffer(buf, at: nil, options: .interrupts)
         if !p.isPlaying { p.play() }
     }
