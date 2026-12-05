@@ -7,6 +7,7 @@ package app
 
 import (
 	"fmt"
+	"log"
 	"runtime"
 	"strings"
 	"time"
@@ -163,6 +164,17 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 			}
 		})
 		m.Separator()
+		if !st.self {
+			// The same screen in a browser here, for an agent that drives
+			// one (Discord: Alex).
+			if m.Item(i18n.T("herdr.remoteScreen.openInBrowser", "Open in Browser")).Chosen() {
+				if u, err := hdmRemote().ScreenPageURL(pane.HostID, st.display, st.window); err == nil {
+					openExternal(u)
+				} else {
+					log.Printf("remote screen page: %v", err)
+				}
+			}
+		}
 		if m.Item(i18n.T("herdr.remoteScreen.stats", "Show Stats")).Checked(st.stats.on).Chosen() {
 			st.stats.on = !st.stats.on
 			artPrefSet(hdtRemoteStatsPref, st.stats.on)

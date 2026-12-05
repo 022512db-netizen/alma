@@ -7,6 +7,7 @@ package herdr
 //	/api/herdr-remote/<token>/<host>/api/herdr/...       HTTP
 //	/api/herdr-remote/<token>/<host>/ws/herdr...         WebSocket
 //	/api/herdr-remote/<token>/<host>/ws/screen           the Mac's screen
+//	/api/herdr-remote/<token>/<host>/screen              that screen as a web page
 //	/api/herdr-remote/<token>/<host>/api/simulators      its simulators
 //	/api/herdr-remote/<token>/<host>/ws/simulator/<id>   one simulator
 //
@@ -17,6 +18,7 @@ package herdr
 
 import (
 	"context"
+	_ "embed"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
@@ -748,6 +750,50 @@ func rmtJSONError(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": msg}})
 }
 
+// screenPage is a remembered computer's screen in any browser on this one
+// (Discord: Alex): the picture and the mouse and keyboard over the same
+// /ws/screen the app's own view uses, beside it under the per-launch token,
+// so an agent driving a browser here can drive that computer too.
+//
+//go:embed screen_page.html
+var screenPage []byte
+
+// ScreenPageURL is that page for host: display 0 the main one, window 0
+// the whole screen.
+func (m *RemoteHosts) ScreenPageURL(host string, display, window int) (string, error) {
+	token, _, _, err := m.Info()
+	if err != nil {
+		return "", err
+	}
+	if token == "" || !rmtHostRE.MatchString(host) {
+		return "", errors.New("no such computer")
+	}
+	u := m.Base() + RemotePrefix + token + "/" + host + "/screen"
+	q := url.Values{}
+	if display > 0 {
+		q.Set("display", strconv.Itoa(display))
+	}
+	if window > 0 {
+		q.Set("window", strconv.Itoa(window))
+	}
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	return u, nil
+}
+
+var rmtHostRE = regexp.MustCompile(`^[a-f0-9]{16}$`)
+
+// isScreenPage: path is `<prefix><token>/<host>/screen`, the token this
+// launch's.
+func (m *RemoteHosts) isScreenPage(path string) bool {
+	if !strings.HasPrefix(path, RemotePrefix) {
+		return false
+	}
+	g := rmtPathRE.FindStringSubmatch(path[len(RemotePrefix):])
+	return g != nil && g[3] == "/screen" && subtle.ConstantTimeCompare([]byte(g[1]), []byte(m.token)) == 1
+}
+
 func (m *RemoteHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	full := r.URL.EscapedPath()
 	if r.URL.RawQuery != "" {
@@ -755,6 +801,18 @@ func (m *RemoteHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		m.serveSocket(w, r, full)
+		return
+	}
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && m.isScreenPage(r.URL.EscapedPath()) {
+		h := w.Header()
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Cache-Control", "no-store")
+		// The token is in the address: it goes to no one else.
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(screenPage)
+		}
 		return
 	}
 	host, rest, ok := m.ParsePath(full)

@@ -1,0 +1,282 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Alma · Remote Screen</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: #ddd; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #screen { position: relative; outline: none; cursor: default; touch-action: none; }
+  #screen img, #screen video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+  #screen video { visibility: hidden; }
+  #screen.video video { visibility: visible; }
+  #screen.video img { visibility: hidden; }
+  #note { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 12px; border-radius: 6px;
+          background: rgba(30, 30, 30, .92); border: 1px solid rgba(255, 255, 255, .08); color: #ccc;
+          opacity: 0; transition: opacity 150ms ease; pointer-events: none; white-space: nowrap; }
+  #note.on { opacity: 1; }
+  #keys { position: fixed; left: -1000px; top: 0; width: 10px; height: 10px; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="screen" data-testid="screen"><img id="still" alt=""><video id="video" autoplay muted playsinline></video></div></div>
+<div id="note"></div>
+<textarea id="keys" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+<script>
+(() => {
+  'use strict';
+  const zh = /^zh/i.test(navigator.language || '');
+  const ja = /^ja/i.test(navigator.language || '');
+  const T = {
+    connecting: zh ? '正在连接…' : ja ? '接続中…' : 'Connecting…',
+    reconnecting: zh ? '连接断开，正在重连…' : ja ? '再接続中…' : 'Disconnected, reconnecting…',
+    locked: zh ? '对方已锁屏' : ja ? 'ロック中' : 'Locked',
+    typeToUnlock: zh ? '对方已锁屏：直接输入密码并回车即可解锁' : ja ? 'ロック中：パスワードを入力して Return で解除できます' : 'Locked: type the password and press Return to unlock',
+  };
+  const screenEl = document.getElementById('screen');
+  const still = document.getElementById('still');
+  const video = document.getElementById('video');
+  const note = document.getElementById('note');
+  const keys = document.getElementById('keys');
+
+  // ws/screen beside this page, with the page's own display/window.
+  const here = new URL(location.href);
+  const wsURL = new URL(here.pathname.replace(/\/screen\/?$/, '/ws/screen'), here);
+  wsURL.protocol = here.protocol === 'https:' ? 'wss:' : 'ws:';
+  wsURL.searchParams.set('ack', '1');
+  for (const k of ['display', 'window']) if (here.searchParams.get(k)) wsURL.searchParams.set(k, here.searchParams.get(k));
+
+  let ws = null, pc = null, rtcTries = 0, rtcTimer = 0, retry = 0;
+  let width = 0, height = 0, bound = false, locked = false, typeToUnlock = false, error = '';
+  let stillURL = '';
+
+  function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+  function say(text) { note.textContent = text || ''; note.classList.toggle('on', !!text); }
+  function sayState() {
+    if (!ws || ws.readyState !== 1) return say(retry ? T.reconnecting : T.connecting);
+    if (typeToUnlock) return say(T.typeToUnlock);
+    if (error) return say(error);
+    if (locked) return say(T.locked);
+    say(bound && (width || video.videoWidth) ? '' : T.connecting);
+  }
+
+  // The picture fitted to the window, its own shape kept.
+  function fit() {
+    const w = video.videoWidth && screenEl.classList.contains('video') ? video.videoWidth : width;
+    const h = video.videoHeight && screenEl.classList.contains('video') ? video.videoHeight : height;
+    if (!w || !h) return;
+    const sc = Math.min(innerWidth / w, innerHeight / h);
+    screenEl.style.width = Math.floor(w * sc) + 'px';
+    screenEl.style.height = Math.floor(h * sc) + 'px';
+  }
+  addEventListener('resize', () => { fit(); sendView(); });
+
+  function view() { return { w: Math.round(innerWidth * devicePixelRatio), h: Math.round(innerHeight * devicePixelRatio) }; }
+  let viewTimer = 0;
+  function sendView() {
+    clearTimeout(viewTimer);
+    viewTimer = setTimeout(() => { if (pc) send({ type: 'rtc_quality', view: view() }); }, 300);
+  }
+
+  // ---- Video (WebRTC), JPEG frames until it plays ----
+  function stopRTC() {
+    clearTimeout(rtcTimer);
+    if (pc) { try { pc.close(); } catch {} pc = null; }
+    video.srcObject = null;
+    screenEl.classList.remove('video');
+    fit();
+  }
+  function startRTC() {
+    if (pc || rtcTries >= 3 || !window.RTCPeerConnection) return;
+    rtcTries++;
+    send({ type: 'rtc_start', view: view() });
+  }
+  function rtcLost() {
+    if (!pc) return;
+    stopRTC();
+    send({ type: 'rtc_stop' });
+    rtcTimer = setTimeout(startRTC, 6000 * rtcTries);
+  }
+  async function answer(sdp, iceServers) {
+    stopRTC();
+    pc = new RTCPeerConnection({ iceServers: Array.isArray(iceServers) ? iceServers : [] });
+    const me = pc;
+    pc.onicecandidate = e => { if (e.candidate && me === pc) send({ type: 'rtc_ice', candidate: e.candidate.toJSON() }); };
+    pc.onconnectionstatechange = () => { if (me === pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) rtcLost(); };
+    pc.ontrack = e => { video.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]); video.play().catch(() => {}); };
+    try {
+      await pc.setRemoteDescription({ type: 'offer', sdp });
+      const a = await pc.createAnswer();
+      await pc.setLocalDescription(a);
+      send({ type: 'rtc_answer', sdp: pc.localDescription.sdp });
+      // Video that never plays: the pictures carry on.
+      rtcTimer = setTimeout(() => { if (me === pc && !screenEl.classList.contains('video')) rtcLost(); }, 8000);
+    } catch { rtcLost(); }
+  }
+  const showVideo = () => { if (pc && video.videoWidth) { screenEl.classList.add('video'); clearTimeout(rtcTimer); fit(); sayState(); } };
+  video.addEventListener('playing', showVideo);
+  video.addEventListener('resize', showVideo);
+
+  // ---- The socket ----
+  function connect() {
+    ws = new WebSocket(wsURL);
+    sayState();
+    ws.onopen = () => { retry = 0; sayState(); };
+    ws.onmessage = e => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      switch (m.type) {
+        case 'status': {
+          const was = bound;
+          bound = m.bound === true;
+          if (m.width) width = m.width;
+          if (m.height) height = m.height;
+          locked = m.locked === true;
+          typeToUnlock = m.typeToUnlock === true;
+          error = typeof m.error === 'string' ? m.error : '';
+          fit(); sayState();
+          if (bound && !was) {
+            // This page draws the pointer: the far side leaves its own out.
+            send({ type: 'mouse_mode', on: true });
+            startRTC();
+          }
+          break;
+        }
+        case 'frame':
+          if (typeof m.data === 'string') {
+            const bin = atob(m.data), buf = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+            const url = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
+            still.onload = () => { if (stillURL && stillURL !== url) URL.revokeObjectURL(stillURL); stillURL = url; send({ type: 'frame_ack', frame: m.seq }); };
+            still.src = url;
+            if (m.width && m.height && !width) { width = m.width; height = m.height; fit(); }
+            if (!error) sayState();
+          }
+          break;
+        case 'error':
+          if (typeof m.message === 'string') { error = m.message; sayState(); }
+          break;
+        case 'clipboard':
+          if (typeof m.text === 'string' && navigator.clipboard) navigator.clipboard.writeText(m.text).catch(() => {});
+          break;
+        case 'rtc_offer': answer(m.sdp, m.iceServers); break;
+        case 'rtc_ice': if (pc && m.candidate) pc.addIceCandidate(m.candidate).catch(() => {}); break;
+        case 'rtc':
+          if (m.state === 'failed' || m.state === 'closed') rtcLost();
+          break;
+      }
+    };
+    ws.onclose = () => {
+      stopRTC();
+      bound = false; rtcTries = 0; retry++;
+      sayState();
+      setTimeout(connect, Math.min(1000 * retry, 5000));
+    };
+  }
+
+  // ---- Input ----
+  function at(e) {
+    const r = screenEl.getBoundingClientRect();
+    const f = v => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
+    return { x: f((e.clientX - r.left) / r.width), y: f((e.clientY - r.top) / r.height) };
+  }
+  function pointer(action, e) { const p = at(e); send({ type: 'pointer', action, x: p.x, y: p.y }); }
+
+  let down = null, dragging = false, lastMove = 0;
+  screenEl.addEventListener('pointerdown', e => {
+    keys.focus({ preventScroll: true });
+    e.preventDefault();
+    if (e.button !== 0) return;
+    screenEl.setPointerCapture(e.pointerId);
+    down = { x: e.clientX, y: e.clientY }; dragging = false;
+  });
+  screenEl.addEventListener('pointermove', e => {
+    if (down && !dragging && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) {
+      dragging = true;
+      pointer('down', { clientX: down.x, clientY: down.y });
+    }
+    if (e.timeStamp - lastMove < 33) return;
+    lastMove = e.timeStamp;
+    pointer('move', e);
+  });
+  screenEl.addEventListener('pointerup', e => {
+    if (e.button === 2) return pointer('right', e);
+    if (e.button === 1) return pointer('middle', e);
+    if (!down) return;
+    // A double click is two clicks: the far side counts them as its system does.
+    pointer(dragging ? 'up' : 'click', e);
+    down = null; dragging = false;
+  });
+  screenEl.addEventListener('pointercancel', e => { if (down && dragging) pointer('up', e); down = null; dragging = false; });
+  screenEl.addEventListener('contextmenu', e => e.preventDefault());
+
+  let wheelX = 0, wheelY = 0;
+  screenEl.addEventListener('wheel', e => {
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+    // Natural direction there: positive dy shows what is above.
+    wheelX -= e.deltaX * k; wheelY -= e.deltaY * k;
+    const dx = Math.round(wheelX), dy = Math.round(wheelY);
+    wheelX -= dx; wheelY -= dy;
+    if (dx || dy) { const p = at(e); send({ type: 'scroll', x: p.x, y: p.y, dx, dy }); }
+  }, { passive: false });
+
+  const named = { Enter: 'return', Tab: 'tab', Backspace: 'delete', Delete: 'forwarddelete', Escape: 'escape',
+    ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown' };
+  const codeChars = { Space: 'space', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
+    Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`' };
+  // The helper's name for a key that isn't plain typing ("cmd+shift+left"), '' for typing.
+  function keyName(e) {
+    const mods = [];
+    if (e.metaKey) mods.push('cmd');
+    if (e.ctrlKey) mods.push('ctrl');
+    if (e.altKey) mods.push('opt');
+    if (e.shiftKey) mods.push('shift');
+    let key = named[e.key];
+    if (!key && /^F([1-9]|1[0-5])$/.test(e.key)) key = e.key.toLowerCase();
+    if (!key) {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) return '';
+      const m = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+      key = m ? (m[1] || m[2]).toLowerCase() : codeChars[e.code];
+      if (!key) return '';
+    }
+    return mods.concat(key).join('+');
+  }
+  let composing = false, pasteKey = 'cmd+v';
+  keys.addEventListener('keydown', e => {
+    if (composing || e.isComposing || e.key === 'Process') return;
+    const name = keyName(e);
+    if (!name) return; // typing: the input event carries it
+    if (name === 'cmd+v' || name === 'ctrl+v') { pasteKey = name; return; } // the paste event carries the clipboard
+    e.preventDefault();
+    send({ type: 'key', key: name });
+  });
+  keys.addEventListener('compositionstart', () => { composing = true; });
+  keys.addEventListener('compositionend', e => {
+    composing = false;
+    if (e.data) send({ type: 'text', text: e.data });
+    keys.value = '';
+  });
+  keys.addEventListener('input', e => {
+    if (composing || e.isComposing) return;
+    if (e.inputType === 'insertText' && e.data) send({ type: 'text', text: e.data });
+    if (!composing) keys.value = '';
+  });
+  keys.addEventListener('paste', e => {
+    e.preventDefault();
+    const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    if (text) send({ type: 'clipboard', text, paste: true });
+    else send({ type: 'key', key: pasteKey });
+  });
+  addEventListener('focus', () => keys.focus({ preventScroll: true }));
+  document.addEventListener('visibilitychange', () => { if (pc) send({ type: 'rtc_quality', background: document.hidden }); });
+
+  keys.focus({ preventScroll: true });
+  connect();
+})();
+</script>
+</body>
+</html>

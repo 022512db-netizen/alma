@@ -6247,6 +6247,7 @@
             "forceQuit": "强制退出 (⌥⌘Esc)",
             "lockScreen": "锁定屏幕 (⌃⌘Q)",
             "stats": "显示统计",
+            "openInBrowser": "在浏览器中打开",
             "substitutes": "⌥Tab 发送 ⌘Tab，⌃⌘空格发送 ⌘空格",
             "offline": "未连接",
             "disconnect": "断开",

@@ -6261,6 +6261,7 @@
             "forceQuit": "Force Quit (⌥⌘Esc)",
             "lockScreen": "Lock Screen (⌃⌘Q)",
             "stats": "Show Stats",
+            "openInBrowser": "Open in Browser",
             "substitutes": "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space",
             "offline": "Away",
             "disconnect": "Disconnect",
