@@ -1607,6 +1607,7 @@
 "Restless? Split some firewood" = "等得焦躁了吗？劈劈柴吧";
 "Firewood" = "劈柴";
 "%lld split" = "劈了 %lld 根";
+"Inspired by Firewood by shapiro500" = "灵感来自 shapiro500 的 Firewood";
 "Drag to turn the wood · Tap where to split" = "拖动转木头 · 点哪劈哪";
 
 /* Goal and loop (AgentGoal.swift) */

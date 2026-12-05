@@ -26,6 +26,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -1236,6 +1238,15 @@ internal fun FirewoodYard(sound: PopSound, onCount: (Int) -> Unit, modifier: Mod
                 }
             }
         }
+        // The game this one follows, credited in the corner.
+        val links = LocalUriHandler.current
+        T(
+            L10n.tr("Inspired by Firewood by shapiro500"), IosFont.caption2, Color.White.copy(alpha = 0.78f),
+            Modifier.align(Alignment.BottomStart).padding(10.dp).clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.3f))
+                .clickable { runCatching { links.openUri("https://screen.toys/firewood/") } }
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+        )
         if (!taught) {
             T(
                 L10n.tr("Drag to turn the wood · Tap where to split"), IosFont.footnote, Color.White.copy(alpha = 0.92f),

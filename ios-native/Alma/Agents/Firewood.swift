@@ -212,6 +212,9 @@ final class FirewoodView: UIView, UIGestureRecognizerDelegate, SCNPhysicsContact
     private let overlay = CALayer()
     private let hint = UILabel()
     private let hintBox = UIView()
+    /** The game this one follows, credited in the corner. */
+    private let credit = UIButton(type: .system)
+    static let original = URL(string: "https://screen.toys/firewood/")!
     private var materials: [Int: [SCNMaterial]] = [:]
     private var sprites: [Sprite] = []
     private var link: CADisplayLink?
@@ -284,6 +287,17 @@ final class FirewoodView: UIView, UIGestureRecognizerDelegate, SCNPhysicsContact
         addSubview(hintBox)
         hintBox.isHidden = state.taught == true
 
+        var look = UIButton.Configuration.plain()
+        look.attributedTitle = AttributedString(String(localized: "Inspired by Firewood by shapiro500"), attributes: AttributeContainer([
+            .font: UIFont.preferredFont(forTextStyle: .caption2), .foregroundColor: UIColor(white: 1, alpha: 0.78),
+        ]))
+        look.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 9, bottom: 4, trailing: 9)
+        look.background.backgroundColor = UIColor(white: 0, alpha: 0.3)
+        look.background.cornerRadius = 100
+        credit.configuration = look
+        credit.addAction(UIAction { _ in UIApplication.shared.open(FirewoodView.original) }, for: .primaryActionTriggered)
+        addSubview(credit)
+
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         addGestureRecognizer(tap)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
@@ -293,6 +307,10 @@ final class FirewoodView: UIView, UIGestureRecognizerDelegate, SCNPhysicsContact
         isAccessibilityElement = true
         accessibilityTraits = [.allowsDirectInteraction, .button]
         accessibilityLabel = String(localized: "Firewood")
+        accessibilityCustomActions = [UIAccessibilityCustomAction(name: String(localized: "Inspired by Firewood by shapiro500")) { _ in
+            UIApplication.shared.open(FirewoodView.original)
+            return true
+        }]
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -596,6 +614,8 @@ final class FirewoodView: UIView, UIGestureRecognizerDelegate, SCNPhysicsContact
         hintBox.frame = CGRect(x: (W - size.width - 24) / 2, y: 14, width: size.width + 24, height: size.height + 12)
         hint.frame = hintBox.bounds
         hintBox.layer.cornerRadius = hintBox.bounds.height / 2
+        let cs = credit.sizeThatFits(CGSize(width: W - 24, height: 60))
+        credit.frame = CGRect(x: 10, y: bounds.height - cs.height - 10, width: min(cs.width, W - 20), height: cs.height)
         onCount?(state.split)
     }
 
