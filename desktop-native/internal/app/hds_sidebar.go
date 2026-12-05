@@ -180,6 +180,7 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	})
 	if sel.Reg != nil {
 		a.hdsPollPRs(sel)
+		a.hdsPollOngoing(sel) // hd_ongoing.go
 		a.hdsCtxMenuView(c, p, sel)
 		a.hdsDialogs(c, p, sel)
 	}
@@ -1648,6 +1649,13 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			line(ui.Row(c.Key("pr-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
 				hdsPRBadge(c, p, pr)
 			})
+		}
+		if sel.Host != nil && cv.Pane.ID != "" {
+			if _, ok := a.hdOgFor(sel.Host.ID, cv.Pane.ID); ok {
+				line(ui.Row(c.Key("og-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+					a.hdsOngoingMark(c, p, sel.Host.ID, cv.Pane.ID) // hd_ongoing.go
+				})
+			}
 		}
 		if muted {
 			line(ui.Row(c.Key("mute-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {

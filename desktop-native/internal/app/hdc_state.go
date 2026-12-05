@@ -82,6 +82,7 @@ type hdcPaneSt struct {
 	mode          string // "" (the default for the pane), "chat" or "screen"
 	menuOpen      bool
 	menuPres      presence
+	og            hdOgPaneSt // hd_ongoing.go: the goal and loop's card and editor
 	seen          string
 	modeFade      float32
 	shown         string // the mode on screen, which crossfades to the chosen one

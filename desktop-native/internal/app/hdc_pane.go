@@ -192,6 +192,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			titleEl.Children(title)
 		}
 		hdcBranch(c, p, info, home) // hdc_sessioninfo.go: the branch, by the title
+		a.hdcOngoingChip(c, p, sel, ps) // hd_ongoing.go: the goal and loop
 		spacer := ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
 		if len(sel.Siblings) > 1 {
 			on := 0
