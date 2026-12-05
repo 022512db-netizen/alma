@@ -219,10 +219,12 @@ final class BrowserLiveModel {
             if !bound { setFrame(nil, size: .zero) }
             if bound { requestRTC() }
             if bound, frame == nil, DevFlags.browserFakeFrame { seedFakeFrame() }
+            noteVisit()
         case "page":
             if let u = json["url"]?.string { url = u }
             if let t = json["title"]?.string { title = t }
             loading = json["loading"]?.bool ?? false
+            noteVisit()
         case "frame":
             // Taken in: the next one can come (ack=1; an older computer ignores it).
             if connectedFor?.hasPrefix("/ws/chrome") == true, let seq = json["seq"]?.double, seq > 0 { sendOnSocket(["type": "frame_ack", "seq": .number(seq)]) }
@@ -429,6 +431,13 @@ final class BrowserLiveModel {
 
     func key(_ name: String) {
         send(["type": "key", "key": .string(name)])
+    }
+
+    /// The page shown, into the recent pages (BrowserHistory), unless it is
+    /// the agent's tab.
+    private func noteVisit() {
+        guard bound, activeTab?.agent != true else { return }
+        BrowserHistory.shared.note(url: url, title: title)
     }
 
     func navigate(_ address: String) {

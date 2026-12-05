@@ -59,6 +59,7 @@ struct BrowserLiveView: View {
                 Theme.Surface.grouped.ignoresSafeArea()
                 content
                 if live.loading { LoadingHairline().frame(height: 2) }
+                if editingAddress { recentPages }
             }
             // The computer's Chrome lays the page out at this room's size,
             // so it fills the phone. Not while a keyboard is up: the room
@@ -171,6 +172,53 @@ struct BrowserLiveView: View {
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.vertical, 8)
         .background(Theme.Surface.background)
+    }
+
+    // MARK: - Recent pages
+
+    /// While the address is edited: the recent pages matching it (BrowserHistory).
+    @ViewBuilder private var recentPages: some View {
+        let rows = BrowserHistory.shared.matches(address, current: live.url)
+        if !rows.isEmpty {
+            List {
+                ForEach(rows) { v in
+                    Button {
+                        Haptics.impact(.light)
+                        editingAddress = false
+                        addressFocused = false
+                        address = v.url
+                        live.navigate(v.url)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "clock")
+                                .font(.caption)
+                                .foregroundStyle(Theme.Text.tertiary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(v.title.isEmpty ? BrowserHistory.bare(v.url) : v.title)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Theme.Text.primary)
+                                    .lineLimit(1)
+                                if !v.title.isEmpty {
+                                    Text(BrowserHistory.bare(v.url))
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.Text.tertiary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("browser.recent.row")
+                    .swipeActions {
+                        Button(role: .destructive) { BrowserHistory.shared.forget(v.url) } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.Surface.background)
+        }
     }
 
     // MARK: - Page

@@ -76,6 +76,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import me.yetone.alma.design.BorderedButton
 import me.yetone.alma.design.ContentUnavailable
 import me.yetone.alma.design.Hairline
@@ -103,6 +106,7 @@ fun BrowserLiveView(live: BrowserLiveModel, path: String, chrome: Boolean) {
     var editingAddress by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
     val addressFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     /** Set by "+": focus the address bar when the new tab becomes active. */
     var focusOnNextTab by remember { mutableStateOf(false) }
     /** The local magnification of the streamed page (see `page`). */
@@ -223,6 +227,15 @@ fun BrowserLiveView(live: BrowserLiveModel, path: String, chrome: Boolean) {
         Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped).onSizeChanged { room = it }, contentAlignment = Alignment.TopCenter) {
             BrowserContent(path, chrome, live, zoom) { zoom = it }
             if (live.loading) LoadingHairline(Modifier.fillMaxWidth().height(2.dp))
+            if (editingAddress) {
+                RecentPages(address, live.url) { u ->
+                    Haptics.impact(Haptics.Impact.Light)
+                    editingAddress = false
+                    address = u
+                    focusManager.clearFocus()
+                    live.navigate(u)
+                }
+            }
         }
         if (live.bound) {
             // MARK: Typing bar
@@ -258,6 +271,36 @@ fun BrowserLiveView(live: BrowserLiveModel, path: String, chrome: Boolean) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** While the address is edited: the recent pages matching it (BrowserHistory). */
+@Composable
+private fun RecentPages(query: String, current: String, onOpen: (String) -> Unit) {
+    val history = BrowserHistory.shared
+    val rows = history.matches(query, current)
+    if (rows.isEmpty()) return
+    Column(Modifier.fillMaxSize().background(Theme.Surface.background).verticalScroll(rememberScrollState())) {
+        for (v in rows) {
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpen(v.url) }
+                    .semantics { contentDescription = "browser.recent.row" }
+                    .padding(start = Theme.Spacing.gutter, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Sym("clock", IosFont.caption, Theme.Text.tertiary)
+                Column(Modifier.weight(1f)) {
+                    T(v.title.ifEmpty { BrowserHistory.bare(v.url) }, IosFont.subheadline, Theme.Text.primary, maxLines = 1)
+                    if (v.title.isNotEmpty()) T(BrowserHistory.bare(v.url), IosFont.caption, Theme.Text.tertiary, maxLines = 1)
+                }
+                Box(
+                    Modifier.size(44.dp).clickable { history.forget(v.url) }.semantics { contentDescription = "Remove" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("xmark", IosFont.caption, Theme.Text.tertiary) }
+            }
+            Hairline(Modifier.padding(start = Theme.Spacing.gutter), color = Theme.Surface.separator)
         }
     }
 }

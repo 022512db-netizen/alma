@@ -242,11 +242,13 @@ class BrowserLiveModel(private val app: AppModel) {
                 if (!bound) { frame = null; frameSize = Size.Zero }
                 if (bound) requestRTC()
                 if (bound && frame == null && DevFlags.browserFakeFrame) seedFakeFrame()
+                noteVisit()
             }
             "page" -> {
                 json["url"]?.string?.let { url = it }
                 json["title"]?.string?.let { title = it }
                 loading = json["loading"]?.bool ?: false
+                noteVisit()
             }
             "frame" -> {
                 val b64 = json["data"]?.string ?: return
@@ -444,6 +446,12 @@ class BrowserLiveModel(private val app: AppModel) {
 
     fun key(name: String) {
         send(JsonValue.of("type" to "key", "key" to name))
+    }
+
+    /** The page shown, into the recent pages (BrowserHistory), unless it is the agent's tab. */
+    private fun noteVisit() {
+        if (!bound || activeTab?.agent == true) return
+        BrowserHistory.shared.note(url, title)
     }
 
     fun navigate(address: String) {
