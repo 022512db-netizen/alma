@@ -24,6 +24,10 @@ struct ComposerView: View {
     @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showFiles = false
+    /// The + menu is open. Its lowest row lies over the field, whose
+    /// interactive glass would take the taps on its words (Discord: Been).
+    @State private var attachMenuOpen = false
+    @State private var plusPressed = false
     /// The main conversation has no title bar to switch its model from:
     /// the + menu opens the picker (model and reasoning effort) instead.
     @State private var showModelPicker = false
@@ -147,6 +151,30 @@ struct ComposerView: View {
     }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
+
+    /// The + menu's rows, the first nearest +.
+    private var attachMenuItems: [AttachMenuItem] {
+        var items: [AttachMenuItem] = []
+        if personalChat {
+            items.append(AttachMenuItem(title: currentModel?.name ?? String(localized: "Model"), image: "cpu") {
+                showModelPicker = true
+            })
+        }
+        items.append(AttachMenuItem(title: String(localized: "Photos & Videos"), image: "photo.on.rectangle",
+                                    disabled: !hasVision, startsGroup: true) { showPhotos = true })
+        items.append(AttachMenuItem(title: String(localized: "Take Photo"), image: "camera", disabled: !hasVision) {
+            showCamera = true
+        })
+        items.append(AttachMenuItem(title: String(localized: "Choose File"), image: "folder") { showFiles = true })
+        if pasteboardHasImages {
+            items.append(AttachMenuItem(title: String(localized: "Paste Image"), image: "doc.on.clipboard",
+                                        disabled: !hasVision, action: pasteImages))
+        }
+        if pasteboardHasFilesNow {
+            items.append(AttachMenuItem(title: String(localized: "Paste File"), image: "doc.on.clipboard", action: pasteFiles))
+        }
+        return items
+    }
     /// Where this thread's unsent text is kept; a new chat has none until its row exists.
     private var draftKey: String? { model.draftId == nil || model.thread != nil ? model.threadId : nil }
 
@@ -359,38 +387,27 @@ struct ComposerView: View {
                 }
                 // The field's own capsule of glass. Its touches sit inside
                 // it, so the interactive glass feels the press.
-                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: !plainEffects, on: pieces)
+                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen, on: pieces)
+                #if DEBUG
+                // For PlusMenuRowTapUITests: the field's glass is still while the menu is open.
+                .overlay { if attachMenuOpen { Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityIdentifier("attachMenuOpen") } }
+                #endif
 
                 if hold == nil && !tapDictating {
-                    Menu {
-                        if personalChat {
-                            Button { showModelPicker = true } label: {
-                                Label(currentModel?.name ?? String(localized: "Model"), systemImage: "cpu")
-                            }
-                            Divider()
+                    Image(systemName: "plus")
+                        .font(.system(size: 19, weight: .regular))
+                        .foregroundStyle(Theme.Personal.ink)
+                        .frame(width: sendSize, height: sendSize)
+                        // The press of `.pressable`, told by the button over it.
+                        .scaleEffect(plusPressed && !reduceMotion ? 0.96 : 1)
+                        .opacity(plusPressed ? 0.85 : 1)
+                        .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.snappy, value: plusPressed)
+                        .accessibilityHidden(true)
+                        .overlay {
+                            AttachMenuButton(label: String(localized: "Attach"), items: { attachMenuItems },
+                                             open: $attachMenuOpen, pressed: $plusPressed)
                         }
-                        Button { showPhotos = true } label: { Label("Photos & Videos", systemImage: "photo.on.rectangle") }
-                            .disabled(!hasVision)
-                        Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-                            .disabled(!hasVision)
-                        Button { showFiles = true } label: { Label("Choose File", systemImage: "folder") }
-                        if pasteboardHasImages {
-                            Button(action: pasteImages) { Label("Paste Image", systemImage: "doc.on.clipboard") }
-                                .disabled(!hasVision)
-                        }
-                        if pasteboardHasFilesNow {
-                            Button(action: pasteFiles) { Label("Paste File", systemImage: "doc.on.clipboard") }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 19, weight: .regular))
-                            .foregroundStyle(Theme.Personal.ink)
-                            .frame(width: sendSize, height: sendSize)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.pressable)
-                    .composerGlassPiece(Circle(), id: "plus", in: glassSpace, on: pieces)
-                    .accessibilityLabel("Attach")
+                        .composerGlassPiece(Circle(), id: "plus", in: glassSpace, on: pieces)
                     .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
                 }
 
