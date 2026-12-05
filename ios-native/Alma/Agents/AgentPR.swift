@@ -2,7 +2,9 @@ import SwiftUI
 
 /// The pull request an agent's folder is on, as `#N` on its row: green when
 /// the checks passed, red when they failed, amber while they run, purple once
-/// merged, grey for a draft or a closed one.
+/// merged, grey for a draft or a closed one. Only the number carries the
+/// colour; the capsule under it is the same quiet grey on every row — four
+/// tinted capsules in one list read as confetti (Discord: Alex).
 struct PRBadge: View {
     let pr: HerdrPR
 
@@ -12,7 +14,7 @@ struct PRBadge: View {
             .foregroundStyle(tint)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(tint.opacity(pr.state == .merged ? 0.1 : 0.14), in: Capsule())
+            .background(Color.primary.opacity(0.06), in: Capsule())
             .accessibilityLabel(Text(label))
     }
 

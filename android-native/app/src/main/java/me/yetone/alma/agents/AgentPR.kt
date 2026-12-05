@@ -42,7 +42,9 @@ fun PRBadge(pr: HerdrPR, modifier: Modifier = Modifier) {
         "#${pr.number}",
         modifier
             .semantics { contentDescription = label }
-            .background(tint.copy(alpha = if (pr.state == HerdrPR.State.Merged) 0.1f else 0.14f), CircleShape)
+            // Only the number carries the colour; the capsule is the same quiet
+            // grey on every row, as on iOS (Discord: Alex).
+            .background(me.yetone.alma.design.Theme.Text.primary.copy(alpha = 0.06f), CircleShape)
             .padding(horizontal = 5.dp, vertical = 1.dp),
         color = tint,
         style = IosFont.caption2.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),

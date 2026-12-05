@@ -100,9 +100,9 @@ struct TurnRail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let gap: CGFloat = 15
-    private static let edge: CGFloat = 10
-    private static let tick: CGFloat = 8
-    private static let litTick: CGFloat = 16
+    private static let edge: CGFloat = 4
+    private static let tick: CGFloat = 6
+    private static let litTick: CGFloat = 11
     private static let swell: CGFloat = 18
     private static let reach: CGFloat = 26
     private static let touchWidth: CGFloat = 30

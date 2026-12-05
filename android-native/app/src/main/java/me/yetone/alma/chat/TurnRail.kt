@@ -150,9 +150,9 @@ fun rememberTurnRailCurrent(
 }
 
 private val Gap = 15.dp
-private val Edge = 10.dp
-private val Tick = 8.dp
-private val LitTick = 16.dp
+private val Edge = 4.dp
+private val Tick = 6.dp
+private val LitTick = 11.dp
 private val Swell = 18.dp
 private val Reach = 26.dp
 private val TouchWidth = 30.dp
