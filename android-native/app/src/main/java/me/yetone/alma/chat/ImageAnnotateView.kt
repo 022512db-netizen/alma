@@ -17,6 +17,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.LocaleList
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -372,6 +375,10 @@ fun ImageAnnotateView(
     var applying by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var fieldFocused by remember { mutableStateOf(false) }
+    // How far the picture is zoomed in, and how far it is moved from the
+    // middle, in px. Marks stay in image coordinates, so neither touches them.
+    var zoom by remember { mutableStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
@@ -533,7 +540,8 @@ fun ImageAnnotateView(
             }
 
             // MARK: Stage
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            // A zoomed picture stops at the bars instead of running under them.
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(if (zoom > 1f) Modifier.clipToBounds() else Modifier).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 val bw = constraints.maxWidth.toFloat()
                 val bh = constraints.maxHeight.toFloat()
                 val fitted = run {
@@ -541,8 +549,9 @@ fun ImageAnnotateView(
                     val ratio = min(bw / image.width, bh / image.height)
                     Size(floor(image.width * ratio), floor(image.height * ratio))
                 }
-                val origin = Offset((bw - fitted.width) / 2, (bh - fitted.height) / 2)
-                fun normalized(p: Offset) = Offset((p.x / fitted.width).coerceIn(0f, 1f), (p.y / fitted.height).coerceIn(0f, 1f))
+                val shown = Size(fitted.width * zoom, fitted.height * zoom)
+                val origin = Offset((bw - shown.width) / 2 + pan.x, (bh - shown.height) / 2 + pan.y)
+                val maxZoom = 8f
 
                 /** Topmost mark under the point, with some give for thin lines. */
                 fun hitRegion(p: Offset): ImageAnnotation.Region? {
@@ -550,17 +559,27 @@ fun ImageAnnotateView(
                     return regions.lastOrNull { it.geometry.bounds.inflate(pad).contains(p) }
                 }
 
+                // Laid out at the fitted size and zoomed by its layer: a
+                // size past the stage's would be clamped to it. The layer
+                // redraws the marks at the zoomed scale, so they stay sharp.
                 Box(
                     Modifier
-                        .offset { IntOffset(origin.x.roundToInt(), origin.y.roundToInt()) }
-                        .size(with(density) { fitted.width.toDp() }, with(density) { fitted.height.toDp() }),
+                        .offset { IntOffset(((bw - fitted.width) / 2).roundToInt(), ((bh - fitted.height) / 2).roundToInt()) }
+                        .size(with(density) { fitted.width.toDp() }, with(density) { fitted.height.toDp() })
+                        .graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = pan.x
+                            translationY = pan.y
+                        },
                 ) {
                     Image(
                         image.asImageBitmap(), null,
                         Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
                         contentScale = ContentScale.FillBounds,
                     )
-                    // The marks and their numbers, drawn at the fitted size.
+                    // The marks and their numbers. They grow with the picture,
+                    // so what is on screen is what the export paints.
                     Canvas(Modifier.fillMaxSize()) {
                         val w = max(1.5f * density.density, min(size.width, size.height) * 0.006f)
                         val r = max(9f * density.density, min(size.width, size.height) * 0.022f)
@@ -569,56 +588,144 @@ fun ImageAnnotateView(
                         }
                         draft?.let { drawMark(it, regions.size + 1, color, w, r) }
                     }
-                    // One finger draws; a tap on an existing mark opens its note.
-                    Box(
-                        Modifier.fillMaxSize().pointerInput(fitted, tool, colorHex) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                val start = normalized(down.position)
-                                var last = down.position
-                                fun changed(p: Offset) {
-                                    if (editing != null) return
-                                    val n = normalized(p)
-                                    draft = when (val d = draft) {
-                                        is ImageAnnotation.Geometry.Brush -> ImageAnnotation.Geometry.Brush(d.points + n)
-                                        is ImageAnnotation.Geometry.Shape -> ImageAnnotation.Geometry.Shape(d.tool, d.a, n)
-                                        null -> if (tool == ImageAnnotation.Tool.brush) ImageAnnotation.Geometry.Brush(listOf(start, n)) else ImageAnnotation.Geometry.Shape(tool, start, n)
-                                    }
-                                }
-                                changed(down.position)
-                                down.consume()
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!c.pressed) { last = c.position; break }
-                                    if (c.position != c.previousPosition) {
-                                        last = c.position
-                                        changed(c.position)
-                                    }
-                                    c.consume()
-                                }
-                                if (editing != null) {
-                                    // A tap while writing just closes the field.
-                                    commitField()
-                                    return@awaitEachGesture
-                                }
-                                val d = draft ?: return@awaitEachGesture
-                                draft = null
-                                val b = d.bounds
-                                val tiny = if (d is ImageAnnotation.Geometry.Brush) d.points.size < 2 || (b.width < 0.01f && b.height < 0.01f) else b.width < 0.01f && b.height < 0.01f
-                                if (tiny) {
-                                    hitRegion(normalized(last))?.let { beginEditing(Editing.Region(it.id)) }
-                                    return@awaitEachGesture
-                                }
-                                val region = ImageAnnotation.Region(index = regions.size + 1, geometry = d, colorHex = colorHex)
-                                regions.add(region)
-                                undone.clear()
-                                Haptics.impact(Haptics.Impact.Light)
-                                beginEditing(Editing.Region(region.id))
-                            }
-                        },
-                    )
                 }
+
+                // One finger draws (a tap on an existing mark opens its note);
+                // two zoom and move the picture, keeping the spot under them
+                // under them. A second finger landing mid-stroke drops the
+                // stroke, and the finger left after a pinch draws nothing.
+                Box(
+                    Modifier.fillMaxSize().pointerInput(fitted, bw, bh) {
+                        // Read at event time: zoom and pan change mid-gesture.
+                        fun shownNow() = Size(fitted.width * zoom, fitted.height * zoom)
+                        fun originNow(): Offset {
+                            val s = shownNow()
+                            return Offset((bw - s.width) / 2 + pan.x, (bh - s.height) / 2 + pan.y)
+                        }
+                        fun normalized(p: Offset): Offset {
+                            val s = shownNow()
+                            val o = originNow()
+                            return Offset(((p.x - o.x) / s.width).coerceIn(0f, 1f), ((p.y - o.y) / s.height).coerceIn(0f, 1f))
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val writing = editing != null
+                            // A stroke starts on the picture (or just off its edge).
+                            val slop = 16.dp.toPx()
+                            val o0 = originNow()
+                            val s0 = shownNow()
+                            val onPicture = down.position.x >= o0.x - slop && down.position.y >= o0.y - slop &&
+                                down.position.x <= o0.x + s0.width + slop && down.position.y <= o0.y + s0.height + slop
+                            var drawing = !writing && onPicture
+                            if (drawing) {
+                                val start = normalized(down.position)
+                                draft = if (tool == ImageAnnotation.Tool.brush) ImageAnnotation.Geometry.Brush(listOf(start)) else ImageAnnotation.Geometry.Shape(tool, start, start)
+                            }
+                            var pinched = false
+                            var pinchIds: Pair<Any, Any>? = null
+                            var startZoom = zoom
+                            var startPan = pan
+                            var startCentroid = Offset.Zero
+                            var startDistance = 1f
+                            var last = down.position
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val pressed = ev.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) {
+                                    ev.changes.firstOrNull { it.id == down.id }?.let { last = it.position }
+                                    ev.changes.forEach { it.consume() }
+                                    break
+                                }
+                                if (pressed.size >= 2) {
+                                    if (drawing) { drawing = false; draft = null }
+                                    pinched = true
+                                    val a = pressed[0].position
+                                    val b = pressed[1].position
+                                    val c = (a + b) / 2f
+                                    val d = (a - b).getDistance()
+                                    val ids = pressed[0].id to pressed[1].id
+                                    if (ids != pinchIds) {
+                                        // A new pair (or a finger swapped in): carry on from here.
+                                        pinchIds = ids
+                                        startZoom = zoom
+                                        startPan = pan
+                                        startCentroid = c
+                                        startDistance = max(d, 1f)
+                                    } else {
+                                        val z = (startZoom * d / startDistance).coerceIn(0.8f, maxZoom * 1.2f)
+                                        val center = Offset(bw / 2, bh / 2)
+                                        val from = Size(fitted.width * startZoom, fitted.height * startZoom)
+                                        val fromOrigin = Offset(center.x - from.width / 2 + startPan.x, center.y - from.height / 2 + startPan.y)
+                                        val ux = (startCentroid.x - fromOrigin.x) / max(from.width, 1f)
+                                        val uy = (startCentroid.y - fromOrigin.y) / max(from.height, 1f)
+                                        val to = Size(fitted.width * z, fitted.height * z)
+                                        zoom = z
+                                        pan = Offset(c.x - ux * to.width + to.width / 2 - center.x, c.y - uy * to.height + to.height / 2 - center.y)
+                                    }
+                                } else if (drawing) {
+                                    val ch = ev.changes.firstOrNull { it.id == down.id }
+                                    if (ch == null || !ch.pressed) {
+                                        // The drawing finger lifted while another stays down.
+                                        ch?.let { last = it.position }
+                                        drawing = false
+                                        draft = null
+                                    } else if (ch.position != ch.previousPosition) {
+                                        last = ch.position
+                                        val n = normalized(ch.position)
+                                        draft = when (val d = draft) {
+                                            is ImageAnnotation.Geometry.Brush -> ImageAnnotation.Geometry.Brush(d.points + n)
+                                            is ImageAnnotation.Geometry.Shape -> ImageAnnotation.Geometry.Shape(d.tool, d.a, n)
+                                            null -> null
+                                        }
+                                    }
+                                } else if (pinchIds != null) {
+                                    // Down to one finger after a pinch: it settles now and draws nothing.
+                                    pinchIds = null
+                                }
+                                ev.changes.forEach { it.consume() }
+                            }
+                            if (pinched) {
+                                // Past the edges it gave a little; settle on release.
+                                val z = zoom.coerceIn(1f, maxZoom)
+                                val s = Size(fitted.width * z, fitted.height * z)
+                                val slackX = max(0f, (s.width - bw) / 2)
+                                val slackY = max(0f, (s.height - bh) / 2)
+                                val settled = Offset(pan.x.coerceIn(-slackX, slackX), pan.y.coerceIn(-slackY, slackY))
+                                if (z != zoom || settled != pan) {
+                                    val z0 = zoom
+                                    val p0 = pan
+                                    scope.launch {
+                                        animate(0f, 1f, animationSpec = if (reduceMotion) tween(0) else Motion.snappy()) { t, _ ->
+                                            zoom = z0 + (z - z0) * t
+                                            pan = p0 + (settled - p0) * t
+                                        }
+                                    }
+                                }
+                                return@awaitEachGesture
+                            }
+                            if (writing) {
+                                // A tap while writing just closes the field.
+                                commitField()
+                                return@awaitEachGesture
+                            }
+                            if (!drawing) return@awaitEachGesture
+                            val d = draft ?: return@awaitEachGesture
+                            draft = null
+                            val b = d.bounds
+                            val tiny = if (d is ImageAnnotation.Geometry.Brush) d.points.size < 2 || (b.width < 0.01f && b.height < 0.01f) else b.width < 0.01f && b.height < 0.01f
+                            if (tiny) {
+                                hitRegion(normalized(last))?.let { beginEditing(Editing.Region(it.id)) }
+                                return@awaitEachGesture
+                            }
+                            val region = ImageAnnotation.Region(index = regions.size + 1, geometry = d, colorHex = colorHex)
+                            regions.add(region)
+                            undone.clear()
+                            Haptics.impact(Haptics.Impact.Light)
+                            beginEditing(Editing.Region(region.id))
+                        }
+                    },
+                )
 
                 // MARK: Chips
                 // A note chip beside each mark: the number and what to change there.
@@ -632,9 +739,9 @@ fun ImageAnnotateView(
                         val b = r.geometry.bounds
                         val below = b.bottom < 0.84f
                         val fromLeft = b.left < 0.5f
-                        val y = origin.y + (if (below) b.bottom * fitted.height + gap else b.top * fitted.height - chipH - gap)
-                        val left = origin.x + b.left * fitted.width
-                        val right = origin.x + b.right * fitted.width
+                        val y = origin.y + (if (below) b.bottom * shown.height + gap else b.top * shown.height - chipH - gap)
+                        val left = origin.x + b.left * shown.width
+                        val right = origin.x + b.right * shown.width
                         val frameW = max(with(density) { 60.dp.toPx() }, if (fromLeft) bw - left else right)
                         var shown by remember { mutableStateOf(reduceMotion) }
                         LaunchedEffect(Unit) { shown = true }
@@ -655,7 +762,7 @@ fun ImageAnnotateView(
                     regions.isEmpty() && draft == null && editing == null,
                     enter = fadeIn(Motion.snappy()),
                     exit = fadeOut(Motion.snappy()),
-                    modifier = Modifier.offset { IntOffset(0, (origin.y + fitted.height - with(density) { 44.dp.toPx() }).roundToInt()) }.fillMaxWidth(),
+                    modifier = Modifier.offset { IntOffset(0, (min(origin.y + shown.height, bh) - with(density) { 44.dp.toPx() }).roundToInt()) }.fillMaxWidth(),
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                         T(

@@ -264,6 +264,12 @@ struct ImageAnnotateView: View {
     @State private var fieldText = ""
     @State private var applying = false
     @State private var failure: String?
+    /// How far the picture is zoomed in, and how far it is moved from the
+    /// middle, in points. Marks stay in image coordinates, so neither
+    /// touches them.
+    @State private var zoom: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var pinch: Pinch?
     @FocusState private var fieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -365,23 +371,31 @@ struct ImageAnnotateView: View {
     private var stage: some View {
         GeometryReader { geo in
             let fitted = fittedSize(in: geo.size)
-            let origin = CGPoint(x: (geo.size.width - fitted.width) / 2, y: (geo.size.height - fitted.height) / 2)
+            let shown = CGSize(width: fitted.width * zoom, height: fitted.height * zoom)
+            let origin = CGPoint(x: (geo.size.width - shown.width) / 2 + pan.width, y: (geo.size.height - shown.height) / 2 + pan.height)
             ZStack(alignment: .topLeading) {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: fitted.width, height: fitted.height)
+                    .frame(width: shown.width, height: shown.height)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay { marks(in: fitted) }
-                    .overlay { drawingSurface(in: fitted) }
                     .offset(x: origin.x, y: origin.y)
 
-                chips(in: fitted, origin: origin, bounds: geo.size)
+                marks(in: shown, origin: origin)
+                    .frame(width: geo.size.width, height: geo.size.height)
+
+                AnnotateTouchSurface(
+                    onDraw: { handleDraw($0, size: shown, origin: origin) },
+                    onPinch: { handlePinch($0, bounds: geo.size, fitted: fitted) }
+                )
+                .frame(width: geo.size.width, height: geo.size.height)
+
+                chips(in: shown, origin: origin, bounds: geo.size)
 
                 if regions.isEmpty, draft == nil, editing == nil {
                     hint
                         .frame(width: geo.size.width)
-                        .offset(y: origin.y + fitted.height - 44)
+                        .offset(y: min(origin.y + shown.height, geo.size.height) - 44)
                         .transition(.opacity)
                 }
             }
@@ -389,6 +403,8 @@ struct ImageAnnotateView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        // A zoomed picture stops at the bars instead of running under them.
+        .clipShape(Rectangle().inset(by: zoom > 1 ? 0 : -2000))
         .ignoresSafeArea(.keyboard)
     }
 
@@ -408,9 +424,13 @@ struct ImageAnnotateView: View {
         return CGSize(width: (image.size.width * ratio).rounded(.down), height: (image.size.height * ratio).rounded(.down))
     }
 
-    /// The marks and their numbers, drawn at the fitted size.
-    private func marks(in size: CGSize) -> some View {
+    /// The marks and their numbers, drawn at the shown size: they grow with
+    /// the picture, so what is on screen is what the export paints. The
+    /// canvas covers the stage, not the zoomed picture, which at 8x would be
+    /// a bitmap of hundreds of megabytes.
+    private func marks(in size: CGSize, origin: CGPoint) -> some View {
         Canvas { context, _ in
+            context.translateBy(x: origin.x, y: origin.y)
             let width = max(1.5, min(size.width, size.height) * 0.006)
             let radius = max(9, min(size.width, size.height) * 0.022)
             for r in regions {
@@ -439,50 +459,99 @@ struct ImageAnnotateView: View {
         context.draw(text, at: CGPoint(x: c.x, y: c.y + radius * 0.05))
     }
 
+    // MARK: Touch
+
     /// One finger draws; a tap on an existing mark opens its note.
-    private func drawingSurface(in size: CGSize) -> some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { value in
-                        guard editing == nil else { return }
-                        let p = normalized(value.location, in: size)
-                        switch draft {
-                        case .brush(var pts):
-                            pts.append(p)
-                            draft = .brush(pts)
-                        case .shape(let t, let a, _):
-                            draft = .shape(t, a, p)
-                        case nil:
-                            let start = normalized(value.startLocation, in: size)
-                            draft = tool == .brush ? .brush([start, p]) : .shape(tool, start, p)
-                        }
-                    }
-                    .onEnded { value in
-                        if editing != nil {
-                            // A tap while writing just closes the field.
-                            commitField()
-                            return
-                        }
-                        guard let d = draft else { return }
-                        draft = nil
-                        let b = d.bounds
-                        let tiny: Bool = {
-                            if case .brush(let pts) = d { return pts.count < 2 || (b.width < 0.01 && b.height < 0.01) }
-                            return b.width < 0.01 && b.height < 0.01
-                        }()
-                        if tiny {
-                            if let hit = hitRegion(at: normalized(value.location, in: size)) { beginEditing(.region(hit.id)) }
-                            return
-                        }
-                        let region = ImageAnnotation.Region(index: regions.count + 1, geometry: d, colorHex: colorHex)
-                        withAnimation(Motion.snappy) { regions.append(region) }
-                        undone.removeAll()
-                        Haptics.impact(.light)
-                        beginEditing(.region(region.id))
-                    }
-            )
+    private func handleDraw(_ event: AnnotateTouchSurface.Draw, size: CGSize, origin: CGPoint) {
+        func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
+        switch event {
+        case .began(let p):
+            guard editing == nil else { return }
+            let l = local(p)
+            // A stroke starts on the picture (or just off its edge).
+            let slop: CGFloat = 16
+            guard l.x >= -slop, l.y >= -slop, l.x <= size.width + slop, l.y <= size.height + slop else { return }
+            let start = normalized(l, in: size)
+            draft = tool == .brush ? .brush([start]) : .shape(tool, start, start)
+        case .moved(let p):
+            guard editing == nil else { return }
+            let n = normalized(local(p), in: size)
+            switch draft {
+            case .brush(var pts):
+                pts.append(n)
+                draft = .brush(pts)
+            case .shape(let t, let a, _):
+                draft = .shape(t, a, n)
+            case nil:
+                break
+            }
+        case .ended(let p):
+            if editing != nil {
+                // A tap while writing just closes the field.
+                commitField()
+                return
+            }
+            guard let d = draft else { return }
+            draft = nil
+            let b = d.bounds
+            let tiny: Bool = {
+                if case .brush(let pts) = d { return pts.count < 2 || (b.width < 0.01 && b.height < 0.01) }
+                return b.width < 0.01 && b.height < 0.01
+            }()
+            if tiny {
+                if let hit = hitRegion(at: normalized(local(p), in: size)) { beginEditing(.region(hit.id)) }
+                return
+            }
+            let region = ImageAnnotation.Region(index: regions.count + 1, geometry: d, colorHex: colorHex)
+            withAnimation(Motion.snappy) { regions.append(region) }
+            undone.removeAll()
+            Haptics.impact(.light)
+            beginEditing(.region(region.id))
+        case .cancelled:
+            draft = nil
+        }
+    }
+
+    private struct Pinch {
+        var zoom: CGFloat
+        var pan: CGSize
+        var centroid: CGPoint
+        var distance: CGFloat
+    }
+
+    private static let maxZoom: CGFloat = 8
+
+    /// Two fingers zoom and move the picture, keeping the spot under them
+    /// under them. Past the edges it gives a little and settles on release.
+    private func handlePinch(_ event: AnnotateTouchSurface.Pinch, bounds: CGSize, fitted: CGSize) {
+        switch event {
+        case .began(let c, let d):
+            draft = nil
+            pinch = Pinch(zoom: zoom, pan: pan, centroid: c, distance: max(d, 1))
+        case .changed(let c, let d):
+            guard let p = pinch else { return }
+            let z = min(max(p.zoom * d / p.distance, 0.8), Self.maxZoom * 1.2)
+            let center = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+            let from = CGSize(width: fitted.width * p.zoom, height: fitted.height * p.zoom)
+            let fromOrigin = CGPoint(x: center.x - from.width / 2 + p.pan.width, y: center.y - from.height / 2 + p.pan.height)
+            let u = CGPoint(x: (p.centroid.x - fromOrigin.x) / max(from.width, 1), y: (p.centroid.y - fromOrigin.y) / max(from.height, 1))
+            let to = CGSize(width: fitted.width * z, height: fitted.height * z)
+            let toOrigin = CGPoint(x: c.x - u.x * to.width, y: c.y - u.y * to.height)
+            zoom = z
+            pan = CGSize(width: toOrigin.x + to.width / 2 - center.x, height: toOrigin.y + to.height / 2 - center.y)
+        case .ended:
+            pinch = nil
+            let z = min(max(zoom, 1), Self.maxZoom)
+            let shown = CGSize(width: fitted.width * z, height: fitted.height * z)
+            let slackX = max(0, (shown.width - bounds.width) / 2)
+            let slackY = max(0, (shown.height - bounds.height) / 2)
+            let settled = CGSize(width: min(max(pan.width, -slackX), slackX), height: min(max(pan.height, -slackY), slackY))
+            guard z != zoom || settled != pan else { return }
+            withAnimation(Motion.snappy) {
+                zoom = z
+                pan = settled
+            }
+        }
     }
 
     private func normalized(_ p: CGPoint, in size: CGSize) -> CGPoint {
@@ -807,6 +876,116 @@ struct ImageAnnotateView: View {
         note = "Keep the lighting as it is"
     }
     #endif
+}
+
+// MARK: - Touch surface
+
+/// One finger draws, two zoom and move the picture. UIKit hands over every
+/// touch, so a second finger landing mid-stroke drops the stroke instead of
+/// leaving a line from where the first one started, and the finger left
+/// after a pinch does not start drawing; a SwiftUI drag and magnify side by
+/// side promise neither.
+struct AnnotateTouchSurface: UIViewRepresentable {
+    enum Draw {
+        case began(CGPoint), moved(CGPoint), ended(CGPoint), cancelled
+    }
+
+    enum Pinch {
+        /// Centroid of the two fingers and the distance between them.
+        case began(CGPoint, CGFloat), changed(CGPoint, CGFloat), ended
+    }
+
+    var onDraw: (Draw) -> Void
+    var onPinch: (Pinch) -> Void
+
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        view.onDraw = onDraw
+        view.onPinch = onPinch
+        return view
+    }
+
+    func updateUIView(_ view: Surface, context: Context) {
+        view.onDraw = onDraw
+        view.onPinch = onPinch
+    }
+
+    final class Surface: UIView {
+        var onDraw: ((Draw) -> Void)?
+        var onPinch: ((Pinch) -> Void)?
+        private var down: [UITouch] = []
+        private var drawing: UITouch?
+        private var pinching = false
+        /// A pinch happened; nothing draws until every finger is up.
+        private var spent = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isMultipleTouchEnabled = true
+            backgroundColor = .clear
+            accessibilityIdentifier = "annotate.surface"
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        private var pair: (CGPoint, CGFloat) {
+            let a = down[0].location(in: self), b = down[1].location(in: self)
+            return (CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), hypot(b.x - a.x, b.y - a.y))
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            // A touch the system lost without telling us must not hold a slot.
+            down.removeAll { $0.phase == .ended || $0.phase == .cancelled }
+            down.append(contentsOf: touches.sorted { $0.timestamp < $1.timestamp })
+            if down.count >= 2 {
+                if drawing != nil {
+                    drawing = nil
+                    onDraw?(.cancelled)
+                }
+                if !pinching {
+                    pinching = true
+                    spent = true
+                    let (c, d) = pair
+                    onPinch?(.began(c, d))
+                }
+            } else if !spent, drawing == nil, let t = down.first {
+                drawing = t
+                onDraw?(.began(t.location(in: self)))
+            }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if pinching, down.count >= 2 {
+                let (c, d) = pair
+                onPinch?(.changed(c, d))
+            } else if let t = drawing, touches.contains(t) {
+                for c in event?.coalescedTouches(for: t) ?? [t] { onDraw?(.moved(c.location(in: self))) }
+            }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { lift(touches, cancelled: false) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { lift(touches, cancelled: true) }
+
+        private func lift(_ touches: Set<UITouch>, cancelled: Bool) {
+            if let t = drawing, touches.contains(t) {
+                drawing = nil
+                onDraw?(cancelled ? .cancelled : .ended(t.location(in: self)))
+            }
+            let pairChanged = down.prefix(2).contains { touches.contains($0) }
+            down.removeAll { touches.contains($0) }
+            if pinching {
+                if down.count < 2 {
+                    pinching = false
+                    onPinch?(.ended)
+                } else if pairChanged {
+                    // A third finger takes over: carry on from where it is.
+                    let (c, d) = pair
+                    onPinch?(.began(c, d))
+                }
+            }
+            if down.isEmpty { spent = false }
+        }
+    }
 }
 
 // MARK: - The instruction
