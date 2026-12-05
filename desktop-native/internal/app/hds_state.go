@@ -447,6 +447,16 @@ func (a *App) hdsOpenPane(hostID, paneID string) {
 	a.hdsFollowPane(hostID, paneID) // nt_follow.go: the filter moves to its workspace
 }
 
+// hdsOpenNewPane opens a pane just made here, its agent still starting:
+// once it is a chat, the composer has the typing (n3b_screen.go).
+func (a *App) hdsOpenNewPane(hostID, paneID string) {
+	if hostID == "" || paneID == "" {
+		return
+	}
+	a.hdsOpenPane(hostID, paneID)
+	n3bRequestNewPaneFocus(paneID, time.Now())
+}
+
 // hdsReplace shows route in place of the current one (navigate with
 // replace: true): no history entry.
 func (a *App) hdsReplace(route string) {

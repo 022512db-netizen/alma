@@ -260,7 +260,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 				}
 				s.newWs = false
 				if agent != "" && pane != "" {
-					a.hdsOpenPane(host, pane)
+					a.hdsOpenNewPane(host, pane)
 				}
 			})
 		}()

@@ -163,6 +163,11 @@ type hdcPaneSt struct {
 	screenAsk bool
 	// focusComposer: PromptBanner's onChat; the composer takes focus.
 	focusComposer bool
+	// newUntil, newShown: a pane Alma just made (n3b_screen.go) opens on
+	// its terminal until the agent's session shows; landing on the chat
+	// before newUntil, the composer takes focus.
+	newUntil time.Time
+	newShown string
 
 	// imgNow collects the chat's image URLs while a frame builds; imgList is
 	// the last frame's, the lightbox's pages.

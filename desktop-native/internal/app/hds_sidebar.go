@@ -831,7 +831,7 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 				s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: ws.ID, Cwd: cwd, Agent: string(agent), Scrollback: -1}, host, time.Now().Add(hdsFreshFor)
 				time.AfterFunc(hdsFreshFor, func() { a.update(func() {}) }) // to "Pane closed" if it never shows
 			}
-			a.hdsOpenPane(host, id)
+			a.hdsOpenNewPane(host, id)
 		})
 	}()
 }

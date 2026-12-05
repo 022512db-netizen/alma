@@ -476,10 +476,17 @@ func (a *App) n3bUploadPill(c *ui.Context, p *theme.Palette, st *hdtScreenState)
 // dropped, so a slow pane can't grab focus long after.
 const n3bFocusTTL = 5 * time.Second
 
+// n3bNewPaneTTL: how long a pane Alma just made waits for its agent to
+// turn it into a chat that takes the typing; an agent starts in seconds.
+const n3bNewPaneTTL = 60 * time.Second
+
 var n3bFocusAsk struct {
 	mu     sync.Mutex
 	paneID string
 	at     time.Time
+	// newID: a pane just made here (n3bRequestNewPaneFocus).
+	newID string
+	newAt time.Time
 }
 
 // n3bRequestPaneFocus is requestPaneFocus: a pick in the sidebar asks the
@@ -488,6 +495,29 @@ func n3bRequestPaneFocus(paneID string, now time.Time) {
 	n3bFocusAsk.mu.Lock()
 	n3bFocusAsk.paneID, n3bFocusAsk.at = paneID, now
 	n3bFocusAsk.mu.Unlock()
+}
+
+// n3bRequestNewPaneFocus asks for the typing in a pane Alma just made
+// (a new tab, a new workspace). It opens on its terminal, since the
+// agent isn't running yet, and turns into the chat once its session
+// shows: then its composer gets the typing.
+func n3bRequestNewPaneFocus(paneID string, now time.Time) {
+	n3bRequestPaneFocus(paneID, now)
+	n3bFocusAsk.mu.Lock()
+	n3bFocusAsk.newID, n3bFocusAsk.newAt = paneID, now
+	n3bFocusAsk.mu.Unlock()
+}
+
+// n3bTakeNewPane is when the pane was made, if it was just made here; used
+// up by taking it.
+func n3bTakeNewPane(paneID string) (time.Time, bool) {
+	n3bFocusAsk.mu.Lock()
+	defer n3bFocusAsk.mu.Unlock()
+	if n3bFocusAsk.newID != paneID {
+		return time.Time{}, false
+	}
+	n3bFocusAsk.newID = ""
+	return n3bFocusAsk.newAt, true
 }
 
 // n3bTakePaneFocusAsk is takePaneFocus: whether there is a fresh ask for
@@ -513,7 +543,24 @@ func n3bTakePaneFocusAsk(paneID string, now time.Time) bool {
 // mode shown is the one picked, the ask is taken and the chat's composer
 // or the terminal gets the typing, unless a text field has it.
 func (a *App) n3bTakePaneFocus(c *ui.Context, ps *hdcPaneSt, tp *hdtPane, paneID, current string) {
-	if ps.shown != current || !n3bTakePaneFocusAsk(paneID, time.Now()) {
+	now := time.Now()
+	if at, ok := n3bTakeNewPane(paneID); ok {
+		ps.newUntil, ps.newShown = at.Add(n3bNewPaneTTL), ""
+	}
+	if ps.shown != current {
+		return
+	}
+	// A pane just made here: each time it lands on the chat (its agent
+	// started; herdr forgets the agent for a moment and it is back), the
+	// composer gets the typing, unless a field other than its own
+	// terminal has it.
+	if now.Before(ps.newUntil) && ps.newShown != current {
+		ps.newShown = current
+		if current == "chat" && (!c.TextFocused() || a.hdtScreenFor(tp).focused) {
+			ps.focusComposer = true
+		}
+	}
+	if !n3bTakePaneFocusAsk(paneID, now) {
 		return
 	}
 	if c.TextFocused() {
