@@ -366,11 +366,12 @@ private fun share(context: Context, file: File) {
 // MARK: - Source
 
 /**
- * Monospaced source with a line-number gutter; scrolls both ways so long
- * lines never wrap into soup. Each line is its own lazily built row, and
- * lines longer than [wrapColumn] continue on rows with an empty gutter, so a
- * big file with a long line (a Surge config's base64 cert) never grows one
- * text past what the renderer will draw.
+ * Monospaced source with a line-number gutter. Long lines wrap at the
+ * screen's edge onto rows with an empty gutter, so a phone reads a log or a
+ * Chinese note without scrolling sideways (X: @LinChristi58144: "版面溢出，
+ * 需要左右滑动"). Each row is its own lazily built line, so a big file with a
+ * long line (a Surge config's base64 cert) never grows one text past what
+ * the renderer will draw.
  */
 @Composable
 fun SourceView(text: String, language: String, truncated: Boolean = false) {
@@ -379,46 +380,48 @@ fun SourceView(text: String, language: String, truncated: Boolean = false) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val cw = remember(font, density) { with(density) { measurer.measure("0", font).size.width.toDp() } }
-    var rows by remember { mutableStateOf<List<SourceRow>>(emptyList()) }
-    var columns by remember { mutableIntStateOf(0) }
-    LaunchedEffect(text, language, dark) {
-        val (r, c) = withContext(Dispatchers.Default) { buildSourceRows(text, language, dark) }
-        rows = r
-        columns = c
+    // How many code columns a CJK character takes in this font (the
+    // fallback font draws it narrower than two).
+    val wide = remember(font, density) {
+        val zero = measurer.measure("0000000000", font).size.width.toFloat()
+        if (zero > 0) measurer.measure("中中中中中中中中中中", font).size.width / zero else 2f
     }
-    val lineCount = rows.lastOrNull { it.number != null }?.number ?: 0
+    val lineCount = remember(text) { text.count { it == '\n' } + 1 }
     val gutter = cw * max(lineCount.toString().length, 2)
     val bottomInset = iosBottomInset
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = max(maxWidth.value, (gutter + 12.dp + cw * columns + Theme.Spacing.gutter * 2 + 4.dp).value).dp
-        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
-            SelectionContainer {
-                LazyColumn(
-                    Modifier.width(width).fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = Theme.Spacing.gutter, end = Theme.Spacing.gutter,
-                        top = 12.dp, bottom = 12.dp + bottomInset,
-                    ),
-                ) {
-                    items(rows, key = { it.id }) { row ->
-                        // Each row is one line: clamp it to the code line height, which
-                        // Compose won't shrink below JetBrains Mono's taller natural extent.
-                        Row(Modifier.fitLines(font.lineHeight)) {
-                            Text(
-                                row.number?.toString() ?: "", Modifier.width(gutter),
-                                color = Sys.tertiaryLabel, style = font, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(row.text, style = font, maxLines = 1, softWrap = false)
-                        }
+        // The columns a row holds at this width.
+        val columns = max(20f, (maxWidth - gutter - 12.dp - Theme.Spacing.gutter * 2 - 2.dp) / cw)
+        var rows by remember { mutableStateOf<List<SourceRow>>(emptyList()) }
+        LaunchedEffect(text, language, dark, columns, wide) {
+            rows = withContext(Dispatchers.Default) { buildSourceRows(text, language, dark, columns, wide) }
+        }
+        SelectionContainer {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = Theme.Spacing.gutter, end = Theme.Spacing.gutter,
+                    top = 12.dp, bottom = 12.dp + bottomInset,
+                ),
+            ) {
+                items(rows, key = { it.id }) { row ->
+                    // Each row is one line: clamp it to the code line height, which
+                    // Compose won't shrink below JetBrains Mono's taller natural extent.
+                    Row(Modifier.fitLines(font.lineHeight)) {
+                        Text(
+                            row.number?.toString() ?: "", Modifier.width(gutter),
+                            color = Sys.tertiaryLabel, style = font, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(row.text, style = font, maxLines = 1, softWrap = false)
                     }
-                    if (truncated) {
-                        item(key = "truncated") {
-                            T(
-                                "Truncated — the file is longer than this preview.", IosFont.caption, Sys.secondaryLabel,
-                                Modifier.padding(top = 12.dp),
-                            )
-                        }
+                }
+                if (truncated) {
+                    item(key = "truncated") {
+                        T(
+                            "Truncated — the file is longer than this preview.", IosFont.caption, Sys.secondaryLabel,
+                            Modifier.padding(top = 12.dp),
+                        )
                     }
                 }
             }
@@ -428,29 +431,22 @@ fun SourceView(text: String, language: String, truncated: Boolean = false) {
 
 private class SourceRow(val id: Int, val number: Int?, val text: AnnotatedString)
 
-private const val wrapColumn = 160
-
-private fun buildSourceRows(text: String, language: String, dark: Boolean): Pair<List<SourceRow>, Int> {
+private fun buildSourceRows(text: String, language: String, dark: Boolean, columns: Float, wide: Float): List<SourceRow> {
     val expanded = expandTabs(text)
     val attr = if (expanded.length > 40_000) AnnotatedString(expanded) else Highlighter.attributed(expanded, language, dark)
     val rows = ArrayList<SourceRow>()
-    var widest = 0
     var number = 0
+    val chars = attr.text
     fun emit(start: Int, end: Int) {
         number += 1
-        var s = start
         var first = true
-        do {
-            // Never split a surrogate pair across rows.
-            var e = minOf(end, s + wrapColumn)
-            if (e < end && e > s && Character.isHighSurrogate(attr.text[e - 1])) e -= 1
-            widest = max(widest, e - s)
+        var s = start
+        for (e in SourceWrap.breaks(chars, start, end, columns, wide)) {
             rows.add(SourceRow(rows.size, if (first) number else null, attr.subSequence(s, e)))
             first = false
             s = e
-        } while (s < end)
+        }
     }
-    val chars = attr.text
     var lineStart = 0
     for (i in chars.indices) {
         if (chars[i] == '\n') {
@@ -460,7 +456,59 @@ private fun buildSourceRows(text: String, language: String, dark: Boolean): Pair
         }
     }
     if (lineStart < chars.length || rows.isEmpty()) emit(lineStart, chars.length)
-    return rows to widest
+    return rows
+}
+
+/** Where a source line breaks into rows `columns` code cells wide. */
+internal object SourceWrap {
+    /**
+     * The end of each row of `text[start, end)`: an empty line is one row; a
+     * break prefers the last space in the row's final quarter, so words stay
+     * whole, a space at the break stays at the row's end rather than starting
+     * the next one, and a surrogate pair is never split. A wide character
+     * (CJK, fullwidth, emoji) takes `wide` cells.
+     */
+    fun breaks(text: CharSequence, start: Int, end: Int, columns: Float, wide: Float = 2f): List<Int> {
+        if (end <= start) return listOf(end)
+        val out = ArrayList<Int>()
+        var s = start
+        while (s < end) {
+            var i = s
+            var used = 0f
+            var space = -1
+            var spaceAt = 0f
+            while (i < end) {
+                val cp = Character.codePointAt(text, i)
+                val w = if (isWide(cp)) wide else 1f
+                if (used + w > columns + 0.01f && i > s) break
+                used += w
+                i += Character.charCount(cp)
+                if (cp == ' '.code) { space = i; spaceAt = used }
+            }
+            val e = when {
+                i >= end -> i
+                text[i] == ' ' -> i + 1
+                space > s && used - spaceAt <= columns / 4 -> space
+                // A row never starts with a closing mark ("，" "。" ")"): the
+                // character before it goes down with it.
+                text[i] in CLOSING && i - 1 > s && !Character.isLowSurrogate(text[i - 1]) -> i - 1
+                else -> i
+            }
+            out.add(e)
+            s = e
+        }
+        return out
+    }
+
+    private const val CLOSING = "，。、；：！？）」』】》〉…,.;:!?)]}"
+
+    /** CJK, fullwidth forms and emoji: drawn about twice a code column wide. */
+    fun isWide(cp: Int): Boolean = cp >= 0x1100 && (
+        cp in 0x1100..0x115F || cp in 0x2E80..0xA4CF || cp in 0xAC00..0xD7A3 ||
+            cp in 0xF900..0xFAFF || cp in 0xFE30..0xFE4F || cp in 0xFF00..0xFF60 ||
+            cp in 0xFFE0..0xFFE6 || cp in 0x1F300..0x1F64F || cp in 0x1F900..0x1F9FF ||
+            cp in 0x20000..0x3FFFD
+        )
 }
 
 // MARK: - Documents

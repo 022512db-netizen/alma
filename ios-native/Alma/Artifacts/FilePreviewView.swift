@@ -255,21 +255,21 @@ struct FilePreviewView: View {
     }
 }
 
-/// Monospaced source with a line-number gutter; scrolls both ways so long
-/// lines never wrap into soup.
+/// Monospaced source with a line-number gutter. Long lines wrap at the
+/// screen's edge onto rows with an empty gutter, so a phone reads a log or a
+/// Chinese note without scrolling sideways (X: @LinChristi58144: "版面溢出，
+/// 需要左右滑动").
 ///
 /// Each line is its own lazily built row. The whole file used to be one
 /// `Text`, and a big file with a long line (a Surge config's base64 cert)
 /// grew that text past what Core Animation will draw: the body went blank
-/// while copy still worked (Discord report). Lines longer than
-/// `wrapColumn` continue on rows with an empty gutter for the same reason.
+/// while copy still worked (Discord report).
 struct SourceView: View {
     let text: String
     let language: String
     var truncated = false
     @Environment(\.colorScheme) private var scheme
     @State private var rows: [Row] = []
-    @State private var columns = 0
 
     struct Row: Identifiable {
         let id: Int
@@ -277,29 +277,39 @@ struct SourceView: View {
         let text: AttributedString
     }
 
-    private static let wrapColumn = 160
-
     /// Same font the highlighter stamps on its output, so the gutter lines up.
     private static let font = Font.code
+    private static var uiFont: UIFont {
+        UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
+    }
     private static var charWidth: CGFloat {
-        let size = UIFont.preferredFont(forTextStyle: .callout).pointSize
-        let f = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
-        return ("0" as NSString).size(withAttributes: [.font: f]).width
+        ("0000000000" as NSString).size(withAttributes: [.font: uiFont]).width / 10
+    }
+    /// How many code columns a CJK character takes (the fallback font draws
+    /// it narrower than two).
+    private static var wideWidth: CGFloat {
+        let zero = ("0000000000" as NSString).size(withAttributes: [.font: uiFont]).width
+        return zero > 0 ? ("中中中中中中中中中中" as NSString).size(withAttributes: [.font: uiFont]).width / zero : 2
     }
 
     var body: some View {
         let cw = Self.charWidth
-        let lineCount = rows.last(where: { $0.number != nil })?.number ?? 0
+        let lineCount = text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
         let gutter = CGFloat(max(String(lineCount).count, 2)) * cw
         GeometryReader { geo in
-            ScrollView([.vertical, .horizontal]) {
+            // The columns a row holds at this width.
+            let columns = max(20, (geo.size.width - gutter - 12 - Theme.Spacing.gutter * 2 - 2) / cw)
+            ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(row.number.map(String.init) ?? "")
+                            // A space, not "": an empty text has no baseline
+                            // and the wrapped row came out taller.
+                            Text(row.number.map(String.init) ?? " ")
                                 .foregroundStyle(.tertiary)
                                 .frame(width: gutter, alignment: .trailing)
                             Text(row.text)
+                                .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                         .font(Self.font)
@@ -313,17 +323,11 @@ struct SourceView: View {
                 .textSelection(.enabled)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.vertical, 12)
-                .frame(
-                    width: max(geo.size.width, gutter + 12 + CGFloat(columns) * cw + Theme.Spacing.gutter * 2 + 4),
-                    alignment: .topLeading
-                )
-                .frame(minHeight: geo.size.height, alignment: .top)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
             }
-        }
-        .task(id: TaskKey(text: text, language: language, dark: scheme == .dark)) {
-            let (r, c) = Self.buildRows(text, language: language, dark: scheme == .dark)
-            rows = r
-            columns = c
+            .task(id: TaskKey(text: text, language: language, dark: scheme == .dark, columns: Int(columns * 100))) {
+                rows = Self.buildRows(text, language: language, dark: scheme == .dark, columns: columns, wide: Self.wideWidth)
+            }
         }
     }
 
@@ -331,28 +335,24 @@ struct SourceView: View {
         let text: String
         let language: String
         let dark: Bool
+        let columns: Int
     }
 
-    private static func buildRows(_ text: String, language: String, dark: Bool) -> ([Row], Int) {
+    private static func buildRows(_ text: String, language: String, dark: Bool, columns: CGFloat, wide: CGFloat) -> [Row] {
         let attr = text.count > 40_000
             ? AttributedString(text)
             : Highlighter.shared.attributed(text, language: language, dark: dark)
         var rows: [Row] = []
-        var widest = 0
         var number = 0
         func emit(_ line: AttributedSubstring) {
             number += 1
             let chars = line.characters
             var start = chars.startIndex
-            var first = true
-            repeat {
-                let end = chars.index(start, offsetBy: wrapColumn, limitedBy: chars.endIndex) ?? chars.endIndex
-                let piece = AttributedString(line[start..<end])
-                widest = max(widest, chars.distance(from: start, to: end))
-                rows.append(Row(id: rows.count, number: first ? number : nil, text: piece))
-                first = false
+            for (n, count) in SourceWrap.rows(chars, columns: columns, wide: wide).enumerated() {
+                let end = chars.index(start, offsetBy: count)
+                rows.append(Row(id: rows.count, number: n == 0 ? number : nil, text: AttributedString(line[start..<end])))
                 start = end
-            } while start < chars.endIndex
+            }
         }
         let chars = attr.characters
         var lineStart = chars.startIndex
@@ -365,7 +365,57 @@ struct SourceView: View {
             i = chars.index(after: i)
         }
         if lineStart < chars.endIndex || rows.isEmpty { emit(attr[lineStart..<chars.endIndex]) }
-        return (rows, widest)
+        return rows
+    }
+}
+
+/// Where a source line breaks into rows `columns` code cells wide.
+enum SourceWrap {
+    /// The characters on each row of `line`: an empty line is one row; a
+    /// break prefers the last space in the row's final quarter, so words stay
+    /// whole, and a space at the break stays at the row's end rather than
+    /// starting the next one. A wide character (CJK, fullwidth, emoji) takes
+    /// `wide` cells.
+    static func rows<C: Collection>(_ line: C, columns: CGFloat, wide: CGFloat = 2) -> [Int] where C.Element == Character {
+        let chars = Array(line)
+        if chars.isEmpty { return [0] }
+        var out: [Int] = []
+        var s = 0
+        while s < chars.count {
+            var i = s
+            var used: CGFloat = 0
+            var space = -1
+            var spaceAt: CGFloat = 0
+            while i < chars.count {
+                let w = isWide(chars[i]) ? wide : 1
+                if used + w > columns + 0.01 && i > s { break }
+                used += w
+                i += 1
+                if chars[i - 1] == " " { space = i; spaceAt = used }
+            }
+            let e: Int
+            if i >= chars.count { e = i }
+            else if chars[i] == " " { e = i + 1 }
+            else if space > s && used - spaceAt <= columns / 4 { e = space }
+            // A row never starts with a closing mark ("，" "。" ")"): the
+            // character before it goes down with it.
+            else if closing.contains(chars[i]), i - 1 > s { e = i - 1 }
+            else { e = i }
+            out.append(e - s)
+            s = e
+        }
+        return out
+    }
+
+    private static let closing = Set("，。、；：！？）」』】》〉…,.;:!?)]}")
+
+    /// CJK, fullwidth forms and emoji: drawn about twice a code column wide.
+    static func isWide(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value, v >= 0x1100 else { return false }
+        return (0x1100...0x115F).contains(v) || (0x2E80...0xA4CF).contains(v) || (0xAC00...0xD7A3).contains(v)
+            || (0xF900...0xFAFF).contains(v) || (0xFE30...0xFE4F).contains(v) || (0xFF00...0xFF60).contains(v)
+            || (0xFFE0...0xFFE6).contains(v) || (0x1F300...0x1F64F).contains(v) || (0x1F900...0x1F9FF).contains(v)
+            || (0x20000...0x3FFFD).contains(v)
     }
 }
 
