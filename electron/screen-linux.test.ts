@@ -1,8 +1,12 @@
+import jpegJs from 'jpeg-js';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./headless/electron-shim', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, powerMonitor: {}, screen: {} }));
+vi.mock('./headless/electron-shim', async () => ({ app: {}, desktopCapturer: {}, nativeImage: (await import('./headless/native-image')).nativeImage, powerMonitor: {}, screen: {} }));
 
-const { LINUX_LOCKED_MESSAGE, cachedCheck, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
+/** A w×h JPEG of one grey level. */
+const jpeg = (width: number, height: number, level: number) => Buffer.from(jpegJs.encode({ data: Buffer.alloc(width * height * 4, level), width, height }, 90).data);
+
+const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
     await import('./screen-linux');
 
 describe('the lock screen (KDE, GNOME)', () => {
@@ -26,16 +30,44 @@ describe('the lock screen (KDE, GNOME)', () => {
         expect(check).toHaveBeenCalledTimes(2);
     });
 
-    it('a locked session fails its shots with code locked, instead of a black picture, and the picture is back once unlocked', async () => {
-        let locked = true;
-        const frame = { data: 'x', width: 1, height: 1 };
-        const portal = { shot: vi.fn(async () => frame), input: vi.fn(), close: vi.fn() };
+    it('a locked session fails its shots with code locked when no new picture comes, and the picture is back once unlocked', async () => {
+        let locked = false;
+        const desktop = { data: 'x', width: 1, height: 1 };
+        const portal = { shot: vi.fn(async () => desktop), input: vi.fn(), close: vi.fn(), wake: vi.fn() };
         const s = withLockCheck(portal, async () => locked);
+        expect(await s.shot({ maxWidth: 100, quality: 0.5 })).toBe(desktop);
+        locked = true;
+        // Only the desktop from before the lock: never shown behind it.
         await expect(s.shot({ maxWidth: 100, quality: 0.5 })).rejects.toMatchObject({ code: 'locked', message: LINUX_LOCKED_MESSAGE });
-        expect(portal.shot).not.toHaveBeenCalled();
+        expect(portal.wake).toHaveBeenCalledTimes(1);
         locked = false;
-        expect(await s.shot({ maxWidth: 100, quality: 0.5 })).toBe(frame);
+        expect(await s.shot({ maxWidth: 100, quality: 0.5 })).toBe(desktop);
         expect(s.input).toBe(portal.input);
+    });
+
+    it('wakes a locked display and shows its lock screen when the screencast carries it, but not a black one (Discord: tangcuyu)', async () => {
+        let t = 0;
+        const lockScreen = { data: jpeg(64, 36, 90).toString('base64'), width: 64, height: 36 };
+        const dark = { data: jpeg(64, 36, 0).toString('base64'), width: 64, height: 36 };
+        let next = dark;
+        const portal = { shot: vi.fn(async () => next), input: vi.fn(), close: vi.fn(), wake: vi.fn() };
+        const s = withLockCheck(portal, async () => true, () => t);
+        await expect(s.shot({ maxWidth: 100, quality: 0.5 })).rejects.toMatchObject({ code: 'locked' });
+        expect(portal.wake).toHaveBeenCalledTimes(1);
+        next = lockScreen;
+        t += 1_000;
+        expect(await s.shot({ maxWidth: 100, quality: 0.5 })).toBe(lockScreen);
+        // Nudged again only after a while, so the display stays on while watched.
+        expect(portal.wake).toHaveBeenCalledTimes(1);
+        t += LOCK_WAKE_MS;
+        await s.shot({ maxWidth: 100, quality: 0.5 });
+        expect(portal.wake).toHaveBeenCalledTimes(2);
+    });
+
+    it('tells a black picture from a dark one', () => {
+        expect(isBlackFrame({ data: jpeg(32, 32, 0).toString('base64'), width: 32, height: 32 })).toBe(true);
+        expect(isBlackFrame({ data: jpeg(32, 32, 60).toString('base64'), width: 32, height: 32 })).toBe(false);
+        expect(isBlackFrame({ data: 'not a jpeg', width: 1, height: 1 })).toBe(false);
     });
 });
 

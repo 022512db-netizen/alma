@@ -13,7 +13,7 @@
  *                     asks at the computer once.
  */
 
-import { desktopCapturer, powerMonitor, screen } from './headless/electron-shim';
+import { desktopCapturer, nativeImage, powerMonitor, screen } from './headless/electron-shim';
 import { execFile } from 'node:child_process';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
@@ -649,9 +649,8 @@ export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxSc
 export const LINUX_LOCKED_MESSAGE = "This computer is showing its lock screen, which can't be shown here. Type the password and press Return to unlock it";
 
 /**
- * Whether this session is behind its lock screen. KDE's and GNOME's
- * screencasts show nothing behind it, so the phone got a black picture
- * (Discord: tangcuyu). logind's LockedHint, which both lockers set; where
+ * Whether this session is behind its lock screen. A screencast shows black
+ * or nothing new behind it while the display sleeps (Discord: tangcuyu). logind's LockedHint, which both lockers set; where
  * logind can't say, the lock events the native app passes on.
  */
 export async function linuxSessionLocked(
@@ -680,17 +679,80 @@ export function cachedCheck(check: () => Promise<boolean>, ms = 1_000, now = Dat
     };
 }
 
+/** How often a locked session is nudged awake while the phone watches it. */
+export const LOCK_WAKE_MS = 15_000;
+
 /**
- * Shots that fail with code 'locked' while the session is locked, so the
- * phone says to unlock it at the computer (as on Windows) instead of
- * showing black, and the picture comes back once it is unlocked.
+ * Whether a picture is (nearly) all black: what a screencast sends while the
+ * display sleeps or the compositor hides what is behind its lock screen.
  */
-export function withLockCheck(s: PortalScreen, isLocked: () => Promise<boolean>): PortalScreen {
+export function isBlackFrame(f: IabFrame, decode: (jpeg: Buffer) => { width: number; height: number; bitmap: Buffer } = decodeJpeg): boolean {
+    let img: { width: number; height: number; bitmap: Buffer };
+    try {
+        img = decode(Buffer.from(f.data, 'base64'));
+    } catch {
+        return false;
+    }
+    const px = img.width * img.height;
+    if (px <= 0 || img.bitmap.length < px * 4) return false;
+    const step = Math.max(1, Math.floor(px / 4096));
+    let seen = 0;
+    let lit = 0;
+    for (let i = 0; i < px; i += step) {
+        const o = i * 4;
+        seen++;
+        if (Math.max(img.bitmap[o], img.bitmap[o + 1], img.bitmap[o + 2]) > 24) lit++;
+    }
+    return lit <= seen * 0.005;
+}
+
+function decodeJpeg(jpeg: Buffer) {
+    const img = nativeImage.createFromBuffer(jpeg);
+    const { width, height } = img.getSize();
+    return { width, height, bitmap: img.toBitmap() };
+}
+
+/**
+ * While the session is locked: wakes the display (a Shift tap, which types
+ * nothing and brings up the password field), and shows the lock screen where
+ * the screencast carries it, as KDE's does while the display is on. Only when
+ * no new picture comes, or it is black, do shots fail with code 'locked', so
+ * the phone says to type the password blind instead of showing black or the
+ * desktop from before the lock (Discord: tangcuyu). The picture comes back by
+ * itself once it is unlocked.
+ */
+export function withLockCheck(s: PortalScreen, isLocked: () => Promise<boolean>, now = Date.now): PortalScreen {
+    let before: IabFrame | null = null;
+    let wokeAt = -Infinity;
+    const black = new WeakMap<IabFrame, boolean>();
+    const locked = () => Object.assign(new Error(LINUX_LOCKED_MESSAGE), { code: 'locked' });
     return {
         ...s,
         async shot(args) {
-            if (await isLocked()) throw Object.assign(new Error(LINUX_LOCKED_MESSAGE), { code: 'locked' });
-            return s.shot(args);
+            if (!(await isLocked())) {
+                wokeAt = -Infinity;
+                before = await s.shot(args);
+                return before;
+            }
+            if (s.wake && now() - wokeAt >= LOCK_WAKE_MS) {
+                wokeAt = now();
+                s.wake();
+            }
+            let f: IabFrame;
+            try {
+                f = await s.shot(args);
+            } catch {
+                throw locked();
+            }
+            // The same picture as before the lock: nothing new came since.
+            if (f === before) throw locked();
+            let dark = black.get(f);
+            if (dark === undefined) {
+                dark = isBlackFrame(f);
+                black.set(f, dark);
+            }
+            if (dark) throw locked();
+            return f;
         },
     };
 }

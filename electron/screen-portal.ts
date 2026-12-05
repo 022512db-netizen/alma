@@ -216,6 +216,8 @@ export interface PortalScreen {
     shot(args: { maxWidth: number; quality: number }): Promise<IabFrame>;
     input(args: RemoteInputArgs): Promise<void>;
     close(): void;
+    /** Wakes a sleeping display without typing anything (a Shift tap). */
+    wake?(): void;
 }
 
 export interface PortalOptions {
@@ -344,6 +346,11 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
                         }
                         return;
                 }
+            },
+            wake() {
+                if (failure) return;
+                send({ cmd: 'keysym', keysym: 0xffe1, state: 1 });
+                send({ cmd: 'keysym', keysym: 0xffe1, state: 0 });
             },
             close,
         };
