@@ -135,8 +135,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// everything loaded, for find, cites and the turns' ends.
 	all := items
 	wStart, wEnd := a.hdcWindow(c, ps, all)
-	items = items[wStart:wEnd]
 	hasOlder := st.HasOlder || wStart > 0
+	wStart = a.hdcWarm(c, ps, all, wStart, wEnd)
+	items = items[wStart:wEnd]
 	groups := hdcStepGroups(items)
 	isStep := hdcIsStep
 	// A new session is another history: it appears, it does not rise.

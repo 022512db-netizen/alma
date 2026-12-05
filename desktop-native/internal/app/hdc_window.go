@@ -19,7 +19,45 @@ import (
 const (
 	hdcWinKeep = 240
 	hdcWinPage = 120
+	// hdcWinWarm: items a chat shown anew builds in a frame (hdcWarm).
+	hdcWinWarm = 32
 )
+
+// hdcWarm cuts the window [start, end) of a chat shown anew — another tab,
+// pane or session picked — to its last items, and gives it hdcWinWarm more
+// each frame until it builds the whole window. Every item is laid out the
+// frame it is first built: switching to a tab of a long session laid out
+// its 240 last items at once, 427 text layouts in 560ms in which the app
+// froze (Discord: Sloan). The reader sees the end, so what is above comes
+// in out of sight. Away from the end, find or a cite reaching an item, the
+// whole window is built at once, as before.
+func (a *App) hdcWarm(c *ui.Context, ps *hdcPaneSt, items []herdr.ChatItem, start, end int) int {
+	f := c.Frame()
+	if f == 0 {
+		return start
+	}
+	anew := ps.builtFrame == 0 || ps.builtFrame+1 < f
+	if ps.builtFrame != f {
+		ps.builtFrame = f
+		switch {
+		case anew:
+			ps.warm = hdcWinWarm
+		case ps.warm > 0:
+			ps.warm += hdcWinWarm
+		}
+	}
+	following := ps.following && ps.anchor == nil && ps.oldHold == 0
+	if ps.warm == 0 || !following || len(a.hdcWinTargets(ps)) > 0 || end-start <= ps.warm {
+		ps.warm = 0
+		return start
+	}
+	i := end - ps.warm
+	for i > start && hdcIsStep(items[i]) && hdcIsStep(items[i-1]) {
+		i--
+	}
+	c.Invalidate() // the next frame builds more
+	return i
+}
 
 // hdcWindow is the part of items the chat builds, [start, end): the window
 // slides with the end while the reader follows it, holds about the reader

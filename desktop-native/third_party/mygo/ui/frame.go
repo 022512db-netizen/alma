@@ -34,6 +34,16 @@ func (c *Context) build() *context {
 	return &rt.c
 }
 
+// Frame is the number of the frame being built, 0 outside one. alma patch:
+// a view tells by it whether it was built in the frame before, or is shown
+// anew.
+func (c *Context) Frame() uint64 {
+	if rt := c.runtime(); rt != nil {
+		return rt.frame
+	}
+	return 0
+}
+
 // Valid reports whether this context is building a view.
 func (c *Context) Valid() bool { return c.build() != nil }
 

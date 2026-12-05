@@ -124,6 +124,11 @@ type hdcPaneSt struct {
 	// end; olderShown, that "Load earlier messages" was in the last frame.
 	winLast    string
 	olderShown bool
+	// builtFrame is the last frame that built this chat; warm, how many
+	// items at the end it builds while it fills in after being shown anew
+	// (hdcWarm, hdc_window.go), 0 once it builds the whole window.
+	builtFrame uint64
+	warm       int
 
 	known     map[string]bool
 	arrivedAt map[string]time.Time

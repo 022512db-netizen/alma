@@ -12,6 +12,7 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"log"
 	"math"
 	"regexp"
@@ -281,6 +282,38 @@ func TestE2EHdcLongSession(t *testing.T) {
 	}
 	if b := hdcBuiltTurns(m); b > hdcWinKeep/5+20 {
 		t.Fatalf("back at the end: %d turns built", b)
+	}
+	full := hdcBuiltTurns(m)
+
+	// Shown anew, as when its tab is switched back to (a chat not built in
+	// the frame before): the first frame builds the last few items, not the
+	// whole window at once, and the rest comes in over the next frames
+	// while the end stays in view (Discord: Sloan, a tab switch froze the
+	// app 600ms laying out 427 texts).
+	// A frame asks for the next while it fills in, and the Tester runs
+	// those as one Frame: each is looked at as it is drawn.
+	type shot struct {
+		built int
+		last  bool
+	}
+	var shots []shot
+	m.tt.OnFrame(func(*image.RGBA) {
+		shots = append(shots, shot{hdcBuiltTurns(m), m.tt.HasText(hdcLongTurn(turns + 199))})
+	})
+	ps.builtFrame = 0
+	hdcFrames(m, ph, 1)
+	m.tt.OnFrame(nil)
+	if len(shots) < 2 || shots[0].built > full/3 {
+		t.Fatalf("shown anew: turns built frame by frame %v", shots)
+	}
+	for i, s := range shots {
+		if !s.last {
+			t.Fatalf("shown anew, frame %d: the latest turn is not shown (%v)", i, shots)
+		}
+	}
+	hdcFrames(m, ph, 3)
+	if b := hdcBuiltTurns(m); b != full || ps.warm != 0 || !ps.following || !m.tt.HasText(hdcLongTurn(turns+199)) {
+		t.Fatalf("shown anew, frames later: %d turns built of %d, warm %d, following %v", b, full, ps.warm, ps.following)
 	}
 }
 
