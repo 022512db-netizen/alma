@@ -67,6 +67,11 @@ targets:
       - path: Mermaid
         type: folder
         buildPhase: resources
+      # The working-bar games' photographs (Agents/BubbleWrap,
+      # Agents/Firewood): bubble sprite sheets and the woodyard's cutouts.
+      - path: AgentGames
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: AlmaWidgets
       - target: AlmaShare

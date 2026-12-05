@@ -1595,3 +1595,13 @@
 "Your Messages" = "你发的消息";
 "Unlock it at the computer. The screen comes back here by itself." = "请在电脑上解锁，解锁后画面会自动回来。";
 "Locked — unlock it at the computer" = "已锁屏，请在电脑上解锁";
+"Restless? Pop some bubbles" = "等得焦躁了吗？捏泡泡吧";
+"Bubble Wrap" = "捏泡泡";
+"New Sheet" = "换一张";
+"%lld popped in all" = "累计 %lld 个";
+"%@ is done" = "%@ 完成了";
+"%@ needs you" = "%@ 在等你回答";
+"Back to Chat" = "回到对话";
+"Restless? Split some firewood" = "等得焦躁了吗？劈劈柴吧";
+"Firewood" = "劈柴";
+"%lld split" = "劈了 %lld 根";

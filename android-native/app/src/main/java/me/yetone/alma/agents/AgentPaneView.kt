@@ -71,6 +71,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -662,6 +664,12 @@ private fun AgentChatView(
     var planShown by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_PLAN_OPEN") == "1") }
     /** Stop was pressed and the agent hasn't stopped yet. */
     var stopping by remember { mutableStateOf(false) }
+    // The games are out, since this turn's start; the working bar has been
+    // at it long enough to offer them; they've been taken up this turn.
+    var bubbles by remember { mutableStateOf<java.time.Instant?>(null) }
+    var bubbleTip by remember { mutableStateOf(false) }
+    var bubblesOpened by remember { mutableStateOf(false) }
+    var workingBarX by remember { mutableStateOf(0.dp) }
     /** Picks the banner's option by its number, from a hardware keyboard. */
     val optionKey = remember { mutableStateOf<((String) -> Boolean)?>(null) }
     /** Stops the turn; a prompt Claude Code gives back goes into the
@@ -822,6 +830,7 @@ private fun AgentChatView(
     /** The bar shows while herdr says working, or while the screen shows a
      *  running spinner it hasn't caught up with. */
     val showsWorking = pane.agentStatus == AgentStatus.Working || statusLine?.live == true
+    LaunchedEffect(showsWorking) { if (!showsWorking) { bubblesOpened = false; bubbleTip = false } }
     /** The agent's plan while steps remain; gone once all are done. */
     val plan = AgentPlan.latest(model.items.takeLast(120))?.takeIf { it.done < it.steps.size }
     /** The agent's own counter when its spinner shows one: a message that is
@@ -1001,6 +1010,19 @@ private fun AgentChatView(
                             SubagentList(subagents) { openSubagent = it }
                         }
                     }
+                    // The games' hint stands over the bar, its tail at Alma.
+                    AnimatedVisibility(
+                        showsWorking && bubbleTip && !bubblesOpened && !stopping,
+                        enter = scaleIn(tween(240, easing = Motion.enter), initialScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(tween(240, easing = Motion.enter)),
+                        exit = scaleOut(tween(160, easing = Motion.enter), targetScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(tween(160, easing = Motion.enter)),
+                        modifier = Modifier.padding(start = (Theme.Spacing.gutter + workingBarX + WORKING_BAR_ALMA_X - TipShape.TAIL_X).coerceAtLeast(0.dp)),
+                    ) {
+                        BubbleWrapTip {
+                            bubblesOpened = true
+                            Haptics.selection()
+                            bubbles = turnStart ?: java.time.Instant.now()
+                        }
+                    }
                     // Background subagents outlive the turn that started them,
                     // so their pill stands alone once the bar goes.
                     Row(
@@ -1025,8 +1047,15 @@ private fun AgentChatView(
                             pillPlan?.let { AgentPlanPill(it, planShown) { planShown = !planShown } }
                         }
                         if (showsWorking) {
-                            Box(Modifier.weight(1f)) {
-                                WorkingBar(agents, pane, statusLine?.text ?: activity, turnStart, stopping = stopping, stop = { stop() })
+                            val density = androidx.compose.ui.platform.LocalDensity.current
+                            Box(Modifier.weight(1f).onPlaced { workingBarX = with(density) { it.positionInParent().x.toDp() } }) {
+                                WorkingBar(
+                                    agents, pane, statusLine?.text ?: activity, turnStart, stopping = stopping, stop = { stop() },
+                                    tipDue = { bubbleTip = it },
+                                ) { start ->
+                                    bubblesOpened = true
+                                    bubbles = start
+                                }
                             }
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -1071,6 +1100,9 @@ private fun AgentChatView(
             }
             }
         }
+    }
+    bubbles?.let { start ->
+        BubbleWrapSheet(pane.agentName, pane.agentStatus, showsWorking, statusLine?.text ?: activity, start) { bubbles = null }
     }
     openSubagent?.let { tool ->
         AgentSubagentSheet(pane.id, tool) { openSubagent = null }
@@ -1613,7 +1645,13 @@ private fun RestartLine(restart: AgentRestart?, group: AgentChatGroup) {
 /** Shown while the agent works: Alma at her laptop, what the agent is
  *  doing, how long the turn has run, and a way to stop it. */
 @Composable
-private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, turnStart: java.time.Instant?, stopping: Boolean = false, stop: () -> Unit) {
+private fun WorkingBar(
+    agents: AgentsModel, pane: HerdrPane, activity: String?, turnStart: java.time.Instant?, stopping: Boolean = false, stop: () -> Unit,
+    /** Set a while into the turn: the hint over Alma offers the games. */
+    tipDue: (Boolean) -> Unit = {},
+    /** Opens the games, given when the turn started. */
+    bubbles: (java.time.Instant) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     val appeared = remember { java.time.Instant.now() }
     var menu by remember { mutableStateOf(false) }
@@ -1623,6 +1661,19 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
     val start = turnStart?.takeIf {
         it < appeared.plusSeconds(60) && java.time.Duration.between(it, appeared).seconds < 6 * 3600
     } ?: appeared
+    val due by rememberUpdatedState(tipDue)
+    DisposableEffect(Unit) { onDispose { due(false) } }
+    LaunchedEffect(start) {
+        val dev = me.yetone.alma.support.DevFlags.env("ALMA_DEV_BUBBLES")
+        if (dev != null) {
+            due(true)
+            if (dev.contains("open")) { kotlinx.coroutines.delay(1500); bubbles(start) }
+            return@LaunchedEffect
+        }
+        val wait = java.time.Duration.between(java.time.Instant.now(), start.plusSeconds(WORKING_BAR_TIP_AFTER)).toMillis()
+        if (wait > 0) kotlinx.coroutines.delay(wait)
+        due(true)
+    }
     Row(
         Modifier.fillMaxWidth().height(44.dp)
             .floatingChrome(CircleShape)
@@ -1630,7 +1681,7 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AlmaBusy()
+        AlmaBusy(modifier = Modifier.pressable(scale = 1f, dim = 1f) { Haptics.selection(); bubbles(start) }.semantics { contentDescription = "Bubble Wrap" })
         // Swapped at once: a crossfade under the shimmer showed both commands.
         T(
             if (stopping) "Stopping…" else activity ?: "Working…", IosFont.footnote, Theme.Text.secondary,
@@ -1682,6 +1733,11 @@ private fun WorkingBar(agents: AgentsModel, pane: HerdrPane, activity: String?, 
         }
     }
 }
+
+/** How long the agent works before the games' hint shows (seconds). */
+private const val WORKING_BAR_TIP_AFTER = 20L
+/** Alma's middle, from the working bar's leading edge: the hint's tail points there. */
+private val WORKING_BAR_ALMA_X = (14 + 12).dp
 
 /** A restart under way, in three steps, or why it didn't work. */
 @Composable

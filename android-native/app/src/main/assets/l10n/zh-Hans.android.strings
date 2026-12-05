@@ -253,3 +253,13 @@
 "Selected" = "已选中";
 "Earlier Message" = "上一条消息";
 "Later Message" = "下一条消息";
+"Restless? Pop some bubbles" = "等得焦躁了吗？捏泡泡吧";
+"Restless? Split some firewood" = "等得焦躁了吗？劈劈柴吧";
+"Bubble Wrap" = "捏泡泡";
+"Firewood" = "劈柴";
+"New Sheet" = "换一张";
+"%lld popped in all" = "累计 %lld 个";
+"%lld split" = "劈了 %lld 根";
+"%@ is done" = "%@ 完成了";
+"%@ needs you" = "%@ 在等你回答";
+"Back to Chat" = "回到对话";

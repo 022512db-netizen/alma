@@ -1,0 +1,449 @@
+// The games offered while an agent works (iOS: Agents/BubbleWrap.swift):
+// the working bar's hint, the sheet with its switcher and the agent's
+// strip, and the games' sounds. The games themselves are BubbleFilm.kt
+// and Firewood.kt.
+
+package me.yetone.alma.agents
+
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.SoundPool
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.yetone.alma.design.*
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.Platform
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.Instant
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.random.Random
+
+/** The games offered while an agent works. */
+enum class AgentGame(val key: String, val title: String, val symbol: String, val tip: String) {
+    Bubbles("bubbles", "Bubble Wrap", "circle.grid.2x2", "Restless? Pop some bubbles"),
+    Firewood("firewood", "Firewood", "flame", "Restless? Split some firewood");
+
+    companion object {
+        const val STORAGE_KEY = "agentGames.game"
+
+        /** The one last played, kept between visits (iOS's @AppStorage). */
+        var current by mutableStateOf(load())
+            private set
+
+        fun set(g: AgentGame) {
+            current = g
+            Defaults.set(STORAGE_KEY, g.key)
+        }
+
+        private fun load(): AgentGame {
+            // A screenshot run can pick one, as iOS's `-agentGames.game x`.
+            val want = me.yetone.alma.support.DevFlags.env("ALMA_DEV_GAME") ?: runCatching { Defaults.string(STORAGE_KEY) }.getOrNull()
+            return entries.firstOrNull { it.key == want } ?: Bubbles
+        }
+    }
+}
+
+/** The games' pictures: photographs in the app's `assets/AgentGames/`. */
+internal object AgentGameAssets {
+    fun bitmap(name: String): android.graphics.Bitmap? = runCatching {
+        Platform.context.assets.open("AgentGames/$name.webp").use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 })
+        }
+    }.getOrNull()
+}
+
+/**
+ * A game to play while an agent works, opened from the working bar: a
+ * sheet of bubble wrap to squeeze, or rounds to split on a block. Each keeps
+ * its place between visits; the header switches between them. The strip on
+ * top keeps the agent in view and says when it's done.
+ */
+@Composable
+fun BubbleWrapSheet(agentName: String, status: AgentStatus, working: Boolean, activity: String?, start: Instant, onDismiss: () -> Unit) {
+    val sound = remember { PopSound() }
+    DisposableEffect(Unit) {
+        sound.start()
+        onDispose { sound.stop() }
+    }
+    var popped by remember { mutableIntStateOf(0) }
+    var count by remember { mutableIntStateOf(0) }
+    var split by remember { mutableIntStateOf(0) }
+    var total by remember { mutableIntStateOf(Defaults.double(BubbleFilmState.TOTAL_KEY)?.toInt() ?: 0) }
+    var fresh by remember { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    val game = AgentGame.current
+    var was by remember { mutableStateOf(working) }
+    LaunchedEffect(working) {
+        if (was && !working) Haptics.notify(if (status == AgentStatus.Blocked) Haptics.Notify.Warning else Haptics.Notify.Success)
+        was = working
+    }
+    IosSheet(onDismiss = onDismiss, page = true) {
+        Column(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // The title, which is also the way to the other game.
+                    Box {
+                        Row(
+                            Modifier.pressable { menu = true }.testTag("agentGameSwitcher"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            T(game.title, IosFont.headline, Theme.Text.primary, maxLines = 1)
+                            Sym("chevron.up.chevron.down", IosFont.caption2.semibold, Theme.Text.tertiary)
+                        }
+                        IosMenu(
+                            menu, { menu = false },
+                            AgentGame.entries.map { g ->
+                                MenuItem(g.title, g.symbol, checked = g == game) {
+                                    if (g != game) { Haptics.selection(); AgentGame.set(g) }
+                                }
+                            },
+                        )
+                    }
+                    T(
+                        if (game == AgentGame.Bubbles) "$popped / $count" else "$split split",
+                        IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary,
+                        Modifier.testTag("agentGameScore"), maxLines = 1,
+                    )
+                }
+                Box(
+                    Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.07f))
+                        .pressable { onDismiss() }.semantics { contentDescription = "Close" }.testTag("bubbleWrapClose"),
+                    contentAlignment = Alignment.Center,
+                ) { Sym("xmark", IosFont.body.semibold, Theme.Text.secondary) }
+            }
+            GameStrip(agentName, status, working, activity, start, onDismiss, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            when (game) {
+                AgentGame.Bubbles -> {
+                    BubbleFilm(
+                        fresh, sound,
+                        onCount = { p, c -> popped = p; count = c },
+                        onPop = { total += 1; Defaults.set(BubbleFilmState.TOTAL_KEY, total.toDouble()) },
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).testTag("bubbleWrapFilm"),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T("$total popped in all", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, Modifier.weight(1f), maxLines = 1)
+                        Box(
+                            Modifier.clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.07f))
+                                .pressable { Haptics.selection(); fresh += 1 }
+                                .padding(horizontal = 14.dp, vertical = 7.dp).testTag("bubbleWrapFresh"),
+                        ) { T("New Sheet", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1) }
+                    }
+                }
+                AgentGame.Firewood -> FirewoodYard(
+                    sound,
+                    onCount = { split = it },
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                        .clip(RoundedCornerShape(16.dp)).testTag("firewoodYard"),
+                )
+            }
+        }
+    }
+}
+
+/** What the agent is up to, the way the working bar says it; once it
+ *  stops, a way back to the chat. */
+@Composable
+private fun GameStrip(agentName: String, status: AgentStatus, working: Boolean, activity: String?, start: Instant, back: () -> Unit, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().height(36.dp).clip(CircleShape).border(1.dp, Theme.Surface.separator, CircleShape)
+            .padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (working) {
+            AlmaBusy(20.dp)
+            T(
+                "$agentName · ${me.yetone.alma.support.L10n.tr(activity ?: "Working…")}", IosFont.footnote, Theme.Text.secondary,
+                Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis,
+            )
+            ElapsedText(start, IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, Modifier.padding(end = 6.dp))
+        } else {
+            val blocked = status == AgentStatus.Blocked
+            Sym(if (blocked) "exclamationmark.circle.fill" else "checkmark.circle.fill", IosFont.body, if (blocked) AgentStatus.Blocked.color else AgentStatus.Done.color)
+            T(if (blocked) "$agentName needs you" else "$agentName is done", IosFont.footnote.medium, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            Box(
+                Modifier.clip(CircleShape).background(Theme.Text.primary).pressable { back() }
+                    .padding(horizontal = 12.dp, vertical = 5.dp).testTag("bubbleWrapBack"),
+            ) { T("Back to Chat", IosFont.footnote.semibold, Theme.Palette.primaryForeground, maxLines = 1) }
+        }
+    }
+}
+
+/** The working bar's hint: a small glass tip rising off Alma's animation. */
+@Composable
+fun BubbleWrapTip(modifier: Modifier = Modifier, open: () -> Unit) {
+    val game = AgentGame.current
+    // The pictures are decoded once; start while the game is only offered.
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val dark = LocalDark.current
+    LaunchedEffect(game, dark) {
+        withContext(Dispatchers.Default) {
+            when (game) {
+                AgentGame.Bubbles -> BubbleArt.make(dark, density)
+                AgentGame.Firewood -> FirewoodArt.warm()
+            }
+        }
+    }
+    Row(
+        modifier.floatingChrome(TipShape).pressable { open() }
+            .padding(start = 9.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + TipShape.TAIL)
+            .testTag("bubbleWrapTip"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Sym(game.symbol, IosFont.caption, Theme.Text.secondary)
+        T(game.tip, IosFont.caption, Theme.Text.primary, maxLines = 1)
+        Sym("chevron.right", IosFont.caption2.semibold, Theme.Text.tertiary)
+    }
+}
+
+/** A capsule with a little tail under it, at [TAIL_X] from the leading edge. */
+object TipShape : Shape {
+    val TAIL = 5.dp
+    /** Where its tail is, from its leading edge. */
+    val TAIL_X = 19.dp
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val tail = with(density) { TAIL.toPx() }
+        val tx = with(density) { TAIL_X.toPx() }
+        val u = density.density
+        val h = size.height - tail
+        val p = Path()
+        p.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, h, androidx.compose.ui.geometry.CornerRadius(h / 2)))
+        val t = Path()
+        t.moveTo(tx - 6 * u, h - 0.5f * u)
+        t.quadraticTo(tx - 2 * u, h + 1 * u, tx, size.height)
+        t.quadraticTo(tx + 2 * u, h + 1 * u, tx + 6 * u, h - 0.5f * u)
+        t.close()
+        return Outline.Generic(Path.combine(androidx.compose.ui.graphics.PathOperation.Union, p, t))
+    }
+}
+
+/** 0..<1, the same each time for a seed (iOS's SeededRandom). */
+class SeededRandom(seed: Long) {
+    private var state: Long = if (seed == 0L) -0x61c8864680b583ebL else seed
+
+    fun next(): Double {
+        state = state xor (state shl 13)
+        state = state xor (state ushr 7)
+        state = state xor (state shl 17)
+        return (state ushr 11).toDouble() / (1L shl 53).toDouble()
+    }
+}
+
+// MARK: - Sound
+
+/**
+ * The games' sounds, made up at start rather than recorded. A bubble's snap
+ * is a burst of noise through a band-pass, a few milliseconds long, over a
+ * soft low thump. The axe biting is a hard click and the ring of the
+ * round's wood; a split adds the crackle of fibres tearing; a round set on
+ * the block is a dull knock. Each one a little different every time.
+ */
+class PopSound {
+    enum class Kind { Pop, Chop, Split, Knock }
+
+    private var pool: SoundPool? = null
+    private val ids = HashMap<Kind, MutableList<Int>>()
+
+    fun start() {
+        if (pool != null) return
+        val p = SoundPool.Builder()
+            .setMaxStreams(6)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            .build()
+        pool = p
+        Thread {
+            val dir = File(Platform.context.cacheDir, "agentgames-sound").apply { mkdirs() }
+            for ((kind, n) in listOf(Kind.Pop to 12, Kind.Chop to 6, Kind.Split to 4, Kind.Knock to 4)) {
+                for (i in 0 until n) {
+                    val samples = if (kind == Kind.Pop) popSamples() else woodSamples(kind)
+                    val f = File(dir, "${kind.name.lowercase()}$i.wav")
+                    runCatching { writeWav(f, samples) }.onSuccess {
+                        val id = p.load(f.path, 1)
+                        synchronized(ids) { ids.getOrPut(kind) { mutableListOf() }.add(id) }
+                    }
+                }
+            }
+        }.apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    fun pop() = play(Kind.Pop)
+    fun chop() = play(Kind.Chop)
+    fun split() = play(Kind.Split)
+    fun knock() = play(Kind.Knock)
+
+    private fun play(kind: Kind) {
+        val p = pool ?: return
+        val id = synchronized(ids) { ids[kind]?.randomOrNull() } ?: return
+        p.play(id, 1f, 1f, 1, 0, 1f)
+    }
+
+    fun stop() {
+        pool?.release()
+        pool = null
+        synchronized(ids) { ids.clear() }
+    }
+
+    private companion object {
+        const val RATE = 44_100
+
+        /** RBJ biquad. */
+        class Biquad(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double) {
+            private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
+
+            fun run(x: Double): Double {
+                val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+                x2 = x1; x1 = x; y2 = y1; y1 = y
+                return y
+            }
+
+            companion object {
+                fun bandPass(f0: Double, q: Double): Biquad {
+                    val w0 = 2 * PI * f0 / RATE; val alpha = sin(w0) / (2 * q); val a0 = 1 + alpha
+                    return Biquad(alpha / a0, 0.0, -alpha / a0, -2 * cos(w0) / a0, (1 - alpha) / a0)
+                }
+
+                fun highPass(f0: Double): Biquad {
+                    val w0 = 2 * PI * f0 / RATE; val alpha = sin(w0) / (2 * 0.707); val a0 = 1 + alpha; val c = cos(w0)
+                    return Biquad((1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - alpha) / a0)
+                }
+            }
+        }
+
+        fun r(a: Double, b: Double) = Random.nextDouble(a, b)
+
+        fun buffer(seconds: Double, gain: Double, fill: (Double) -> Double): FloatArray {
+            val frames = (RATE * seconds).toInt()
+            val out = FloatArray(frames)
+            var peak = 0.0
+            for (i in 0 until frames) {
+                val s = fill(i.toDouble() / RATE)
+                out[i] = s.toFloat()
+                peak = maxOf(peak, abs(s))
+            }
+            if (peak > 0) for (i in 0 until frames) out[i] = (out[i] * gain / peak).toFloat()
+            // A short fade at the end so nothing clicks.
+            val tail = (RATE * 0.005).toInt()
+            for (k in 0 until tail) out[frames - 1 - k] *= k.toFloat() / tail
+            return out
+        }
+
+        fun popSamples(): FloatArray {
+            val bp = Biquad.bandPass(r(1400.0, 3000.0), r(1.2, 2.2))
+            val tau = r(0.004, 0.006)
+            val thump0 = r(180.0, 260.0)
+            var phase = 0.0
+            return buffer(0.07, 0.8) { t ->
+                val y = bp.run(r(-1.0, 1.0) * exp(-t / tau))
+                // The thump sweeps down as the air leaves.
+                val f = thump0 * (70 / thump0).pow(min(1.0, t / 0.04))
+                phase += 2 * PI * f / RATE
+                y * 2.2 + sin(phase) * 0.35 * exp(-t / 0.012)
+            }
+        }
+
+        /** A blow on wood: the click of contact, the round's body ringing in
+         *  a few inharmonic modes, the block's low thud under it; for a
+         *  split, the fibres giving way in a crackle that trails off. */
+        fun woodSamples(kind: Kind): FloatArray {
+            val soft = kind == Kind.Knock
+            val base = if (soft) r(150.0, 190.0) else r(210.0, 280.0)
+            val modes = listOf(
+                Triple(base, 1.0, if (soft) 0.05 else 0.07),
+                Triple(base * r(2.3, 2.5), 0.6, if (soft) 0.03 else 0.045),
+                Triple(base * r(4.1, 4.6), 0.35, 0.025),
+                Triple(base * r(6.8, 7.6), 0.2, 0.015),
+            )
+            val phases = DoubleArray(modes.size) { r(0.0, 2 * PI) }
+            val click = Biquad.highPass(if (soft) 900.0 else 2200.0)
+            val crackle = Biquad.bandPass(r(1800.0, 2600.0), 0.9)
+            val thud0 = if (soft) 95.0 else r(70.0, 90.0)
+            var thudPhase = 0.0
+            val seconds = if (kind == Kind.Split) 0.42 else if (soft) 0.18 else 0.26
+            return buffer(seconds, if (soft) 0.45 else if (kind == Kind.Split) 0.95 else 0.85) { t ->
+                var s = click.run(r(-1.0, 1.0) * exp(-t / (if (soft) 0.003 else 0.0015))) * (if (soft) 0.6 else 1.6)
+                for ((k, m) in modes.withIndex()) {
+                    phases[k] += 2 * PI * m.first / RATE
+                    s += sin(phases[k]) * m.second * exp(-t / m.third) * 0.5
+                }
+                thudPhase += 2 * PI * thud0 / RATE
+                s += sin(thudPhase) * (if (soft) 0.9 else 0.6) * exp(-t / (if (soft) 0.04 else 0.05))
+                if (kind == Kind.Split && t > 0.004) {
+                    // Sparse grains, thinning out, as the halves tear apart.
+                    val density = 0.06 * exp(-(t - 0.004) / 0.09)
+                    val grain = if (Random.nextDouble() < density) r(-1.0, 1.0) else 0.0
+                    s += crackle.run(grain * 6 + r(-1.0, 1.0) * 0.25 * exp(-t / 0.05)) * 1.4
+                }
+                s
+            }
+        }
+
+        fun writeWav(f: File, samples: FloatArray) {
+            val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            for (s in samples) data.putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
+            val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            h.put("RIFF".toByteArray()).putInt(36 + data.capacity()).put("WAVE".toByteArray())
+            h.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16)
+            h.put("data".toByteArray()).putInt(data.capacity())
+            FileOutputStream(f).use { it.write(h.array()); it.write(data.array()) }
+        }
+    }
+}

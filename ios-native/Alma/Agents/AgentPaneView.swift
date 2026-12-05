@@ -844,6 +844,12 @@ private struct AgentChatView: View {
     @State private var planShown = ProcessInfo.processInfo.environment["ALMA_DEV_PLAN_OPEN"] == "1"
     /// Stop was pressed and the agent hasn't stopped yet.
     @State private var stopping = false
+    /// The bubble wrap is out, since this turn's start.
+    @State private var bubbles: Date?
+    /// The working bar has been at it long enough to offer them…
+    @State private var bubbleTip = false
+    /// …and they've been taken up this turn.
+    @State private var bubblesOpened = false
     /// The passage the message being written quotes.
     @State private var quote: AgentQuote?
     /// Rewind (AgentRewind.swift): the sheet, and a rewind done on its way
@@ -1026,26 +1032,47 @@ private struct AgentChatView: View {
                                     removal: .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)
                                 ))
                         }
-                        // Background subagents outlive the turn that started them,
-                        // so their pill stands alone once the bar goes.
-                        HStack(spacing: 8) {
-                            if !subagents.isEmpty {
-                                SubagentPill(count: subagents.count, expanded: $subagentsShown)
-                                    .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                        // The hint stands over the bar, its tail at Alma. It's
+                        // in the band, not floated over the transcript: the
+                        // band's glass bar takes touches only inside itself.
+                        VStack(alignment: .bubbleTip, spacing: 6) {
+                            if showsWorking && bubbleTip && !bubblesOpened && !stopping {
+                                BubbleWrapTip {
+                                    bubblesOpened = true
+                                    Haptics.selection()
+                                    bubbles = turnStart ?? .now
+                                }
+                                .alignmentGuide(.bubbleTip) { $0[.leading] + BubbleWrapTip.tailX }
+                                .padding(.horizontal, Theme.Spacing.gutter)
+                                .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
                             }
-                            if let plan, showsWorking {
-                                AgentPlanPill(plan: plan, expanded: $planShown)
-                                    .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
-                            }
-                            if showsWorking {
-                                WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stopping: stopping, stop: stop)
+                            // Background subagents outlive the turn that started them,
+                            // so their pill stands alone once the bar goes.
+                            HStack(spacing: 8) {
+                                if !subagents.isEmpty {
+                                    SubagentPill(count: subagents.count, expanded: $subagentsShown)
+                                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                                }
+                                if let plan, showsWorking {
+                                    AgentPlanPill(plan: plan, expanded: $planShown)
+                                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                                }
+                                if showsWorking {
+                                    WorkingBar(agents: agents, pane: pane, activity: statusLine?.text ?? activity, turnStart: turnStart, stopping: stopping, stop: stop,
+                                               tipDue: $bubbleTip) { start in
+                                        bubblesOpened = true
+                                        bubbles = start
+                                    }
+                                    .alignmentGuide(.bubbleTip) { $0[.leading] + WorkingBar.almaX }
                                     .transition(.floatUp)
-                            } else {
-                                Spacer(minLength: 0)
+                                } else {
+                                    Spacer(minLength: 0)
+                                }
                             }
+                            .frame(height: 44)
+                            .padding(.horizontal, Theme.Spacing.gutter)
                         }
-                        .frame(height: 44)
-                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: bubbleTip && !bubblesOpened)
                         .transition(.floatUp)
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
@@ -1067,7 +1094,12 @@ private struct AgentChatView: View {
                 .animation(Swarm.enter, value: swarm.snap == nil)
                 .animation(Lead.enter, value: lead.showsStrip)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
+                .onChange(of: showsWorking) { _, now in if !now { bubblesOpened = false } }
                 .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
+                .pageSheet(isPresented: Binding { bubbles != nil } set: { if !$0 { bubbles = nil } }) {
+                    BubbleWrapSheet(agentName: pane.agentName, status: pane.agentStatus, working: showsWorking,
+                                    activity: statusLine?.text ?? activity, start: bubbles ?? .now)
+                }
                 // Finding, the bar stands in the composer's place. The composer
                 // stays (folded away), so its draft, its photos on their way up
                 // and the banner's state are all there when the bar closes.
@@ -1927,7 +1959,16 @@ private struct WorkingBar: View {
     let turnStart: Date?
     var stopping = false
     let stop: () -> Void
+    /// Set a while into the turn: the hint over Alma offers the games.
+    @Binding var tipDue: Bool
+    /// Opens the games, given when the turn started.
+    var bubbles: (Date) -> Void = { _ in }
     @State private var appeared = Date()
+
+    /// How long the agent works before the hint shows.
+    static let tipAfter: TimeInterval = 20
+    /// Alma's middle, from the bar's leading edge: the hint's tail points there.
+    static let almaX: CGFloat = 14 + 12
 
     /// The turn's start, unless the transcript's is missing or implausible
     /// (a clock off between Mac and phone, or a turn started by something
@@ -1940,6 +1981,10 @@ private struct WorkingBar: View {
     var body: some View {
         HStack(spacing: 10) {
             AlmaBusy()
+                .contentShape(Rectangle().inset(by: -8))
+                .onTapGesture { Haptics.selection(); bubbles(start) }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(Text("Bubble Wrap"))
             Text(stopping ? String(localized: "Stopping…") : activity ?? String(localized: "Working…"))
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)
@@ -1976,7 +2021,33 @@ private struct WorkingBar: View {
         .padding(.trailing, 6)
         .frame(height: 44)
         .floatingChrome(Capsule(), interactive: false)
+        .onDisappear { tipDue = false }
+        .task(id: start) {
+            #if DEBUG
+            if let dev = ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"] {
+                tipDue = true
+                if dev.contains("open") {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    bubbles(start)
+                }
+                return
+            }
+            #endif
+            let wait = start.addingTimeInterval(Self.tipAfter).timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if !Task.isCancelled { tipDue = true }
+        }
     }
+
+}
+
+extension HorizontalAlignment {
+    /// Lines the games hint's tail up with Alma on the working bar.
+    private enum BubbleTip: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[.leading] }
+    }
+
+    static let bubbleTip = HorizontalAlignment(BubbleTip.self)
 }
 
 /// A restart under way, in three steps, or why it didn't work.
@@ -2103,7 +2174,7 @@ private struct RestartBar: View {
 /// Alma at her laptop, typing away: 32 frames of a 4-second loop, laid
 /// out 8 by 4 on one sheet. Still on the first frame with visual effects
 /// off or under Reduce Motion.
-private struct AlmaBusy: View {
+struct AlmaBusy: View {
     var side: CGFloat = 24
     @PlainEffects private var plain
 
