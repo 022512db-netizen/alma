@@ -418,17 +418,23 @@ class PopSound {
             return out
         }
 
+        /** A rounded "pok" rather than a hiss: a short snap of low-centred
+         *  noise over a tone that drops as the air leaves, and a soft thump
+         *  under it. The attack ramps over a fraction of a millisecond so the
+         *  start never clicks. */
         fun popSamples(): FloatArray {
-            val bp = Biquad.bandPass(r(1400.0, 3000.0), r(1.2, 2.2))
-            val tau = r(0.004, 0.006)
-            val thump0 = r(180.0, 260.0)
+            val snap = Biquad.bandPass(r(900.0, 1500.0), 0.9)
+            val f0 = r(560.0, 820.0)
+            val low0 = r(120.0, 160.0)
             var phase = 0.0
-            return buffer(0.07, 0.8) { t ->
-                val y = bp.run(r(-1.0, 1.0) * exp(-t / tau))
-                // The thump sweeps down as the air leaves.
-                val f = thump0 * (70 / thump0).pow(min(1.0, t / 0.04))
-                phase += 2 * PI * f / RATE
-                y * 2.2 + sin(phase) * 0.35 * exp(-t / 0.012)
+            var lowPhase = 0.0
+            return buffer(0.11, 0.7) { t ->
+                val attack = min(1.0, t / 0.0008)
+                phase += 2 * PI * f0 * 0.5.pow(min(1.0, t / 0.03)) / RATE
+                lowPhase += 2 * PI * low0 * (80 / low0).pow(min(1.0, t / 0.04)) / RATE
+                val body = sin(phase) * exp(-t / 0.022) + sin(2 * phase) * 0.18 * exp(-t / 0.010)
+                val thump = sin(lowPhase) * 0.35 * exp(-t / 0.02)
+                attack * (body + thump) + snap.run(r(-1.0, 1.0) * exp(-t / 0.0018)) * 0.5
             }
         }
 

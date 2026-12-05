@@ -960,18 +960,23 @@ final class PopSound {
         return buf
     }
 
+    /// A rounded "pok" rather than a hiss: a short snap of low-centred
+    /// noise over a tone that drops as the air leaves, and a soft thump
+    /// under it. The attack ramps over a fraction of a millisecond so the
+    /// start never clicks.
     private static func pop(_ format: AVAudioFormat) -> AVAudioPCMBuffer? {
         let rate = format.sampleRate
-        var bp = Biquad.bandPass(.random(in: 1400...3000), q: .random(in: 1.2...2.2), rate: rate)
-        let tau = Double.random(in: 0.004...0.006)
-        let thump0 = Double.random(in: 180...260)
-        var phase = 0.0
-        return buffer(format, seconds: 0.07, gain: 0.8) { _, t in
-            let y = bp.run(Double.random(in: -1...1) * exp(-t / tau))
-            // The thump sweeps down as the air leaves.
-            let f = thump0 * pow(70 / thump0, min(1, t / 0.04))
-            phase += 2 * Double.pi * f / rate
-            return y * 2.2 + sin(phase) * 0.35 * exp(-t / 0.012)
+        var snap = Biquad.bandPass(.random(in: 900...1500), q: 0.9, rate: rate)
+        let f0 = Double.random(in: 560...820)
+        let low0 = Double.random(in: 120...160)
+        var phase = 0.0, lowPhase = 0.0
+        return buffer(format, seconds: 0.11, gain: 0.7) { _, t in
+            let attack = min(1, t / 0.0008)
+            phase += 2 * Double.pi * f0 * pow(0.5, min(1, t / 0.03)) / rate
+            lowPhase += 2 * Double.pi * low0 * pow(80 / low0, min(1, t / 0.04)) / rate
+            let body = sin(phase) * exp(-t / 0.022) + sin(2 * phase) * 0.18 * exp(-t / 0.010)
+            let thump = sin(lowPhase) * 0.35 * exp(-t / 0.02)
+            return attack * (body + thump) + snap.run(Double.random(in: -1...1) * exp(-t / 0.0018)) * 0.5
         }
     }
 
