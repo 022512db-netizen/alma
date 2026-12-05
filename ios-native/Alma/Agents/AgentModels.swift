@@ -707,12 +707,35 @@ enum HerdrMedia {
     /// screenshots an agent talks about. A path may follow any punctuation
     /// ("全开：/tmp/a.png") but not a word or another path, and "//" is a
     /// URL's, not a path; CJK punctuation ends one.
+    ///
+    /// Every user and assistant bubble asks on every redraw, so the pattern
+    /// is compiled once, and text naming no image file skips it: built per
+    /// call it was an eighth of the main thread in a long, busy pane
+    /// (X: @Orz_C).
     static func imagePaths(in text: String) -> [String] {
-        let pattern = /(?:^|[^A-Za-z0-9_.\/~\\-])(~?\/(?!\/)[^\s`)\]"'<>，。；、！？）」》]+\.(?:png|jpe?g|gif|webp|heic))(?![A-Za-z0-9_-]|\.[A-Za-z0-9])/.ignoresCase()
+        guard text.contains("/"), mentionsImageFile(text) else { return [] }
         var seen = Set<String>()
-        return text.matches(of: pattern).compactMap { m in
+        return text.matches(of: imagePathPattern).compactMap { m in
             let p = String(m.output.1)
             return seen.insert(p).inserted ? p : nil
+        }
+    }
+    nonisolated(unsafe) private static let imagePathPattern = /(?:^|[^A-Za-z0-9_.\/~\\-])(~?\/(?!\/)[^\s`)\]"'<>，。；、！？）」》]+\.(?:png|jpe?g|gif|webp|heic))(?![A-Za-z0-9_-]|\.[A-Za-z0-9])/.ignoresCase()
+
+    /// A "." followed by one of the extensions, in any case.
+    private static func mentionsImageFile(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { u in
+            func at(_ i: Int) -> UInt8 { i < u.count ? u[i] | 0x20 : 0 }
+            func has(_ i: Int, _ ext: StaticString) -> Bool {
+                let e = UnsafeBufferPointer(start: ext.utf8Start, count: ext.utf8CodeUnitCount)
+                return e.indices.allSatisfy { at(i + $0) == e[$0] }
+            }
+            for i in u.indices where u[i] == 0x2E {
+                let n = i + 1
+                if has(n, "png") || has(n, "jpg") || has(n, "jpeg") || has(n, "gif") || has(n, "webp") || has(n, "heic") { return true }
+            }
+            return false
         }
     }
 }

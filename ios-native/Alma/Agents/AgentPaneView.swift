@@ -818,6 +818,9 @@ private struct AgentChatView: View {
     /// Keeps the rows on screen where they are while "Load earlier" lands
     /// a page above them.
     @State private var prependHold = PrependHold()
+    /// Rows past the loaded history that have since gone into the lazy
+    /// stack: see `transcript`.
+    @State private var settledLive = 0
     final class Gap {
         var value: CGFloat = 0
         /// Where the end sits in the scroll view, to measure again when the
@@ -1528,11 +1531,32 @@ private struct AgentChatView: View {
     /// Only history loaded with "Load earlier" goes in a lazy stack. A lazy
     /// stack sizes rows it hasn't drawn from estimates, so rows moving into
     /// it as new ones arrived shifted the content under the reader on every
-    /// append. The boundary now stays put; the latest page is measured.
+    /// append. The boundary stays put while the reader is up in the
+    /// history. At the end, it moves on in steps once a long run has piled
+    /// up below it: an agent that worked on for hours left thousands of rows
+    /// in the measured stack, every one laid out again on each new step,
+    /// and the pane stalled for half a second at a time (X: @Orz_C). The
+    /// anchor at the end holds the view across a step.
     private static let bottomSlack: CGFloat = 60
+    private static let eagerKeep = 60
+    private static let eagerMax = 240
+
+    /// At the end with a long run in the measured stack: all but the last
+    /// rows go into the lazy one. Never inside a run of steps: each stack
+    /// folds its own, so a cut there showed one run as two.
+    private func settleLongRun() {
+        let items = model.items, older = model.olderCount
+        let live = items.count - older
+        if settledLive > live { settledLive = 0 }
+        guard following, !prependHold.isHolding, live - settledLive > Self.eagerMax else { return }
+        var cut = items.startIndex + older + live - Self.eagerKeep
+        let floor = items.startIndex + older + settledLive
+        while cut > floor, items[cut].isStep, items[cut - 1].isStep { cut -= 1 }
+        settledLive = max(settledLive, cut - items.startIndex - older)
+    }
 
     private var transcript: some View {
-        let split = min(model.olderCount, model.items.count)
+        let split = min(model.olderCount + settledLive, model.items.count)
         let working = turnWorking
         let turn = AgentChatGroup.turn(model.items, sending: model.sending, opening: turnOpeners)
         let ends = AgentTurnEnd.ends(turn, working: working)
@@ -1682,6 +1706,7 @@ private struct AgentChatView: View {
                 }
             }
             .onChange(of: model.appendCount) { _, _ in
+                settleLongRun()
                 // The scroll anchor keeps the end in view while following
                 // (iOS 18+); pinning as well made the two fight. Before
                 // that, a jump, not an animation: items stream in every
@@ -1694,7 +1719,7 @@ private struct AgentChatView: View {
             }
             // The history started over: what was held is gone.
             .onChange(of: model.olderCount) { old, now in
-                if now < old { prependHold.end() }
+                if now < old { prependHold.end(); settledLive = 0 }
             }
             .onChange(of: citeJump) { _, jump in
                 guard let jump else { return }

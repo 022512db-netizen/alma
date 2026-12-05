@@ -480,6 +480,27 @@ enum DevHerdrFixture {
 
     /// A long chat (p3, ALMA_DEV_HERDR_RAIL=1): twelve messages sent, each
     /// answered after a few steps, for the turn rail.
+    /// A weeks-long pane: `n` items, most of them finished turns, then one
+    /// turn still going with hundreds of steps (ALMA_DEV_HERDR_LONG=n).
+    static func longChat(_ n: Int) -> JSONValue {
+        var items: [JSONValue] = []
+        let live = n / 4
+        let turns = max(1, (n - live) / 5)
+        for i in 0..<turns {
+            let t = Double(900_000 - i * 200)
+            items.append(["id": .string("l\(i)u"), "kind": "user", "time": iso(t), "text": .string("continue with step \(i)")])
+            items.append(["id": .string("l\(i)t"), "kind": "thinking", "time": iso(t - 10), "text": "Looking at where the time goes."])
+            items.append(["id": .string("l\(i)b"), "kind": "tool", "time": iso(t - 20), "tool": ["id": .string("l\(i)k"), "name": "Bash", "done": true, "input": ["command": "rg -n \"poll\" internal/gateway"], "result": "internal/gateway/watch.go:88: poll"]])
+            items.append(["id": .string("l\(i)r"), "kind": "tool", "time": iso(t - 30), "tool": ["id": .string("l\(i)q"), "name": "Read", "done": true, "input": ["file_path": "/src/internal/gateway/watch.go"], "result": "package gateway"]])
+            items.append(["id": .string("l\(i)a"), "kind": "assistant", "time": iso(t - 60), "text": .string("Done with step \(i + 1). The daemon now polls less and caches what it read, so an idle pane costs next to nothing; **the rest** of the work is unchanged.")])
+        }
+        items.append(["id": "lw-u", "kind": "user", "time": iso(1200), "text": "Keep going until the whole migration is done."])
+        for j in 0..<live {
+            items.append(["id": .string("lw\(j)"), "kind": "tool", "time": iso(Double(1100 - j)), "tool": ["id": .string("lw-k\(j)"), "name": "Bash", "done": true, "input": ["command": .string("go test ./pkg\(j)/...")], "result": "ok"]])
+        }
+        return ["start": 0, "end": 900_000, "items": .array(items)]
+    }
+
     static var railChat: JSONValue {
         let asks = [
             "Can you improve the performance of the hook generally? Right now when we are working the CPU sits at 10% to 20%. Can you lower that to 5% or less, with everything working as it is now?",
@@ -937,6 +958,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         let mermaid = pane == "p3" && env["ALMA_DEV_HERDR_MERMAID"] == "1"
         let codeURL = pane == "p3" && env["ALMA_DEV_HERDR_CODEURL"] == "1"
         if pane == "p3" && env["ALMA_DEV_HERDR_RAIL"] == "1" { return DevHerdrFixture.railChat }
+        if pane == "p4", let n = Int(env["ALMA_DEV_HERDR_LONG"] ?? "") { return DevHerdrFixture.longChat(n) }
         return codeURL ? DevHerdrFixture.codeURLChat : mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
     }
 
@@ -1243,6 +1265,22 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? ""
             let socket = FakeSocket(first: nil)
             lock.withLock { chatStreams[pane] = socket }
+            return socket
+        }
+        if path.hasPrefix("/ws/herdr/chat"), ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG"] != nil {
+            // An agent that never stops: a step every half second, for the
+            // profile of a weeks-long pane (X: @Orz_C).
+            let socket = FakeSocket(first: nil)
+            Task {
+                for n in 0..<100_000 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    let item: JSONValue = ["id": .string("live-\(n)"), "kind": "tool", "time": DevHerdrFixture.iso(0),
+                                           "tool": ["id": .string("live-k\(n)"), "name": "Bash", "done": true,
+                                                    "input": ["command": .string("rg -n \"step \(n)\" src")], "result": "src/a.ts:1: step"]]
+                    let msg: JSONValue = ["type": "items", "end": .number(Double(1_000_000 + n * 100)), "items": [item]]
+                    socket.push(String(decoding: msg.encoded(), as: UTF8.self))
+                }
+            }
             return socket
         }
         if path.hasPrefix("/ws/herdr/chat") {
