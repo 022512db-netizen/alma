@@ -387,3 +387,23 @@ func (p CHProvider) CHAvailableModels() []CHModel {
 	}
 	return out
 }
+
+// CHRaftStatus is GET /api/raft/status: the Raft External Agent's connection.
+type CHRaftStatus struct {
+	Running       bool    `json:"running"`
+	Connected     bool    `json:"connected"`
+	AgentName     *string `json:"agentName"`
+	ServerName    *string `json:"serverName"`
+	StartedAt     *int64  `json:"startedAt"`
+	LastEventTime *int64  `json:"lastEventTime"`
+	LastError     *string `json:"lastError"`
+}
+
+// CHRaftStatus is GET /api/raft/status.
+func (c *Client) CHRaftStatus(ctx context.Context) (*CHRaftStatus, error) {
+	var out CHRaftStatus
+	if err := c.wsDo(ctx, http.MethodGet, "/api/raft/status", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

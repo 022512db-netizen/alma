@@ -68,6 +68,7 @@
     "@ai-sdk/openai-compatible": "^3.0.11",
     "@ai-sdk/provider": "^4.0.3",
     "@anthropic-ai/sandbox-runtime": "^0.0.30",
+    "@botiverse/raft-sdk": "^0.42.0",
     "@fugood/node-whisper-darwin-arm64": "^1.0.11",
     "@fugood/whisper.node": "^1.0.11",
     "@grpc/grpc-js": "^1.14.7",

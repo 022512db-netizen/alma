@@ -3146,6 +3146,19 @@
             "conversationId": "会话 ID",
             "conversationIdPlaceholder": "例如 wxid_xxxxx"
         },
+        "raft": {
+            "enable": "连接 Raft",
+            "enableDescription": "Alma 以 External Agent 身份接入你的 Raft 服务器，回复私信和 @ 它的消息",
+            "credential": "Agent 凭据",
+            "credentialHintBefore": "在",
+            "credentialHintAfter": " 的服务器里新建一个 External Agent，把它的凭据粘贴到这里。",
+            "connecting": "连接中...",
+            "connectedAs": "已连接：@{{name}}",
+            "defaultModel": "默认模型",
+            "defaultModelDescription": "Raft 对话使用的模型",
+            "selectModelPlaceholder": "选择模型...",
+            "conversation": "会话"
+        },
         "chromeRelay": {
             "regenerateConfirm": "确定重新生成认证 token？已连接的扩展需要更新为新 token。",
             "connectionStatus": "连接状态",

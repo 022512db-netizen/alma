@@ -908,7 +908,7 @@ export interface ChatThreadWithMessages extends ChatThread {
 // Channel mappings for Telegram/Discord integration
 export const channelMappings = sqliteTable('channel_mappings', {
     id: text('id').primaryKey(),
-    platform: text('platform', { enum: ['telegram', 'discord', 'feishu', 'lark', 'weixin'] }).notNull(),
+    platform: text('platform', { enum: ['telegram', 'discord', 'feishu', 'lark', 'weixin', 'raft'] }).notNull(),
     externalChatId: text('external_chat_id').notNull(),
     externalUserId: text('external_user_id').notNull(),
     threadId: text('thread_id')

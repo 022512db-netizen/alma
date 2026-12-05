@@ -618,6 +618,7 @@ import { getDiscordJs } from './channels/discord-bot';
 import { FeishuBridge } from './channels/feishu-bridge';
 import { getLarkCliManager, type FeishuBrand } from './channels/lark-cli-manager';
 import { WeixinBridge } from './channels/weixin-bridge';
+import { RaftBridge } from './channels/raft-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { isQuietHeartbeatCompletion, isQuietRunReply } from './services/heartbeatReply';
@@ -4315,6 +4316,7 @@ export class APIServer {
     private feishuBridge: FeishuBridge | null = null;
     private larkBridge: FeishuBridge | null = null;
     private weixinBridge: WeixinBridge | null = null;
+    private raftBridge: RaftBridge | null = null;
 
     /** Detect platform for a chatId by checking channel_mappings */
     /** The bots /api/chat/:chatId/send-* reaches (Go's chat-send bridge and the Node routes). */
@@ -7372,7 +7374,7 @@ export class APIServer {
         this.app.get('/api/channels/:platform', (req, res) => {
             try {
                 const platform = req.params.platform;
-                if (!['telegram', 'discord', 'feishu', 'lark', 'weixin'].includes(platform)) {
+                if (!['telegram', 'discord', 'feishu', 'lark', 'weixin', 'raft'].includes(platform)) {
                     return res.status(400).json({ error: 'Invalid platform' });
                 }
                 const channels = databaseService.getDistinctChannels(platform);
@@ -7679,6 +7681,14 @@ export class APIServer {
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
+        });
+
+        // ── Raft status endpoint ──
+        this.app.get('/api/raft/status', (_req, res) => {
+            if (!this.raftBridge) {
+                return res.json({ running: false, connected: false, agentName: null, serverName: null, startedAt: null, lastEventTime: null, lastError: null });
+            }
+            res.json(this.raftBridge.getStatus());
         });
 
         // ── WeChat status endpoint ──
@@ -18142,6 +18152,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (channelSettingsChanged('weixin')) {
             this.restartWeixinBot().catch(err => {
                 console.error('[WeixinBot] Failed to restart:', err);
+            });
+        }
+
+        // Restart the Raft agent if raft settings changed
+        if (channelSettingsChanged('raft')) {
+            this.restartRaftBot().catch(err => {
+                console.error('[RaftBot] Failed to restart:', err);
             });
         }
 
@@ -34287,6 +34304,13 @@ ${memoryList}`;
                             this.initializeWeixinBot();
                         },
                     ],
+                    // Start the Raft agent if enabled
+                    [
+                        'raft',
+                        () => {
+                            this.initializeRaftBot();
+                        },
+                    ],
                     // Team host / membership, if configured. Routes are
                     // registered in the constructor (before the DB opens), so
                     // the ledger tables are created here.
@@ -41104,6 +41128,33 @@ ${result.logs}
             this.weixinBridge = null;
         }
         this.initializeWeixinBot();
+    }
+
+    // ── Raft (raft.build) External Agent ─────────────────────────────
+    private initializeRaftBot(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            if (!settingsRow) return;
+            const raft = JSON.parse(settingsRow.settingsData)?.raft;
+            if (!raft?.enabled || !raft.credential) return;
+            this.raftBridge = new RaftBridge(
+                { enabled: true, credential: raft.credential, serverUrl: raft.serverUrl, defaultModel: raft.defaultModel },
+                this.port
+            );
+            this.raftBridge.start().catch(err => {
+                console.error('[RaftBot] Failed to start:', err);
+            });
+        } catch (err) {
+            console.error('[RaftBot] Init error:', err);
+        }
+    }
+
+    async restartRaftBot(): Promise<void> {
+        if (this.raftBridge) {
+            await this.raftBridge.stop();
+            this.raftBridge = null;
+        }
+        this.initializeRaftBot();
     }
 
     // ── Heartbeat Agent Service ─────────────────────────────

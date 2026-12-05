@@ -59,6 +59,7 @@ type chState struct {
 
 	fs map[string]*chFeishuState
 	wx chWeixinState
+	rf chRaftState
 	em chEmailState
 }
 
@@ -89,6 +90,7 @@ var chDefaults = map[string]map[string]any{
 	"feishu":   {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
 	"lark":     {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
 	"weixin":   {"enabled": false, "defaultModel": ""},
+	"raft":     {"enabled": false, "credential": "", "defaultModel": ""},
 }
 
 // chStrList is an ID list as the TSX normalises it: an array, or a JSON
@@ -168,6 +170,8 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 				a.chFeishu(c, p, st, st.tab)
 			case "weixin":
 				a.chWeixin(c, p, st)
+			case "raft":
+				a.chRaft(c, p, st)
 			case "email":
 				a.chEmail(c, p, st)
 			}
@@ -177,7 +181,7 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 
 var chTabs = []struct{ id, label string }{
 	{"telegram", "Telegram"}, {"discord", "Discord"}, {"feishu", "飞书"},
-	{"lark", "Lark"}, {"weixin", "WeChat"}, {"email", "Email"},
+	{"lark", "Lark"}, {"weixin", "WeChat"}, {"raft", "Raft"}, {"email", "Email"},
 }
 
 type chTabBgKey struct{}

@@ -3099,6 +3099,19 @@
             "conversationId": "会話 ID",
             "conversationIdPlaceholder": "例：wxid_xxxxx"
         },
+        "raft": {
+            "enable": "Raft に接続",
+            "enableDescription": "Alma が External Agent として Raft サーバーの DM とメンションに返信します",
+            "credential": "エージェント認証情報",
+            "credentialHintBefore": "",
+            "credentialHintAfter": " のサーバーで External Agent を作成し、その認証情報をここに貼り付けてください。",
+            "connecting": "接続中...",
+            "connectedAs": "@{{name}} として接続中",
+            "defaultModel": "デフォルトモデル",
+            "defaultModelDescription": "Raft の会話で使うモデル",
+            "selectModelPlaceholder": "モデルを選択...",
+            "conversation": "会話"
+        },
         "chromeRelay": {
             "regenerateConfirm": "認証トークンを再生成しますか？接続済みの拡張機能は新トークンへの更新が必要です。",
             "connectionStatus": "接続状態",

@@ -12,7 +12,7 @@ import { databaseService } from '../database-sqlite';
  * Priority: channelWorkspaceMap[channelId] → general.defaultWorkspaceId → built-in default workspace.
  * If the resolved workspace no longer exists, falls back to the next level.
  */
-export function getWorkspaceIdForChannel(platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin', externalChatId: string): string | undefined {
+export function getWorkspaceIdForChannel(platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' | 'raft', externalChatId: string): string | undefined {
     try {
         const settingsResult = databaseService.getSettings();
         if (settingsResult?.settingsData) {
@@ -47,7 +47,7 @@ export function getWorkspaceIdForChannel(platform: 'telegram' | 'discord' | 'fei
 
 export interface ChannelMapping {
     id: string;
-    platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin';
+    platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' | 'raft';
     externalChatId: string;
     externalUserId: string;
     threadId: string;
@@ -69,7 +69,7 @@ export class ChannelMappingService {
      * Returns the Alma threadId.
      */
     async getOrCreateMapping(
-        platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin',
+        platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' | 'raft',
         externalChatId: string,
         externalUserId: string,
         defaultModel?: string,
@@ -104,7 +104,7 @@ export class ChannelMappingService {
      * Get the current active mapping for a chat/user.
      */
     getActiveMapping(
-        platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin',
+        platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' | 'raft',
         externalChatId: string,
         externalUserId: string
     ): ChannelMapping | undefined {
@@ -115,7 +115,7 @@ export class ChannelMappingService {
     /**
      * Set the active thread for a chat/user.
      */
-    setActiveThread(platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin', externalChatId: string, externalUserId: string, threadId: string): void {
+    setActiveThread(platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' | 'raft', externalChatId: string, externalUserId: string, threadId: string): void {
         databaseService.setActiveChannelMapping(platform, externalChatId, externalUserId, threadId);
     }
 
@@ -149,7 +149,7 @@ export class ChannelMappingService {
     /**
      * Get all mappings for a user to list their threads.
      */
-    getUserMappings(platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin', externalUserId: string): ChannelMapping[] {
+    getUserMappings(platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' | 'raft', externalUserId: string): ChannelMapping[] {
         return databaseService.getChannelMappingsForUser(platform, externalUserId).map(normalizeChannelMapping);
     }
 }
