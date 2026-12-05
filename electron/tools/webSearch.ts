@@ -919,7 +919,7 @@ const filterSerpResults = (candidates: BaseResult[], allowed: Set<string>, block
 };
 
 /** A visited page's markdown -> the result the model sees (truncated, summarized). */
-const enrichFromMarkdown = (result: BaseResult, markdown: string, pageTitle?: string): EnrichedResult => {
+const enrichFromMarkdown = (result: BaseResult, query: string, markdown: string, pageTitle?: string): EnrichedResult => {
     // If the page is just an anti-bot / "upgrade your browser" / captcha interstitial, don't
     // store that junk as the content. Keep the title + URL + the (real) SERP-provided
     // snippet so the citation still points somewhere useful instead of showing the error.
@@ -943,7 +943,7 @@ const enrichFromMarkdown = (result: BaseResult, markdown: string, pageTitle?: st
         title: pageTitle?.trim() || result.title,
         url: result.url,
         markdown: limitedMarkdown,
-        summary: buildSummary(summaryInput),
+        summary: buildExcerpt(limitedMarkdown, query) ?? buildSummary(summaryInput),
         snippet,
         fetchedAt: new Date().toISOString(),
         truncated,
@@ -1024,6 +1024,43 @@ const queryTerms = (query: string): string[] => {
         for (let i = 0; i + 1 < run.length; i++) terms.add(run.slice(i, i + 2));
     }
     return [...terms];
+};
+
+const EXCERPT_MAX_CHARS = 1_200;
+const EXCERPT_MIN_PASSAGE_CHARS = 30;
+
+/**
+ * The page's passages that share the most terms with the query, in page order,
+ * up to EXCERPT_MAX_CHARS. The opening sentences (buildSummary) are usually a
+ * site's menu or a preamble; what answers the question sits further down, and
+ * the model never saw it unless it fetched the page again (Discord: jym).
+ */
+const buildExcerpt = (markdown: string, query: string): string | undefined => {
+    const terms = queryTerms(query);
+    if (terms.length === 0) return undefined;
+    const scored = markdown
+        .split(/\n+/)
+        .map(line => collapseWhitespace(line.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')))
+        .map((text, index) => {
+            const lower = text.toLowerCase();
+            return { text, index, score: terms.filter(t => lower.includes(t)).length };
+        })
+        .filter(p => p.score > 0 && p.text.length >= EXCERPT_MIN_PASSAGE_CHARS)
+        .sort((a, b) => b.score - a.score || a.index - b.index);
+    const picked: Array<{ text: string; index: number }> = [];
+    let used = 0;
+    for (const p of scored) {
+        const room = EXCERPT_MAX_CHARS - used;
+        if (room < 80) break;
+        const text = p.text.length > room ? `${p.text.slice(0, room - 1)}…` : p.text;
+        picked.push({ text, index: p.index });
+        used += text.length + 1;
+    }
+    if (picked.length === 0) return undefined;
+    return picked
+        .sort((a, b) => a.index - b.index)
+        .map(p => p.text)
+        .join('\n');
 };
 
 /**
@@ -1191,11 +1228,11 @@ const collectSerpResultsHttp = async (query: string, abortSignal?: AbortSignal):
     return [];
 };
 
-const visitAndExtractHttp = async (result: BaseResult, abortSignal?: AbortSignal): Promise<EnrichedResult> => {
+const visitAndExtractHttp = async (result: BaseResult, query: string, abortSignal?: AbortSignal): Promise<EnrichedResult> => {
     try {
         const { html, contentType, finalUrl } = await httpGet(result.url, MAX_VISIT_TIMEOUT_MS, abortSignal);
         if (contentType && !contentType.toLowerCase().includes('html')) {
-            return enrichFromMarkdown(result, html.trim());
+            return enrichFromMarkdown(result, query, html.trim());
         }
         const doc = parseHtml(html, finalUrl);
         for (const selector of [...SELECTORS_TO_REMOVE, 'nav,header,footer,aside,form']) {
@@ -1203,7 +1240,7 @@ const visitAndExtractHttp = async (result: BaseResult, abortSignal?: AbortSignal
         }
         const main = doc.querySelector('article, main, [role="main"]');
         const root = main && (main.textContent ?? '').trim().length > 200 ? main : doc.body;
-        return enrichFromMarkdown(result, htmlToMarkdown(root?.innerHTML ?? ''), doc.title);
+        return enrichFromMarkdown(result, query, htmlToMarkdown(root?.innerHTML ?? ''), doc.title);
     } catch (error) {
         return {
             ...result,
@@ -1216,7 +1253,7 @@ const visitAndExtractHttp = async (result: BaseResult, abortSignal?: AbortSignal
  * Visit a URL and extract content using Electron BrowserWindow
  * Uses hidden window since no user interaction is needed
  */
-const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
+const visitAndExtract = async (result: BaseResult, query: string): Promise<EnrichedResult> => {
     const window = await createSearchWindow(false); // Hidden window for content extraction
 
     try {
@@ -1269,7 +1306,7 @@ const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
         `);
 
         const htmlContent = article?.content ?? (await window.webContents.executeJavaScript('document.body.innerHTML'));
-        return enrichFromMarkdown(result, htmlToMarkdown(htmlContent), article?.title);
+        return enrichFromMarkdown(result, query, htmlToMarkdown(htmlContent), article?.title);
     } catch (error) {
         return {
             ...result,
@@ -1762,7 +1799,7 @@ const performSearch = async (
     // another redirect and read Google's "Verifying your request" page.
     const enriched = await Promise.all(
         filtered.map(candidate =>
-            http && isGoogleGotoUrl(candidate.url) ? candidate : http ? visitAndExtractHttp(candidate, abortSignal) : visitAndExtract(candidate)
+            http && isGoogleGotoUrl(candidate.url) ? candidate : http ? visitAndExtractHttp(candidate, query, abortSignal) : visitAndExtract(candidate, query)
         )
     );
 

@@ -100,6 +100,34 @@ describe('WebSearch over HTTP (headless / native desktop)', () => {
         expect((results[0] as { markdown?: string }).markdown).toBeUndefined();
     });
 
+    it('summarizes a page with the passages that match the query, not its opening lines', async () => {
+        const page = `<!DOCTYPE html><html><head><title>Guide</title></head><body><article>
+  <p>Welcome to our site. Subscribe to the newsletter for weekly updates and offers.</p>
+  ${'<p>Unrelated paragraph about gardening, tomatoes and the weather this spring.</p>'.repeat(8)}
+  <p>The Raft protocol elects a leader with randomized election timeouts between 150 and 300 ms.</p>
+  <p>北京今天的天气预报：晴转多云，气温零下三度到五度，北风二三级。</p>
+</article></body></html>`;
+        fetchMock.mockImplementation(async (url: string) => {
+            if (url.startsWith('https://html.duckduckgo.com/html/')) {
+                const q = new URL(url).searchParams.get('q') ?? '';
+                const serp = `<div class="result web-result"><h2 class="result__title"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fguide.example%2Fpage">${q}</a></h2><a class="result__snippet">${q}</a></div>`;
+                return htmlResponse(`<!DOCTYPE html><html><body><div id="links">${serp}</div></body></html>`, url);
+            }
+            return htmlResponse(page, url);
+        });
+
+        const [en] = await __webSearchInternal.performSearch({ query: 'raft leader election timeout', max_results: 1, include_markdown: false });
+        expect(en.summary).toBe('The Raft protocol elects a leader with randomized election timeouts between 150 and 300 ms.');
+
+        const [zh] = await __webSearchInternal.performSearch({ query: '北京天气', max_results: 1, include_markdown: false });
+        expect(zh.summary).toContain('晴转多云');
+        expect(zh.summary).not.toContain('newsletter');
+
+        // No passage shares a term with the query: the opening sentences, as before.
+        const [none] = await __webSearchInternal.performSearch({ query: 'quantum chromodynamics', max_results: 1, include_markdown: false });
+        expect(none.summary).toMatch(/^Welcome to our site\./);
+    });
+
     it('keeps a result whose page cannot be fetched, with the error', async () => {
         fetchMock.mockImplementation(async (url: string) => {
             if (url.startsWith('https://html.duckduckgo.com/html/')) return htmlResponse(DDG_SERP, url);

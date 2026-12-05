@@ -12,6 +12,7 @@ import (
 	"errors"
 	"log"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -358,7 +359,7 @@ func (ws *webSearcher) perform(ctx context.Context, query string, allowedIn, blo
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			enriched[i], errs[i] = ws.visit(ctx, r)
+			enriched[i], errs[i] = ws.visit(ctx, query, r)
 		}()
 	}
 	wg.Wait()
@@ -788,7 +789,7 @@ var (
 
 // visit is visitAndExtractHttp: a page's own failure becomes the result's
 // error; only errNativeFallback (or the turn's stop) is returned as err.
-func (ws *webSearcher) visit(ctx context.Context, r serpResult) (*jsjson.Object, error) {
+func (ws *webSearcher) visit(ctx context.Context, query string, r serpResult) (*jsjson.Object, error) {
 	if isGoogleGotoURL(r.url) {
 		// A /goto link that did not resolve: a visit would only spend
 		// another redirect and read Google's "Verifying your request" page.
@@ -805,7 +806,7 @@ func (ws *webSearcher) visit(ctx context.Context, r serpResult) (*jsjson.Object,
 		return nil, err
 	}
 	if ct != "" && !strings.Contains(strings.ToLower(ct), "html") {
-		return enrichFromMarkdown(r, htmlmd.JSTrim(page), nil)
+		return enrichFromMarkdown(r, query, htmlmd.JSTrim(page), nil)
 	}
 	doc := htmlmd.Parse(page)
 	d := &domDoc{root: doc}
@@ -833,7 +834,7 @@ func (ws *webSearcher) visit(ctx context.Context, r serpResult) (*jsjson.Object,
 		return nil, errNativeFallback
 	}
 	title := htmlmd.Title(doc)
-	return enrichFromMarkdown(r, md, &title)
+	return enrichFromMarkdown(r, query, md, &title)
 }
 
 var jsS = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
@@ -942,6 +943,79 @@ func buildSummary(markdown string) (*string, bool) {
 	return &s, ok
 }
 
+const (
+	excerptMaxChars        = 1200
+	excerptMinPassageChars = 30
+)
+
+// buildExcerpt is buildExcerpt: the page's passages that share the most terms
+// with the query, in page order, up to excerptMaxChars (UTF-16 units). nil
+// when no passage matches; ok false when JS semantics cannot be vouched for.
+func buildExcerpt(markdown, query string) (*string, bool) {
+	terms, ok := queryTerms(query)
+	if !ok {
+		return nil, false
+	}
+	if len(terms) == 0 {
+		return nil, true
+	}
+	type passage struct {
+		text         string
+		index, score int
+	}
+	var scored []passage
+	for i, line := range newlinesRe.Split(markdown, -1) {
+		text := jsCollapse(mdLinkRe.ReplaceAllString(line, "$1"))
+		lower, ok := serpLower(text)
+		if !ok {
+			return nil, false
+		}
+		score := 0
+		for _, t := range terms {
+			if strings.Contains(lower, t) {
+				score++
+			}
+		}
+		if score > 0 && htmlmd.UTF16Len(text) >= excerptMinPassageChars {
+			scored = append(scored, passage{text, i, score})
+		}
+	}
+	sort.SliceStable(scored, func(a, b int) bool {
+		if scored[a].score != scored[b].score {
+			return scored[a].score > scored[b].score
+		}
+		return scored[a].index < scored[b].index
+	})
+	var picked []passage
+	used := 0
+	for _, p := range scored {
+		room := excerptMaxChars - used
+		if room < 80 {
+			break
+		}
+		text := p.text
+		if n := htmlmd.UTF16Len(text); n > room {
+			pre, ok := htmlmd.UTF16Prefix(text, room-1)
+			if !ok {
+				return nil, false
+			}
+			text = pre + "…"
+		}
+		picked = append(picked, passage{text: text, index: p.index})
+		used += htmlmd.UTF16Len(text) + 1
+	}
+	if len(picked) == 0 {
+		return nil, true
+	}
+	sort.SliceStable(picked, func(a, b int) bool { return picked[a].index < picked[b].index })
+	parts := make([]string, len(picked))
+	for i, p := range picked {
+		parts[i] = p.text
+	}
+	s := strings.Join(parts, "\n")
+	return &s, true
+}
+
 func jsWordCount(s string) int {
 	n := 0
 	for _, f := range strings.FieldsFunc(s, htmlmd.IsJSSpace) {
@@ -953,7 +1027,7 @@ func jsWordCount(s string) int {
 }
 
 // enrichFromMarkdown is webSearch.ts's.
-func enrichFromMarkdown(r serpResult, markdown string, pageTitle *string) (*jsjson.Object, error) {
+func enrichFromMarkdown(r serpResult, query, markdown string, pageTitle *string) (*jsjson.Object, error) {
 	if hasJSFoldOutlier(markdown) {
 		return nil, errNativeFallback
 	}
@@ -996,9 +1070,14 @@ func enrichFromMarkdown(r serpResult, markdown string, pageTitle *string) (*jsjs
 	if !ok {
 		return nil, errNativeFallback
 	}
-	summary, ok := buildSummary(summaryInput)
+	summary, ok := buildExcerpt(limited, query)
 	if !ok {
 		return nil, errNativeFallback
+	}
+	if summary == nil {
+		if summary, ok = buildSummary(summaryInput); !ok {
+			return nil, errNativeFallback
+		}
 	}
 	o := jsjson.NewObject()
 	o.Set("title", title)

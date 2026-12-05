@@ -90,7 +90,7 @@ func TestGoogleViaHost(t *testing.T) {
 		t.Fatalf("snippet = %v", got[0].snippet)
 	}
 	// and is not visited: that would only read the verification page.
-	o, err := ws.visit(context.Background(), got[2])
+	o, err := ws.visit(context.Background(), "s16", got[2])
 	if err != nil || httpCalls != 0 {
 		t.Fatalf("visit of an unresolved /goto: err %v, http calls %d", err, httpCalls)
 	}
