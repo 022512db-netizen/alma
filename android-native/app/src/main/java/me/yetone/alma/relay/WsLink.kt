@@ -143,9 +143,13 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
     companion object {
         /** ALPN offered on the relay's TLS: http/1.1, then names no server
          *  knows, enough of them to take the ClientHello past one TCP
-         *  segment's worth (1460 bytes at the most) with room to spare. */
+         *  segment's worth (1460 bytes at the most) with room to spare.
+         *  Each name stays at 127 bytes or less: Conscrypt reads a name's
+         *  length byte as signed, so a 230-byte name came back as -26 and
+         *  failed every handshake, the official relay's too (Discord:
+         *  starryard, Android 6.58/6.59). */
         val PADDED_ALPN: Array<String> = arrayOf("http/1.1") +
-            (1..6).map { i -> "x-alma-pad-$i-".padEnd(230, 'p') }
+            (1..12).map { i -> "x-alma-pad-$i-".padEnd(120, 'p') }
 
         /** Bytes the ALPN extension adds to the hello: its header, the list
          *  length, and each name's length byte and bytes. */
