@@ -40,7 +40,24 @@ describe('buildFileTree', () => {
 
             const full = await buildFileTree(root);
             expect(full[0].children).toHaveLength(10);
-            expect(full[2].children?.map(n => n.path)).toEqual([path.join('c', 'last.txt')]);
+            expect(full[2].children?.map(n => n.path)).toEqual(['c/last.txt']);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    // Clients find a folder by `parent.path + '/'`; Windows' path.join gave
+    // `src\lib`, and every folder below the top level opened empty.
+    it('joins nested paths with forward slashes on every OS', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filetree-'));
+        try {
+            fs.mkdirSync(path.join(root, 'src', 'lib'), { recursive: true });
+            fs.writeFileSync(path.join(root, 'src', 'lib', 'a.ts'), '');
+            const tree = await buildFileTree(root);
+            const src = tree.find(n => n.name === 'src');
+            const lib = src?.children?.find(n => n.name === 'lib');
+            expect(lib?.path).toBe('src/lib');
+            expect(lib?.children?.map(n => n.path)).toEqual(['src/lib/a.ts']);
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }

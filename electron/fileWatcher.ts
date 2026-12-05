@@ -481,7 +481,11 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
                     continue;
                 }
 
-                const entryRelativePath = path.join(dir.relativePath, entry.name);
+                // Forward slashes on every OS, like the watcher's change events
+                // and the remote daemon's tree: clients find a node by
+                // `parent.path + '/'`, so a Windows `src\lib` made every folder
+                // below the top level open empty (X: @LinChristi58144).
+                const entryRelativePath = dir.relativePath ? `${dir.relativePath}/${entry.name}` : entry.name;
 
                 if (entry.isDirectory()) {
                     left--;
