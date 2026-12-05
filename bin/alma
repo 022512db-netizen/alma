@@ -245,6 +245,54 @@ function formatDate(d) {
     return new Date(d).toLocaleString();
 }
 
+// exportThreadMarkdown is a thread as Markdown, as the desktop's Export
+// writes it (desktop-native ex_thread_export.go): "## You" / "## Assistant"
+// turns; full adds thinking (folded) and tool calls with input and output.
+function exportThreadMarkdown(thread, full) {
+    const fence = (text, lang = '') => {
+        const runs = text.match(/`+/g) || [];
+        const n = Math.max(3, ...runs.map(r => r.length + 1));
+        const f = '`'.repeat(n);
+        return `${f}${lang}\n${text}\n${f}`;
+    };
+    const asText = v => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 2)).trim();
+    const part = p => {
+        if (p.type === 'text') return (p.text || '').trim();
+        if (!full) return '';
+        if (p.type === 'reasoning') {
+            const t = (p.text || '').trim();
+            return t ? `<details>\n<summary>Thinking</summary>\n\n${t}\n\n</details>` : '';
+        }
+        if (p.type === 'file') {
+            const name = p.filename || p.mediaType || 'file';
+            return /^https?:\/\//.test(p.url || '') ? `[${name}](${p.url})` : `File: ${name}`;
+        }
+        if (p.type === 'dynamic-tool' || (p.type || '').startsWith('tool-')) {
+            let s = `**Tool: ${p.toolName || p.type.slice(5)}**`;
+            const input = asText(p.input);
+            if (input) s += `\n\n${fence(input, 'json')}`;
+            let out = p.errorText || asText(p.output);
+            if (out) {
+                if (out.length > 8000) out = `${out.slice(0, 8000)}\n… (${out.length - 8000} more characters)`;
+                s += `\n\n${p.errorText ? 'Error' : 'Output'}:\n\n${fence(out)}`;
+            }
+            return s;
+        }
+        return '';
+    };
+    const title = (thread.title || '').trim();
+    let out = title ? `# ${title}\n` : '';
+    for (const m of thread.messages || []) {
+        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+        if (!msg || msg.role === 'system') continue;
+        const body = (msg.parts || []).map(part).filter(Boolean);
+        if (!body.length) continue;
+        if (out) out += '\n';
+        out += `## ${msg.role === 'user' ? 'You' : 'Assistant'}\n\n${body.join('\n\n')}\n`;
+    }
+    return out;
+}
+
 function truncate(str, len = 60) {
     if (!str) return '';
     return str.length > len ? str.slice(0, len - 1) + '…' : str;
@@ -645,6 +693,8 @@ Usage:
   alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
   alma thread compact <id>             Compact a thread's context
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
+  alma thread export <id> [--format md|full|json] [-o file]  Whole conversation as Markdown (full: with
+                                       thinking and tool calls) or JSON; stdout unless -o
   alma thread notify <id> [--no-context] <text>  Add a visible notice to a thread without running the model
                                        (the model reads it next turn as a separate notice; --no-context: never)
   alma thread send <id> [--model m] <prompt>  Run a prompt in another thread as if the user typed it (returns at once)
@@ -1587,6 +1637,28 @@ Environment:
             const result = await api('POST', `/api/threads/${id}/compact`);
             console.log(`✅ Compacted thread: ${id}`);
             if (result && typeof result === 'object') prettyPrint(result);
+            return;
+        }
+
+        if (subcmd === 'export') {
+            // The thread menu's Export, for scripts (Discord: flydreamu2).
+            const id = args[2];
+            const fi = args.indexOf('--format');
+            const format = fi >= 0 ? args[fi + 1] : 'md';
+            const oi = Math.max(args.indexOf('-o'), args.indexOf('--output'));
+            const out = oi >= 0 ? args[oi + 1] : '';
+            if (!id || id.startsWith('-') || !['md', 'full', 'json'].includes(format) || (oi >= 0 && !out)) {
+                console.error('Usage: alma thread export <id> [--format md|full|json] [-o file]');
+                process.exit(1);
+            }
+            const thread = await api('GET', `/api/threads/${encodeURIComponent(id)}`);
+            const text = format === 'json' ? JSON.stringify(thread, null, 2) + '\n' : exportThreadMarkdown(thread, format === 'full');
+            if (out) {
+                _fs.writeFileSync(out, text);
+                console.error(`Wrote ${out}`);
+            } else {
+                process.stdout.write(text);
+            }
             return;
         }
 

@@ -174,7 +174,8 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()
 			}
-			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy")) // ux37_copy_thread.go
+			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy"))            // ux37_copy_thread.go
+			sub("export", apIDownload, i18n.T("sidebar.contextMenu.export", "Export")) // ex_thread_export.go
 			if !sbIsCron(t) && item("share", luShare2, p.Foreground, i18n.T("sidebar.contextMenu.shareAsImage", "Share as image…"), p.Foreground) {
 				a.ux46Share(t) // ux46_share_item.go
 				close()
@@ -412,6 +413,8 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			a.persPastSub(c, p, fs, close) // d6_persona.go
 		case "copy":
 			a.ux37SubMenu(c, p, t, fs, close)
+		case "export":
+			a.exSubMenu(c, p, t, fs, close)
 		case "move", "bmove": // sidebar_move.go
 			ids, cur := []string{t.ID}, a.mvCurrent(t)
 			if s.subOpen == "bmove" {
