@@ -890,8 +890,25 @@ func (a *App) chModelField(c *ui.Context, p *theme.Palette, st *chState, section
 	ui.Column(c).Gap(sgIconX).Children(func() {
 		chIconLabel(c, p, siChCpu, 16, label)
 		sDesc(c, p, desc, 0)
-		a.chModelCombo(c, p, st, section, ph, "Search models...", "No model found.")
+		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Children(func() {
+			a.chModelCombo(c, p, st, section, ph, "Search models...", "No model found.")
+			a.chEffortSelect(c, p, section)
+		})
 	})
+}
+
+// chEffortSelect is the channel's thinking effort, beside its model as the
+// composer's effort chip sits beside the model: empty keeps each thread's
+// own (Discord: SleepyJoe). The server reads it (channel-effort.ts).
+func (a *App) chEffortSelect(c *ui.Context, p *theme.Palette, section string) {
+	s := &a.sw
+	opts := []selOpt{{"", i18n.T("settings.channelEffort.default", "Default effort")}}
+	for _, e := range cmpEffortOrder {
+		opts = append(opts, selOpt{e, cmpEffortLabel[e]})
+	}
+	if v, ok := a.provFitSelect(c, p, "ch-effort-"+section, s.str(section+".reasoningEffort"), opts); ok {
+		chUpdate(s, section, "reasoningEffort", v)
+	}
 }
 
 // chModelCombo is PromptInputModelCombobox with showLabel: a ghost

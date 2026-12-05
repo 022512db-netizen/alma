@@ -148,6 +148,7 @@ import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
+import { channelReasoningEffort } from './channels/channel-effort';
 import * as sherpaTts from './tts/sherpa/engine';
 import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, engineOverride, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
 import { cancelInstall, installEngine, installState, removeEngine } from './tts/mlx/install';
@@ -21215,7 +21216,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     replaceMessageId,
                     regenerate: regenerate === true,
                     toolKeys: sendTools,
-                    reasoningEffort,
+                    // A channel's turn (Telegram, Feishu, Discord…) takes the
+                    // channel's own effort setting when the bridge sent none.
+                    reasoningEffort: reasoningEffort ?? channelReasoningEffort(source, () => JSON.parse(databaseService.getSettings()?.settingsData ?? 'null')),
                     fastMode: typeof fastMode === 'boolean' ? fastMode : undefined,
                     enabledMCPServerIds: sendMCPServerIds,
                     sourceClient,
