@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Alma's notification chime: two soft glass-bell notes rising a fifth
-// (E5 → B5) over a short, airy room. Rendered here once to a 16-bit WAV
-// that every client plays as it is, so the sound is the same everywhere:
+// Alma's notification chime: two short, near-pure sine notes rising a fifth
+// (E5 → B5), gone in under half a second — light and quick, no ring-out
+// (the first version was a 1.3s glass bell in a small room, and read as
+// long and dated). Rendered here once to a 16-bit WAV that every client
+// plays as it is, so the sound is the same everywhere:
 //
 //   desktop-native/internal/app/alma_chime.wav          (the card, Linux)
 //   ios-native/Alma/Resources/alma-chime.wav             (APNs `sound`)
@@ -15,20 +17,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RATE = 48000;
-const LENGTH = 1.3; // seconds, tail included
+const LENGTH = 0.45; // seconds, tail included
 const n = Math.round(RATE * LENGTH);
-const dry = new Float64Array(n);
+const mix = new Float64Array(n);
 
-// A note is a few partials of a struck glass bar: the fundamental with a
-// copy 3 cents sharp (a slow shimmer), a weak octave and twelfth that fade
-// first, and a high inharmonic "tine" that is only the strike.
+// A note is a sine with a faint, quicker octave on top, so the strike has
+// a little edge, then a fast exponential decay.
 const PARTIALS = [
     // ratio, gain, decay time constant (s), attack (s)
-    [1.0, 1.0, 0.42, 0.005],
-    [Math.pow(2, 3 / 1200), 0.3, 0.46, 0.006],
-    [2.0, 0.2, 0.2, 0.003],
-    [3.0, 0.06, 0.11, 0.002],
-    [5.4, 0.03, 0.025, 0.001],
+    [1.0, 1.0, 0.07, 0.004],
+    [2.0, 0.07, 0.03, 0.002],
 ];
 
 function note(freq, at, gain, sustain) {
@@ -41,54 +39,16 @@ function note(freq, at, gain, sustain) {
             const t = (i - start) / RATE;
             const rise = t < attack ? 0.5 - 0.5 * Math.cos((Math.PI * t) / attack) : 1;
             const env = rise * Math.exp(-t / (tau * sustain));
-            dry[i] += gain * g * env * Math.sin(2 * Math.PI * f * t);
+            mix[i] += gain * g * env * Math.sin(2 * Math.PI * f * t);
         }
     }
 }
 
 note(659.26, 0.0, 0.85, 1.0); // E5
-note(987.77, 0.11, 1.0, 1.3); // B5, rings a little longer: the resolve
+note(987.77, 0.07, 1.0, 1.3); // B5, a little longer: the resolve
 
-// A small room (Schroeder: four damped combs into two allpasses), mixed
-// low, so the notes bloom instead of stopping dead.
-function room(input) {
-    const pre = Math.round(0.012 * RATE);
-    const rt60 = 0.75;
-    const combs = [29.7, 37.1, 41.1, 43.7].map((ms) => {
-        const d = Math.round((ms / 1000) * RATE);
-        return { buf: new Float64Array(d), i: 0, g: Math.pow(10, (-3 * d) / RATE / rt60), lp: 0 };
-    });
-    const allpasses = [5.0, 1.7].map((ms) => ({ buf: new Float64Array(Math.round((ms / 1000) * RATE)), i: 0 }));
-    const out = new Float64Array(input.length);
-    for (let s = 0; s < input.length; s++) {
-        const x = s >= pre ? input[s - pre] : 0;
-        let y = 0;
-        for (const c of combs) {
-            const v = c.buf[c.i];
-            c.lp = v * 0.65 + c.lp * 0.35; // damping: the tail darkens
-            c.buf[c.i] = x + c.lp * c.g;
-            c.i = (c.i + 1) % c.buf.length;
-            y += v;
-        }
-        y *= 0.25;
-        for (const a of allpasses) {
-            const v = a.buf[a.i];
-            const w = y + v * 0.7;
-            a.buf[a.i] = w;
-            a.i = (a.i + 1) % a.buf.length;
-            y = v - w * 0.7;
-        }
-        out[s] = y;
-    }
-    return out;
-}
-
-const wet = room(dry);
-const mix = new Float64Array(n);
-for (let i = 0; i < n; i++) mix[i] = dry[i] + 0.22 * wet[i];
-
-// The last 150ms fade to silence, then the peak is set to −1 dBFS.
-const fade = Math.round(0.15 * RATE);
+// The last 60ms fade to silence, then the peak is set to −1 dBFS.
+const fade = Math.round(0.06 * RATE);
 for (let i = 0; i < fade; i++) mix[n - fade + i] *= 0.5 + 0.5 * Math.cos((Math.PI * i) / fade);
 let peak = 0;
 for (const v of mix) peak = Math.max(peak, Math.abs(v));

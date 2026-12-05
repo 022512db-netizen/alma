@@ -9,7 +9,7 @@ import (
 // it decodes, and plays at the card's volume.
 func TestQwNtChimeDecodes(t *testing.T) {
 	pcm, rate := qwNtChimePCM(qwNtChimeWAV, qwNtChimeVolume)
-	if rate != 48000 || len(pcm) < rate || len(pcm) > 2*rate {
+	if rate != 48000 || len(pcm) < rate/4 || len(pcm) > rate {
 		t.Fatalf("rate %d, %d samples", rate, len(pcm))
 	}
 	peak := 0.0

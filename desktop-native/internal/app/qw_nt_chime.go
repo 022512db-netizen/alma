@@ -9,9 +9,9 @@ import (
 )
 
 // The notification chime is Alma's own sound, the same file the phones
-// ring with (design-assets/notification-chime/gen.mjs renders it: two glass
-// bell notes rising E5 → B5). It is a 16-bit mono PCM WAV, decoded once and
-// replayed.
+// ring with (design-assets/notification-chime/gen.mjs renders it: two short
+// sine notes rising E5 → B5, under half a second). It is a 16-bit mono PCM
+// WAV, decoded once and replayed.
 
 //go:embed alma_chime.wav
 var qwNtChimeWAV []byte
