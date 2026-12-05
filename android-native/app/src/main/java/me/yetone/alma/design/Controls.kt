@@ -33,7 +33,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -162,6 +166,11 @@ class SwipeAction(val title: String, val symbol: String, val color: Color, val a
  * as far across as down. Anything steeper, or anything the list starts
  * scrolling first, stays a scroll, so a slightly slanted flick through the
  * list no longer opens Delete or Favorite (Discord: SleepyJoe).
+ *
+ * A drag that starts in a screen edge's back-gesture strip belongs to the
+ * system: swiping in from the left edge to go back used to pull Favorite
+ * open on the row under the finger as well (Discord: SleepyJoe). Only a drag
+ * that starts inside the row, away from both edges, reveals its buttons.
  */
 @Composable
 fun SwipeRow(
@@ -178,6 +187,11 @@ fun SwipeRow(
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var width by remember { mutableIntStateOf(1) }
+    var rowLeft by remember { mutableFloatStateOf(0f) }
+    val edges = WindowInsets.systemGestures
+    val layoutDirection = LocalLayoutDirection.current
+    val view = LocalView.current
+    val minEdge = with(density) { 24.dp.toPx() }
     val maxLead = button * leading.size
     val maxTrail = button * trailing.size
     fun settle(v: Float) = scope.launch {
@@ -192,7 +206,7 @@ fun SwipeRow(
         }
         offset.animateTo(target, Motion.snappy())
     }
-    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width }.clip(RoundedCornerShape(0.dp))) {
+    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width }.onGloballyPositioned { rowLeft = it.positionInWindow().x }.clip(RoundedCornerShape(0.dp))) {
         val o = offset.value
         if (o > 0) Row(Modifier.matchParentSize()) {
             leading.forEach { a ->
@@ -218,6 +232,13 @@ fun SwipeRow(
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // A closed row leaves edge drags to the system's back gesture.
+                        if (offset.value == 0f && startsInBackEdge(
+                                x = rowLeft + offset.value + down.position.x,
+                                windowWidth = view.rootView.width.toFloat(),
+                                leftEdge = maxOf(edges.getLeft(this, layoutDirection).toFloat(), minEdge),
+                                rightEdge = maxOf(edges.getRight(this, layoutDirection).toFloat(), minEdge),
+                            )) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         var dx = 0f
@@ -247,6 +268,10 @@ fun SwipeRow(
         ) { content() }
     }
 }
+
+/** Whether a touch at window x lands in the left or right back-gesture strip. */
+internal fun startsInBackEdge(x: Float, windowWidth: Float, leftEdge: Float, rightEdge: Float): Boolean =
+    x < leftEdge || (windowWidth > 0f && x > windowWidth - rightEdge)
 
 @Composable
 private fun SwipeLabel(a: SwipeAction) {
