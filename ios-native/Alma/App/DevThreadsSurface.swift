@@ -139,19 +139,27 @@ struct DevThreadsSurface: View {
         // fences with `<id>` in them, typed on Windows (CRLF line ends) and
         // on a Mac (Discord: Taichi94).
         let crlf = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_CODE"] == "crlf"
+        // ALMA_DEV_THREADS_TALL=<lines>: the last message sent is that many
+        // numbered lines (a terminal's output pasted in), one tall bubble;
+        // ALMA_DEV_THREADS_TALL_REPLY=1: the last reply is that paragraph.
+        let tallLines = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TALL"].flatMap(Int.init) ?? 0
+        let tall = (1...max(1, tallLines)).map { "\($0). 每次开机检查启动顺序，没人连 SSH，GPU 没有程序在跑，CPU 也闲" }.joined(separator: "\n")
+        let tallReply = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TALL_REPLY"] == "1"
         let report = (1...6).map { n in "第\(n)段：" + String(repeating: "这次运行脚本时，工具参数在流式接收阶段持续了将近十五分钟，参数里反复出现同一个词，最后连接被中断并由收尾流程标记为错误。", count: n == 3 ? 9 : 2) }
             .joined(separator: "\n\n")
         let rows: [JSONValue] = (0..<8).flatMap { i -> [JSONValue] in
             let at = iso(Double(8 - i) * 5)
             return [
                 ["id": .string("u\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "user", "parts": [
-                    ["type": "text", "text": .string(i == 7 && crlf ? "Sent from Windows:\r\n```\r\nGET /api/threads/<id>\r\nDELETE /api/messages/<id>\r\n```"
+                    ["type": "text", "text": .string(i == 7 && tallLines > 0 && !tallReply ? tall
+                        : i == 7 && crlf ? "Sent from Windows:\r\n```\r\nGET /api/threads/<id>\r\nDELETE /api/messages/<id>\r\n```"
                         : i == 6 && crlf ? "Sent from a Mac:\n```\nPOST /api/threads/<id>/messages\n```"
                         : i == 7 && typed ? "```\nhello world!\n```\n`hello world!`\nWhat is these?"
                         : i % 2 == 0 ? "Why did the archive fail on CI this morning?" : "Can you retry it with the cache cleared?")],
                 ]]],
                 ["id": .string("a\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "assistant", "parts": [
-                    ["type": "text", "text": .string(i == 7 && crlf
+                    ["type": "text", "text": .string(i == 7 && tallLines > 0 && tallReply ? tall
+                        : i == 7 && crlf
                         ? "```\r\nDELETE /api/runs/<id>\r\n```\r\n\r\n| Run | State |\r\n| --- | --- |\r\n| <id> | finished |\r\n\r\nThe reply, CRLF:\r\n\r\n```\r\nPUT /api/threads/<id>\r\n```\r\n\r\nThe reply, LF:\n\n```\nPATCH /api/threads/<id>\n```"
                         : i == 7 && typed
                         ? "Those are Markdown code formatting~\n\nThe triple backticks make a **code block**:\n\n```\nhello world!\n```\n\nThe single backticks make **inline code**, like this: `hello world!`"

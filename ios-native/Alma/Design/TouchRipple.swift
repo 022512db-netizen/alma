@@ -279,9 +279,24 @@ private struct TouchRippleSurface: View {
     }
 }
 
+/// How tall a line may be and still draw through a layer effect. The effect
+/// renders the line into one GPU texture, whose side is capped in pixels
+/// (8192): past it the line drew blank, its text gone and only the water's
+/// smear left (X: @Simonli0618, a pasted terminal output). Counted in pixels
+/// with the sampling margin, so on a 3x screen the limit is ~2700pt.
+enum RippleLeafLimit {
+    static let pixels: CGFloat = 8192
+
+    static func fits(_ frame: CGRect, scale: CGFloat, margin: CGFloat) -> Bool {
+        let s = max(scale, 1)
+        return (frame.height + 2 * margin) * s < pixels && (frame.width + 2 * margin) * s < pixels
+    }
+}
+
 /// Text the finger's wake bends (applied by `sendRippleLeaf()`).
 struct TouchRippleLeaf: ViewModifier {
     @Environment(\.touchRipples) private var ripples
+    @Environment(\.displayScale) private var scale
 
     func body(content: Content) -> some View {
         // Read here, so only the leaves redraw on each tick, never the chat.
@@ -291,10 +306,11 @@ struct TouchRippleLeaf: ViewModifier {
         #if DEBUG
         let _ = heights.map { _ in Self.devBodies += 1 }
         #endif
+        let scale = scale
         content.visualEffect { line, proxy in
             let frame = proxy.frame(in: .global)
             // Past a GPU texture's side the text would draw blank.
-            let on = heights != nil && frame.height < 4000
+            let on = heights != nil && RippleLeafLimit.fits(frame, scale: scale, margin: TouchRipples.maxShift)
             return line.layerEffect(
                 ShaderLibrary.touchRipple(.float2(frame.origin), .float(TouchRipples.cell), .float2(grid),
                                           .image(heights ?? TouchRippleLeaf.still)),

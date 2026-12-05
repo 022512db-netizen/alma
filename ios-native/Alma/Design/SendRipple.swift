@@ -187,15 +187,31 @@ private struct SendRippleLeaf: ViewModifier {
     let selectable: Bool
     @Environment(\.sendRipple) private var ripple
     @Environment(\.sendRippleLeaves) private var leaves
+    @Environment(\.displayScale) private var scale
     @PlainEffects private var plain
+    /// Too tall for one GPU texture (RippleLeafLimit): no effect at all.
+    @State private var tall = false
+
+    func body(content: Content) -> some View {
+        let scale = scale
+        lines(content)
+            // The effects even switched off drew a line this tall blank (a
+            // paste of a terminal's output: X: @Simonli0618), so past the
+            // limit the line goes without them, a branch taken by its size
+            // alone: never on a send, and the effects change no size.
+            .onGeometryChange(for: Bool.self) { proxy in
+                !RippleLeafLimit.fits(CGRect(origin: .zero, size: proxy.size), scale: scale, margin: CGFloat(SendRipple.amplitude))
+            } action: { tall = $0 }
+    }
 
     @ViewBuilder
-    func body(content: Content) -> some View {
+    private func lines(_ content: Content) -> some View {
         // Whether it ripples is the row's for good (never a branch taken on
         // a send, which would rebuild the text): off is no effect at all.
-        if leaves && !plain {
+        if leaves && !plain && !tall {
             let origin = ripple.origin
             let idle = ripple.id == 0
+            let scale = scale
             content
                 .textSelection(.disabled)
                 // A finger on the chat stirs the water here too (TouchRipple.swift).
@@ -207,7 +223,7 @@ private struct SendRippleLeaf: ViewModifier {
                         let gap = hypot(max(0, abs(origin.x - frame.midX) - frame.width / 2),
                                         max(0, abs(origin.y - frame.midY) - frame.height / 2))
                         // Past a GPU texture's side the text would draw blank.
-                        let on = !idle && time > 0 && time < SendRipple.duration && frame.height < 4000 && gap < reach
+                        let on = !idle && time > 0 && time < SendRipple.duration && RippleLeafLimit.fits(frame, scale: scale, margin: CGFloat(SendRipple.amplitude)) && gap < reach
                         return line.layerEffect(
                             ShaderLibrary.sendRipple(.float2(origin.x - frame.minX, origin.y - frame.minY), .float(time),
                                                      .float(SendRipple.amplitude), .float(SendRipple.frequency),
