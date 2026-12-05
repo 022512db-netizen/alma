@@ -17,6 +17,8 @@ struct Routine: Identifiable, Equatable, Sendable {
     var lastRunAt: Date?
     var lastRunResult: String?
     var runCount: Int
+    /// Alma's own "Check in" routine for the main conversation.
+    var checkIn: Bool
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -30,6 +32,7 @@ struct Routine: Identifiable, Equatable, Sendable {
         lastRunAt = j["lastRunAt"]?.string.flatMap(PersonalDates.parse)
         lastRunResult = j["lastRunResult"]?.string
         runCount = j["runCount"]?.int ?? 0
+        checkIn = j["payload"]?["personalCheckIn"]?.bool ?? false
     }
 }
 

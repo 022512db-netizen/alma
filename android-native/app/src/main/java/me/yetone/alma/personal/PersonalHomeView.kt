@@ -381,6 +381,33 @@ internal fun PersonalHeader(
     setTab: (PersonalTab) -> Unit,
     columnButton: Boolean,
 ) {
+    val scope = rememberCoroutineScope()
+    var lastPat by remember { mutableLongStateOf(0L) }
+    /**
+     * A double tap on her face: she checks in now, the same turn as her
+     * "Check in" routine (Discord: Alex, "在主页双击 alma 的头像可以触发一次
+     * check in"). One at a time: taps while one is starting only get the face.
+     */
+    fun pat() {
+        val now = System.currentTimeMillis()
+        if (now - lastPat < 15_000) return
+        val api = app.api ?: return
+        if (!app.status.isOnline || threadId?.let { PersonalThread.model(app, it).isGenerating } == true) return
+        lastPat = now
+        scope.launch {
+            // Check-ins switched off: no routine to run, a pat is just a pat.
+            val job = try { api.routines().firstOrNull { it.checkIn } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+                ?: return@launch
+            try {
+                api.runRoutineNow(job.id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                lastPat = 0L
+                Haptics.notify(Haptics.Notify.Warning)
+            }
+        }
+    }
     Box(
         Modifier.fillMaxWidth().height(PersonalHeaderHeight)
             .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp),
@@ -408,7 +435,7 @@ internal fun PersonalHeader(
         ) {
             val model = threadId?.let { PersonalThread.model(app, it) }
             Box {
-                MascotBadge(model, size = PersonalBadgeSize)
+                MascotBadge(model, size = PersonalBadgeSize, onPat = { pat() })
                 // Bottom left on her disc's top right rim, clear of her hair.
                 PersonalMurmurBubble(
                     active = model?.isGenerating ?: false,

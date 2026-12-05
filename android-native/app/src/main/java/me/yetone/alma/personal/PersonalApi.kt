@@ -27,6 +27,8 @@ data class Routine(
     /** A conversation's loop (/loop) rather than a cron routine: stopped and
      *  restarted through /api/threads/:id/loop. */
     val loop: ThreadLoop? = null,
+    /** Alma's own "Check in" routine for the main conversation. */
+    val checkIn: Boolean = false,
 ) {
     enum class Kind { At, Every, Cron }
 
@@ -44,6 +46,7 @@ data class Routine(
                 lastRunAt = Iso.parse(j["lastRunAt"]?.string),
                 lastRunResult = j["lastRunResult"]?.string,
                 runCount = j["runCount"]?.int ?: 0,
+                checkIn = j["payload"]?.get("personalCheckIn")?.bool ?: false,
             )
         }
     }

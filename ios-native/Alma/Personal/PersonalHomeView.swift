@@ -107,6 +107,7 @@ struct PersonalHomeView: View {
     @State private var runs = PersonalRunsModel()
     @State private var showRuns = false
     @State private var today = PersonalTodayModel()
+    @State private var lastPat: Date?
 
     var body: some View {
         ZStack {
@@ -374,6 +375,25 @@ struct PersonalHomeView: View {
         }
     }
 
+    /// A double tap on her face: she checks in now, the same turn as her
+    /// "Check in" routine (Discord: Alex, "在主页双击 alma 的头像可以触发一次
+    /// check in"). One at a time: taps while one is starting only get the face.
+    private func pat() {
+        if let lastPat, Date().timeIntervalSince(lastPat) < 15 { return }
+        guard app.status.isOnline, let api = app.api, !(threadId.map { PersonalThread.model(app, $0).isGenerating } ?? false) else { return }
+        lastPat = Date()
+        Task {
+            // Check-ins switched off: no routine to run, a pat is just a pat.
+            guard let job = try? await api.routines().first(where: { $0.checkIn }) else { return }
+            do {
+                try await api.runRoutineNow(job.id)
+            } catch {
+                lastPat = nil
+                Haptics.notify(.warning)
+            }
+        }
+    }
+
     private var runsButton: some View {
         PersonalRunsButton(runs: runs, show: $showRuns)
     }
@@ -433,7 +453,7 @@ struct PersonalHomeView: View {
             // her disc (over its last few points, clear of her face).
             VStack(spacing: -Self.switchTuck) {
                 let model = threadId.map { PersonalThread.model(app, $0) }
-                MascotBadge(model: model, size: Self.badge)
+                MascotBadge(model: model, size: Self.badge, onPat: pat)
                     .overlay(alignment: .topLeading) {
                         // Bottom left on her disc's top right rim, clear of her hair.
                         PersonalMurmurBubble(active: model?.isGenerating ?? false)

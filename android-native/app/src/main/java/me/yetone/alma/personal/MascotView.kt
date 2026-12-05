@@ -32,9 +32,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
@@ -294,6 +296,8 @@ fun MascotBadge(
     /** 72 over her conversation; small in the list's Alma row, where she
      *  acts out the same conversation. */
     size: androidx.compose.ui.unit.Dp = 96.dp,
+    /** A double tap on her ("拍一拍"): she reacts, and this runs. */
+    onPat: (() -> Unit)? = null,
 ) {
     val app = me.yetone.alma.app.LocalApp.current
     /**
@@ -427,7 +431,25 @@ fun MascotBadge(
     val disc = Theme.Personal.mascotDisc
     val fig = if (size >= 56.dp) size * (90f / 96f) else size * 0.98f
     val top = (size - fig) + size * 0.042f
-    Box(Modifier.size(size).clearAndSetSemantics { contentDescription = tag }) {
+    val pat: (() -> Unit)? = if (onPat != null && model != null) {
+        {
+            me.yetone.alma.support.Haptics.impact(me.yetone.alma.support.Haptics.Impact.Soft)
+            linger = null
+            show(MascotMood.Shy, 2.2)
+            onPat()
+        }
+    } else null
+    val patMod = if (pat == null) Modifier else Modifier.pointerInput(pat) {
+        detectTapGestures(onDoubleTap = { pat() })
+    }
+    Box(
+        Modifier.size(size).then(patMod).clearAndSetSemantics {
+            contentDescription = tag
+            if (pat != null) {
+                customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(me.yetone.alma.support.L10n.tr("Pat")) { pat(); true })
+            }
+        },
+    ) {
         Box(Modifier.matchParentSize().background(disc, CircleShape))
         MascotView(
             target, tick,

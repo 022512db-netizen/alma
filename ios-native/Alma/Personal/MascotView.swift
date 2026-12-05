@@ -203,6 +203,8 @@ struct MascotBadge: View {
     /// 72 over her conversation; small in the list's Alma row, where she
     /// acts out the same conversation.
     var size: CGFloat = 96
+    /// A double tap on her ("拍一拍"): she reacts, and this runs.
+    var onPat: (() -> Void)?
     @AppEnvironment private var app
     @PlainEffects private var plain
     @State private var mood: MascotMood = .idle
@@ -237,6 +239,12 @@ struct MascotBadge: View {
             .clipShape(Circle())
             .accessibilityElement()
             .accessibilityLabel(tag)
+            .modifier(PatGesture(enabled: onPat != nil && model != nil) {
+                Haptics.impact(.soft)
+                linger = nil
+                show(.shy, for: 2.2)
+                onPat?()
+            })
         .onChange(of: target) { _, now in mood = now }
         .onAppear { mood = target }
         .task(id: model?.streamTick) {
@@ -282,6 +290,22 @@ struct MascotBadge: View {
         }
         .onChange(of: model?.composerFocused ?? false) { _, now in if now { linger = nil } }
         .task(id: app.connectionGeneration) { await vitals.watch(app.api) }
+    }
+
+    /// Only where there is a pat to give: elsewhere a tap goes through.
+    private struct PatGesture: ViewModifier {
+        let enabled: Bool
+        let pat: () -> Void
+        func body(content: Content) -> some View {
+            if enabled {
+                content
+                    .contentShape(Circle())
+                    .onTapGesture(count: 2, perform: pat)
+                    .accessibilityAction(named: Text("Pat"), pat)
+            } else {
+                content
+            }
+        }
     }
 
     private func show(_ feeling: MascotMood, for seconds: Double) {
