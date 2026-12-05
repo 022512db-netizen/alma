@@ -151,6 +151,10 @@ func TestE2EMsgTools(t *testing.T) {
 		s.skill[id+"-a"].preview = true
 		rest()
 		sh("tools-skill-suggest-preview")
+		// No tool model to analyze with: a hint and the way to set one.
+		msgToolsEvent(a, "skill_extraction_progress", map[string]any{"threadId": id, "messageId": id + "-a", "stage": "no_tool_model", "message": ""})
+		rest()
+		sh("tools-skill-no-tool-model")
 		msgToolsEvent(a, "skill_extraction_progress", map[string]any{"threadId": id, "messageId": id + "-a", "stage": "done",
 			"message": "", "extractedSkill": map[string]any{"id": "sk1", "name": "header-typography", "description": "Audit and fix heading font weights across a React app.", "path": "~/.alma/skills/header-typography", "action": "created"}})
 		rest()

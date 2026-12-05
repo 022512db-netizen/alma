@@ -64,6 +64,13 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 	s := a.msgTools()
 	pr := s.skill[m.ID]
 	if pr == nil {
+		var noModel bool
+		if msgMeta(m, "skillExtractionNoToolModel", &noModel) && noModel {
+			pr = &msgSkillProgress{MessageID: m.ID, Stage: "no_tool_model"}
+			s.skill[m.ID] = pr
+		}
+	}
+	if pr == nil {
 		var sk msgExtractedSkill
 		if !msgMeta(m, "extractedSkill", &sk) || sk.Name == "" || sk.Dismissed {
 			return
@@ -77,6 +84,10 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 		s.typedAt[m.ID] = time.Time{} // persisted: no typewriter
 	}
 	if pr.dismissed || pr.Stage == "skipped" {
+		return
+	}
+	if pr.Stage == "no_tool_model" {
+		a.msgSkillNoToolModel(c, p, pr)
 		return
 	}
 	if pr.Stage == "suggested" && pr.Skill != nil {
@@ -253,5 +264,36 @@ func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message
 				}
 			})
 		})
+	})
+}
+
+// msgSkillNoToolModel: the skill analysis was due but there is no tool model
+// to run it with; said on the reply, with the way to set one, instead of a
+// silent skip (Discord: Taichi94).
+func (a *App) msgSkillNoToolModel(c *ui.Context, p *theme.Palette, pr *msgSkillProgress) {
+	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+		Radius(8.125).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.15)).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
+		ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Background(p.Muted).
+			Children(func() { ui.Icon(c, msgIcWand2).Size(13, 13).TextColor(p.MutedForeground) })
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3.25).Children(func() {
+			ui.Text(c, i18n.T("chat.skillExtraction.noToolModel", "No tool model is set, so this conversation wasn't checked for a reusable skill")).
+				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			label := i18n.T("chat.skillExtraction.setToolModel", "Set tool model")
+			b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
+			fg := p.MutedForeground
+			if b.Hovered() {
+				fg = p.Foreground
+			}
+			if b.Clicked() {
+				a.showSettings("general", "settings-general-tool-model")
+			}
+			b.Children(func() {
+				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
+				ui.Icon(c, msgIcArrowRight).Size(9.75, 9.75).TextColor(fg)
+			})
+		})
+		if (ghostIcon{w: 19.5, radius: radiusSm, icon: 11.375, fg: p.MutedForeground, hoverBg: p.Muted}).build(c, p, msgIcX, i18n.T("common.dismiss", "Dismiss")).Clicked() {
+			pr.dismissed = true
+		}
 	})
 }

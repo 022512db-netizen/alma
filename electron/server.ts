@@ -25076,6 +25076,23 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
             skillExtractionToolCallCount: totalToolCalls,
         };
 
+        // No tool model to analyze with: the reply says so (a hint linking to
+        // the setting) instead of the skip passing in silence (Discord:
+        // Taichi94). Stamped like an analysis, so the hint comes back only
+        // when the thread's tool calls double, as a re-analysis would.
+        if (!(await getEffectiveToolModel()).model) {
+            console.log('[SkillExtraction] No tool model available');
+            const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, {
+                ...analysisMetadata,
+                skillExtractionNoToolModel: true,
+            });
+            if (updatedMsg) {
+                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(updatedMsg)));
+            }
+            onProgress({ stage: 'no_tool_model', message: 'No tool model' });
+            return;
+        }
+
         try {
             // Build conversation summary with recency weighting
             const messages = dbMessages.map(m => m.message);

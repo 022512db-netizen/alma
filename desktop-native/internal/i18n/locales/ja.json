@@ -752,7 +752,9 @@
             "create": "スキルを作成",
             "update": "スキルを更新",
             "preview": "プレビュー",
-            "hidePreview": "閉じる"
+            "hidePreview": "閉じる",
+            "noToolModel": "ツールモデルが未設定のため、この会話からスキルを抽出できるか分析できませんでした",
+            "setToolModel": "ツールモデルを設定"
         },
         "herdrChat": {
             "started": "新しい herdr チャット",

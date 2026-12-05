@@ -305,6 +305,7 @@ export interface ChatMessageMetadata {
     skillExtractionAnalyzed?: boolean;
     skillExtractionAnalyzedAt?: string;
     skillExtractionToolCallCount?: number; // cumulative tool calls at time of analysis
+    skillExtractionNoToolModel?: boolean; // the analysis was due but no tool model is set: the reply says so
     extractedSkill?: {
         id: string;
         name: string;

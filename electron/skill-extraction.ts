@@ -37,7 +37,7 @@ export interface SuggestedSkill {
 }
 
 export interface SkillExtractionProgress {
-    stage: 'analyzing' | 'extracting' | 'saving' | 'done' | 'skipped' | 'suggested';
+    stage: 'analyzing' | 'extracting' | 'saving' | 'done' | 'skipped' | 'suggested' | 'no_tool_model';
     message: string;
     extractedSkill?: ExtractedSkill | SuggestedSkill;
 }

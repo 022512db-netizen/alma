@@ -784,7 +784,9 @@
             "create": "Create Skill",
             "update": "Update Skill",
             "preview": "Preview",
-            "hidePreview": "Hide"
+            "hidePreview": "Hide",
+            "noToolModel": "No tool model is set, so this conversation wasn't checked for a reusable skill",
+            "setToolModel": "Set tool model"
         },
         "herdrChat": {
             "started": "New herdr chat",
