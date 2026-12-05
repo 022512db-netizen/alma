@@ -679,6 +679,9 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 				}
 				if u != "" && u != "about:blank" {
 					t.url, t.loaded = u, u
+					if t.origin != "agent" {
+						bpHist.note(u, "", time.Now()) // bp_history.go
+					}
 				}
 				t.canBack, t.canFwd = back, fwd
 			})
@@ -688,7 +691,12 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 		pg.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
 			e.PreventDefault()
 			title := e.Title
-			a.update(func() { t.title = title })
+			a.update(func() {
+				t.title = title
+				if t.origin != "agent" {
+					bpHist.title(t.url, title)
+				}
+			})
 		}),
 		pg.OnWillNavigate(func(e *mygo.NavigateEvent) {
 			a.update(func() { t.loading = true })

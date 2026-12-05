@@ -436,11 +436,20 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 			addr.FillWidth()
 		}
 		addr.Children(func() {
-			ui.Box(c).Grow(1).MinWidth(0).Height(19.5).Children(func() {
+			box := ui.Box(c).Grow(1).MinWidth(0).Height(19.5)
+			go2 := ""
+			box.Children(func() {
 				in := ui.TextInputBase(c.Key("bp-addr"), &b.addr).Fill().Padding(0, 6.5, 0, 22.75).
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Radius(radiusMd).
 					Background(p.Muted.Alpha(0.5)).Border(1, ui.Color{}).
-					Placeholder(i18n.T("artifactsUi.addressPlaceholder", "Search or enter a URL")).PlaceholderColor(p.MutedForeground.Alpha(0.5))
+					Placeholder(i18n.T("artifactsUi.addressPlaceholder", "Search or enter a URL")).PlaceholderColor(p.MutedForeground.Alpha(0.5)).
+					OnTextKey(func(k ui.TextKey) bool { // bp_history.go: the recent pages
+						ok, u := a.bpHistoryKey(k)
+						if u != "" {
+							bpHist.pick = u // taken by the next frame
+						}
+						return ok
+					})
 				if b.addrFocus {
 					b.addrFocus = false
 					in.Focus()
@@ -450,6 +459,7 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 					// onFocus / the focusing mousedown: select().
 					in.SetTextSelection(0, utf8.RuneCountInString(b.addr))
 				}
+				a.bpHistoryTrack(t.id, b.addr, t.url, focused, focused && !b.addrFocused)
 				b.addrFocused = focused
 				if focused {
 					in.Background(p.Background).Border(1, p.Border)
@@ -459,6 +469,7 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 					if u := bpAddress(b.addr); u != "" {
 						w.claim(t)
 						b.addr, b.addrURL = u, u
+						bpHist.close(u)
 						a.bpNavigate(w, t, u)
 					}
 				}
@@ -477,6 +488,18 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 					ui.Icon(c, icon).Size(9.75, 9.75).Absolute().Left(6.5).Top(4.875).IgnoreInput(true).TextColor(ifg)
 				}
 			})
+			if u := a.bpHistoryList(c, p, box); u != "" {
+				go2 = u
+			}
+			if bpHist.pick != "" {
+				go2, bpHist.pick = bpHist.pick, ""
+			}
+			if go2 != "" {
+				w.claim(t)
+				b.addr, b.addrURL = go2, go2
+				bpHist.close(go2)
+				a.bpNavigate(w, t, go2)
+			}
 			if a.bpBtn(c, p, "bp-clip", bpIPaperclip, i18n.T("references.scratch.addPage", "Add the whole page as a reference"), hasPage, false) {
 				a.bpAddPage(t)
 			}
