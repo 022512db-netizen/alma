@@ -7,9 +7,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -154,6 +157,11 @@ class SwipeAction(val title: String, val symbol: String, val color: Color, val a
 /**
  * `.swipeActions`: drag a row sideways to reveal buttons; a long trailing
  * drag (allowsFullSwipe) fires the first trailing action.
+ *
+ * The row only takes a drag that is plainly sideways: 24dp across and twice
+ * as far across as down. Anything steeper, or anything the list starts
+ * scrolling first, stays a scroll, so a slightly slanted flick through the
+ * list no longer opens Delete or Favorite (Discord: SleepyJoe).
  */
 @Composable
 fun SwipeRow(
@@ -165,6 +173,8 @@ fun SwipeRow(
 ) {
     val density = LocalDensity.current
     val button = with(density) { 74.dp.toPx() }
+    val lockDistance = with(density) { 24.dp.toPx() }
+    val flingSpeed = with(density) { 1200.dp.toPx() }
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var width by remember { mutableIntStateOf(1) }
@@ -176,8 +186,8 @@ fun SwipeRow(
             o < 0 && fullSwipe && trailing.isNotEmpty() && -o > width * 0.6f -> {
                 offset.animateTo(-width.toFloat(), Motion.snappy()); trailing.first().action(); 0f
             }
-            o < -maxTrail / 2 || (o < 0 && v < -800) -> -maxTrail
-            o > maxLead / 2 || (o > 0 && v > 800) -> maxLead
+            o < -maxTrail / 2 || (o < -button / 4 && v < -flingSpeed) -> -maxTrail
+            o > maxLead / 2 || (o > button / 4 && v > flingSpeed) -> maxLead
             else -> 0f
         }
         offset.animateTo(target, Motion.snappy())
@@ -200,18 +210,40 @@ fun SwipeRow(
                 }
             }
         }
+        val hasLead = leading.isNotEmpty()
+        val hasTrail = trailing.isNotEmpty()
         Box(
             Modifier.offset { IntOffset(o.roundToInt(), 0) }
-                .draggable(
-                    rememberDraggableState { d ->
-                        scope.launch {
-                            val next = (offset.value + d).coerceIn(if (trailing.isEmpty()) 0f else -width.toFloat(), if (leading.isEmpty()) 0f else maxLead * 1.4f)
-                            offset.snapTo(next)
+                .pointerInput(hasLead, hasTrail, fullSwipe) {
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var dx = 0f
+                        var dy = 0f
+                        // Decide: sideways enough to be ours, or the list's scroll.
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                            if (!c.pressed || c.isConsumed) return@awaitEachGesture
+                            val d = c.positionChange()
+                            dx += d.x; dy += d.y
+                            tracker.addPosition(c.uptimeMillis, c.position)
+                            if (abs(dy) > slop && abs(dx) < 2 * abs(dy)) return@awaitEachGesture
+                            if (abs(dx) > lockDistance && abs(dx) > 2 * abs(dy)) { c.consume(); break }
                         }
-                    },
-                    Orientation.Horizontal,
-                    onDragStopped = { v -> settle(v) },
-                ),
+                        val low = if (!hasTrail) 0f else if (fullSwipe) -width.toFloat() else -maxTrail * 1.4f
+                        val high = if (!hasLead) 0f else maxLead * 1.4f
+                        var cur = offset.value
+                        drag(down.id) { c ->
+                            tracker.addPosition(c.uptimeMillis, c.position)
+                            cur = (cur + c.positionChange().x).coerceIn(low, high)
+                            c.consume()
+                            scope.launch { offset.snapTo(cur) }
+                        }
+                        settle(tracker.calculateVelocity().x)
+                    }
+                },
         ) { content() }
     }
 }

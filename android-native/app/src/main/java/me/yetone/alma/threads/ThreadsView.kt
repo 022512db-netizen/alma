@@ -1203,6 +1203,8 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
             trailing = listOf(SwipeAction("Delete", "trash", Sys.red) {
                 Haptics.impact(Haptics.Impact.Medium); app.scope.launch { app.deleteThread(t.id) }
             }),
+            // A chat is deleted by tapping Delete, never by the swipe alone.
+            fullSwipe = false,
         ) {
             // A sidebar row: no disclosure, no rule, and the open page's row filled.
             val sidebar = LocalInSidebar.current && !inCard
