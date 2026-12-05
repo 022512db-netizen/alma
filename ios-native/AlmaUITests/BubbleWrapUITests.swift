@@ -81,13 +81,16 @@ final class BubbleWrapUITests: XCTestCase {
     func testFirewoodSwitchAndKeep() throws {
         let app = XCUIApplication()
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
-                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip"]
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip",
+                                 "ALMA_DEV_FIREWOOD": "fresh"]
         app.launch()
         openGame(app)
         let yard = app.descendants(matching: .any)["firewoodYard"].firstMatch
         if !yard.exists {
-            app.buttons["agentGameSwitcher"].tap()
             let item = app.buttons.matching(NSPredicate(format: "label IN %@", ["Firewood", "劈柴"])).firstMatch
+            // A tap while the sheet is still settling can miss the menu.
+            app.buttons["agentGameSwitcher"].tap()
+            if !item.waitForExistence(timeout: 3) { app.buttons["agentGameSwitcher"].tap() }
             XCTAssertTrue(item.waitForExistence(timeout: 5), "the switcher offers no firewood")
             item.tap()
         }
@@ -95,7 +98,11 @@ final class BubbleWrapUITests: XCTestCase {
         sleep(1)
         let before = split(app)
         XCTAssertGreaterThanOrEqual(before, 0, "no split count in the header")
-        // The toughest round takes three blows; two rounds' worth is plenty.
+        // Turn the wood on the block, then blow after blow on one spot: a
+        // tough round takes two along one line, so seven split something.
+        yard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
+            .press(forDuration: 0.05, thenDragTo: yard.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6)))
+        sleep(1)
         for _ in 0..<7 {
             yard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
             usleep(900_000)
@@ -106,6 +113,7 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertGreaterThan(after, before, "seven blows split nothing")
 
         app.terminate()
+        app.launchEnvironment["ALMA_DEV_FIREWOOD"] = nil
         app.launch()
         openGame(app)
         XCTAssertTrue(yard.waitForExistence(timeout: 5), "the woodyard wasn't kept as the game")

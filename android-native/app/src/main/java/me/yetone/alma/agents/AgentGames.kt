@@ -59,6 +59,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
@@ -302,10 +303,12 @@ class SeededRandom(seed: Long) {
  * is a burst of noise through a band-pass, a few milliseconds long, over a
  * soft low thump. The axe biting is a hard click and the ring of the
  * round's wood; a split adds the crackle of fibres tearing; a round set on
- * the block is a dull knock. Each one a little different every time.
+ * the block is a dull knock. The axe's swish through the air, the skid of
+ * a blow that glances, and the clack of firewood landing come with them.
+ * Each one a little different every time.
  */
 class PopSound {
-    enum class Kind { Pop, Chop, Split, Knock }
+    enum class Kind { Pop, Chop, Split, Knock, Swish, Glance, Clatter }
 
     private var pool: SoundPool? = null
     private val ids = HashMap<Kind, MutableList<Int>>()
@@ -324,9 +327,17 @@ class PopSound {
         pool = p
         Thread {
             val dir = File(Platform.context.cacheDir, "agentgames-sound").apply { mkdirs() }
-            for ((kind, n) in listOf(Kind.Pop to 12, Kind.Chop to 6, Kind.Split to 4, Kind.Knock to 4)) {
+            for ((kind, n) in listOf(
+                Kind.Pop to 12, Kind.Chop to 6, Kind.Split to 4, Kind.Knock to 4, Kind.Swish to 4, Kind.Glance to 4, Kind.Clatter to 6,
+            )) {
                 for (i in 0 until n) {
-                    val samples = if (kind == Kind.Pop) popSamples() else woodSamples(kind)
+                    val samples = when (kind) {
+                        Kind.Pop -> popSamples()
+                        Kind.Swish -> swishSamples()
+                        Kind.Glance -> glanceSamples()
+                        Kind.Clatter -> clatterSamples()
+                        else -> woodSamples(kind)
+                    }
                     val f = File(dir, "${kind.name.lowercase()}$i.wav")
                     runCatching { writeWav(f, samples) }.onSuccess {
                         val id = p.load(f.path, 1)
@@ -341,6 +352,9 @@ class PopSound {
     fun chop() = play(Kind.Chop)
     fun split() = play(Kind.Split)
     fun knock() = play(Kind.Knock)
+    fun swish() = play(Kind.Swish)
+    fun glance() = play(Kind.Glance)
+    fun clatter() = play(Kind.Clatter)
 
     private fun play(kind: Kind) {
         val p = pool ?: return
@@ -360,6 +374,12 @@ class PopSound {
         /** RBJ biquad. */
         class Biquad(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double) {
             private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
+
+            /** The same filter state under new coefficients, for a sweep. */
+            fun carrying(old: Biquad): Biquad {
+                x1 = old.x1; x2 = old.x2; y1 = old.y1; y2 = old.y2
+                return this
+            }
 
             fun run(x: Double): Double {
                 val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
@@ -409,6 +429,57 @@ class PopSound {
                 val f = thump0 * (70 / thump0).pow(min(1.0, t / 0.04))
                 phase += 2 * PI * f / RATE
                 y * 2.2 + sin(phase) * 0.35 * exp(-t / 0.012)
+            }
+        }
+
+        /** The axe coming down: noise through a band that rises and swells
+         *  as the head speeds up, cut off where it meets the wood. */
+        fun swishSamples(): FloatArray {
+            val seconds = 0.16
+            val f0 = r(380.0, 520.0); val f1 = r(1300.0, 1800.0)
+            var bp = Biquad.bandPass(f0, 1.1)
+            var low = 0.0
+            var i = 0
+            return buffer(seconds, 0.32) { t ->
+                val u = t / seconds
+                if (i++ % 64 == 0) bp = Biquad.bandPass(f0 * (f1 / f0).pow(u), 1.1).carrying(bp)
+                low += (r(-1.0, 1.0) - low) * 0.5
+                // Up as it speeds through the air, gone in the last few ms.
+                val env = u.pow(1.6) * (if (u > 0.94) max(0.0, (1 - u) / 0.06) else 1.0)
+                bp.run(low) * env
+            }
+        }
+
+        /** The edge skidding off: a bright click, a thin ring, a little scrape. */
+        fun glanceSamples(): FloatArray {
+            val click = Biquad.highPass(3000.0)
+            val scrape = Biquad.bandPass(r(3200.0, 4200.0), 2.5)
+            val ring = r(1900.0, 2400.0)
+            var phase = 0.0; var phase2 = 0.0
+            return buffer(0.2, 0.5) { t ->
+                phase += 2 * PI * ring / RATE
+                phase2 += 2 * PI * ring * 2.76 / RATE
+                var s = click.run(r(-1.0, 1.0) * exp(-t / 0.001)) * 1.4
+                s += (sin(phase) * 0.35 + sin(phase2) * 0.15) * exp(-t / 0.05)
+                s += scrape.run(r(-1.0, 1.0)) * 0.5 * exp(-t / 0.03)
+                s
+            }
+        }
+
+        /** A split stick landing on hard ground: a dry, hollow clack, higher
+         *  and shorter than the block's knock. */
+        fun clatterSamples(): FloatArray {
+            val base = r(380.0, 560.0)
+            val modes = listOf(Triple(base, 1.0, 0.03), Triple(base * r(2.6, 2.9), 0.5, 0.018), Triple(base * r(5.2, 5.8), 0.25, 0.01))
+            val phases = DoubleArray(modes.size) { r(0.0, 2 * PI) }
+            val click = Biquad.highPass(1500.0)
+            return buffer(0.12, r(0.3, 0.42)) { t ->
+                var s = click.run(r(-1.0, 1.0) * exp(-t / 0.002)) * 0.9
+                for ((k, m) in modes.withIndex()) {
+                    phases[k] += 2 * PI * m.first / RATE
+                    s += sin(phases[k]) * m.second * exp(-t / m.third) * 0.5
+                }
+                s
             }
         }
 
