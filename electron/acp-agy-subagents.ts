@@ -7,9 +7,17 @@
  * tool calls and split the text the main agent is streaming at that moment.
  *
  * This folds them the way Claude Code's subagents are folded: each subagent
- * gets one synthetic `Task` tool call (opened at its first call, closed when the
- * main call that launched it finishes), and its calls are tagged with that
- * Task as their parent, which the stream layer and every client already nest.
+ * gets one synthetic `Task` tool call, opened at its first call, and its calls
+ * are tagged with that Task as their parent, which the stream layer and every
+ * client already nest.
+ *
+ * The Task stays open until the turn ends (the stream layer settles it then),
+ * not when the main call that launched it finishes: agy's `invoke_subagent`
+ * returns at once and the subagent works on in the background, with the turn
+ * held open until it is done. Closing the Task with its launcher left the turn
+ * with nothing running, so the stream idle timer ran again and a subagent
+ * thinking for a minute between steps timed the turn out — and the cancel
+ * stopped the subagent (Discord: GuanM).
  *
  * It also gives agy's tool calls a one-line title: its own `toolSummary` when
  * the call carries one, else the first line of the title, cut short — agy puts
@@ -68,9 +76,6 @@ export function agyToolTitle(update: Update): string | undefined {
 
 interface Group {
     id: string;
-    /** The main call that was running when the subagent started: its launcher. */
-    launcher?: string;
-    closed: boolean;
 }
 
 interface SessionState {
@@ -80,6 +85,9 @@ interface SessionState {
     open: string[];
     /** Main tool call titles, for the Task's description. */
     titles: Map<string, string>;
+    /** The title of the main call that finished last: a background subagent's launcher. */
+    lastTitle?: string;
+    /** This turn's subagents, by conversation prefix. */
     groups: Map<string, Group>;
 }
 
@@ -93,6 +101,17 @@ export interface AgyFoldResult {
 /** Per ACP connection: folds agy's subagent tool calls under synthetic Tasks. */
 export class AgySubagentFolder {
     private sessions = new Map<string, SessionState>();
+    private turn = 0;
+
+    /**
+     * A new prompt: its subagents get Tasks of their own. The last turn's were
+     * settled with it, so a subagent still calling now opens a new Task in
+     * this turn's reply instead of nesting under one in an earlier message.
+     */
+    newTurn(): void {
+        this.turn++;
+        for (const s of this.sessions.values()) s.groups.clear();
+    }
 
     fold(sessionId: string, update: Update): AgyFoldResult {
         const kind = update.sessionUpdate;
@@ -116,31 +135,28 @@ export class AgySubagentFolder {
         const finished = u.status === 'completed' || u.status === 'failed';
 
         if (prefix === s.main || prefix === '' || prefix === sessionId) {
-            const updates: Update[] = [u];
             if (finished) {
                 s.open = s.open.filter(x => x !== id);
+                const t = s.titles.get(id) ?? (typeof u.title === 'string' && u.title ? u.title : undefined);
+                if (t) s.lastTitle = t;
                 s.titles.delete(id);
-                for (const g of s.groups.values()) {
-                    if (!g.closed && g.launcher === id) {
-                        g.closed = true;
-                        updates.push({ sessionUpdate: 'tool_call_update', toolCallId: g.id, status: 'completed', rawOutput: '' });
-                    }
-                }
             } else {
                 if (!s.open.includes(id)) s.open.push(id);
                 if (typeof u.title === 'string' && u.title) s.titles.set(id, u.title);
             }
-            return { updates };
+            return { updates: [u] };
         }
 
         // A subagent's call.
         let g = s.groups.get(prefix);
         const updates: Update[] = [];
         if (!g) {
+            // Its launcher: the main call running now, else the one that just
+            // finished (invoke_subagent returns before the subagent's first call).
             const launcher = s.open[s.open.length - 1];
-            g = { id: `${AGY_SUBAGENT_TASK_PREFIX}${prefix}`, launcher, closed: false };
+            g = { id: `${AGY_SUBAGENT_TASK_PREFIX}${prefix}${this.turn ? `~${this.turn}` : ''}` };
             s.groups.set(prefix, g);
-            const description = (launcher && s.titles.get(launcher)) || 'Subagent';
+            const description = (launcher && s.titles.get(launcher)) || s.lastTitle || 'Subagent';
             updates.push({
                 sessionUpdate: 'tool_call',
                 toolCallId: g.id,

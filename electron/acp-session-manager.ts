@@ -204,6 +204,8 @@ interface ACPSession {
     config: ACPSessionConfig;
     availableCommands: ACPAvailableCommand[];
     handlerSetUp: boolean;
+    /** agy only: folds its subagents' calls under Tasks (acp-agy-subagents.ts). */
+    agyFolder?: AgySubagentFolder;
     /** Alma's id of the model this session is running, for keying what the agent reports about it. */
     currentModelId?: string;
     /** Prompt turns the agent has not ended yet (acp-turn-guard). An agent with one is never reaped. */
@@ -451,6 +453,7 @@ class ACPSessionManager {
                 client.__almaSessionUpdatePatched = true;
                 // agy's subagent calls fold under a Task of their own (acp-agy-subagents.ts).
                 const agyFolder = isAgyCommand(session.config.agent?.command ?? session.config.command) ? new AgySubagentFolder() : null;
+                session.agyFolder = agyFolder ?? undefined;
                 client.sessionUpdate = (params: ACPSessionUpdateNotification) => {
                     // The agent's own compaction arrives as assistant text ("Compacting...",
                     // "Compacting completed."). Show it with Alma's compacting indicator and
@@ -1069,6 +1072,7 @@ class ACPSessionManager {
         guardAcpModel(model, {
             onPromptStart: () => {
                 session.activePrompts++;
+                session.agyFolder?.newTurn();
                 session.lastActiveAt = Date.now();
                 // The turn's message id, for `alma` commands the agent runs (ALMA_MESSAGE_ID).
                 writeAcpTurnState(session.turnFile, turnStateFor(session.almaThreadId, toolHooksContext.getContext()));

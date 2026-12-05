@@ -28,10 +28,33 @@ describe('agy subagent tool calls (Discord: GuanM)', () => {
         expect(second.parent).toEqual([`${SUB}:1`, task]);
         expect(second.updates).toHaveLength(1);
 
-        // The launching main call finishing closes the Task.
+        // The launching main call finishing leaves the Task running: the
+        // subagent may work on in the background; the turn's end settles it.
         const done = f.fold('s1', { sessionUpdate: 'tool_call_update', toolCallId: `${MAIN}:1`, status: 'completed' });
         expect(done.parent).toBeUndefined();
-        expect(done.updates[1]).toMatchObject({ sessionUpdate: 'tool_call_update', toolCallId: task, status: 'completed' });
+        expect(done.updates).toHaveLength(1);
+        const later = f.fold('s1', { sessionUpdate: 'tool_call', toolCallId: `${SUB}:2`, title: 'Read b.ts', status: 'in_progress' });
+        expect(later.parent).toEqual([`${SUB}:2`, task]);
+        expect(later.updates).toHaveLength(1);
+    });
+
+    it('names a background subagent after the invoke_subagent call that returned before it started', () => {
+        const f = new AgySubagentFolder();
+        f.fold('s1', { sessionUpdate: 'tool_call', toolCallId: `${MAIN}:1`, title: 'Codebase Researcher', status: 'in_progress' });
+        f.fold('s1', { sessionUpdate: 'tool_call_update', toolCallId: `${MAIN}:1`, status: 'completed' });
+        const first = f.fold('s1', { sessionUpdate: 'tool_call', toolCallId: `${SUB}:1`, title: 'Read a.ts', status: 'in_progress' });
+        expect(first.updates[0]).toMatchObject({ toolCallId: `${AGY_SUBAGENT_TASK_PREFIX}${SUB}`, status: 'in_progress', rawInput: { description: 'Codebase Researcher' } });
+        expect(first.updates).toHaveLength(2);
+    });
+
+    it('opens a new Task in a new turn for a subagent still calling', () => {
+        const f = new AgySubagentFolder();
+        f.fold('s1', { sessionUpdate: 'tool_call', toolCallId: `${MAIN}:1`, title: 'Launch', status: 'in_progress' });
+        expect(f.fold('s1', { sessionUpdate: 'tool_call', toolCallId: `${SUB}:1`, title: 'a' }).parent?.[1]).toBe(`${AGY_SUBAGENT_TASK_PREFIX}${SUB}`);
+        f.newTurn();
+        const next = f.fold('s1', { sessionUpdate: 'tool_call', toolCallId: `${SUB}:2`, title: 'b' });
+        expect(next.parent?.[1]).toBe(`${AGY_SUBAGENT_TASK_PREFIX}${SUB}~1`);
+        expect(next.updates[0]).toMatchObject({ sessionUpdate: 'tool_call', toolCallId: `${AGY_SUBAGENT_TASK_PREFIX}${SUB}~1`, title: 'Task' });
     });
 
     it('takes a prefix naming the session as the main agent’s, even after a subagent', () => {
