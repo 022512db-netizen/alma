@@ -1,7 +1,7 @@
 // The games offered while an agent works (iOS: Agents/BubbleWrap.swift):
 // the working bar's hint, the sheet with its switcher and the agent's
-// strip, and the pop sound. The games themselves are BubbleFilm.kt
-// and FirewoodWeb.kt (shapiro500's own page).
+// strip, and the pop sound. The games themselves are BubbleFilm.kt,
+// FirewoodWeb.kt (shapiro500's own page) and FishGarden.kt.
 
 package me.yetone.alma.agents
 
@@ -57,7 +57,8 @@ import java.time.Instant
 /** The games offered while an agent works. */
 enum class AgentGame(val key: String, val title: String, val symbol: String, val tip: String) {
     Bubbles("bubbles", "Bubble Wrap", "circle.grid.2x2", "Restless? Pop some bubbles"),
-    Firewood("firewood", "Firewood", "flame", "Restless? Split some firewood");
+    Firewood("firewood", "Firewood", "flame", "Restless? Split some firewood"),
+    Fish("fish", "Fish Garden", "fish", "Restless? Plant some fish");
 
     companion object {
         const val STORAGE_KEY = "agentGames.game"
@@ -90,8 +91,8 @@ internal object AgentGameAssets {
 
 /**
  * A game to play while an agent works, opened from the working bar: a
- * sheet of bubble wrap to squeeze, or shapiro500's Firewood, played on its
- * own page. The header switches between them. The strip on
+ * sheet of bubble wrap to squeeze, shapiro500's Firewood, played on its
+ * own page, or a kitten's garden where fish grow on trees. The header switches between them. The strip on
  * top keeps the agent in view and says when it's done.
  */
 @Composable
@@ -111,6 +112,7 @@ fun BubbleWrapSheet(
     var popped by remember { mutableIntStateOf(0) }
     var count by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(Defaults.double(BubbleFilmState.TOTAL_KEY)?.toInt() ?: 0) }
+    var fishTotal by remember { mutableIntStateOf(Defaults.double(FishGardenModel.TOTAL_KEY)?.toInt() ?: 0) }
     var fresh by remember { mutableIntStateOf(0) }
     var rolled by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -152,7 +154,11 @@ fun BubbleWrapSheet(
                         )
                     }
                     T(
-                        if (game == AgentGame.Bubbles) "$popped / $count" else "by shapiro500",
+                        when (game) {
+                            AgentGame.Bubbles -> "$popped / $count"
+                            AgentGame.Firewood -> "by shapiro500"
+                            AgentGame.Fish -> "$fishTotal fish picked"
+                        },
                         IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary,
                         Modifier.testTag("agentGameScore"), maxLines = 1,
                     )
@@ -198,6 +204,12 @@ fun BubbleWrapSheet(
                 AgentGame.Firewood -> FirewoodWeb(
                     Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .clip(RoundedCornerShape(16.dp)).testTag("firewoodYard"),
+                )
+                AgentGame.Fish -> FishGardenYard(
+                    Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                        .clip(RoundedCornerShape(16.dp)).testTag("fishGarden"),
+                    total = fishTotal,
+                    onPicked = { fishTotal += it; Defaults.set(FishGardenModel.TOTAL_KEY, fishTotal.toDouble()) },
                 )
             }
         }

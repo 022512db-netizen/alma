@@ -167,6 +167,47 @@ final class BubbleWrapUITests: XCTestCase {
                       "switching back didn't bring the bubbles")
     }
 
+    /// The kitten's fish garden: a tap plants a fish in bare soil, taps
+    /// water it up to a tree hung with fish, and the next tap picks them
+    /// into the basket, which the header counts.
+    func testFishGarden() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip", "ALMA_DEV_FISH": "empty"]
+        app.launchArguments = ["-agentGames.game", "fish"]
+        app.launch()
+        openGame(app)
+        let plot = app.buttons["fishPlot0"]
+        XCTAssertTrue(plot.waitForExistence(timeout: 5), "no fish garden")
+        XCTAssertTrue(app.staticTexts["fishHint"].exists, "an empty garden says how to start")
+        let score = app.staticTexts["agentGameScore"].firstMatch
+        func picked() -> Int { Int(score.label.filter(\.isNumber)) ?? -1 }
+        let before = picked()
+        XCTAssertGreaterThanOrEqual(before, 0, "no count in the header: \(score.label)")
+        for want in 1...4 {
+            plot.tap()
+            sleep(1)
+            XCTAssertEqual(plot.value as? String, "\(want)", "tap \(want) didn't grow the plot")
+            if want == 1 { XCTAssertFalse(app.staticTexts["fishHint"].exists, "the hint stayed after planting") }
+            if want == 2 { shot("fish-sprout") }
+        }
+        shot("fish-ripe")
+        plot.tap()
+        usleep(300_000)
+        shot("fish-flying")
+        sleep(1)
+        XCTAssertEqual(plot.value as? String, "0", "picking didn't clear the plot")
+        XCTAssertEqual(picked(), before + 3, "the basket didn't count three fish")
+        app.buttons["fishKitten"].tap()
+        shot("fish-petted")
+
+        // Back to the bubbles, as the other tests expect to find them.
+        app.buttons["agentGameSwitcher"].tap()
+        let bubbles = app.buttons.matching(NSPredicate(format: "label IN %@", ["Bubble Wrap", "捏泡泡"])).firstMatch
+        XCTAssertTrue(bubbles.waitForExistence(timeout: 5))
+        bubbles.tap()
+    }
+
     private func openGame(_ app: XCUIApplication) {
         let tip = app.buttons["bubbleWrapTip"]
         XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")

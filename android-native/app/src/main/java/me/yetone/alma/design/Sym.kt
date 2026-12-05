@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 fun symbol(name: String): ImageVector = when (name) {
     "xmark" -> SymIcons.X
     "flame" -> SymIcons.Flame
+    "fish" -> SymIcons.Fish
     "circle.grid.2x2" -> SymIcons.CircleGrid2x2
     "xmark.circle" -> SymIcons.CircleX
     "xmark.circle.fill" -> SymIcons.CircleXFill
