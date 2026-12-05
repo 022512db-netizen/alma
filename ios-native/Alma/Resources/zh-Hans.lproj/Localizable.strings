@@ -1612,16 +1612,6 @@
 "Restless? Split some firewood" = "等得焦躁了吗？劈劈柴吧";
 "Firewood" = "劈柴";
 "by shapiro500" = "作者 shapiro500";
-"Fish Garden" = "小猫种鱼";
-"Restless? Plant some fish" = "等得焦躁了吗？种几条鱼吧";
-"%lld fish picked" = "收了 %lld 条鱼";
-"Tap the soil to plant a fish" = "点一下土地，种下一条鱼";
-"Kitten" = "小猫";
-"Bare soil" = "空地";
-"A fish, planted" = "种下的鱼";
-"A sprout" = "鱼苗";
-"A young fish tree" = "小鱼树";
-"Fish to pick" = "可以收鱼了";
 
 /* Goal and loop (AgentGoal.swift) */
 "Goal" = "目标";

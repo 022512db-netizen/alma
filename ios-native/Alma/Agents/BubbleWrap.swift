@@ -6,7 +6,7 @@ import UIKit
 
 /// The games offered while an agent works.
 enum AgentGame: String, CaseIterable {
-    case bubbles, firewood, fish
+    case bubbles, firewood
 
     static let storageKey = "agentGames.game"
 
@@ -14,7 +14,6 @@ enum AgentGame: String, CaseIterable {
         switch self {
         case .bubbles: "Bubble Wrap"
         case .firewood: "Firewood"
-        case .fish: "Fish Garden"
         }
     }
 
@@ -22,7 +21,6 @@ enum AgentGame: String, CaseIterable {
         switch self {
         case .bubbles: "circle.grid.2x2"
         case .firewood: "flame"
-        case .fish: "fish"
         }
     }
 
@@ -30,15 +28,13 @@ enum AgentGame: String, CaseIterable {
         switch self {
         case .bubbles: "Restless? Pop some bubbles"
         case .firewood: "Restless? Split some firewood"
-        case .fish: "Restless? Plant some fish"
         }
     }
 }
 
 /// A game to play while an agent works, opened from the working bar:
-/// a sheet of bubble wrap to squeeze, shapiro500's Firewood, played on
-/// its own page, or a kitten's fish garden (FishGarden.swift). The header
-/// switches between them.
+/// a sheet of bubble wrap to squeeze, or shapiro500's Firewood, played on
+/// its own page. The header switches between them.
 /// The strip on top keeps the agent in view and says when it's done.
 struct BubbleWrapSheet: View {
     let agentName: String
@@ -55,7 +51,6 @@ struct BubbleWrapSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AgentGame.storageKey) private var game: AgentGame = .bubbles
     @AppStorage("bubbleWrap.total") private var total = 0
-    @AppStorage(FishGardenModel.totalKey) private var fishTotal = 0
     @State private var popped = 0
     @State private var count = 0
     @State private var fresh = 0
@@ -75,7 +70,6 @@ struct BubbleWrapSheet: View {
                         switch game {
                         case .bubbles: Text(verbatim: "\(popped) / \(count)")
                         case .firewood: Text("by shapiro500")
-                        case .fish: Text("\(fishTotal) fish picked")
                         }
                     }
                     .font(.footnote.monospacedDigit())
@@ -141,13 +135,6 @@ struct BubbleWrapSheet: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                     .accessibilityIdentifier("firewoodYard")
-            case .fish:
-                FishGardenYard()
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("fishGarden")
             }
         }
         .background(Theme.Surface.background.ignoresSafeArea())
