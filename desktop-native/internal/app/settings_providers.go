@@ -613,7 +613,7 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 	bg, fg := ui.Transparent, p.SecondaryFg
 	switch {
 	case active:
-		bg, fg = p.Accent, p.Foreground
+		bg, fg = pillHover(p), p.Foreground
 	case b.Hovered():
 		bg = p.Muted
 	}

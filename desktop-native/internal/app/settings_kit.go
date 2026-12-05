@@ -122,7 +122,7 @@ func btnColors(p *theme.Palette, v btnVariant, hovered bool) (bg, fg ui.Color) {
 	case btnOutline, btnOutlineSm:
 		bg, fg = p.Muted, p.Foreground // --pill
 		if hovered {
-			bg = p.Accent // --pill-hover
+			bg = pillHover(p) // --pill-hover
 		}
 	case btnGhost:
 		bg, fg = ui.Transparent, mgCtlFg(p)
@@ -364,7 +364,7 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 	hot := trig.Hovered() || st.open
 	bg, fg := p.Muted, p.SecondaryFg
 	if hot {
-		bg, fg = p.Accent, p.Foreground
+		bg, fg = pillHover(p), p.Foreground
 	}
 	trig.Background(bg).Transition(colorFade(hoverDuration))
 	z6rSelect(trig) // z6: the retro white field (z6r_controls.go)

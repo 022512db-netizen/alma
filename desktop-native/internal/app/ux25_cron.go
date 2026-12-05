@@ -630,7 +630,7 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 							it := ui.ButtonBase(c.Key("cron-dch-"+ch.ExternalChatID)).Padding(sgStep6, sgStep8).Radius(radiusMd).
 								AlignItems(ui.Center).Gap(sgInlineX).Label(label).Selected(st.dTo == ch.ExternalChatID)
 							if st.dTo == ch.ExternalChatID {
-								it.Background(p.Accent)
+								it.Background(pillHover(p))
 							} else if it.Hovered() {
 								it.Background(p.Muted)
 							}

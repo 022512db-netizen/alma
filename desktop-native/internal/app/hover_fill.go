@@ -84,3 +84,22 @@ func lightScrim(tint ui.Color) ui.Color {
 	tint.A = min(tint.A, lightScrimA)
 	return tint
 }
+
+// pillHover is --pill-hover: a hovered pill's fill and a chosen list row's
+// (settings lists, pickers). A dark base46 scheme's accent is its green, so
+// every chosen row drew bright green (Discord: Alex, on Omarchy); a
+// coloured accent gives way to a step up from Muted, in the theme's own
+// greys. A neutral accent (Alma's own themes, light schemes) stays.
+func pillHover(p *theme.Palette) ui.Color {
+	if !p.Dark || !chromatic(p.Accent) {
+		return p.Accent
+	}
+	return p.Muted.Mix(p.Foreground, 0.08)
+}
+
+// chromatic is whether c is a colour rather than a grey.
+func chromatic(c ui.Color) bool {
+	hi := max(c.R, c.G, c.B)
+	lo := min(c.R, c.G, c.B)
+	return int(hi)-int(lo) > 24
+}

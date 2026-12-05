@@ -46,7 +46,7 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(shown)
 	bg, fg := p.Muted, p.SecondaryFg
 	if (trig.Hovered() || cb.open) && !disabled {
-		bg, fg = p.Accent, p.Foreground
+		bg, fg = pillHover(p), p.Foreground
 	}
 	trig.Background(fadeColor(trig, uiSTrigBgKey{}, bg, hoverDuration))
 	fg = fadeColor(trig, fgKey{}, fg, hoverDuration)

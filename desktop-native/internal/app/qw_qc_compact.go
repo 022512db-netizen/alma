@@ -197,7 +197,7 @@ func (a *App) qwQcToolsTitle(c *ui.Context, p *theme.Palette, key string) {
 		if compact {
 			ic = cmpLayoutList
 		}
-		lb := ghostIcon{w: 22.75, radius: radiusMd, icon: 13, fg: p.Foreground, hoverBg: p.Accent}.
+		lb := ghostIcon{w: 22.75, radius: radiusMd, icon: 13, fg: p.Foreground, hoverBg: pillHover(p)}.
 			build(c.Key("qc-tools-layout"), p, ic, i18n.T("chat.tools.switchLayout", "Switch layout"))
 		if lb.Clicked() {
 			a.cmpSetCompactView(key, !compact)
