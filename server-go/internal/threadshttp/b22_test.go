@@ -512,3 +512,25 @@ func TestG7p5GetThreadRefreshesChronology(t *testing.T) {
 		})
 	}
 }
+
+// TestB22RollbackWaitsForNode: rollback-files goes on NodeLong, the call
+// without the bridge's 10s deadline. A real project's restore ran past it,
+// and the route then went to Node, which ran the rollback a second time
+// (X: @LinChristi58144).
+func TestB22RollbackWaitsForNode(t *testing.T) {
+	short := &fakeNode{reply: func(*jsonx.Object) (*jsonx.Object, error) { return nil, context.DeadlineExceeded }}
+	long := &fakeNode{reply: filesOK([]any{"x.txt"})}
+	db := routetest.DB(t, schema)
+	reg := router.New("")
+	Register(reg, &Service{DB: func() *sql.DB { return db }, Node: short.call, NodeLong: long.call,
+		ThreadSync: func(context.Context, string, any) error { return nil }})
+	rollbackThread(t, db)
+
+	r := routetest.Obj(t, reg, "POST", "/api/messages/u/rollback", `{"mode":"files-only"}`, 200)
+	if r.Val("success") != true {
+		t.Fatalf("response = %s", js(r))
+	}
+	if len(short.ops) != 0 || len(long.ops) != 1 || long.ops[0] != `{"op":"rollback-files","threadId":"t","workspacePath":"/ws","snapshotId":"s1"}` {
+		t.Fatalf("short = %v, long = %v", short.ops, long.ops)
+	}
+}

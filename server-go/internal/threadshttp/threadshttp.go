@@ -66,6 +66,11 @@ type Service struct {
 	// Node is one op on Node's /__alma_go/threads-rt (B22); the routes
 	// that need Node's runtime defer without it.
 	Node func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
+	// NodeLong is Node with no deadline of its own, for an op whose work
+	// grows with the workspace: rollback-files restores a snapshot, and
+	// the 10s deadline cut a real project's rollback off half done, then
+	// sent the route to Node to run it all again. nil = Node.
+	NodeLong func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	// Busy (B24, ALMA_GO_TURNS=1) is the Go registry's view of a running
 	// generation, or (B26) of a send Go forwarded whose prepare has not
 	// ended: a rollback or a version switch of such a thread goes to Node,

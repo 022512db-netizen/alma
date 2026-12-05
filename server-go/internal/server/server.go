@@ -781,7 +781,7 @@ func New(cfg Config) *Server {
 	customthemes.Register(r, s.DB)
 	(&agents.Service{DB: s.DB, Tasks: s.agentTasks, Task: s.agentTask}).Register(r) // B35
 	threadlabels.Register(r, s.DB, s.settingsChannel())
-	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, Tasks: s.agentTasks,
+	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
 	s.trash = ths
 	ths.TrashIndex = &threadshttp.TrashIndex{Text: msgindex.Text, Tokenize: msgindex.Tokenize,

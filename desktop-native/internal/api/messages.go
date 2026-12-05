@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -232,13 +233,24 @@ func (c *Client) MsgGetTrace(ctx context.Context, messageID string) (*MsgTrace, 
 
 // MsgRollback restores a message's snapshot: "files-only" or
 // "files-and-messages" (the later messages go too, broadcast over the
-// socket).
+// socket). A rollback reads every file of the workspace, so a big project
+// takes longer than the client's usual minute: it waits up to ten.
 func (c *Client) MsgRollback(ctx context.Context, messageID, mode string) error {
 	var out struct {
 		Success bool   `json:"success"`
 		Error   string `json:"error"`
 	}
-	if err := c.do(ctx, "POST", "/api/messages/"+url.PathEscape(messageID)+"/rollback", map[string]any{"mode": mode}, &out); err != nil {
+	cc := c
+	if c != nil {
+		slow := *c
+		h := http.Client{Timeout: 10 * time.Minute}
+		if c.HTTP != nil {
+			h.Transport = c.HTTP.Transport
+		}
+		slow.HTTP = &h
+		cc = &slow
+	}
+	if err := cc.do(ctx, "POST", "/api/messages/"+url.PathEscape(messageID)+"/rollback", map[string]any{"mode": mode}, &out); err != nil {
 		return err
 	}
 	if !out.Success {

@@ -62,6 +62,19 @@ func (s *Service) threadsRT(ctx context.Context, op string, kv ...any) (*jsonx.O
 	return s.Node(ctx, b)
 }
 
+// threadsRTLong is threadsRT on NodeLong when there is one.
+func (s *Service) threadsRTLong(ctx context.Context, op string, kv ...any) (*jsonx.Object, error) {
+	if s.NodeLong == nil {
+		return s.threadsRT(ctx, op, kv...)
+	}
+	b := jsonx.NewObject()
+	b.Set("op", op)
+	for i := 0; i+1 < len(kv); i += 2 {
+		b.Set(kv[i].(string), kv[i+1])
+	}
+	return s.NodeLong(ctx, b)
+}
+
 // ---- the reader ------------------------------------------------------------
 
 // lightRow is one chat_messages row without its message column.
@@ -1336,7 +1349,7 @@ func (s *Service) rollback(w http.ResponseWriter, r *http.Request, body []byte, 
 		return httpx.ErrDefer
 	}
 	// Node checks for a live generation and restores the files in one step.
-	out, err := s.threadsRT(r.Context(), "rollback-files", "threadId", threadID, "workspacePath", wsPath, "snapshotId", snapshotID)
+	out, err := s.threadsRTLong(r.Context(), "rollback-files", "threadId", threadID, "workspacePath", wsPath, "snapshotId", snapshotID)
 	if err != nil || out.Val("busy") == true {
 		return httpx.ErrDefer
 	}

@@ -357,15 +357,22 @@ export class SnapshotService {
 
             let backupPath: string | undefined;
 
-            // Create backup of current state if requested
+            // One scan of the workspace as it is now. Only what differs from
+            // the snapshot is backed up, written or deleted: copying and
+            // rewriting every file made a rollback of a real project take
+            // longer than the desktop waits for it (X: @LinChristi58144).
+            const currentIndex = await this.scanWorkspaceOrThrow();
+            const toWrite = Object.entries(snapshot.index).filter(([filePath, hash]) => currentIndex[filePath] !== hash);
+            const toDelete = Object.keys(currentIndex).filter(filePath => !(filePath in snapshot.index));
+
+            // Back up the current version of every file the rollback replaces or deletes
             if (createBackup) {
                 const backupId = `backup-${Date.now()}`;
                 backupPath = path.join(this.snapshotDir, 'backups', backupId);
                 await fs.mkdir(backupPath, { recursive: true });
 
-                // Copy current files to backup
-                const currentFiles = await this.scanWorkspaceOrThrow();
-                for (const filePath of Object.keys(currentFiles)) {
+                const touched = [...toWrite.map(([filePath]) => filePath).filter(filePath => filePath in currentIndex), ...toDelete];
+                for (const filePath of touched) {
                     const absolutePath = this.resolveToAbsolute(filePath);
                     const backupFilePath = path.join(backupPath, filePath);
                     await fs.mkdir(path.dirname(backupFilePath), { recursive: true });
@@ -378,9 +385,14 @@ export class SnapshotService {
             }
 
             const restoredFiles: string[] = [];
+            const writes = new Set(toWrite.map(([filePath]) => filePath));
 
-            // Restore files from snapshot
+            // Restore files from snapshot; a file that already matches it counts as restored
             for (const [filePath, hash] of Object.entries(snapshot.index)) {
+                if (!writes.has(filePath)) {
+                    if (await this.hasObject(hash)) restoredFiles.push(filePath);
+                    continue;
+                }
                 const absolutePath = this.resolveToAbsolute(filePath);
                 const content = await this.readObject(hash);
 
@@ -392,15 +404,11 @@ export class SnapshotService {
             }
 
             // Delete files that don't exist in snapshot
-            const currentIndex = await this.scanWorkspaceOrThrow();
-            for (const filePath of Object.keys(currentIndex)) {
-                if (!(filePath in snapshot.index)) {
-                    const absolutePath = this.resolveToAbsolute(filePath);
-                    try {
-                        await fs.unlink(absolutePath);
-                    } catch {
-                        // Ignore deletion errors
-                    }
+            for (const filePath of toDelete) {
+                try {
+                    await fs.unlink(this.resolveToAbsolute(filePath));
+                } catch {
+                    // Ignore deletion errors
                 }
             }
 
@@ -596,6 +604,16 @@ export class SnapshotService {
             return await gunzip(compressed);
         } catch {
             return null;
+        }
+    }
+
+    /** Whether an object is in storage (readObject without the read). */
+    private async hasObject(hash: string): Promise<boolean> {
+        try {
+            await fs.access(this.getObjectPath(hash));
+            return true;
+        } catch {
+            return false;
         }
     }
 
