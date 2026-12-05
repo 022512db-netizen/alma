@@ -62,6 +62,9 @@ struct TurnRail: View {
     let marks: [TurnRailMark]
     /// The message being read.
     let current: Int?
+    /// The finger on the rail (true) and off it again: the conversation's
+    /// own drag handling leaves a rail drag alone.
+    var hold: (Bool) -> Void = { _ in }
     let jump: (String) -> Void
 
     @State private var pick: Int?
@@ -222,15 +225,22 @@ struct TurnRail: View {
 
     // MARK: Touch
 
+    /// The rail takes a finger well past its first and last ticks (a touch
+    /// there picks the end one), clear of the scroll-to-end arrow below. It
+    /// used to reach 18pt past them, so a finger a little below the last
+    /// ticks landed on the conversation and scrolled it instead.
     private func touchArea(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
         let span = rail.step * CGFloat(marks.count - 1)
+        let top = max(rail.top - 44, 0)
+        let bottom = max(min(rail.top + span + 44, size.height - 64), top + span)
         return Color.clear
-            .frame(width: Self.touchWidth, height: span + 36)
+            .frame(width: Self.touchWidth, height: max(bottom - top, 0))
             .contentShape(Rectangle())
-            .position(x: size.width - Self.touchWidth / 2, y: rail.top + span / 2)
+            .position(x: size.width - Self.touchWidth / 2, y: (top + bottom) / 2)
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named("turnRail"))
                     .onChanged { g in
+                        if pick == nil { hold(true) }
                         fingerY = g.location.y
                         let at = index(at: g.location.y, rail)
                         if at != pick {
@@ -243,6 +253,12 @@ struct TurnRail: View {
                         fingerY = nil
                         pick = nil
                         if let at, marks.indices.contains(at) { jump(marks[at].id) }
+                        // After the conversation's own drag has seen this
+                        // touch end, so it cannot take the lift for its own.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(120))
+                            hold(false)
+                        }
                     }
             )
             .accessibilityElement()
@@ -257,16 +273,19 @@ struct TurnRail: View {
 }
 
 extension View {
-    /// The turn rail over a conversation, when it has two messages sent or more.
-    @ViewBuilder
-    func turnRail(_ marks: [TurnRailMark], current: Int?, hidden: Bool = false, jump: @escaping (String) -> Void) -> some View {
-        overlay {
-            if marks.count > 1, !hidden {
-                TurnRail(marks: marks, current: current, jump: jump)
-                    .coordinateSpace(.named("turnRail"))
-                    .transition(.opacity)
+    /// The turn rail over a conversation, when it has two messages sent or
+    /// more. The scroll view's own indicator gives way to it: both sat at the
+    /// same edge, and a finger there could take the indicator for the rail.
+    func turnRail(_ marks: [TurnRailMark], current: Int?, hidden: Bool = false, hold: @escaping (Bool) -> Void = { _ in }, jump: @escaping (String) -> Void) -> some View {
+        let shown = marks.count > 1 && !hidden
+        return scrollIndicators(shown ? .hidden : .automatic, axes: .vertical)
+            .overlay {
+                if shown {
+                    TurnRail(marks: marks, current: current, hold: hold, jump: jump)
+                        .coordinateSpace(.named("turnRail"))
+                        .transition(.opacity)
+                }
             }
-        }
     }
 }
 

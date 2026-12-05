@@ -22,6 +22,8 @@ struct ChatView: View {
     /// the scroll view's proxy: it asks for the jump through this.
     @State private var toEndTick = 0
     @State private var dragging = false
+    /// A finger on the message rail (TurnRail).
+    @State private var railHeld = false
     /// The rail of the reader's own messages at the right edge: where each
     /// sits, and the one being read.
     @State private var railTracker = TurnRailTracker()
@@ -992,7 +994,7 @@ struct ChatView: View {
                     // ignores it, so padding by the rail again put the empty
                     // state a rail-width/2 left of the reading area's centre.
                 }
-                .turnRail(marks, current: railCurrent) { id in
+                .turnRail(marks, current: railCurrent, hold: { railHeld = $0 }) { id in
                     if model.isListed(id) {
                         model.jump(to: id, top: true)
                     } else {
@@ -1022,6 +1024,9 @@ struct ChatView: View {
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 6)
                         .onChanged { value in
+                            // A finger on the message rail is picking a
+                            // message, not scrolling: its jump owns follow.
+                            if railHeld { return }
                             // Every touch-move lands here; a write of the
                             // same value still re-renders the whole chat.
                             if !dragging { dragging = true }
@@ -1030,6 +1035,10 @@ struct ChatView: View {
                         }
                         .onEnded { _ in
                             dragging = false
+                            // Lifting off the rail at the end used to turn
+                            // follow back on, and the jump to one of the last
+                            // messages was pulled straight back to the end.
+                            if railHeld { return }
                             if atBottom, !follow { withAnimation(Motion.snappy) { follow = true } }
                         }
                 )
@@ -1051,6 +1060,7 @@ struct ChatView: View {
                         if follow { follow = false }
                     } else {
                         dragging = false
+                        if railHeld { return }
                         if atBottom, !follow { withAnimation(Motion.snappy) { follow = true } }
                     }
                 }
