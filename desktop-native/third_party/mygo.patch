@@ -41223,7 +41223,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/scroll.go third_party/mygo/ui/scroll.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/scroll.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/scroll.go	2026-11-05 04:53:50
++++ third_party/mygo/ui/scroll.go	2026-12-06 00:03:51
 @@ -1,6 +1,9 @@
  package ui
  
@@ -41235,7 +41235,29 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/scroll.go third_party/myg
  
  // ScrollState is how far a scroll container scrolls its content, kept in
  // the app's state with TrackScroll.
-@@ -154,6 +157,12 @@
+@@ -53,6 +56,21 @@
+ 
+ // Scrolling reports whether a ScrollTo is on its way.
+ func (s *ScrollState) Scrolling() bool { return s.glide != nil }
++
++// Wheeling reports whether notches of a mouse wheel are on their way
++// through the container in c's window (alma patch). Their glide starts
++// from where the content stands and may not have moved it yet; the app
++// setting the offset meanwhile stops them, so an app keeping a view at
++// its end leaves it be while this holds.
++func (s *ScrollState) Wheeling(c *Context) bool {
++	rt := c.runtime()
++	b := s.Handle.binding(rt, false)
++	if b == nil || b.closed || b.id == 0 {
++		return false
++	}
++	st := rt.states[b.id]
++	return st != nil && st.wheel != nil
++}
+ 
+ // TrackScroll keeps the scrolling of a scroll container (Scroll,
+ // ScrollHorizontal, ScrollBoth, List) in *s: the container shows its
+@@ -154,6 +172,12 @@
  	}
  	if e.flags&flagScrollY != 0 {
  		y = max(0, e.contentH-float64(e.h))

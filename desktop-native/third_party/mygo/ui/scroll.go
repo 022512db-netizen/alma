@@ -57,6 +57,21 @@ func (s *ScrollState) ScrollTo(x, y float32, a Animation) {
 // Scrolling reports whether a ScrollTo is on its way.
 func (s *ScrollState) Scrolling() bool { return s.glide != nil }
 
+// Wheeling reports whether notches of a mouse wheel are on their way
+// through the container in c's window (alma patch). Their glide starts
+// from where the content stands and may not have moved it yet; the app
+// setting the offset meanwhile stops them, so an app keeping a view at
+// its end leaves it be while this holds.
+func (s *ScrollState) Wheeling(c *Context) bool {
+	rt := c.runtime()
+	b := s.Handle.binding(rt, false)
+	if b == nil || b.closed || b.id == 0 {
+		return false
+	}
+	st := rt.states[b.id]
+	return st != nil && st.wheel != nil
+}
+
 // TrackScroll keeps the scrolling of a scroll container (Scroll,
 // ScrollHorizontal, ScrollBoth, List) in *s: the container shows its
 // content from s.X and s.Y, and writes there as the user scrolls it. The
