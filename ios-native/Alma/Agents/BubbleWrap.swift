@@ -33,8 +33,8 @@ enum AgentGame: String, CaseIterable {
 }
 
 /// A game to play while an agent works, opened from the working bar:
-/// a sheet of bubble wrap to squeeze, or rounds to split on a block. Each
-/// keeps its place between visits; the header switches between them.
+/// a sheet of bubble wrap to squeeze, or shapiro500's Firewood, played on
+/// its own page. The header switches between them.
 /// The strip on top keeps the agent in view and says when it's done.
 struct BubbleWrapSheet: View {
     let agentName: String
@@ -53,7 +53,6 @@ struct BubbleWrapSheet: View {
     @AppStorage("bubbleWrap.total") private var total = 0
     @State private var popped = 0
     @State private var count = 0
-    @State private var split = 0
     @State private var fresh = 0
     @State private var rolled = false
     @State private var sound = PopSound()
@@ -70,7 +69,7 @@ struct BubbleWrapSheet: View {
                     Group {
                         switch game {
                         case .bubbles: Text(verbatim: "\(popped) / \(count)")
-                        case .firewood: Text("\(split) split")
+                        case .firewood: Text("by shapiro500")
                         }
                     }
                     .font(.footnote.monospacedDigit())
@@ -131,13 +130,11 @@ struct BubbleWrapSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
             case .firewood:
-                FirewoodYard(sound: sound) { split in
-                    self.split = split
-                } onSplit: {}
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-                .accessibilityIdentifier("firewoodYard")
+                FirewoodWeb()
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .accessibilityIdentifier("firewoodYard")
             }
         }
         .background(Theme.Surface.background.ignoresSafeArea())
@@ -298,10 +295,7 @@ struct BubbleWrapTip: View {
         .fixedSize()
         // The art is loaded once; start while the game is only offered.
         .task(id: "\(game)-\(scheme)") {
-            switch game {
-            case .bubbles: _ = await BubbleArt.make(dark: scheme == .dark, scale: scale)
-            case .firewood: await Task.detached(priority: .utility) { FirewoodArt.warm() }.value
-            }
+            if game == .bubbles { _ = await BubbleArt.make(dark: scheme == .dark, scale: scale) }
         }
         .accessibilityIdentifier("bubbleWrapTip")
     }
@@ -1184,25 +1178,18 @@ struct SeededRandom {
 
 // MARK: - Sound
 
-/// The games' sounds. A bubble's pop is recorded: twelve real pops of bubble
-/// wrap (`AgentGames/pop01…12.wav`, cut from CC0 recordings on Freesound —
+/// The bubbles' pop, recorded: twelve real pops of bubble wrap
+/// (`AgentGames/pop01…12.wav`, cut from CC0 recordings on Freesound —
 /// "Bubble wrap" by Macif and "Popping Bubble Wrap" by Dwums96), because a
 /// real pop is an instant crack, bright around 6–8 kHz, gone to -20 dB in
 /// two or three milliseconds, then a faint plastic tail, and nothing made up
-/// from noise or a tone sounded like it. The rest are made up at start. The
-/// axe biting is a hard click and the ring of
-/// the round's wood; a split adds the crackle of fibres tearing; a round set
-/// on the block is a dull knock. The swing is air rushing past the head, a
-/// blow that glances is a bright skid, and a stick landing in the yard is a
-/// short hollow clack. Each one a little different every time.
+/// from noise or a tone sounded like it.
 /// Ambient audio: it obeys the silent switch and mixes with music.
 @MainActor
 final class PopSound {
-    enum Kind: CaseIterable { case pop, chop, split, knock, swish, glance, clatter }
-
     private let engine = AVAudioEngine()
     private var players: [AVAudioPlayerNode] = []
-    private var buffers: [Kind: [AVAudioPCMBuffer]] = [:]
+    private var buffers: [AVAudioPCMBuffer] = []
     private var next = 0
     private var running = false
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
@@ -1216,13 +1203,7 @@ final class PopSound {
         }
         try? session.setActive(true, options: [])
         if buffers.isEmpty {
-            buffers[.pop] = (1...12).compactMap { Self.recorded(String(format: "pop%02d", $0), format) }
-            buffers[.chop] = (0..<6).compactMap { _ in Self.wood(format, kind: .chop) }
-            buffers[.split] = (0..<4).compactMap { _ in Self.wood(format, kind: .split) }
-            buffers[.knock] = (0..<4).compactMap { _ in Self.wood(format, kind: .knock) }
-            buffers[.swish] = (0..<4).compactMap { _ in Self.swish(format) }
-            buffers[.glance] = (0..<4).compactMap { _ in Self.glance(format) }
-            buffers[.clatter] = (0..<6).compactMap { _ in Self.clatter(format) }
+            buffers = (1...12).compactMap { Self.recorded(String(format: "pop%02d", $0), format) }
         }
         if players.isEmpty {
             for _ in 0..<6 {
@@ -1246,18 +1227,10 @@ final class PopSound {
         if !running || !engine.isRunning { running = false; start() }
     }
 
-    /// A softer one for the crackle of a wrung tube.
-    func pop(volume: Float = 1) { play(.pop, volume: volume) }
-    func chop() { play(.chop) }
-    func split() { play(.split) }
-    func knock() { play(.knock) }
-    func swish() { play(.swish) }
-    func glance() { play(.glance) }
-    func clatter() { play(.clatter) }
-
-    private func play(_ kind: Kind, volume: Float = 1) {
+    /// Below 1 for the softer crackle of a wrung tube.
+    func pop(volume: Float = 1) {
         prime()
-        guard running, let buf = buffers[kind]?.randomElement() else { return }
+        guard running, let buf = buffers.randomElement() else { return }
         let p = players[next % players.count]
         next &+= 1
         p.volume = volume
@@ -1272,56 +1245,6 @@ final class PopSound {
         running = false
     }
 
-    /// RBJ biquad.
-    private struct Biquad {
-        var b0 = 0.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0
-        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
-
-        static func bandPass(_ f0: Double, q: Double, rate: Double) -> Biquad {
-            let w0 = 2 * Double.pi * f0 / rate, alpha = sin(w0) / (2 * q), a0 = 1 + alpha
-            return Biquad(b0: alpha / a0, b1: 0, b2: -alpha / a0, a1: -2 * cos(w0) / a0, a2: (1 - alpha) / a0)
-        }
-
-        static func highPass(_ f0: Double, rate: Double) -> Biquad {
-            let w0 = 2 * Double.pi * f0 / rate, alpha = sin(w0) / (2 * 0.707), a0 = 1 + alpha, c = cos(w0)
-            return Biquad(b0: (1 + c) / 2 / a0, b1: -(1 + c) / a0, b2: (1 + c) / 2 / a0, a1: -2 * c / a0, a2: (1 - alpha) / a0)
-        }
-
-        /// The same filter with new coefficients, keeping its state, so a
-        /// sweep doesn't click.
-        func carrying(_ old: Biquad) -> Biquad {
-            var b = self
-            (b.x1, b.x2, b.y1, b.y2) = (old.x1, old.x2, old.y1, old.y2)
-            return b
-        }
-
-        mutating func run(_ x: Double) -> Double {
-            let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-            x2 = x1; x1 = x; y2 = y1; y1 = y
-            return y
-        }
-    }
-
-    private static func buffer(_ format: AVAudioFormat, seconds: Double, gain: Float, _ fill: (Int, Double) -> Double) -> AVAudioPCMBuffer? {
-        let rate = format.sampleRate
-        let frames = AVAudioFrameCount(rate * seconds)
-        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames), let out = buf.floatChannelData?[0] else { return nil }
-        buf.frameLength = frames
-        var peak: Float = 0
-        for i in 0..<Int(frames) {
-            let s = Float(fill(i, Double(i) / rate))
-            out[i] = s
-            peak = max(peak, abs(s))
-        }
-        if peak > 0 {
-            for i in 0..<Int(frames) { out[i] *= gain / peak }
-        }
-        // A short fade at the end so nothing clicks.
-        let tail = Int(rate * 0.005)
-        for k in 0..<tail { out[Int(frames) - 1 - k] *= Float(k) / Float(tail) }
-        return buf
-    }
-
     /// A recording in `AgentGames/`, read into the players' format.
     private static func recorded(_ name: String, _ format: AVAudioFormat) -> AVAudioPCMBuffer? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "AgentGames"),
@@ -1331,97 +1254,5 @@ final class PopSound {
               (try? file.read(into: buf)) != nil
         else { return nil }
         return buf
-    }
-
-    /// The axe coming down: noise through a band that rises and swells as
-    /// the head speeds up, cut off where it meets the wood.
-    private static func swish(_ format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let rate = format.sampleRate
-        let seconds = 0.16
-        let f0 = Double.random(in: 380...520), f1 = Double.random(in: 1300...1800)
-        var bp = Biquad.bandPass(f0, q: 1.1, rate: rate)
-        var low = 0.0
-        return buffer(format, seconds: seconds, gain: 0.32) { i, t in
-            let u = t / seconds
-            if i % 64 == 0 { bp = Biquad.bandPass(f0 * pow(f1 / f0, u), q: 1.1, rate: rate).carrying(bp) }
-            low += (Double.random(in: -1...1) - low) * 0.5
-            // Up as it speeds through the air, gone in the last few ms.
-            let env = pow(u, 1.6) * (u > 0.94 ? max(0, (1 - u) / 0.06) : 1)
-            return bp.run(low) * env
-        }
-    }
-
-    /// The edge skidding off: a bright click, a thin ring, a little scrape.
-    private static func glance(_ format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let rate = format.sampleRate
-        var click = Biquad.highPass(3000, rate: rate)
-        var scrape = Biquad.bandPass(.random(in: 3200...4200), q: 2.5, rate: rate)
-        let ring = Double.random(in: 1900...2400)
-        var phase = 0.0, phase2 = 0.0
-        return buffer(format, seconds: 0.2, gain: 0.5) { _, t in
-            phase += 2 * Double.pi * ring / rate
-            phase2 += 2 * Double.pi * ring * 2.76 / rate
-            var s = click.run(Double.random(in: -1...1) * exp(-t / 0.001)) * 1.4
-            s += (sin(phase) * 0.35 + sin(phase2) * 0.15) * exp(-t / 0.05)
-            s += scrape.run(Double.random(in: -1...1)) * 0.5 * exp(-t / 0.03)
-            return s
-        }
-    }
-
-    /// A split stick landing on hard ground: a dry, hollow clack, higher
-    /// and shorter than the block's knock.
-    private static func clatter(_ format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let rate = format.sampleRate
-        let base = Double.random(in: 380...560)
-        let modes: [(f: Double, a: Double, d: Double)] = [
-            (base, 1.0, 0.03), (base * Double.random(in: 2.6...2.9), 0.5, 0.018), (base * Double.random(in: 5.2...5.8), 0.25, 0.01),
-        ]
-        var phases = modes.map { _ in Double.random(in: 0...(2 * .pi)) }
-        var click = Biquad.highPass(1500, rate: rate)
-        return buffer(format, seconds: 0.12, gain: .random(in: 0.3...0.42)) { _, t in
-            var s = click.run(Double.random(in: -1...1) * exp(-t / 0.002)) * 0.9
-            for (k, m) in modes.enumerated() {
-                phases[k] += 2 * Double.pi * m.f / rate
-                s += sin(phases[k]) * m.a * exp(-t / m.d) * 0.5
-            }
-            return s
-        }
-    }
-
-    /// A blow on wood: the click of contact, the round's body ringing in a
-    /// few inharmonic modes, the block's low thud under it; for a split, the
-    /// fibres giving way in a crackle that trails off.
-    private static func wood(_ format: AVAudioFormat, kind: Kind) -> AVAudioPCMBuffer? {
-        let rate = format.sampleRate
-        let soft = kind == .knock
-        let base = soft ? Double.random(in: 150...190) : Double.random(in: 210...280)
-        let modes: [(f: Double, a: Double, d: Double)] = [
-            (base, 1.0, soft ? 0.05 : 0.07),
-            (base * Double.random(in: 2.3...2.5), 0.6, soft ? 0.03 : 0.045),
-            (base * Double.random(in: 4.1...4.6), 0.35, 0.025),
-            (base * Double.random(in: 6.8...7.6), 0.2, 0.015),
-        ]
-        var phases = modes.map { _ in Double.random(in: 0...(2 * .pi)) }
-        var click = Biquad.highPass(soft ? 900 : 2200, rate: rate)
-        var crackle = Biquad.bandPass(.random(in: 1800...2600), q: 0.9, rate: rate)
-        let thud0 = soft ? 95.0 : Double.random(in: 70...90)
-        var thudPhase = 0.0
-        let seconds = kind == .split ? 0.42 : soft ? 0.18 : 0.26
-        return buffer(format, seconds: seconds, gain: soft ? 0.45 : kind == .split ? 0.95 : 0.85) { _, t in
-            var s = click.run(Double.random(in: -1...1) * exp(-t / (soft ? 0.003 : 0.0015))) * (soft ? 0.6 : 1.6)
-            for (k, m) in modes.enumerated() {
-                phases[k] += 2 * Double.pi * m.f / rate
-                s += sin(phases[k]) * m.a * exp(-t / m.d) * 0.5
-            }
-            thudPhase += 2 * Double.pi * thud0 / rate
-            s += sin(thudPhase) * (soft ? 0.9 : 0.6) * exp(-t / (soft ? 0.04 : 0.05))
-            if kind == .split, t > 0.004 {
-                // Sparse grains, thinning out, as the halves tear apart.
-                let density = 0.06 * exp(-(t - 0.004) / 0.09)
-                let grain = Double.random(in: 0...1) < density ? Double.random(in: -1...1) : 0
-                s += crackle.run(grain * 6 + Double.random(in: -1...1) * 0.25 * exp(-t / 0.05)) * 1.4
-            }
-            return s
-        }
     }
 }

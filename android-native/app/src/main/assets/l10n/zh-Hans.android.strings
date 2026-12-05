@@ -257,18 +257,16 @@
 "Restless? Split some firewood" = "等得焦躁了吗？劈劈柴吧";
 "Bubble Wrap" = "捏泡泡";
 "Firewood" = "劈柴";
+"by shapiro500" = "作者 shapiro500";
 "New Sheet" = "换一张";
 "%lld popped in all" = "累计 %lld 个";
 "Roll Up" = "卷起来";
 "Unroll" = "展开";
 "Turn the phone to wring it" = "转动手机来拧";
 "Wring" = "拧一下";
-"%lld split" = "劈了 %lld 根";
 "%@ is done" = "%@ 完成了";
 "%@ needs you" = "%@ 在等你回答";
 "Back to Chat" = "回到对话";
-"Inspired by Firewood by shapiro500" = "灵感来自 shapiro500 的 Firewood";
-"Drag to turn the wood · Tap where to split" = "拖动转木头 · 点哪劈哪";
 
 /* herdr chat goal & loop (AgentGoal.kt) */
 "Goal" = "目标";

@@ -1,7 +1,7 @@
 // The games offered while an agent works (iOS: Agents/BubbleWrap.swift):
 // the working bar's hint, the sheet with its switcher and the agent's
-// strip, and the games' sounds. The games themselves are BubbleFilm.kt
-// and Firewood.kt.
+// strip, and the pop sound. The games themselves are BubbleFilm.kt
+// and FirewoodWeb.kt (shapiro500's own page).
 
 package me.yetone.alma.agents
 
@@ -52,19 +52,7 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.Platform
 import java.io.File
-import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.time.Instant
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.random.Random
 
 /** The games offered while an agent works. */
 enum class AgentGame(val key: String, val title: String, val symbol: String, val tip: String) {
@@ -102,8 +90,8 @@ internal object AgentGameAssets {
 
 /**
  * A game to play while an agent works, opened from the working bar: a
- * sheet of bubble wrap to squeeze, or rounds to split on a block. Each keeps
- * its place between visits; the header switches between them. The strip on
+ * sheet of bubble wrap to squeeze, or shapiro500's Firewood, played on its
+ * own page. The header switches between them. The strip on
  * top keeps the agent in view and says when it's done.
  */
 @Composable
@@ -122,7 +110,6 @@ fun BubbleWrapSheet(
     }
     var popped by remember { mutableIntStateOf(0) }
     var count by remember { mutableIntStateOf(0) }
-    var split by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(Defaults.double(BubbleFilmState.TOTAL_KEY)?.toInt() ?: 0) }
     var fresh by remember { mutableIntStateOf(0) }
     var rolled by remember { mutableStateOf(false) }
@@ -165,7 +152,7 @@ fun BubbleWrapSheet(
                         )
                     }
                     T(
-                        if (game == AgentGame.Bubbles) "$popped / $count" else "$split split",
+                        if (game == AgentGame.Bubbles) "$popped / $count" else "by shapiro500",
                         IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary,
                         Modifier.testTag("agentGameScore"), maxLines = 1,
                     )
@@ -208,10 +195,8 @@ fun BubbleWrapSheet(
                         ) { T("New Sheet", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1) }
                     }
                 }
-                AgentGame.Firewood -> FirewoodYard(
-                    sound,
-                    onCount = { split = it },
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                AgentGame.Firewood -> FirewoodWeb(
+                    Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .clip(RoundedCornerShape(16.dp)).testTag("firewoodYard"),
                 )
             }
@@ -266,12 +251,7 @@ fun BubbleWrapTip(modifier: Modifier = Modifier, open: () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val dark = LocalDark.current
     LaunchedEffect(game, dark) {
-        withContext(Dispatchers.Default) {
-            when (game) {
-                AgentGame.Bubbles -> BubbleArt.make(dark, density)
-                AgentGame.Firewood -> FirewoodArt.warm()
-            }
-        }
+        if (game == AgentGame.Bubbles) withContext(Dispatchers.Default) { BubbleArt.make(dark, density) }
     }
     Row(
         modifier.floatingChrome(TipShape).pressable { open() }
@@ -334,23 +314,16 @@ class SeededRandom(seed: Long) {
 // MARK: - Sound
 
 /**
- * The games' sounds. A bubble's pop is recorded: twelve real pops of bubble
- * wrap (`assets/AgentGames/pop01…12.wav`, cut from CC0 recordings on
- * Freesound — "Bubble wrap" by Macif and "Popping Bubble Wrap" by Dwums96),
- * because a real pop is an instant crack, bright around 6–8 kHz, gone to
- * -20 dB in two or three milliseconds, then a faint plastic tail, and nothing
- * made up from noise or a tone sounded like it. The rest are made up at
- * start. The axe biting is a hard click and the ring of the
- * round's wood; a split adds the crackle of fibres tearing; a round set on
- * the block is a dull knock. The axe's swish through the air, the skid of
- * a blow that glances, and the clack of firewood landing come with them.
- * Each one a little different every time.
+ * The bubbles' pop, recorded: twelve real pops of bubble wrap
+ * (`assets/AgentGames/pop01…12.wav`, cut from CC0 recordings on Freesound —
+ * "Bubble wrap" by Macif and "Popping Bubble Wrap" by Dwums96), because a
+ * real pop is an instant crack, bright around 6–8 kHz, gone to -20 dB in two
+ * or three milliseconds, then a faint plastic tail, and nothing made up from
+ * noise or a tone sounded like it.
  */
 class PopSound {
-    enum class Kind { Pop, Chop, Split, Knock, Swish, Glance, Clatter }
-
     private var pool: SoundPool? = null
-    private val ids = HashMap<Kind, MutableList<Int>>()
+    private val ids = mutableListOf<Int>()
 
     fun start() {
         if (pool != null) return
@@ -366,51 +339,25 @@ class PopSound {
         pool = p
         Thread {
             val dir = File(Platform.context.cacheDir, "agentgames-sound").apply { mkdirs() }
-            for ((kind, n) in listOf(
-                Kind.Pop to 12, Kind.Chop to 6, Kind.Split to 4, Kind.Knock to 4, Kind.Swish to 4, Kind.Glance to 4, Kind.Clatter to 6,
-            )) {
-                for (i in 0 until n) {
-                    if (kind == Kind.Pop) {
-                        // A recording, copied out of the APK each start (a few
-                        // kilobytes) so a new version's pops replace the old.
-                        val name = "pop%02d.wav".format(i + 1)
-                        val f = File(dir, name)
-                        runCatching {
-                            Platform.context.assets.open("AgentGames/$name").use { src -> f.outputStream().use { src.copyTo(it) } }
-                        }.onSuccess {
-                            val id = p.load(f.path, 1)
-                            synchronized(ids) { ids.getOrPut(kind) { mutableListOf() }.add(id) }
-                        }
-                        continue
-                    }
-                    val samples = when (kind) {
-                        Kind.Swish -> swishSamples()
-                        Kind.Glance -> glanceSamples()
-                        Kind.Clatter -> clatterSamples()
-                        else -> woodSamples(kind)
-                    }
-                    val f = File(dir, "${kind.name.lowercase()}$i.wav")
-                    runCatching { writeWav(f, samples) }.onSuccess {
-                        val id = p.load(f.path, 1)
-                        synchronized(ids) { ids.getOrPut(kind) { mutableListOf() }.add(id) }
-                    }
+            for (i in 1..12) {
+                // Copied out of the APK each start (a few kilobytes) so a new
+                // version's pops replace the old.
+                val name = "pop%02d.wav".format(i)
+                val f = File(dir, name)
+                runCatching {
+                    Platform.context.assets.open("AgentGames/$name").use { src -> f.outputStream().use { src.copyTo(it) } }
+                }.onSuccess {
+                    val id = p.load(f.path, 1)
+                    synchronized(ids) { ids.add(id) }
                 }
             }
         }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
 
-    /** A softer one for the crackle of a wrung tube. */
-    fun pop(volume: Float = 1f) = play(Kind.Pop, volume)
-    fun chop() = play(Kind.Chop)
-    fun split() = play(Kind.Split)
-    fun knock() = play(Kind.Knock)
-    fun swish() = play(Kind.Swish)
-    fun glance() = play(Kind.Glance)
-    fun clatter() = play(Kind.Clatter)
-
-    private fun play(kind: Kind, volume: Float = 1f) {
+    /** Below 1 for the softer crackle of a wrung tube. */
+    fun pop(volume: Float = 1f) {
         val p = pool ?: return
-        val id = synchronized(ids) { ids[kind]?.randomOrNull() } ?: return
+        val id = synchronized(ids) { ids.randomOrNull() } ?: return
         p.play(id, volume, volume, 1, 0, 1f)
     }
 
@@ -418,153 +365,5 @@ class PopSound {
         pool?.release()
         pool = null
         synchronized(ids) { ids.clear() }
-    }
-
-    private companion object {
-        const val RATE = 44_100
-
-        /** RBJ biquad. */
-        class Biquad(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double) {
-            private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
-
-            /** The same filter state under new coefficients, for a sweep. */
-            fun carrying(old: Biquad): Biquad {
-                x1 = old.x1; x2 = old.x2; y1 = old.y1; y2 = old.y2
-                return this
-            }
-
-            fun run(x: Double): Double {
-                val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-                x2 = x1; x1 = x; y2 = y1; y1 = y
-                return y
-            }
-
-            companion object {
-                fun bandPass(f0: Double, q: Double): Biquad {
-                    val w0 = 2 * PI * f0 / RATE; val alpha = sin(w0) / (2 * q); val a0 = 1 + alpha
-                    return Biquad(alpha / a0, 0.0, -alpha / a0, -2 * cos(w0) / a0, (1 - alpha) / a0)
-                }
-
-                fun highPass(f0: Double): Biquad {
-                    val w0 = 2 * PI * f0 / RATE; val alpha = sin(w0) / (2 * 0.707); val a0 = 1 + alpha; val c = cos(w0)
-                    return Biquad((1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - alpha) / a0)
-                }
-            }
-        }
-
-        fun r(a: Double, b: Double) = Random.nextDouble(a, b)
-
-        fun buffer(seconds: Double, gain: Double, fill: (Double) -> Double): FloatArray {
-            val frames = (RATE * seconds).toInt()
-            val out = FloatArray(frames)
-            var peak = 0.0
-            for (i in 0 until frames) {
-                val s = fill(i.toDouble() / RATE)
-                out[i] = s.toFloat()
-                peak = maxOf(peak, abs(s))
-            }
-            if (peak > 0) for (i in 0 until frames) out[i] = (out[i] * gain / peak).toFloat()
-            // A short fade at the end so nothing clicks.
-            val tail = (RATE * 0.005).toInt()
-            for (k in 0 until tail) out[frames - 1 - k] *= k.toFloat() / tail
-            return out
-        }
-
-        /** The axe coming down: noise through a band that rises and swells
-         *  as the head speeds up, cut off where it meets the wood. */
-        fun swishSamples(): FloatArray {
-            val seconds = 0.16
-            val f0 = r(380.0, 520.0); val f1 = r(1300.0, 1800.0)
-            var bp = Biquad.bandPass(f0, 1.1)
-            var low = 0.0
-            var i = 0
-            return buffer(seconds, 0.32) { t ->
-                val u = t / seconds
-                if (i++ % 64 == 0) bp = Biquad.bandPass(f0 * (f1 / f0).pow(u), 1.1).carrying(bp)
-                low += (r(-1.0, 1.0) - low) * 0.5
-                // Up as it speeds through the air, gone in the last few ms.
-                val env = u.pow(1.6) * (if (u > 0.94) max(0.0, (1 - u) / 0.06) else 1.0)
-                bp.run(low) * env
-            }
-        }
-
-        /** The edge skidding off: a bright click, a thin ring, a little scrape. */
-        fun glanceSamples(): FloatArray {
-            val click = Biquad.highPass(3000.0)
-            val scrape = Biquad.bandPass(r(3200.0, 4200.0), 2.5)
-            val ring = r(1900.0, 2400.0)
-            var phase = 0.0; var phase2 = 0.0
-            return buffer(0.2, 0.5) { t ->
-                phase += 2 * PI * ring / RATE
-                phase2 += 2 * PI * ring * 2.76 / RATE
-                var s = click.run(r(-1.0, 1.0) * exp(-t / 0.001)) * 1.4
-                s += (sin(phase) * 0.35 + sin(phase2) * 0.15) * exp(-t / 0.05)
-                s += scrape.run(r(-1.0, 1.0)) * 0.5 * exp(-t / 0.03)
-                s
-            }
-        }
-
-        /** A split stick landing on hard ground: a dry, hollow clack, higher
-         *  and shorter than the block's knock. */
-        fun clatterSamples(): FloatArray {
-            val base = r(380.0, 560.0)
-            val modes = listOf(Triple(base, 1.0, 0.03), Triple(base * r(2.6, 2.9), 0.5, 0.018), Triple(base * r(5.2, 5.8), 0.25, 0.01))
-            val phases = DoubleArray(modes.size) { r(0.0, 2 * PI) }
-            val click = Biquad.highPass(1500.0)
-            return buffer(0.12, r(0.3, 0.42)) { t ->
-                var s = click.run(r(-1.0, 1.0) * exp(-t / 0.002)) * 0.9
-                for ((k, m) in modes.withIndex()) {
-                    phases[k] += 2 * PI * m.first / RATE
-                    s += sin(phases[k]) * m.second * exp(-t / m.third) * 0.5
-                }
-                s
-            }
-        }
-
-        /** A blow on wood: the click of contact, the round's body ringing in
-         *  a few inharmonic modes, the block's low thud under it; for a
-         *  split, the fibres giving way in a crackle that trails off. */
-        fun woodSamples(kind: Kind): FloatArray {
-            val soft = kind == Kind.Knock
-            val base = if (soft) r(150.0, 190.0) else r(210.0, 280.0)
-            val modes = listOf(
-                Triple(base, 1.0, if (soft) 0.05 else 0.07),
-                Triple(base * r(2.3, 2.5), 0.6, if (soft) 0.03 else 0.045),
-                Triple(base * r(4.1, 4.6), 0.35, 0.025),
-                Triple(base * r(6.8, 7.6), 0.2, 0.015),
-            )
-            val phases = DoubleArray(modes.size) { r(0.0, 2 * PI) }
-            val click = Biquad.highPass(if (soft) 900.0 else 2200.0)
-            val crackle = Biquad.bandPass(r(1800.0, 2600.0), 0.9)
-            val thud0 = if (soft) 95.0 else r(70.0, 90.0)
-            var thudPhase = 0.0
-            val seconds = if (kind == Kind.Split) 0.42 else if (soft) 0.18 else 0.26
-            return buffer(seconds, if (soft) 0.45 else if (kind == Kind.Split) 0.95 else 0.85) { t ->
-                var s = click.run(r(-1.0, 1.0) * exp(-t / (if (soft) 0.003 else 0.0015))) * (if (soft) 0.6 else 1.6)
-                for ((k, m) in modes.withIndex()) {
-                    phases[k] += 2 * PI * m.first / RATE
-                    s += sin(phases[k]) * m.second * exp(-t / m.third) * 0.5
-                }
-                thudPhase += 2 * PI * thud0 / RATE
-                s += sin(thudPhase) * (if (soft) 0.9 else 0.6) * exp(-t / (if (soft) 0.04 else 0.05))
-                if (kind == Kind.Split && t > 0.004) {
-                    // Sparse grains, thinning out, as the halves tear apart.
-                    val density = 0.06 * exp(-(t - 0.004) / 0.09)
-                    val grain = if (Random.nextDouble() < density) r(-1.0, 1.0) else 0.0
-                    s += crackle.run(grain * 6 + r(-1.0, 1.0) * 0.25 * exp(-t / 0.05)) * 1.4
-                }
-                s
-            }
-        }
-
-        fun writeWav(f: File, samples: FloatArray) {
-            val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in samples) data.putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
-            val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-            h.put("RIFF".toByteArray()).putInt(36 + data.capacity()).put("WAVE".toByteArray())
-            h.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16)
-            h.put("data".toByteArray()).putInt(data.capacity())
-            FileOutputStream(f).use { it.write(h.array()); it.write(data.array()) }
-        }
     }
 }

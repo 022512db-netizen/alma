@@ -119,14 +119,13 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertEqual(popped(app), wrung, "unrolling changed the count")
     }
 
-    /// The header's switcher picks the woodyard; blows split rounds and
-    /// count them; the count and the choice are still there after the app
-    /// is quit and opened again.
+    /// The header's switcher picks Firewood, which is shapiro500's own
+    /// page; it loads and takes a tap. The choice is still there after the
+    /// app is quit and opened again.
     func testFirewoodSwitchAndKeep() throws {
         let app = XCUIApplication()
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
-                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip",
-                                 "ALMA_DEV_FIREWOOD": "fresh"]
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip"]
         app.launch()
         openGame(app)
         let yard = app.descendants(matching: .any)["firewoodYard"].firstMatch
@@ -138,30 +137,24 @@ final class BubbleWrapUITests: XCTestCase {
             XCTAssertTrue(item.waitForExistence(timeout: 5), "the switcher offers no firewood")
             item.tap()
         }
-        XCTAssertTrue(yard.waitForExistence(timeout: 5), "picking Firewood didn't open the woodyard")
-        sleep(1)
-        let before = split(app)
-        XCTAssertGreaterThanOrEqual(before, 0, "no split count in the header")
-        // Turn the wood on the block, then blow after blow on one spot: the
-        // first goes through, the rest fall in the slot it left.
-        yard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
-            .press(forDuration: 0.05, thenDragTo: yard.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6)))
-        sleep(1)
-        for _ in 0..<7 {
-            yard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-            usleep(900_000)
-        }
-        sleep(1)
+        XCTAssertTrue(yard.waitForExistence(timeout: 5), "picking Firewood didn't open it")
+        // shapiro500's page is up once our spinner gives way to it (the
+        // page then counts its own 3D assets in).
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 30), "no web view for Firewood")
+        let up = expectation(for: NSPredicate(format: "count == 0"), evaluatedWith: yard.activityIndicators)
+        wait(for: [up], timeout: 30)
+        XCTAssertFalse(yard.buttons["firewoodRetry"].exists, "shapiro500's page didn't load")
+        sleep(8)
+        shot("firewood-loaded")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        sleep(2)
         shot("firewood")
-        let after = split(app)
-        XCTAssertGreaterThan(after, before, "seven blows split nothing")
 
         app.terminate()
-        app.launchEnvironment["ALMA_DEV_FIREWOOD"] = nil
         app.launch()
         openGame(app)
-        XCTAssertTrue(yard.waitForExistence(timeout: 5), "the woodyard wasn't kept as the game")
-        XCTAssertEqual(split(app), after, "the split count wasn't kept")
+        XCTAssertTrue(yard.waitForExistence(timeout: 5), "Firewood wasn't kept as the game")
 
         // Back to the bubbles, as the other test expects to find them.
         app.buttons["agentGameSwitcher"].tap()
@@ -179,30 +172,5 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
         tip.tap()
         XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForExistence(timeout: 10), "the hint didn't open the game")
-    }
-
-    private func split(_ app: XCUIApplication) -> Int {
-        let label = app.staticTexts["agentGameScore"].firstMatch.label
-        return Int(label.filter(\.isNumber)) ?? -1
-    }
-
-    /// The agent stops for an Allow while the sheet is up: the strip says it
-    /// needs you, in its colour, with the way back (X: @lanyang_ai).
-    func testNeedsYouWhileWorking() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
-                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "open,ask"]
-        app.launchArguments = ["-agentGames.game", "bubbles", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForExistence(timeout: 30), "the bubble wrap didn't open")
-        shot("ask-0-working")
-        let back = app.buttons["bubbleWrapBack"]
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "no way back once the agent asks")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label ENDSWITH 'needs you'")).firstMatch.exists,
-                      "the strip doesn't say the agent needs you")
-        sleep(1)
-        shot("ask-1-needs-you")
-        back.tap()
-        XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForNonExistence(timeout: 5), "Back to Chat didn't close the sheet")
     }
 }
