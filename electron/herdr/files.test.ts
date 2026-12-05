@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { folderFromInput, listFolders, makeFolder, paneFilePath, windowsDrives, withTypedFolder } from './files';
+import { folderFromInput, listFolders, makeFolder, paneFilePath, windowsDrives, withTypedFolder, wslHostFolder } from './files';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-files-')));
 const root = path.join(base, 'project');
@@ -111,6 +111,35 @@ describe('withTypedFolder', () => {
         const other = { cwd: '~/x' };
         expect(withTypedFolder('pane.send_text', other, '/home/me', path.posix)).toBe(other);
         expect(withTypedFolder('workspace.create', null, '/home/me', path.posix)).toBeNull();
+    });
+});
+
+describe('WSL folders on Windows (Discord: -。-)', () => {
+    const there = new Set(['\\\\wsl.localhost\\Debian\\home\\u\\app', '\\\\wsl$\\Ubuntu\\root']);
+    const isDir = (p: string) => there.has(p);
+
+    it('names a Linux folder by the first distro that has it', () => {
+        expect(wslHostFolder('/home/u/app/', ['Ubuntu', 'Debian'], isDir)).toBe('\\\\wsl.localhost\\Debian\\home\\u\\app');
+        expect(wslHostFolder('/root', ['Ubuntu'], isDir)).toBe('\\\\wsl$\\Ubuntu\\root');
+        expect(wslHostFolder('/home/u/gone', ['Ubuntu', 'Debian'], isDir)).toBeNull();
+        expect(wslHostFolder('C:\\work', ['Ubuntu'], isDir)).toBeNull();
+        expect(wslHostFolder('\\\\server\\share', ['Ubuntu'], isDir)).toBeNull();
+        expect(wslHostFolder('//server/share', ['Ubuntu'], isDir)).toBeNull();
+    });
+
+    it('opens a new workspace or tab typed as a WSL folder there, not as C:\\home', () => {
+        const w = path.win32;
+        const wsl = (p: string) => wslHostFolder(p, ['Ubuntu', 'Debian'], isDir);
+        expect(withTypedFolder('workspace.create', { cwd: '/home/u/app', label: 'app' }, 'C:\\Users\\me', w, wsl)).toEqual({
+            cwd: '\\\\wsl.localhost\\Debian\\home\\u\\app',
+            label: 'app',
+        });
+        // Not in any distro: read as before (C:\\work on Windows).
+        expect(withTypedFolder('tab.create', { cwd: '/work' }, 'C:\\Users\\me', w, wsl)).toEqual({
+            cwd: folderFromInput('/work', 'C:\\Users\\me', w),
+        });
+        // Not on Windows: a Linux folder is this computer's own.
+        expect(withTypedFolder('workspace.create', { cwd: '/home/u/app' }, '/home/u', path.posix, wsl)).toEqual({ cwd: '/home/u/app' });
     });
 });
 

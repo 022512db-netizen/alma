@@ -26,6 +26,12 @@ export interface TaskDeps {
     codexNoDaemon?(): Promise<boolean>;
     /** Whether a folder is there; left out, any is taken. */
     isDir?(path: string): boolean;
+    /**
+     * Where herdr opens a folder named another way on this computer: on
+     * Windows a WSL pane's /home/u/app is \\wsl.localhost\<distro>\home\u\app
+     * (files.ts wslFolderHere); null, or left out, for a folder taken as it is.
+     */
+    hostDir?(path: string): string | null;
 }
 
 interface SnapWorkspace {
@@ -440,7 +446,9 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     // herdr's shell cannot start in a folder that is not there, and says only
     // `cannot start "/bin/zsh": No such file or directory` (a handoff from
     // another computer, with that computer's folder).
-    if (req.cwd && deps.isDir && !deps.isDir(req.cwd)) throw new HerdrRpcError('not_found', `there is no folder ${trimSlash(req.cwd)} here`);
+    // A pane in WSL on Windows names its folder the Linux way (Discord: -。-).
+    const here = (p: string) => deps.hostDir?.(p) ?? p;
+    if (req.cwd && deps.isDir && !deps.isDir(here(req.cwd))) throw new HerdrRpcError('not_found', `there is no folder ${trimSlash(req.cwd)} here`);
     const ws = req.workspace ? findWorkspace(all, req.workspace) : req.cwd ? findWorkspace(all, req.cwd) : undefined;
     if (req.workspace && !ws && !req.cwd) {
         throw new HerdrRpcError('not_found', `no herdr workspace matches "${req.workspace}"; run \`alma herdr workspaces\`, or pass --cwd to open one`);
@@ -456,12 +464,12 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         label = ws.label;
         cwd = req.cwd ? trimSlash(req.cwd) : ws.folder;
         const params: Record<string, unknown> = { workspace_id: ws.workspace_id, focus: false };
-        if (cwd) params.cwd = cwd;
+        if (cwd) params.cwd = here(cwd);
         pane = firstPaneId(await deps.call('tab.create', params));
     } else {
         cwd = trimSlash(req.cwd!);
         label = req.workspace || cwd.split('/').pop() || cwd;
-        const made = await deps.call('workspace.create', { label, cwd, focus: false });
+        const made = await deps.call('workspace.create', { label, cwd: here(cwd), focus: false });
         pane = firstPaneId(made);
         workspaceId = ((made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id as string) ?? '';
     }

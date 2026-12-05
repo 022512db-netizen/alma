@@ -2,9 +2,11 @@
 // as herdr reports it, never a path the phone names. Links are followed
 // before the check, so one pointing out of the folder leads nowhere.
 
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { parseWslList, wslUncDirs } from '../workspaceResolvePath';
 
 /**
  * The real path of `rel` inside `root`, or null when it is not there or
@@ -62,12 +64,67 @@ export function folderFromInput(dir: string, home: string, p: PathModule = path)
  * named `~` and `D:` the last folder used on D: (Discord: tangcuyu). A cwd
  * that is not a path this computer can take is passed on unchanged.
  */
-export function withTypedFolder(method: string, params: unknown, home = os.homedir(), pathMod: PathModule = path): unknown {
+export function withTypedFolder(
+    method: string,
+    params: unknown,
+    home = os.homedir(),
+    pathMod: PathModule = path,
+    wsl: ((posix: string) => string | null) | undefined = process.platform === 'win32' ? wslFolderHere : undefined
+): unknown {
     if (method !== 'workspace.create' && method !== 'tab.create') return params;
     const p = params as { cwd?: unknown } | null | undefined;
     if (!p || typeof p.cwd !== 'string' || !p.cwd.trim()) return params;
+    // A folder inside WSL (/home/u/app) on Windows, which would otherwise
+    // be read as C:\home\u\app (Discord: -。-).
+    const inWsl = pathMod.sep === '\\' && wsl ? wsl(p.cwd.trim()) : null;
+    if (inWsl) return { ...p, cwd: inWsl };
     const cwd = folderFromInput(p.cwd, home, pathMod);
     return cwd === null ? params : { ...p, cwd };
+}
+
+/**
+ * Windows: a folder inside WSL as Windows names it. A pane working in WSL
+ * reports its folder the Linux way (/home/u/app), which is no folder on
+ * Windows, so herdr could neither start a shell there nor hand a chat in it
+ * over (Discord: -。-). The first distro that has it, the default first:
+ * \\wsl.localhost\<distro>\home\u\app. null for a path that is not a
+ * Linux one or that no distro has.
+ */
+export function wslHostFolder(posix: string, distros: string[], isDir: (p: string) => boolean): string | null {
+    if (!/^\/(?![\\/])/.test(posix)) return null;
+    const tail = posix.length > 1 ? posix.replace(/\/+$/, '') : posix;
+    for (const d of wslUncDirs(tail, distros)) if (isDir(d)) return d;
+    return null;
+}
+
+let distrosSeen: { at: number; names: string[] } | null = null;
+
+/** This Windows computer's WSL distros, the default first; asked again after a minute. */
+function wslDistros(): string[] {
+    const now = Date.now();
+    if (!distrosSeen || now - distrosSeen.at > 60_000) {
+        let names: string[] = [];
+        try {
+            names = parseWslList(execFileSync('wsl.exe', ['-l', '-v'], { timeout: 5000, windowsHide: true }));
+        } catch {}
+        distrosSeen = { at: now, names };
+    }
+    return distrosSeen.names;
+}
+
+const isDirHere = (p: string) => {
+    try {
+        return fs.statSync(p).isDirectory();
+    } catch {
+        return false;
+    }
+};
+
+/** wslHostFolder on this computer (Windows only). */
+export function wslFolderHere(posix: string): string | null {
+    if (process.platform !== 'win32' || !/^\/(?![\\/])/.test(posix)) return null;
+    const names = wslDistros();
+    return names.length ? wslHostFolder(posix, names, isDirHere) : null;
 }
 
 /** Windows' folders at the top of a disk that Explorer hides. */

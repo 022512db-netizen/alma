@@ -33,7 +33,7 @@ import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, 
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
-import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
+import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
 import { installedAgentKinds } from './installed-agents';
@@ -1892,6 +1892,7 @@ export class HerdrService {
                             this.hub.kick();
                             setTimeout(r, ms);
                         }),
+                    hostDir: wslFolderHere,
                 },
                 // A tab herdr only numbered ("9") gets a new number, not the old one.
                 { text: '', workspace: ws?.workspace_id ?? (chat.workspace || undefined), cwd: where, title: chat.tab && !/^\d+$/.test(chat.tab.trim()) ? chat.tab : undefined, noAgent: true }
@@ -2994,6 +2995,7 @@ async function startHerdrTask(
                     return false;
                 }
             },
+            hostDir: wslFolderHere,
         },
         {
             text,
@@ -3224,6 +3226,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                         }),
                     opened: wid => markOpened(openedFile, wid),
                     codexNoDaemon: probeCodexNoDaemon,
+                    hostDir: wslFolderHere,
                 },
                 {
                     text: '',

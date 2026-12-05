@@ -197,6 +197,17 @@ describe('sendTask', () => {
         expect(calls[0].method).toBe('tab.create');
     });
 
+    it('opens a WSL folder on Windows by its Windows name, and hands a chat there over (Discord: -。-)', async () => {
+        const unc = '\\\\wsl.localhost\\Ubuntu\\home\\u\\app';
+        const { deps, calls } = fakeDeps();
+        deps.isDir = p => p === unc;
+        deps.hostDir = p => (p.replace(/\/+$/, '') === '/home/u/app' ? unc : null);
+        const r = await sendTask(deps, { text: 'go on', cwd: '/home/u/app/', agent: 'pi' });
+        expect(calls[0]).toEqual({ method: 'workspace.create', params: { label: 'app', cwd: unc, focus: false } });
+        expect(r).toMatchObject({ workspace: 'app', agent: 'pi', reused: false });
+        await expect(sendTask(deps, { text: 'go', cwd: '/home/u/gone', agent: 'pi' })).rejects.toMatchObject({ code: 'not_found' });
+    });
+
     it('asks a Codex whose output has not settled again instead of failing (Discord: lzyleo.)', async () => {
         const { deps, calls } = fakeDeps({ startingTimes: 4 });
         await sendTask(deps, { text: 'add rss', workspace: 'alma', agent: 'codex' });
