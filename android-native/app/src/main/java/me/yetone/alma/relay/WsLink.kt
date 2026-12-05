@@ -11,8 +11,10 @@ import org.java_websocket.framing.Framedata
 import org.java_websocket.handshake.ServerHandshake
 import java.net.InetAddress
 import java.net.URI
+import android.os.Build
 import java.nio.ByteBuffer
 import javax.net.SocketFactory
+import javax.net.ssl.SSLParameters
 
 sealed class WsIn {
     class Text(val text: String) : WsIn()
@@ -76,6 +78,20 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
         override fun onError(ex: Exception?) {
             lastError = ex // onClose follows.
         }
+
+        override fun onSetSSLParameters(sslParameters: SSLParameters) {
+            super.onSetSSLParameters(sslParameters)
+            // The ClientHello made to span two TCP segments (Discord:
+            // starryard): a filter on some paths resets a TLS connection
+            // whose whole hello fits in one segment, and Android's hello,
+            // without a post-quantum key share, is about 300 bytes, so a
+            // self-hosted relay on such a path never answered. Hellos over
+            // one MSS (a browser's, ML-KEM and all) pass. http/1.1 comes
+            // first, so a server that does ALPN picks it and ignores the rest.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                sslParameters.applicationProtocols = PADDED_ALPN
+            }
+        }
     }
 
     init {
@@ -125,6 +141,16 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
     class DialFailure(val status: Int?, message: String) : Exception(message)
 
     companion object {
+        /** ALPN offered on the relay's TLS: http/1.1, then names no server
+         *  knows, enough of them to take the ClientHello past one TCP
+         *  segment's worth (1460 bytes at the most) with room to spare. */
+        val PADDED_ALPN: Array<String> = arrayOf("http/1.1") +
+            (1..6).map { i -> "x-alma-pad-$i-".padEnd(230, 'p') }
+
+        /** Bytes the ALPN extension adds to the hello: its header, the list
+         *  length, and each name's length byte and bytes. */
+        fun alpnExtensionBytes(names: Array<String>): Int = 4 + 2 + names.sumOf { 1 + it.length }
+
         /** A failure as "Type: message", down its causes to the one that
          *  says what happened (an SSLHandshakeException's trust anchor, a
          *  ConnectException's refused port). */
