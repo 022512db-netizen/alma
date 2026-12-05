@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DevFlags.load(intent)
+        me.yetone.alma.support.LaunchGuard.begin()
         PushCenter.attach(this)
         ReplyKeepAlive.watch(app, this)
         AgentsOngoing.watch(app, this)

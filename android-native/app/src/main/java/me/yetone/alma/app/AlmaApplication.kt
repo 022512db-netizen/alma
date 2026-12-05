@@ -10,7 +10,10 @@ import me.yetone.alma.support.Platform
 class AlmaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // First: a crash anywhere after this leaves its report for the next launch.
+        me.yetone.alma.support.CrashLog.install(this)
         Platform.init(this)
+        me.yetone.alma.support.CrashLog.carryIntoLog()
         PushCenter.setup(this)
         Log.app.info("launch · ${Log.deviceLine}")
         // Once per process, not per Activity: MainActivity gets a new
@@ -19,7 +22,11 @@ class AlmaApplication : Application() {
         // another observer, so one foregrounding ran resume() (a reconnect,
         // an update check) once for every earlier onCreate.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { app.resume(); me.yetone.alma.support.AppUpdate.resume() }
+            override fun onStart(owner: LifecycleOwner) {
+                me.yetone.alma.support.LaunchGuard.foreground()
+                app.resume(); me.yetone.alma.support.AppUpdate.resume()
+            }
+            override fun onStop(owner: LifecycleOwner) { me.yetone.alma.support.LaunchGuard.background() }
         })
     }
 

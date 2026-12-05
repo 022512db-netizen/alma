@@ -27,6 +27,7 @@ object Platform {
     }
 
     val versionString: String get() = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+    val versionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
     val deviceName: String get() = Build.MODEL ?: "Android"
 }
 

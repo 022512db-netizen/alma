@@ -96,7 +96,9 @@ fun ThreadsView(app: AppModel) {
     // Home is the personal conversation (search opens this list); off, or
     // in two columns, the list is home as before.
     val personalOn = Defaults.string("home.personal") != "false"
-    val personalHome = !wide && personalOn
+    // Safe mode (LaunchGuard) opens on the list: Alma's conversation may be
+    // what crashed.
+    val personalHome = !wide && personalOn && !me.yetone.alma.support.LaunchGuard.safeMode
     // Two columns (a tablet, a foldable open like a book): the list stays
     // home and the personal conversation is its first row, so it is never
     // out of reach.
@@ -268,6 +270,7 @@ fun ThreadsView(app: AppModel) {
         if (me.yetone.alma.settings.LaunchPage.launched) return@LaunchedEffect
         me.yetone.alma.settings.LaunchPage.launched = true
         if (Defaults.string(me.yetone.alma.settings.LaunchPage.KEY) != me.yetone.alma.settings.LaunchPage.HERDR) return@LaunchedEffect
+        if (me.yetone.alma.support.LaunchGuard.safeMode) return@LaunchedEffect
         if (app.requestedThreadId != null || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
         val last = Defaults.string(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY).orEmpty()
         path.set(listOf(AgentRoute.HOME) + (if (last.isEmpty()) emptyList() else listOf(last)))

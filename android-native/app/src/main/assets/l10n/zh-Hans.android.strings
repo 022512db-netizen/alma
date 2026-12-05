@@ -305,3 +305,7 @@
 "Sends" = "发送";
 "to Claude" = "给 Claude";
 "to Codex" = "给 Codex";
+
+/* Safe mode (LaunchGuard) */
+"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this." = "Alma 最近两次都没能正常打开，所以这次直接打开对话列表，没有恢复上次的页面。更新 Alma 通常可以解决。";
+"Share Crash Report" = "分享崩溃报告";

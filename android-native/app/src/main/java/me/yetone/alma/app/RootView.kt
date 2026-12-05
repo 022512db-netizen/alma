@@ -81,6 +81,30 @@ fun RootView(app: AppModel) {
                 unpairedIntent = true
             }
         }
+        // Safe mode after two launches that didn't settle (LaunchGuard).
+        if (me.yetone.alma.support.LaunchGuard.alertPending) {
+            val guard = me.yetone.alma.support.LaunchGuard
+            val crash = me.yetone.alma.support.CrashLog.last
+            val context = androidx.compose.ui.platform.LocalContext.current
+            IosAlert(
+                title = "Alma opened in safe mode",
+                message = "Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this.",
+                buttons = listOfNotNull(
+                    crash?.let { text ->
+                        AlertButton("Share Crash Report") {
+                            guard.alertPending = false
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(android.content.Intent.EXTRA_SUBJECT, "Alma crash report")
+                                .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                            runCatching { context.startActivity(android.content.Intent.createChooser(send, null)) }
+                        }
+                    },
+                    AlertButton("Open Normally") { guard.openNormally() },
+                    AlertButton("Keep Safe Mode", AlertButton.Role.Cancel) { guard.alertPending = false },
+                ),
+                onDismiss = { guard.alertPending = false },
+            )
+        }
         if (unpairedIntent) {
             IosAlert(
                 title = ShortcutWords.connectFirst,
