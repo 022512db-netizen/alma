@@ -13,12 +13,12 @@
  *                     asks at the computer once.
  */
 
-import { desktopCapturer, screen } from './headless/electron-shim';
+import { desktopCapturer, powerMonitor, screen } from './headless/electron-shim';
 import { execFile } from 'node:child_process';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
-import { openPortalScreen, type PortalOptions } from './screen-portal';
+import { openPortalScreen, type PortalOptions, type PortalScreen } from './screen-portal';
 import { nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
 import { connectVirtualPointer, type VirtualPointer } from './wayland-pointer';
 
@@ -622,7 +622,7 @@ export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxSc
         }
         if (pointer) return waylandScreen(pointer);
         try {
-            return await openPortalScreen(opts);
+            return withLockCheck(await openPortalScreen(opts), cachedCheck(linuxSessionLocked));
         } catch (e) {
             return { problem: e instanceof Error ? e.message : String(e) };
         }
@@ -643,6 +643,56 @@ export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxSc
         };
     }
     return { shot: shotLinuxDisplay, input, displays: linuxDisplays, close: () => undefined };
+}
+
+/** What the phone is told while the session sits behind its lock screen. */
+export const LINUX_LOCKED_MESSAGE = "This computer is showing its lock screen, which can't be seen or controlled remotely. Unlock it at the computer";
+
+/**
+ * Whether this session is behind its lock screen. KDE's and GNOME's
+ * screencasts show nothing behind it, so the phone got a black picture
+ * (Discord: tangcuyu). logind's LockedHint, which both lockers set; where
+ * logind can't say, the lock events the native app passes on.
+ */
+export async function linuxSessionLocked(
+    hint: () => Promise<string> = () => run('loginctl', ['show-session', 'auto', '-p', 'LockedHint', '--value'], { buffer: true, timeoutMs: 2_000 }).then(b => b.toString()),
+    events: () => boolean = () => powerMonitor.getSystemIdleState(0) === 'locked'
+): Promise<boolean> {
+    const said = await hint().then(
+        s => s.trim(),
+        () => ''
+    );
+    if (said === 'yes') return true;
+    if (said === 'no') return false;
+    return events();
+}
+
+/** `check` at most once per `ms`: a shot is taken several times a second. */
+export function cachedCheck(check: () => Promise<boolean>, ms = 1_000, now = Date.now): () => Promise<boolean> {
+    let at = -Infinity;
+    let last: Promise<boolean> = Promise.resolve(false);
+    return () => {
+        if (now() - at >= ms) {
+            at = now();
+            last = check().catch(() => false);
+        }
+        return last;
+    };
+}
+
+/**
+ * Shots that fail with code 'locked' while the session is locked, so the
+ * phone says to unlock it at the computer (as on Windows) instead of
+ * showing black, and the picture comes back once it is unlocked.
+ */
+export function withLockCheck(s: PortalScreen, isLocked: () => Promise<boolean>): PortalScreen {
+    return {
+        ...s,
+        async shot(args) {
+            if (await isLocked()) throw Object.assign(new Error(LINUX_LOCKED_MESSAGE), { code: 'locked' });
+            return s.shot(args);
+        },
+    };
 }
 
 function display(displayId?: number) {

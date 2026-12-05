@@ -1,9 +1,43 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./headless/electron-shim', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: {} }));
+vi.mock('./headless/electron-shim', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, powerMonitor: {}, screen: {} }));
 
-const { jpegSize, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, wlrootsCompositor, wtypeKey, xdotoolKey } =
+const { LINUX_LOCKED_MESSAGE, cachedCheck, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
     await import('./screen-linux');
+
+describe('the lock screen (KDE, GNOME)', () => {
+    it("takes logind's LockedHint, and the lock events where logind can't say", async () => {
+        expect(await linuxSessionLocked(async () => 'yes\n', () => false)).toBe(true);
+        expect(await linuxSessionLocked(async () => 'no\n', () => true)).toBe(false);
+        expect(await linuxSessionLocked(() => Promise.reject(new Error('no logind')), () => true)).toBe(true);
+        expect(await linuxSessionLocked(async () => '', () => false)).toBe(false);
+    });
+
+    it('asks at most once a second', async () => {
+        let t = 0;
+        const check = vi.fn(async () => true);
+        const cached = cachedCheck(check, 1_000, () => t);
+        await cached();
+        t = 500;
+        await cached();
+        expect(check).toHaveBeenCalledTimes(1);
+        t = 1_000;
+        await cached();
+        expect(check).toHaveBeenCalledTimes(2);
+    });
+
+    it('a locked session fails its shots with code locked, instead of a black picture, and the picture is back once unlocked', async () => {
+        let locked = true;
+        const frame = { data: 'x', width: 1, height: 1 };
+        const portal = { shot: vi.fn(async () => frame), input: vi.fn(), close: vi.fn() };
+        const s = withLockCheck(portal, async () => locked);
+        await expect(s.shot({ maxWidth: 100, quality: 0.5 })).rejects.toMatchObject({ code: 'locked', message: LINUX_LOCKED_MESSAGE });
+        expect(portal.shot).not.toHaveBeenCalled();
+        locked = false;
+        expect(await s.shot({ maxWidth: 100, quality: 0.5 })).toBe(frame);
+        expect(s.input).toBe(portal.input);
+    });
+});
 
 describe('xdotoolKey', () => {
     it('speaks the helper combos as X keysyms', () => {
