@@ -42,6 +42,11 @@ jobs:
         # behavior, so tests must run against the same runtime as the app.
         run: node scripts/patch-ai-clone.mjs
 
+      - name: Build better-sqlite3 for Node
+        # The herdr history readers (agy, OpenCode, keep-going) open real
+        # SQLite files in their tests; --ignore-scripts left the binding unbuilt.
+        run: npm rebuild better-sqlite3
+
       - name: Fetch pinned RTK vendor binaries
         # The real Mac arm64 shell fixture must execute the bundled binary.
         # A clean checkout has no vendor/; absence must fail, not skip the test.

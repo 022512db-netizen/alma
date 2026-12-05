@@ -1,7 +1,7 @@
 import type { Dispatcher } from 'undici';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./headless/electron-shim', () => ({ app: { getPath: () => '/tmp' }, session: {} }));
+vi.mock('./headless/electron-shim', () => ({ app: { getPath: () => '/tmp', getVersion: () => '0.0.0-test' }, session: {} }));
 vi.mock('./database-sqlite', () => ({ databaseService: { getSettings: () => null } }));
 
 // networkFetch binds globalThis.fetch when the module loads.

@@ -27,7 +27,27 @@ var (
 	optionRe  = regexp.MustCompile(`^([❯›>]` + jsS + `*)?([0-9]{1,2})[.)]` + jsS + `+(` + jsDot + `+)$`)
 	closingRe = regexp.MustCompile(`^([❯›>]` + jsS + `*)?(Submit|Next)(` + jsS + `{3,}` + jsDot + `*)?$`)
 	boxRe     = regexp.MustCompile(`^\[([ xX✓✔☒])\]` + jsS + `+`)
+	// hintRe is HINT: the keys line under a dialog's choices.
+	hintRe = regexp.MustCompile(`(\b(` + ci("enter") + `|` + ci("return") + `)\b|⏎|↵)` + jsS + `*(` + ci("to") + jsS + `+)?(` +
+		ci("select") + `|` + ci("confirm") + `|` + ci("continue") + `|` + ci("submit") + `|` + ci("choose") + `|` + ci("toggle") + `)\b|\b` +
+		ci("esc") + `(` + ci("ape") + `)?\b` + jsS + `*(` + ci("to") + jsS + `+)?(` + ci("cancel") + `|` + ci("go back") + `|` + ci("back") + `|` +
+		ci("close") + `|` + ci("dismiss") + `|` + ci("exit") + `|` + ci("skip") + `)\b`)
+	parenRe = regexp.MustCompile(`\([^()]*\)`)
 )
+
+// ci spells out JavaScript's /i (without u) for an ASCII word: Go's (?i)
+// also folds ſ and K into s and k.
+func ci(word string) string {
+	var b strings.Builder
+	for _, r := range word {
+		if r >= 'a' && r <= 'z' {
+			b.WriteString("[" + string(r) + string(r-32) + "]")
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
 
 func jsTrim(s string) string { return jsonx.TrimJS(s) }
 
@@ -73,6 +93,11 @@ type promptContext struct {
 	detail  []string
 	command *string
 	notes   []string
+	// clipped: the panel runs past the top of the screen.
+	clipped bool
+	// raw: the rows above the question as the screen shows them, when they
+	// read as no panel.
+	raw *string
 }
 
 type promptSubmit struct {
@@ -86,6 +111,8 @@ type pendingPrompt struct {
 	context  *promptContext
 	submit   *promptSubmit
 	cursor   *int
+	// hints is the keys line under the choices ("Esc to cancel · Tab to amend").
+	hints *string
 }
 
 func strs(ss []string) []any {
@@ -128,6 +155,12 @@ func (p *pendingPrompt) json() *jsonx.Object {
 			x.Set("command", nil)
 		}
 		x.Set("notes", strs(c.notes))
+		if c.clipped {
+			x.Set("clipped", true)
+		}
+		if c.raw != nil {
+			x.Set("raw", *c.raw)
+		}
 		o.Set("context", x)
 	} else {
 		o.Set("context", nil)
@@ -144,6 +177,9 @@ func (p *pendingPrompt) json() *jsonx.Object {
 		o.Set("cursor", float64(*p.cursor))
 	} else {
 		o.Set("cursor", nil)
+	}
+	if p.hints != nil {
+		o.Set("hints", *p.hints)
 	}
 	return o
 }
@@ -391,16 +427,18 @@ func prefixColumns(line string, columns int) string {
 // parsePrompt is the last numbered list (1, 2, …) on screen and the line
 // above it; nil for none.
 func parsePrompt(screen string) *pendingPrompt {
-	raw := strings.Split(screen, "\n")
-	if len(raw) > 40 {
-		raw = raw[len(raw)-40:]
-	}
+	// The choices are among the last 40 rows; what they are about may reach
+	// the top of the screen (a long command), so the whole screen is kept.
+	whole := strings.Split(screen, "\n")
+	off := max(0, len(whole)-40)
+	raw := whole[off:]
 	if d := dividerColumn(raw); d >= 0 {
-		cut := make([]string, len(raw))
-		for i, l := range raw {
+		cut := make([]string, len(whole))
+		for i, l := range whole {
 			cut[i] = prefixColumns(l, d)
 		}
-		raw = cut
+		whole = cut
+		raw = whole[off:]
 	}
 	lines := make([]string, len(raw))
 	for i, l := range raw {
@@ -485,8 +523,12 @@ func parsePrompt(screen string) *pendingPrompt {
 			}
 		}
 		if q >= 0 {
-			p.context = promptContextOf(raw, q)
+			p.context = promptContextOf(whole, off+q)
 		}
+	}
+	if h := hintRow(raw); h > best.start {
+		t := strings.TrimFunc(raw[h], isFrame)
+		p.hints = &t
 	}
 	if best.submit != nil {
 		p.submit = &promptSubmit{label: best.submit.label, row: best.submit.after}
@@ -506,29 +548,177 @@ func parsePrompt(screen string) *pendingPrompt {
 	return p
 }
 
+// hintRow is the last line that gives the dialog's keys, among the last six
+// with text; -1 for none.
+func hintRow(lines []string) int {
+	seen := 0
+	for i := len(lines) - 1; i >= 0 && seen < 6; i-- {
+		t := strings.TrimFunc(lines[i], isFrame)
+		if t == "" {
+			continue
+		}
+		seen++
+		// A hint in brackets belongs to a status line: "⠋ Thinking... (Esc to cancel)".
+		if hintRe.MatchString(parenRe.ReplaceAllString(t, "")) {
+			return i
+		}
+	}
+	return -1
+}
+
+// textWidth is textWidth in terminal.ts: s's width in cells.
+func textWidth(s string) int {
+	n := 0
+	for _, g := range graphemes(s) {
+		n += cellWidth(g)
+	}
+	return n
+}
+
+func isBlank(g string) bool { return jsTrim(g) == "" }
+
+// firstWordCells is how wide s's first word is, up to a space: the unit the
+// terminal's word wrap moves (a run of CJK is one too).
+func firstWordCells(s string) int {
+	n := 0
+	for _, g := range graphemes(s) {
+		if isBlank(g) {
+			break
+		}
+		n += cellWidth(g)
+	}
+	return n
+}
+
+func lastWordCells(s string) int {
+	gs := graphemes(s)
+	n := 0
+	for k := len(gs) - 1; k >= 0 && !isBlank(gs[k]); k-- {
+		n += cellWidth(gs[k])
+	}
+	return n
+}
+
+func leadingSpaces(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
+
+// sliceUnits is s.slice(n): s less its first n UTF-16 code units.
+func sliceUnits(s string, n int) string {
+	for i, r := range s {
+		if n <= 0 {
+			return s[i:]
+		}
+		if r > 0xffff {
+			n -= 2
+		} else {
+			n--
+		}
+	}
+	return ""
+}
+
+// screenText is rows as the screen shows them, less the indent they share
+// and the blank rows around them.
+func screenText(rows []string) string {
+	lo, hi := 0, len(rows)
+	for lo < hi && jsTrim(rows[lo]) == "" {
+		lo++
+	}
+	for hi > lo && jsTrim(rows[hi-1]) == "" {
+		hi--
+	}
+	if lo == hi {
+		return ""
+	}
+	indent := -1
+	for _, l := range rows[lo:hi] {
+		if jsTrim(l) == "" {
+			continue
+		}
+		if n := leadingSpaces(l); indent < 0 || n < indent {
+			indent = n
+		}
+	}
+	out := make([]string, 0, hi-lo)
+	for _, l := range rows[lo:hi] {
+		out = append(out, sliceUnits(strings.TrimRight(l, " "), indent))
+	}
+	return strings.Join(out, "\n")
+}
+
+// promptContextOf is what the question at row q is about, from the rows
+// above it, by their shape rather than their count: up to the rule that
+// opens the panel (─ or ╭), or to the top of the screen when the panel is
+// taller than it (clipped). In it, blocks part at blank and dashed (╌) rows,
+// and a block's rows are quoted (│) or not: the title and detail, then the
+// command (the first quoted block), then notes. An older panel boxes it (╭)
+// with the command indented. When none of this fits, raw keeps the rows as
+// the screen shows them.
 func promptContextOf(raw []string, q int) *promptContext {
 	i := q - 1
-	for i >= 0 && q-i <= 30 {
+	for i >= 0 {
 		if t := jsTrim(raw[i]); t != "" && allIn(t, "─━═╭╮") {
 			break
 		}
 		i--
 	}
-	if i < 0 || q-i > 30 {
-		return nil
+	clipped := i < 0
+	region := raw[i+1 : q]
+	boxed := !clipped && strings.HasPrefix(jsTrim(raw[i]), "╭")
+	if clipped {
+		// A box whose top is off the screen: its rows end in │ too.
+		seen := false
+		boxed = true
+		for _, l := range region {
+			t := jsTrim(l)
+			if t == "" {
+				continue
+			}
+			seen = true
+			if !strings.HasPrefix(t, "│") || !strings.HasSuffix(t, "│") || utf8.RuneCountInString(t) < 2 {
+				boxed = false
+				break
+			}
+		}
+		boxed = boxed && seen
 	}
-	boxed := strings.HasPrefix(jsTrim(raw[i]), "╭")
+	// Where the panel's rows wrap: a column short of its rules' width (or,
+	// with none, the screen's).
+	width := 0
+	for _, l := range raw[max(i, 0):q] {
+		if t := jsTrim(l); t != "" && allIn(t, "─━═╭╮╌┄┈╍") {
+			width = max(width, textWidth(strings.TrimRight(l, " ")))
+		}
+	}
+	if width == 0 {
+		for _, l := range raw {
+			width = max(width, textWidth(strings.TrimRight(l, " ")))
+		}
+	}
+	width--
+
+	type row struct {
+		text  string
+		cells int
+	}
 	type block struct {
 		quoted, indented bool
-		lines            []string
+		rows             []row
 	}
 	var blocks []*block
 	open := false
-	for _, line := range raw[i+1 : q] {
+	for _, line := range region {
+		line = strings.TrimRight(line, " ")
+		edge := width
+		indented := strings.HasPrefix(line, "   ")
 		if boxed {
-			line = jsTrim(line)
-			line = strings.TrimPrefix(line, "│")
-			line = strings.TrimSuffix(line, "│")
+			lead := leadingSpaces(line)
+			line = strings.TrimPrefix(line[lead:], "│")
+			if strings.HasSuffix(line, "│") {
+				line = strings.TrimSuffix(line, "│")
+				edge = width - 2
+			}
+			indented = strings.HasPrefix(line, "   ")
+			line = strings.Repeat(" ", lead+1) + strings.TrimRight(line, " ")
 		}
 		t := jsTrim(line)
 		if t == "" || allIn(t, "╌┄┈╍") {
@@ -538,53 +728,113 @@ func promptContextOf(raw []string, q int) *promptContext {
 		quoted := strings.HasPrefix(t, "│")
 		text := t
 		if quoted {
-			text = jsTrim(t[len("│"):])
+			// The bar and the one space after it; the rest is the text's own
+			// indent (a heredoc's, a script's).
+			text = strings.TrimPrefix(strings.TrimPrefix(t, "│"), " ")
 		}
-		indented := strings.HasPrefix(line, "   ")
+		r := row{text: text, cells: textWidth(line) + (width - edge)}
 		if n := len(blocks); open && n > 0 && blocks[n-1].quoted == quoted {
-			blocks[n-1].lines = append(blocks[n-1].lines, text)
+			blocks[n-1].rows = append(blocks[n-1].rows, r)
 		} else {
-			blocks = append(blocks, &block{quoted: quoted, indented: indented, lines: []string{text}})
+			blocks = append(blocks, &block{quoted: quoted, indented: indented, rows: []row{r}})
 			open = true
 		}
 	}
-	if len(blocks) == 0 || blocks[0].quoted || len(blocks[0].lines) == 0 {
+	// Rows the terminal wrapped go back together, the line breaks the text
+	// has stay: a row ended where the text did when the next row's first
+	// word would have fit after it. A word too long for a row (a path, a run
+	// of CJK) was cut at the edge: it goes back together without a space.
+	unwrap := func(rows []row) []string {
+		var out []string
+		for k, r := range rows {
+			if k > 0 {
+				prev := rows[k-1]
+				if prev.cells+1+firstWordCells(r.text) > width {
+					first := ""
+					if gs := graphemes(r.text); len(gs) > 0 {
+						first = gs[0]
+					}
+					full := prev.cells+cellWidth(first) > width
+					sep := " "
+					if full && lastWordCells(prev.text)+firstWordCells(r.text) > width-4 {
+						sep = ""
+					}
+					out[len(out)-1] += sep + r.text
+					continue
+				}
+			}
+			out = append(out, r.text)
+		}
+		return out
+	}
+	lines := func(b *block) string { return strings.Join(unwrap(b.rows), "\n") }
+	prose := func(b *block) string {
+		parts := make([]string, len(b.rows))
+		for k, r := range b.rows {
+			parts[k] = jsTrim(r.text)
+		}
+		return strings.Join(parts, " ")
+	}
+	rawText := func() *promptContext {
+		text := screenText(region)
+		if text == "" {
+			return nil
+		}
+		return &promptContext{detail: []string{}, notes: []string{}, clipped: clipped, raw: &text}
+	}
+	if len(blocks) == 0 {
 		return nil
 	}
-	head := blocks[0]
-	title := head.lines[0]
-	sep := "\n"
-	if strings.Contains(asciiLower(title), "command") {
-		sep = " "
+	c := &promptContext{detail: []string{}, notes: []string{}, clipped: clipped}
+	rest := blocks
+	if !clipped || (!blocks[0].quoted && !(boxed && blocks[0].indented)) {
+		if blocks[0].quoted {
+			return rawText()
+		}
+		head := unwrap(blocks[0].rows)
+		if clipped {
+			// The top of the screen is part of something taller: no title.
+			c.detail = append(c.detail, head...)
+		} else {
+			c.title = head[0]
+			c.detail = append(c.detail, head[1:]...)
+		}
+		rest = blocks[1:]
 	}
-	c := &promptContext{title: title, detail: append([]string{}, head.lines[1:]...), notes: []string{}}
-	rest := blocks[1:]
-	ci := -1
+	cmdAt := -1
 	for k, b := range rest {
 		if b.quoted {
-			ci = k
+			cmdAt = k
 			break
 		}
 	}
 	switch {
-	case ci >= 0:
-		cmd := strings.Join(rest[ci].lines, sep)
+	case cmdAt >= 0:
+		cmd := lines(rest[cmdAt])
 		c.command = &cmd
-		for _, b := range rest[:ci] {
-			c.detail = append(c.detail, strings.Join(b.lines, " "))
+		for _, b := range rest[:cmdAt] {
+			c.detail = append(c.detail, prose(b))
 		}
-		for _, b := range rest[ci+1:] {
-			c.notes = append(c.notes, strings.Join(b.lines, " "))
+		for _, b := range rest[cmdAt+1:] {
+			c.notes = append(c.notes, prose(b))
 		}
 	case boxed && len(rest) > 0 && rest[0].indented:
-		cmd := rest[0].lines[0]
+		// With the box's top gone, so is where the command began: all of it
+		// is the command.
+		cmd := rest[0].rows[0].text
+		if clipped {
+			cmd = lines(rest[0])
+		} else {
+			for _, r := range rest[0].rows[1:] {
+				c.detail = append(c.detail, r.text)
+			}
+		}
 		c.command = &cmd
-		c.detail = append(c.detail, rest[0].lines[1:]...)
 		for _, b := range rest[1:] {
-			c.notes = append(c.notes, strings.Join(b.lines, " "))
+			c.notes = append(c.notes, prose(b))
 		}
 	default:
-		return nil
+		return rawText()
 	}
 	return c
 }

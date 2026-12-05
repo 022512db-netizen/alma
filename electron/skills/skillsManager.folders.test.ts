@@ -74,7 +74,8 @@ describe('offer gates', () => {
         await skillsManager.loadSkills();
         expect(skillsManager.getEnabledSkills().map(s => s.name)).not.toContain('herdr');
         expect(skillsManager.getEnabledSkills().map(s => s.name)).not.toContain('board');
-        expect(skillsManager.buildSkillsContext()).not.toContain('herdr');
+        // No herdr entry; another skill may still name herdr in its description (lead).
+        expect(skillsManager.buildSkillsContext()).not.toMatch(/^- "herdr":/m);
         // Still listed in settings.
         expect(skillsManager.getAllSkills().map(s => s.name)).toContain('herdr');
         up = true;

@@ -142,7 +142,8 @@ describe('PROVISION_RUNTIME', () => {
         expect(code).toBe(0);
         expect(urls).toEqual(['https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.gz']);
         expect(fs.existsSync(privateNode())).toBe(true);
-        expect(findRuntime()).toBe(privateNode());
+        // A node of the machine's own (a CI runner's Homebrew one) still wins over the private copy.
+        expect(systemNode ? SYSTEM_CANDIDATES : [privateNode()]).toContain(findRuntime());
         expect(fs.readdirSync(path.join(home, '.cache/alma')).filter(f => f.startsWith('node.tmp'))).toEqual([]);
     });
 
