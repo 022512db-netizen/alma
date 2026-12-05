@@ -163,6 +163,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "mic.fill" -> SymIcons.MicFill
     "info.circle" -> SymIcons.Info
     "scope" -> SymIcons.Crosshair
+    "target" -> SymIcons.Target
     "server.rack" -> SymIcons.Server
     "wand.and.rays" -> SymIcons.WandSparkles
     "flag" -> SymIcons.Flag
@@ -271,7 +272,7 @@ fun toolbarSymbolSize(name: String): Dp = when {
 }
 
 internal fun isCircleGlyph(name: String) =
-    name == "circle" || name.contains(".circle") || name.startsWith("circle.")
+    name == "circle" || name == "target" || name.contains(".circle") || name.startsWith("circle.")
 
 /** `Image(systemName:)` sized like SF Symbols at a text point size. */
 @Composable

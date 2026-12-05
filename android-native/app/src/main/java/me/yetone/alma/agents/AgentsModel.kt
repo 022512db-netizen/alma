@@ -362,6 +362,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         loop = scope.launch { run() }
         prLoop = scope.launch { pollPRs() }
         swarmLoop = scope.launch { pollSwarms() }
+        goalLoop = scope.launch { pollGoalLoops() }
     }
 
     fun stop() {
@@ -373,6 +374,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         prLoop = null
         swarmLoop?.cancel()
         swarmLoop = null
+        goalLoop?.cancel()
+        goalLoop = null
         val s = socket
         socket = null
         CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
@@ -383,6 +386,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     fun kick() {
         if (recheckIfUnavailable()) return
         refreshPRs()
+        refreshGoalLoops()
         val s = socket
         CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
     }
@@ -788,6 +792,86 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         val next = map.mapNotNull { (k, v) -> HerdrPR.from(v)?.let { k to it } }.toMap()
         if (next != prs) prs = next
+    }
+
+    // Goals and loops
+
+    /** Each chat's goal and loop as its agent keeps them, by pane id
+     *  (GET /api/herdr/ongoing). Empty from an older Alma. */
+    var goalLoops by mutableStateOf<Map<String, HerdrGoalLoop>>(emptyMap()); private set
+    /** The computer's clock less the phone's, from its last answer: the
+     *  times it sends are on its clock. */
+    var goalLoopSkew by mutableStateOf(0L); private set
+    private var goalLoop: Job? = null
+    /** Bumped to ask again before the 30 seconds are up. */
+    private var goalAsk = 0
+    /** False once the computer's Alma turned GET /api/herdr/ongoing away. */
+    private var goalsSupported = true
+
+    /** The goal and loop on a tab's row: its agent's pane's. */
+    fun goalLoop(tab: HerdrTab): HerdrGoalLoop? {
+        val panes = snapshot.panes(tab)
+        val ordered = panes.filter { it.agent != null } + panes.filter { it.agent == null }
+        for (p in ordered) goalLoops[p.id]?.let { return it }
+        return null
+    }
+
+    /** Ask again now. */
+    fun refreshGoalLoops() { goalAsk += 1 }
+
+    /** Every 30 seconds while connected and the app is in front, sooner when asked. */
+    private suspend fun pollGoalLoops() {
+        var asked = goalAsk
+        while (coroutineContext.isActive && goalsSupported) {
+            val front = runCatching {
+                androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            }.getOrDefault(true)
+            if (front && available == true && connected && herdrOnline) {
+                asked = goalAsk
+                loadGoalLoops()
+            }
+            for (i in 0 until 15) {
+                delay(2_000)
+                if (goalAsk != asked) break
+            }
+        }
+    }
+
+    /** The whole computer's, or one pane's (`pane`), merged into the rest. */
+    suspend fun loadGoalLoops(pane: String? = null) {
+        if (!goalsSupported) return
+        val path = if (pane == null) "/api/herdr/ongoing" else "/api/herdr/ongoing?pane=" + java.net.URLEncoder.encode(pane, "UTF-8")
+        val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return
+        val json = r.json
+        val map = HerdrGoalLoop.map(json)
+        if (!r.isOK || map == null) {
+            // An older Alma answers with its web app, or 404: hide it all, don't ask again.
+            if (r.status == 404 || (r.isOK && json?.get("ongoing") == null)) {
+                goalsSupported = false
+                if (goalLoops.isNotEmpty()) goalLoops = emptyMap()
+            }
+            return
+        }
+        json?.get("now")?.long?.let { goalLoopSkew = it - System.currentTimeMillis() }
+        val next = if (pane == null) map else {
+            val m = goalLoops.toMutableMap()
+            map[pane]?.let { m[pane] = it } ?: m.remove(pane)
+            m
+        }
+        if (next != goalLoops) goalLoops = next
+    }
+
+    /** Sends a goal or loop line to the pane's agent as a prompt, then asks
+     *  for the chat's state right after, and again once the agent has had
+     *  a few seconds to write it down. */
+    suspend fun sendGoalLoop(pane: HerdrPane, text: String) {
+        prompt(pane, text)
+        scope.launch {
+            delay(1_000)
+            loadGoalLoops(pane.id)
+            delay(5_000)
+            loadGoalLoops(pane.id)
+        }
     }
 
     // Swarms

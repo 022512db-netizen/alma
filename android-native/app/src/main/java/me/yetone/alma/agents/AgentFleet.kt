@@ -180,6 +180,13 @@ class AgentFleet(val members: List<Member>) {
     /** The computer a PR's pane is on, to merge it or fix its CI there. */
     fun prModel(pane: HerdrPane): AgentsModel? = member(pane.id)?.model
 
+    /** A tab's goal and loop, and its computer's clock less the phone's. */
+    fun goalLoop(tab: HerdrTab): Pair<HerdrGoalLoop, Long>? {
+        val m = member(tab.id) ?: return null
+        val d = m.model.goalLoop(tab.local) ?: return null
+        return d to m.model.goalLoopSkew
+    }
+
     // Archived chats
 
     /** How many chats every computer listed keeps archived; null when none archives. */

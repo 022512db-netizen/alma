@@ -298,6 +298,7 @@ internal object SymIcons {
     val Wrench: ImageVector by lazy { icon("wrench") { s("M14.7 6.3A1 1 0 0 0 14.7 7.7L16.3 9.3A1 1 0 0 0 17.7 9.3L20.806 6.195C21.126 5.873 21.669 5.975 21.789 6.413A6 6 0 0 1 13.53 13.47L5.62 21.38A1 1 0 0 1 2.621 18.38L10.531 10.47A6 6 0 0 1 17.588 2.211C18.026 2.331 18.128 2.873 17.807 3.195Z") } }
     val Circle: ImageVector by lazy { icon("circle") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z") } }
     val CircleDotDashed: ImageVector by lazy { icon("circle-dot-dashed") { s("M10.1 2.18A9.93 9.93 0 0 1 13.9 2.18M17.6 3.71A9.95 9.95 0 0 1 20.29 6.41M21.82 10.1A9.93 9.93 0 0 1 21.82 13.9M20.29 17.6A9.95 9.95 0 0 1 17.59 20.29M13.9 21.82A9.94 9.94 0 0 1 10.1 21.82M6.4 20.29A9.95 9.95 0 0 1 3.71 17.59M2.18 13.9A9.93 9.93 0 0 1 2.18 10.1M3.71 6.4A9.95 9.95 0 0 1 6.41 3.71M11 12A1 1 0 1 0 13 12A1 1 0 1 0 11 12Z") } }
+    val Target: ImageVector by lazy { icon("target") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM6 12A6 6 0 1 0 18 12A6 6 0 1 0 6 12ZM10 12A2 2 0 1 0 14 12A2 2 0 1 0 10 12Z") } }
     val RectangleHorizontal: ImageVector by lazy { icon("rectangle-horizontal") { s("M4 6L20 6A2 2 0 0 1 22 8L22 16A2 2 0 0 1 20 18L4 18A2 2 0 0 1 2 16L2 8A2 2 0 0 1 4 6Z") } }
     val PanelLeft: ImageVector by lazy { icon("panel-left") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM9 3L9 21") } }
     val LineSquiggle: ImageVector by lazy { icon("line-squiggle") { s("M7 3.5C12 1.5 14 6 10 7.5C1.5 10 2 15 5 16C10 18 14 6 19 9C24 12 19.5 22.5 15 21C10 18.5 15.5 10 21 19") } }

@@ -928,6 +928,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             // The pull request's pane as its own computer knows it, and that computer.
             val prModel = agents?.pr(tab)?.let { (_, pane) -> agents.prModel(pane) }
             val pr = agents?.pr(tab)?.let { (pr, pane) -> PRTarget(pr, pane.local, prModel) }
+            val goal = agents?.goalLoop(tab)
             TabListRow(
                 tab, snapshot,
                 separator = separator,
@@ -937,6 +938,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 read = agents?.isReadDone(tab) == true,
                 note = note(tab),
                 pr = pr?.pr,
+                goalLoop = goal?.first,
+                goalLoopSkew = goal?.second ?: 0L,
                 open = { nav?.push(route) },
                 rename = { newLabel = tab.label; renaming = tab },
                 close = { closing = tab },
@@ -1273,6 +1276,9 @@ internal fun TabListRow(
     computer: String? = null,
     /** That computer isn't answering: what the row shows is last time's. */
     offline: Boolean = false,
+    /** The chat's goal and loop (AgentGoal.kt), and its computer's clock less the phone's. */
+    goalLoop: HerdrGoalLoop? = null,
+    goalLoopSkew: Long = 0L,
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -1292,7 +1298,7 @@ internal fun TabListRow(
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
-                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline)
+                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew)
                     Spacer(Modifier.width(8.dp))
                     Disclosure()
                 }
@@ -1314,7 +1320,7 @@ internal fun TabListRow(
             anchor, previewBackground = Theme.Surface.background,
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
-                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline)
+                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew)
                 Spacer(Modifier.width(8.dp))
                 Disclosure()
             }
@@ -1385,6 +1391,8 @@ internal fun RowScope.TabRow(
     query: String = "",
     computer: String? = null,
     offline: Boolean = false,
+    goalLoop: HerdrGoalLoop? = null,
+    goalLoopSkew: Long = 0L,
 ) {
     val panes = snapshot.panes(tab)
     val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
@@ -1412,6 +1420,13 @@ internal fun RowScope.TabRow(
                     if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary, contentDescription = "Muted")
                     AnimatedVisibility(lead?.sleeping == true, enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f), exit = fadeOut(Motion.snappy())) {
                         SleepLeaf()
+                    }
+                    // A goal's ◎, a held one's amber ⏸, a loop's ↻ and its next run.
+                    val marked = goalLoop?.takeIf { it.marksRow() }
+                    AnimatedVisibility(marked != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                        var last by remember { mutableStateOf(marked) }
+                        if (marked != null) last = marked
+                        last?.let { GoalLoopRowMark(it, goalLoopSkew) }
                     }
                     AnimatedVisibility(pr != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                         var last by remember { mutableStateOf(pr) }

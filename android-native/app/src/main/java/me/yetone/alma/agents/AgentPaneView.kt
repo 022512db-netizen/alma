@@ -156,6 +156,9 @@ fun AgentPaneView(paneID: String) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     /** Bumped to open the chat's find bar. */
     var findRequest by remember { mutableIntStateOf(0) }
+    /** The goal and loop sheet, and its editor (AgentGoal.kt). */
+    var goalSheet by remember { mutableStateOf(false) }
+    var goalEditor by remember { mutableStateOf<GoalEditorRequest?>(null) }
     // The desktop sheet for a headless run, as on iOS: ALMA_DEV_SCREEN=desktop.
     LaunchedEffect(Unit) {
         if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_SCREEN") == "desktop" && desktop == null) desktop = ScreenLiveModel(app, computer)
@@ -270,7 +273,15 @@ fun AgentPaneView(paneID: String) {
                                     me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer,
                                     androidx.compose.ui.platform.LocalUriHandler provides uris,
                                 ) {
-                                    AgentChatView(app, agents, pane, lead, lightbox, findRequest, fileQuote, onFileQuote = { fileQuote = it }) { mode = AgentPaneMode.Screen }
+                                    AgentChatView(
+                                        app, agents, pane, lead, lightbox, findRequest, fileQuote, onFileQuote = { fileQuote = it },
+                                        onGoalLoop = { goalSheet = true },
+                                        onGoalLoopEdit = {
+                                            val g = agents.goalLoops[pane.id]
+                                            // A chat with a goal or loop opens its sheet; one without, the editor.
+                                            if (g != null) goalSheet = true else goalEditor = GoalEditorRequest(GoalEditorMode.Goal, "")
+                                        },
+                                    ) { mode = AgentPaneMode.Screen }
                                 }
                             }
                             AgentPaneMode.Screen -> AgentScreenView(
@@ -424,6 +435,7 @@ fun AgentPaneView(paneID: String) {
                     }
                 },
             )
+            GoalLoopOverlay(agents, pane, goalSheet, { goalSheet = it }, goalEditor, { goalEditor = it })
             val item = lightbox.item
             FullScreenCover(item != null, onDismiss = { lightbox.item = null }, darkTop = true) {
                 if (item != null) ImageLightboxView(
@@ -518,6 +530,9 @@ private fun restartMenuItems(agents: AgentsModel, pane: HerdrPane): List<MenuIte
     )
 }
 
+/** The room the goal and loop chip takes under the bar. */
+private val GoalChipRoom = 30.dp
+
 /** The status bar plus the inline bar's 54dp: where a page's content starts. */
 @Composable
 internal fun navBarHeight() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 54.dp
@@ -573,6 +588,10 @@ private fun AgentChatView(
      *  over the composer, a reference beside its files. */
     fileQuote: AgentFileQuote? = null,
     onFileQuote: (AgentFileQuote?) -> Unit = {},
+    /** Opens the goal and loop sheet (AgentGoal.kt), from the chip. */
+    onGoalLoop: () -> Unit = {},
+    /** Opens the goal and loop editor, from the composer's "+". */
+    onGoalLoopEdit: () -> Unit = {},
     showScreen: () -> Unit,
 ) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
@@ -885,7 +904,16 @@ private fun AgentChatView(
             if (me.yetone.alma.design.LocalReduceMotion.current) androidx.compose.animation.core.snap() else tween(220, easing = Motion.enter),
             label = "lead-banners",
         )
-        val top = barBottom + leadRoom
+        // The goal and loop chip under the title, while there's one: the
+        // transcript and the lead banners start below it.
+        val goalLoop = agents.goalLoops[pane.id]
+        LaunchedEffect(pane.id, agents.connected) { if (agents.connected) agents.loadGoalLoops(pane.id) }
+        val goalRoom by animateDpAsState(
+            if (goalLoop != null) GoalChipRoom else 0.dp,
+            if (me.yetone.alma.design.LocalReduceMotion.current) androidx.compose.animation.core.snap() else tween(160, easing = Motion.enter),
+            label = "goal-chip",
+        )
+        val top = barBottom + goalRoom + leadRoom
         val insetDp = with(density) { insetHeight.toDp() }
         when {
             phase is AgentChatModel.Phase.Loading && model.items.isEmpty() && model.sending.isEmpty() ->
@@ -933,7 +961,8 @@ private fun AgentChatView(
             }
         }
 
-        me.yetone.alma.lead.LeadBanners(lead.links, openLead, Modifier.padding(top = barBottom + 4.dp))
+        me.yetone.alma.lead.LeadBanners(lead.links, openLead, Modifier.padding(top = barBottom + goalRoom + 4.dp))
+        GoalLoopChipSlot(goalLoop, agents.goalLoopSkew, Modifier.align(Alignment.TopCenter).padding(top = barBottom - 2.dp), onClick = onGoalLoop)
 
         // Glass that floats over the transcript, as in Alma's own chats.
         Column(
@@ -1091,6 +1120,7 @@ private fun AgentChatView(
                     onFileReference = { onFileQuote(null) },
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
                     endArrow = endArrow,
+                    onGoalLoop = if (GoalLoopCommands.agent(pane.agent) != null) onGoalLoopEdit else null,
                 ) { message ->
                     if (pane.commandShowsOnScreen(message)) showScreen()
                     suggestion = null
@@ -2382,6 +2412,8 @@ private fun AgentComposer(
     onRewind: (() -> Unit)? = null,
     /** The scroll-to-bottom arrow, which sits on the chips' line when they leave room. */
     endArrow: AgentEndArrow? = null,
+    /** "Goal or loop…" in the "+" menu; null where the agent has neither. */
+    onGoalLoop: (() -> Unit)? = null,
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -2818,7 +2850,7 @@ private fun AgentComposer(
                             if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) takingPhoto = true
                         },
                         MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
-                    ),
+                    ) + listOfNotNull(onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } }),
                     alignment = Alignment.BottomStart,
                 )
                 // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).

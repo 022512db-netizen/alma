@@ -226,6 +226,7 @@ ICONS: dict[str, object] = {
     "Wrench": "wrench",
     "Circle": "circle",
     "CircleDotDashed": "circle-dot-dashed",
+    "Target": "target",
     "RectangleHorizontal": "rectangle-horizontal",
     "PanelLeft": "panel-left",
     "LineSquiggle": "line-squiggle",
