@@ -410,6 +410,13 @@ final class ScreenLiveModel: Identifiable {
     /// The Mac sits behind its lock screen: the picture is the lock screen
     /// and the password can unlock it from here.
     private(set) var locked = false
+    /// Windows behind its lock screen (or a security prompt): nothing from
+    /// here can see it or type into it, so the person is told to unlock it
+    /// at the computer, and the picture comes back by itself once they have
+    /// — the computer says so in every status while it lasts
+    /// (X: @LinChristi58144).
+    private(set) var unlockAtComputer = false
+    static let unlockAtComputerText = String(localized: "Unlock it at the computer. The screen comes back here by itself.")
     private(set) var unlockState: ScreenUnlockState = .idle
     @ObservationIgnored private var rememberPending: String?
     @ObservationIgnored private var autoAttempt = false
@@ -1178,6 +1185,7 @@ final class ScreenLiveModel: Identifiable {
     private func connect() {
         guard socketLoop == nil, let backend else { return }
         lastError = nil
+        unlockAtComputer = false
         socketLoop = Task { [weak self] in
             var attempt = 0
             while !Task.isCancelled {
@@ -1611,6 +1619,7 @@ final class ScreenLiveModel: Identifiable {
             }
             if let m = json["mode"]?.string { mode = m }
             setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
+            unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?? false)
             windowsSupported = json["windows"]?.bool ?? false
             windowOrbSupported = json["windowOrb"]?.bool ?? (DevFlags.screenWindows != "")
             windowCloseKind = json["windowClose"]?.string ?? DevFlags.screenWindowClose
@@ -1640,6 +1649,7 @@ final class ScreenLiveModel: Identifiable {
         case "frame":
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
             if !bound { bound = true; requestRTC() }
+            if unlockAtComputer { unlockAtComputer = false }
             enqueue(data, seq: json["seq"]?.double.map { Int($0) })
         case "viewport":
             if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
@@ -1685,7 +1695,7 @@ final class ScreenLiveModel: Identifiable {
         case "cursor":
             if let shape = ScreenCursorShape(json), shape.id != cursorShape?.id { cursorShape = shape }
         case "error":
-            lastError = json["message"]?.string
+            lastError = json["code"]?.string == "locked" ? Self.unlockAtComputerText : json["message"]?.string
         case "clipboard":
             // Copied on the Mac while we watch: it is the phone's now too.
             guard let text = json["text"]?.string, !text.isEmpty else { return }
@@ -2117,7 +2127,7 @@ final class ScreenLiveModel: Identifiable {
             }
         }
         let was = frozen
-        let state = (connected && bound && !DevFlags.screenFakeFrame) ? freeze.check(now: now) : nil
+        let state = (connected && bound && !unlockAtComputer && !DevFlags.screenFakeFrame) ? freeze.check(now: now) : nil
         if state != was {
             frozen = state
             if let state {

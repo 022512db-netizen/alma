@@ -52,12 +52,16 @@ struct ScreenLiveView: View {
                 if live.locked, live.connected {
                     ScreenUnlockCard(live: live)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if live.unlockAtComputer, live.connected, live.hasPicture {
+                    ScreenUnlockAtComputerCard()
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else if live.mouseHintShown, live.hasPicture {
                     ScreenMouseHint(live: live)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .animation(Motion.snappy, value: live.locked)
+            .animation(Motion.snappy, value: live.unlockAtComputer)
             .animation(Motion.snappy, value: live.mouseHintShown)
             .onChange(of: live.hasPicture, initial: true) { _, has in if has { live.offerHint() } }
         }
@@ -224,7 +228,7 @@ struct ScreenLiveView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(live.soundMuted ? "Unmute" : "Mute")
             }
-            if live.bound, !live.locked {
+            if live.bound, !live.locked, !live.unlockAtComputer {
                 ScreenLockButton(live: live)
             }
             if zoom.scale > 1 {
@@ -261,6 +265,7 @@ struct ScreenLiveView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? String(localized: "Connecting…") }
         guard live.bound else { return live.lastError ?? String(localized: "No display") }
+        if live.unlockAtComputer { return String(localized: "Locked — unlock it at the computer") }
         if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return String(localized: "Copied from the computer") }
         return live.pictureStatus(detail: linkDetail)
@@ -275,6 +280,11 @@ struct ScreenLiveView: View {
             } description: { Text(err) } actions: {
                 Button("Try Again") { live.reconnect() }
             }
+        } else if live.connected, live.unlockAtComputer, !live.hasPicture {
+            // Windows' lock screen: say so and wait, no Try Again to spin on.
+            ContentUnavailableView {
+                Label("The computer is locked", systemImage: "lock.fill")
+            } description: { Text(ScreenLiveModel.unlockAtComputerText) }
         } else if live.connected, !live.bound, let err = live.lastError {
             ContentUnavailableView {
                 Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
@@ -446,6 +456,37 @@ struct ScreenUnlockCard: View {
         Haptics.impact(.light)
         focused = false
         live.unlock(password: password, remember: remember)
+    }
+}
+
+/// Windows behind its lock screen, over the last picture: no app can see or
+/// type into it, so the card says where to unlock it instead of taking a
+/// password, and goes away by itself when the picture comes back.
+struct ScreenUnlockAtComputerCard: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lock.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 20, height: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("The computer is locked")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
+                Text(ScreenLiveModel.unlockAtComputerText)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
+        .frame(maxWidth: 440)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("screen.unlockAtComputer")
     }
 }
 
@@ -1345,7 +1386,7 @@ struct ScreenStage: View {
                 // half the overflow above the top with no way to drag it down.
                 .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                 .clipped()
-                .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil).padding(.top, 10) }
+                .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil && !live.unlockAtComputer).padding(.top, 10) }
                 // A view, not a colour: a colour background runs into the
                 // safe area its box touches. Fitted sideways with the keys
                 // bar, the box (749.9 of a 750 room) met both sides' edges

@@ -41,6 +41,9 @@ struct RootView: View {
                 DevAppearanceSurface()
             } else if app.pairing != nil, let link = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_LINK"].flatMap(URL.init(string:)) {
                 DevOpenLinkSurface(link: link)
+            } else if app.pairing != nil, ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "computer" {
+                // The Computer screen against the paired server (ALMA_DEV_PAIR).
+                DevComputerSurface()
             } else if app.pairing == nil, DevFlags.screenWindows != "" || DevFlags.screenMouse != "" {
                 DevComputerSurface()
             } else if app.pairing == nil {

@@ -10,13 +10,14 @@ package me.yetone.alma.artifacts
  * Newer desktops send a `code`; older ones (0.4.428 and before) only the
  * message, which is matched as a fallback.
  */
-internal enum class ScreenErrorKind { Timeout, HelperDisconnected, Other }
+internal enum class ScreenErrorKind { Timeout, HelperDisconnected, Locked, Other }
 
 internal object ScreenCaptureError {
     fun kind(code: String?, message: String?): ScreenErrorKind {
         when (code) {
             "timeout", "connection_reset" -> return ScreenErrorKind.Timeout
             "helper_disconnected" -> return ScreenErrorKind.HelperDisconnected
+            "locked" -> return ScreenErrorKind.Locked
             null, "" -> Unit
             else -> return ScreenErrorKind.Other
         }
@@ -32,6 +33,10 @@ internal object ScreenCaptureError {
     fun text(kind: ScreenErrorKind, message: String?): String? = when (kind) {
         ScreenErrorKind.Timeout -> "The computer took too long to send its screen."
         ScreenErrorKind.HelperDisconnected -> "Alma's screen helper on the computer stopped. Try again to restart it."
+        ScreenErrorKind.Locked -> SCREEN_UNLOCK_AT_COMPUTER
         ScreenErrorKind.Other -> message
     }
 }
+
+/** Windows' lock screen can't be seen or unlocked from the phone. */
+internal const val SCREEN_UNLOCK_AT_COMPUTER = "Unlock it at the computer. The screen comes back here by itself."

@@ -487,6 +487,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // behind it, so the helper's legacy capture carries the picture and the
     // phone can type the password (see LockScreen.swift).
     let locked = false;
+    // Windows behind its lock screen (the native app's captures answer
+    // `locked`): no app can see or type into it, so the phone is told to
+    // unlock it at the computer — in every status for as long as it lasts,
+    // not in one error the next status reads as over — and hears when it is
+    // (X: @LinChristi58144). Its words, or null.
+    let lockedAtComputer: string | null = null;
     let lockTimer: NodeJS.Timeout | null = null;
     let lockChecking = false;
     // This socket's claim on hiding the Mac's cursor (mouse mode on the phone).
@@ -593,6 +599,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // The helper sends the top row's sound, brightness and media keys.
             ...(process.platform === 'darwin' && !ownGrabs && helper ? { mediaKeys: true } : {}),
             ...(phoneError ? { phoneDisplayError: phoneError } : {}),
+            ...(ownGrabs ? { unlockAtComputer: lockedAtComputer !== null } : {}),
+            ...(lockedAtComputer ? { error: lockedAtComputer } : {}),
             ...extra,
         });
     };
@@ -837,6 +845,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 noteShotCursor(typeof r.shows_cursor === 'boolean');
             }
             captureFailures = 0;
+            if (lockedAtComputer !== null) {
+                lockedAtComputer = null;
+                console.log('[screen-live] the computer was unlocked: the picture is back');
+                noteDiag('unlocked at the computer', diagId);
+                sendStatus();
+            }
             onFrame(frame);
         } catch (e) {
             if (isWindowClosed(e)) {
@@ -860,17 +874,24 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 schedule(0);
                 return;
             }
+            const err = captureErrorFor(e);
             if (captureFailures === (retryable ? 2 : 1)) {
                 // A window that never captured has sent no status yet.
                 if (windowId !== undefined && !windowInfo) sendStatus();
-                const err = captureErrorFor(e);
                 // The phone shows the error; the desktop log should say it too.
                 console.warn('[screen-live] capture failed:', e instanceof Error ? e.message : e);
                 noteDiag(`capture failed: ${e instanceof Error ? e.message : String(e)}`, diagId);
                 sendError(err.message, true, err);
             }
+            if (err.code === 'locked' && lockedAtComputer === null) {
+                lockedAtComputer = err.message;
+                console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
+                sendStatus();
+            }
             pumpBusy = false;
-            schedule(Math.min(5_000, 500 * captureFailures));
+            // Locked: look again every second, so the picture is back as
+            // soon as it is unlocked at the computer.
+            schedule(lockedAtComputer !== null ? 1_000 : Math.min(5_000, 500 * captureFailures));
             return;
         }
         pumpBusy = false;

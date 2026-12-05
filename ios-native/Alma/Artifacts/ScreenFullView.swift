@@ -222,6 +222,9 @@ struct ScreenFullView: View {
                 if live.locked, live.connected {
                     ScreenUnlockCard(live: live)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if live.unlockAtComputer, live.connected, live.hasPicture {
+                    ScreenUnlockAtComputerCard()
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else if live.mouseHintShown, live.hasPicture, !shownLaptop {
                     ScreenMouseHint(live: live)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -230,6 +233,7 @@ struct ScreenFullView: View {
             }
         }
         .animation(Motion.snappy, value: live.locked)
+        .animation(Motion.snappy, value: live.unlockAtComputer)
         .animation(Motion.snappy, value: live.mouseHintShown)
         .onChange(of: live.hasPicture, initial: true) { _, has in if has { live.offerHint() } }
         .animation(Motion.snappy, value: live.dictation.state != .idle)
@@ -865,6 +869,7 @@ struct ScreenFullView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? String(localized: "Connecting…") }
         guard live.bound else { return live.lastError ?? String(localized: "No display") }
+        if live.unlockAtComputer { return String(localized: "Locked — unlock it at the computer") }
         if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return String(localized: "Copied from the computer") }
         return live.pictureStatus(detail: linkDetail)
@@ -911,6 +916,11 @@ struct ScreenFullView: View {
             } description: { Text(err) } actions: {
                 Button("Try Again") { live.reconnect() }
             }
+        } else if live.connected, live.unlockAtComputer, !live.hasPicture {
+            // Windows' lock screen: say so and wait, no Try Again to spin on.
+            ContentUnavailableView {
+                Label("The computer is locked", systemImage: "lock.fill")
+            } description: { Text(ScreenLiveModel.unlockAtComputerText) }
         } else if live.connected, !live.bound, let err = live.lastError {
             ContentUnavailableView {
                 Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")

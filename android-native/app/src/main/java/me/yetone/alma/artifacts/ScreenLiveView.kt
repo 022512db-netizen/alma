@@ -201,6 +201,7 @@ internal fun screenNotice(live: ScreenLiveModel): String? = when {
 internal fun screenStatusText(live: ScreenLiveModel, linkDetail: Boolean, notice: String?): String {
     if (!live.connected) return live.lastError ?: "Connecting…"
     if (!live.bound) return live.lastError ?: "No display"
+    if (live.unlockAtComputer) return "Locked — unlock it at the computer"
     if (notice != null) return notice
     return live.pictureStatus(linkDetail)
 }
@@ -233,7 +234,7 @@ private fun ScreenStatusLine(
         if (live.rtcActive) ScreenQualityMenu(live)
         if (live.hasPicture) ScreenPointerModeButton(live)
         if (live.audioTrack != null) ScreenSoundButton(live)
-        if (live.bound && !live.locked) ScreenLockButton(live)
+        if (live.bound && !live.locked && !live.unlockAtComputer) ScreenLockButton(live)
         if (zoomed) {
             Box(
                 Modifier.clickable(remember { MutableInteractionSource() }, null) {
@@ -280,8 +281,9 @@ internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: B
     Box(Modifier.fillMaxSize()) {
         ScreenPicture(live, zoom, tellsCanvas, restHeight, onZoom)
         if (live.hasPicture) ScreenMouseHint(Modifier.align(Alignment.TopCenter))
-        if (live.hasPicture) ScreenFrozenBadge(live.frozen != null, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
+        if (live.hasPicture) ScreenFrozenBadge(live.frozen != null && !live.unlockAtComputer, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
+        ScreenUnlockAtComputerOverlay(live, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -317,6 +319,10 @@ private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Bo
             ContentUnavailable("Couldn't reach the computer", "wifi.exclamationmark", err) {
                 BorderedButton("Try Again") { live.reconnect() }
             }
+        }
+        // Windows' lock screen: say so and wait, no Try Again to spin on.
+        live.connected && live.unlockAtComputer && !live.hasPicture -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("The computer is locked", "lock.fill", SCREEN_UNLOCK_AT_COMPUTER)
         }
         live.connected && !live.bound && err != null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("Screen unavailable", "display.trianglebadge.exclamationmark", err)

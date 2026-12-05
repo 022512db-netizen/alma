@@ -1593,3 +1593,5 @@
 "can't reopen its session" = "无法重开会话";
 "didn't move" = "未能迁移";
 "Your Messages" = "你发的消息";
+"Unlock it at the computer. The screen comes back here by itself." = "请在电脑上解锁，解锁后画面会自动回来。";
+"Locked — unlock it at the computer" = "已锁屏，请在电脑上解锁";

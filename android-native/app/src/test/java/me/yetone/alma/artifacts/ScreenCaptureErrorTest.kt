@@ -9,6 +9,9 @@ class ScreenCaptureErrorTest {
         assertEquals(ScreenErrorKind.Timeout, ScreenCaptureError.kind("timeout", "Screen capture timed out"))
         assertEquals(ScreenErrorKind.Timeout, ScreenCaptureError.kind("connection_reset", "Screen capture was interrupted"))
         assertEquals(ScreenErrorKind.HelperDisconnected, ScreenCaptureError.kind("helper_disconnected", "x"))
+        // Windows behind its lock screen: unlock it at the computer, in the phone's words.
+        assertEquals(ScreenErrorKind.Locked, ScreenCaptureError.kind("locked", "Windows is showing its lock screen"))
+        assertEquals(SCREEN_UNLOCK_AT_COMPUTER, ScreenCaptureError.text(ScreenErrorKind.Locked, "Windows is showing its lock screen"))
         assertEquals(ScreenErrorKind.Other, ScreenCaptureError.kind("permission_denied", "timed out"))
     }
 

@@ -71,6 +71,40 @@ internal fun ScreenUnlockOverlay(live: ScreenLiveModel, modifier: Modifier = Mod
     }
 }
 
+/**
+ * Windows behind its lock screen, over the last picture: no app can see or
+ * type into it, so the card says where to unlock it instead of taking a
+ * password, and goes away by itself when the picture comes back.
+ */
+@Composable
+internal fun ScreenUnlockAtComputerOverlay(live: ScreenLiveModel, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = live.unlockAtComputer && live.connected && live.hasPicture,
+        modifier = modifier,
+        enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappy()) { it / 3 },
+        exit = fadeOut(Motion.snappy()) + slideOutVertically(Motion.snappy()) { it / 3 },
+    ) {
+        Row(
+            Modifier
+                .padding(horizontal = Theme.Spacing.gutter)
+                .padding(bottom = 12.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .floatingChrome(RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                Sym("lock.fill", IosFont.subheadline.semibold, Theme.accent)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T("The computer is locked", IosFont.subheadline.semibold, Theme.Text.primary)
+                T(SCREEN_UNLOCK_AT_COMPUTER, IosFont.footnote, Theme.Text.secondary)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ScreenUnlockCard(live: ScreenLiveModel) {
     var password by remember { mutableStateOf("") }

@@ -319,6 +319,13 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         private set
     var unlockState: ScreenUnlockState by mutableStateOf(ScreenUnlockState.Idle)
         private set
+    /** Windows behind its lock screen (or a security prompt): nothing from
+     *  here can see it or type into it, so the person is told to unlock it at
+     *  the computer, and the picture comes back by itself once they have —
+     *  the computer says so in every status while it lasts
+     *  (X: @LinChristi58144). */
+    var unlockAtComputer by mutableStateOf(false)
+        private set
     private var rememberPending: String? = null
     private var autoAttempt = false
     /** Gives up on an unlock the computer never answered (its reply went out
@@ -745,6 +752,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         if (socketLoop != null) return
         val backend = backend ?: return
         lastError = null
+        unlockAtComputer = false
         socketLoop = app.scope.launch {
             // "Fit to phone screen" switched in Settings while the screen is open.
             launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on to ScreenFitPhone.size }.collect { syncPhoneDisplay() } }
@@ -888,6 +896,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
                 json["mode"]?.string?.let { mode = it }
                 applyLocked((json["locked"]?.bool ?: false) || DevFlags.screenLocked)
+                unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?: false)
                 applyWindowStatus(json)
                 // A clean status clears a complaint from before, such as the
                 // ask to approve sharing, so it isn't shown as a failure later.
@@ -909,6 +918,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 // and a later timeout earns its own automatic retry.
                 timeoutRetried = false
                 if (lastError != null) lastError = null
+                unlockAtComputer = false
                 enqueue(data, json["seq"]?.double?.toInt())
             }
             "viewport" -> {
@@ -1138,7 +1148,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             }
         }
         val was = frozen
-        val state = if (connected && bound && !DevFlags.screenFakeFrame) freeze.check(now) else null
+        val state = if (connected && bound && !unlockAtComputer && !DevFlags.screenFakeFrame) freeze.check(now) else null
         if (state != was) {
             frozen = state
             if (state != null) {
