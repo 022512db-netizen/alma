@@ -191,7 +191,11 @@ struct ChatView: View {
                 TitleToken(project.name, systemImage: "folder.fill")
             }
             let modelID = model.thread?.model ?? app.selectedModel
-            TitleToken(text: app.models.first(where: { $0.id == modelID })?.name ?? String(localized: "Model")) {
+            let info = app.models.first(where: { $0.id == modelID })
+            // A model that thinks shows its level beside its name, as the
+            // picker does (Discord: watsonldac).
+            let effort = info?.reasoning == true ? model.thread?.reasoningEffort ?? app.reasoningEffort ?? "medium" : nil
+            TitleToken(text: [info?.name ?? String(localized: "Model"), effort.map(ModelPickerView.label)].compactMap { $0 }.joined(separator: " · ")) {
                 ModelMark(modelID: modelID)
             }
             .layoutPriority(1)

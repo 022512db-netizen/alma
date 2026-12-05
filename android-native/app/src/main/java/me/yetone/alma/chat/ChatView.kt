@@ -5,6 +5,7 @@
 
 package me.yetone.alma.chat
 
+import me.yetone.alma.support.L10n
 import me.yetone.alma.threads.NewReplies
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalStamp
@@ -960,7 +961,11 @@ fun ChatView(
                             val project = thread?.let { me.yetone.alma.threads.ThreadGrouping.project(it, app.workspaces) }
                             if (project != null) TitleToken(project.name, "folder.fill")
                             val modelId = thread?.model ?: app.selectedModel
-                            TitleToken(app.models.firstOrNull { it.id == modelId }?.name ?: "Model", firm = true) { ModelMark(modelId) }
+                            val info = app.models.firstOrNull { it.id == modelId }
+                            // A model that thinks shows its level beside its name, as
+                            // the picker does (Discord: watsonldac).
+                            val effort = if (info?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort ?: "medium" else null
+                            TitleToken(listOfNotNull(info?.name ?: L10n.tr("Model"), effort?.let(::effortLabel)).joinToString(" · "), firm = true) { ModelMark(modelId) }
                             if (thread != null && (thread.sidebarPinSlot != null || thread.isFavoritePinned)) {
                                 Sym("pin.fill", 9.dp, Theme.Text.secondary, contentDescription = "Pinned")
                             }

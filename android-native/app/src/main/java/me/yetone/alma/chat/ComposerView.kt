@@ -151,6 +151,7 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.bold
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
+import androidx.compose.ui.platform.testTag
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.Log
@@ -208,6 +209,7 @@ private enum class HoldPhase { Recording, Sending }
 @Composable
 fun ComposerView(model: ThreadModel) {
     val app: AppModel = LocalApp.current ?: return
+    val lightbox = LocalLightbox.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -1091,7 +1093,7 @@ fun ComposerView(model: ThreadModel) {
                     .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 4.dp + 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                attachments.forEach { a -> AttachmentThumb(a) { remove(a) } }
+                attachments.forEach { a -> AttachmentThumb(a, lightbox) { remove(a) } }
             }
         }
         AnimatedVisibility(hold != null, enter = enterBottom, exit = exitBottom) {
@@ -1520,13 +1522,16 @@ fun ReplyStrip(title: String, cancel: () -> Unit, content: @Composable () -> Uni
  * remove button in the corner.
  */
 @Composable
-private fun AttachmentThumb(attachment: ComposerAttachment, remove: () -> Unit) {
+private fun AttachmentThumb(attachment: ComposerAttachment, lightbox: Lightbox?, remove: () -> Unit) {
     val context = LocalContext.current
     Box {
         when (val k = attachment.kind) {
+            // A picked photo opens full screen on a tap (Discord: watsonldac).
             is ComposerAttachment.Kind.Image -> Image(
                 k.bitmap.asImageBitmap(), null,
-                Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)),
+                Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
+                    .then(if (lightbox != null) Modifier.pressable { lightbox.item = Lightbox.Item(image = k.bitmap, url = attachment.dataURL) } else Modifier)
+                    .testTag("composerAttachmentImage"),
                 contentScale = ContentScale.Crop,
             )
             is ComposerAttachment.Kind.File -> Row(

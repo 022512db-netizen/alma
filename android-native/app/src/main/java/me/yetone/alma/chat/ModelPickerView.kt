@@ -1,7 +1,9 @@
 // The model sheet: a plain, searchable list (favorites, then providers).
 // The model in use sits in a soft highlight with its thinking level beside
 // it — a dot meter and the level's name — and the level opens its own page
-// with a dot slider. Port of Chat/ModelPickerView.swift.
+// with a dot slider. It also sits pinned at the top, and picking a model
+// that thinks goes straight to its level (Discord: jym, watsonldac). Port
+// of Chat/ModelPickerView.swift.
 
 package me.yetone.alma.chat
 
@@ -54,14 +56,17 @@ fun ModelPickerView(
 ) {
     val app = LocalApp.current ?: return
     var effortOverride by remember { mutableStateOf<String?>(null) }
+    // The model picked while the sheet is open (it then shows its level).
+    var picked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { app.refreshModels(); app.refreshSettings() }
     val effort = effortOverride ?: threadEffort ?: app.reasoningEffort ?: "medium"
     ModelSheet(
         models = app.models,
         favorites = app.settings.favoriteModels,
-        currentId = threadModel ?: app.selectedModel,
+        currentId = picked ?: threadModel ?: app.selectedModel,
         effort = effort,
         onPick = { id ->
+            picked = id
             app.updateSelectedModel(id)
             if (threadId != null) app.scope.launch { app.setThreadModel(threadId, id) }
         },
@@ -102,9 +107,10 @@ fun ModelSheet(
     val favs = favorites.mapNotNull { byId[it] }
     val dict = filtered.groupBy { it.providerName }
     val providers = dict.keys.sorted().map { Group("provider:$it", it, dict.getValue(it)) }
-    val grouped = if (favs.isEmpty()) providers else listOf(Group("favorites", "Favorites", favs)) + providers
-
     val selected = models.firstOrNull { it.id == currentId }
+    val grouped = (if (q.isEmpty() && selected != null) listOf(Group("current", "Current", listOf(selected))) else emptyList()) +
+        (if (favs.isEmpty()) providers else listOf(Group("favorites", "Favorites", favs)) + providers)
+
     // A favorite is listed twice; only its first row is highlighted.
     val highlightKey = grouped.firstOrNull { g -> g.models.any { it.id == currentId } }?.key
     val setEffort: (String) -> Unit = { level ->
@@ -119,10 +125,13 @@ fun ModelSheet(
     IosSheet(onDismiss = onDismiss, background = Theme.Surface.background) {
         // The sheet's inline bar: × (or ‹ on the level page), the title.
         Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(44.dp).padding(horizontal = 16.dp)) {
-            Box(Modifier.align(Alignment.Center)) { NavTitle(if (onEffortPage) "Thinking" else "Model") }
+            Box(Modifier.align(Alignment.Center).padding(horizontal = 48.dp)) { NavTitle(if (onEffortPage) selected?.name ?: "Thinking" else "Model") }
             Box(Modifier.align(Alignment.CenterStart)) {
                 if (onEffortPage) NavCircleButton("chevron.left", "Back") { onEffortPage = false }
                 else NavCircleButton("xmark", "Close") { onDismiss() }
+            }
+            if (onEffortPage) Box(Modifier.align(Alignment.CenterEnd).testTag("effortDone")) {
+                NavCircleButton("checkmark", "Done") { onDismiss() }
             }
         }
         val easing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
@@ -150,10 +159,19 @@ fun ModelSheet(
                                 val isCurrent = m.id == currentId && group.key == highlightKey
                                 ModelRow(m, isCurrent, effort,
                                     onPick = {
-                                        if (m.id != currentId) {
+                                        if (m.id == currentId) {
+                                            if (m.reasoning) onEffortPage = true
+                                        } else {
                                             onPick(m.id)
                                             Haptics.selection()
-                                            onDismiss()
+                                            if (!m.reasoning) onDismiss()
+                                            else {
+                                                // A model that thinks: its level next, so a
+                                                // switch and a level are one trip.
+                                                val levels = modelLevels(m)
+                                                if (effort !in levels) onEffort(if ("medium" in levels) "medium" else levels[levels.size / 2])
+                                                onEffortPage = true
+                                            }
                                         }
                                     },
                                     onEffort = { onEffortPage = true },

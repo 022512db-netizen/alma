@@ -42,6 +42,7 @@ struct ComposerView: View {
     @FocusState private var focused: Bool
     @State private var editing = false
     @Environment(\.personalChat) private var personalChat
+    @Environment(Lightbox.self) private var lightbox: Lightbox?
     /// A hardware Return just ran: a lost focus until then is put back.
     @State private var holdFocusUntil = Date.distantPast
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
@@ -219,7 +220,7 @@ struct ComposerView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(attachments) { a in
-                            AttachmentThumb(attachment: a) { remove(a) }
+                            AttachmentThumb(attachment: a, open: open(a)) { remove(a) }
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.gutter)
@@ -816,6 +817,12 @@ struct ComposerView: View {
                 add(data: data, filename: filename)
             }
         }
+    }
+
+    /// A picked photo opens full screen on a tap (Discord: watsonldac).
+    private func open(_ a: ComposerAttachment) -> (() -> Void)? {
+        guard case .image(let ui) = a.kind, let lightbox else { return nil }
+        return { lightbox.item = Lightbox.Item(image: ui, url: a.dataURL) }
     }
 
     private func remove(_ a: ComposerAttachment) {
@@ -1455,6 +1462,7 @@ struct ReplyStrip: View {
 /// remove button in the corner.
 private struct AttachmentThumb: View {
     let attachment: ComposerView.ComposerAttachment
+    var open: (() -> Void)? = nil
     let remove: () -> Void
 
     var body: some View {
@@ -1465,6 +1473,10 @@ private struct AttachmentThumb: View {
                     .resizable().scaledToFill()
                     .frame(width: 64, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .onTapGesture { open?() }
+                    .accessibilityAddTraits(open == nil ? [] : .isButton)
+                    .accessibilityIdentifier("composerAttachmentImage")
             case .file(let bytes):
                 HStack(spacing: 8) {
                     Image(systemName: FileKind.of(name: attachment.filename, isDirectory: false).symbol)

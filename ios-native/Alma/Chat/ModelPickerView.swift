@@ -2,7 +2,10 @@
 // The model in use sits in a soft highlight with its thinking level beside
 // it — a dot meter and the level's name — and the level opens its own page
 // with a dot slider, the way Claude's app keeps effort next to the model
-// instead of a segmented row above the whole list.
+// instead of a segmented row above the whole list. It also sits pinned at
+// the top, so the level can be changed without finding the model in a long
+// list, and picking a model that thinks goes straight to its level
+// (Discord: jym, watsonldac).
 
 import SwiftUI
 
@@ -17,6 +20,8 @@ struct ModelPickerView: View {
     var threadEffort: String? = nil
     @State private var query = ""
     @State private var effortOverride: String?
+    /// The model picked while the sheet is open (it then shows its level).
+    @State private var picked: String?
     @State private var path: [EffortRoute] = []
 
     struct EffortRoute: Hashable {}
@@ -30,10 +35,14 @@ struct ModelPickerView: View {
         let favorites = app.settings.favoriteModels.compactMap { byId[$0] }
         let dict = Dictionary(grouping: filtered, by: \.providerName)
         let providers = dict.keys.sorted().map { (key: "provider:\($0)", title: $0, models: dict[$0]!) }
-        return favorites.isEmpty ? providers : [(key: "favorites", title: String(localized: "Favorites"), models: favorites)] + providers
+        var groups = favorites.isEmpty ? providers : [(key: "favorites", title: String(localized: "Favorites"), models: favorites)] + providers
+        if q.isEmpty, let s = selected {
+            groups.insert((key: "current", title: String(localized: "Current"), models: [s]), at: 0)
+        }
+        return groups
     }
 
-    private var currentId: String? { threadModel ?? app.selectedModel }
+    private var currentId: String? { picked ?? threadModel ?? app.selectedModel }
     private var selected: ModelInfo? { app.models.first { $0.id == currentId } }
     private var effort: String { effortOverride ?? threadEffort ?? app.reasoningEffort ?? "medium" }
 
@@ -76,7 +85,7 @@ struct ModelPickerView: View {
             }
             .navigationDestination(for: EffortRoute.self) { _ in
                 if let s = selected {
-                    EffortPage(levels: Self.levels(s), selection: effort, onSelect: setEffort)
+                    EffortPage(model: s.name, levels: Self.levels(s), selection: effort, onSelect: setEffort, done: { dismiss() })
                 }
             }
         }
@@ -105,11 +114,22 @@ struct ModelPickerView: View {
         let isCurrent = m.id == currentId && (key == grouped.first(where: { $0.models.contains(m) })?.key)
         HStack(spacing: 10) {
             Button {
-                guard m.id != currentId else { return }
+                guard m.id != currentId else {
+                    if m.reasoning { path = [EffortRoute()] }
+                    return
+                }
                 app.selectedModel = m.id
                 if let threadId { Task { await app.setThreadModel(threadId, to: m.id) } }
                 Haptics.selection()
-                dismiss()
+                guard m.reasoning else { return dismiss() }
+                // A model that thinks: its level next, so a switch and a
+                // level are one trip, not a second visit to the sheet.
+                picked = m.id
+                let levels = Self.levels(m)
+                if !levels.contains(effort) {
+                    setEffort(levels.contains("medium") ? "medium" : levels[levels.count / 2])
+                }
+                path = [EffortRoute()]
             } label: {
                 Text(m.name)
                     .font(.body.weight(isCurrent ? .semibold : .regular))
@@ -192,13 +212,17 @@ private struct EffortMeter: View {
 /// The thinking level, on its own page: the level's name over a dot slider
 /// (tap a dot or slide along it), and one line on what it costs.
 private struct EffortPage: View {
+    let model: String
     let levels: [String]
     let onSelect: (String) -> Void
+    let done: () -> Void
     @State private var current: String
 
-    init(levels: [String], selection: String, onSelect: @escaping (String) -> Void) {
+    init(model: String, levels: [String], selection: String, onSelect: @escaping (String) -> Void, done: @escaping () -> Void) {
+        self.model = model
         self.levels = levels
         self.onSelect = onSelect
+        self.done = done
         _current = State(initialValue: levels.contains(selection) ? selection : (levels.first ?? selection))
     }
 
@@ -229,8 +253,15 @@ private struct EffortPage: View {
         .padding(.top, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Surface.background)
-        .navigationTitle("Thinking")
+        .navigationTitle(model)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(action: done) { Image(systemName: "checkmark") }
+                    .accessibilityLabel("Done")
+                    .accessibilityIdentifier("effortDone")
+            }
+        }
     }
 }
 

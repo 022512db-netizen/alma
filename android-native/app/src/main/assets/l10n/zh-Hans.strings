@@ -225,6 +225,7 @@
 "Failed · exit %lld" = "失败 · 退出码 %lld";
 "Favorite" = "收藏";
 "Favorites" = "收藏";
+"Current" = "当前";
 "Fewer Keys" = "更少按键";
 "Files" = "文件";
 "Files the agent writes or edits in this chat will show up here." = "Agent 在这个对话中写入或编辑的文件会显示在这里。";
