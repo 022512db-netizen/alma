@@ -106,6 +106,9 @@ final class AgentsModel {
     /// The pull request each pane's folder is on, by pane id. Empty from an
     /// older Alma, or a computer without `gh`.
     private(set) var prs: [String: HerdrPR] = [:]
+    /// Each chat's goal and loop, by pane id: only the panes that have one.
+    /// Empty from an older Alma.
+    private(set) var ongoing: [String: HerdrOngoing] = [:]
     /// How many chats the Mac has archived (closed to free it, kept to
     /// open again); nil when its Alma doesn't archive (an older one).
     private(set) var archivedCount: Int?
@@ -258,6 +261,7 @@ final class AgentsModel {
         loop = Task { [weak self] in await self?.run() }
         prLoop = Task { [weak self] in await self?.pollPRs() }
         swarmLoop = Task { [weak self] in await self?.pollSwarms() }
+        ongoingLoop = Task { [weak self] in await self?.pollOngoing() }
     }
 
     func stop() {
@@ -269,6 +273,8 @@ final class AgentsModel {
         prLoop = nil
         swarmLoop?.cancel()
         swarmLoop = nil
+        ongoingLoop?.cancel()
+        ongoingLoop = nil
         let s = socket
         socket = nil
         Task { await s?.close() }
@@ -279,6 +285,7 @@ final class AgentsModel {
     func kick() {
         if recheckIfUnavailable() { return }
         refreshPRs()
+        refreshOngoing()
         let s = socket
         Task { await s?.close() }
     }
@@ -819,6 +826,83 @@ final class AgentsModel {
         }
         let next = map.compactMapValues(HerdrPR.init)
         if next != prs { prs = next }
+    }
+
+    // MARK: Goals and loops
+
+    @ObservationIgnored private var ongoingLoop: Task<Void, Never>?
+    @ObservationIgnored private var ongoingAsk = 0
+    /// False once the computer's Alma turned GET /api/herdr/ongoing away:
+    /// an older one, so no chip, no sheet, and no asking again.
+    private(set) var ongoingSupported = true
+
+    /// The goal or loop on a tab's row: its agent's pane's.
+    func rowOngoing(for tab: HerdrTab) -> HerdrOngoing? {
+        for p in snapshot.panes(in: tab) where p.agent != nil {
+            if let o = ongoing[p.id] { return o }
+        }
+        return nil
+    }
+
+    func refreshOngoing() { ongoingAsk += 1 }
+
+    /// Every 30 seconds while connected, sooner when asked. A goal's checks
+    /// and a loop's runs are written by the agent as it works; the chip
+    /// only needs to keep up to the half minute.
+    private func pollOngoing() async {
+        var asked = ongoingAsk
+        var loaded = false
+        while !Task.isCancelled, ongoingSupported {
+            if available == true, connected, herdrOnline {
+                asked = ongoingAsk
+                await loadOngoing()
+                loaded = true
+            }
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+                if ongoingAsk != asked { break }
+                // The first answer as soon as the computer is there, not
+                // half a minute after the app came up.
+                if !loaded, available == true, connected, herdrOnline { break }
+            }
+        }
+    }
+
+    /// Every chat's, or one pane's (a chat just opened, an action just sent).
+    func loadOngoing(pane: String? = nil) async {
+        guard ongoingSupported else { return }
+        let path = pane.map { "/api/herdr/ongoing?pane=\($0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0)" } ?? "/api/herdr/ongoing"
+        guard let r = try? await backend.get(path) else { return }
+        guard r.isOK, let map = r.json?["ongoing"]?.object else {
+            if r.status == 404 || (r.isOK && r.json?["ongoing"] == nil) {
+                ongoingSupported = false
+                if !ongoing.isEmpty { ongoing = [:] }
+            }
+            return
+        }
+        // The computer's clock, against the phone's: a loop's next run is
+        // shown as a time of day, and a minute off reads as wrong.
+        let skew = r.json?["now"]?.double.map { $0 / 1000 - Date.now.timeIntervalSince1970 } ?? 0
+        let fresh = map.compactMapValues { HerdrOngoing($0, skew: abs(skew) > 5 ? skew : 0) }
+        var next = ongoing
+        if let pane {
+            next[pane] = fresh[pane]
+        } else {
+            next = fresh
+        }
+        if next != ongoing { ongoing = next }
+    }
+
+    /// After a /goal or /loop went to a pane: ask now, and again once the
+    /// agent has had a moment to take it.
+    func ongoingChanged(pane: String) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            await self?.loadOngoing(pane: pane)
+            try? await Task.sleep(for: .seconds(5))
+            await self?.loadOngoing(pane: pane)
+        }
     }
 
     // MARK: Swarms

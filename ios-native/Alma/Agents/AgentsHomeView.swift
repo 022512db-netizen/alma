@@ -1190,7 +1190,7 @@ struct AgentsHomeView: View {
         let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
         let at = time ? snapshot.lastActive(of: tab).map { AgentTimeSection.rowTime($0, now: clock) } : nil
         return pick(route) {
-            TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, time: at, snippet: snippet, query: snippet == nil ? nil : query,
+            TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, ongoing: agents?.rowOngoing(for: tab), time: at, snippet: snippet, query: snippet == nil ? nil : query,
                    computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true)
                 .padding(.horizontal, rowInset)
         }
@@ -1835,6 +1835,9 @@ private struct TabRow: View {
     var read = false
     var note: RowNote?
     var pr: HerdrPR?
+    /// Its goal and loop: ◎ or an amber ⏸ beside the title, and the loop's
+    /// next run where the time goes.
+    var ongoing: HerdrOngoing?
     /// When the chat last moved, on the title's line.
     var time: String?
     /// The chat's own words a search matched, in place of the subtitle,
@@ -1868,8 +1871,12 @@ private struct TabRow: View {
                             .accessibilityLabel("Muted")
                     }
                     if lead?.sleeping == true { SleepLeaf().transition(.scale(scale: 0.9).combined(with: .opacity)) }
+                    if let goal = ongoing?.rowGoal { GoalRowGlyph(goal: goal).transition(.opacity) }
                     if let pr { PRBadge(pr: pr).transition(.opacity) }
-                    if let time {
+                    if let loop = ongoing?.loop {
+                        Spacer(minLength: 6)
+                        LoopRowTime(loop: loop).layoutPriority(1)
+                    } else if let time {
                         Spacer(minLength: 6)
                         Text(time)
                             .font(.footnote)
@@ -1879,6 +1886,7 @@ private struct TabRow: View {
                     }
                 }
                 .animation(Motion.snappy, value: pr)
+                .animation(Motion.snappy, value: ongoing)
                 .animation(Motion.snappy, value: lead?.sleeping)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: lead?.agent)

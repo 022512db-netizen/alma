@@ -830,6 +830,9 @@ private struct AgentChatView: View {
     @State private var failure: ScreenFailure?
     /// The prompt a Stop gave back, on its way to the message field.
     @State private var restoredPrompt: RestoredPrompt?
+    /// The goal and loop sheet (AgentGoal.swift), and a command it sends.
+    @State private var goalSheet: GoalSheetRequest?
+    @State private var goalCommand: ComposerCommand?
     /// The list of subagents at work, unfolded from their pill.
     @State private var subagentsShown = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS_OPEN"] == "1"
     /// The subagent whose transcript is open.
@@ -978,6 +981,39 @@ private struct AgentChatView: View {
         .onGeometryChange(for: CGFloat.self) { max($0.frame(in: .global).minY, $0.safeAreaInsets.top).rounded() } action: {
             headerBottom = $0
         }
+        // Under the title while the chat has a goal or a loop.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if agents.ongoingSupported, let ongoing = agents.ongoing[pane.id] {
+                GoalChip(ongoing: ongoing) { goalSheet = GoalSheetRequest() }
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+            }
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: agents.ongoing[pane.id] == nil)
+        .task(id: "\(app.connectionGeneration)|\(pane.id)|ongoing") {
+            guard GoalCommand.supports(pane.agent) else { return }
+            await agents.loadOngoing(pane: pane.id)
+            #if DEBUG
+            switch ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_GOAL"] {
+            case "sheet":
+                try? await Task.sleep(for: .seconds(1.5))
+                goalSheet = GoalSheetRequest()
+            case "editor", "loop":
+                try? await Task.sleep(for: .seconds(1.5))
+                let loop = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_GOAL"] == "loop"
+                goalSheet = GoalSheetRequest(draft: GoalDraft(kind: loop ? .loop : .goal, text: loop ? "/babysit-prs" : "All tests in AlmaTests pass on the iOS 27.2 simulator"))
+            default: break
+            }
+            #endif
+        }
+        .sheet(item: $goalSheet) { request in
+            GoalSheet(agents: agents, pane: pane, draft: request.draft) { command in
+                goalCommand = ComposerCommand(text: command)
+                agents.ongoingChanged(pane: pane.id)
+            }
+        }
         .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: true, sheetShown: $leadShown)
         .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
@@ -1078,7 +1114,9 @@ private struct AgentChatView: View {
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
-                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }, onChipLane: { chipLane = $0 }) { message in
+                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }, onChipLane: { chipLane = $0 },
+                                  command: goalCommand,
+                                  onGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported ? { goalSheet = GoalSheetRequest(draft: GoalDraft()) } : nil) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
@@ -3003,6 +3041,14 @@ struct RestoredPrompt: Equatable {
     let text: String
 }
 
+/// A command for the composer to send as if picked from its "/" list: the
+/// goal sheet's and editor's, so a send that fails says so where every
+/// other send does.
+struct ComposerCommand: Equatable {
+    let id = UUID()
+    let text: String
+}
+
 private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane
@@ -3034,6 +3080,10 @@ private struct AgentComposer: View {
     var onRewind: () -> Void = {}
     /// Where the chips over the field are on screen; nil while there are none.
     var onChipLane: (CGRect?) -> Void = { _ in }
+    /// Sent at once, as a slash command picked from the list.
+    var command: ComposerCommand? = nil
+    /// Opens the goal and loop editor; nil for an agent without them.
+    var onGoalLoop: (() -> Void)? = nil
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -3167,6 +3217,10 @@ private struct AgentComposer: View {
                     Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                     Button("Take Photo", systemImage: "camera") { takingPhoto = true }
                     Button("Files", systemImage: "folder") { choosingFiles = true }
+                    if let onGoalLoop {
+                        Divider()
+                        Button("Goal or loop…", systemImage: GoalGlyph.goal) { onGoalLoop() }
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
@@ -3337,6 +3391,9 @@ private struct AgentComposer: View {
             guard let words = done.text, !words.isEmpty else { return }
             text = words
             draftFocus += 1
+        }
+        .onChange(of: command) { _, command in
+            if let command { pick(command.text) }
         }
         .onChange(of: restoredPrompt) { _, prompt in
             guard let prompt else { return }

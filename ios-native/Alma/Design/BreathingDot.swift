@@ -12,13 +12,17 @@ struct BreathingDot: UIViewRepresentable {
     var breathing: Bool
     /// Opacity at the bottom of a breath.
     var low: Float = 0.35
+    /// Opacity at the top of a breath.
+    var high: Float = 1
+    /// Seconds from top to bottom; a breath is twice this.
+    var period: Double = 0.9
 
     func makeUIView(context: Context) -> DotView { DotView() }
 
     func updateUIView(_ view: DotView, context: Context) {
         view.backgroundColor = UIColor(Color(color.resolve(in: context.environment)))
         view.layer.cornerRadius = size / 2
-        view.set(breathing: breathing, low: low)
+        view.set(breathing: breathing, low: low, high: high, period: period)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: DotView, context: Context) -> CGSize? {
@@ -28,12 +32,16 @@ struct BreathingDot: UIViewRepresentable {
     final class DotView: UIView {
         private var breathing = false
         private var low: Float = 0.35
+        private var high: Float = 1
+        private var period: Double = 0.9
         static let key = "breathe"
 
-        func set(breathing: Bool, low: Float) {
-            guard breathing != self.breathing || low != self.low else { return }
+        func set(breathing: Bool, low: Float, high: Float = 1, period: Double = 0.9) {
+            guard breathing != self.breathing || low != self.low || high != self.high || period != self.period else { return }
             self.breathing = breathing
             self.low = low
+            self.high = high
+            self.period = period
             sync()
         }
 
@@ -46,9 +54,9 @@ struct BreathingDot: UIViewRepresentable {
             layer.removeAnimation(forKey: Self.key)
             guard breathing, window != nil else { return }
             let a = CABasicAnimation(keyPath: "opacity")
-            a.fromValue = 1
+            a.fromValue = high
             a.toValue = low
-            a.duration = 0.9
+            a.duration = period
             a.autoreverses = true
             a.repeatCount = .infinity
             a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)

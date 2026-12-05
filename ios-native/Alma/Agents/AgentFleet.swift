@@ -221,6 +221,11 @@ struct AgentFleet {
         return (PRTarget(pr: found.pr, pane: found.pane), m.model)
     }
 
+    /// The goal or loop on a tab's row, from the computer it is on.
+    func rowOngoing(for tab: HerdrTab) -> HerdrOngoing? {
+        member(for: tab.id)?.model.rowOngoing(for: tab.local)
+    }
+
     // MARK: Archived chats
 
     /// Archived chats of a space (nil: of every computer listed); nil when

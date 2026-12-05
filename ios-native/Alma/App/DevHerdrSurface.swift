@@ -286,6 +286,39 @@ enum DevHerdrFixture {
         ]
     }
 
+    /// Each chat's goal and loop (GET /api/herdr/ongoing), with
+    /// ALMA_DEV_HERDR_GOAL set: p3 a Claude Code goal at work and a loop,
+    /// p4 a loop alone, p8 a goal met, p2 a Codex goal paused on its budget,
+    /// p5 a Codex goal at work. `=sheet` opens p-whatever's sheet, `=editor`
+    /// and `=loop` its editor, for shots.
+    static var ongoing: JSONValue {
+        let now = Date.now.timeIntervalSince1970 * 1000
+        func ago(_ minutes: Double) -> JSONValue { .number(now - minutes * 60_000) }
+        func check(_ minutes: Double, _ met: Bool, _ reason: String) -> JSONValue {
+            ["at": ago(minutes), "met": .bool(met), "reason": .string(reason)]
+        }
+        let loop: JSONValue = ["prompt": "/babysit-prs", "every": 1800, "cron": .null, "next": .number(now + 9 * 60_000),
+                               "runs": 4, "since": ago(92), "last": ago(21)]
+        return [
+            "p3": ["goal": ["objective": "All tests in AlmaTests pass on the iOS 27.2 simulator, and the archive builds without warnings.",
+                            "status": "active", "since": ago(32), "at": ago(3), "checks": 3,
+                            "last": check(3, false, "HerdrFleetTests still fails: testSplitScopes expects two members but the fleet built one, since the second computer's snapshot arrived after the assertion. The archive step was not reached."),
+                            "earlier": [check(14, false, "Two suites fail: HerdrFleetTests and ThreadLedgerTests."),
+                                        check(25, false, "The build fails: AgentGoal.swift has a missing import.")]],
+                   "loop": loop],
+            "p4": ["goal": .null, "loop": ["prompt": "Check CI on the open PRs and fix what failed.", "every": .null, "cron": "*/15 * * * *",
+                                           "next": .number(now + 6 * 60_000), "runs": 11, "since": ago(180), "last": ago(9)]],
+            "p8": ["goal": ["objective": "The release notes list every fix since 0.4.670.", "status": "met", "since": ago(70), "at": ago(41), "checks": 2,
+                            "last": check(41, true, "Every fix since 0.4.670 is listed under Fixes."), "earlier": []], "loop": .null],
+            "p2": ["goal": ["objective": "Ship relay 1.4: the FCM path works end to end and the deploy is verified.", "status": "budget_limited",
+                            "since": ago(130), "at": ago(12), "checks": 0, "last": .null, "earlier": [],
+                            "tokenBudget": 500_000, "tokensUsed": 500_000, "timeUsedSeconds": 5_400], "loop": .null],
+            "p5": ["goal": ["objective": "Deflake the menu test: 20 runs in a row pass.", "status": "active",
+                            "since": ago(18), "at": ago(2), "checks": 0, "last": .null, "earlier": [],
+                            "tokenBudget": 500_000, "tokensUsed": 182_000, "timeUsedSeconds": 1_080], "loop": .null],
+        ]
+    }
+
     /// The PR each pane's folder is on, one in every state the badge shows.
     static let prs: JSONValue = {
         func pr(_ n: Int, _ title: String, _ branch: String, state: String = "OPEN", checks: JSONValue, draft: Bool = false) -> JSONValue {
@@ -1017,6 +1050,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // What the chats said: one hit, in a chat whose name doesn't match.
             let q = URLComponents(string: path)?.queryItems?.first { $0.name == "q" }?.value ?? ""
             json = ["hits": .array(q.isEmpty ? [] : [["pane": "p6", "snippet": .string("…so the \(q) lands after the build step, and the notes list it under Fixes. I'll draft the rest once…")]])]
+        } else if path.hasPrefix("/api/herdr/ongoing") {
+            let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value
+            var map = (ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_GOAL"] ?? "").isEmpty ? [:] : DevHerdrFixture.ongoing.object ?? [:]
+            if let pane { map = map.filter { $0.key == pane } }
+            json = ["ongoing": .object(map), "now": .number(Date.now.timeIntervalSince1970 * 1000)]
         } else if path.hasPrefix("/api/herdr/prs") {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {
