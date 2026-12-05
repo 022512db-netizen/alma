@@ -82,6 +82,9 @@ struct TurnRail: View {
     /// Which way the last pick moved (1 down the rail), so the card's text
     /// leaves the way the finger went.
     @State private var direction: CGFloat = 1
+    /// A swipe that began on the rail went sideways: it was never meant
+    /// for the rail, which lets go of it until the finger lifts.
+    @State private var dropped = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let gap: CGFloat = 15
@@ -91,6 +94,9 @@ struct TurnRail: View {
     private static let swell: CGFloat = 18
     private static let reach: CGFloat = 26
     private static let touchWidth: CGFloat = 30
+    /// pt to the left, at least twice the way along the rail, that make a
+    /// touch a sideways swipe rather than the rail's.
+    private static let sideways: CGFloat = 14
     private static let cardHeight: CGFloat = 112
     private static let radius: CGFloat = 18
     private static var glass: Bool { if #available(iOS 26.1, *) { true } else { false } }
@@ -250,6 +256,18 @@ struct TurnRail: View {
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named("turnRail"))
                     .onChanged { g in
+                        if dropped { return }
+                        // Sideways, not along the rail (Discord: Been: a
+                        // swipe to the left by the rail opened its card and,
+                        // on lifting, jumped the conversation to whatever
+                        // message the finger had landed on).
+                        let dx = g.translation.width, dy = g.translation.height
+                        if dx < -Self.sideways, abs(dx) > 2 * abs(dy) {
+                            dropped = true
+                            fingerY = nil
+                            pick = nil
+                            return
+                        }
                         if pick == nil { hold(true) }
                         fingerY = g.location.y
                         let at = index(at: g.location.y, rail)
@@ -259,7 +277,8 @@ struct TurnRail: View {
                         }
                     }
                     .onEnded { _ in
-                        let at = pick
+                        let at = dropped ? nil : pick
+                        dropped = false
                         fingerY = nil
                         pick = nil
                         if let at, marks.indices.contains(at) { jump(marks[at].id) }
@@ -273,6 +292,7 @@ struct TurnRail: View {
             )
             .accessibilityElement()
             .accessibilityLabel("Your Messages")
+            .accessibilityIdentifier("turnRail")
             .accessibilityValue(current.map { "\($0 + 1) / \(marks.count)" } ?? "")
             .accessibilityAdjustableAction { d in
                 let now = current ?? marks.count - 1
