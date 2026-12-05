@@ -469,6 +469,7 @@ func (a *App) msgTextWithArtifacts(c *ui.Context, p *theme.Palette, ts *threadSt
 				return
 			}
 			ui.Column(c.Key(fmt.Sprint("t", last))).Children(func() {
+				defer a.findMD(&md.prose, m.ID, fmt.Sprint("t", idx, ":", last))() // ux12_find.go
 				if tail && stream {
 					markdown.Stream(c, a.srcCiteText(c, m, idx*1000+last, s), &md.prose)
 				} else {

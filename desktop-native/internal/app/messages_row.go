@@ -378,7 +378,10 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					pt := &m.Message.Parts[g.start]
 					if shown, cut := msgCapText(pt.Text); cut { // msg_huge.go: its start, the rest as a file
 						ui.Column(c).Padding(6.5, 0).Children(func() {
-							markdown.View(c, shown, &s.prose)
+							func() {
+								defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
+								markdown.View(c, shown, &s.prose)
+							}()
 							a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-"+strconv.Itoa(g.start), shown, pt.Text)
 						})
 						break

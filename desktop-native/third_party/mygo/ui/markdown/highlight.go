@@ -14,6 +14,26 @@ type Highlight struct {
 	Start, End int
 	Background ui.Color
 	Color      ui.Color
+	// Current marks find's current match: a code block tells Highlighted
+	// of the chunk of lines that holds it (alma patch).
+	Current bool
+}
+
+// highlightSpans is spans, whose first rune is rune at of the text hs
+// mark, with the highlights falling in them drawn (a code block's chunk
+// of lines, alma patch); spans is left as it was.
+func highlightSpans(spans []ui.Span, hs []Highlight, at, end int) (out []ui.Span, mine []Highlight) {
+	for _, h := range hs {
+		if h.End <= at || h.Start >= end {
+			continue
+		}
+		h.Start, h.End = max(h.Start, at)-at, min(h.End, end)-at
+		mine = append(mine, h)
+	}
+	if len(mine) == 0 {
+		return spans, nil
+	}
+	return highlightPieces([]piece{{spans: spans}}, mine)[0].spans, mine
 }
 
 // highlightPieces is ps with each of hs drawn on its background: the

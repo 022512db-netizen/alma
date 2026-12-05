@@ -291,12 +291,12 @@ func (a *App) findHighlight(d *parser.Document, i int, text string) []markdown.H
 	all, current, fg := findColors(f.dark)
 	out := make([]markdown.Highlight, len(rs))
 	for j, r := range rs {
-		bg := all
+		bg, cur := all, false
 		if want.id == f.cur && want.occ == base+j {
-			bg = current
+			bg, cur = current, true
 			f.revealKey = key
 		}
-		out[j] = markdown.Highlight{Start: r[0], End: r[1], Background: bg, Color: fg}
+		out[j] = markdown.Highlight{Start: r[0], End: r[1], Background: bg, Color: fg, Current: cur}
 	}
 	return out
 }

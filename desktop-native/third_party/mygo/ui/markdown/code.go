@@ -3,6 +3,7 @@ package markdown
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/ui"
@@ -159,6 +160,33 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 	// editors.
 	ui.MarkBlock(outer, false) // pre (alma patch)
 	outer.Direction(ui.LeftToRight).AlignSelf(ui.Stretch).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).LineHeight(th.CodeLineHeight)
+	// Find in page marks code too (alma patch): Options.Highlight reads
+	// the code as it shows, its chunks joined by newlines.
+	var hs []Highlight
+	var starts []int
+	current := false
+	if st.o.Highlight != nil {
+		var sb strings.Builder
+		starts = make([]int, len(cs.chunks)+1)
+		n := 0
+		for k := range cs.chunks {
+			if k > 0 {
+				sb.WriteByte('\n')
+				n++
+			}
+			starts[k] = n
+			for _, sp := range cs.chunks[k].spans {
+				sb.WriteString(sp.Text)
+				n += utf8.RuneCountInString(sp.Text)
+			}
+		}
+		starts[len(cs.chunks)] = n
+		hs = st.o.Highlight(st.doc, b.Index, sb.String())
+		for _, h := range hs {
+			current = current || h.Current
+		}
+	}
+	told := false
 	return outer.Children(func() {
 		col := ui.Column(c).Padding(th.em(0.25), pad, pad, pad)
 		if !st.o.WrapCode {
@@ -167,11 +195,26 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 		col.Children(func() {
 			for k := range cs.chunks {
 				ch := &cs.chunks[k]
-				el := ui.RichText(c, ch.spans...)
+				spans := ch.spans
+				var mine []Highlight
+				if len(hs) > 0 {
+					spans, mine = highlightSpans(spans, hs, starts[k], starts[k+1])
+				}
+				el := ui.RichText(c, spans...)
 				if !st.o.WrapCode {
 					el.NoWrap()
 				}
 				st.note(el.ID(), b.Index, k*chunkLines)
+				if len(mine) > 0 && st.o.Highlighted != nil && !told {
+					cur := !current
+					for _, h := range mine {
+						cur = cur || h.Current
+					}
+					if cur {
+						told = true
+						st.o.Highlighted(c, b.Index, el)
+					}
+				}
 			}
 		})
 	})
