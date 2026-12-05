@@ -21,7 +21,7 @@ final class SidebarLikeShotsUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1"]
         app.launch()
-        let side = app.segmentedControls["sidebarSideSwitch"].firstMatch
+        let side = app.descendants(matching: .any)["sidebarSideSwitch"].firstMatch
         XCTAssertTrue(side.waitForExistence(timeout: 30), "side switch")
         XCTAssertTrue(app.buttons["threadsSettings"].firstMatch.exists, "settings at the foot")
         XCTAssertTrue(app.buttons["threadsLayoutMenu"].firstMatch.exists, "layout at the foot")
@@ -37,6 +37,49 @@ final class SidebarLikeShotsUITests: XCTestCase {
         app.buttons["threadsLayoutMenu"].firstMatch.tap()
         sleep(1)
         shot("sidebar-layout-menu")
+        app.terminate()
+    }
+
+    /// herdr's side laid out as the chats' (Discord: Alex): the computer's
+    /// name on top, the switch, More and New Tab at the foot.
+    func testHerdrSideLikeList() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_HERDR": "1"]
+        app.launch()
+        let side = app.descendants(matching: .any)["sidebarSideSwitch"].firstMatch
+        let custom = app.otherElements["sidebarSideSwitch"].firstMatch
+        XCTAssertTrue(side.waitForExistence(timeout: 30) || custom.waitForExistence(timeout: 5), "side switch")
+        sleep(1)
+        shot("herdr-0-alma")
+        app.buttons["side.herdr"].firstMatch.tap()
+        sleep(2)
+        shot("herdr-1-list")
+        XCTAssertTrue(app.buttons["herdrMore"].firstMatch.exists, "More at the foot")
+        XCTAssertTrue(app.buttons["herdrNewTab"].firstMatch.exists, "New Tab at the foot")
+        XCTAssertTrue(app.buttons["threadsSettings"].firstMatch.exists, "Settings at the foot")
+        XCTAssertFalse(app.textFields["herdrSearch"].firstMatch.exists, "search hidden at first")
+        let list = app.collectionViews.firstMatch
+        if list.exists {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.37)))
+            sleep(1)
+            XCTAssertTrue(app.textFields["herdrSearch"].firstMatch.waitForExistence(timeout: 5), "search shown by a pull")
+            shot("herdr-2-search")
+        }
+        // The chats' switch stays in the tree under herdr's page: the one on screen.
+        let almaSide = app.buttons.matching(identifier: "side.alma").allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(almaSide, "Alma in the switch")
+        almaSide?.tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["threadsLayoutMenu"].firstMatch.waitForExistence(timeout: 5), "back on the chats")
+        shot("herdr-3-back")
+        app.buttons["side.herdr"].firstMatch.tap()
+        sleep(1)
+        app.buttons["herdrMore"].firstMatch.tap()
+        sleep(1)
+        shot("herdr-4-more")
         app.terminate()
     }
 }

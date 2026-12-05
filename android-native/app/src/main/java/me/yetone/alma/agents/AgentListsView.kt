@@ -280,6 +280,11 @@ internal fun AgentListPage(
     bottomBar: (@Composable BoxScope.() -> Unit)? = null,
     /** The list's scroll, for a page that scrolls it itself. */
     state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    /** The pull, for a page that shows something once it is pulled far. */
+    pull: androidx.compose.material3.pulltorefresh.PullToRefreshState = rememberPullToRefreshState(),
+    /** False where the page stands in for the one below it (herdr over a
+     *  phone's chats): its switch goes back, not a chevron. */
+    back: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -297,7 +302,7 @@ internal fun AgentListPage(
                     refreshing = false
                 }
             },
-            state = rememberPullToRefreshState(),
+            state = pull,
             modifier = Modifier.fillMaxSize(),
         ) {
             // A stock insetGrouped list: the system's grouped cell fill,
@@ -322,7 +327,7 @@ internal fun AgentListPage(
         NavBar(
             title = titleContent ?: { NavTitle(title) },
             leading = {
-                if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
+                if (back && nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
                 SidebarBackButton()
             },
             trailing = trailing,

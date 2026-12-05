@@ -58,6 +58,8 @@ fun <T> SegmentedPicker(
      *  picked segment then goes to [onReselect]. */
     accessory: (@Composable (T) -> Unit)? = null,
     onReselect: ((T) -> Unit)? = null,
+    /** An icon before an option's title (the side switch's, Discord: Alex). */
+    icon: (@Composable (T) -> Unit)? = null,
 ) {
     // A selection outside the options (the thread's "medium" against a
     // model offering low/high/max) shows no segment selected, as on iOS.
@@ -87,10 +89,13 @@ fun <T> SegmentedPicker(
                     // the workspace "Changes · 8" reads "Changes…" in a fifth of a phone.
                     // Inter sets ~4% wider than SF, so the inset here is 3dp: at
                     // 4.5 the semibold selection lost a letter ("Change…").
-                    T(
-                        label(o), IosFont.footnote.copy(fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Medium), Sys.label,
-                        Modifier.padding(horizontal = 3.dp), maxLines = 1,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (icon != null) { icon(o); Spacer(Modifier.width(5.dp)) }
+                        T(
+                            label(o), IosFont.footnote.copy(fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Medium), Sys.label,
+                            Modifier.padding(horizontal = 3.dp), maxLines = 1,
+                        )
+                    }
                     if (i == index && accessory != null) Box(Modifier.align(Alignment.CenterEnd)) { accessory(o) }
                 }
             }

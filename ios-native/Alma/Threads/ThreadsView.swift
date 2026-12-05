@@ -220,41 +220,11 @@ struct ThreadsView: View {
 
     /// A phone's search field, over the list once pulled down to.
     private var phoneSearchField: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $query)
-                    .focused($phoneSearchFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .onSubmit { phoneSearchFocused = false }
-                    .accessibilityIdentifier("threadsSearch")
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear Search")
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(Color(.tertiarySystemFill), in: Capsule())
-            .contentShape(Capsule())
-            .onTapGesture { phoneSearchFocused = true }
-            if phoneSearchFocused || !query.isEmpty {
-                Button("Cancel") {
-                    query = ""
-                    phoneSearchFocused = false
-                    withAnimation(Motion.snappy) { searchShown = false }
-                }
-                .transition(.opacity)
-            }
+        SidebarSearchField(query: $query, focused: $phoneSearchFocused, identifier: "threadsSearch") {
+            query = ""
+            phoneSearchFocused = false
+            withAnimation(Motion.snappy) { searchShown = false }
         }
-        .animation(Motion.snappy, value: phoneSearchFocused)
         .onChange(of: phoneSearchFocused) { _, focused in
             if !focused, query.isEmpty { withAnimation(Motion.snappy) { searchShown = false } }
         }
@@ -629,6 +599,8 @@ struct ThreadsView: View {
             AgentRoute.page(for: id)
                 .environment(\.chatHeaderInPage, headerInPage)
                 .environment(\.sidebarSidePick, sidebarLike && id == AgentRoute.home ? { pickSide($0) } : nil)
+                .environment(\.sidebarSettings, sidebarLike ? { showSettings = true } : nil)
+                .environment(\.sidebarAddMac, sidebarLike ? { addingMac = true } : nil)
         } else {
             ChatView(model: app.threadModel(for: id))
                 .environment(\.chatHeaderInPage, headerInPage)

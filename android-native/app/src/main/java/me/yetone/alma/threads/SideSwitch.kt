@@ -8,6 +8,8 @@ package me.yetone.alma.threads
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -33,9 +35,22 @@ fun SideSwitch(side: SidebarSide, modifier: Modifier = Modifier, herdr: Boolean 
     val sides = listOfNotNull(SidebarSide.Alma, if (herdr || side == SidebarSide.Herdr) SidebarSide.Herdr else null, SidebarSide.Screen)
     SegmentedPicker(
         sides, side,
-        { when (it) { SidebarSide.Alma -> "Alma"; SidebarSide.Herdr -> "herdr"; SidebarSide.Screen -> "Remote Desktop" } },
+        { when (it) { SidebarSide.Alma -> "Alma"; SidebarSide.Herdr -> "herdr"; SidebarSide.Screen -> "Desktop" } },
         { if (it != side) { Haptics.selection(); pick(it) } },
         modifier,
+        icon = { s ->
+            // The desktop's toggle: the app's icon, herdr's mark, a monitor.
+            when (s) {
+                SidebarSide.Alma -> androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(if (LocalDark.current) me.yetone.alma.R.drawable.app_icon_display_dark else me.yetone.alma.R.drawable.app_icon_display),
+                    null, Modifier.size(16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.6.dp)),
+                )
+                SidebarSide.Herdr -> androidx.compose.material3.Icon(
+                    androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), null, Modifier.size(15.dp), tint = Sys.label,
+                )
+                SidebarSide.Screen -> Sym("display", 13.dp, Sys.label)
+            }
+        },
     )
 }
 

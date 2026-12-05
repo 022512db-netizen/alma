@@ -15,6 +15,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -553,14 +555,143 @@ fun AgentsHomeView(workspaceID: String? = null) {
     }
     val menuShown = workspaceID == null && (snapshot.workspaces.size > 1 || computers.size > 1)
 
+    /** Over a phone's chats herdr's list is laid out as theirs (Discord:
+     *  Alex): the computer's name on top, search shown by a pull, Settings
+     *  and More at the foot on the left, a new tab on the right. */
+    val asSide = sidePick != null && workspaceID == null
+    fun moreItems(): List<MenuItem> = buildList {
+        val boardsShown = workspaceID == null && app.boards.supported == true
+        if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
+            add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
+            add(MenuItem("All Agents · ${snapshot.panes.count { it.agent != null }}", "sparkle") { nav?.push(AgentRoute.ALL_AGENTS) })
+        }
+        // Only a computer whose server has boards (an
+        // older desktop answers GET /api/boards with 404).
+        if (boardsShown) add(MenuItem("Boards", "checklist") { nav?.push(AgentRoute.BOARDS) })
+        // The list's own Archived row is at its very
+        // bottom, past every chat: here it is a tap away.
+        val archived = if (editing) null else archivedEntry(agents, snapshot, current(snapshot))
+        archived?.let { (route, n) -> add(MenuItem("Archived · $n", "archivebox") { nav?.push(route) }) }
+        if ((workspaceID == null && (snapshot.workspaces.isNotEmpty() || boardsShown)) || archived != null) add(MenuItem.Divider)
+        add(
+            MenuItem(
+                "New Workspace", "folder.badge.plus",
+                enabled = agents?.connected == true && agents.herdrOnline,
+            ) { creatingWorkspace = true },
+        )
+        current(snapshot)?.let { ws -> muteItem(agents, ws, scope)?.let { add(it) } }
+        // The computer's whole screen, beside its simulators: a
+        // desktop app the agent works on (WeChat DevTools, say)
+        // is seen here, as on iOS (Discord: fengweilin).
+        add(MenuItem("Control Computer", "display.menu") {
+            Haptics.selection()
+            desktop = ScreenLiveModel(app, agents?.primary?.scope)
+        })
+        add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
+        add(MenuItem.Divider)
+        add(
+            MenuItem(
+                if (byWorkspace) "Group by Status" else "Group by Workspace",
+                if (byWorkspace) "circle.dotted.circle" else "square.stack",
+            ) { groupByWorkspace(!byWorkspace) },
+        )
+        // How the workspaces above the list look: chips, a grid
+        // of cards, or a deck showing one at a time.
+        if (workspaceID == null) {
+            add(
+                MenuItem(
+                    "Workspace Style", "rectangle",
+                    children = WorkspaceStyle.entries.map { style ->
+                        MenuItem(style.title, style.icon, checked = workspaceStyle == style) {
+                            workspaceStyle = style
+                            Defaults.set("agents.workspaceStyle", style.raw)
+                        }
+                    },
+                ),
+            )
+        }
+        // Chats move within their workspace.
+        add(
+            MenuItem("Reorder Chats", "line.3.horizontal", enabled = snapshot.tabs.size >= 2) {
+                chatSort = AgentSort.Herdr
+                Defaults.set("agents.sortChats", AgentSort.Herdr.raw)
+                groupByWorkspace(true)
+                editing = true
+            },
+        )
+        // Nested pickers, as iOS's `Menu { Picker }`.
+        add(
+            MenuItem(
+                "Sort Chats", "arrow.up.arrow.down",
+                children = AgentSort.entries.map { sort ->
+                    MenuItem(sort.title, sort.icon, checked = chatSort == sort) {
+                        chatSort = sort
+                        Defaults.set("agents.sortChats", sort.raw)
+                    }
+                },
+            ),
+        )
+        if (workspaceID == null) {
+            add(
+                MenuItem(
+                    "Sort Spaces", "arrow.up.arrow.down",
+                    children = AgentSort.entries.map { sort ->
+                        MenuItem(sort.title, sort.icon, checked = spaceSort == sort) {
+                            spaceSort = sort
+                            Defaults.set("agents.sortSpaces", sort.raw)
+                        }
+                    },
+                ),
+            )
+        }
+    }
+    /** `Section("New Tab in …")`; with no space chosen, each agent is a
+     *  nested `Menu` of the spaces. */
+    fun newTabItems(ws: HerdrWorkspace?): List<MenuItem> = if (ws != null) {
+        listOf(MenuItem.Header("New Tab in ${ws.label}" + (agents?.computer(ws.id)?.let { " · $it" } ?: ""))) +
+            (agents?.startable(ws.id) ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
+            listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) })
+    } else {
+        listOf(MenuItem.Header("New Tab")) + (agents?.startable ?: AgentKind.entries).map { agent ->
+            MenuItem(
+                agent.title,
+                icon = { AgentMenuMark(agent) },
+                children = spacesByComputer("Start ${agent.title} in") { w -> MenuItem(w.label, "folder") { start(agent, w) } },
+            )
+        } + listOf(
+            MenuItem.Divider,
+            MenuItem(
+                "Terminal", "terminal",
+                children = spacesByComputer("Open Terminal in") { w -> MenuItem(w.label, "folder") { start(null, w) } },
+            ),
+        )
+    }
+    val sidePull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    var sideSearchShown by remember { mutableStateOf(false) }
+    var sideSearchFocused by remember { mutableStateOf(false) }
+    if (asSide) {
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { sidePull.distanceFraction }.collect {
+                if (it > 0.42f && !sideSearchShown) { Haptics.selection(); sideSearchShown = true }
+            }
+        }
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex > 2 }.collect { away ->
+                if (away && !sideSearchFocused && query.isEmpty()) sideSearchShown = false
+            }
+        }
+    }
+
     AgentListPage(
         title = titleText,
         onRefresh = { agents?.kick() },
         // A phone's `.grouped` list: the chats sit on the page, no card.
         sectionFill = false,
         state = listState,
+        pull = sidePull,
+        back = !asSide,
         // The title switches the space, so one far along the bar is a tap away.
-        titleContent = {
+        titleContent = if (asSide) ({ me.yetone.alma.threads.ComputerTitle(app, "herdr", device = true) }) else ({
             Box {
                 Row(
                     Modifier.then(if (menuShown) Modifier.pressable { spaceMenu = true } else Modifier),
@@ -605,10 +736,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     alignment = Alignment.TopCenter,
                 )
             }
-        },
+        }),
         trailing = {
             if (editing) {
                 NavTextButton("Done") { editing = false }
+            } else if (asSide) {
+                // At the foot, as the chats' (bottomBar).
             } else {
                 // Two toolbar items share one glass capsule, glyphs in the
                 // accent (iOS draws bare-menu toolbar items tinted).
@@ -619,92 +752,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     NavGroupIcon("ellipsis", contentDescription = "More", tint = Theme.accent, width = 44.dp) { moreMenu = true }
                     IosMenu(
                         moreMenu, { moreMenu = false },
-                        buildList {
-                            val boardsShown = workspaceID == null && app.boards.supported == true
-                            if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
-                                add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
-                                add(MenuItem("All Agents · ${snapshot.panes.count { it.agent != null }}", "sparkle") { nav?.push(AgentRoute.ALL_AGENTS) })
-                            }
-                            // Only a computer whose server has boards (an
-                            // older desktop answers GET /api/boards with 404).
-                            if (boardsShown) add(MenuItem("Boards", "checklist") { nav?.push(AgentRoute.BOARDS) })
-                            // The list's own Archived row is at its very
-                            // bottom, past every chat: here it is a tap away.
-                            val archived = if (editing) null else archivedEntry(agents, snapshot, current(snapshot))
-                            archived?.let { (route, n) -> add(MenuItem("Archived · $n", "archivebox") { nav?.push(route) }) }
-                            if ((workspaceID == null && (snapshot.workspaces.isNotEmpty() || boardsShown)) || archived != null) add(MenuItem.Divider)
-                            add(
-                                MenuItem(
-                                    "New Workspace", "folder.badge.plus",
-                                    enabled = agents?.connected == true && agents.herdrOnline,
-                                ) { creatingWorkspace = true },
-                            )
-                            current(snapshot)?.let { ws -> muteItem(agents, ws, scope)?.let { add(it) } }
-                            // The computer's whole screen, beside its simulators: a
-                            // desktop app the agent works on (WeChat DevTools, say)
-                            // is seen here, as on iOS (Discord: fengweilin).
-                            add(MenuItem("Control Computer", "display.menu") {
-                                Haptics.selection()
-                                desktop = ScreenLiveModel(app, agents?.primary?.scope)
-                            })
-                            add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
-                            add(MenuItem.Divider)
-                            add(
-                                MenuItem(
-                                    if (byWorkspace) "Group by Status" else "Group by Workspace",
-                                    if (byWorkspace) "circle.dotted.circle" else "square.stack",
-                                ) { groupByWorkspace(!byWorkspace) },
-                            )
-                            // How the workspaces above the list look: chips, a grid
-                            // of cards, or a deck showing one at a time.
-                            if (workspaceID == null) {
-                                add(
-                                    MenuItem(
-                                        "Workspace Style", "rectangle",
-                                        children = WorkspaceStyle.entries.map { style ->
-                                            MenuItem(style.title, style.icon, checked = workspaceStyle == style) {
-                                                workspaceStyle = style
-                                                Defaults.set("agents.workspaceStyle", style.raw)
-                                            }
-                                        },
-                                    ),
-                                )
-                            }
-                            // Chats move within their workspace.
-                            add(
-                                MenuItem("Reorder Chats", "line.3.horizontal", enabled = snapshot.tabs.size >= 2) {
-                                    chatSort = AgentSort.Herdr
-                                    Defaults.set("agents.sortChats", AgentSort.Herdr.raw)
-                                    groupByWorkspace(true)
-                                    editing = true
-                                },
-                            )
-                            // Nested pickers, as iOS's `Menu { Picker }`.
-                            add(
-                                MenuItem(
-                                    "Sort Chats", "arrow.up.arrow.down",
-                                    children = AgentSort.entries.map { sort ->
-                                        MenuItem(sort.title, sort.icon, checked = chatSort == sort) {
-                                            chatSort = sort
-                                            Defaults.set("agents.sortChats", sort.raw)
-                                        }
-                                    },
-                                ),
-                            )
-                            if (workspaceID == null) {
-                                add(
-                                    MenuItem(
-                                        "Sort Spaces", "arrow.up.arrow.down",
-                                        children = AgentSort.entries.map { sort ->
-                                            MenuItem(sort.title, sort.icon, checked = spaceSort == sort) {
-                                                spaceSort = sort
-                                                Defaults.set("agents.sortSpaces", sort.raw)
-                                            }
-                                        },
-                                    ),
-                                )
-                            }
-                        },
+                        moreItems(),
                         // iOS grows a toolbar menu out of its button,
                         // covering the capsule rather than hanging below it.
                         offset = DpOffset(63.dp, (-1).dp),
@@ -723,27 +771,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         NavGroupIcon("plus", enabled = ws != null || snapshot.workspaces.isNotEmpty(), contentDescription = "New Tab", tint = Theme.accent, width = 44.dp) { newTabMenu = true; agents?.refreshAgents() }
                         IosMenu(
                             newTabMenu, { newTabMenu = false },
-                            // `Section("New Tab in …")`; with no space chosen, each
-                            // agent is a nested `Menu` of the spaces.
-                            if (ws != null) {
-                                listOf(MenuItem.Header("New Tab in ${ws.label}" + (agents?.computer(ws.id)?.let { " · $it" } ?: ""))) +
-                                    (agents?.startable(ws.id) ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
-                                    listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) })
-                            } else {
-                                listOf(MenuItem.Header("New Tab")) + (agents?.startable ?: AgentKind.entries).map { agent ->
-                                    MenuItem(
-                                        agent.title,
-                                        icon = { AgentMenuMark(agent) },
-                                        children = spacesByComputer("Start ${agent.title} in") { w -> MenuItem(w.label, "folder") { start(agent, w) } },
-                                    )
-                                } + listOf(
-                                    MenuItem.Divider,
-                                    MenuItem(
-                                        "Terminal", "terminal",
-                                        children = spacesByComputer("Open Terminal in") { w -> MenuItem(w.label, "folder") { start(null, w) } },
-                                    ),
-                                )
-                            },
+                            newTabItems(ws),
                             offset = DpOffset(0.dp, (-1).dp),
                             alignment = Alignment.TopEnd,
                         )
@@ -784,7 +812,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 }
             }
         },
-        bottomBar = if (editing || snapshot.workspaces.isEmpty()) null else ({
+        bottomBar = if (editing || (snapshot.workspaces.isEmpty() && !asSide)) null else ({
             Column(
                 Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.ime.union(iosBottomInsets)),
@@ -804,7 +832,37 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         }
                     }
                 }
-                SearchField(
+                if (asSide) {
+                    // The chats' foot (SidebarFootTools): Settings and More on
+                    // the left, a new tab on the right.
+                    val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CompositionLocalProvider(LocalToolbarGlass provides true) {
+                            NavButtonGroup(spacing = 8.dp) {
+                                NavGroupIcon("gearshape", contentDescription = "Settings", badge = updateDot, width = 48.dp) { app.settingsOpen = true }
+                                Box {
+                                    NavGroupIcon("ellipsis", contentDescription = "More", width = 48.dp) { Haptics.selection(); moreMenu = true }
+                                    IosMenu(moreMenu, { moreMenu = false }, moreItems(), offset = DpOffset(0.dp, (-8).dp), alignment = Alignment.BottomStart)
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            val ws = current(snapshot) ?: snapshot.workspaces.singleOrNull()
+                            Box {
+                                if (starting != null) {
+                                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }
+                                } else {
+                                    NavCircleButton("square.and.pencil", "New Tab", enabled = ws != null || snapshot.workspaces.isNotEmpty()) {
+                                        newTabMenu = true; agents?.refreshAgents()
+                                    }
+                                }
+                                IosMenu(newTabMenu, { newTabMenu = false }, newTabItems(ws), offset = DpOffset(0.dp, (-8).dp), alignment = Alignment.BottomEnd)
+                            }
+                        }
+                    }
+                } else SearchField(
                     query, { query = it }, hidesKeyboard = true,
                     modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
                 )
@@ -836,6 +894,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 if (side == me.yetone.alma.threads.SidebarSide.Screen) {
                     if (app.status.isOnline) desktop = ScreenLiveModel(app, agents?.primary?.scope)
                 } else sidePick(side)
+            }
+        }
+        if (asSide) item("sideSearch") {
+            AnimatedVisibility(sideSearchShown || query.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                SearchField(query, { query = it }, height = 40.dp,
+                    onFocus = { f ->
+                        if (sideSearchFocused && !f && query.isEmpty()) sideSearchShown = false
+                        sideSearchFocused = f
+                    },
+                    modifier = Modifier.padding(horizontal = HomeMargin).padding(bottom = 6.dp))
             }
         }
         // The workspace bar sits in a header, never a row, so the glass is

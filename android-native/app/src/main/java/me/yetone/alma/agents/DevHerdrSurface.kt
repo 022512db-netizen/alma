@@ -55,7 +55,11 @@ fun DevHerdrSurface(app: AppModel) {
     androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) {
         val open = DevFlags.env("ALMA_DEV_HERDR_OPEN")
         Box(Modifier.fillMaxSize()) {
-            if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
+            // ALMA_DEV_HERDR_SIDE=1: as over a phone's chats, with the switch.
+            val side: ((me.yetone.alma.threads.SidebarSide) -> Unit)? = if (DevFlags.env("ALMA_DEV_HERDR_SIDE") == "1") ({}) else null
+            androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.threads.LocalSidePick provides side) {
+                if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
+            }
         }
     }
 }

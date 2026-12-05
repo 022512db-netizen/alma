@@ -175,6 +175,15 @@ struct AgentsHomeView: View {
     @State private var desktop: ScreenLiveModel?
     /// Over a phone's chat list: the switch back to the chats (SideSwitch.swift).
     @Environment(\.sidebarSidePick) private var sidePick
+    @Environment(\.sidebarSettings) private var sideSettings
+    @Environment(\.sidebarAddMac) private var sideAddMac
+    /// Laid out as the chats' list on a phone (Discord: Alex): the
+    /// computer's name on top, the switch, the search field once the list
+    /// is pulled down, Settings and More at the foot on the left, a new tab
+    /// on the right.
+    private var asSide: Bool { sidePick != nil && workspaceID == nil && sidebarSelection == nil }
+    @State private var sideSearchShown = false
+    @FocusState private var sideSearchFocused: Bool
     @State private var simulator: SimulatorDevice?
     @State private var editMode = EditMode.inactive
     /// The sidebar's heading has scrolled up out of sight.
@@ -255,14 +264,42 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(title(snapshot), menuShown: menuShown(snapshot), inHeading: heading, headingGone: headingGone, mark: "HerdrMark", subtitle: linkNote(agents, snapshot)) {
-            spaceMenu(snapshot)
+        .routeTitle(asSide ? deviceTitle : title(snapshot), menuShown: asSide || menuShown(snapshot), inHeading: heading, headingGone: headingGone,
+                    mark: asSide ? nil : "HerdrMark", subtitle: linkNote(agents, snapshot)) {
+            titleMenu(snapshot)
         }
+        // The switch goes back to the chats, as it goes here.
+        .navigationBarBackButtonHidden(asSide && !headerInPage)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if editMode.isEditing {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { withAnimation(Motion.snappy) { editMode = .inactive } }
+                }
+            } else if asSide {
+                // Where the chats' list has its Settings and new chat.
+                ToolbarItem(placement: .bottomBar) {
+                    HStack(spacing: 4) {
+                        if let sideSettings { SidebarSettingsButton(settings: sideSettings) }
+                        Menu { moreItems(snapshot, agents) } label: {
+                            Image(systemName: "ellipsis")
+                                .frame(width: 36, height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("More")
+                        .accessibilityIdentifier("herdrMore")
+                    }
+                    .font(.system(size: 17, weight: .medium))
+                }
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                } else {
+                    ToolbarItem(placement: .bottomBar) { Spacer() }
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    newTabButton(snapshot, glyph: "square.and.pencil")
+                        .accessibilityIdentifier("herdrNewTab")
+                        .task { await fleet?.loadAgents() }
                 }
             } else {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -277,14 +314,18 @@ struct AgentsHomeView: View {
             VStack(spacing: 8) {
                 pageHeader(snapshot, agents)
                 sideSwitch(agents)
+                sideSearch
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if !headerInPage, sidePick != nil {
-                sideSwitch(agents)
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
+                VStack(spacing: 6) {
+                    sideSwitch(agents)
+                    sideSearch
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.top, 2)
+                .padding(.bottom, 6)
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
@@ -325,7 +366,12 @@ struct AgentsHomeView: View {
             }
         }
         .refreshable { agents?.kick() }
-        .modifier(AgentListSearch(query: $query, sidebar: sidebarSelection != nil, openPage: sidebarSelection?.wrappedValue, focusRequest: searchFocus))
+        .modifier(AgentListSearch(query: $query, sidebar: sidebarSelection != nil, openPage: sidebarSelection?.wrappedValue, focusRequest: searchFocus, on: !asSide))
+        .onChange(of: searchFocus) { _, _ in
+            guard asSide else { return }
+            withAnimation(Motion.snappy) { sideSearchShown = true }
+            sideSearchFocused = true
+        }
         // ⌘K or / from a hardware keyboard, as on the desktop.
         .background { searchShortcuts }
         // The chats' own words, asked of the computer once typing pauses.
@@ -554,6 +600,7 @@ struct AgentsHomeView: View {
                 // the workspace bar would stick to the top.
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
                     .listStyle(.grouped)
+                    .modifier(PullPast(on: asSide) { sidePulled($0) })
             }
         }
         .onScrolledPast(trayEnd(urgent: urgent)) { gone in
@@ -1314,13 +1361,17 @@ struct AgentsHomeView: View {
         HStack(spacing: 8) {
             PageHeaderBack()
             // Back, the gaps and More and New Tab's capsule on the right.
-            RouteTitleMenu(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark", subtitle: linkNote(agents, snapshot),
-                           maxWidth: headerWidth > 0 ? max(100, headerWidth - 44 - 4 - 8 - 8 - 2 * 44 - 4) : nil) {
-                spaceMenu(snapshot)
+            RouteTitleMenu(title: asSide ? deviceTitle : title(snapshot), menuShown: asSide || menuShown(snapshot), mark: asSide ? nil : "HerdrMark",
+                           subtitle: linkNote(agents, snapshot),
+                           maxWidth: headerWidth > 0 ? max(100, headerWidth - 44 - 4 - 8 - 8 - (asSide ? 0 : 2 * 44 + 4)) : nil) {
+                titleMenu(snapshot)
             }
             .padding(.leading, 4)
             Spacer(minLength: 8)
-            if editMode.isEditing {
+            if asSide, !editMode.isEditing {
+                // More and New Tab are at the foot, as the chats' are.
+                EmptyView()
+            } else if editMode.isEditing {
                 Button("Done") {
                     Haptics.selection()
                     withAnimation(Motion.snappy) { editMode = .inactive }
@@ -1344,6 +1395,58 @@ struct AgentsHomeView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
+    }
+
+    /// The computer whose agents these are, as the chats' list names it.
+    private var deviceTitle: String { app.switcherTitle ?? app.pairing?.title ?? "Alma" }
+
+    /// Laid out as the chats' list, the title is the computer's and
+    /// switches computers, as there; the spaces follow.
+    @ViewBuilder
+    private func titleMenu(_ snapshot: HerdrSnapshot) -> some View {
+        if asSide {
+            MacSwitcherItems { sideAddMac?() }
+            if menuShown(snapshot) {
+                Divider()
+                spaceMenu(snapshot)
+            }
+        } else {
+            spaceMenu(snapshot)
+        }
+    }
+
+    /// The search field over the list, once pulled down to.
+    @ViewBuilder
+    private var sideSearch: some View {
+        if asSide, sideSearchShown || !query.isEmpty || !Self.pullReported {
+            SidebarSearchField(query: $query, focused: $sideSearchFocused, identifier: "herdrSearch") {
+                query = ""
+                sideSearchFocused = false
+                withAnimation(Motion.snappy) { sideSearchShown = false }
+            }
+            .onChange(of: sideSearchFocused) { _, focused in
+                if !focused, query.isEmpty { withAnimation(Motion.snappy) { sideSearchShown = false } }
+            }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    /// Before iOS 18 a pull is not heard (PullPast): the field stays.
+    private static var pullReported: Bool {
+        if #available(iOS 18.0, *) { return true }
+        return false
+    }
+
+    /// The list pulled past its top shows the search field; scrolled away
+    /// from it unused, it goes again (as the chats' list, `pulled(to:)`).
+    private func sidePulled(_ d: CGFloat) {
+        guard asSide else { return }
+        if !sideSearchShown, d > 36 {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { sideSearchShown = true }
+        } else if sideSearchShown, !sideSearchFocused, query.isEmpty, d < -36 {
+            withAnimation(Motion.snappy) { sideSearchShown = false }
+        }
     }
 
     /// Alma | herdr | Remote Desktop, as over the chat list (Discord: Alex).
@@ -1413,11 +1516,11 @@ struct AgentsHomeView: View {
     /// New tab: a menu of the agents to start, in the shown workspace or
     /// one picked from them. A spinner while the Mac opens it.
     @ViewBuilder
-    private func newTabButton(_ snapshot: HerdrSnapshot) -> some View {
+    private func newTabButton(_ snapshot: HerdrSnapshot, glyph: String = "plus") -> some View {
         if starting != nil {
             ProgressView()
         } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
-            Menu("New Tab", systemImage: "plus") {
+            Menu("New Tab", systemImage: glyph) {
                 Section(String(localized: "New Tab in \(ws.label)") + (fleet?.computer(of: ws.id).map { " · \($0)" } ?? "")) {
                     ForEach(fleet?.startable(in: ws.id) ?? AgentKind.allCases) { agent in
                         Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
@@ -1428,7 +1531,7 @@ struct AgentsHomeView: View {
                 }
             }
         } else {
-            Menu("New Tab", systemImage: "plus") {
+            Menu("New Tab", systemImage: glyph) {
                 Section("New Tab") {
                     ForEach(fleet?.startable ?? AgentKind.allCases) { agent in
                         Menu {
@@ -2543,10 +2646,14 @@ private struct AgentListSearch: ViewModifier {
     var openPage: String?
     /// Bumped (⌘K, /) to put the keyboard in the field.
     var focusRequest = 0
+    /// Off where the list keeps a field of its own over it (`asSide`).
+    var on = true
     @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
-        if !sidebar, #available(iOS 26.0, *) {
+        if !on {
+            content
+        } else if !sidebar, #available(iOS 26.0, *) {
             content
                 .searchable(text: $query, prompt: Text("Search"))
                 .searchFocused($focused)
@@ -2554,6 +2661,21 @@ private struct AgentListSearch: ViewModifier {
                 .onChange(of: focusRequest) { _, _ in focused = true }
         } else {
             content.modifier(ListSearch(query: $query, openPage: openPage, focusRequest: focusRequest))
+        }
+    }
+}
+
+/// How far a list is pulled down past its top (positive), or scrolled up
+/// from it (negative), as it changes. Before iOS 18 nothing is reported.
+private struct PullPast: ViewModifier {
+    let on: Bool
+    let report: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if on, #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { -($0.contentOffset.y + $0.contentInsets.top) } action: { _, d in report(d) }
+        } else {
+            content
         }
     }
 }
