@@ -1,4 +1,4 @@
-import type { DateReferenceRange } from '../../src/lib/references/dateRange';
+import type { DateReferenceRange } from '../../shared/lib/references/dateRange';
 import type { ScheduledDateJob } from './scheduledDateSources';
 
 export interface DatedCronRun {

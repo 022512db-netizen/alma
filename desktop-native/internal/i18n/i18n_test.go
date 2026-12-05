@@ -23,13 +23,13 @@ func TestT(t *testing.T) {
 // The embedded copies must match the renderer's (scripts/sync-locales.sh).
 func TestLocalesInSync(t *testing.T) {
 	for _, f := range []string{"en", "ja", "zh"} {
-		src, err := os.ReadFile("../../../src/locales/" + f + ".json")
+		src, err := os.ReadFile("../../../shared/locales/" + f + ".json")
 		if err != nil {
 			t.Skip("renderer sources not present")
 		}
 		own, _ := files.ReadFile("locales/" + f + ".json")
 		if !bytes.Equal(src, own) {
-			t.Errorf("%s.json differs from src/locales; run scripts/sync-locales.sh", f)
+			t.Errorf("%s.json differs from shared/locales; run scripts/sync-locales.sh", f)
 		}
 	}
 }

@@ -4721,7 +4721,7 @@ that mode with the same golden.
   threadshttp, threadbriefs and nodebridge are ok.
 - **tsc and vitest.**
   - `tsc -p tsconfig.node.json`: exit 0.
-  - `src/lib/threadStateLedger.test.ts`: 39/39.
+  - `shared/lib/threadStateLedger.test.ts`: 39/39.
   - Full `vitest run`: 454 files passed, 2 skipped, 1 failed (the known
     rtkInvocationShell).
 - **Route table.** `routes.sh --check`: OK, regenerated. The only
@@ -5299,7 +5299,7 @@ mockllm, unit tests use fakes — no test reaches an external service.
   turns, threadshttp, nodebridge, server: ok on mac1, on Windows (`win-run`)
   and on Linux (`wsl-run -race`).
 - Node: `tsc -p tsconfig.node.json --noEmit` 0; vitest
-  go-turn-bridge + generation-registry + `src/lib/threadStateLedger.test.ts`
+  go-turn-bridge + generation-registry + `shared/lib/threadStateLedger.test.ts`
   81/81; full vitest 3570 passed, 1 failed (rtkInvocationShell — known mac1
   failure, unrelated).
 - `routes.sh --check`: ok (ROUTES.md regenerated).
@@ -5569,7 +5569,7 @@ service.
 - Node:
   - `tsc -p tsconfig.node.json --noEmit`: 0.
   - vitest go-turn-bridge + generation-registry +
-    `src/lib/threadStateLedger.test.ts`: 84/84.
+    `shared/lib/threadStateLedger.test.ts`: 84/84.
   - Full vitest: 3573 passed, 1 failed (rtkInvocationShell, a known mac1 failure unrelated to this wave), 13 skipped.
 - `routes.sh --check`: ok (ROUTES.md regenerated; only line numbers moved).
 
@@ -5784,7 +5784,7 @@ googleapis/openai/anthropic/openrouter/deepseek/huggingface host.
   Windows (`win-run`) and Linux (`wsl-run -race`): genreg, threads,
   threadshttp, turns, msgtree, nodebridge ok.
 - Node: `tsc -p tsconfig.node.json --noEmit` ok; vitest go-turn-bridge +
-  generation-registry + `src/lib/threadStateLedger.test.ts`: 88/88.
+  generation-registry + `shared/lib/threadStateLedger.test.ts`: 88/88.
 - `routes.sh --check`: ok (ROUTES.md regenerated: the B26 tests cover
   rollback, switch-version and GET /api/threads/:id; line numbers moved).
 
@@ -6109,7 +6109,7 @@ external host (only the printed, never-fetched `https://auth.invalid`, 3×).
   Linux (`wsl-run -race`): genreg, threads, threadshttp, turns, msgtree,
   nodebridge ok.
 - Node: `tsc -p tsconfig.node.json --noEmit` ok; vitest go-turn-bridge +
-  generation-registry + `src/lib/threadStateLedger.test.ts`: 92/92.
+  generation-registry + `shared/lib/threadStateLedger.test.ts`: 92/92.
 - `routes.sh --check`: ok (ROUTES.md regenerated: TestCtGenB27 covers
   WS /ws/threads; line numbers moved).
 
@@ -6326,7 +6326,7 @@ All on mac1 (`mac-run`) on ca541f3c6 (this PLAN.md commit only adds text).
   and Linux (`wsl-run -race`): genreg, threads, threadshttp, turns, msgtree,
   nodebridge ok.
 - Node: `tsc -p tsconfig.node.json --noEmit` ok; vitest generation-registry
-  + go-turn-bridge + `src/lib/threadStateLedger.test.ts`: 97/97.
+  + go-turn-bridge + `shared/lib/threadStateLedger.test.ts`: 97/97.
 - `routes.sh --check` ok. External hosts in the four logs: 0 (only the
   printed, never-fetched `https://auth.invalid`, 12×).
 
@@ -6528,7 +6528,7 @@ All on mac1 (`mac-run`) on 1c2daf4ab. This PLAN.md commit only adds text.
   - Windows (`win-run`) and Linux (`wsl-run -race`) are ok for genreg,
     threads, threadshttp, turns, msgtree and nodebridge.
 - Node: `tsc -p tsconfig.node.json --noEmit` is ok. vitest for
-  generation-registry, go-turn-bridge and `src/lib/threadStateLedger.test.ts`
+  generation-registry, go-turn-bridge and `shared/lib/threadStateLedger.test.ts`
   passes 99/99.
 - `routes.sh --check` is ok. External hosts in the four logs: 0. The only
   URL is the printed, never-fetched `https://auth.invalid`, 3× per log.
@@ -6801,7 +6801,7 @@ four modes were run again on it.
   - Windows (`win-run`) and Linux (`wsl-run -race`) are ok for genreg,
     threads, threadshttp, turns, msgtree and nodebridge.
 - Node: `tsc -p tsconfig.node.json --noEmit` is ok. vitest for
-  generation-registry, go-turn-bridge and `src/lib/threadStateLedger.test.ts`
+  generation-registry, go-turn-bridge and `shared/lib/threadStateLedger.test.ts`
   passes 107/107.
 - `routes.sh --check` is ok. External hosts in the four logs: 0. The only
   URL is the printed, never-fetched `https://auth.invalid`, 3× per log.
@@ -6827,7 +6827,7 @@ registration call, so the B31 send/turn code in server.ts is not touched.
   is a fixed prefix + html + a fixed suffix, one pair per theme. The
   override CSS is ''.
 - `scripts/gen-genui-template.sh` imports the frozen
-  `src/components/generative-ui/assemble-document.ts` with Node's type
+  `shared/components/generative-ui/assemble-document.ts` with Node's type
   stripping (like gen-agent-defaults.sh). It splits the two documents on
   a marker and writes `internal/genui/template.json`, which Go embeds.
   `--check` fails when the file is stale.
@@ -7393,7 +7393,7 @@ only adds text.
   - Windows (`win-run`) and Linux (`wsl-run -race`) are ok for genreg,
     threads, threadshttp, turns, msgtree and nodebridge.
 - Node: `tsc -p tsconfig.node.json --noEmit` is ok. vitest for
-  generation-registry, go-turn-bridge and `src/lib/threadStateLedger.test.ts`
+  generation-registry, go-turn-bridge and `shared/lib/threadStateLedger.test.ts`
   passes 112/112.
 - `routes.sh --check` is ok. External hosts in the four logs: 0. The only
   URLs are the never-fetched `https://auth.invalid` (3× per log) and, in
@@ -11043,7 +11043,7 @@ handed back to /turn/tool.
   generated from agentExecutor.ts by scripts/gen-subagent-prompts.sh,
   TestPromptsMatchTS), the <environment> note, the managed agent profile
   and catalog (settings.SubagentManagedPrompts, fixtures from
-  src/lib/managedAgents.ts) and <available_skills> (skills
+  shared/lib/managedAgents.ts) and <available_skills> (skills
   SubagentContext, checked id-for-id against Node's offerSplit()). Node
   sends the inputs as systemPromptInput and still sends its own string;
   Go uses Node's for Windows, an empty, remote or doubly registered
@@ -13372,7 +13372,7 @@ Postmortem 011/012 rules each slice keeps:
   insert, activePath append); no slice splits it.
 - Test plan per slice: golden recorded in node mode twice; go ×3, go-proxy,
   go under the kill switch; a sabotage run; vet and `-race`; tsc ≤ 147;
-  vitest for the touched files plus `src/lib/threadStateLedger.test.ts`.
+  vitest for the touched files plus `shared/lib/threadStateLedger.test.ts`.
 
 ### Lazy tool-context/open (go-bridge(tool-context-lazy)), lifecycle slice A
 
@@ -15204,7 +15204,7 @@ with no Node work.
   (timeClueModel.ts: the cheap gate, the anchor, the SYSTEM prompt
   verbatim, the zod schema, the trim/verify against the text, two readings
   at a time), the offline grammar when the model has no usable answer
-  (src/lib/references/timeClues.ts: dates, spans, relative words, clocks,
+  (shared/lib/references/timeClues.ts: dates, spans, relative words, clocks,
   Chinese numerals, date chips; offsets in UTF-16 units), the hash
   re-check, and the clue rows + `time_clue_index_state` in one transaction.
   Go then sends `time_clues_read {messageId, count, hasMore, parser}`.
@@ -19349,7 +19349,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       turn_tools request, then the driver.
     - (h) Step 5 group 4, the tools frame's guide (2026-12-02, Node base
       0.4.1426: server.ts guideRequest/turnGuideGoBody, turn-guide.ts,
-      src/lib/messageReply.ts). turnprep/guidebody.go builds the guide
+      shared/lib/messageReply.ts). turnprep/guidebody.go builds the guide
       body a tagged turn_tools frame carries: {nowMs (the borrowed
       clock), timeZone (userMessageMetadata.sentAtTimeZone when a string,
       else the host's zone; an unknown host zone defers), toolSearch false
@@ -19410,7 +19410,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       (turnprep), TestRunRetrySteps/retry attempt told (turns).
     - (k) Steps 6–7, the idle driver: a turn without Node (2026-12-02,
       Node base 0.4.1431: server.ts generate_response, its user row and
-      userOrigin, prepareTurn's workspace step; src/lib/conversationTime.ts
+      userOrigin, prepareTurn's workspace step; shared/lib/conversationTime.ts
       validMessageTimeZone). Step 6 (0.4.1432): a user stop of a Node-less
       turn is Go's alone (abort, registry delete, isGenerating false,
       thread_generating, generation_stopped). Step 7, behind
@@ -19486,7 +19486,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       (true, its model) comes before thread_workspace_set.
     - (n) Reply targets and citations in Go's entry (2026-12-02, Node base
       0.4.1435: server.ts generate_response's withNormalizedReplyTo,
-      src/lib/messageReply.ts normalizeReplyTo, src/lib/conversationTime.ts
+      shared/lib/messageReply.ts normalizeReplyTo, shared/lib/conversationTime.ts
       messageOriginMetadata). A send whose userMessageMetadata carries a
       replyTo or iOS's cite is entered in Go (threads/entry.go): the
       replyTo is normalized by threadshttp.NormalizeReplyTo (the steering

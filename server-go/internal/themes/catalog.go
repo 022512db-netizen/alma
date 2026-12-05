@@ -1,4 +1,4 @@
-// Code generated from src/themes/base46/themes.json; DO NOT EDIT.
+// Code generated from shared/themes/base46/themes.json; DO NOT EDIT.
 // TestCatalogMatchesThemesJSON keeps it in sync.
 
 package themes

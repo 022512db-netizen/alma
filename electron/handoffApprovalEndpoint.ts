@@ -1,4 +1,4 @@
-import { HANDOFF_APPROVAL_PATH } from '../src/lib/handoffApprovals';
+import { HANDOFF_APPROVAL_PATH } from '../shared/lib/handoffApprovals';
 import { getPendingToolApprovals, respondToToolApproval } from './tool-approval';
 
 /** Called only AFTER the E2E responder authenticates/decrypts a frame.

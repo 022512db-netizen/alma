@@ -272,7 +272,7 @@ func (m *migrator) migrateProvidersTableRemoveTypeConstraint() {
 
 const aihubmixOpenAIBaseURL = "https://api.inferera.com/v1"
 
-// isLegacyAihubmixBaseURL is src/lib/aihubmix.ts's.
+// isLegacyAihubmixBaseURL is shared/lib/aihubmix.ts's.
 func isLegacyAihubmixBaseURL(baseURL string) bool {
 	n := strings.TrimRight(strings.TrimFunc(baseURL, jsSpace), "/")
 	return n == "" || n == "https://aihubmix.com" || n == "https://aihubmix.com/v1"

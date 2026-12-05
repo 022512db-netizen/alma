@@ -1,6 +1,6 @@
 package herdr
 
-// The relay's end-to-end encryption (src/lib/relayE2E/crypto.ts,
+// The relay's end-to-end encryption (shared/lib/relayE2E/crypto.ts,
 // session.ts, frames.ts): one authenticated, forward-secret channel over a
 // relay-bridged (or LAN-direct) WebSocket, so the relay only ever forwards
 // ciphertext.

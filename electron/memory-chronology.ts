@@ -1,4 +1,4 @@
-import { validMessageTimeZone } from '../src/lib/conversationTime';
+import { validMessageTimeZone } from '../shared/lib/conversationTime';
 
 export interface MemoryOriginAnchor {
     messageId: string;

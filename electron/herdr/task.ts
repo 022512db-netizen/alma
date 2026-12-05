@@ -9,7 +9,7 @@
  * that chat.
  */
 import { HerdrRpcError } from './client';
-import { parsePrompt } from '../../src/lib/herdr/prompt';
+import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
 import { isCoreId, fromCoreId } from './core-snapshot';
 import { noteCodexPrompt } from './codex-session';

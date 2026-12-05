@@ -1,5 +1,5 @@
 // JCA port of Relay/RelayCrypto.swift (itself a port of
-// src/lib/relayE2E/crypto.ts). Byte-for-byte compatible with the desktop
+// shared/lib/relayE2E/crypto.ts). Byte-for-byte compatible with the desktop
 // responder (electron/relay-e2e-responder.ts).
 //
 //   protocol label   alma-relay-e2e/v1
@@ -37,12 +37,12 @@ object RelayCrypto {
 
     fun randomNonce16(): ByteArray = ByteArray(16).also { random.nextBytes(it) }
 
-    /** The `err` a Mac answers with for a code it replaced (PAIRING_REPLACED in src/lib/relayE2E/session.ts). */
+    /** The `err` a Mac answers with for a code it replaced (PAIRING_REPLACED in shared/lib/relayE2E/session.ts). */
     const val PAIRING_REPLACED = "pairing-replaced"
 
     /**
      * What a Mac signs when it answers for a code it replaced
-     * (pairingReplacedProof in src/lib/relayE2E/crypto.ts): HMAC-SHA256 keyed
+     * (pairingReplacedProof in shared/lib/relayE2E/crypto.ts): HMAC-SHA256 keyed
      * with the old code over "alma-pairing-replaced" + the phone's nonce. Only
      * the old code's holder can make it, so the relay cannot talk the phone
      * into giving up a pairing.

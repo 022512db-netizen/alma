@@ -9,7 +9,7 @@
 import fs from 'fs';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { parsePrompt } from '../../src/lib/herdr/prompt';
+import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
 import { trustPrompt } from './prompt';
 import { parsePR, rollUpChecks } from './prs';

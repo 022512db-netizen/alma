@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One emoji the user put on a message: `metadata.reactions` on the Mac
-/// (src/lib/messageReactions.ts holds the rules both sides follow).
+/// (shared/lib/messageReactions.ts holds the rules both sides follow).
 struct MessageReaction: Sendable, Equatable {
     let emoji: String
     let reactedAt: String

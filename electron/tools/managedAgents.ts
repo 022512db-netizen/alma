@@ -9,7 +9,7 @@ import {
     normalizeSubagentMaxSteps,
     type AgentOrchestrationSettings,
     type ManagedAgentProfile,
-} from '../../src/lib/managedAgents';
+} from '../../shared/lib/managedAgents';
 
 type StoredSettingsShape = {
     agents?: Partial<AgentOrchestrationSettings>;

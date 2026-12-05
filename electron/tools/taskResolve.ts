@@ -2,7 +2,7 @@ import { checkAgentAgainstBoundary } from '../projectCard';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { resolveManagedAgentProfile, subagentsEnabled } from './managedAgents';
-import { resolveTaskModel, type ManagedAgentProfile } from '../../src/lib/managedAgents';
+import { resolveTaskModel, type ManagedAgentProfile } from '../../shared/lib/managedAgents';
 
 /** What a Task call goes on with once its inputs are resolved. */
 export interface ResolvedTaskInputs {

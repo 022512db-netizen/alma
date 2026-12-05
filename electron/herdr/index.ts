@@ -79,7 +79,7 @@ import {
     type HerdrTaskWatch,
     type HerdrWatchOptions,
 } from './watch';
-import { parsePrompt } from '../../src/lib/herdr/prompt';
+import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { snapshotSender } from './snapshotDelta';
 import {
     HerdrImageStore,

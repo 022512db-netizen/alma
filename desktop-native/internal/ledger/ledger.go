@@ -1,4 +1,4 @@
-// Package ledger is the native port of src/lib/threadStateLedger.ts: the
+// Package ledger is the native port of shared/lib/threadStateLedger.ts: the
 // single reconciliation rulebook for the open thread's message list
 // (CLAUDE.md "Thread Message State", postmortem/011).
 //

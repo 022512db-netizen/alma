@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SprintCriterion } from '../../src/lib/agentCrew';
+import type { SprintCriterion } from '../../shared/lib/agentCrew';
 import { gradeEvaluation, settleEvaluation } from './harnessGrading';
 
 const criteria: SprintCriterion[] = [

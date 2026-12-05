@@ -1,4 +1,4 @@
-// Package i18n reads the Electron renderer's locale files (src/locales,
+// Package i18n reads the Electron renderer's locale files (shared/locales,
 // copied by scripts/sync-locales.sh) the way i18next does: nested keys,
 // {{name}} interpolation and the English fallback.
 package i18n

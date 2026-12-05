@@ -1,5 +1,5 @@
 // Plaintext layout of the inner frames inside the E2E AEAD envelope.
-// Port of src/lib/relayE2E/frames.ts; the two must stay byte-compatible.
+// Port of shared/lib/relayE2E/frames.ts; the two must stay byte-compatible.
 //
 //   JSON    `{...}`   bytes travel as base64 in "b"; every Mac understands it
 //   binary  0x00 | u32 BE headerLen | header JSON | payload

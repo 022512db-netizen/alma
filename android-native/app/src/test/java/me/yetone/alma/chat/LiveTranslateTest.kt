@@ -25,7 +25,7 @@ class LiveTranslateTest {
     @Test
     fun goldenBlocks() {
         val file = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "src/lib/__fixtures__/live-translate-chunks.json") }
+            .map { File(it, "shared/lib/__fixtures__/live-translate-chunks.json") }
             .first { it.exists() }
         val cases = JsonValue.parse(file.readText())!!.array!!
         assertTrue(cases.size > 10)

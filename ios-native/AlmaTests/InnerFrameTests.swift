@@ -2,7 +2,7 @@ import XCTest
 @testable import Alma
 
 /// E2E inner frames: binary with a Mac that offers it, JSON + base64 otherwise.
-/// The hex vectors are what the Mac's encoder (src/lib/relayE2E/frames.ts)
+/// The hex vectors are what the Mac's encoder (shared/lib/relayE2E/frames.ts)
 /// emits; frames.test.ts pins the same bytes.
 final class InnerFrameTests: XCTestCase {
     private func hex(_ s: String) -> Data {

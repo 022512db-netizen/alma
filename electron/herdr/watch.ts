@@ -8,7 +8,7 @@
  */
 import fs from 'fs';
 import type { HerdrChatItem } from './transcript';
-import { isFreeText, moveKeys, rowOfOption, stepsTo, type PendingPrompt } from '../../src/lib/herdr/prompt';
+import { isFreeText, moveKeys, rowOfOption, stepsTo, type PendingPrompt } from '../../shared/lib/herdr/prompt';
 
 export interface HerdrTaskWatch {
     paneId: string;

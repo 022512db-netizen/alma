@@ -21,8 +21,8 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import express, { type Application, type Request, type Response } from 'express';
 import WebSocket from 'ws';
-import { parseRemoteHandoffPairing } from '../../src/lib/remoteHandoff';
-import { RelayE2EClient } from '../../src/lib/relayE2E/client';
+import { parseRemoteHandoffPairing } from '../../shared/lib/remoteHandoff';
+import { RelayE2EClient } from '../../shared/lib/relayE2E/client';
 import { getProxyNodeAgent } from '../network';
 import { HostTunnel, candidateKey, currentNetwork, firstReachable, parseLanCandidates, type HostTunnelStatus, type LanCandidates } from './tunnel';
 

@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import type { UIMessage } from 'ai';
 import { DatabaseService } from '../database-sqlite';
-import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
+import { formatMessageUri, formatReferenceUri } from '../../shared/lib/references/core';
 
 /**
  * References (双链) DB layer: the message-write hook must keep reference_links

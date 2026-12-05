@@ -18,7 +18,7 @@ Downloads and docs: [alma.now](https://alma.now)
 | `ios-native/` | iOS / iPadOS app (Swift 6, SwiftUI) |
 | `android-native/` | Android app (Kotlin, Jetpack Compose) |
 | `relay-server/` | Deployment of the end-to-end encrypted relay that connects phones to a desktop |
-| `src/`, `web/` | The retired Electron React renderer. It still builds the browser Web UI (`web/`) and holds shared contracts (`src/locales`, `src/lib/threadStateLedger.ts`) |
+| `shared/` | Contracts the backend and the clients share: locales, the thread ledger spec, relay E2E, API types, themes |
 | `website/` | alma.now and its docs |
 | `postmortem/` | Incident write-ups. Read the related ones before changing an area |
 

@@ -9,7 +9,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// n4: origin 0df66f52 + 11764307 (src/lib/noOutputReply.ts). A background
+// n4: origin 0df66f52 + 11764307 (shared/lib/noOutputReply.ts). A background
 // run's "（无输出）" notice says nothing, in whatever words the model put
 // it: the row renders nothing. The message stays in the list (thread state
 // is untouched); it is only unseen.

@@ -5,7 +5,7 @@ package refs
 // state check, readWithModel's re-read on an edit, writeMessageClues),
 // electron/references/timeClueModel.ts parseTimeCluesWithModel (the cheap
 // gate, the anchor, the prompt, the answer's schema and the verification
-// against the text) and src/lib/references/timeClues.ts extractTimeClues
+// against the text) and shared/lib/references/timeClues.ts extractTimeClues
 // (the offline grammar, chips, quotes). Offsets and slices are UTF-16
 // units, as in JS.
 //

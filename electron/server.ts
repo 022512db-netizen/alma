@@ -20,9 +20,9 @@ import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
 import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity } from './threadFanout';
-import { isUserParticipation, messageOriginMetadata } from '../src/lib/conversationTime';
-import { isRecoveryInjected } from '../src/lib/recoveryMessage';
-import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../src/lib/messageReply';
+import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
+import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
+import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../shared/lib/messageReply';
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
 import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
@@ -228,13 +228,13 @@ import { bareAddress, inboundEmailText } from './channels/email-quote';
 import { buildTurnReferencedObjectsContext, turnRefsGoBody, useGoTurnRefs } from './references/context';
 import { useGoTaskResolve } from './tools/taskResolve';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
-import { formatReferenceUri } from '../src/lib/references/core';
-import { assembleDocument as assembleWidgetDocument } from '../src/components/generative-ui/assemble-document';
-import { resolveAihubmixOpenAIBaseURL } from '../src/lib/aihubmix';
+import { formatReferenceUri } from '../shared/lib/references/core';
+import { assembleDocument as assembleWidgetDocument } from '../shared/components/generative-ui/assemble-document';
+import { resolveAihubmixOpenAIBaseURL } from '../shared/lib/aihubmix';
 import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel } from './aihubmix-language-model';
 import { getAihubmixModelCatalog, getAihubmixModelMetadata } from './aihubmix-model-catalog';
-import { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
-import base46Themes from '../src/themes/base46/themes.json';
+import { resolveAutoCompactSettings } from '../shared/lib/autoCompactDefaults';
+import base46Themes from '../shared/themes/base46/themes.json';
 import { recipeTurnEnd, runRecipeEvaluation, scheduleRecipeEvaluation } from './references/recipes';
 import { goalTurnEnd } from './go-goal';
 import { registerCrystalRoutes } from './crystal/api';
@@ -660,7 +660,7 @@ import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
 import { postPersonalNotice } from './personal/notice';
-import { ackReactions } from '../src/lib/messageReactions';
+import { ackReactions } from '../shared/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
@@ -670,7 +670,7 @@ import { LINK_DROPS_PATH, linkDropLines } from './link-drops';
 import { createIdempotencyMiddleware } from './idempotent-requests';
 import { GoMobileRelayLink } from './go-mobile-relay';
 import { GoTeamLink } from './go-team';
-import { normalizeReplyTo } from '../src/lib/messageReply';
+import { normalizeReplyTo } from '../shared/lib/messageReply';
 import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
 import Database from 'better-sqlite3';
@@ -731,11 +731,11 @@ import {
 import { onTaskCompletion, getTask as getTaskRecord, listTasks as listTaskRecords } from './tools/taskManager';
 import { promoteForegroundTasks, setPendingSteerProbe } from './tools/foregroundTaskPromotion';
 import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from './tools/managedAgents';
-import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
+import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../shared/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
 import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry, freeUploadName } from './pathContainment';
-import { parseSidebarPinSlot } from '../src/lib/sidebarPins';
+import { parseSidebarPinSlot } from '../shared/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager, IAB_PAGE_ENGINE } from './tools/iabManager';
@@ -791,8 +791,8 @@ import { keepServerOwnedRemoteLaunch, patchRemoteLaunchJson, type RemoteLaunchSe
 import { buildSuggestionsSystemPrompt, resolveSuggestionLanguage, suggestionsCacheKey } from './activitySuggestionsPrompt';
 import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson } from './commitMessagePrompt';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
-import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
-import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
+import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../shared/lib/handoffQuestions';
+import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../shared/lib/handoffApprovals';
 import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions, useGoServer as useGoUserQuestions, usesGoServer as userQuestionsUseGo } from './user-question';
 import { requestToolApproval, subscribeToolApprovals, threadWaitsOnUser, useGoServer as useGoToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
@@ -9446,7 +9446,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             goRefsUrl: GO_REFS_URL,
         });
         // Time clues read each new original message with the tool model
-        // (one call per message; the grammar in src/lib/references/timeClues.ts
+        // (one call per message; the grammar in shared/lib/references/timeClues.ts
         // is the offline fallback). Whether a tool model is set up is only
         // known per call, so the generator itself is always registered.
         setTimeClueTextGenerator(referenceSmallText);
@@ -16903,7 +16903,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const { threadId } = req.params;
             const timeline = databaseService.getAgentCrewTimelineByThreadId(threadId);
             const { getTask } = await import('./tools/taskManager');
-            const { summarizeAgentCrewMarkdown } = await import('../src/lib/agentCrew');
+            const { summarizeAgentCrewMarkdown } = await import('../shared/lib/agentCrew');
 
             const hydratedTimeline = {
                 missions: timeline.missions.map(mission => {
@@ -17717,7 +17717,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const { messageId } = req.params;
             // by 'assistant': Alma reacting from a turn (`alma react`, X: @Xezn_w).
             const { emoji, op, by } = (req.body ?? {}) as { emoji?: unknown; op?: unknown; by?: unknown };
-            const { isValidReactionEmoji, applyReactionOp } = await import('../src/lib/messageReactions');
+            const { isValidReactionEmoji, applyReactionOp } = await import('../shared/lib/messageReactions');
             if (!isValidReactionEmoji(emoji)) return res.status(400).json({ error: 'Invalid emoji' });
             if (op !== 'add' && op !== 'remove') return res.status(400).json({ error: "op must be 'add' or 'remove'" });
 
@@ -34505,7 +34505,7 @@ ${memoryList}`;
                 startTurn: (id, model, message) =>
                     this.generateChatResponse(id, model, message, {
                         source: 'recovery',
-                        // isRecoveryInjected: clients draw a chip, never this text (src/lib/recoveryMessage.ts).
+                        // isRecoveryInjected: clients draw a chip, never this text (shared/lib/recoveryMessage.ts).
                         userMessageMetadata: { source: 'recovery', automated: true, isRecoveryInjected: true },
                     }),
             });

@@ -122,7 +122,7 @@ for (let i = 0; i < 50; i++) {
 // 3. Desktop agent in E2E mode + phone-side E2E client
 // ---------------------------------------------------------------------------
 const { MobileRelayClient } = await import(path.join(ROOT, 'electron', 'mobile-relay-client.ts'));
-const { RelayE2EClient } = await import(path.join(ROOT, 'src', 'lib', 'relayE2E', 'client.ts'));
+const { RelayE2EClient } = await import(path.join(ROOT, 'shared', 'lib', 'relayE2E', 'client.ts'));
 
 // A gated relay needs a relay token; pass it via RELAY_TOKEN env.
 const RELAY_TOKEN = process.env.RELAY_TOKEN || undefined;

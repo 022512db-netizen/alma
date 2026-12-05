@@ -3,7 +3,7 @@ import SwiftUI
 /// Startup recovery resumes an interrupted turn with a role:user message
 /// the user never wrote: an envelope for the model, with the last tool
 /// calls' JSON in it. It is never drawn as a bubble; one compaction-style
-/// chip stands in its place. Mirrors src/lib/recoveryMessage.ts.
+/// chip stands in its place. Mirrors shared/lib/recoveryMessage.ts.
 enum RecoveryMessage {
     /// RECOVERY_TEXT_PREFIXES: rows from before the mark carry only these.
     static let prefixes = [

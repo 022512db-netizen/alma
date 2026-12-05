@@ -1,4 +1,4 @@
-import { isNoOutputNotice } from '../../src/lib/noOutputReply';
+import { isNoOutputNotice } from '../../shared/lib/noOutputReply';
 
 /** The slice of a SQLite handle this needs (better-sqlite3 and node:sqlite both fit). */
 export interface CleanupDb {

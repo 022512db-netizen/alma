@@ -12,7 +12,7 @@ import type { Application, Request, Response } from 'express';
 import type { TeamCore, TeamSubmitFile } from './core';
 import type { TeamClient } from './client';
 import * as svc from './service';
-import { buildInviteLink, parseInviteLink } from '../../src/lib/teamInvite';
+import { buildInviteLink, parseInviteLink } from '../../shared/lib/teamInvite';
 
 export interface TeamHostSettings {
     enabled: boolean;

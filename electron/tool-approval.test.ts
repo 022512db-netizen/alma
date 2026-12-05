@@ -13,7 +13,7 @@ vi.mock('./database-sqlite', () => ({
 vi.mock('./channels/channel-mapping', () => ({ channelMappingService: { getMappingByThreadId: () => null, getAnyMappingByThreadId: () => null } }));
 import { approvalWithoutAsking, getPendingToolApprovals, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
-import { HANDOFF_APPROVAL_PATH } from '../src/lib/handoffApprovals';
+import { HANDOFF_APPROVAL_PATH } from '../shared/lib/handoffApprovals';
 
 let cleanup: (() => void)[] = [];
 beforeEach(() => {

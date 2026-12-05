@@ -31,7 +31,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets and provider options are `any`-typed in server.ts */
 import type { LanguageModel, LanguageModelUsage, ModelMessage, SystemModelMessage, UIMessage } from 'ai';
 import type { WebSocket } from 'ws';
-import type { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
+import type { resolveAutoCompactSettings } from '../shared/lib/autoCompactDefaults';
 import type { CompletionRecovery } from './completionRecovery';
 import type { LiveTurnCompaction } from './context-compactor';
 import type { Provider } from './database-sqlite';

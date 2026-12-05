@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerate server-go/internal/settings/agent_defaults.json from
-# src/lib/managedAgents.ts (DEFAULT_MANAGED_AGENT_PROFILES), which the Go
+# shared/lib/managedAgents.ts (DEFAULT_MANAGED_AGENT_PROFILES), which the Go
 # settings port embeds to normalize `agents` exactly as Node does.
 #   sh server-go/scripts/gen-agent-defaults.sh          # write the file
 #   sh server-go/scripts/gen-agent-defaults.sh --check  # fail when it is stale
@@ -10,7 +10,7 @@ set -eu
 out=server-go/internal/settings/agent_defaults.json
 tmp=$(mktemp)
 node --no-warnings --experimental-strip-types --input-type=module -e "
-const m = await import('$(pwd)/src/lib/managedAgents.ts');
+const m = await import('$(pwd)/shared/lib/managedAgents.ts');
 process.stdout.write(JSON.stringify(m.DEFAULT_MANAGED_AGENT_PROFILES, null, 1) + '\n');
 " >"$tmp"
 if [ "${1:-}" = --check ]; then

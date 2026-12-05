@@ -2,7 +2,7 @@
 # Regenerate server-go/internal/settings/testdata/taskagent_fixtures.json:
 # subagentsEnabled / resolveManagedAgentProfile
 # (electron/tools/managedAgents.ts, whose database read is replaced by each
-# case's stored `agents`) and resolveTaskModel over src/lib/managedAgents.ts,
+# case's stored `agents`) and resolveTaskModel over shared/lib/managedAgents.ts,
 # for TestTaskAgentFixtures.
 #   sh server-go/scripts/gen-taskagent-fixtures.sh          # write the file
 #   sh server-go/scripts/gen-taskagent-fixtures.sh --check  # fail when it is stale
@@ -12,7 +12,7 @@ set -eu
 out=server-go/internal/settings/testdata/taskagent_fixtures.json
 tmp=$(mktemp)
 node --no-warnings --experimental-strip-types --input-type=module -e "
-const m = await import('$(pwd)/src/lib/managedAgents.ts');
+const m = await import('$(pwd)/shared/lib/managedAgents.ts');
 const custom = {
 	profiles: [
 		{ id: 'developer', name: 'Dev Lead', model: '  prov:pinned-model  ', reasoningEffort: 'high' },

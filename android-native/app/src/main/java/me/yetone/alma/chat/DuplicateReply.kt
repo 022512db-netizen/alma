@@ -3,7 +3,7 @@
 package me.yetone.alma.chat
 
 /**
- * "Alma said the same thing twice." Mirrors src/lib/duplicateReply.ts
+ * "Alma said the same thing twice." Mirrors shared/lib/duplicateReply.ts
  * (`isNearDuplicateReply`): the phone uses it to drop a bubble of a reply
  * that only restates an earlier bubble of the same reply.
  */

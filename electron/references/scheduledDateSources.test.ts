@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calendarRangeArguments, scheduledDateSources } from './scheduledDateSources';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { parseDateRangeId } from '../../shared/lib/references/dateRange';
 
 const range = parseDateRangeId('2026-09-14..2026-09-15~Asia/Shanghai')!;
 describe('read-only scheduled date sources', () => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseService } from '../database-sqlite';
 import { acknowledgeTimeClues, ignoreTimeClue, indexMessageTimeClues, readTimeClues } from './timeClues';
 import { setTimeClueTextGenerator } from './timeClueModel';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { parseDateRangeId } from '../../shared/lib/references/dateRange';
 
 let db: DatabaseService;
 const range = parseDateRangeId('2026-09-14..2026-09-15~Asia/Shanghai')!;

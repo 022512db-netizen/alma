@@ -1,4 +1,4 @@
-// Ambient runtime types shared by the headless server and the Web UI / connected.html renderer.
+// Ambient runtime types for the headless server.
 // Replaces the retired Electron `electron-env.d.ts` without pulling in `electron` package types.
 
 // Vite raw imports (used to embed daemon / asset source as strings)
@@ -120,7 +120,7 @@ interface LegacyPluginStatusBarUpdateEvent {
     items: LegacyStatusBarItemState[];
 }
 
-// Legacy host bridge shape optionally present on Window in Web UI / connected.html / Capacitor shells.
+// Legacy host bridge shape optionally present on Window.
 interface Window {
     ipcRenderer: LegacyIpcRendererLike;
     windowControls: {
@@ -360,12 +360,12 @@ interface Window {
         ) => () => void;
     };
     almaApp: {
-        getInfo: () => Promise<import('../../src/types/auto-update').AppInfo>;
-        checkForUpdates: () => Promise<import('../../src/types/auto-update').ManualUpdateResult>;
-        getUpdateInfo: () => Promise<import('../../src/types/auto-update').UpdateInfoPayload | null>;
+        getInfo: () => Promise<import('../../shared/types/auto-update').AppInfo>;
+        checkForUpdates: () => Promise<import('../../shared/types/auto-update').ManualUpdateResult>;
+        getUpdateInfo: () => Promise<import('../../shared/types/auto-update').UpdateInfoPayload | null>;
         downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
         quitAndInstall: () => Promise<void>;
-        onAutoUpdateStatus: (callback: (payload: import('../../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
+        onAutoUpdateStatus: (callback: (payload: import('../../shared/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
         setAutoStart: (enabled: boolean) => Promise<boolean>;
         getAutoStart: () => Promise<boolean>;
         setDockVisibility: (visible: boolean) => Promise<boolean>;

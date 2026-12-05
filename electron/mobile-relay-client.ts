@@ -12,7 +12,7 @@ import { createHash, randomBytes } from 'crypto';
 import WebSocket from 'ws';
 import { getProxyNodeAgent } from './network';
 import { relayLog } from './mobile-relay-log';
-import { deriveRoutingToken } from '../src/lib/relayE2E/crypto';
+import { deriveRoutingToken } from '../shared/lib/relayE2E/crypto';
 import { RelayE2EResponder } from './relay-e2e-responder';
 import type { MobilePushFrame, MobilePushResultFrame } from './mobile-push';
 

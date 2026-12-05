@@ -32,7 +32,7 @@ import type { UIMessage } from 'ai';
 import { activeWorkBlockOf, resumeHint } from './active-work';
 import { hasAssistantContentParts } from './assistant-content';
 import { applyToolOutputsCleared, TOOL_OUTPUTS_CLEARED_KEY } from './tool-output-clearing';
-import { normalizeReplyTo, replyContextText } from '../src/lib/messageReply';
+import { normalizeReplyTo, replyContextText } from '../shared/lib/messageReply';
 
 export interface CompactionViewRow {
     id: string;
@@ -270,7 +270,7 @@ export function busyDispatchNote(metadata: Record<string, unknown> | null | unde
 }
 
 function pushRow(messages: UIMessage[], row: CompactionViewRow, rawMessage: UIMessage): void {
-    // A reply names the message it answers (src/lib/messageReply.ts). Built
+    // A reply names the message it answers (shared/lib/messageReply.ts). Built
     // from the stored excerpt, so it reads the same on every request and after
     // the original itself has been compacted away.
     const replyTo = rawMessage.role === 'user' ? normalizeReplyTo(row.metadata?.replyTo) : undefined;

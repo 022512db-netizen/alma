@@ -12,7 +12,7 @@ import (
 // Startup recovery (postmortem 096) resumes an interrupted turn with a
 // role:user message the user never wrote: an envelope for the model, with
 // the last tool calls' JSON in it. It never shows as a bubble; the list
-// draws one compaction-style chip in its place (src/lib/recoveryMessage.ts).
+// draws one compaction-style chip in its place (shared/lib/recoveryMessage.ts).
 
 // recoveryPrefixes are RECOVERY_TEXT_PREFIXES: old rows carry no mark.
 var recoveryPrefixes = []string{

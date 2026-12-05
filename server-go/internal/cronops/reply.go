@@ -368,7 +368,7 @@ var (
 	reSpaces   = regexp.MustCompile(`\s+`)
 )
 
-// ReplyExcerpt is src/lib/messageReply.ts replyExcerpt(text) (max 280);
+// ReplyExcerpt is shared/lib/messageReply.ts replyExcerpt(text) (max 280);
 // ok=false for text whose JavaScript and Go regexps could disagree: a
 // whitespace JavaScript knows and Go's \s does not, a line break other
 // than \n, or a clip through a surrogate pair.

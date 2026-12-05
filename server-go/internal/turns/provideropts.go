@@ -6,7 +6,7 @@ package turns
 // "Build provider options based on provider type" block of
 // prepareTurnRequest, with reasoning-provider-options.ts,
 // native-context-management.ts, effective-reasoning-effort.ts,
-// src/lib/reasoningLevelSnap.ts and buildDeepSeekProviderOptions). Node
+// shared/lib/reasoningLevelSnap.ts and buildDeepSeekProviderOptions). Node
 // POSTs TurnProviderOptionsRequest to ProviderOptionsPath and gets
 // {"result": ...} or {"fallback": reason}: a non-ASCII model id (JS case
 // mapping and regexps differ from Go's there), a user providerOptions that
@@ -172,7 +172,7 @@ func poIndex(list []string, s string) int {
 	return -1
 }
 
-// snapReasoningLevel is src/lib/reasoningLevelSnap.ts.
+// snapReasoningLevel is shared/lib/reasoningLevelSnap.ts.
 func snapReasoningLevel(requested string, levels []string) string {
 	var listed []string
 	for _, l := range levels {

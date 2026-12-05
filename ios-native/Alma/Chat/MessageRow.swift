@@ -92,14 +92,14 @@ extension ChatMessage {
 
     /// A reply the Mac marked as restating the one before it
     /// (metadata.personalDuplicateOf). Mirrors `isHiddenDuplicateReply` in
-    /// src/lib/duplicateReply.ts.
+    /// shared/lib/duplicateReply.ts.
     var isHiddenRepeat: Bool {
         role == .assistant && !(metadata.raw["personalDuplicateOf"]?.string ?? "").isEmpty
     }
 
     /// A notice the Mac posted that says only "(no output)" in some wording
     /// (older Macs posted "（无输出）" when a background run had nothing to
-    /// say). Mirrors `isNoOutputNotice` in src/lib/noOutputReply.ts.
+    /// say). Mirrors `isNoOutputNotice` in shared/lib/noOutputReply.ts.
     var isNoOutputNotice: Bool {
         guard isPostedWhole, !parts.isEmpty, parts.allSatisfy({ $0.kind == .text }) else { return false }
         return Self.isNoOutputSentinel(parts.map(\.text).joined(separator: "\n"))
@@ -109,7 +109,7 @@ extension ChatMessage {
     /// a posted notice, or a turn the model answered with only "（无输出）"
     /// (it does, after a system note such as a background task finishing).
     /// A tool call, a file, an image or handed-over files make it a real
-    /// reply. Mirrors `isSilentReply` in src/lib/noOutputReply.ts.
+    /// reply. Mirrors `isSilentReply` in shared/lib/noOutputReply.ts.
     var isSilentReply: Bool { isSilentReply(streaming: false) }
 
     /// `streaming`: still being written. Then it is held back while its

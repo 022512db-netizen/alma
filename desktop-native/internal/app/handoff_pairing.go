@@ -1,6 +1,6 @@
 package app
 
-// The project-handoff pairing link (src/lib/remoteHandoff.ts) and the
+// The project-handoff pairing link (shared/lib/remoteHandoff.ts) and the
 // remembered hosts (electron/remoteHandoffHosts.ts): another desktop's
 // end-to-end encrypted alma://connect link, remembered from Remote Access
 // settings (handoff_settings.go) and opened in the main window's native

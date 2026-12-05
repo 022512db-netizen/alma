@@ -12,10 +12,10 @@
  */
 import { createHash } from 'node:crypto';
 import type { DatabaseService } from '../database-sqlite';
-import { extractTimeClues, type TimeExpressionClue } from '../../src/lib/references/timeClues';
-import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
-import { naturalDateRange, type DateReferenceRange } from '../../src/lib/references/dateRange';
-import { mentionsName } from '../../src/lib/teamMentions';
+import { extractTimeClues, type TimeExpressionClue } from '../../shared/lib/references/timeClues';
+import { formatMessageUri, formatReferenceUri } from '../../shared/lib/references/core';
+import { naturalDateRange, type DateReferenceRange } from '../../shared/lib/references/dateRange';
+import { mentionsName } from '../../shared/lib/teamMentions';
 import type { IndexedTimeClue } from './timeClues';
 import { rememberTimeClueIndexState, timeClueIndexState, type TimeClueIndexResult, type TimeClueParser } from './timeClueState';
 import { parseTimeCluesWithModel, timeClueModelAvailable } from './timeClueModel';

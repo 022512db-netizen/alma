@@ -4,9 +4,9 @@ package app
 //   - b1a227cd src/lib/toolOutputMarkers.ts: the `[alma compacted …]` and
 //     `[TRUNCATED for storage …]` markers are for the model; tool cards show
 //     a quiet "…" where text was cut.
-//   - b1a227cd src/lib/duplicateReply.ts: a reply the server marked as a
+//   - b1a227cd shared/lib/duplicateReply.ts: a reply the server marked as a
 //     repeat (metadata personalDuplicateOf) renders nothing.
-//   - a38c0bb4 src/lib/herdr/taskCards.ts: colour codes around the
+//   - a38c0bb4 shared/lib/herdr/taskCards.ts: colour codes around the
 //     `Herdr chat started` line don't hide the card.
 
 import (

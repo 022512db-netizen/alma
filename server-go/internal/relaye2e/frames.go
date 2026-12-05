@@ -8,7 +8,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// Handshake `hi` fields (see src/lib/relayE2E/frames.ts).
+// Handshake `hi` fields (see shared/lib/relayE2E/frames.ts).
 const (
 	BinaryFramesField   = "bin" // binary inner frames
 	StreamedBodiesField = "sb"  // streamed request bodies (hbody/hreqend/hack)

@@ -9,7 +9,7 @@
  */
 import { databaseService } from '../database-sqlite';
 import type { ChatMessage, ChatThread } from '../database-schema';
-import { formatMessageUri, formatReferenceUri, sanitizeReferenceLabel } from '../../src/lib/references/core';
+import { formatMessageUri, formatReferenceUri, sanitizeReferenceLabel } from '../../shared/lib/references/core';
 import { clip } from './registry';
 import { uiMessageText } from './messageText';
 

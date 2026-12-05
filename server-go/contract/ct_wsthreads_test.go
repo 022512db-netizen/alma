@@ -15,7 +15,7 @@ import (
 // Chat flows over /ws/threads: retry, edit, regenerate, stop, supersede,
 // steering, version switching, reconnect snapshots and fan-out. These are
 // the transitions the renderer's thread-state ledger reconciles
-// (src/lib/threadStateLedger.ts), so the order and payload of each event
+// (shared/lib/threadStateLedger.ts), so the order and payload of each event
 // matter.
 
 // tfStream matches the streamed generation request whose last user text

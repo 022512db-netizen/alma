@@ -1,6 +1,6 @@
-import { isNoOutputSentinel } from '../../src/lib/noOutputReply';
+import { isNoOutputSentinel } from '../../shared/lib/noOutputReply';
 
-export { isNoOutputNotice, isNoOutputSentinel } from '../../src/lib/noOutputReply';
+export { isNoOutputNotice, isNoOutputSentinel } from '../../shared/lib/noOutputReply';
 
 /**
  * The one rule for "this heartbeat reply means nothing needs attention".

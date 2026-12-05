@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { findComputer, registerHerdrComputerRoutes, remoteBody, type ComputerHost } from './computers';
-import { parseHerdrChats } from '../../src/lib/herdr/taskCards';
+import { parseHerdrChats } from '../../shared/lib/herdr/taskCards';
 
 const run = promisify(execFile);
 const HOME_PC = 'aaaaaaaaaaaaaaaa';

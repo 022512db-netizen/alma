@@ -28,7 +28,7 @@ import { getAIModelByProviderId } from './ai-model';
 import { parseProjectCard, parseProjectConfig, type ProjectCard, type ProjectConfig } from './projectCard';
 import { resolveReference } from './references/registry';
 import { renderReferenceCard } from './references/context';
-import { extractInlineReferences } from '../src/lib/references/core';
+import { extractInlineReferences } from '../shared/lib/references/core';
 
 export interface ConsultMessage {
     id: string;

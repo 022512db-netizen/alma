@@ -5,7 +5,7 @@ import (
 	"net/url"
 )
 
-// Prompt is a /prompts:name snippet (src/types/prompt.ts).
+// Prompt is a /prompts:name snippet (shared/types/prompt.ts).
 type Prompt struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`

@@ -7,7 +7,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { E2ESession } from '../src/lib/relayE2E/session';
+import { E2ESession } from '../shared/lib/relayE2E/session';
 
 const m = vi.hoisted(() => ({
     approvalBase: null as string | null,

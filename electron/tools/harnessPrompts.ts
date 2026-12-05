@@ -1,4 +1,4 @@
-import type { SprintCriterion, SprintGrade, MissionSprintRecord } from '../../src/lib/agentCrew';
+import type { SprintCriterion, SprintGrade, MissionSprintRecord } from '../../shared/lib/agentCrew';
 
 /**
  * System prompt for the Planner agent.

@@ -9,7 +9,7 @@
  * structured evaluation, and iteration.
  */
 
-import type { HarnessPhase, HarnessProgressEvent, MissionSprintRecord, SprintCriterion, SprintGrade } from '../../src/lib/agentCrew';
+import type { HarnessPhase, HarnessProgressEvent, MissionSprintRecord, SprintCriterion, SprintGrade } from '../../shared/lib/agentCrew';
 import { databaseService } from '../database-sqlite';
 import { createTask, type TaskRecord, type TaskResult, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel } from './agentExecutor';

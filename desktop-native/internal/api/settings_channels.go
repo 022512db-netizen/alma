@@ -328,7 +328,7 @@ type CHProvider struct {
 	AvailableModels []json.RawMessage `json:"availableModels"`
 }
 
-// Ready is isProviderReady (src/lib/provider-constants.ts).
+// Ready is isProviderReady (shared/lib/provider-constants.ts).
 func (p CHProvider) Ready() bool {
 	if !p.Enabled {
 		return false

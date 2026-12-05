@@ -9,7 +9,7 @@
  * mentioned earlier in the thread are listed in a shorter "earlier" section.
  */
 import type { UIMessage } from 'ai';
-import { REFERENCE_KIND_META, extractInlineReferences, type ReferenceKind, type ResolvedReference } from '../../src/lib/references/core';
+import { REFERENCE_KIND_META, extractInlineReferences, type ReferenceKind, type ResolvedReference } from '../../shared/lib/references/core';
 import { uiMessageText } from './providers';
 import { resolveReferences, type ReferenceContext } from './registry';
 

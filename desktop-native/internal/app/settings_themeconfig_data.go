@@ -14,7 +14,7 @@ import (
 )
 
 // The Base46 color schemes the Color Scheme section offers, as
-// src/themes/base46: themes.json (NvChad's base_30 / base_16 tables) and
+// shared/themes/base46: themes.json (NvChad's base_30 / base_16 tables) and
 // THEME_LIST's order, names and types.
 
 //go:embed settings_themeconfig_themes.json

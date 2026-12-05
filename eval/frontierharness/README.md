@@ -629,7 +629,7 @@ the runs" in the 2026-09-11 results below, are in the scored 2026-09-11 run.
   that really are malformed. The trial was re-run on the same checkpoint and
   passed in 13 steps / 156 s / $0.20 (deviation 20).
 - **Auto-compaction was off in every headless run**
-  (`src/lib/autoCompactDefaults.ts`, new). `chat.autoCompact` defaults to
+  (`shared/lib/autoCompactDefaults.ts`, new). `chat.autoCompact` defaults to
   enabled at 80 % in the renderer's `defaultSettings`, and the renderer writes
   that to the database the first time it saves settings. The Express server
   reads `settingsData` straight out of SQLite with no defaults layer, so a

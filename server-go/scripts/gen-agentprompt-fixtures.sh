@@ -2,7 +2,7 @@
 # Regenerate server-go/internal/settings/testdata/agentprompt_fixtures.json:
 # getManagedAgentSystemPrompt / getManagedAgentCatalogPrompt
 # (electron/tools/managedAgents.ts, whose database read is replaced by each
-# case's stored `agents`) over src/lib/managedAgents.ts, for
+# case's stored `agents`) over shared/lib/managedAgents.ts, for
 # TestSubagentManagedPrompts.
 #   sh server-go/scripts/gen-agentprompt-fixtures.sh          # write the file
 #   sh server-go/scripts/gen-agentprompt-fixtures.sh --check  # fail when it is stale
@@ -12,7 +12,7 @@ set -eu
 out=server-go/internal/settings/testdata/agentprompt_fixtures.json
 tmp=$(mktemp)
 node --no-warnings --experimental-strip-types --input-type=module -e "
-const m = await import('$(pwd)/src/lib/managedAgents.ts');
+const m = await import('$(pwd)/shared/lib/managedAgents.ts');
 const custom = {
 	profiles: [
 		{ id: 'developer', name: 'Dev Lead', delegatesTo: ['ops_team-lead', 'researcher', 'Planner'] },

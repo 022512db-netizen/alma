@@ -59,7 +59,7 @@ import type { JSONObject } from '@ai-sdk/provider';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { effectiveContextWindow } from './contextLimits';
 import { estimateTokensFromText } from './token-counter';
-import { resolveAutoCompactSettings } from '../src/lib/autoCompactDefaults';
+import { resolveAutoCompactSettings } from '../shared/lib/autoCompactDefaults';
 import { createSubagentCompactionStep } from './tools/subagentCompaction';
 import { resolveSubagentVisionInput } from './tools/subagentVision';
 import {

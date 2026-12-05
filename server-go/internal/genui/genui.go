@@ -1,6 +1,6 @@
 // Package genui is the Go port of POST /api/generative-ui/document
 // (electron/server.ts): assembleDocument(html, isDark === true) from
-// src/components/generative-ui/assemble-document.ts.
+// shared/components/generative-ui/assemble-document.ts.
 //
 // With a boolean theme the document is a fixed prefix + html + a fixed
 // suffix per theme (no theme override CSS). template.json holds them,

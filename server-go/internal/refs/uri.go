@@ -8,7 +8,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// Kinds is REFERENCE_KINDS (src/lib/references/core.ts), in order.
+// Kinds is REFERENCE_KINDS (shared/lib/references/core.ts), in order.
 var Kinds = []string{
 	"date", "thread", "message", "snippet", "file", "project", "host", "skill", "agent", "mission",
 	"plan", "prompt", "mcp", "model", "memory", "artifact", "tool", "task", "provider", "cron",

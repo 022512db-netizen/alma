@@ -14,11 +14,11 @@ import WebSocket from 'ws';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { ResponseWindow } from './relay-response-window';
-import { E2ESession } from '../src/lib/relayE2E/session';
-import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
+import { E2ESession } from '../shared/lib/relayE2E/session';
+import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../shared/lib/handoffApprovals';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { goToolApprovalBase, subscribeToolApprovals } from './tool-approval';
-import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
+import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../shared/lib/handoffQuestions';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
 import { goUserQuestionBase, subscribeUserQuestions } from './user-question';
 

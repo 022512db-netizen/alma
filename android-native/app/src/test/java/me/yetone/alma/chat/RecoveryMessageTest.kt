@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** Startup recovery's injected turn: by mark, by source, or (old rows) by
  *  envelope; never the user or the assistant; a run of them is one chip.
- *  The same cases as src/lib/recoveryMessage.test.ts and iOS. */
+ *  The same cases as shared/lib/recoveryMessage.test.ts and iOS. */
 class RecoveryMessageTest {
     private val envelope = "[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\\nLast tools: Bash: {\\\"command\\\":\\\"cd ~/workspace && go test ./...\\\"}\\nPlease review what you were doing and continue where you left off.]"
 

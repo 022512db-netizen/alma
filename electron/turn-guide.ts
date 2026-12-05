@@ -12,7 +12,7 @@
  * own reading runs. Both sides are pinned to one golden
  * (server-go/internal/turnprompt/testdata/guide-golden.json).
  */
-import { naturalDateRange as clueDateRange } from '../src/lib/references/dateRange';
+import { naturalDateRange as clueDateRange } from '../shared/lib/references/dateRange';
 import { ACP_WORKSPACE_PREVIEW_PROMPT, ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { databaseService } from './database-sqlite';
 import { readTimeClues } from './references/timeClues';

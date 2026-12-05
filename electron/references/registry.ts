@@ -14,7 +14,7 @@ import {
     type ReferenceKind,
     type ReferenceUri,
     type ResolvedReference,
-} from '../../src/lib/references/core';
+} from '../../shared/lib/references/core';
 
 export interface ReferenceContext {
     timeZone?: string;

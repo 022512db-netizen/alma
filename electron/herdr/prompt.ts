@@ -5,7 +5,7 @@
  * whether the push gets Allow/Deny buttons and what screen it was made on,
  * so the phone can check the question is still there before it answers.
  */
-import { parsePrompt } from '../../src/lib/herdr/prompt';
+import { parsePrompt } from '../../shared/lib/herdr/prompt';
 
 export interface HerdrPermissionPrompt {
     question: string;

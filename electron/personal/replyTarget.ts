@@ -1,6 +1,6 @@
 /**
  * Which user message a personal-agent message answers, as a Telegram-style
- * `replyTo` (same data as a user's own reply: src/lib/messageReply.ts).
+ * `replyTo` (same data as a user's own reply: shared/lib/messageReply.ts).
  *
  * Pure: the server hands in the thread's active path; nothing here reads the
  * database. Two callers want different things:
@@ -17,9 +17,9 @@
  */
 
 import type { ChatMessageReplyTo } from '../database-schema';
-import { buildReplyTo } from '../../src/lib/messageReply';
-import { DUPLICATE_REPLY_WINDOW_MS, isHiddenDuplicateReply, isNearDuplicateReply } from '../../src/lib/duplicateReply';
-import { isNoOutputNotice, isNoOutputSentinel } from '../../src/lib/noOutputReply';
+import { buildReplyTo } from '../../shared/lib/messageReply';
+import { DUPLICATE_REPLY_WINDOW_MS, isHiddenDuplicateReply, isNearDuplicateReply } from '../../shared/lib/duplicateReply';
+import { isNoOutputNotice, isNoOutputSentinel } from '../../shared/lib/noOutputReply';
 
 /** The fields of a stored message row this needs (ChatMessage). */
 export interface PathRow {

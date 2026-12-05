@@ -1,6 +1,6 @@
 package turnprep
 
-// G7 step 4.2d: the turn's autoCompactSettings (src/lib/autoCompactDefaults.ts
+// G7 step 4.2d: the turn's autoCompactSettings (shared/lib/autoCompactDefaults.ts
 // resolveAutoCompactSettings over the settings row) and contextWindow
 // (prepareTurnRequest: with compaction on, resolveModelCapabilities'
 // contextWindow for a database provider, clamped by contextLimits.ts

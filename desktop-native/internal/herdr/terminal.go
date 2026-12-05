@@ -3,7 +3,7 @@ package herdr
 
 // What an agent pane shows on its computer: terminal text with SGR colors,
 // the cells each character takes, and the screen laid out again at the
-// window's width. A port of origin src/lib/herdr/terminal.ts (itself a port
+// window's width. A port of origin shared/lib/herdr/terminal.ts (itself a port
 // of the iOS client's ANSIText, TerminalCells and TerminalReflow), so every
 // client reads a pane the same way.
 

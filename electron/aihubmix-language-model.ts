@@ -1,7 +1,7 @@
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
-import { resolveAihubmixOpenAIBaseURL } from '../src/lib/aihubmix';
+import { resolveAihubmixOpenAIBaseURL } from '../shared/lib/aihubmix';
 
 function removeOrphanedToolChoice(body: Record<string, unknown>): Record<string, unknown> {
     if (Array.isArray(body.tools) && body.tools.length === 0 && body.tool_choice) {

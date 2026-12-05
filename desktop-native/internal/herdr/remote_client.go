@@ -1,6 +1,6 @@
 package herdr
 
-// RemoteClient is RelayE2EClient (src/lib/relayE2E/client.ts): one
+// RemoteClient is RelayE2EClient (shared/lib/relayE2E/client.ts): one
 // encrypted socket to another computer's Alma, through the relay or
 // LAN-direct, multiplexing every HTTP request and WebSocket over it.
 

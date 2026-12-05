@@ -34,7 +34,7 @@ import {
     type ScratchReference,
     type ScratchReferenceKind,
     type ScratchReferencePayload,
-} from '../../src/lib/references/core';
+} from '../../shared/lib/references/core';
 import { clip, fuzzyScore, invalidateResolveCache, rankCandidates, resolveReference, type ReferenceProvider } from './registry';
 import { createSnippetReference } from './providers';
 

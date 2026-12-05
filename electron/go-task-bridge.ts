@@ -22,7 +22,7 @@ import { getAIModelByProviderId } from './ai-model';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, promoteForegroundRun } from './tools/agentExecutor';
 import { getSubagentExecutionInfo } from './tools/subagentContext';
 import { resolveManagedAgentProfile, subagentsEnabled } from './tools/managedAgents';
-import { resolveTaskModel } from '../src/lib/managedAgents';
+import { resolveTaskModel } from '../shared/lib/managedAgents';
 import { getParentAgentTaskIdFromContext } from './tools/agentCrewService';
 import { getWorkspaceRoot } from './tools/utils';
 import { goTaskRunSetup } from './go-task-run';

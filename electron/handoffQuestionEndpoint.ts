@@ -1,4 +1,4 @@
-import { HANDOFF_QUESTION_PATH } from '../src/lib/handoffQuestions';
+import { HANDOFF_QUESTION_PATH } from '../shared/lib/handoffQuestions';
 import { getPendingUserQuestions, respondToPendingUserQuestion } from './user-question';
 
 /** E2E-only endpoint, never mounted on the unauthenticated Express server. */

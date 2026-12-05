@@ -1,7 +1,7 @@
 import { fetchJsonWithDeadline } from './fetch-json-deadline';
 import { networkFetch } from './network';
 import type { StoredModelCapabilities } from './database-schema';
-import { AIHUBMIX_REQUEST_ROOT_URL } from '../src/lib/aihubmix';
+import { AIHUBMIX_REQUEST_ROOT_URL } from '../shared/lib/aihubmix';
 import { authEndpoint } from './auth-endpoint';
 
 export const AIHUBMIX_MODEL_CATALOG_URL = `${AIHUBMIX_REQUEST_ROOT_URL}/api/v1/models`;

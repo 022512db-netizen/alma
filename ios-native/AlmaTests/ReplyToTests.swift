@@ -2,7 +2,7 @@ import XCTest
 @testable import Alma
 
 /// Telegram-style replies ride in `metadata.replyTo` with the same field
-/// names the Mac uses (src/lib/messageReply.ts).
+/// names the Mac uses (shared/lib/messageReply.ts).
 final class ReplyToTests: XCTestCase {
     private func message(_ id: String, role: MessageRole, metadata: JSONValue = .object([:])) -> ChatMessage {
         ChatMessage(.object([

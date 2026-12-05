@@ -859,7 +859,7 @@ func LocalDay(t time.Time) string { return t.Local().Format("2006-01-02") }
 // OverBudget is overBudget.
 func OverBudget(spent float64, budget *float64) bool { return budget != nil && spent >= *budget }
 
-// ── quiet replies (services/heartbeatReply.ts, src/lib/noOutputReply.ts) ─
+// ── quiet replies (services/heartbeatReply.ts, shared/lib/noOutputReply.ts) ─
 
 const noOutputWords = `(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)`
 

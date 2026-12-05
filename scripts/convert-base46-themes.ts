@@ -269,7 +269,7 @@ async function main() {
     console.log(`\nSuccess: ${successCount}, Failed: ${failCount}`);
 
     // Write to file
-    const outputPath = path.join(__dirname, '../src/themes/base46/themes.json');
+    const outputPath = path.join(__dirname, '../shared/themes/base46/themes.json');
     fs.writeFileSync(outputPath, JSON.stringify(registry, null, 2));
     console.log(`\nWritten to: ${outputPath}`);
 

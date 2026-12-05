@@ -1,5 +1,5 @@
 // Package agentcrew holds Node's agent-crew bookkeeping for a Task call in
-// Go: the summaries and handoff packet of src/lib/agentCrew.ts and
+// Go: the summaries and handoff packet of shared/lib/agentCrew.ts and
 // registerTaskCrewContext (electron/tools/agentCrewService.ts) on the
 // agent_missions, agent_runs and agent_handoffs rows, with the semantics of
 // database-sqlite.ts (getOrCreateAgentMission, createAgentHandoff,

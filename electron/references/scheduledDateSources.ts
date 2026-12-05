@@ -1,5 +1,5 @@
 import { Cron } from 'croner';
-import type { DateReferenceRange } from '../../src/lib/references/dateRange';
+import type { DateReferenceRange } from '../../shared/lib/references/dateRange';
 import { readLiveIntervalPhase, type LiveIntervalPhase } from '../services/liveIntervalPhases';
 
 export interface ScheduledDateJob {

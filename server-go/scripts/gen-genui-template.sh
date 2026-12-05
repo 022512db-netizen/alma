@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerate server-go/internal/genui/template.json from
-# src/components/generative-ui/assemble-document.ts: the document
+# shared/components/generative-ui/assemble-document.ts: the document
 # assembleDocument(html, isDark) builds around html, as a prefix and a
 # suffix per theme, which the Go port of POST /api/generative-ui/document
 # embeds.
@@ -12,7 +12,7 @@ set -eu
 out=server-go/internal/genui/template.json
 tmp=$(mktemp)
 node --no-warnings --experimental-strip-types --input-type=module -e "
-const m = await import('$(pwd)/src/components/generative-ui/assemble-document.ts');
+const m = await import('$(pwd)/shared/components/generative-ui/assemble-document.ts');
 const marker = '\u0000ALMA-GENUI-MARKER\u0000';
 const out = {};
 for (const [name, dark] of [['light', false], ['dark', true]]) {

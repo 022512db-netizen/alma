@@ -1,4 +1,4 @@
-// CryptoKit port of src/lib/relayE2E/crypto.ts. Byte-for-byte compatible
+// CryptoKit port of shared/lib/relayE2E/crypto.ts. Byte-for-byte compatible
 // with the desktop responder (electron/relay-e2e-responder.ts).
 //
 //   protocol label   alma-relay-e2e/v1
@@ -24,7 +24,7 @@ enum RelayCrypto {
     }
 
     /// What a Mac signs when it answers for a code it replaced (pairingReplacedProof
-    /// in src/lib/relayE2E/crypto.ts). Only the old code's holder can make it,
+    /// in shared/lib/relayE2E/crypto.ts). Only the old code's holder can make it,
     /// so the relay cannot talk the phone into giving up.
     static func pairingReplacedProof(code: String, nonce: Data) -> Data {
         let mac = HMAC<SHA256>.authenticationCode(for: Data("alma-pairing-replaced".utf8) + nonce, using: SymmetricKey(data: Data(code.utf8)))

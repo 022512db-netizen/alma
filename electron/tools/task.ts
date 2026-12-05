@@ -6,11 +6,11 @@ import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel,
 import { runPromotable, PROMOTED_TASK_MESSAGE } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveTaskInputs } from './taskResolve';
-import { DEFAULT_MANAGED_AGENT_PROFILES, normalizeSubagentMaxSteps } from '../../src/lib/managedAgents';
+import { DEFAULT_MANAGED_AGENT_PROFILES, normalizeSubagentMaxSteps } from '../../shared/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
-import { summarizeAgentCrewText } from '../../src/lib/agentCrew';
+import { summarizeAgentCrewText } from '../../shared/lib/agentCrew';
 import { tagNativeTool } from './nativeTool';
 
 const builtInManagedAgentsDescription = DEFAULT_MANAGED_AGENT_PROFILES.map(

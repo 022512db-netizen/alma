@@ -20,7 +20,7 @@ import (
 // references/timeClues.ts): the tool model's reading (timeClueModel.ts: the
 // cheap gate, the anchor, the prompt, the answer's schema, the verification
 // against the text), the offline grammar when the model has no usable
-// answer (src/lib/references/timeClues.ts), date chips, and the
+// answer (shared/lib/references/timeClues.ts), date chips, and the
 // time_clues_changed broadcast. Per case the golden keeps the clues the
 // turn's reading wrote (by offset; a grammar day near today as "<as of
 // today>"), whether time_clues_changed came, the clues after a later

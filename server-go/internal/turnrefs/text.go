@@ -1,7 +1,7 @@
 package turnrefs
 
 // Code extracted from electron/references/context.ts (USAGE_RULES) and
-// src/lib/references/core.ts (REFERENCE_KIND_META's modelHint, in key order).
+// shared/lib/references/core.ts (REFERENCE_KIND_META's modelHint, in key order).
 
 var kindHints = []struct{ kind, hint string }{
 	{"date", "An absolute date/range in a stated timezone. Resolve supplies source lookups; message dates are not event/due/completion dates. Scheduling requires an explicit request."},

@@ -1,7 +1,7 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import type { SprintCriterion, SprintGrade } from '../../src/lib/agentCrew';
+import type { SprintCriterion, SprintGrade } from '../../shared/lib/agentCrew';
 
 const MISSIONS_DIR = path.join(os.homedir(), '.config', 'alma', 'missions');
 

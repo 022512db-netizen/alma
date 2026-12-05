@@ -19,7 +19,7 @@ import {
     type ReferenceGraphEdge,
     type ReferenceGraphNode,
     type ReferenceKind,
-} from '../../src/lib/references/core';
+} from '../../shared/lib/references/core';
 import { uiMessageText } from './messageText';
 import { skillsManager } from '../skills/skillsManager';
 import { getManagedAgentsSettings } from '../tools/managedAgents';

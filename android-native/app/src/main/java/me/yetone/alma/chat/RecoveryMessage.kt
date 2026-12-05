@@ -4,7 +4,7 @@ package me.yetone.alma.chat
  * Startup recovery resumes an interrupted turn with a role:user message the
  * user never wrote: an envelope for the model, with the last tool calls'
  * JSON in it. It is never drawn as a bubble; one compaction-style chip
- * stands in its place (RecoveryRow). Mirrors src/lib/recoveryMessage.ts and
+ * stands in its place (RecoveryRow). Mirrors shared/lib/recoveryMessage.ts and
  * ios-native/Alma/Chat/RecoveryMessage.swift.
  */
 object RecoveryMessage {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cronDateHistory } from './cronDateHistory';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { parseDateRangeId } from '../../shared/lib/references/dateRange';
 
 const range = parseDateRangeId('2026-09-07..2026-09-14~Asia/Shanghai')!;
 const run = { id: 'run', jobId: 'job', startedAt: range.startAt, completedAt: '2026-09-07T01:00:00Z', result: 'reminder delivered', error: null };

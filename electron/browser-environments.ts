@@ -1,6 +1,6 @@
 /**
  * Main-process side of the in-app browser's environments
- * (src/lib/browserEnvironments.ts): which environments exist, the Electron
+ * (shared/lib/browserEnvironments.ts): which environments exist, the Electron
  * session behind each, keeping proxy settings applied to all of them, and
  * wiping an environment's data when it is deleted.
  */
@@ -13,7 +13,7 @@ import {
     normalizeBrowserEnvironments,
     partitionForEnv,
     type BrowserEnvironment,
-} from '../src/lib/browserEnvironments';
+} from '../shared/lib/browserEnvironments';
 
 export function getBrowserEnvironments(): BrowserEnvironment[] {
     try {

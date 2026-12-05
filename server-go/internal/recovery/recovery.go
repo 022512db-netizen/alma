@@ -1,5 +1,5 @@
 // Package recovery recognises startup recovery's injected user turn
-// (src/lib/recoveryMessage.ts). A leaf: msgindex and threadshttp both
+// (shared/lib/recoveryMessage.ts). A leaf: msgindex and threadshttp both
 // use it, and msgindex reaches threadshttp through refs.
 package recovery
 
@@ -10,7 +10,7 @@ import (
 )
 
 // recoveryPrefixes are the envelopes of startup recovery's injected user
-// turn (src/lib/recoveryMessage.ts RECOVERY_TEXT_PREFIXES).
+// turn (shared/lib/recoveryMessage.ts RECOVERY_TEXT_PREFIXES).
 var recoveryPrefixes = []string{
 	"[System: The app was restarted while you were in the middle of a task",
 	"[System: The app was restarted mid-task",

@@ -12,7 +12,7 @@ import {
     useGoServer,
 } from './user-question';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
-import { HANDOFF_QUESTION_PATH } from '../src/lib/handoffQuestions';
+import { HANDOFF_QUESTION_PATH } from '../shared/lib/handoffQuestions';
 const questions = [{ header: 'Fixture', question: '选择验收标记', multiSelect: false, allowCustomAnswer: true, options: [{ label: 'A' }, { label: 'B' }] }];
 let cleanup: (() => void)[] = [];
 beforeEach(() => {

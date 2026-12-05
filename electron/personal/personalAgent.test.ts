@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHECK_IN_SCHEDULE, FOLLOWUP_SOURCE, FOLLOWUP_TEXT, PersonalAgent, type PersonalHost, type PersonalNoticeMeta } from './personalAgent';
 import { pickReplyTarget, repeatedReply, type PathRow } from './replyTarget';
 import type { ChatMessageReplyTo, MessageReaction } from '../database-schema';
-import { ackReactions } from '../../src/lib/messageReactions';
+import { ackReactions } from '../../shared/lib/messageReactions';
 import {
     classifyToolCall,
     codingCommandKind,

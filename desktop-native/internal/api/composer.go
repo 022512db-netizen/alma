@@ -20,7 +20,7 @@ import (
 // The composer's endpoints: the full model capabilities the toolbar gates
 // on, and attachment uploads (src/services/apiClient.ts).
 
-// CmpCaps is ModelCapabilities (src/types/api.ts) as the composer reads it.
+// CmpCaps is ModelCapabilities (shared/types/api.ts) as the composer reads it.
 type CmpCaps struct {
 	Vision                bool     `json:"vision"`
 	ImageOutput           bool     `json:"imageOutput"`

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { parseDateRangeId } from '../../shared/lib/references/dateRange';
 
 const fixture = vi.hoisted(() => ({ root: '', output: '', exitError: false, args: [] as string[], outputPath: '', calls: 0 }));
 vi.mock('../headless/electron-shim', () => ({ app: { isPackaged: false, getAppPath: () => fixture.root } }));

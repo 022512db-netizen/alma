@@ -14,8 +14,8 @@
  */
 import { z } from 'zod';
 import type { SmallTextGenerator } from './extraction';
-import { chipTimeClues, quoteAround, type TimeExpressionClue } from '../../src/lib/references/timeClues';
-import { validMessageTimeZone } from '../../src/lib/conversationTime';
+import { chipTimeClues, quoteAround, type TimeExpressionClue } from '../../shared/lib/references/timeClues';
+import { validMessageTimeZone } from '../../shared/lib/conversationTime';
 
 let generator: SmallTextGenerator | null = null;
 

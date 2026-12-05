@@ -27,7 +27,7 @@ import { IAB_CDP_TIMEOUT_MS, sendDebuggerCommandWithTimeout } from './debuggerCo
 import fs from 'fs';
 import path from 'path';
 import { environmentOfSession, resolveBrowserEnvironment } from '../browser-environments';
-import { DEFAULT_BROWSER_ENV_ID, partitionForEnv } from '../../src/lib/browserEnvironments';
+import { DEFAULT_BROWSER_ENV_ID, partitionForEnv } from '../../shared/lib/browserEnvironments';
 import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
 import { databaseService } from '../database-sqlite';

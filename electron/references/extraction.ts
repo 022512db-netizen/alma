@@ -12,7 +12,7 @@ import type { UIMessage } from 'ai';
 import crypto from 'crypto';
 import { databaseService } from '../database-sqlite';
 import type { ChatMessage } from '../database-schema';
-import { formatMessageUri, formatReferenceUri, formatToolUri, sanitizeReferenceLabel, stripInlineReferences } from '../../src/lib/references/core';
+import { formatMessageUri, formatReferenceUri, formatToolUri, sanitizeReferenceLabel, stripInlineReferences } from '../../shared/lib/references/core';
 import { clip } from './registry';
 import { uiMessageText } from './messageText';
 

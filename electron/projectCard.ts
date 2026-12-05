@@ -25,7 +25,7 @@
  */
 import type { Application, Request, Response } from 'express';
 import { databaseService } from './database-sqlite';
-import { parseReferenceUri } from '../src/lib/references/core';
+import { parseReferenceUri } from '../shared/lib/references/core';
 import { resolveReference } from './references/registry';
 
 export interface ProjectResumePointer {

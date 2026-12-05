@@ -1,4 +1,4 @@
-// Port of src/lib/threadStateLedger.ts. The invariant: a snapshot may only
+// Port of shared/lib/threadStateLedger.ts. The invariant: a snapshot may only
 // remove a message it can prove is outdated (tombstoned, or fetched after
 // the message's last live write). Everything else is merge-only.
 

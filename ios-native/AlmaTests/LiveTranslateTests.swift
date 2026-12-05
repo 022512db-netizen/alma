@@ -8,7 +8,7 @@ final class LiveTranslateTests: XCTestCase {
     func testGoldenBlocks() throws {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("src/lib/__fixtures__/live-translate-chunks.json")
+            .appendingPathComponent("shared/lib/__fixtures__/live-translate-chunks.json")
         let cases = try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8))?.array)
         XCTAssertGreaterThan(cases.count, 10)
         for c in cases {

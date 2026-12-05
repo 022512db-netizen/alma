@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { E2ESession } from '../src/lib/relayE2E/session';
+import { E2ESession } from '../shared/lib/relayE2E/session';
 
 vi.mock('./handoffApprovalEndpoint', () => ({ handleHandoffApprovalRequest: () => undefined }));
 vi.mock('./handoffQuestionEndpoint', () => ({ handleHandoffQuestionRequest: () => undefined }));

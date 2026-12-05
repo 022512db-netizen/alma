@@ -11,13 +11,13 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
 - [x] Go module, mygo v0.7.4, Go 1.27.3 toolchain (builds on mac1)
 - [x] Backend sidecar: attach to a healthy server on ALMA_PORT/23001+, else spawn `alma-server` (sidecar/)
 - [x] Alma design tokens light/dark → mygo theme (theme/)
-- [x] Thread state ledger, full port of src/lib/threadStateLedger.ts + its test table (ledger/)
+- [x] Thread state ledger, full port of shared/lib/threadStateLedger.ts + its test table (ledger/)
 - [x] REST + /ws/threads client, delta accumulator with seq rules (api/, tests)
 - [x] Live thread state: WS events → ledger (markLiveWrite / tombstones / reconcileSnapshot with pre-fetch requestedAt / vanish guard / reset-gated turn end) (app/events.go, tests)
 - [x] E2E harness: headless alma-server + fake streaming LLM + headless UI (scripts/e2e.sh, 70+ isolated tests)
 - [x] Settings socket /ws/settings (settings_updated, labels_updated, plugin_updates_available, plugin_settings_updated reload; theme_preview is in-process natively), providers socket /ws/providers → models + providers list (app/sync_ws.go, TestE2ESync)
 - [x] Text wraps at Unicode line breaks as Chrome does (incl. after a word-initial hyphen), patched into mygo's Core Text engine
-- [x] i18n EN/ZH/JA from src/locales/*.json (i18n/, language switch live from Settings → General)
+- [x] i18n EN/ZH/JA from shared/locales/*.json (i18n/, language switch live from Settings → General)
 - [x] Packaging: `cmd/almapack` + `scripts/package.sh` — .app/.zip (mac), zip (win), deb/tar.gz/zip (linux) with bundled alma-server + node + native modules + whisper.node; codesign/notarize hooks (env-driven); native updater `internal/nupdate` on a separate `native-*.yml` channel; `--self-test` passes on all three OSes (see PACKAGING.md) — real Developer ID signing untested
 
 ## Server patches (on main since e53a5c9b, 2026-11-08)

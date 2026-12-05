@@ -3,9 +3,9 @@ import { z } from 'zod';
 import type { DatabaseService } from '../database-sqlite';
 import type { SmallTextGenerator } from './extraction';
 import { uiMessageText } from './messageText';
-import { isUserParticipation, validMessageTimeZone } from '../../src/lib/conversationTime';
-import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
-import type { DateReferenceRange } from '../../src/lib/references/dateRange';
+import { isUserParticipation, validMessageTimeZone } from '../../shared/lib/conversationTime';
+import { formatMessageUri, formatReferenceUri } from '../../shared/lib/references/core';
+import type { DateReferenceRange } from '../../shared/lib/references/dateRange';
 
 const CHUNK_SIZE = 12000;
 const day = z

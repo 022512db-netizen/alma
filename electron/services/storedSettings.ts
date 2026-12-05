@@ -1,4 +1,4 @@
-import type { AppSettings } from '../../src/types';
+import type { AppSettings } from '../../shared/types';
 
 type StoredSettings = Partial<AppSettings> & {
     computerUseStrictApproval?: boolean;

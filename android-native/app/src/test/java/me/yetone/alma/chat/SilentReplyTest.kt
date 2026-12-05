@@ -8,11 +8,11 @@ import org.junit.Test
 import java.io.File
 
 /** A reply of just "（无输出）" draws nothing, in any conversation; the same
- *  cases as src/lib/noOutputReply.test.ts, desktop-native and iOS. */
+ *  cases as shared/lib/noOutputReply.test.ts, desktop-native and iOS. */
 class SilentReplyTest {
     private val cases: JsonValue by lazy {
         val file = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "src/lib/noOutputReply.cases.json") }
+            .map { File(it, "shared/lib/noOutputReply.cases.json") }
             .first { it.exists() }
         JsonValue.parse(file.readText())!!
     }

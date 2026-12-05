@@ -8,8 +8,8 @@
 import { createHash } from 'node:crypto';
 import net from 'node:net';
 import os from 'node:os';
-import { RelayE2EClient, type E2EClientState } from '../../src/lib/relayE2E/client';
-import { PAIRING_REPLACED_ERROR } from '../../src/lib/relayE2E/session';
+import { RelayE2EClient, type E2EClientState } from '../../shared/lib/relayE2E/client';
+import { PAIRING_REPLACED_ERROR } from '../../shared/lib/relayE2E/session';
 
 export type HostRoute = 'direct' | 'relay';
 

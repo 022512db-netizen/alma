@@ -1,6 +1,6 @@
 // Package livetr cuts an agent's reply into the blocks live translation
 // sends: a port of src/lib/liveTranslateChunks.ts, held to it by the shared
-// golden file (src/lib/__fixtures__/live-translate-chunks.json). The server
+// golden file (shared/lib/__fixtures__/live-translate-chunks.json). The server
 // caches translations by block text, so every client must cut the same text
 // into the same blocks.
 package livetr

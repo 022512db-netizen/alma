@@ -109,7 +109,7 @@ func steerMetadata(raw json.RawMessage) (*jsonx.Object, string) {
 	return meta, ""
 }
 
-// normalizeReplyTo (src/lib/messageReply.ts): nil for undefined; an excerpt
+// normalizeReplyTo (shared/lib/messageReply.ts): nil for undefined; an excerpt
 // replyExcerpt would change is Node's.
 func normalizeReplyTo(v any) (*jsonx.Object, string) {
 	o, ok := jsonx.AsObject(v)

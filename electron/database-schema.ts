@@ -13,7 +13,7 @@ import type {
     SprintCriterion,
     SprintGrade,
     SprintStatus,
-} from '../src/lib/agentCrew';
+} from '../shared/lib/agentCrew';
 
 // ============================================================================
 // Provider Type Constants
@@ -181,7 +181,7 @@ export interface AssistantEndResource {
  * A reply to one earlier message (Telegram-style). `excerpt` is a snapshot of
  * the original's text taken when the reply was written, so the quote still
  * reads after the original is compacted, trimmed or deleted.
- * Built/validated by src/lib/messageReply.ts; iOS reads the same field names.
+ * Built/validated by shared/lib/messageReply.ts; iOS reads the same field names.
  */
 export interface ChatMessageReplyTo {
     messageId: string;
@@ -234,7 +234,7 @@ export interface ChatMessageMetadata {
     voice?: { url: string; mediaType: string; durationMs: number; waveform: number[] };
     /**
      * Personal main chat: this reply repeats the earlier one with this id
-     * (src/lib/duplicateReply.ts). Clients render nothing for it; the row
+     * (shared/lib/duplicateReply.ts). Clients render nothing for it; the row
      * stays for the model's context.
      */
     personalDuplicateOf?: string;
@@ -330,7 +330,7 @@ export interface ChatMessageMetadata {
     // Files/websites the assistant turn produced — rendered as cards under the message.
     // Populated explicitly by skills/tools; not auto-derived from markdown.
     endResources?: AssistantEndResource[];
-    // Emoji reactions the user put on this message (src/lib/messageReactions.ts).
+    // Emoji reactions the user put on this message (shared/lib/messageReactions.ts).
     // One entry per distinct emoji, in the order first added.
     reactions?: MessageReaction[];
 }

@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { ChatMessage, DatabaseService } from '../database-sqlite';
-import { isUserParticipation } from '../../src/lib/conversationTime';
-import { extractTimeClues, type TimeExpressionClue } from '../../src/lib/references/timeClues';
+import { isUserParticipation } from '../../shared/lib/conversationTime';
+import { extractTimeClues, type TimeExpressionClue } from '../../shared/lib/references/timeClues';
 import { parseTimeCluesWithModel, timeClueModelAvailable } from './timeClueModel';
 import { rememberTimeClueIndexState, timeClueIndexState, type TimeClueIndexResult, type TimeClueParser } from './timeClueState';
 
 export type { TimeClueIndexResult, TimeClueParser } from './timeClueState';
-import { formatMessageUri, formatReferenceUri } from '../../src/lib/references/core';
-import { naturalDateRange, type DateReferenceRange } from '../../src/lib/references/dateRange';
+import { formatMessageUri, formatReferenceUri } from '../../shared/lib/references/core';
+import { naturalDateRange, type DateReferenceRange } from '../../shared/lib/references/dateRange';
 import { uiMessageText } from './messageText';
 import { acknowledgeTeamTimeClues, ignoreTeamTimeClue, readTeamTimeClues, type TeamIndexedTimeClue } from './teamTimeClues';
 

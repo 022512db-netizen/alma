@@ -11,7 +11,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// src/lib/managedAgents.ts: the managed-agent profiles, their metadata,
+// shared/lib/managedAgents.ts: the managed-agent profiles, their metadata,
 // and normalizeManagedAgentsSettings, which every write of settings.agents
 // goes through.
 

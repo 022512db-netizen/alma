@@ -309,7 +309,7 @@ func (s *service) putPolicy(w http.ResponseWriter, r *http.Request, raw []byte, 
 
 // ---- POST /api/team/join, /api/team/leave ------------------------------------
 
-// inviteHintsInLink is INVITE_HINTS_IN_LINK (src/lib/teamInvite.ts).
+// inviteHintsInLink is INVITE_HINTS_IN_LINK (shared/lib/teamInvite.ts).
 const inviteHintsInLink = 3
 
 // jsSpaceClass is JS `\s` inside a character class.

@@ -1,7 +1,7 @@
 package threadshttp
 
 // B86: the personal agent's ackReaction setting accepts what a reaction
-// accepts (src/lib/messageReactions.ts isValidReactionEmoji).
+// accepts (shared/lib/messageReactions.ts isValidReactionEmoji).
 
 // ValidReactionEmoji is isValidReactionEmoji over a string.
 func ValidReactionEmoji(s string) bool {

@@ -1,4 +1,4 @@
-// Code generated from src/components/generative-ui/assemble-document.ts by
+// Code generated from shared/components/generative-ui/assemble-document.ts by
 // scratchpad bpg/gendoc.py; DO NOT EDIT.
 
 package app

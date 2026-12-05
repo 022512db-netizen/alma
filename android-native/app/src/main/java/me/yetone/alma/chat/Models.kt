@@ -248,7 +248,7 @@ data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
 
 /**
  * The message a user message answers (Telegram-style reply), as the Mac
- * stores it in `metadata.replyTo` (src/lib/messageReply.ts). The excerpt is
+ * stores it in `metadata.replyTo` (shared/lib/messageReply.ts). The excerpt is
  * a snapshot: the original may since have been compacted away.
  */
 data class ReplyTo(val messageId: String, val threadId: String, val role: MessageRole, val excerpt: String) {
@@ -277,7 +277,7 @@ data class ReplyTo(val messageId: String, val threadId: String, val role: Messag
 
 /**
  * One emoji the user put on a message: `metadata.reactions` on the Mac
- * (src/lib/messageReactions.ts holds the rules both sides follow).
+ * (shared/lib/messageReactions.ts holds the rules both sides follow).
  */
 data class MessageReaction(val emoji: String, val reactedAt: String) {
     val json: JsonValue get() = JsonValue.of("emoji" to emoji, "reactedAt" to reactedAt)
@@ -319,7 +319,7 @@ data class ChatMessage(
     /** A notice the Mac posted that says only "(no output)" in some wording
      *  (older Macs posted "（无输出）" when a background run had nothing to
      *  say): shown as nothing. Mirrors `isNoOutputNotice` in
-     *  src/lib/noOutputReply.ts. Worked out once per message. */
+     *  shared/lib/noOutputReply.ts. Worked out once per message. */
     val isNoOutputNotice: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
         role == MessageRole.Assistant && metadata.raw["personal"] != null &&
             parts.isNotEmpty() && parts.all { it.kind == PartKind.Text } &&
@@ -330,7 +330,7 @@ data class ChatMessage(
      *  posted notice, or a turn the model answered with only "（无输出）" (it
      *  does, after a system note such as a background task finishing). A
      *  tool call, a file, an image or handed-over files make it a real reply.
-     *  Mirrors `isSilentReply` in src/lib/noOutputReply.ts. */
+     *  Mirrors `isSilentReply` in shared/lib/noOutputReply.ts. */
     val isSilentReply: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) { isSilentReply(streaming = false) }
 
     /** [streaming]: still being written. Then it is held back while its words
@@ -347,7 +347,7 @@ data class ChatMessage(
 
     /** A reply the Mac marked as restating the one before it
      *  (metadata.personalDuplicateOf). Mirrors `isHiddenDuplicateReply` in
-     *  src/lib/duplicateReply.ts. */
+     *  shared/lib/duplicateReply.ts. */
     val isHiddenRepeat: Boolean
         get() = role == MessageRole.Assistant && !metadata.raw["personalDuplicateOf"]?.string.isNullOrEmpty()
 

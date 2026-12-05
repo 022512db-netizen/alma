@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
-import { parseHerdrChats } from '../src/lib/herdr/taskCards';
+import { parseHerdrChats } from '../shared/lib/herdr/taskCards';
 
 const run = promisify(execFile);
 

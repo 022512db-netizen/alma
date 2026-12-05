@@ -104,7 +104,7 @@ func jsSpace(r rune) bool {
 	return r >= 0x2000 && r <= 0x200A
 }
 
-// maxReactions and maxEmojiLength are src/lib/messageReactions.ts's
+// maxReactions and maxEmojiLength are shared/lib/messageReactions.ts's
 // MAX_REACTIONS_PER_MESSAGE and MAX_EMOJI_LENGTH (UTF-16 units).
 const (
 	maxReactions   = 12

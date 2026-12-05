@@ -441,7 +441,7 @@ const cronEnvelope = `[System Event - CronJob "`
 
 var automatedSources = map[string]bool{"cron": true, "heartbeat": true, "system": true, "loop": true, "goal": true, "background-resume": true, "auto": true}
 
-// userParticipation is src/lib/conversationTime.ts isUserParticipation;
+// userParticipation is shared/lib/conversationTime.ts isUserParticipation;
 // errDefer where Node's would throw.
 func userParticipation(row *jsonx.Object) (bool, error) {
 	msg, ok := jsonx.AsObject(row.Val("message"))

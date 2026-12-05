@@ -1,4 +1,4 @@
-// Package browserenv is src/lib/browserEnvironments.ts's normalize and
+// Package browserenv is shared/lib/browserEnvironments.ts's normalize and
 // find, with electron/browser-environments.ts's resolve error: the in-app
 // browser's environments (separate cookie jars) as settings hold them.
 package browserenv

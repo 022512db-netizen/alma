@@ -1,6 +1,6 @@
 package herdr
 
-// Port of origin src/lib/herdr/prompt.ts: the numbered choices of a prompt
+// Port of origin shared/lib/herdr/prompt.ts: the numbered choices of a prompt
 // waiting on an agent's screen, read from the text the pane shows.
 
 import (

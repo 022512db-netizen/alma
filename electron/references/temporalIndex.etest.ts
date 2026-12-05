@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseService } from '../database-sqlite';
 import { indexTemporalMessage, temporalDateSources, type TemporalFact } from './temporalIndex';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { parseDateRangeId } from '../../shared/lib/references/dateRange';
 
 let db: DatabaseService;
 beforeEach(async () => {

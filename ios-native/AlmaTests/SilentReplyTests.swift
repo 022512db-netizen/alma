@@ -2,12 +2,12 @@ import XCTest
 @testable import Alma
 
 /// A reply of just "（无输出）" draws nothing, in any conversation; the same
-/// cases as src/lib/noOutputReply.test.ts, desktop-native and Android.
+/// cases as shared/lib/noOutputReply.test.ts, desktop-native and Android.
 final class SilentReplyTests: XCTestCase {
     private func cases() throws -> JSONValue {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("src/lib/noOutputReply.cases.json")
+            .appendingPathComponent("shared/lib/noOutputReply.cases.json")
         return try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8)))
     }
 

@@ -2,7 +2,7 @@
 // electron/tools/task.ts `execute` decides before it creates the task —
 // whether sub-agents are on, the managed agent profile behind agent_id, the
 // project boundary on delegation, the effective subagent type and model
-// (resolveTaskModel in src/lib/managedAgents.ts), and whether an explicitly
+// (resolveTaskModel in shared/lib/managedAgents.ts), and whether an explicitly
 // requested model resolves (parseModelString + getAIModelByProviderId).
 //
 // Node POSTs {agentId, subagentType, model, threadId} (each optional) to

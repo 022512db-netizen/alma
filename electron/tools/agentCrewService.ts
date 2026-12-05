@@ -6,7 +6,7 @@ import {
     type AgentHandoffPacket,
     type HarnessPhase,
     type HarnessRole,
-} from '../../src/lib/agentCrew';
+} from '../../shared/lib/agentCrew';
 import { toolHooksContext } from './toolHooks';
 
 function parseParentTaskId(sessionId?: string): string | undefined {

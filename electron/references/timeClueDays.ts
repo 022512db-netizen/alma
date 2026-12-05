@@ -1,5 +1,5 @@
 import type { DatabaseService } from '../database-sqlite';
-import type { DateReferenceRange } from '../../src/lib/references/dateRange';
+import type { DateReferenceRange } from '../../shared/lib/references/dateRange';
 import { scheduledDateSources, type ScheduledDateJob } from './scheduledDateSources';
 
 const dayMs = 86400000;

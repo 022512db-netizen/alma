@@ -1,5 +1,5 @@
 // Package tzcanon is validMessageTimeZone's Intl canonicalization
-// (src/lib/conversationTime.ts): the zone names Intl.DateTimeFormat
+// (shared/lib/conversationTime.ts): the zone names Intl.DateTimeFormat
 // resolves to themselves, from Node's ICU (tzcanon_gen.go).
 package tzcanon
 

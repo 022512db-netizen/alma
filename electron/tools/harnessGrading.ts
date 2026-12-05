@@ -7,7 +7,7 @@
  * grade fails its criterion, so an empty report, a skipped criterion or an
  * `overallPassed: true` over a failed grade cannot pass a sprint (Discord: Been).
  */
-import type { SprintCriterion, SprintGrade } from '../../src/lib/agentCrew';
+import type { SprintCriterion, SprintGrade } from '../../shared/lib/agentCrew';
 
 export function gradeEvaluation(criteria: SprintCriterion[], report: unknown): { grades: SprintGrade[]; overallPassed: boolean } {
     const reported = (report as { grades?: unknown } | null)?.grades;

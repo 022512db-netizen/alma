@@ -1,8 +1,8 @@
 package herdr
 
 // B88: the choice waiting on an agent's screen (parsePrompt in
-// src/lib/herdr/prompt.ts, with graphemes and cellWidth from
-// src/lib/herdr/terminal.ts), the keys that answer it (answerSteps in
+// shared/lib/herdr/prompt.ts, with graphemes and cellWidth from
+// shared/lib/herdr/terminal.ts), the keys that answer it (answerSteps in
 // electron/herdr/watch.ts) and the "trust this folder?" screen
 // (trustPrompt in electron/herdr/prompt.ts). JavaScript's \s, ., trim and
 // /i are spelled out: Go's differ.

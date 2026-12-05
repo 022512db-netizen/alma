@@ -1,6 +1,6 @@
 {
     "compilerOptions": {
-        "types": ["@webgpu/types"],
+        "types": [],
         "target": "ES2020",
         "useDefineForClassFields": true,
         "lib": ["ES2023", "ES2022.Intl", "DOM", "DOM.Iterable"],
@@ -15,11 +15,7 @@
         "noEmit": true,
         "jsx": "react-jsx",
 
-        /* Path mapping */
         "baseUrl": ".",
-        "paths": {
-            "@/*": ["./src/*"]
-        },
 
         /* Linting */
         "strict": true,
@@ -27,6 +23,5 @@
         "noUnusedParameters": true,
         "noFallthroughCasesInSwitch": true
     },
-    "include": ["src", "electron"],
-    "references": [{ "path": "./tsconfig.node.json" }]
+    "include": ["shared", "electron"]
 }

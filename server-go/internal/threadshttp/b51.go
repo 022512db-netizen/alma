@@ -8,7 +8,7 @@ package threadshttp
 // hydration — a run's task prompt and output as inputSummary and
 // outputSummary, a handoff's resultSummary from the run it spawned, the
 // mission objective from its first prompt — uses summarizeAgentCrewMarkdown
-// (src/lib/agentCrew.ts), ported below. The task records live in Node's
+// (shared/lib/agentCrew.ts), ported below. The task records live in Node's
 // taskManager; they come from go-bridge(b35) op "list" in one call.
 //
 // Node keeps: a task record Node would throw on (a prompt that is not a

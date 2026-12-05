@@ -15,7 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// Port of src/lib/managedAgents.ts normalizeManagedAgentsSettings, applied
+// Port of shared/lib/managedAgents.ts normalizeManagedAgentsSettings, applied
 // by PUT /api/settings to `agents`. agent_defaults.json is generated from
 // DEFAULT_MANAGED_AGENT_PROFILES by scripts/gen-agent-defaults.sh.
 

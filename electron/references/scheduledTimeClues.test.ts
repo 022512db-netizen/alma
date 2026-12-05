@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { parseDateRangeId } from '../../shared/lib/references/dateRange';
 import { scheduledTimeClues } from './scheduledTimeClues';
 
 const range = parseDateRangeId('2026-09-16..2026-09-17~Asia/Shanghai')!;

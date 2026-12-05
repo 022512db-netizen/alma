@@ -10,7 +10,7 @@ import (
 
 // The managed-agent blocks of a Task subagent's system prompt
 // (electron/tools/managedAgents.ts getManagedAgentSystemPrompt and
-// getManagedAgentCatalogPrompt over src/lib/managedAgents.ts
+// getManagedAgentCatalogPrompt over shared/lib/managedAgents.ts
 // buildManagedAgentSystemPrompt / buildManagedAgentCatalog).
 
 // ErrAgentPromptNode marks a value the TS code would print in a way this

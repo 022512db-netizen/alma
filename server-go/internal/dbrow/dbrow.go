@@ -256,7 +256,7 @@ func NewID() string {
 	return b.String()
 }
 
-// EncodeReferenceSegment is encodeSegment of src/lib/references/core.ts:
+// EncodeReferenceSegment is encodeSegment of shared/lib/references/core.ts:
 // encodeURIComponent, plus ( ) ! ' * escaped.
 func EncodeReferenceSegment(s string) string {
 	const hex = "0123456789ABCDEF"

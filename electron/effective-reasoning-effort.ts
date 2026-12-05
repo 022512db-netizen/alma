@@ -9,7 +9,7 @@
  * a level the model does not list is snapped to the nearest one it does.
  */
 import type { ReasoningEffort } from './database-schema';
-import { snapReasoningLevel } from '../src/lib/reasoningLevelSnap';
+import { snapReasoningLevel } from '../shared/lib/reasoningLevelSnap';
 
 export function resolveReasoningEffort(input: {
     supportsReasoning: boolean;

@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { parsePrompt } from '../../src/lib/herdr/prompt';
+import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import type { HerdrChatItem } from './transcript';
 import {
     HerdrTaskWatches,

@@ -10,9 +10,7 @@ lerna-debug.log*
 node_modules
 release
 dist
-dist-ssr
 dist-electron
-.vite
 out
 *.local
 *.local.json

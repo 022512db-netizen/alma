@@ -1,4 +1,4 @@
-import { PAIRING_REPLACED_ERROR } from '../../src/lib/relayE2E/session';
+import { PAIRING_REPLACED_ERROR } from '../../shared/lib/relayE2E/session';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../network', () => ({ getProxyNodeAgent: () => undefined }));

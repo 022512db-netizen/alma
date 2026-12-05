@@ -163,7 +163,6 @@ function renderTable(tableLines: string[], theme: Theme): string {
     return result.join('\n');
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export function renderMarkdown(text: string, theme: Theme, width: number = 80): string {
     const lines: string[] = [];
     const rawLines = text.split('\n');

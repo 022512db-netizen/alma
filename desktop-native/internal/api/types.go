@@ -1,7 +1,7 @@
 // Package api is the native client's view of the Alma backend: its JSON
 // types and an HTTP/WebSocket client for 127.0.0.1:23001.
 //
-// Types mirror src/types/chat.ts and electron/database-schema.ts. Fields the
+// Types mirror shared/types/chat.ts and electron/database-schema.ts. Fields the
 // native client does not interpret are kept verbatim (Extra / Raw) so a
 // message written back to the server loses nothing.
 package api
@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 )
 
-// Thread is ChatThread (src/types/chat.ts).
+// Thread is ChatThread (shared/types/chat.ts).
 type Thread struct {
 	ID                  string          `json:"id"`
 	Title               string          `json:"title"`

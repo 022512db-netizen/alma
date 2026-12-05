@@ -9,10 +9,10 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// The same cases the TS reference (src/lib/noOutputReply.test.ts), iOS and
+// The same cases the TS reference (shared/lib/noOutputReply.test.ts), iOS and
 // Android are tested against.
 func TestN4SilentReplySharedCases(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "src", "lib", "noOutputReply.cases.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "shared", "lib", "noOutputReply.cases.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

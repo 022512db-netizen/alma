@@ -1,4 +1,4 @@
-// Code generated from src/lib/references/tutorials.ts; DO NOT EDIT.
+// Ported from the React renderer's tutorials.ts (since removed): this file is the source now.
 
 package app
 

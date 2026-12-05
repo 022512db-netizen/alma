@@ -81,10 +81,11 @@
     "remoteHandoff": {
         "download": "Download to this computer",
         "title": "Continue projects on another computer",
-        "description": "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. A separate window uses that host's projects, conversations, models, skills and MCP. Uploads go to the host; downloads go to this PC. The host must stay online.",
+        "description": "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. Its chat opens in this window, with that host's projects, conversations, models, skills and MCP. The host must stay online.",
         "placeholder": "Paste your own host's encrypted Alma pairing link",
         "connect": "Open project handoff",
-        "security": "The pairing link is a key to your host; never share it. The window uses a temporary isolated session: closing it clears this computer's cache, without stopping work on the host. A remembered host keeps only its pairing link, encrypted by the system keychain; remove it with ×. Local-machine actions are unavailable.",
+        "cannotRemember": "This computer can't keep the pairing link: the system keychain is unavailable.",
+        "security": "The pairing link is a key to your host; never share it. Alma keeps only the link, encrypted by the system keychain; remove the host with ×.",
         "open": "Open",
         "forget": "Forget this host",
         "remember": "Remember this host on this computer",

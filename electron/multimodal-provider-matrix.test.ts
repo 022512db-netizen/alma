@@ -13,7 +13,7 @@ import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel }
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { createOpenaiCompatible as createCopilotCompatible } from './copilot-sdk';
 import { createDeepSeekLanguageModel } from './deepseek-language-model';
-import { DATABASE_PROVIDER_TYPES as RENDERER_DATABASE_PROVIDER_TYPES, PROVIDER_TYPES as RENDERER_PROVIDER_TYPES } from '../src/lib/provider-constants';
+import { DATABASE_PROVIDER_TYPES as RENDERER_DATABASE_PROVIDER_TYPES, PROVIDER_TYPES as RENDERER_PROVIDER_TYPES } from '../shared/lib/provider-constants';
 
 const SERIALIZING_TRANSPORT_CASES = [
     {

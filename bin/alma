@@ -4320,7 +4320,7 @@ Environment:
             const fs = await import('fs');
             return fs.readFileSync(value, 'utf-8');
         };
-        // Mirrors normalizeAgentId in src/lib/managedAgents.ts — the ONE
+        // Mirrors normalizeAgentId in shared/lib/managedAgents.ts — the ONE
         // canonical agent-id rule (the server re-normalizes on every settings
         // write; this local copy serves the duplicate pre-check and forgiving
         // delete). If you change one, change both. A CJK-keeping slug here
@@ -6023,7 +6023,7 @@ Environment:
                 process.exit(1);
             }
             // The same fixed line as new/send (taskLine in electron/herdr/task.ts),
-            // without started/continued: src/lib/herdr/taskCards.ts and the apps'
+            // without started/continued: shared/lib/herdr/taskCards.ts and the apps'
             // PersonalHerdrCard read it as a card that opens the chat.
             let line = `Herdr chat: ${pane} [${chat.agent}] in "${ws.label.replace(/"/g, "'")}"`;
             if (computer) line += ` on "${computer.label.replace(/"/g, "'")}" (${computer.id})`;

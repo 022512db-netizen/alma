@@ -101,8 +101,7 @@ const result = await esbuild.build({
             },
         },
         {
-            // Vite-style `?raw` imports (file contents as a string) —
-            // electron-vite handles these in the app build; mirror for headless.
+            // Vite-style `?raw` imports (file contents as a string).
             name: 'raw-loader',
             setup(build) {
                 build.onResolve({ filter: /\?raw$/ }, args => ({

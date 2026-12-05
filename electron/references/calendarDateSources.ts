@@ -5,7 +5,7 @@ import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import type { DateReferenceRange } from '../../src/lib/references/dateRange';
+import type { DateReferenceRange } from '../../shared/lib/references/dateRange';
 import { calendarRangeArguments } from './scheduledDateSources';
 
 const run = promisify(execFile);

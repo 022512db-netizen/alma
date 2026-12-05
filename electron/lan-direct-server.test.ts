@@ -6,7 +6,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { E2ESession } from '../src/lib/relayE2E/session';
+import { E2ESession } from '../shared/lib/relayE2E/session';
 import {
     LanDirectServer,
     lanHosts,

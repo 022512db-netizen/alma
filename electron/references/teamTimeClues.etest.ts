@@ -6,7 +6,7 @@ import { DatabaseService } from '../database-sqlite';
 import { acknowledgeTimeClues, ignoreTimeClue, readTimeClues } from './timeClues';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent } from './teamTimeClues';
 import { setTimeClueTextGenerator } from './timeClueModel';
-import { parseDateRangeId } from '../../src/lib/references/dateRange';
+import { parseDateRangeId } from '../../shared/lib/references/dateRange';
 
 let db: DatabaseService;
 const range = parseDateRangeId('2026-09-14..2026-09-16~Asia/Shanghai')!;

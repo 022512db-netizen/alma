@@ -4,7 +4,7 @@
  * shells out to the CLI which hits these routes on loopback).
  */
 import type { Application, Request, Response } from 'express';
-import { REFERENCE_KINDS, parseReferenceUri, type ReferenceKind } from '../../src/lib/references/core';
+import { REFERENCE_KINDS, parseReferenceUri, type ReferenceKind } from '../../shared/lib/references/core';
 import { databaseService } from '../database-sqlite';
 import {
     backfillReferenceLinks,
@@ -34,7 +34,7 @@ import { translateSegments } from './translate';
 import { evaluateRecipes, markRecipeState } from './recipes';
 import { indexTemporalMessage } from './temporalIndex';
 import { readCalendarDateSources } from './calendarDateSources';
-import { naturalDateRange, parseDateRangeId } from '../../src/lib/references/dateRange';
+import { naturalDateRange, parseDateRangeId } from '../../shared/lib/references/dateRange';
 import { acknowledgeTimeClues, ignoreTimeClue, indexMessageTimeClues, readTimeClues } from './timeClues';
 import { scheduledTimeClues } from './scheduledTimeClues';
 import { readTimeClueDays } from './timeClueDays';

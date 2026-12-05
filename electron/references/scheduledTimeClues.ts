@@ -1,5 +1,5 @@
-import type { DateReferenceRange } from '../../src/lib/references/dateRange';
-import { formatReferenceUri } from '../../src/lib/references/core';
+import type { DateReferenceRange } from '../../shared/lib/references/dateRange';
+import { formatReferenceUri } from '../../shared/lib/references/core';
 import { scheduledDateSources, type ScheduledDateJob } from './scheduledDateSources';
 
 export interface ScheduledTimeClue {

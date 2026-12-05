@@ -104,7 +104,7 @@ func sdkType(t string) string {
 
 const aihubmixOpenAIBaseURL = "https://api.inferera.com/v1"
 
-// aihubmixBase is src/lib/aihubmix.ts resolveAihubmixOpenAIBaseURL.
+// aihubmixBase is shared/lib/aihubmix.ts resolveAihubmixOpenAIBaseURL.
 func aihubmixBase(base string) string {
 	n := strings.TrimRightFunc(strings.TrimFunc(base, jsonx.IsJSSpace), func(r rune) bool { return r == '/' })
 	if n == "" || n == "https://aihubmix.com" || n == "https://aihubmix.com/v1" {

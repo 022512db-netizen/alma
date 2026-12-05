@@ -7,7 +7,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// Port of src/lib/threadStateLedger.test.ts. Keep the two in step.
+// Port of shared/lib/threadStateLedger.test.ts. Keep the two in step.
 
 const now0 = int64(1_800_000_000_000)
 

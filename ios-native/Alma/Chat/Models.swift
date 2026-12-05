@@ -223,7 +223,7 @@ struct Part: Sendable, Equatable, Identifiable {
 }
 
 /// The message a user message answers (Telegram-style reply), as the Mac
-/// stores it in `metadata.replyTo` (src/lib/messageReply.ts). The excerpt is
+/// stores it in `metadata.replyTo` (shared/lib/messageReply.ts). The excerpt is
 /// a snapshot: the original may since have been compacted away.
 struct ReplyTo: Sendable, Equatable {
     var messageId: String

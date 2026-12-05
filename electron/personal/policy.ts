@@ -16,7 +16,7 @@
 
 import type { UIMessage } from 'ai';
 import { getFinalResponseText } from '../assistantOutput';
-import { isValidReactionEmoji } from '../../src/lib/messageReactions';
+import { isValidReactionEmoji } from '../../shared/lib/messageReactions';
 
 export type PermissionMode = 'allow' | 'ask' | 'never';
 

@@ -7,7 +7,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// The table is origin's src/lib/noOutputReply.test.ts.
+// The table is origin's shared/lib/noOutputReply.test.ts.
 func TestN4NoOutputSentinel(t *testing.T) {
 	for _, s := range []string{
 		"(no output)", "（无输出）", "(无输出)", "（無輸出）", "(出力なし)", "(No Output)",

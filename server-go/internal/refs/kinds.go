@@ -12,7 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// kindMeta is a REFERENCE_KIND_META entry (src/lib/references/core.ts)
+// kindMeta is a REFERENCE_KIND_META entry (shared/lib/references/core.ts)
 // without its modelHint, in listReferenceKinds' order (by order).
 type kindMeta struct {
 	kind, label string

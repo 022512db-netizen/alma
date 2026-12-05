@@ -81,7 +81,7 @@ import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } fro
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from '../resolve-model-capabilities';
 import { effectiveContextWindow } from '../contextLimits';
 import { estimateTokensFromText } from '../token-counter';
-import { resolveAutoCompactSettings } from '../../src/lib/autoCompactDefaults';
+import { resolveAutoCompactSettings } from '../../shared/lib/autoCompactDefaults';
 import { createSubagentCompactionStep } from './subagentCompaction';
 import { resolveSubagentVisionInput } from './subagentVision';
 import { providerRegistry } from '../plugins/providerRegistry';

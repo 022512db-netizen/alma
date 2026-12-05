@@ -1,5 +1,5 @@
 // Package themes is the Go port of GET /api/themes: the bundled base46
-// theme catalog (src/themes/base46/themes.json, compiled into Node's
+// theme catalog (shared/themes/base46/themes.json, compiled into Node's
 // bundle), as {themes: [{id, name, type}]} in the file's order.
 package themes
 

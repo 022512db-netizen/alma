@@ -1,5 +1,5 @@
 // GENERATED from ios-native/Alma/Artifacts/TerminalSchemes.generated.swift (itself from
-// src/themes/base46/themes.json). Do not edit by hand.
+// shared/themes/base46/themes.json). Do not edit by hand.
 
 package me.yetone.alma.artifacts
 

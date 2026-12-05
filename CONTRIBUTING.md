@@ -2,8 +2,8 @@
 
 Thanks for helping. A few rules keep the codebase healthy:
 
-- **Desktop UI goes in `desktop-native/`** (Go + Mygo). `src/` is the retired
-  Electron renderer: don't add desktop features there.
+- **Every UI is MyGo, in `desktop-native/`** (Go + Mygo): the desktop app
+  and the browser Web UI (the same app built for wasm). There is no React UI.
 - **iOS and Android stay in step.** A mobile feature or fix lands on both
   `ios-native/` and `android-native/`; iOS is the reference.
 - **Thread message state has one rulebook.** Read the "Thread Message State"

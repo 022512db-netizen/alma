@@ -1,4 +1,4 @@
-// Code generated from src/themes/winxp.css (XP.css .title-bar-controls tiles); DO NOT EDIT.
+// Ported from the React renderer's winxp.css (XP.css .title-bar-controls tiles; since removed): this file is the source now.
 
 package app
 

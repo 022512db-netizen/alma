@@ -23,7 +23,7 @@ import { parseProjectCard, parseProjectConfig } from '../projectCard';
 import os from 'os';
 import { app } from '../headless/electron-shim';
 import { readFileSync } from 'fs';
-import { parseArtifacts, getDisplayLanguage } from '../../src/lib/artifactParser';
+import { parseArtifacts, getDisplayLanguage } from '../../shared/lib/artifactParser';
 import { getTask, listTasks } from '../tools/taskManager';
 import {
     formatArtifactUri,
@@ -39,7 +39,7 @@ import {
     stripInlineReferences,
     type ReferenceCandidate,
     type ReferenceKind,
-} from '../../src/lib/references/core';
+} from '../../shared/lib/references/core';
 import { clip, fuzzyScore, rankCandidates, registerReferenceProvider, type ReferenceContext, type ReferenceProvider } from './registry';
 
 // ---------------------------------------------------------------------------
@@ -48,7 +48,7 @@ import { clip, fuzzyScore, rankCandidates, registerReferenceProvider, type Refer
 
 export { uiMessageText } from './messageText';
 import { uiMessageText } from './messageText';
-import { naturalDateRange, dateRangeId, parseDateRangeId } from '../../src/lib/references/dateRange';
+import { naturalDateRange, dateRangeId, parseDateRangeId } from '../../shared/lib/references/dateRange';
 import { scheduledDateSources } from './scheduledDateSources';
 import { intervalPhaseReader } from '../services/liveIntervalPhases';
 import { temporalDateSources } from './temporalIndex';

@@ -6,7 +6,7 @@ import (
 )
 
 // The agent crew a thread's Task tool delegated work to (AgentCrewPanel's
-// GET /api/threads/:id/agent-crew), as src/lib/agentCrew.ts types it.
+// GET /api/threads/:id/agent-crew), as shared/lib/agentCrew.ts types it.
 
 // CVCrewTimeline is the agent-crew answer.
 type CVCrewTimeline struct {

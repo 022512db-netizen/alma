@@ -1,6 +1,6 @@
 // What the composer's `/` and `@` pickers show: the Mac's skills, saved
 // prompts, and the objects a message can mention (see the desktop's
-// src/lib/references/core.ts for the wire format they share).
+// shared/lib/references/core.ts for the wire format they share).
 
 import Foundation
 
