@@ -1287,6 +1287,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 /** One agent pane's conversation: a page of history, older pages on demand,
  *  and live items from /ws/herdr/chat. */
 class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) {
+    /** A send's words on their way from the composer to their bubble. */
+    val flight = me.yetone.alma.design.SendFlight()
+
     sealed class Phase {
         data object Loading : Phase()
         data object Ready : Phase()

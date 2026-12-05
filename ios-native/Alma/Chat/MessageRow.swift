@@ -346,6 +346,8 @@ private struct UserRow: View {
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)
                         .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .light, shadow: false)
+                        // Hidden while the composer's words fly into it.
+                        .sendFlightTarget(message.sendKey)
                         .sendRippleLeaf(selectable: true)
                 }
                 ReactionChips(message: message, alignment: .trailing)
@@ -365,7 +367,10 @@ private struct UserRow: View {
                     .padding(.trailing, 2)
                 }
             }
-            .opacity(message.isOptimistic ? 0.7 : 1)
+            // Only a send that didn't go is dimmed. Every sent bubble was
+            // dimmed until the Mac echoed it, and brightening then was a
+            // second change a moment after the first.
+            .opacity(thread?.unsentId == message.id ? 0.7 : 1)
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .contextMenu {
@@ -459,7 +464,7 @@ private struct MentionText: View {
     }
 }
 
-private struct MentionWords: View {
+struct MentionWords: View {
     let segments: [MessageText.Segment]
 
     var body: some View {

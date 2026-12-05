@@ -343,7 +343,9 @@ private fun UserBubble(item: HerdrChatItem) {
                 // A quote on top reads as its card, the rest below it.
                 val cite = LocalHerdrCites.current[item.id]
                 val rest = if (cite == null) text else HerdrQuote.split(text)?.second ?: text
-                val bubble = Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true }
+                // Measured before its fill and padding: the flight lands on
+                // the whole pill (design/SendFlight.kt).
+                val bubble = Modifier.sendFlightTarget(item.id).contextMenuAnchor(anchor).longPressMenu { menu = true }
                     .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                 if (cite == null) {

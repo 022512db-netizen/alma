@@ -68,6 +68,8 @@ final class ThreadModel {
     var composerFocused = false
     /// Bumped when the user sends: the list follows their own message.
     private(set) var sendTick = 0
+    /// The sent words flying from the composer to their bubble.
+    let flight = SendFlight()
     #if DEBUG
     /// A send with no computer plays a made-up turn instead of failing:
     /// a pause, then a reply streamed a few words at a time.
@@ -611,6 +613,11 @@ final class ThreadModel {
         if !steer { holdQueue = false }
         if let optimisticId {
             ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, voice: voice), into: &messages)
+            // The composer's words fly into this bubble (SendFlight); it is
+            // hidden from the frame it is added in until they land.
+            flight.claim(optimisticId, text: text)
+        } else {
+            flight.land()
         }
         isGenerating = true
         lastError = nil

@@ -49,6 +49,8 @@ struct ComposerView: View {
     private var quickPhrases: [String] { QuickPhrases.decode(quickPhrasesRaw) }
     /// What was just sent, for a keyboard that puts it back (see `primaryAction`).
     @State private var justSent: SentEcho?
+    /// Where the field's words are, for the send's flight (SendFlight).
+    @State private var wordsOrigin = SendFlightOrigin()
 
     // Voice (see HoldToTalk.swift)
     @State private var dictation = Dictation()
@@ -299,6 +301,7 @@ struct ComposerView: View {
                             if canSend { primaryAction(byKey: true) }
                             return .handled
                         }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
                         .padding(.leading, pieces ? 14 : card ? 12 : 4)
                         .padding(.trailing, pieces ? 10 : 0)
                         .padding(.vertical, 7)
@@ -880,6 +883,15 @@ struct ComposerView: View {
         withAnimation(Motion.snappy) { model.enqueue(text: t, files: files) }
     }
 
+    /// Words the bubble draws just as the field did: plain text, no
+    /// mention, skill, quote, note or code fence (those are laid out anew).
+    static func flies(_ t: String) -> Bool {
+        guard SendFlight.flies(t), !t.contains("```"), LongText.head(t) == nil else { return false }
+        let parsed = MessageText.parse(t)
+        return parsed.segments == [.text(t)] && parsed.quote == nil && parsed.notes.isEmpty
+            && parsed.imageEdit == nil && parsed.pickedElements.isEmpty
+    }
+
     /// While a reply streams, an empty field offers Stop; typed text turns
     /// the button back into Send, which steers the running turn. Talking
     /// with Alma herself there is no Stop: you just keep texting, and what
@@ -907,6 +919,11 @@ struct ComposerView: View {
         TextComposition.endComposition()
         justSent = SentEcho(text: text.trimmingCharacters(in: .whitespacesAndNewlines), at: Date())
         ComposerHistory.alma.add(text, box: model.threadId)
+        // The words leave the field and fly to their bubble, in the frame
+        // the field clears (SendFlight).
+        if !wasEditing, voice == nil, files.isEmpty, reply?.cite == nil, Self.flies(t) {
+            model.flight.start(text: t, from: wordsOrigin.rect)
+        }
         text = ""
         // Typing undo recorded against the sent text must not outlive it
         // (see AgentComposerField): undone or deleted over once the field is

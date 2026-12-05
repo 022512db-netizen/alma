@@ -506,7 +506,7 @@ struct ChatView: View {
     /// nothing answered (Discord: Ian). With the keyboard down nothing in
     /// the bar was first responder, which is why that send was fine.
     private func pinSoon(_ proxy: ScrollViewProxy, animated: Bool) {
-        if animated { scrollMemo.pinAnimated = true }
+        if animated || Date() < scrollMemo.glideUntil { scrollMemo.pinAnimated = true }
         guard !scrollMemo.pinQueued else { return }
         scrollMemo.pinQueued = true
         Task { @MainActor in
@@ -516,6 +516,12 @@ struct ChatView: View {
             guard follow, !dragging else { return }
             withAnimation(animated ? Motion.settle : nil) { pin(proxy) }
         }
+    }
+
+    /// A pin that leaves a send's glide gliding (see `ScrollMemo.glideUntil`).
+    private func repin(_ proxy: ScrollViewProxy) {
+        guard follow, !dragging else { return }
+        withAnimation(Date() < scrollMemo.glideUntil ? Motion.settle : nil) { pin(proxy) }
     }
 
     /// The list's row key of message `id`: what a scroll to it targets
@@ -1105,11 +1111,14 @@ struct ChatView: View {
                         // Alma's conversation hung at launch (watchdog
                         // 0x8BADF00D) the moment the header's height settled.
                         // The next main-actor turn is after the commit.
+                        // A send's scroll still gliding (the keyboard goes
+                        // down right after a send) is carried on, never cut:
+                        // a plain pin here snapped its last stretch.
                         if follow, !dragging {
                             Task { @MainActor in
-                                if follow, !dragging { pin(proxy) }
+                                repin(proxy)
                                 try? await Task.sleep(for: .milliseconds(350))
-                                if follow, !dragging { pin(proxy) }
+                                repin(proxy)
                             }
                         }
                     }
@@ -1218,6 +1227,7 @@ struct ChatView: View {
                     holdTail = Self.holdsSentExchange(personal: personalChat)
                     pinToBubble = holdTail
                     follow = true
+                    scrollMemo.glideUntil = Date().addingTimeInterval(1.2)
                     pinSoon(proxy, animated: true)
                 }
                 .onChange(of: holdHeight) { _, _ in
@@ -1316,6 +1326,15 @@ struct ChatView: View {
             .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
             .overlay(alignment: .topLeading) { statusRow(inBand: true) }
         }
+        // A send's words fly from the composer to their bubble, over both.
+        .overlay {
+            SendFlightLayer(flight: model.flight, bubble: SendFlightBubble(inset: CGSize(width: 15, height: 10), radius: 20, fill: Theme.Personal.glassLight)) { words in
+                MentionWords(segments: [.text(words)])
+                    .font(.message)
+                    .foregroundStyle(Theme.Personal.ink)
+            }
+            .ignoresSafeArea()
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
         }
@@ -1345,6 +1364,7 @@ struct ChatView: View {
         }
         .environment(model)
         .environment(model.workspace)
+        .environment(model.flight)
         .fullScreenCover(isPresented: $showScreenFull) {
             ScreenFullView(live: model.workspace.screen) { showScreenFull = false }
         }
@@ -1701,6 +1721,11 @@ final class ScrollMemo {
     /// of the changes that asked for it wanted it animated.
     var pinQueued = false
     var pinAnimated = false
+    /// Until then a pin glides like the send's own: the keyboard going
+    /// down re-sizes the hold on every frame of a send, and a re-pin that
+    /// jumped there cut the send's scroll short, so the conversation above
+    /// vanished in one frame under the words flying up.
+    var glideUntil = Date.distantPast
 }
 
 /// Which finished reply each conversation last showed on this phone, so a

@@ -1164,6 +1164,16 @@ private struct AgentChatView: View {
             .readableColumn()
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
+        // A send's words fly from the composer to their bubble, over both.
+        .overlay {
+            SendFlightLayer(flight: model.flight, bubble: SendFlightBubble(inset: CGSize(width: 14, height: 10), radius: Theme.Radius.bubble, fill: Theme.Bubble.user)) { words in
+                LinkedText(text: words)
+                    .font(.message)
+                    .foregroundStyle(Theme.Bubble.userText)
+                    .tint(Theme.Bubble.userText)
+            }
+            .ignoresSafeArea()
+        }
         // Sunk, the pane's safe area ends higher in the home indicator's
         // strip, and the band's bar rests on it, its frame reaching as low
         // as its glass. On iOS 26.1+ a bar takes touches only inside the
@@ -1622,6 +1632,7 @@ private struct AgentChatView: View {
             .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
             .environment(\.herdrPaneID, model.paneID)
             .environment(\.herdrArrivedAt, model.arrivedAt)
+            .environment(model.flight)
             .environment(\.openHerdrSubagent) { openSubagent = $0 }
             .environment(\.herdrSendPrompt) { [agents, pane, model] text in
                 // As the composer sends: shown at once, taken back only when it surely never went.
@@ -3091,6 +3102,8 @@ private struct AgentComposer: View {
 
     @State private var text = ""
     @State private var draftFocus = 0
+    /// Where the field's words are, for the send's flight (SendFlight).
+    @State private var wordsOrigin = SendFlightOrigin()
     @State private var picks: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
@@ -3254,6 +3267,7 @@ private struct AgentComposer: View {
                                        onEndEditing: { if slashQuery != nil { slashClosed = true } }) { images in
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 11)
                         // One line is as tall as the round buttons beside it.
@@ -3632,6 +3646,14 @@ private struct AgentComposer: View {
     @MainActor private static var autoSent = false
     #endif
 
+    /// Words the bubble shows whole, as typed: no board context folded
+    /// under it, no image path drawn as a picture.
+    static func flies(_ message: String) -> Bool {
+        guard SendFlight.flies(message) else { return false }
+        let (said, context) = BoardContext.split(message)
+        return context == nil && said == message && HerdrMedia.imagePaths(in: message).isEmpty
+    }
+
     private func submit() {
         if rewindable, attachments.isEmpty, AgentCommand.isRewind(text) {
             // Alma's own /rewind (AgentRewind.swift), not the agent's terminal one.
@@ -3757,10 +3779,17 @@ private struct AgentComposer: View {
         notice = nil
         let typed = text
         let attached = attachments
+        // The session never shows the command, so neither does the chat.
+        let shows = !pane.commandShowsOnScreen(message)
+        // The words leave the field and fly to their bubble (SendFlight),
+        // when the bubble draws them as the field did.
+        if shows, quoted == nil, attached.isEmpty, Self.flies(message) {
+            chat?.flight.start(text: message, from: wordsOrigin.rect)
+        }
         text = ""
         attachments = []
-        // The session never shows the command, so neither does the chat.
-        let shown = pane.commandShowsOnScreen(message) ? nil : chat?.send(message)
+        let shown = shows ? chat?.send(message) : nil
+        if let shown { chat?.flight.claim(shown, text: message) }
         Haptics.notify(.success)
         onSent(message)
         Task {

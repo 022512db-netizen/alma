@@ -671,6 +671,7 @@ fun ChatView(
     CompositionLocalProvider(
         LocalApp provides app,
         LocalThread provides model,
+        me.yetone.alma.design.LocalSendFlight provides model.flight,
         LocalLightbox provides lightbox,
         me.yetone.alma.design.LocalChatCanvas provides true,
         LocalAnswerAnchors provides answerAnchors,
@@ -910,6 +911,15 @@ fun ChatView(
                     if (lead != null) LeadBar(lead, leadBackend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
                     ComposerView(model)
                 }
+            }
+
+            // A send's words, on their way from the field to their bubble:
+            // over the composer too, which they leave from.
+            me.yetone.alma.design.SendFlightLayer(
+                model.flight,
+                me.yetone.alma.design.SendFlightBubble(15.dp, 10.dp, 20.dp, Theme.Personal.glassLight),
+            ) { words ->
+                MentionBody(listOf(MessageText.Segment.Text(words)), IosFont.message, Theme.Personal.ink)
             }
 
             if (header != null) {

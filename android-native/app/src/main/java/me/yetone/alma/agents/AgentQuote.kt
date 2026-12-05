@@ -499,3 +499,11 @@ data class AgentFileQuote(
  *  reference (the Files sheet's preview); null where there is no pane
  *  composer, and the preview offers neither. */
 val LocalHerdrFileQuote = compositionLocalOf<((AgentFileQuote) -> Unit)?> { null }
+
+/** Only plain words fly: a card's board context, an image path or a quote
+ *  draws the bubble as more than its text. */
+internal fun herdrSendFlies(message: String): Boolean {
+    if (!me.yetone.alma.design.SendFlight.flies(message)) return false
+    val (said, context) = BoardContext.split(message)
+    return context == null && said == message && HerdrMedia.imagePaths(message).isEmpty() && HerdrQuote.split(message) == null
+}

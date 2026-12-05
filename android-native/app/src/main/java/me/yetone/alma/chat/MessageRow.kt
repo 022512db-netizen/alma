@@ -19,6 +19,7 @@ import me.yetone.alma.personal.PersonalSessionChips
 import me.yetone.alma.personal.PersonalSessionRef
 import me.yetone.alma.personal.isPostedWhole
 import me.yetone.alma.personal.PersonalNoticeText
+import me.yetone.alma.design.sendFlightTarget
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import me.yetone.alma.design.ContextMenuAnchor
@@ -437,7 +438,9 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
         // nothing, so a long message ran edge to edge.)
         Spacer(Modifier.width(48.dp))
         Column(
-            Modifier.weight(1f, fill = false).alpha(if (message.isOptimistic) 0.7f else 1f),
+            // Only a message that never left dims; one on its way looks sent
+            // (the flight lands it as it will stay).
+            Modifier.weight(1f, fill = false).alpha(if (thread != null && thread.unsentId == message.id) 0.7f else 1f),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -486,6 +489,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                         IosFont.message,
                         Theme.Personal.ink,
                         Modifier
+                            .sendFlightTarget(message.sendKey)
                             .clip(RoundedCornerShape(20.dp)).background(Theme.Personal.glassLight)
                             .padding(horizontal = 15.dp, vertical = 10.dp),
                     )
@@ -531,7 +535,7 @@ private fun T(
 
 /** The typed text, each ``` fence a block of its own (markdown/UserCode.kt parts), as iOS. */
 @Composable
-private fun MentionBody(
+internal fun MentionBody(
     segments: List<MessageText.Segment>,
     style: androidx.compose.ui.text.TextStyle,
     color: Color,

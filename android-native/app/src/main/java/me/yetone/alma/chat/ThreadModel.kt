@@ -91,6 +91,8 @@ class ThreadModel private constructor(
     var streamTick by mutableIntStateOf(0); private set
     var turnEndTick by mutableIntStateOf(0); private set
     var sendTick by mutableIntStateOf(0); private set
+    /** A send's words on their way from the composer to their bubble. */
+    val flight = me.yetone.alma.design.SendFlight()
     /** The composer has the keyboard (Alma's character listens). */
     var composerFocused by mutableStateOf(false)
 
@@ -596,7 +598,8 @@ class ThreadModel private constructor(
         val replyTo: ReplyTo? = null, val voice: VoiceSend? = null, val sentOn: SentOn? = null, val checks: Int = 0,
     )
     private class SentOn(val socket: ThreadSocket, val session: Long, val atMs: Long)
-    private var pendingSend: PendingSend? = null
+    // State: the unsent bubble dims when it is set.
+    private var pendingSend by mutableStateOf<PendingSend?>(null)
     private val unacked = HashMap<String, PendingSend>()
     private val ackWatches = HashMap<String, Job>()
 
@@ -620,7 +623,13 @@ class ThreadModel private constructor(
         val steer = isGenerating && replacing == null
         // A new turn: whatever held the queue was about the one before.
         if (!steer) holdQueue = false
-        if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
+        if (optimisticId != null) {
+            mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
+            // In the same turn the row goes in, so it is never drawn before
+            // the flying words hide it. Keyed by the send key it keeps when
+            // the server's copy replaces it (postmortem/364).
+            flight.claim(optimisticId, text)
+        } else flight.land()
         isGenerating = true
         lastError = null
         pendingSend = null

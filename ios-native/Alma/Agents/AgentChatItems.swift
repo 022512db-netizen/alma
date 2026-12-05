@@ -294,6 +294,8 @@ private struct UserBubble: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        // Hidden while the composer's words fly into it.
+                        .sendFlightTarget(item.id)
                         .sendRippleLeaf()
                         .contextMenu {
                             MessageMenu(text: text) { selecting = true }

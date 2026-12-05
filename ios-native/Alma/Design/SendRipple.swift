@@ -124,9 +124,13 @@ private struct SendRippleHost: ViewModifier {
                                     CubicKeyframe(0, duration: 0.6)
                                 }
                             // A wide flare of light off the composer's top, rising as it fades.
-                            Ellipse()
-                                .fill(EllipticalGradient(colors: [.white.opacity(0.95), .white.opacity(0.45), .white.opacity(0)],
-                                                         center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5))
+                            // A picture of the light, made once: drawn as a
+                            // gradient it was painted again on every frame of
+                            // its rise, on the main thread (about 40% of it
+                            // while a send's words were in flight), and the
+                            // words stalled; a picture only moves.
+                            Image(uiImage: Self.light)
+                                .resizable()
                                 .frame(width: max(frame.width, 320) * 1.3, height: 420)
                                 .keyframeAnimator(initialValue: Bloom(), trigger: ripple.id) { glow, bloom in
                                     glow.scaleEffect(bloom.scale).opacity(bloom.opacity).offset(y: bloom.rise)
@@ -155,6 +159,22 @@ private struct SendRippleHost: ViewModifier {
                 }
             }
     }
+
+    /// The flare: white at the centre, fading out by the edge of its
+    /// ellipse (stretched to it), as the gradient it replaces did.
+    static let light: UIImage = {
+        let side: CGFloat = 256
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
+            let white = UIColor.white
+            let colors = [white.withAlphaComponent(0.95).cgColor, white.withAlphaComponent(0.45).cgColor, white.withAlphaComponent(0).cgColor] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.5, 1]) else { return }
+            let centre = CGPoint(x: side / 2, y: side / 2)
+            context.cgContext.drawRadialGradient(gradient, startCenter: centre, startRadius: 0, endCenter: centre, endRadius: side / 2, options: [])
+        }
+    }()
 
     struct Bloom {
         var opacity = 0.0

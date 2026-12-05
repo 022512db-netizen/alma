@@ -1281,6 +1281,8 @@ final class AgentChatModel {
     /// Counts sends: what the chat animates on, so a sent message moves in
     /// but its swap for the real one doesn't.
     private(set) var sendSeq = 0
+    /// The sent words flying from the composer to their bubble.
+    let flight = SendFlight()
     /// How many items at the front came from "Load earlier". The view lays
     /// those out lazily; the boundary never moves as new items arrive.
     private(set) var olderCount = 0

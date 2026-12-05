@@ -6,6 +6,8 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.design.sysFont
+import androidx.compose.ui.layout.onGloballyPositioned
+import me.yetone.alma.design.windowRect
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import android.Manifest
@@ -228,6 +230,9 @@ fun ComposerView(model: ThreadModel) {
     // What was just sent, for an input method that commits its composing
     // words back once the field was cleared (see `primaryAction`).
     var justSent by remember { mutableStateOf<SentEcho?>(null) }
+    // Where the field's words are, for a send's flight to leave from.
+    val wordsOrigin = remember { me.yetone.alma.design.SendFlightOrigin() }
+    val reduceMotion = me.yetone.alma.design.LocalReduceMotion.current
 
     // `/` and `@` (see ComposerPickers.kt)
     var trigger by remember { mutableStateOf<ComposerTrigger?>(null) }
@@ -526,6 +531,11 @@ fun ComposerView(model: ThreadModel) {
         val t = ComposerReferences.materialize(text.trim(), tokens)
         val files = attachments.map { FileAttachment(it.mediaType, it.dataURL, it.filename) }
         val wasEditing = model.editing != null
+        // Typed words fly to their bubble; the send claims the flight for
+        // its row. Read before the field and its tokens clear.
+        if (!wasEditing && voice == null && files.isEmpty() && tokens.isEmpty() && !reduceMotion && sendFlies(t)) {
+            model.flight.start(t, wordsOrigin.rect)
+        }
         // A voice input method (Doubao) can still hold its words as
         // composing text; clearing the field alone let it commit them back
         // once the message had gone.
@@ -1192,7 +1202,9 @@ fun ComposerView(model: ThreadModel) {
                             else -> text = new
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester).onFocusChanged {
+                    modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester)
+                        .onGloballyPositioned { wordsOrigin.rect = it.windowRect() }
+                        .onFocusChanged {
                         // A tap in the conversation clears the focus; the
                         // `/` or `@` list goes with it.
                         if (focused && !it.isFocused) closeTrigger()
@@ -1676,4 +1688,13 @@ fun CameraPicker(onImage: (Bitmap?) -> Unit) {
         }
         Spacer(Modifier.statusBarsPadding())
     }
+}
+
+/** Only plain words fly: anything the bubble draws as more than its text
+ *  (a card, a fence, code, a mention, a skill) lands as it always has. */
+internal fun sendFlies(t: String): Boolean {
+    if (!me.yetone.alma.design.SendFlight.flies(t) || '`' in t) return false
+    val p = MessageText.parse(t)
+    return p.segments == listOf(MessageText.Segment.Text(t)) && p.quote == null && p.notes.isEmpty() &&
+        p.imageEdit == null && p.pickedElements.isEmpty()
 }

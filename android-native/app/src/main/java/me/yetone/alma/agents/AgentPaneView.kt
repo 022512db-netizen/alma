@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -114,6 +115,7 @@ import me.yetone.alma.support.Haptics
 import me.yetone.alma.chat.ComposerHistory
 import me.yetone.alma.chat.historySwipe
 import me.yetone.alma.chat.ReplyStrip
+import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.markdown.LocalTextMarker
 import me.yetone.alma.markdown.TextMarker
 import me.yetone.alma.support.L10n
@@ -947,7 +949,7 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> CompositionLocalProvider(LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null) {
+            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null) {
                 AgentTranscript(
                     app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
@@ -1129,6 +1131,12 @@ private fun AgentChatView(
                 }
             }
             }
+        }
+
+        // A send's words, on their way from the field to their bubble:
+        // over the composer too, which they leave from.
+        SendFlightLayer(model.flight, SendFlightBubble(14.dp, 10.dp, Theme.Radius.bubble, Theme.Bubble.user)) { words ->
+            LinkedText(words, IosFont.message, Theme.Bubble.userText)
         }
     }
     bubbles?.let { start ->
@@ -1507,7 +1515,9 @@ private fun AgentTranscript(
             // goes in the frame the real message takes its place: fading it
             // out drew the message twice and slid the chat about.
             items(model.sending, key = { it.id }) { item ->
-                Box(Modifier.animateItem(fadeInSpec = Motion.snappy(), placementSpec = Motion.snappyOffset, fadeOutSpec = null)) {
+                // Words flown in land as they stay: no fade under them.
+                val flown = model.flight.key == item.id
+                Box(Modifier.animateItem(fadeInSpec = if (flown) null else Motion.snappy(), placementSpec = Motion.snappyOffset, fadeOutSpec = null)) {
                     AgentChatItemView(item)
                 }
             }
@@ -2421,6 +2431,9 @@ private fun AgentComposer(
     var text by remember { mutableStateOf("") }
     val attachments = remember { mutableStateListOf<ComposerAttachment>() }
     var sending by remember { mutableStateOf(false) }
+    // Where the field's words are, for a send's flight to leave from.
+    val wordsOrigin = remember { SendFlightOrigin() }
+    val reduceMotion = LocalReduceMotion.current
     var error by remember { mutableStateOf<String?>(null) }
     /** A quiet word after a send whose link dropped under it: delivered, or
      *  possibly delivered. Never in red, and the field stays empty. */
@@ -2641,7 +2654,14 @@ private fun AgentComposer(
         attachments.clear()
         AgentComposerDrafts.save(agents.pairingId, pane.id, "", emptyList())
         // The session never shows the command, so neither does the chat.
-        val shown = if (pane.commandShowsOnScreen(message)) null else chat?.send(message)
+        val shows = !pane.commandShowsOnScreen(message)
+        // Plain words fly to their bubble; the row claims the flight in the
+        // turn it goes in, so it is never drawn before they hide it.
+        if (shows && quoted == null && attached.isEmpty() && !reduceMotion && herdrSendFlies(message)) {
+            chat?.flight?.start(message, wordsOrigin.rect)
+        }
+        val shown = if (shows) chat?.send(message) else null
+        if (shown != null) chat?.flight?.claim(shown, message)
         Haptics.notify(Haptics.Notify.Success)
         onSent(message)
         sendScope.launch {
@@ -2953,7 +2973,9 @@ private fun AgentComposer(
                         Haptics.selection()
                         text = s
                     }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    // Inside the padding: the words' own box.
+                    .onGloballyPositioned { wordsOrigin.rect = it.windowRect() },
                 focusRequest = focusRequest + draftFocus,
                 onReturn = { if (canSend) submit() },
                 onEscape = {
