@@ -6,7 +6,16 @@ import SwiftUI
 @MainActor
 @Observable
 final class DevFileSource: FileSource {
+    /// ALMA_DEV_FILES_FIXTURE=<dir>: a workspace as a server sent it —
+    /// `tree.json` (the `files` array, Windows paths and all) and
+    /// `content/<path>.json` for each file's preview.
+    static let fixture = ProcessInfo.processInfo.environment["ALMA_DEV_FILES_FIXTURE"].map { URL(fileURLWithPath: $0) }
+
     let files: [FileNode] = {
+        if let dir = DevFileSource.fixture, let data = try? Data(contentsOf: dir.appendingPathComponent("tree.json")),
+           let json = JSONValue.parse(String(decoding: data, as: UTF8.self)) {
+            return FileNode.sorted(((json["files"]?.array ?? json.array) ?? []).compactMap(FileNode.init))
+        }
         let json = #"""
         [{"name":"src","path":"src","type":"directory","children":[{"name":"a.ts","path":"src/a.ts","type":"file"}]},
          {"name":"docs","path":"docs","type":"directory","children":[]},
@@ -26,7 +35,12 @@ final class DevFileSource: FileSource {
         return FileNode.find(path, in: files)?.children ?? []
     }
     func loadFiles() async {}
-    func fileContent(_ path: String) async throws -> FileContent { throw APIError(status: 404, message: "dev") }
+    func fileContent(_ path: String) async throws -> FileContent {
+        guard let dir = Self.fixture,
+              let data = try? Data(contentsOf: dir.appendingPathComponent("content/\(path).json")),
+              let json = JSONValue.parse(String(decoding: data, as: UTF8.self)) else { throw APIError(status: 404, message: "dev") }
+        return FileContent(json)
+    }
     func fileBytes(_ path: String) async throws -> Data { Data("dev \(path)\n".utf8) }
     func version(of path: String) -> Int? { nil }
 }
@@ -35,7 +49,16 @@ struct DevFilesSurface: View {
     @State private var source = DevFileSource()
     var body: some View {
         NavigationStack {
-            FolderView(ws: source, folder: nil).navigationTitle("alma")
+            // ALMA_DEV_FILES_FOLDER / ALMA_DEV_FILES_FILE=<path>: where a tap
+            // through the list lands, for shots without taps.
+            let env = ProcessInfo.processInfo.environment
+            if let folder = env["ALMA_DEV_FILES_FOLDER"] {
+                FolderView(ws: source, folder: folder)
+            } else if let file = env["ALMA_DEV_FILES_FILE"] {
+                FilePreviewView(ws: source, path: file)
+            } else {
+                FolderView(ws: source, folder: nil).navigationTitle("alma")
+            }
         }
         .tint(Theme.accent)
     }

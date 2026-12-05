@@ -20,12 +20,19 @@ data class FileNode(
     val id: String get() = path
 
     companion object {
+        /**
+         * A Windows Alma sends `src\app\main.ts`: [find] steps into a folder
+         * on "/", so a folder two levels down was never found and showed as
+         * empty (X: @LinChristi58144; iOS since 9f8c6c036).
+         */
+        fun slashed(path: String): String = path.replace('\\', '/')
+
         fun from(json: JsonValue): FileNode? {
             val name = json["name"]?.string ?: return null
             val path = json["path"]?.string ?: return null
             return FileNode(
                 name = name,
-                path = path,
+                path = slashed(path),
                 isDirectory = json["type"]?.string == "directory",
                 size = json["size"]?.int,
                 modifiedAt = Iso.parse(json["modifiedAt"]?.string),

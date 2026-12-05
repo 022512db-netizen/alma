@@ -347,7 +347,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
                 filesLoaded = true
                 filesError = null
             }
-            "file_change" -> json["path"]?.string?.let { p ->
+            "file_change" -> json["path"]?.string?.let(FileNode::slashed)?.let { p ->
                 fileVersions = fileVersions + (p to ((fileVersions[p] ?: 0) + 1))
             }
         }

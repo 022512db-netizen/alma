@@ -76,6 +76,23 @@ private class DevDockBackend : Backend {
         return JsonValue.of("page" to JsonValue.of("start" to 0, "end" to items.size, "items" to items))
     }
 
+    /**
+     * ALMA_DEV_FILES_FIXTURE=<dir>: a real computer's folder instead of the
+     * made-up one, as its server sent it: `tree.json` is `/api/herdr/files`,
+     * `content/<path>.json` each file's `/api/herdr/files/content` (the same
+     * name pushed to /data/local/tmp when the path is the Mac's).
+     */
+    private val fixture: java.io.File? = DevFlags.env("ALMA_DEV_FILES_FIXTURE")?.let { p ->
+        java.io.File(p).takeIf { it.isDirectory } ?: java.io.File("/data/local/tmp", java.io.File(p).name)
+    }
+
+    private fun fixtureContent(path: String): JsonValue {
+        val q = path.substringAfter('?', "").split('&').firstOrNull { it.startsWith("path=") }?.removePrefix("path=") ?: ""
+        val file = java.net.URLDecoder.decode(q, "UTF-8").replace('\\', '/')
+        return fixture?.resolve("content/$file.json")?.takeIf { it.canRead() }?.let { JsonValue.parse(it.readBytes()) }
+            ?: JsonValue.of("error" to "File not found")
+    }
+
     private fun files(): JsonValue {
         fun f(name: String, path: String) = JsonValue.of("name" to name, "path" to path, "type" to "file")
         fun d(name: String, path: String, vararg kids: JsonValue) = JsonValue.of("name" to name, "path" to path, "type" to "directory", "children" to kids.toList())
@@ -136,6 +153,8 @@ private class DevDockBackend : Backend {
                     JsonValue.of("sessionId" to "sh${shells.size}")
                 }
                 path.startsWith("/api/herdr/chat") -> chat()
+                fixture != null && path.startsWith("/api/herdr/files/content") -> fixtureContent(path)
+                fixture != null && path.startsWith("/api/herdr/files") -> fixture.resolve("tree.json").takeIf { it.canRead() }?.let { JsonValue.parse(it.readBytes()) } ?: OK
                 path.startsWith("/api/herdr/files/content") -> JsonValue.of("content" to "# Release notes\n\nKeep the changelog short.\n", "size" to 42)
                 path.startsWith("/api/herdr/files") -> files()
                 path.startsWith("/api/herdr/subagent") -> JsonValue.of(
