@@ -4,6 +4,7 @@ package turns
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -77,3 +78,5 @@ func bashPathInWorkspace(target, root string) bool {
 
 // bashWinCertain: on POSIX Go is always sure.
 func bashWinCertain(*nodebridge.TurnNativeBash, string, string) bool { return true }
+
+func rtkHideWindow(*exec.Cmd) {}

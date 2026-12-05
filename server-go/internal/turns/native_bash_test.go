@@ -255,6 +255,58 @@ func TestRtkApply(t *testing.T) {
 	}
 }
 
+func TestRtkApplyFullRewrite(t *testing.T) {
+	prev := rtkRewriteRun
+	t.Cleanup(func() { rtkRewriteRun = prev })
+	calls := 0
+	rtkRewriteRun = func(binary, command string) (int, string) {
+		calls++
+		if binary != "/bin/rtk" {
+			t.Errorf("binary %q", binary)
+		}
+		switch command {
+		case "cd s && grep -rn hello .":
+			return 3, "cd s && rtk grep -rn hello .\n"
+		case "git status | head -5":
+			return 0, "rtk git status | head -5\n"
+		case "rm -rf x && git log":
+			return 2, "" // a deny rule
+		case "echo hi | wc -l":
+			return 1, ""
+		}
+		return 1, ""
+	}
+	cfg := &nodebridge.TurnNativeRtk{Prefix: "'/bin/rtk' ", DBPath: "/db", Binary: "/bin/rtk"}
+	fn := "rtk() { '/bin/rtk' \"$@\"; }\n"
+	for cmd, want := range map[string]string{
+		"git status":               "'/bin/rtk' git status", // the simple prefix, no rewrite
+		"cd s && grep -rn hello .": fn + "cd s && rtk grep -rn hello .",
+		"git status | head -5":     fn + "rtk git status | head -5",
+		"rm -rf x && git log":      "rm -rf x && git log",
+		"echo hi | wc -l":          "echo hi | wc -l",
+	} {
+		if got := rtkApplyFull(cfg, cmd); got != want {
+			t.Errorf("rtkApplyFull(%q) = %q, want %q", cmd, got, want)
+		}
+	}
+	n := calls
+	rtkApplyFull(cfg, "cd s && grep -rn hello .")
+	if calls != n {
+		t.Fatal("a second rewrite of the same command should come from the cache")
+	}
+	// No binary (an older Node), nil config, an over-long command: no rewrite.
+	if got := rtkApplyFull(&nodebridge.TurnNativeRtk{Prefix: "rtk "}, "git status | head -5"); got != "git status | head -5" {
+		t.Fatalf("no binary: %q", got)
+	}
+	if rtkApplyFull(nil, "git status | head -5") != "git status | head -5" {
+		t.Fatal("nil cfg")
+	}
+	long := "echo " + strings.Repeat("x", rtkRewriteMaxChars) + " | head"
+	if rtkApplyFull(cfg, long) != long {
+		t.Fatal("long command")
+	}
+}
+
 func TestClipOutputForModel(t *testing.T) {
 	s := strings.Repeat("a", 9000) + strings.Repeat("m\n", 5000) + strings.Repeat("z", 21000)
 	got, elided := clipOutputForModel(s)

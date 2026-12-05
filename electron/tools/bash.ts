@@ -10,7 +10,7 @@ import { toolHooksContext } from './toolHooks';
 import { decideWithoutAsking, requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
-import { maybeApplyRtk, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
+import { applyRtk, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
 import { tagNativeTool } from './nativeTool';
 import { leadBashGate } from '../lead/gate';
 
@@ -359,9 +359,9 @@ export const bashTool = tagNativeTool(
                         /* ignore mapping lookup errors */
                     }
                 }
-                const effectiveCommand = maybeApplyRtk(command);
+                const effectiveCommand = applyRtk(command);
                 // Tell RTK to use Alma's own tracking database so stats stay separate
-                if (isRtkPrefixed(effectiveCommand)) {
+                if (effectiveCommand !== command || isRtkPrefixed(effectiveCommand)) {
                     envExtra.RTK_DB_PATH = getRtkDbPath();
                 }
                 console.log(`[Bash] Starting foreground command: toolCallId=${toolCallId}, hasOnStream=${!!onStream}, timeout=${foregroundTimeout}`);

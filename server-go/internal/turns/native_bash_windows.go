@@ -322,3 +322,8 @@ func win32NormalizeAbs(p string, keepTrailing bool) string {
 	}
 	return p[:2] + `\` + tail
 }
+
+// rtkHideWindow is spawnSync's windowsHide for `rtk rewrite`.
+func rtkHideWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+}

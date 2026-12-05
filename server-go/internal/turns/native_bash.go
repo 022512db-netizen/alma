@@ -275,6 +275,90 @@ func rtkPrefixed(cfg *nodebridge.TurnNativeRtk, command string) bool {
 	return ok && strings.HasPrefix(t[i:], cfg.Prefix)
 }
 
+// rtkBridge.ts applyRtk: rtkApply's prefix for one simple invocation;
+// otherwise `rtk rewrite`'s version of the command after a shell function
+// that points its bare `rtk` at Alma's binary. Only rtkApply's whole-command
+// prefix makes the result exact (native.go); a rewrite's output is still
+// cleaned as usual.
+func rtkApplyFull(cfg *nodebridge.TurnNativeRtk, command string) string {
+	if simple := rtkApply(cfg, command); simple != command {
+		return simple
+	}
+	if cfg == nil || cfg.Prefix == "" || cfg.Binary == "" {
+		return command
+	}
+	if strings.TrimSpace(command) == "" || utf16Len(command) > rtkRewriteMaxChars {
+		return command
+	}
+	if rw, ok := rtkRewrite(cfg.Binary, command); ok {
+		return "rtk() { " + cfg.Prefix + `"$@"; }` + "\n" + rw
+	}
+	return command
+}
+
+const (
+	rtkRewriteMaxChars = 8000
+	rtkRewriteCacheMax = 256
+)
+
+var (
+	rtkRewriteMu    sync.Mutex
+	rtkRewriteCache = map[string]rtkRewriteHit{}
+	rtkRewriteOrder []string
+	rtkMentionRe    = regexp.MustCompile(`(^|[\s;&|(])rtk\s`)
+	// rtkRewriteRun runs `rtk rewrite -- command`: its exit code and stdout
+	// (a test stands in for the binary).
+	rtkRewriteRun = func(binary, command string) (int, string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, binary, "rewrite", "--", command)
+		rtkHideWindow(cmd)
+		out, err := cmd.Output()
+		code := 0
+		if err != nil {
+			var ee *exec.ExitError
+			if !errors.As(err, &ee) {
+				return -1, ""
+			}
+			code = ee.ExitCode()
+		}
+		return code, string(out)
+	}
+)
+
+type rtkRewriteHit struct {
+	out string
+	ok  bool
+}
+
+// rtkRewrite is rtkBridge.ts rtkRewrite: the rewrite on exit 0 (allow) or
+// 3 (ask, the default); 1 (no rewrite) and 2 (deny) keep the command.
+func rtkRewrite(binary, command string) (string, bool) {
+	rtkRewriteMu.Lock()
+	if h, ok := rtkRewriteCache[command]; ok {
+		rtkRewriteMu.Unlock()
+		return h.out, h.ok
+	}
+	rtkRewriteMu.Unlock()
+	code, out := rtkRewriteRun(binary, command)
+	text := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r")
+	h := rtkRewriteHit{}
+	if (code == 0 || code == 3) && strings.TrimSpace(text) != "" && text != command && rtkMentionRe.MatchString(text) {
+		h = rtkRewriteHit{out: text, ok: true}
+	}
+	rtkRewriteMu.Lock()
+	if _, ok := rtkRewriteCache[command]; !ok {
+		if len(rtkRewriteOrder) >= rtkRewriteCacheMax {
+			delete(rtkRewriteCache, rtkRewriteOrder[0])
+			rtkRewriteOrder = rtkRewriteOrder[1:]
+		}
+		rtkRewriteOrder = append(rtkRewriteOrder, command)
+	}
+	rtkRewriteCache[command] = h
+	rtkRewriteMu.Unlock()
+	return h.out, h.ok
+}
+
 // ---------------------------------------------------------------------------
 // outputBudget.ts
 
@@ -1140,8 +1224,8 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 	// RTK is off in a remote workspace (rtkBridge.ts: getWorkspaceHostId()).
 	if remote == nil {
-		effective = rtkApply(cfg.Rtk, command)
-		if rtkPrefixed(cfg.Rtk, effective) {
+		effective = rtkApplyFull(cfg.Rtk, command)
+		if effective != command || rtkPrefixed(cfg.Rtk, effective) {
 			extra["RTK_DB_PATH"] = cfg.Rtk.DBPath
 		}
 	}

@@ -138,3 +138,63 @@ describe('actual RTK packaged invocation contract', () => {
         expect(api.isRtkPrefixed('git status')).toBe(false);
     });
 });
+
+describe('rtk rewrite for commands that are not one simple invocation', () => {
+    const fn = `rtk() { '/Self App/Resources/rtk/rtk' "$@"; }\n`;
+    async function withRewrite(answers: Record<string, [number, string]>) {
+        const api = await import('./rtkBridge');
+        const calls: string[] = [];
+        api.setRtkRewriteRunnerForTest((binary, command) => {
+            expect(binary).toBe('/Self App/Resources/rtk/rtk');
+            calls.push(command);
+            const [status, stdout] = answers[command] ?? [1, ''];
+            return { status, stdout };
+        });
+        return { api, calls };
+    }
+
+    it('runs a chain or pipe as rtk rewrite wrote it, with bare rtk pointed at the bundled binary', async () => {
+        const { api, calls } = await withRewrite({
+            'cd s && grep -rn hello .': [3, 'cd s && rtk grep -rn hello .\n'],
+            'git status | head -5': [0, 'rtk git status | head -5\n'],
+        });
+        expect(api.applyRtk('cd s && grep -rn hello .')).toBe(`${fn}cd s && rtk grep -rn hello .`);
+        expect(api.applyRtk('git status | head -5')).toBe(`${fn}rtk git status | head -5`);
+        // The cleaner's whole-command check stays off for a rewrite.
+        expect(api.maybeApplyRtk('git status | head -5')).toBe('git status | head -5');
+        // Cached: the same command does not run rtk again.
+        api.applyRtk('git status | head -5');
+        expect(calls.filter(c => c === 'git status | head -5')).toHaveLength(1);
+    });
+
+    it('keeps the command on no rewrite, a deny rule, or a failing binary, and still prefers the simple prefix', async () => {
+        const { api, calls } = await withRewrite({
+            'echo hi | wc -l': [1, ''],
+            'rm -rf x && git log': [2, ''],
+            'ls && ls': [3, 'ls && ls\n'],
+        });
+        expect(api.applyRtk('echo hi | wc -l')).toBe('echo hi | wc -l');
+        expect(api.applyRtk('rm -rf x && git log')).toBe('rm -rf x && git log');
+        expect(api.applyRtk('ls && ls')).toBe('ls && ls');
+        expect(api.applyRtk('git status')).toBe("'/Self App/Resources/rtk/rtk' git status");
+        expect(calls).not.toContain('git status');
+        api.setRtkRewriteRunnerForTest(() => {
+            throw new Error('spawn failed');
+        });
+        expect(api.applyRtk('git log | head')).toBe('git log | head');
+    });
+
+    it('rewrites nothing in PowerShell, a remote workspace, or with RTK off; Go gets the binary', async () => {
+        const { api, calls } = await withRewrite({ 'git log | head': [0, 'rtk git log | head'] });
+        expect(api.rtkNativeConfig()?.binary).toBe('/Self App/Resources/rtk/rtk');
+        api.setRtkEnabledCheck(() => false);
+        expect(api.applyRtk('git log | head')).toBe('git log | head');
+        api.setRtkEnabledCheck(() => true);
+        fixture.hostId = 'remote-1';
+        expect(api.applyRtk('git log | head')).toBe('git log | head');
+        fixture.hostId = null;
+        fixture.shell = 'powershell';
+        expect(api.applyRtk('git log | head')).toBe('git log | head');
+        expect(calls).toHaveLength(0);
+    });
+});

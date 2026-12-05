@@ -317,6 +317,8 @@ type TurnNativeBash struct {
 type TurnNativeRtk struct {
 	Prefix string `json:"prefix"`
 	DBPath string `json:"dbPath"`
+	// Binary is the rtk executable, for `rtk rewrite` (empty: no rewrite).
+	Binary string `json:"binary,omitempty"`
 }
 
 // TurnMCPTool (B7) names what an MCP tool calls: Server's Tool, or, for the

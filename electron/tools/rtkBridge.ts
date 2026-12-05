@@ -8,10 +8,12 @@
  *   2. Detects whether a command is a simple, single invocation of an RTK-supported tool.
  *   3. Returns the prefixed command string (e.g. "git status" → "/path/to/rtk git status").
  *
- * Compound commands (pipes, chains, subshells) are left untouched — RTK only
- * makes sense when it can wrap the entire command.
+ * A command that is not one simple invocation (pipes, chains, `cd x && …`)
+ * goes to `rtk rewrite`, which rewrites just the parts RTK has a filter for
+ * (applyRtk); everything else runs unchanged.
  */
 
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -165,6 +167,11 @@ function extractLeadingInvocation(command: string): { binary: string; envPrefix:
     return { binary, envPrefix: trimmed.slice(0, start), invocation: trimmed.slice(start) };
 }
 
+function rtkBinaryPath(rtkDir: string): string {
+    const isWin = process.platform === 'win32';
+    return (isWin ? path.win32 : path).join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
+}
+
 function getRtkInvocationPrefix(rtkDir: string): string | null {
     const isWin = process.platform === 'win32';
     const binary = (isWin ? path.win32 : path).join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
@@ -217,6 +224,86 @@ export function maybeApplyRtk(command: string): string {
     return prefix ? `${parsed.envPrefix}${prefix}${parsed.invocation}` : command;
 }
 
+// ---------------------------------------------------------------------------
+// rtk rewrite: compound commands
+// ---------------------------------------------------------------------------
+
+/** Longer commands are left alone: argv limits, and nothing to gain. */
+const RTK_REWRITE_MAX_CHARS = 8000;
+const RTK_REWRITE_CACHE_MAX = 256;
+const rtkRewriteCache = new Map<string, string | null>();
+
+type RtkRewriteRunner = (binary: string, command: string) => { status: number | null; stdout: string };
+
+let rtkRewriteRunner: RtkRewriteRunner = (binary, command) => {
+    const r = spawnSync(binary, ['rewrite', '--', command], { encoding: 'utf8', timeout: 2000, windowsHide: true });
+    return { status: r.status, stdout: typeof r.stdout === 'string' ? r.stdout : '' };
+};
+
+/** Tests: stand in for the rtk binary's `rewrite`. Returns the previous runner. */
+export function setRtkRewriteRunnerForTest(runner: RtkRewriteRunner): RtkRewriteRunner {
+    const prev = rtkRewriteRunner;
+    rtkRewriteRunner = runner;
+    rtkRewriteCache.clear();
+    return prev;
+}
+
+/**
+ * `rtk rewrite -- <command>`: the command with each part RTK has a filter
+ * for turned into `rtk …`. It prints the rewrite and exits 0 (allow) or
+ * 3 (ask, the default); 1 is no rewrite and 2 a deny rule, and both keep the
+ * command as it is.
+ */
+function rtkRewrite(binary: string, command: string): string | null {
+    const hit = rtkRewriteCache.get(command);
+    if (hit !== undefined) return hit;
+    let out: string | null = null;
+    try {
+        const r = rtkRewriteRunner(binary, command);
+        const text = r.stdout.replace(/\r?\n$/, '');
+        if ((r.status === 0 || r.status === 3) && text.trim() && text !== command && /(^|[\s;&|(])rtk\s/.test(text)) {
+            out = text;
+        }
+    } catch {
+        out = null;
+    }
+    if (rtkRewriteCache.size >= RTK_REWRITE_CACHE_MAX) {
+        const first = rtkRewriteCache.keys().next().value;
+        if (first !== undefined) rtkRewriteCache.delete(first);
+    }
+    rtkRewriteCache.set(command, out);
+    return out;
+}
+
+/**
+ * The command Bash runs: maybeApplyRtk's prefix for one simple invocation;
+ * otherwise, in a bash shell, `rtk rewrite`'s version of it, after a shell
+ * function that points the bare `rtk` it writes at Alma's binary. Unchanged
+ * when RTK is off, remote, missing or has nothing for the command.
+ *
+ * Only a whole-command prefix (maybeApplyRtk) skips the result cleaner: a
+ * rewrite may leave a part RTK does not filter, so its output is still
+ * trimmed as usual.
+ */
+export function applyRtk(command: string): string {
+    const simple = maybeApplyRtk(command);
+    if (simple !== command) return simple;
+    if (getWorkspaceHostId() !== null || !rtkEnabled()) return command;
+    if (!command.trim() || command.length > RTK_REWRITE_MAX_CHARS) return command;
+    if (getShellInfo().type !== 'bash') return command;
+    const rtkDir = getRtkBinaryDir();
+    if (!rtkDir) return command;
+    const prefix = getRtkInvocationPrefix(rtkDir);
+    if (!prefix) return command;
+    const rewritten = rtkRewrite(rtkBinaryPath(rtkDir), command);
+    return rewritten ? `${rtkFunctionPrelude(prefix)}${rewritten}` : command;
+}
+
+/** Defines `rtk` as Alma's binary for the rest of the command. */
+export function rtkFunctionPrelude(prefix: string): string {
+    return `rtk() { ${prefix}"$@"; }\n`;
+}
+
 /**
  * Check if a command was RTK-prefixed (used by toolResultCleaner to skip
  * redundant post-processing).
@@ -239,11 +326,11 @@ export function isRtkPrefixed(command: string): boolean {
  * tracking database. Null when RTK is off for this turn (remote workspace,
  * no binary, a non-bash shell); Go then never rewrites a command.
  */
-export function rtkNativeConfig(): { prefix: string; dbPath: string } | null {
+export function rtkNativeConfig(): { prefix: string; dbPath: string; binary: string } | null {
     if (getWorkspaceHostId() !== null || !rtkEnabled()) return null;
     if (getShellInfo().type !== 'bash') return null;
     const rtkDir = getRtkBinaryDir();
     if (!rtkDir) return null;
     const prefix = getRtkInvocationPrefix(rtkDir);
-    return prefix ? { prefix, dbPath: getRtkDbPath() } : null;
+    return prefix ? { prefix, dbPath: getRtkDbPath(), binary: rtkBinaryPath(rtkDir) } : null;
 }
