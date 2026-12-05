@@ -186,6 +186,29 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			}
 			hug = need <= gw-4
 		}
+		// Shared out, the tabs are even thirds while every label fits its
+		// third. When one does not, each tab starts from the room its
+		// picture, label and count need and the rest goes evenly: in
+		// thirds, a counted Alma and 远程桌面 lost their words in a sidebar
+		// with room for all three (Discord: Alex). Only too narrow for
+		// that, plain thirds without the words.
+		var bases [hdsSides]float32
+		fit := false
+		if !hug && gw > 0 {
+			sum, third, short := float32(0), (gw-4)/float32(n), false
+			for i, d := range segs {
+				bases[i] = hdsSegNeed(d.label, d.iconW(), d.badge)
+				sum += bases[i]
+				short = short || bases[i] > third
+			}
+			fit = short && sum <= gw-4
+			if fit {
+				extra := (gw - 4 - sum) / float32(n)
+				for i := range segs {
+					bases[i] += extra
+				}
+			}
+		}
 		rects := &a.hds.togRects
 		group.Children(func() {
 			// The segments sit over the thumb: absolute children paint
@@ -194,7 +217,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			ui.Box(c.Key("room")).FillWidth().Height(22.75)
 			tw := max((gw-4)/float32(n), 0)
 			tx, tW := thumbAt*tw, tw
-			if hug {
+			if hug || fit {
 				tx, tW = hdsThumbSpan(rects, n, thumbAt)
 			}
 			thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
@@ -212,7 +235,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 				thumb.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08)).
 					Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.06))
 			}
-			if hug && tW <= 0 { // the first frame, before the tabs are measured
+			if (hug || fit) && tW <= 0 { // the first frame, before the tabs are measured
 				thumb.Opacity(0)
 			}
 			thumb.Translate(tx, 0)
@@ -226,8 +249,13 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 					w := tw
 					if hug {
 						w = 0
+					} else if fit {
+						w = bases[i]
 					}
 					b := a.hdsSegment(c, p, side, d.side, d.key, d.label, d.icon, d.glyph, d.badge, w, hug)
+					if fit {
+						b.Grow(0).Shrink(0).Basis(w)
+					}
 					if hug && n == 2 {
 						// Two tabs (no Desktop tab yet, or Herdr off) share the
 						// row in halves, each from its left edge: hugging, they
@@ -302,10 +330,7 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 	if glyph != nil {
 		iw = 14
 	}
-	room := hdsSegRoom(label, iw)
-	if badge > 0 { // the count, a 4.875 gap and 3.25 either side of its figures
-		room += 4.875 + 6.5 + 6.5*float32(len(strconv.Itoa(badge)))
-	}
+	room := hdsSegNeed(label, iw, badge)
 	// Too narrow, the label goes (a count stays beside the picture).
 	bare := w > 0 && w < room
 	if bare {
@@ -398,6 +423,16 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		})
 	})
 	return b
+}
+
+// hdsSegNeed is hdsSegRoom with a count's room: a 4.875 gap and 3.25
+// either side of its figures.
+func hdsSegNeed(label string, iconW float32, badge int) float32 {
+	room := hdsSegRoom(label, iconW)
+	if badge > 0 {
+		room += 4.875 + 6.5 + 6.5*float32(len(strconv.Itoa(badge)))
+	}
+	return room
 }
 
 // hdsSegRoom is about the width a segment needs for its picture and label:

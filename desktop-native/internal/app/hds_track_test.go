@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -189,5 +190,54 @@ func TestHdsTwoTabsShareTheRow(t *testing.T) {
 		var buf bytes.Buffer
 		_ = png.Encode(&buf, tt.Image())
 		_ = os.WriteFile(filepath.Join(dir, "switcher-two-tabs.png"), buf.Bytes(), 0o644)
+	}
+}
+
+// With the capsule, a third too narrow for a tab's words (Alma with a
+// count, 远程桌面) used to drop them although the row had room for every
+// tab's words: the tabs then take the room each needs, and keep thirds
+// only while every label fits its third (Discord: Alex).
+func TestHdsSwitcherTrackKeepsWords(t *testing.T) {
+	segs := []hdsSegDef{
+		{hdsSideAlma, "Alma", "Alma", nil, nil, 2},
+		{hdsSideHerdr, "Herdr", "Herdr", nil, nil, 0},
+		{hdsSideScreen, "Desktop", "远程桌面", nil, hdsIMonitor, 0},
+	}
+	sum := float32(0)
+	short := false
+	for _, d := range segs {
+		need := hdsSegNeed(d.label, d.iconW(), d.badge)
+		sum += need
+		short = short || need > (232-4)/3
+	}
+	if !short || sum > 232-4 {
+		t.Fatalf("Alex's 232pt sidebar: short %v, sum %v; want a short third and room for all", short, sum)
+	}
+	for _, w := range []int{240, 300} {
+		t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+		a := New()
+		a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+		a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": true}}
+		a.navigate(a.hdsScreenPath())
+		tt := ui.NewTester(func(c *ui.Context) {
+			pl := a.palette(c)
+			ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+		}, w, 60)
+		for range 4 {
+			tt.Frame()
+		}
+		for _, s := range []string{"Alma", "Herdr", "Desktop"} {
+			// The tab's accessible name and its drawn label: a bare tab
+			// has the name only.
+			if got := len(tt.FindAll(s)); got < 2 {
+				t.Errorf("width %d: %s lost its label; texts %q", w, s, tt.Texts())
+			}
+		}
+		if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {
+			var buf bytes.Buffer
+			_ = png.Encode(&buf, tt.Image())
+			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switcher-track-words-%d.png", w)), buf.Bytes(), 0o644)
+		}
+		a.Close()
 	}
 }
