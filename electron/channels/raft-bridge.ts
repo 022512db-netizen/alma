@@ -325,11 +325,11 @@ export class RaftBridge {
         const userMessage = { role: 'user', parts: [{ type: 'text', text }] };
         if (this.pending.has(threadId)) {
             this.ws.send(JSON.stringify({ type: 'steer_generation', data: { threadId, model, userMessage, source: 'raft' } }));
-            this.reportStatus({ hookEventName: 'MessageReceived' });
+            this.reportStatus({ hookEventName: 'UserPromptSubmit' });
             return;
         }
         this.pending.set(threadId, { threadId, target, startedAt: Date.now() });
-        this.reportStatus({ hookEventName: 'MessageReceived' });
+        this.reportStatus({ hookEventName: 'UserPromptSubmit' });
         const dm = target.startsWith('dm:');
         const ephemeralContext = `[System: This message came from Raft (raft.build), where you are the agent @${this.agentName ?? 'alma'}${
             this.serverName ? ` on the server "${this.serverName}"` : ''

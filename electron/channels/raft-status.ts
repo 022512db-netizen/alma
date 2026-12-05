@@ -15,7 +15,7 @@ export interface RaftStatusReport {
     status: RaftAgentStatus;
     /** One line, shown beside the dot for working and error. */
     detail?: string;
-    /** Logged to the agent's activity log (MessageReceived, PreToolUse, Stop, …). */
+    /** Logged to the agent's activity log (UserPromptSubmit shows as Message Received; PreToolUse, Stop, …). */
     hookEventName?: string;
     toolName?: string;
 }

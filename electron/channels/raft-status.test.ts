@@ -34,7 +34,7 @@ describe('raft status', () => {
             return { ok: true, status: 200 };
         };
         const r = new RaftStatusReporter('https://api.raft.build/', 'sk_agent_x', fetchImpl);
-        r.report({ status: 'thinking', hookEventName: 'MessageReceived' });
+        r.report({ status: 'thinking', hookEventName: 'UserPromptSubmit' });
         r.report({ status: 'working', detail: 'Running Bash', hookEventName: 'PreToolUse', toolName: 'Bash' });
         r.report({ status: 'working', detail: 'Running Bash' }); // same status, no hook: dropped
         r.report({ status: 'online', hookEventName: 'Stop' });
