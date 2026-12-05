@@ -23,6 +23,7 @@ import { renderRepaintScreen } from './core-screen';
 import { looksLikeShellPrompt, shellQuestion } from './prompt';
 import {
     isPiAgent,
+    ompActivatedIn,
     piArgvSession,
     piResumes,
     piScreenShowsNewSession,
@@ -1228,7 +1229,23 @@ export class HerdrCoreSource {
             // nor back to the one it left: after a `/new` it has two begun
             // since it started. One that left a session moves only to one
             // begun after it.
-            const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
+            let hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
+            // An omp that took up a session (`/resume`, `--resume`) is in
+            // it, though it began before the one it was in: omp writes that
+            // it activated it. Alone in its folder, the session it last took
+            // up since it started is the one, and one begun before that it
+            // left (Discord: SayaGoodBye).
+            if (kind === 'omp' && alone && !left) {
+                const others = new Set(claimed);
+                if (had) others.delete(had);
+                const took = ompActivatedIn(this.home, p.cwd!, began - PI_START_SLACK_MS, others);
+                if (took && took.id !== had && (hadBegan === null || took.at > hadBegan)) {
+                    claimed.add(took.id);
+                    found.push({ address: p.pane_id, value: `${kind}:id:${took.id}` });
+                    continue;
+                }
+                if (took && took.id === had) hadBegan = Math.max(hadBegan ?? -Infinity, took.at);
+            }
             // Not its own: a session another pi here began as it started, and,
             // for a pi that has one, any it didn't begin as it started, since
             // with another pi in the folder a session begun later (a `/new`)

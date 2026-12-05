@@ -1543,6 +1543,69 @@ describe('HerdrCoreSource', () => {
         });
     });
 
+    describe('an omp that takes up another session (Discord: SayaGoodBye)', () => {
+        const sessions = () => path.join(dir, '.omp', 'agent', 'sessions', '--work-app--');
+        const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');
+        const fileOf = (at: number, id: string) => path.join(sessions(), `${stamp(at)}_${id}.jsonl`);
+        const write = (at: number, id: string, mtime = at) => {
+            fs.mkdirSync(sessions(), { recursive: true });
+            fs.writeFileSync(fileOf(at, id), '{"type":"session","version":3}\n');
+            fs.utimesSync(fileOf(at, id), mtime / 1000, mtime / 1000);
+        };
+        // What omp appends to a session as it opens it.
+        const activate = (began: number, id: string, at: number) => {
+            fs.appendFileSync(
+                fileOf(began, id),
+                JSON.stringify({ type: 'custom', customType: 'session_activation', id: `a${at}`, timestamp: new Date(at).toISOString() }) + '\n'
+            );
+            fs.utimesSync(fileOf(began, id), at / 1000, at / 1000);
+        };
+        const omp = (label: string, started: number, argv = ['omp']) => {
+            (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(4242, started);
+            core.terminals.set(
+                't1',
+                term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': `omp:id:${label}` }, foreground: { pid: 4242, name: 'omp', argv, cwd: '/work/app' } })
+            );
+            core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        };
+        const session = async () => (await source.snapshot()).panes[0]?.agent_session?.value ?? null;
+
+        it('follows /resume into an older session, and back', async () => {
+            const now = Date.now();
+            write(now - 86_400_000, 'older', now - 80_000_000);
+            write(now - 50_000, 'newer', now - 10_000);
+            omp('newer', now - 60_000);
+            expect(await session()).toBe('newer');
+            activate(now - 86_400_000, 'older', now - 5_000);
+            expect(await session()).toBe('older');
+            await vi.waitFor(() => expect(core.terminals.get('t1')?.labels?.['alma.session']).toBe('omp:id:older'));
+            // Not taken back to the one begun since it started.
+            core.terminals.get('t1')!.labels!['alma.session'] = 'omp:id:older';
+            expect(await session()).toBe('older');
+            activate(now - 50_000, 'newer', now - 1_000);
+            expect(await session()).toBe('newer');
+        });
+
+        it('follows `omp --resume` run again in the pane', async () => {
+            const now = Date.now();
+            write(now - 86_400_000, 'older', now - 80_000_000);
+            write(now - 600_000, 'last', now - 300_000);
+            omp('last', now - 3_000, ['omp', '--resume']);
+            expect(await session()).toBe('last');
+            activate(now - 86_400_000, 'older', now - 1_000);
+            expect(await session()).toBe('older');
+        });
+
+        it('is not moved by a session taken up before it started', async () => {
+            const now = Date.now();
+            write(now - 86_400_000, 'older', now - 80_000_000);
+            activate(now - 86_400_000, 'older', now - 120_000);
+            write(now - 50_000, 'newer', now - 10_000);
+            omp('newer', now - 60_000);
+            expect(await session()).toBe('newer');
+        });
+    });
+
     describe('two pis in one folder (X: Anthony25794594)', () => {
         const sessions = () => path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
         const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');

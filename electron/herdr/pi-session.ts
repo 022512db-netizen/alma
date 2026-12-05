@@ -195,6 +195,83 @@ export function piSessionWrittenAt(home: string, cwd: string, id: string, agent:
 }
 
 /**
+ * What each omp session file said of its last activation, read up to `size`.
+ * A file is read again only from where it was, as it grows.
+ */
+const ompActivations = new Map<string, { size: number; mtime: number; at: number | null }>();
+const OMP_ACTIVATION = '"customType":"session_activation"';
+const OMP_ACTIVATION_TAIL = 1024 * 1024;
+
+/**
+ * When omp last took up the session in `file`: it writes a
+ * `session_activation` entry as it opens one (`/resume`, `omp -c`,
+ * `omp --resume`), the session it then is in. Null when the file says
+ * none (an older omp) or is gone.
+ */
+export function ompActivatedAt(file: string): number | null {
+    let st: fs.Stats;
+    try {
+        st = fs.statSync(file);
+    } catch {
+        ompActivations.delete(file);
+        return null;
+    }
+    const seen = ompActivations.get(file);
+    if (seen && seen.size === st.size && seen.mtime === st.mtimeMs) return seen.at;
+    const grown = seen && st.size > seen.size;
+    // A line cut where the last read ended is read again whole.
+    const from = grown ? Math.max(0, seen.size - 1024) : Math.max(0, st.size - OMP_ACTIVATION_TAIL);
+    let at = grown ? seen.at : null;
+    try {
+        const fd = fs.openSync(file, 'r');
+        try {
+            const buf = Buffer.alloc(st.size - from);
+            const n = fs.readSync(fd, buf, 0, buf.length, from);
+            const lines = buf.subarray(0, n).toString('utf8').split('\n');
+            if (from > 0) lines.shift();
+            for (const line of lines) {
+                if (!line.includes(OMP_ACTIVATION)) continue;
+                try {
+                    const t = Date.parse((JSON.parse(line) as { timestamp?: string }).timestamp ?? '');
+                    if (Number.isFinite(t) && (at === null || t > at)) at = t;
+                } catch {
+                    // A line still being written.
+                }
+            }
+        } finally {
+            fs.closeSync(fd);
+        }
+    } catch {
+        return seen?.at ?? null;
+    }
+    ompActivations.set(file, { size: st.size, mtime: st.mtimeMs, at });
+    return at;
+}
+
+/**
+ * The omp session in `cwd`'s folder taken up last since `since`, of those
+ * not in `claimed`: an omp that `/resume`d an older session (or was run
+ * with `--resume`) is in it, though it began before the one it left
+ * (Discord: SayaGoodBye). Only files written to since are read.
+ */
+export function ompActivatedIn(home: string, cwd: string, since: number, claimed: Set<string | undefined>): { id: string; at: number } | null {
+    const dir = piSessionDir(home, cwd, 'omp');
+    let best: { id: string; at: number } | null = null;
+    for (const f of piSessionFiles(dir) ?? []) {
+        if (claimed.has(f.id)) continue;
+        const file = path.join(dir, f.name);
+        try {
+            if (fs.statSync(file).mtimeMs < since) continue;
+        } catch {
+            continue;
+        }
+        const at = ompActivatedAt(file);
+        if (at !== null && at >= since && (!best || at > best.at)) best = { id: f.id, at };
+    }
+    return best;
+}
+
+/**
  * Whether pi was run to take up an earlier session: `pi -c`, `pi -r`,
  * `pi --session <file>`, `--session-id`, `--fork`. A pi run without them
  * begins a new one, which it writes no file for until the first message.
