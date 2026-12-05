@@ -166,3 +166,20 @@ func (c *Client) BrOaClaudeQuotaGet(ctx context.Context) (BrOaClaudeQuota, error
 	err := c.do(ctx, http.MethodGet, "/api/claude-subscription/quota", nil, &q)
 	return q, err
 }
+
+// AgyUsageWindow is one row of `agy usage` (electron/agy-usage.ts).
+type AgyUsageWindow struct {
+	Group     string  `json:"group"`
+	Window    string  `json:"window"`
+	Remaining float64 `json:"remaining"`
+	ResetsAt  string  `json:"resetsAt,omitempty"`
+}
+
+// AgyUsage reads the Antigravity CLI's quota (Discord: GuanM).
+func (c *Client) AgyUsage(ctx context.Context) ([]AgyUsageWindow, error) {
+	var out struct {
+		Windows []AgyUsageWindow `json:"windows"`
+	}
+	err := c.do(ctx, http.MethodGet, "/api/acp/agy-usage", nil, &out)
+	return out.Windows, err
+}

@@ -2,6 +2,7 @@
 {"method":"POST","path":"/__alma_go/compact/summarize"},
 {"method":"POST","path":"/__alma_go/personal-host"},
 {"method":"POST","path":"/anthropic-proxy/:providerId/v1/messages"},
+{"method":"GET","path":"/api/acp/agy-usage"},
 {"method":"GET","path":"/api/activity-recorder/config"},
 {"method":"PUT","path":"/api/activity-recorder/config"},
 {"method":"GET","path":"/api/activity-recorder/digest"},

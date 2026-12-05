@@ -8798,6 +8798,7 @@ export class APIServer {
         this.app.delete('/api/claude-subscription/tokens', this.logoutClaudeSubscription.bind(this));
         this.app.get('/api/claude-subscription/profile', this.getClaudeSubscriptionProfile.bind(this));
         this.app.get('/api/claude-subscription/quota', this.getClaudeSubscriptionQuota.bind(this));
+        this.app.get('/api/acp/agy-usage', this.getAgyUsage.bind(this));
 
         // Skills routes
         this.app.get('/api/skills', this.getSkills.bind(this));
@@ -39689,6 +39690,15 @@ ${result.logs}
     private async getClaudeSubscriptionProfile(_req: express.Request, res: express.Response) {
         try {
             res.json(await claudeSubscriptionService.getUserProfile());
+        } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    private async getAgyUsage(_req: express.Request, res: express.Response) {
+        try {
+            const { readAgyUsage } = await import('./agy-usage');
+            res.json({ windows: await readAgyUsage() });
         } catch (error) {
             res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }

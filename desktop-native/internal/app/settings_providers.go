@@ -85,6 +85,7 @@ type provModelsErr struct{ msg, details string }
 
 // provState is the tab's state (pageState "providers").
 type provState struct {
+	agyQuota   agyQuotaState // agy_quota.go
 	asked      bool
 	loaded     bool
 	loadSeq    int
