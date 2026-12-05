@@ -6161,7 +6161,10 @@
             "button": "New tab",
             "terminal": "Terminal",
             "failed": "Couldn't open a new tab: {{error}}",
-            "elsewhere": "In another workspace"
+            "elsewhere": "In another workspace",
+            "title": "New chat",
+            "hintStart": "start",
+            "hintWorkspace": "workspace"
         },
         "sort": {
             "label": "Sort",

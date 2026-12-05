@@ -109,6 +109,8 @@ type hdsState struct {
 
 	// The sidebar.
 	hostMenu, moreMenu, newTabMenu bool
+	// nc is ⌘N's agent picker (hdnc_picker.go).
+	nc                             hdncState
 	hdm                            hdmState // Add / Manage computers (hdm_dialogs.go)
 	hostPres, morePres, newTabPres presence
 	hostAt, moreAt, newTabAt       ui.Rect

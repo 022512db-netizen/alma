@@ -6097,7 +6097,10 @@
             "button": "新規タブ",
             "terminal": "ターミナル",
             "failed": "新しいタブを開けませんでした：{{error}}",
-            "elsewhere": "ほかのワークスペース"
+            "elsewhere": "ほかのワークスペース",
+            "title": "新しいチャット",
+            "hintStart": "開始",
+            "hintWorkspace": "ワークスペース"
         },
         "sort": {
             "label": "並べ替え",

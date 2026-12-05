@@ -30,6 +30,7 @@ type hdNewTabHost struct {
 	shell  bool // the new tab's pane is in the snapshot
 	conns  map[*websocket.Conn]bool
 	method []string
+	params []map[string]any // each RPC's, beside method
 	delay  time.Duration // until the hub's snapshot shows the new tab
 	wide   bool          // the new shell at herdr-core's 200×120, with a right prompt
 }
@@ -86,6 +87,7 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			h.mu.Lock()
 			h.method = append(h.method, body.Method)
+			h.params = append(h.params, body.Params)
 			h.mu.Unlock()
 			id, _ := body.Params["pane_id"].(string)
 			switch body.Method {
