@@ -314,6 +314,9 @@ final class BubbleFilmView: UIView {
     static let gap: CGFloat = 6
     /// Shorter than this is a graze, and the bubble springs back.
     static let graze: CFTimeInterval = 0.045
+    /// A finger rolling across the film bursts every bubble whose middle
+    /// it passes this close to, however fast it goes.
+    static let core: CGFloat = radius * 0.6
     nonisolated static let levels = 8
 
     var sound: PopSound?
@@ -325,6 +328,8 @@ final class BubbleFilmView: UIView {
     private var sheet = CALayer()
     private var grid: (cols: Int, rows: Int) = (0, 0)
     private var held: [ObjectIdentifier: Int] = [:]
+    /// How close each finger has come to the middle of the bubble it holds.
+    private var nearest: [ObjectIdentifier: CGFloat] = [:]
     private var link: CADisplayLink?
     private var art: BubbleArt?
     private let press = UIImpactFeedbackGenerator(style: .soft)
@@ -540,13 +545,42 @@ final class BubbleFilmView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             let key = ObjectIdentifier(t)
-            let under = index(at: t.location(in: self))
-            if let cur = held[key] {
-                if under == cur { continue }
-                release(key, burst: false)
+            let from = t.previousLocation(in: self), p = t.location(in: self)
+            // A quick finger skips past whole bubbles between two samples:
+            // each one it rolled over bursts, in the order it crossed them.
+            var rolled: [(i: Int, along: CGFloat)] = []
+            for i in bubbles.indices where !bubbles[i].popped && held[key] != i {
+                let c = bubbles[i].center
+                guard hypot(c.x - p.x, c.y - p.y) > Self.radius + 3 else { continue }
+                let (d, along) = Self.distance(c, from, p)
+                if d <= Self.core { rolled.append((i, along)) }
             }
-            if under != nil { take(t, at: t.location(in: self)) }
+            for r in rolled.sorted(by: { $0.along < $1.along }) { pop(r.i) }
+
+            let under = index(at: p)
+            if let cur = held[key] {
+                let near = min(nearest[key] ?? .infinity, Self.distance(bubbles[cur].center, from, p).d)
+                nearest[key] = near
+                if under == cur { continue }
+                if near <= Self.core {
+                    // Rolled over its middle: it gives as the finger leaves.
+                    held.removeValue(forKey: key)
+                    nearest.removeValue(forKey: key)
+                    pop(cur)
+                } else {
+                    release(key, burst: false)
+                }
+            }
+            if under != nil { take(t, at: p) }
         }
+    }
+
+    /// How far `c` is from the segment `a`–`b`, and where along it (0...1)
+    /// it comes nearest.
+    private static func distance(_ c: CGPoint, _ a: CGPoint, _ b: CGPoint) -> (d: CGFloat, along: CGFloat) {
+        let dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy
+        let along = len2 > 0 ? max(0, min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / len2)) : 0
+        return (hypot(a.x + along * dx - c.x, a.y + along * dy - c.y), along)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -560,6 +594,7 @@ final class BubbleFilmView: UIView {
     private func take(_ t: UITouch, at p: CGPoint) {
         guard let i = index(at: p), bubbles[i].pressedAt == nil else { return }
         held[ObjectIdentifier(t)] = i
+        nearest[ObjectIdentifier(t)] = hypot(bubbles[i].center.x - p.x, bubbles[i].center.y - p.y)
         bubbles[i].pressedAt = CACurrentMediaTime()
         bubbles[i].need = .random(in: 0.08...0.26)
         press.impactOccurred(intensity: 0.35)
@@ -570,6 +605,7 @@ final class BubbleFilmView: UIView {
 
     @discardableResult
     private func release(_ key: ObjectIdentifier, burst popIt: Bool) -> Bool {
+        nearest.removeValue(forKey: key)
         guard let i = held.removeValue(forKey: key), i < bubbles.count, let at = bubbles[i].pressedAt else { return false }
         bubbles[i].pressedAt = nil
         if popIt && CACurrentMediaTime() - at >= Self.graze {

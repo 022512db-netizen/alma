@@ -69,6 +69,8 @@ internal object BubbleFilmState {
     const val GAP = 6f
     /** Shorter than this is a graze, and the bubble springs back (ms). */
     const val GRAZE = 45L
+    /** A finger rolling across the film bursts every bubble whose middle it passes this close to (dp), however fast it goes. */
+    const val CORE = RADIUS * 0.6f
     const val LEVELS = 8
     const val SAVED_KEY = "agentGames.bubbles.sheet"
     const val TOTAL_KEY = "bubbleWrap.total"
@@ -136,6 +138,8 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
     var running by remember { mutableStateOf(false) }
     var refilling by remember { mutableStateOf(false) }
     val held = remember { HashMap<PointerId, Int>() }
+    // How close each finger has come to the middle of the bubble it holds (dp).
+    val nearest = remember { HashMap<PointerId, Float>() }
 
     LaunchedEffect(dark, density) {
         art = BubbleArt.cached(dark, density) ?: withContext(Dispatchers.Default) { BubbleArt.make(dark, density) }
@@ -236,6 +240,7 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
         val i = index(s, p) ?: return
         if (s.pressedAt[i] >= 0) return
         held[id] = i
+        nearest[id] = hypot(s.cx[i] - p.x / density, s.cy[i] - p.y / density)
         s.pressedAt[i] = now
         s.need[i] = Random.nextLong(80, 261)
         Haptics.impact(Haptics.Impact.Soft)
@@ -243,6 +248,7 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
     }
 
     fun release(id: PointerId, burst: Boolean, now: Long) {
+        nearest.remove(id)
         val s = sheet ?: return
         val i = held.remove(id) ?: return
         if (i >= s.n) return
@@ -250,6 +256,44 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
         if (at < 0) return
         s.pressedAt[i] = -1
         if (burst && now - at >= BubbleFilmState.GRAZE) pop(s, i) else animate()
+    }
+
+    // A finger moving from `from` to `to` (px).
+    fun roll(s: Sheet, id: PointerId, from: Offset, to: Offset, now: Long) {
+        val ax = from.x / density; val ay = from.y / density
+        val bx = to.x / density; val by = to.y / density
+        // How far (cx, cy) is from the segment, and where along it (0..1) it comes nearest.
+        fun distance(cx: Float, cy: Float): Pair<Float, Float> {
+            val dx = bx - ax; val dy = by - ay; val len2 = dx * dx + dy * dy
+            val along = if (len2 > 0) ((cx - ax) * dx + (cy - ay) * dy).div(len2).coerceIn(0f, 1f) else 0f
+            return hypot(ax + along * dx - cx, ay + along * dy - cy) to along
+        }
+        // A quick finger skips past whole bubbles between two events:
+        // each one it rolled over bursts, in the order it crossed them.
+        val rolled = ArrayList<Pair<Int, Float>>()
+        for (i in 0 until s.n) {
+            if (s.popped[i] || held[id] == i) continue
+            if (hypot(s.cx[i] - bx, s.cy[i] - by) <= BubbleFilmState.RADIUS + 3) continue
+            val (d, along) = distance(s.cx[i], s.cy[i])
+            if (d <= BubbleFilmState.CORE) rolled += i to along
+        }
+        for ((i, _) in rolled.sortedBy { it.second }) pop(s, i)
+
+        val under = index(s, to)
+        val cur = held[id]
+        if (cur != null && cur < s.n) {
+            val near = min(nearest[id] ?: Float.MAX_VALUE, distance(s.cx[cur], s.cy[cur]).first)
+            nearest[id] = near
+            if (under == cur) return
+            if (near <= BubbleFilmState.CORE) {
+                // Rolled over its middle: it gives as the finger leaves.
+                held.remove(id); nearest.remove(id)
+                pop(s, cur)
+            } else {
+                release(id, burst = false, now = now)
+            }
+        }
+        if (under != null && held[id] == null) take(id, to, now)
     }
 
     // A size the sheet fits: the saved one if it's the same grid.
@@ -296,12 +340,7 @@ internal fun BubbleFilm(fresh: Int, sound: PopSound, onCount: (Int, Int) -> Unit
                                 c.pressed && !c.previousPressed -> take(c.id, c.position, now)
                                 c.pressed -> {
                                     val s = sheet
-                                    if (s != null) {
-                                        val under = index(s, c.position)
-                                        val cur = held[c.id]
-                                        if (cur != null && under != cur) release(c.id, burst = false, now = now)
-                                        if (under != null && held[c.id] == null) take(c.id, c.position, now)
-                                    }
+                                    if (s != null) roll(s, c.id, c.previousPosition, c.position, now)
                                 }
                                 !c.pressed && c.previousPressed -> release(c.id, burst = true, now = now)
                             }

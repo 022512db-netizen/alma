@@ -56,6 +56,19 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertTrue(film.exists, "rolling a finger down the film pulled the sheet down")
         XCTAssertGreaterThan(popped(app), 2, "rolling across popped nothing")
 
+        // A quick swipe across: a row bursts, though the finger never
+        // stops on any one bubble. Three passes 12pt apart, so one of them
+        // runs along a row's middles whatever the grid.
+        let before = popped(app)
+        for dy in [0.30, 0.33, 0.36] {
+            let left = film.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: dy))
+            let right = film.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: dy))
+            left.press(forDuration: 0.02, thenDragTo: right, withVelocity: 2000, thenHoldForDuration: 0)
+        }
+        sleep(1)
+        shot("swiped")
+        XCTAssertGreaterThanOrEqual(popped(app) - before, 4, "a quick swipe across didn't burst a row")
+
         close.tap()
         XCTAssertTrue(film.waitForNonExistence(timeout: 5), "Close didn't put it away")
         // The hint is used for this turn.
