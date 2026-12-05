@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { folderFromInput, listFolders, makeFolder, paneFilePath, windowsDrives, withTypedFolder, wslHostFolder } from './files';
+import { folderFromInput, listFolders, makeFolder, paneFilePath, windowsDrives, withTypedFolder, wslGuestFolder, wslHostFolder } from './files';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-files-')));
 const root = path.join(base, 'project');
@@ -125,6 +125,15 @@ describe('WSL folders on Windows (Discord: -。-)', () => {
         expect(wslHostFolder('C:\\work', ['Ubuntu'], isDir)).toBeNull();
         expect(wslHostFolder('\\\\server\\share', ['Ubuntu'], isDir)).toBeNull();
         expect(wslHostFolder('//server/share', ['Ubuntu'], isDir)).toBeNull();
+    });
+
+    it('tells the distro and its folder from a WSL folder as Windows names it (Discord: jym)', () => {
+        expect(wslGuestFolder('\\\\wsl.localhost\\Ubuntu-24.04\\home\\u\\app\\')).toEqual({ distro: 'Ubuntu-24.04', posix: '/home/u/app' });
+        expect(wslGuestFolder('//wsl$/Debian/srv')).toEqual({ distro: 'Debian', posix: '/srv' });
+        expect(wslGuestFolder('\\\\WSL.LOCALHOST\\Ubuntu')).toEqual({ distro: 'Ubuntu', posix: '/' });
+        expect(wslGuestFolder('\\\\server\\share')).toBeNull();
+        expect(wslGuestFolder('C:\\work')).toBeNull();
+        expect(wslGuestFolder('/home/u')).toBeNull();
     });
 
     it('opens a new workspace or tab typed as a WSL folder there, not as C:\\home', () => {

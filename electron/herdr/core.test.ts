@@ -266,6 +266,9 @@ class FakeCore {
     onTyped: ((data: string) => void) | null = null;
     features: string[] = [];
     ansi = { text: '', complete: true };
+    /** The machines added, and what adding one answers (an error kind, or null to add it). */
+    machines: { name: string; target: string }[] = [];
+    machineAddFails: string | null = null;
     private server: net.Server;
     private next = 1;
 
@@ -374,8 +377,18 @@ class FakeCore {
             case 'terminal.keys':
             case 'terminal.kill':
                 return t ? ok({}) : fail('not_found');
+            case 'machine.list':
+                return ok({ machines: this.machines });
+            case 'machine.add': {
+                if (this.machineAddFails) return fail(this.machineAddFails);
+                const m = { name: String(req.params.name), target: String(req.params.via) };
+                this.machines.push(m);
+                return ok(m);
+            }
             case 'terminal.run': {
-                const address = `t${this.next++}`;
+                const on = req.params.on ? String(req.params.on) : null;
+                if (on && !this.machines.some(m => m.name === on)) return fail('machine_unknown');
+                const address = `${on ? `${on}/` : ''}t${this.next++}`;
                 this.terminals.set(address, term(address, { cwd: String(req.params.cwd), labels: req.params.labels as Record<string, string> }));
                 return ok(this.terminals.get(address));
             }
@@ -1952,6 +1965,36 @@ describe('HerdrCoreSource', () => {
         );
         await expect(source.call('agent.prompt', { target: 'hc:t1', text: 'fix the bug' }, 1_000)).rejects.toMatchObject({ code: 'agent_blocked' });
         expect(core.calls.some(c => c.method === 'terminal.send')).toBe(false);
+    });
+
+    it('opens a tab in a WSL folder on Windows as a shell in that distro, through its own hc (Discord: jym)', async () => {
+        const win = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+            platform: 'win32',
+        });
+        const ws = (await win.call('workspace.create', { label: 'App', cwd: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\u\\app' }, 5_000)) as {
+            workspace: { workspace_id: string };
+        };
+        await win.call('tab.create', { workspace_id: ws.workspace.workspace_id }, 5_000);
+        expect(core.calls.filter(c => c.method === 'machine.add').map(c => c.params)).toEqual([{ name: 'wsl-ubuntu-24-04', via: 'wsl.exe -d Ubuntu-24.04 -e sh -c' }]);
+        const runs = core.calls.filter(c => c.method === 'terminal.run').map(c => [c.params.on, c.params.cwd]);
+        expect(runs).toEqual([
+            ['wsl-ubuntu-24-04', '/home/u/app'],
+            ['wsl-ubuntu-24-04', '/home/u/app'],
+        ]);
+        expect([...core.terminals.keys()]).toEqual(['wsl-ubuntu-24-04/t1', 'wsl-ubuntu-24-04/t2']);
+
+        // A distro with no hc in it: a Windows shell in the folder, as before.
+        core.machineAddFails = 'hc_missing';
+        await win.call('workspace.create', { cwd: '\\\\wsl$\\Debian\\srv' }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ cwd: '\\\\wsl$\\Debian\\srv' });
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params.on).toBeUndefined();
+
+        // Not on Windows, a path is never taken for a WSL one.
+        await source.call('workspace.create', { cwd: '/home/u/app' }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ cwd: '/home/u/app' });
     });
 
     it('opens workspaces and tabs in the window doc, and edits it', async () => {

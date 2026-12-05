@@ -97,6 +97,17 @@ export function wslHostFolder(posix: string, distros: string[], isDir: (p: strin
     return null;
 }
 
+/**
+ * Windows: which distro a WSL folder as Windows names it is in, and the
+ * folder there: \\wsl.localhost\Ubuntu\home\u\app is /home/u/app in
+ * Ubuntu. null for any other path.
+ */
+export function wslGuestFolder(p: string): { distro: string; posix: string } | null {
+    const m = /^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]([^\\/]+)(?:[\\/](.*))?$/i.exec(p);
+    if (!m) return null;
+    return { distro: m[1], posix: '/' + (m[2] ?? '').split(/[\\/]+/).filter(Boolean).join('/') };
+}
+
 let distrosSeen: { at: number; names: string[] } | null = null;
 
 /** This Windows computer's WSL distros, the default first; asked again after a minute. */

@@ -7,6 +7,7 @@ import path from 'path';
 import { HerdrRpcError, ipcPath, socketPresent } from './client';
 import { CodexSessionFinder, type CodexProcess, type CodexSessionMiss } from './codex-session';
 import { RemoteMachine, machineOf, type MachineExec } from './core-machine';
+import { wslGuestFolder } from './files';
 import type { HerdrCoreClient } from './core-client';
 import {
     SPACE_LABEL,
@@ -1593,7 +1594,19 @@ export class HerdrCoreSource {
 
     /** A shell in a new tab of `spaceId`, put in the window the way Herdr.app would. */
     private async openShell(spaceId: string, cwd: string): Promise<string> {
-        const run = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels: { [SPACE_LABEL]: spaceId } }, 15_000)) as CoreTerminal;
+        const labels = { [SPACE_LABEL]: spaceId };
+        const guest = this.shellHidesChildren ? wslGuestFolder(cwd) : null;
+        const on = guest ? await this.wslMachine(guest.distro) : null;
+        let run: CoreTerminal | null = null;
+        if (guest && on) {
+            run = (await this.client
+                .call('terminal.run', { argv: [], cwd: guest.posix, keep: true, labels, on }, 30_000)
+                .catch(() => {
+                    this.wslMachines.delete(guest.distro);
+                    return null;
+                })) as CoreTerminal | null;
+        }
+        run ??= (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels }, 15_000)) as CoreTerminal;
         if (!(await this.appRunning())) {
             await this.editLayout(spaces => {
                 const space = spaces.find(s => s.id === spaceId);
@@ -1610,6 +1623,42 @@ export class HerdrCoreSource {
             });
         }
         return run.address;
+    }
+
+    private wslMachines = new Map<string, { at: number; name: Promise<string | null> }>();
+
+    /**
+     * Windows: a WSL distro as one of hc's machines (`wsl-ubuntu`), reached
+     * with `wsl.exe -d <distro> -e sh -c`, so a tab in a folder inside WSL is
+     * a Linux shell there. Opened as a Windows shell on \\wsl.localhost, it
+     * ran the Windows agent, and one started with `wsl` in it was a process
+     * Windows' hc can't see into, so Alma never knew an agent was there
+     * (Discord: jym). The hc inside the distro sees its agents as on any
+     * Linux. null when the distro has no hc, or this hc can't reach
+     * machines that way (before 0.1.23); asked again after a minute.
+     */
+    private wslMachine(distro: string): Promise<string | null> {
+        if (!/^[\w.-]+$/.test(distro)) return Promise.resolve(null);
+        const seen = this.wslMachines.get(distro);
+        if (seen && Date.now() - seen.at < 60_000) return seen.name;
+        const via = `wsl.exe -d ${distro} -e sh -c`;
+        const listed = async () =>
+            ((await this.client.call('machine.list', {}, 5_000)) as { machines?: { name: string; target?: string }[] }).machines?.find(m => m.target === via)?.name ?? null;
+        const name = (async () => {
+            const have = await listed().catch(() => null);
+            if (have) return have;
+            const added = (await this.client
+                .call('machine.add', { name: `wsl-${distro.toLowerCase().replace(/[^\w-]+/g, '-')}`, via }, 60_000)
+                .catch(() => null)) as { name?: string } | null;
+            return added?.name ?? (await listed().catch(() => null));
+        })();
+        const entry = { at: Date.now(), name };
+        this.wslMachines.set(distro, entry);
+        // Found, it is kept until a run on it fails.
+        void name.then(n => {
+            if (n) entry.at = Infinity;
+        });
+        return name;
     }
 
     /** Ends the terminals and, with Herdr.app closed, takes them out of the window too. */
