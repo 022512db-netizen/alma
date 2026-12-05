@@ -18,10 +18,10 @@ package herdr
 
 import (
 	"context"
-	_ "embed"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -794,7 +794,42 @@ func (m *RemoteHosts) isScreenPage(path string) bool {
 	return g != nil && g[3] == "/screen" && subtle.ConstantTimeCompare([]byte(g[1]), []byte(m.token)) == 1
 }
 
+// fromThisComputer: the proxy listens on 127.0.0.1 only, and a request must
+// say so itself too (Discord: Alex). A Host other than loopback is a page on
+// another name rebinding to it or a reverse proxy publishing it, and a
+// forwarding header means something relayed the request here from elsewhere;
+// either way the screens, terminals and API behind the token stay on this
+// computer, never reachable from the internet through a proxy.
+func fromThisComputer(r *http.Request) bool {
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !net.ParseIP(ip).IsLoopback() {
+		return false
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if !strings.EqualFold(host, "localhost") {
+		if hip := net.ParseIP(host); hip == nil || !hip.IsLoopback() {
+			return false
+		}
+	}
+	for _, k := range rmtForwardHeaders {
+		if r.Header.Get(k) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+var rmtForwardHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Cf-Connecting-Ip", "True-Client-Ip", "Fastly-Client-Ip", "Via"}
+
 func (m *RemoteHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !fromThisComputer(r) {
+		rmtJSONError(w, http.StatusForbidden, "forbidden", "only this computer may use this address")
+		return
+	}
 	full := r.URL.EscapedPath()
 	if r.URL.RawQuery != "" {
 		full += "?" + r.URL.RawQuery
