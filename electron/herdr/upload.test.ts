@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { appendUploadPart, uploadName } from './index';
+import { appendUploadPart, pruneUploads, UPLOAD_KEEP_MS, uploadName } from './index';
 
 describe('uploadName', () => {
     it('keeps a plain name', () => {
@@ -47,5 +47,30 @@ describe('appendUploadPart', () => {
     it('refuses an id that could leave the folder', () => {
         expect(appendUploadPart(dataDir(), '../../evil', 0, Buffer.from('x'))).toMatchObject({ status: 400 });
         expect(appendUploadPart(dataDir(), 'abcdefgh', -1, Buffer.from('x'))).toMatchObject({ status: 400 });
+    });
+});
+
+describe('pruneUploads', () => {
+    it('takes away what the phone sent two weeks ago, keeps the rest', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-upload-'));
+        const up = path.join(dir, 'uploads');
+        const now = Date.now();
+        const old = new Date(now - UPLOAD_KEEP_MS - 60_000);
+        fs.mkdirSync(path.join(up, '20261101-000000-aaaaaaaa'), { recursive: true });
+        fs.writeFileSync(path.join(up, '20261101-000000-aaaaaaaa', 'a.pdf'), 'x');
+        fs.utimesSync(path.join(up, '20261101-000000-aaaaaaaa'), old, old);
+        fs.writeFileSync(path.join(up, '20261101-000000-bbbbbbbb.png'), 'x');
+        fs.utimesSync(path.join(up, '20261101-000000-bbbbbbbb.png'), old, old);
+        fs.writeFileSync(path.join(up, '20261205-000000-cccccccc.png'), 'x');
+        fs.mkdirSync(path.join(up, '.partial'));
+        fs.utimesSync(path.join(up, '.partial'), old, old);
+        expect(pruneUploads(dir, now, true)).toBe(2);
+        expect(fs.readdirSync(up).sort()).toEqual(['.partial', '20261205-000000-cccccccc.png']);
+        // Once an hour.
+        fs.writeFileSync(path.join(up, 'd.png'), 'x');
+        fs.utimesSync(path.join(up, 'd.png'), old, old);
+        expect(pruneUploads(dir, now + 60_000)).toBe(0);
+        expect(pruneUploads(dir, now + 3_700_000)).toBe(1);
+        expect(pruneUploads(path.join(dir, 'none'), now, true)).toBe(0);
     });
 });

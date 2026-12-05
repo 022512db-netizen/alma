@@ -287,3 +287,39 @@ func TestStatMs(t *testing.T) {
 		}
 	}
 }
+
+// pruneUploads: the phone's files go two weeks on (Discord: yukiho).
+func TestPruneUploads(t *testing.T) {
+	data := t.TempDir()
+	up := filepath.Join(data, "uploads")
+	now := time.Now()
+	old := now.Add(-uploadKeep - time.Minute)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(up, "20261101-000000-aaaaaaaa"), 0o700))
+	must(os.WriteFile(filepath.Join(up, "20261101-000000-aaaaaaaa", "a.pdf"), []byte("x"), 0o600))
+	must(os.Chtimes(filepath.Join(up, "20261101-000000-aaaaaaaa"), old, old))
+	must(os.WriteFile(filepath.Join(up, "20261101-000000-bbbbbbbb.png"), []byte("x"), 0o600))
+	must(os.Chtimes(filepath.Join(up, "20261101-000000-bbbbbbbb.png"), old, old))
+	must(os.WriteFile(filepath.Join(up, "20261205-000000-cccccccc.png"), []byte("x"), 0o600))
+	must(os.Mkdir(filepath.Join(up, ".partial"), 0o700))
+	must(os.Chtimes(filepath.Join(up, ".partial"), old, old))
+	if n := pruneUploads(data, now); n != 2 {
+		t.Fatal(n)
+	}
+	es, _ := os.ReadDir(up)
+	var names []string
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	if strings.Join(names, ",") != ".partial,20261205-000000-cccccccc.png" {
+		t.Fatal(names)
+	}
+	if n := pruneUploads(filepath.Join(data, "none"), now); n != 0 {
+		t.Fatal(n)
+	}
+}

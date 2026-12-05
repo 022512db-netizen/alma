@@ -185,6 +185,42 @@ export function appendUploadPart(
     return { file, size: size + body.length };
 }
 
+/** How long a file from the phone is kept for the agent it went to. */
+export const UPLOAD_KEEP_MS = 14 * 86_400_000;
+let uploadsPrunedAt = 0;
+
+/**
+ * Takes away what the phone sent more than UPLOAD_KEEP_MS ago: each image
+ * or file there is read by the agent when it is sent, and they otherwise
+ * piled up for good (Discord: yukiho). `.partial` keeps its own day.
+ * At most once an hour, unless `force`.
+ */
+export function pruneUploads(dataDir: string, now = Date.now(), force = false): number {
+    if (!force && now - uploadsPrunedAt < 3_600_000) return 0;
+    uploadsPrunedAt = now;
+    const dir = path.join(dataDir, 'uploads');
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir);
+    } catch {
+        return 0;
+    }
+    let removed = 0;
+    for (const name of names) {
+        if (name === '.partial') continue;
+        const p = path.join(dir, name);
+        try {
+            if (now - fs.lstatSync(p).mtimeMs > UPLOAD_KEEP_MS) {
+                fs.rmSync(p, { recursive: true, force: true });
+                removed++;
+            }
+        } catch {
+            /* gone already */
+        }
+    }
+    return removed;
+}
+
 /**
  * Where `alma herdr put` leaves a file it got whole (`file`, removed after):
  * in the pane's folder, or `to` (absolute, `~/...`, or from the pane's
@@ -3804,6 +3840,11 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // parts (`?upload=<id>&offset=<n>`, the last with `&done=1`); each part
     // before the last answers with the bytes held so far.
     app.post('/api/herdr/upload', express.raw({ type: () => true, limit: '30mb' }), (req: Request, res: Response) => {
+        try {
+            pruneUploads(options.dataDir);
+        } catch {
+            /* best effort */
+        }
         const name = uploadName(req.query.name);
         if (req.query.upload !== undefined) {
             if (!name) return res.status(400).send('a file in parts needs a name');

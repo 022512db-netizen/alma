@@ -44,6 +44,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -89,6 +90,8 @@ type Service struct {
 	b88State
 	prs  prCache   // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
 	sent sentState // GET /api/herdr/sent (sent.go)
+	// uploadsPruned is when pruneUploads last ran (unix ms).
+	uploadsPruned atomic.Int64
 
 	now    func() time.Time       // tests
 	launch func(url string) error // tests: open-url's system opener
@@ -443,6 +446,10 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return httpx.ErrDefer
 	}
 	data := s.dir()
+	if now := s.clock(); now.UnixMilli()-s.uploadsPruned.Load() >= 3_600_000 {
+		s.uploadsPruned.Store(now.UnixMilli())
+		pruneUploads(data, now)
+	}
 	if id, parts := q["upload"]; parts {
 		if name == "" {
 			text(w, r, http.StatusBadRequest, "a file in parts needs a name")
@@ -519,6 +526,33 @@ func pathAnswer(w http.ResponseWriter, r *http.Request, file string) error {
 	o.Set("path", file)
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
+}
+
+// uploadKeep is UPLOAD_KEEP_MS in electron/herdr/index.ts.
+const uploadKeep = 14 * 24 * time.Hour
+
+// pruneUploads is pruneUploads in electron/herdr/index.ts (its hourly gate
+// in upload): what the phone sent more than uploadKeep ago goes, so the
+// folder doesn't grow for good (Discord: yukiho); .partial keeps its own day.
+func pruneUploads(data string, now time.Time) int {
+	dir := filepath.Join(data, "uploads")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, e := range entries {
+		if e.Name() == ".partial" {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if st, err := os.Lstat(p); err == nil && now.Sub(st.ModTime()) > uploadKeep {
+			if os.RemoveAll(p) == nil {
+				removed++
+			}
+		}
+	}
+	return removed
 }
 
 // appendPart is appendUploadPart in electron/herdr/index.ts: status != 0
