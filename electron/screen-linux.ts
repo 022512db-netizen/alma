@@ -646,7 +646,7 @@ export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxSc
 }
 
 /** What the phone is told while the session sits behind its lock screen. */
-export const LINUX_LOCKED_MESSAGE = "This computer is showing its lock screen, which can't be seen or controlled remotely. Unlock it at the computer";
+export const LINUX_LOCKED_MESSAGE = "This computer is showing its lock screen, which can't be shown here. Type the password and press Return to unlock it";
 
 /**
  * Whether this session is behind its lock screen. KDE's and GNOME's

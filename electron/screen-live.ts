@@ -603,6 +603,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ...(process.platform === 'darwin' && !ownGrabs && helper ? { mediaKeys: true } : {}),
             ...(phoneError ? { phoneDisplayError: phoneError } : {}),
             ...(ownGrabs ? { unlockAtComputer: lockedAtComputer !== null } : {}),
+            // Linux's lock screen can't be captured, but keys still reach it:
+            // the password typed blind unlocks it (Discord: tangcuyu).
+            ...(ownGrabs && process.platform === 'linux' && lockedAtComputer !== null ? { typeToUnlock: true } : {}),
             ...(lockedAtComputer ? { error: lockedAtComputer } : {}),
             ...extra,
         });

@@ -201,7 +201,7 @@ internal fun screenNotice(live: ScreenLiveModel): String? = when {
 internal fun screenStatusText(live: ScreenLiveModel, linkDetail: Boolean, notice: String?): String {
     if (!live.connected) return live.lastError ?: "Connecting…"
     if (!live.bound) return live.lastError ?: "No display"
-    if (live.unlockAtComputer) return "Locked — unlock it at the computer"
+    if (live.unlockAtComputer) return if (live.typeToUnlock) "Locked — type the password to unlock" else "Locked — unlock it at the computer"
     if (notice != null) return notice
     return live.pictureStatus(linkDetail)
 }
@@ -322,7 +322,7 @@ private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Bo
         }
         // Windows' lock screen: say so and wait, no Try Again to spin on.
         live.connected && live.unlockAtComputer && !live.hasPicture -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
-            ContentUnavailable("The computer is locked", "lock.fill", SCREEN_UNLOCK_AT_COMPUTER)
+            ContentUnavailable("The computer is locked", "lock.fill", live.unlockHint)
         }
         live.connected && !live.bound && err != null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
             ContentUnavailable("Screen unavailable", "display.trianglebadge.exclamationmark", err)

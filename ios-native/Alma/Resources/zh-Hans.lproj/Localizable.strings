@@ -1595,6 +1595,8 @@
 "Your Messages" = "你发的消息";
 "Unlock it at the computer. The screen comes back here by itself." = "请在电脑上解锁，解锁后画面会自动回来。";
 "Locked — unlock it at the computer" = "已锁屏，请在电脑上解锁";
+"The lock screen can't be shown here. Type the password on the keyboard and press Return; the screen comes back by itself." = "锁屏画面无法显示，可以直接用下方键盘盲输密码并回车解锁，画面会自动回来。";
+"Locked — type the password to unlock" = "已锁屏，可盲输密码解锁";
 "Restless? Pop some bubbles" = "等得焦躁了吗？捏泡泡吧";
 "Bubble Wrap" = "捏泡泡";
 "New Sheet" = "换一张";

@@ -417,6 +417,12 @@ final class ScreenLiveModel: Identifiable {
     /// (X: @LinChristi58144).
     private(set) var unlockAtComputer = false
     static let unlockAtComputerText = String(localized: "Unlock it at the computer. The screen comes back here by itself.")
+    /// A Linux computer's lock screen can't be shown, but it takes keys: the
+    /// password typed blind on the keyboard here unlocks it (Discord: tangcuyu).
+    private(set) var typeToUnlock = false
+    static let typeToUnlockText = String(localized: "The lock screen can't be shown here. Type the password on the keyboard and press Return; the screen comes back by itself.")
+    var unlockHint: String { typeToUnlock ? Self.typeToUnlockText : Self.unlockAtComputerText }
+    var unlockStatus: String { typeToUnlock ? String(localized: "Locked — type the password to unlock") : String(localized: "Locked — unlock it at the computer") }
     private(set) var unlockState: ScreenUnlockState = .idle
     @ObservationIgnored private var rememberPending: String?
     @ObservationIgnored private var autoAttempt = false
@@ -1186,6 +1192,7 @@ final class ScreenLiveModel: Identifiable {
         guard socketLoop == nil, let backend else { return }
         lastError = nil
         unlockAtComputer = false
+        typeToUnlock = false
         socketLoop = Task { [weak self] in
             var attempt = 0
             while !Task.isCancelled {
@@ -1620,6 +1627,7 @@ final class ScreenLiveModel: Identifiable {
             if let m = json["mode"]?.string { mode = m }
             setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
             unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?? false)
+            typeToUnlock = unlockAtComputer && (json["typeToUnlock"]?.bool ?? false)
             windowsSupported = json["windows"]?.bool ?? false
             windowOrbSupported = json["windowOrb"]?.bool ?? (DevFlags.screenWindows != "")
             windowCloseKind = json["windowClose"]?.string ?? DevFlags.screenWindowClose
@@ -1649,7 +1657,7 @@ final class ScreenLiveModel: Identifiable {
         case "frame":
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
             if !bound { bound = true; requestRTC() }
-            if unlockAtComputer { unlockAtComputer = false }
+            if unlockAtComputer { unlockAtComputer = false; typeToUnlock = false }
             enqueue(data, seq: json["seq"]?.double.map { Int($0) })
         case "viewport":
             if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {

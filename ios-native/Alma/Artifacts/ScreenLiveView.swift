@@ -53,7 +53,7 @@ struct ScreenLiveView: View {
                     ScreenUnlockCard(live: live)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else if live.unlockAtComputer, live.connected, live.hasPicture {
-                    ScreenUnlockAtComputerCard()
+                    ScreenUnlockAtComputerCard(hint: live.unlockHint)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else if live.mouseHintShown, live.hasPicture {
                     ScreenMouseHint(live: live)
@@ -265,7 +265,7 @@ struct ScreenLiveView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? String(localized: "Connecting…") }
         guard live.bound else { return live.lastError ?? String(localized: "No display") }
-        if live.unlockAtComputer { return String(localized: "Locked — unlock it at the computer") }
+        if live.unlockAtComputer { return live.unlockStatus }
         if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return String(localized: "Copied from the computer") }
         return live.pictureStatus(detail: linkDetail)
@@ -284,7 +284,7 @@ struct ScreenLiveView: View {
             // Windows' lock screen: say so and wait, no Try Again to spin on.
             ContentUnavailableView {
                 Label("The computer is locked", systemImage: "lock.fill")
-            } description: { Text(ScreenLiveModel.unlockAtComputerText) }
+            } description: { Text(live.unlockHint) }
         } else if live.connected, !live.bound, let err = live.lastError {
             ContentUnavailableView {
                 Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
@@ -461,8 +461,10 @@ struct ScreenUnlockCard: View {
 
 /// Windows behind its lock screen, over the last picture: no app can see or
 /// type into it, so the card says where to unlock it instead of taking a
-/// password, and goes away by itself when the picture comes back.
+/// password, and goes away by itself when the picture comes back. Linux's
+/// lock screen takes keys, so there it says to type the password instead.
 struct ScreenUnlockAtComputerCard: View {
+    var hint: String = ScreenLiveModel.unlockAtComputerText
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "lock.fill")
@@ -473,7 +475,7 @@ struct ScreenUnlockAtComputerCard: View {
                 Text("The computer is locked")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.Text.primary)
-                Text(ScreenLiveModel.unlockAtComputerText)
+                Text(hint)
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
                     .fixedSize(horizontal: false, vertical: true)

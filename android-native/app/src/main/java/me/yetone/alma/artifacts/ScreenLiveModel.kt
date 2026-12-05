@@ -326,6 +326,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  (X: @LinChristi58144). */
     var unlockAtComputer by mutableStateOf(false)
         private set
+    /** A Linux lock screen: not shown, but the password typed blind unlocks it (Discord: tangcuyu). */
+    var typeToUnlock by mutableStateOf(false)
+        private set
+    val unlockHint: String get() = if (typeToUnlock) SCREEN_TYPE_TO_UNLOCK else SCREEN_UNLOCK_AT_COMPUTER
     private var rememberPending: String? = null
     private var autoAttempt = false
     /** Gives up on an unlock the computer never answered (its reply went out
@@ -753,6 +757,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         val backend = backend ?: return
         lastError = null
         unlockAtComputer = false
+        typeToUnlock = false
         socketLoop = app.scope.launch {
             // "Fit to phone screen" switched in Settings while the screen is open.
             launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on to ScreenFitPhone.size }.collect { syncPhoneDisplay() } }
@@ -897,6 +902,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 json["mode"]?.string?.let { mode = it }
                 applyLocked((json["locked"]?.bool ?: false) || DevFlags.screenLocked)
                 unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?: false)
+                typeToUnlock = unlockAtComputer && (json["typeToUnlock"]?.bool ?: false)
                 applyWindowStatus(json)
                 // A clean status clears a complaint from before, such as the
                 // ask to approve sharing, so it isn't shown as a failure later.
@@ -919,6 +925,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 timeoutRetried = false
                 if (lastError != null) lastError = null
                 unlockAtComputer = false
+                typeToUnlock = false
                 enqueue(data, json["seq"]?.double?.toInt())
             }
             "viewport" -> {

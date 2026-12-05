@@ -40,3 +40,4 @@ internal object ScreenCaptureError {
 
 /** Windows' lock screen can't be seen or unlocked from the phone. */
 internal const val SCREEN_UNLOCK_AT_COMPUTER = "Unlock it at the computer. The screen comes back here by itself."
+internal const val SCREEN_TYPE_TO_UNLOCK = "The lock screen can't be shown here. Type the password on the keyboard and press Return; the screen comes back by itself."

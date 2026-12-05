@@ -223,7 +223,7 @@ struct ScreenFullView: View {
                     ScreenUnlockCard(live: live)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else if live.unlockAtComputer, live.connected, live.hasPicture {
-                    ScreenUnlockAtComputerCard()
+                    ScreenUnlockAtComputerCard(hint: live.unlockHint)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 } else if live.mouseHintShown, live.hasPicture, !shownLaptop {
                     ScreenMouseHint(live: live)
@@ -869,7 +869,7 @@ struct ScreenFullView: View {
     private var statusText: String {
         if !live.connected { return live.lastError ?? String(localized: "Connecting…") }
         guard live.bound else { return live.lastError ?? String(localized: "No display") }
-        if live.unlockAtComputer { return String(localized: "Locked — unlock it at the computer") }
+        if live.unlockAtComputer { return live.unlockStatus }
         if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return String(localized: "Copied from the computer") }
         return live.pictureStatus(detail: linkDetail)
@@ -920,7 +920,7 @@ struct ScreenFullView: View {
             // Windows' lock screen: say so and wait, no Try Again to spin on.
             ContentUnavailableView {
                 Label("The computer is locked", systemImage: "lock.fill")
-            } description: { Text(ScreenLiveModel.unlockAtComputerText) }
+            } description: { Text(live.unlockHint) }
         } else if live.connected, !live.bound, let err = live.lastError {
             ContentUnavailableView {
                 Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")

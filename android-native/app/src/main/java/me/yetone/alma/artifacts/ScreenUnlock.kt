@@ -99,7 +99,7 @@ internal fun ScreenUnlockAtComputerOverlay(live: ScreenLiveModel, modifier: Modi
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 T("The computer is locked", IosFont.subheadline.semibold, Theme.Text.primary)
-                T(SCREEN_UNLOCK_AT_COMPUTER, IosFont.footnote, Theme.Text.secondary)
+                T(live.unlockHint, IosFont.footnote, Theme.Text.secondary)
             }
         }
     }
