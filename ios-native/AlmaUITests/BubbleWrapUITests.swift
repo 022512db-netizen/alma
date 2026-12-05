@@ -98,8 +98,8 @@ final class BubbleWrapUITests: XCTestCase {
         sleep(1)
         let before = split(app)
         XCTAssertGreaterThanOrEqual(before, 0, "no split count in the header")
-        // Turn the wood on the block, then blow after blow on one spot: a
-        // tough round takes two along one line, so seven split something.
+        // Turn the wood on the block, then blow after blow on one spot: the
+        // first goes through, the rest fall in the slot it left.
         yard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
             .press(forDuration: 0.05, thenDragTo: yard.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6)))
         sleep(1)
