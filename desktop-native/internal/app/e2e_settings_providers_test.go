@@ -71,6 +71,41 @@ func TestE2ESettingsProviders(t *testing.T) {
 	settle(2500 * time.Millisecond)
 	shot(t, tt, "prov-fake")
 
+	// Per-model API keys (alma-releases#894): a stored route comes back
+	// with its key blank, and the fold shows it as saved.
+	put, _ := http.NewRequest(http.MethodPut, base+"/api/providers/fake", bytes.NewReader([]byte(`{"keyRoutes":[{"id":"r1","apiKey":"sk-route-secret","models":["fake-1"],"modelPatterns":["gpt-*"]}]}`)))
+	put.Header.Set("Content-Type", "application/json")
+	if resp, err := http.DefaultClient.Do(put); err != nil {
+		t.Fatal(err)
+	} else {
+		resp.Body.Close()
+	}
+	if resp, err := http.Get(base + "/api/providers"); err == nil {
+		var buf bytes.Buffer
+		buf.ReadFrom(resp.Body)
+		resp.Body.Close()
+		if bytes.Contains(buf.Bytes(), []byte("sk-route-secret")) || !bytes.Contains(buf.Bytes(), []byte(`"hasKey":true`)) {
+			t.Fatalf("GET /api/providers shows a route key or no hasKey: %s", buf.String())
+		}
+	}
+	a.provLoad(st)
+	tt.SetSize(980, 1500) // the fold sits below the first screen
+	settle(1500 * time.Millisecond)
+	if err := tt.Click(provT("settings.providersUi.keyRoutes")); err != nil {
+		t.Fatal(err)
+	}
+	settle(800 * time.Millisecond)
+	if err := tt.Click(provT("settings.providersUi.addKeyRoute")); err != nil {
+		t.Fatal(err)
+	}
+	settle(800 * time.Millisecond)
+	if rows := provKeyRoutes.rows["fake"]; len(rows) != 2 || !rows[0].hasKey || rows[0].models != "fake-1, gpt-*" {
+		t.Fatalf("key rows = %d %+v", len(rows), rows)
+	}
+	shot(t, tt, "prov-keyroutes")
+	tt.SetSize(980, 740)
+	settle(600 * time.Millisecond)
+
 	// Add Custom Provider dialog.
 	if err := tt.Click(provT("settings.providersUi.addCustomProvider")); err != nil {
 		t.Fatal(err)

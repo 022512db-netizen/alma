@@ -772,6 +772,8 @@ export const providers = sqliteTable('providers', {
     copilotAccountId: text('copilot_account_id'),
     // Custom provider icon: an @lobehub/icons brand id (e.g. 'Mistral'); falls back to default when unset
     icon: text('icon'),
+    // Per-model API keys (provider-key-routes.ts): [{ id, name?, apiKey (sealed), models[], modelPatterns?[] }]
+    keyRoutes: text('key_routes', { mode: 'json' }).$type<{ id: string; name?: string; apiKey: string; models: string[]; modelPatterns?: string[] }[]>(),
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

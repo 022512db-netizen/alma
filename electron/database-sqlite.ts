@@ -2055,6 +2055,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN icon TEXT');
         } catch {}
+        // Migration: per-model API keys (provider-key-routes.ts; alma-releases#894)
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN key_routes TEXT');
+        } catch {}
         // Migration: Add install_url column to plugins table for update checks
         try {
             this.sqlite.exec('ALTER TABLE plugins ADD COLUMN install_url TEXT');

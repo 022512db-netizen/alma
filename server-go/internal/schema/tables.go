@@ -1482,6 +1482,10 @@ func (m *migrator) createTables() {
 	m.try(func() {
 		m.must(`ALTER TABLE providers ADD COLUMN icon TEXT`)
 	})
+	// Migration: per-model API keys (electron/provider-key-routes.ts; alma-releases#894)
+	m.try(func() {
+		m.must(`ALTER TABLE providers ADD COLUMN key_routes TEXT`)
+	})
 	// Migration: Add install_url column to plugins table for update checks
 	m.try(func() {
 		m.must(`ALTER TABLE plugins ADD COLUMN install_url TEXT`)

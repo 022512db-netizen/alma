@@ -553,6 +553,7 @@ import {
     type TurnToolKeysRequest,
 } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
+import { keyRouteFor, providerForModel, publicProvider, sealKeyRoutes } from './provider-key-routes';
 import { GoTurnBridge, adoptGoPayload, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
@@ -10160,10 +10161,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             };
                         });
 
-                        return {
+                        return publicProvider({
                             ...provider,
                             availableModels: processedAvailableModels,
-                        };
+                        });
                     });
                 })(),
                 // Also include plugin-registered providers
@@ -10553,6 +10554,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 customHeaders,
                 imageGenerationMode,
                 icon,
+                keyRoutes,
             } = req.body;
 
             if (!name || !type) {
@@ -10581,6 +10583,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (customHeaders !== undefined) additionalUpdates.customHeaders = customHeaders;
             if (imageGenerationMode !== undefined) additionalUpdates.imageGenerationMode = imageGenerationMode;
             if (icon !== undefined) additionalUpdates.icon = icon;
+            if (keyRoutes !== undefined) additionalUpdates.keyRoutes = sealKeyRoutes(keyRoutes, null);
 
             if (Object.keys(additionalUpdates).length > 0) {
                 const updated = databaseService.updateProvider(newProvider.id, additionalUpdates);
@@ -10592,7 +10595,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Broadcast provider creation to all connected clients
             this.broadcastProviderSync('provider_created', newProvider);
 
-            res.status(201).json(newProvider);
+            res.status(201).json(publicProvider(newProvider));
         } catch (error) {
             console.error('Error creating provider:', error);
             res.status(500).json({ error: `Failed to create provider: ${error instanceof Error ? error.message : String(error)}` });
@@ -10620,6 +10623,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 updates.baseURL = resolveOpenCodeGoBaseURL(updates.baseURL);
             }
             const baseURLChanging = oldProvider && 'baseURL' in updates && oldProvider.baseURL !== updates.baseURL;
+            // Per-model keys are sealed; a route sent back with a blank key keeps its stored one.
+            if ('keyRoutes' in updates) updates.keyRoutes = sealKeyRoutes(updates.keyRoutes, oldProvider?.keyRoutes);
 
             const updatedProvider = databaseService.updateProvider(id, updates);
 
@@ -10635,7 +10640,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Broadcast provider update to all connected clients
             this.broadcastProviderSync('provider_updated', updatedProvider);
 
-            res.json(updatedProvider);
+            res.json(publicProvider(updatedProvider));
         } catch (error) {
             console.error('Error updating provider:', error);
             res.status(500).json({ error: `Failed to update provider: ${error instanceof Error ? error.message : String(error)}` });
@@ -12839,7 +12844,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (updatedProvider) {
                     // Broadcast provider update to all connected clients
                     this.broadcastProviderSync('provider_updated', updatedProvider);
-                    return res.json(updatedProvider);
+                    return res.json(publicProvider(updatedProvider));
                 }
 
                 return res.status(404).json({ error: 'Plugin provider not found' });
@@ -12900,7 +12905,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Broadcast provider update to all connected clients
             this.broadcastProviderSync('provider_updated', updatedProvider);
 
-            res.json(updatedProvider);
+            res.json(publicProvider(updatedProvider));
         } catch (error) {
             console.error('Error updating provider models:', error);
             res.status(500).json({ error: `Failed to update provider models: ${error instanceof Error ? error.message : String(error)}` });
@@ -13160,6 +13165,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
     ): Promise<LanguageModel> {
         let model: any;
+        // A per-model key (alma-releases#894) stands in for the provider's own.
+        provider = providerForModel(provider, modelId);
 
         switch (provider.type) {
             case 'openai': {
@@ -18865,6 +18872,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // go-bridge(turns) #7: a custom provider without a baseURL streams in
         // Go too, failing or falling back as the SDKs do (goTurnNoBaseURLBlocks).
         if (goTurnNoBaseURLBlocks(provider)) return 'b5:custom-no-base-url';
+        // A per-model key (alma-releases#894) is sealed with the key only Node holds.
+        if (prepared.modelId && keyRouteFor(provider.keyRoutes, prepared.modelId)) return 'b5:key-route';
         // go-bridge(turns) B10: the system proxy streams in Go — its provider
         // fetch asks Node which proxy Chromium reports for each URL
         // (/__alma_go/turn/resolve-proxy, the dispatcher's own cache).
@@ -20887,9 +20896,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Strip out availableModels to avoid "RangeError: Invalid string length" when
         // providers have a large number of models. The frontend doesn't need this field -
         // it just calls mutate() to re-fetch the providers from the API.
-        let broadcastData = data;
+        let broadcastData = publicProvider(data);
         if (data && typeof data === 'object' && 'availableModels' in data) {
-            const { availableModels: _availableModels, ...rest } = data;
+            const { availableModels: _availableModels, ...rest } = broadcastData;
             broadcastData = rest;
         }
         const message = JSON.stringify({ type, data: broadcastData, timestamp: new Date().toISOString() });

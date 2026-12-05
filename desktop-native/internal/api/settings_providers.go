@@ -40,6 +40,9 @@ type ProvConfig struct {
 	CopilotAccountID       string            `json:"copilotAccountId,omitempty"`
 	Models                 []string          `json:"models"`
 	AvailableModels        []map[string]any  `json:"availableModels,omitempty"`
+	// KeyRoutes are the per-model API keys (alma-releases#894), as the
+	// server shows them: each key blank, HasKey when one is stored.
+	KeyRoutes []ProvKeyRoute `json:"keyRoutes,omitempty"`
 
 	PluginID             string        `json:"pluginId,omitempty"`
 	AuthType             string        `json:"authType,omitempty"`
@@ -48,6 +51,17 @@ type ProvConfig struct {
 	SupportsMultiAccount bool          `json:"supportsMultiAccount,omitempty"`
 	Accounts             []ProvAccount `json:"accounts,omitempty"`
 	SdkType              string        `json:"sdkType,omitempty"`
+}
+
+// ProvKeyRoute is one per-model API key: the models (exact ids) and
+// patterns (`*` wildcards) that use APIKey instead of the provider's key.
+type ProvKeyRoute struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name,omitempty"`
+	APIKey        string   `json:"apiKey"`
+	Models        []string `json:"models"`
+	ModelPatterns []string `json:"modelPatterns,omitempty"`
+	HasKey        bool     `json:"hasKey,omitempty"`
 }
 
 // ProvAccount is one account of a multi-account plugin provider.

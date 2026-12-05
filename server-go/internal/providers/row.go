@@ -16,6 +16,10 @@ const (
 	kText colKind = iota
 	kJSON         // text({ mode: 'json' }): JSON.parse / JSON.stringify
 	kBool         // integer({ mode: 'boolean' }): Number(v) === 1 / v ? 1 : 0
+	// kKeyRoutes is a JSON column of per-model API keys, sealed with the
+	// key only Node holds (electron/provider-key-routes.ts): read, each
+	// route's key is blanked (publicKeyRoutes); a write defers to Node.
+	kKeyRoutes
 )
 
 type column struct {
@@ -48,6 +52,7 @@ var columns = []column{
 	{"acpModelMapping", "acp_model_mapping", kJSON, false},
 	{"copilotAccountId", "copilot_account_id", kText, false},
 	{"icon", "icon", kText, false},
+	{"keyRoutes", "key_routes", kKeyRoutes, false},
 	{"enabled", "enabled", kBool, true},
 	{"createdAt", "created_at", kText, true},
 	{"updatedAt", "updated_at", kText, true},
@@ -124,7 +129,7 @@ func fromDriver(c column, v any) (any, error) {
 			return jsonx.StringToNumber(string(x)) == 1, nil
 		}
 		return nil, errCorrupt
-	case kJSON:
+	case kJSON, kKeyRoutes:
 		s, ok := asText(v)
 		if !ok {
 			return nil, errCorrupt
@@ -132,6 +137,9 @@ func fromDriver(c column, v any) (any, error) {
 		p, err := jsonx.Parse([]byte(s))
 		if err != nil {
 			return nil, errCorrupt
+		}
+		if c.kind == kKeyRoutes {
+			return publicKeyRoutes(p), nil
 		}
 		return p, nil
 	}
@@ -199,6 +207,8 @@ func toDriver(c column, v any) (any, bool) {
 		return int64(0), true
 	case kJSON:
 		return jsonx.MarshalString(v), true
+	case kKeyRoutes:
+		return nil, false // keys are sealed in Node
 	}
 	s, ok := v.(string)
 	return s, ok
@@ -253,4 +263,33 @@ func stripAvailableModels(row *jsonx.Object) *jsonx.Object {
 	c := row.Clone()
 	c.Delete("availableModels")
 	return c
+}
+
+// publicKeyRoutes is provider-key-routes.ts's: each route object's apiKey
+// blanked in place and hasKey set after it; anything else as it is.
+func publicKeyRoutes(v any) any {
+	arr, ok := v.([]any)
+	if !ok {
+		return v
+	}
+	out := make([]any, len(arr))
+	for i, r := range arr {
+		o, ok := r.(*jsonx.Object)
+		if !ok {
+			out[i] = r
+			continue
+		}
+		m := jsonx.NewObject()
+		for _, k := range o.Keys() {
+			if k == "apiKey" {
+				m.Set(k, "")
+			} else {
+				m.Set(k, o.Val(k))
+			}
+		}
+		key, _ := o.Val("apiKey").(string)
+		m.Set("hasKey", key != "")
+		out[i] = m
+	}
+	return out
 }

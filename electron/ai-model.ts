@@ -27,6 +27,7 @@ import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tr
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
+import { providerForModel } from './provider-key-routes';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
 // call names its own (withLLMRequestDefaults).
@@ -41,6 +42,8 @@ const copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
  * This is a shared utility used by tool-analysis, bash-analyzer, and other modules.
  */
 async function getRawAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
+    // A per-model key (alma-releases#894) stands in for the provider's own.
+    provider = providerForModel(provider, modelId);
     switch (provider.type) {
         case 'openai': {
             const openai = createOpenAI({

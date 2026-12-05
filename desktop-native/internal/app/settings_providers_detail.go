@@ -136,6 +136,13 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 			a.provAPIKeyField(c, p, st, prov, d.id)
 		}
 		a.provTypeFields(c, p, st, prov, d)
+		switch d.typ {
+		case "copilot", "claude-subscription", "ollama", "acp":
+		default:
+			if prov.APIKey != "" {
+				a.provKeyRoutesSection(c, p, st, prov) // settings_providers_keyroutes.go
+			}
+		}
 		if prov.APIKey != "" {
 			cfg := provModelsCfg{
 				title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: sgFieldY,
@@ -873,6 +880,7 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 			})
 			provHintText(c, p, provT("settings.providersUi.customHeadersHint")).Margin(sgTight, 0, 0, 0)
 		})
+		a.provKeyRoutesSection(c, p, st, prov) // settings_providers_keyroutes.go
 		a.provModelsSection(c, p, st, prov, provModelsCfg{
 			title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: sgFieldY,
 			manual: true, manualPh: provT("settings.providersUi.modelIdPlaceholder"), manualHint: provT("settings.providersUi.addModelsManuallyHint"),

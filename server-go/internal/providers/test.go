@@ -116,6 +116,9 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	if typ == "acp" {
 		return errDefer // ACP sessions run in Node
 	}
+	if rs, _ := row.Val("keyRoutes").([]any); len(rs) > 0 {
+		return errDefer // a per-model key is sealed in Node (provider-key-routes.ts)
+	}
 	if !jsonx.Truthy(row.Val("apiKey")) {
 		httpx.Error(w, r, 400, "API key is required")
 		return nil

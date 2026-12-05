@@ -167,6 +167,9 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		httpx.Error(w, r, 400, "Missing required fields")
 		return nil
 	}
+	if b.Has("keyRoutes") {
+		return errDefer // per-model keys are sealed in Node (provider-key-routes.ts)
+	}
 	typ, ok := b.Val("type").(string)
 	name, nameOK := b.Val("name").(string)
 	if !ok || !nameOK {

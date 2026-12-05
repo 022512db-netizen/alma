@@ -679,8 +679,12 @@ Usage:
   alma config list                     List all settings (JSON)
 
   alma providers                       List configured providers
-  alma provider add <name> <type>      Add a new provider (flags: --api-key, --base-url, --models)
+  alma provider add <name> <type>      Add a new provider (flags: --api-key, --base-url, --models,
+                                       --key-route "<models>=<key>", repeatable: a key for those models)
   alma provider delete <id>            Remove a provider
+  alma provider routes <id>            List a provider's per-model API keys (keys are never shown)
+  alma provider route add <id> "<models>=<key>" [--name N]  Use <key> for <models> (comma list, * wildcard)
+  alma provider route remove <id> <routeId>  Remove a per-model API key
   alma providers <id> models           List models for a provider
   alma models                          List all available models
   alma model set <provider:model>      Set default model
@@ -1326,7 +1330,64 @@ Environment:
     if (cmd === 'providers' || cmd === 'provider') {
         const sub = args[1];
 
-        // alma provider add <name> <type> [--api-key KEY] [--base-url URL] [--models m1,m2,...]
+        // A per-model API key (alma-releases#894): "<models>=<key>", models a
+        // comma list where an entry with * is a pattern.
+        const parseKeyRoute = (spec, name) => {
+            const i = String(spec || '').indexOf('=');
+            const list = i > 0 ? spec.slice(0, i).split(',').map(s => s.trim()).filter(Boolean) : [];
+            const apiKey = i > 0 ? spec.slice(i + 1).trim() : '';
+            if (!list.length || !apiKey) {
+                console.error('❌ A key route is "<models>=<key>", e.g. "gpt-4o,gpt-4o-mini=sk-..." or "claude-*=sk-...".');
+                process.exit(1);
+            }
+            const route = { id: Math.random().toString(36).slice(2, 10), apiKey, models: list.filter(m => !m.includes('*')) };
+            const patterns = list.filter(m => m.includes('*'));
+            if (patterns.length) route.modelPatterns = patterns;
+            if (name) route.name = name;
+            return route;
+        };
+        const describeRoute = r => `${r.id}  ${r.name ? r.name + '  ' : ''}${[...(r.models || []), ...(r.modelPatterns || [])].join(', ')}${r.hasKey ? '' : '  (no key)'}`;
+
+        // alma provider routes <id>
+        if (sub === 'routes' && args[2]) {
+            const p = (await api('GET', '/api/providers')).find(x => x.id === args[2]);
+            if (!p) {
+                console.error(`❌ Provider "${args[2]}" not found.`);
+                process.exit(1);
+            }
+            const routes = p.keyRoutes || [];
+            if (!routes.length) console.log('No per-model API keys: every model uses the provider key.');
+            for (const r of routes) console.log(describeRoute(r));
+            return;
+        }
+
+        // alma provider route add <id> "<models>=<key>" [--name N] | route remove <id> <routeId>
+        if (sub === 'route' && (args[2] === 'add' || args[2] === 'remove' || args[2] === 'delete') && args[3] && args[4]) {
+            const p = (await api('GET', '/api/providers')).find(x => x.id === args[3]);
+            if (!p) {
+                console.error(`❌ Provider "${args[3]}" not found.`);
+                process.exit(1);
+            }
+            let routes = p.keyRoutes || [];
+            if (args[2] === 'add') {
+                const ni = args.indexOf('--name');
+                const route = parseKeyRoute(args[4], ni > 0 ? args[ni + 1] : undefined);
+                routes = [...routes, route];
+                await api('PUT', `/api/providers/${p.id}`, { keyRoutes: routes });
+                console.log(`✅ Key route added: ${describeRoute({ ...route, hasKey: true })}`);
+            } else {
+                if (!routes.some(r => r.id === args[4])) {
+                    console.error(`❌ No key route "${args[4]}" on ${p.id}. Run 'alma provider routes ${p.id}'.`);
+                    process.exit(1);
+                }
+                routes = routes.filter(r => r.id !== args[4]);
+                await api('PUT', `/api/providers/${p.id}`, { keyRoutes: routes.length ? routes : null });
+                console.log(`✅ Key route removed: ${args[4]}`);
+            }
+            return;
+        }
+
+        // alma provider add <name> <type> [--api-key KEY] [--base-url URL] [--models m1,m2,...] [--key-route "<models>=<key>"]...
         if (sub === 'add' && args[2] && args[3]) {
             const name = args[2];
             // Normalize common type aliases
@@ -1341,6 +1402,8 @@ Environment:
                     body.baseURL = args[++i];
                 } else if ((args[i] === '--models' || args[i] === '-m') && args[i + 1]) {
                     body.models = args[++i].split(',');
+                } else if (args[i] === '--key-route' && args[i + 1]) {
+                    (body.keyRoutes ||= []).push(parseKeyRoute(args[++i]));
                 }
             }
             // Auto-populate default models if not specified
@@ -1362,6 +1425,7 @@ Environment:
                 if (body.apiKey) console.log('   API key: set');
                 if (body.baseURL) console.log(`   Base URL: ${body.baseURL}`);
                 if (body.models) console.log(`   Models: ${body.models.join(', ')}`);
+                if (body.keyRoutes) console.log(`   Per-model keys: ${body.keyRoutes.length}`);
             } else {
                 prettyPrint(result);
             }
