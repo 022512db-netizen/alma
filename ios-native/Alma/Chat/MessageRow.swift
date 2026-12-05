@@ -10,6 +10,8 @@ struct MessageRow: View, Equatable {
     let generating: Bool
     /// The personal look's centered time above this message.
     var stamped = false
+    /// The pats on her face that came just before this message (PersonalPats).
+    var pats: [Date] = []
     /// A user message's turn: the activity segments of the replies to it,
     /// which its fold-all button folds or opens (TurnFold).
     var turnFold: [TurnFold.Segment] = []
@@ -28,9 +30,14 @@ struct MessageRow: View, Equatable {
             // reply the Mac marked as restating the one before it says it
             // twice: show nothing.
             EmptyView()
-        } else if stamped {
+        } else if stamped || !pats.isEmpty {
+            // A pat long before the message goes above its time, one just
+            // before it (the check-in it started) under it.
+            let early = pats.filter { message.createdAt.timeIntervalSince($0) > 30 * 60 }
             VStack(spacing: Theme.Spacing.messageGap) {
-                PersonalStamp(date: message.createdAt)
+                ForEach(early, id: \.self) { _ in PersonalPatLine() }
+                if stamped { PersonalStamp(date: message.createdAt) }
+                ForEach(pats.dropFirst(early.count), id: \.self) { _ in PersonalPatLine() }
                 row
             }
         } else {

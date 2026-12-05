@@ -379,6 +379,8 @@ struct PersonalHomeView: View {
     /// "Check in" routine (Discord: Alex, "在主页双击 alma 的头像可以触发一次
     /// check in"). One at a time: taps while one is starting only get the face.
     private func pat() {
+        // The line in the conversation comes at once, whatever she then does.
+        if let threadId { PersonalPats.shared.add(threadId) }
         if let lastPat, Date().timeIntervalSince(lastPat) < 15 { return }
         guard app.status.isOnline, let api = app.api, !(threadId.map { PersonalThread.model(app, $0).isGenerating } ?? false) else { return }
         lastPat = Date()

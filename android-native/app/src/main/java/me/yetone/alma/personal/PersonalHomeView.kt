@@ -389,6 +389,8 @@ internal fun PersonalHeader(
      * check in"). One at a time: taps while one is starting only get the face.
      */
     fun pat() {
+        // The line in the conversation comes at once, whatever she then does.
+        threadId?.let { PersonalPats.add(it) }
         val now = System.currentTimeMillis()
         if (now - lastPat < 15_000) return
         val api = app.api ?: return

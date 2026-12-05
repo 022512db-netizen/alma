@@ -187,11 +187,12 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
 
 /**
  * [stamped]: the personal look's centered time above this message.
+ * [pats]: the pats on her face just before it (PersonalPats).
  * [turnFold]: a user message's turn, the activity segments of the replies
  * to it, which its fold-all button folds or opens (TurnFold).
  */
 @Composable
-fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false, compaction: ChatMessage? = null, compactionInlined: Boolean = false) {
+fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, pats: List<java.time.Instant> = emptyList(), turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false, compaction: ChatMessage? = null, compactionInlined: Boolean = false) {
     if (message.isSilentReply(streaming = isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat) {
         // A reply of just "（无输出）" says nothing (a background run's
         // notice, or a turn the model answered with only that; held back
@@ -204,9 +205,14 @@ fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamp
         // run of them, never the text.
         if (!recoveryRepeat) RecoveryRow()
         return
-    } else if (stamped) {
+    } else if (stamped || pats.isNotEmpty()) {
+        // A pat long before the message goes above its time, one just
+        // before it (the check-in it started) under it.
+        val early = pats.count { message.createdAt.epochSecond - it.epochSecond > 30 * 60 }
         Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
-            PersonalStampView(message.createdAt)
+            repeat(early) { me.yetone.alma.personal.PersonalPatLine() }
+            if (stamped) PersonalStampView(message.createdAt)
+            repeat(pats.size - early) { me.yetone.alma.personal.PersonalPatLine() }
             MessageBody(message, isLast, generating, turnFold, compaction, compactionInlined)
         }
     } else {

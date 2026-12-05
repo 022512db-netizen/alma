@@ -1,0 +1,39 @@
+import XCTest
+@testable import Alma
+
+/// "你拍了拍 Alma" lines: each pat sits above the first message after it,
+/// or at the end when nothing has come after it yet (Discord: Alex).
+final class PersonalPatsTests: XCTestCase {
+    private let base = 1_800_000_000.0
+    private func at(_ id: String, _ minutes: Double) -> ChatMessage {
+        let iso = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: base + minutes * 60))
+        return ChatMessage(.object([
+            "id": .string(id), "createdAt": .string(iso), "metadata": .object([:]),
+            "message": .object(["role": .string("assistant"), "parts": [["type": "text", "text": "hi"]]]),
+        ]))!
+    }
+    private func pat(_ minutes: Double) -> Date { Date(timeIntervalSince1970: base + minutes * 60) }
+
+    func testAPatGoesAboveTheMessageAfterIt() {
+        let p = PersonalPats.placed([at("a", 0), at("b", 10)], pats: [pat(5)])
+        XCTAssertEqual(p.above, ["b": [pat(5)]])
+        XCTAssertEqual(p.tail, [])
+    }
+
+    func testAPatAfterTheLastMessageGoesAtTheEnd() {
+        let p = PersonalPats.placed([at("a", 0), at("b", 10)], pats: [pat(12), pat(11)])
+        XCTAssertTrue(p.above.isEmpty)
+        XCTAssertEqual(p.tail, [pat(11), pat(12)])
+    }
+
+    func testAPatBeforeTheLoadedPageIsLeftOut() {
+        let p = PersonalPats.placed([at("a", 0)], pats: [pat(-5)])
+        XCTAssertTrue(p.above.isEmpty)
+        XCTAssertEqual(p.tail, [])
+    }
+
+    func testNoMessagesYetPutsThePatAtTheEnd() {
+        let p = PersonalPats.placed([], pats: [pat(1)])
+        XCTAssertEqual(p.tail, [pat(1)])
+    }
+}

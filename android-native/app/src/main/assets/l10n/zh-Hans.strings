@@ -1327,3 +1327,4 @@
 "The lock screen can't be shown here. Type the password on the keyboard and press Return; the screen comes back by itself." = "锁屏画面无法显示，可以直接用下方键盘盲输密码并回车解锁，画面会自动回来。";
 "Locked — type the password to unlock" = "已锁屏，可盲输密码解锁";
 "Pat" = "拍一拍";
+"You patted Alma" = "你拍了拍 Alma";

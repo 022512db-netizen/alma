@@ -348,6 +348,12 @@ struct ChatView: View {
     }
     static let walkContext = 8
 
+    /// The personal look's "你拍了拍 Alma" lines, by the message each goes above.
+    private func patsPlaced(_ walked: [ChatMessage]) -> PersonalPats.Placed {
+        guard personalChat else { return .none }
+        return PersonalPats.placed(walked, pats: PersonalPats.shared.dates(model.threadId))
+    }
+
     /// How close to the end still counts as "at the bottom" (points).
     private static let bottomSlack: CGFloat = 48
 
@@ -780,6 +786,7 @@ struct ChatView: View {
         // The messages that open with a time stamp, handed to every row: as
         // a property read inside each row it was rebuilt per row.
         let stamps = personalChat ? PersonalStamp.stamped(walked) : []
+        let pats = patsPlaced(walked)
         let lastId = model.messages.last?.id
         // Rows are keyed by send, not by id (postmortem/364): the server's
         // row taking the sent bubble's place is the same row.
@@ -865,7 +872,7 @@ struct ChatView: View {
                                 }
                                 ForEach(rows[historyStart..<split]) { r in
                                     let m = r.message
-                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
+                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                         .equatable()
                                         .sendRippleRow()
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
@@ -891,7 +898,7 @@ struct ChatView: View {
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                         ForEach(rows.suffix(from: min(split, rows.count))) { r in
                                             let m = r.message
-                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
+                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                                 .equatable()
                                                 .sendRippleRow()
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
@@ -905,6 +912,8 @@ struct ChatView: View {
                                                 .onRowVisibility { scrollMemo.anchor.tailRow(m.id, visible: $0, now: Date()) }
                                                 .onDisappear { scrollMemo.anchor.tailRow(m.id, visible: false, now: Date()) }
                                         }
+                                        // A pat with no message after it yet.
+                                        PersonalPatLines(count: pats.tail.count)
                                         // The personal chat murmurs by her badge instead.
                                         if !personalChat, model.isGenerating, model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
                                             ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)

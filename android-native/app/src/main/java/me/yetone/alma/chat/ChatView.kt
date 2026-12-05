@@ -269,6 +269,8 @@ fun ChatView(
     val recoveryRepeats = remember(messages) { RecoveryMessage.repeats(messages) }
     val compactions = remember(messages) { CompactionInline.place(messages) }
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isSilentReply || it.isHiddenRepeat }) else emptySet() }
+    val patDates = if (personalChat) me.yetone.alma.personal.PersonalPats.dates(model.threadId) else emptyList()
+    val pats = remember(messages, patDates) { if (personalChat) me.yetone.alma.personal.PersonalPats.placed(messages, patDates) else null }
     val imeVisible = WindowInsets.isImeVisible
 
     // The agent is on the Mac's desktop right now: its newest tool call in
@@ -711,7 +713,7 @@ fun ChatView(
                     items(head.size, key = { rowKeys[it] }) { i ->
                         val m = head[i]
                         Box(Modifier.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
-                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
+                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
                         }
                     }
                     item(TAIL_KEY) {
@@ -741,10 +743,12 @@ fun ChatView(
                                         Box(Modifier.onGloballyPositioned { c ->
                                             memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
                                         }.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
-                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
+                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
                                         }
                                     }
                                 }
+                                // A pat with no message after it yet.
+                                pats?.tail?.forEach { _ -> me.yetone.alma.personal.PersonalPatLine() }
                                 // Alma's conversation: the step her turn is on, under
                                 // whatever came last.
                                 if (personalChat) PersonalLiveStepRow(messages, model.isGenerating, Modifier.padding(horizontal = Theme.Spacing.gutter))
