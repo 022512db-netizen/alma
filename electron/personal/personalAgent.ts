@@ -1029,7 +1029,15 @@ export class PersonalAgent implements PersonalAgentApi {
             ...(input.herdr ? { herdr: input.herdr } : {}),
         });
         const threadId = host.createThread(title, model, {
-            personalRun: { runId: run.id, kind: 'dispatch', parentThreadId: input.sourceThreadId ?? s.threadId ?? null },
+            // A herdr follow-up is Alma's own bookkeeping: its result is posted
+            // back to the main conversation, so the thread stays out of the
+            // chat lists (X: @khoilv); Settings → runs still opens it.
+            personalRun: {
+                runId: run.id,
+                kind: 'dispatch',
+                parentThreadId: input.sourceThreadId ?? s.threadId ?? null,
+                ...(input.followUp && input.herdr ? { herdrFollowUp: true } : {}),
+            },
             ...(input.projectId ? { projectId: input.projectId } : {}),
         });
         run.threadId = threadId;

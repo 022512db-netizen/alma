@@ -241,6 +241,16 @@ final class AppModel {
     /// takes a few seconds: the note used to flash on nearly every unlock.
     @ObservationIgnored private var resumedAt: ContinuousClock.Instant?
     static let resumeDropWindow: Duration = .seconds(10)
+    /// A thread Alma opened to look at a herdr chat that stopped. Its result
+    /// goes back to the main conversation, so the server leaves it out of the
+    /// thread list and a live event must not bring it in (X: @khoilv). Older
+    /// ones carry no flag and are told by their title.
+    nonisolated static func isHerdrFollowUp(_ thread: JSONValue) -> Bool {
+        guard let run = thread["metadata"]?["personalRun"] else { return false }
+        if run["herdrFollowUp"]?.bool == true { return true }
+        guard let title = thread["title"]?.string else { return false }
+        return run["kind"]?.string == "dispatch" && (title == "herdr" || title.hasPrefix("herdr · "))
+    }
     /// How long an expected drop gets to come back before it is reported.
     static let expectedDropHold: Duration = .seconds(6)
     /// Any other drop: the Mac reconnecting to the relay, a phone network
@@ -1614,6 +1624,8 @@ final class AppModel {
         case "thread_created", "thread_updated":
             if let t = ChatThread(e.data) {
                 if e.type == "thread_created" && (e.data["metadata"]?["teamChannel"] != nil) { break }
+                // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).
+                if Self.isHerdrFollowUp(e.data) { break }
                 upsert(t)
             }
         case "thread_workspace_set":

@@ -1556,7 +1556,8 @@ class AppModel {
             }
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)
-                if (t != null && !(e.type == "thread_created" && e.data["metadata"]?.get("teamChannel") != null)) upsert(t)
+                // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).
+                if (t != null && !(e.type == "thread_created" && e.data["metadata"]?.get("teamChannel") != null) && !isHerdrFollowUp(e.data)) upsert(t)
                 // Restored on another device: out of Recently Deleted.
                 if (t != null && e.type == "thread_created" && trash?.any { it.id == t.id } == true) trash = trash?.filter { it.id != t.id }
             }
@@ -1589,3 +1590,16 @@ class AppModel {
 
 /** SwiftUI `@Environment(AppModel.self)` stand-in; provided at the root, read by message rendering. */
 val LocalApp = androidx.compose.runtime.staticCompositionLocalOf<AppModel?> { null }
+
+/**
+ * A thread Alma opened to look at a herdr chat that stopped. Its result goes
+ * back to the main conversation, so the server leaves it out of the thread
+ * list and a live event must not bring it in (X: @khoilv). Older ones carry
+ * no flag and are told by their title.
+ */
+internal fun isHerdrFollowUp(thread: JsonValue): Boolean {
+    val run = thread["metadata"]?.get("personalRun") ?: return false
+    if (run["herdrFollowUp"]?.bool == true) return true
+    val title = thread["title"]?.string ?: return false
+    return run["kind"]?.string == "dispatch" && (title == "herdr" || title.startsWith("herdr · "))
+}

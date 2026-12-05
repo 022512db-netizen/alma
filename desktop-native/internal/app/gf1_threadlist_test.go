@@ -20,6 +20,10 @@ func TestHiddenFromThreadList(t *testing.T) {
 		{"legacy title", api.Thread{ID: "d", Title: "⏰ Cron: daily"}, true},
 		{"team channel", api.Thread{ID: "e", Metadata: json.RawMessage(`{"teamChannel":{"id":"x"}}`)}, true},
 		{"prompt app", api.Thread{ID: "f", PromptAppID: &pa}, true},
+		{"herdr follow-up", api.Thread{ID: "g", Title: "herdr · alma", Metadata: json.RawMessage(`{"personalRun":{"runId":"r","kind":"dispatch","herdrFollowUp":true}}`)}, true},
+		{"legacy herdr follow-up", api.Thread{ID: "h", Title: "herdr · alma", Metadata: json.RawMessage(`{"personalRun":{"runId":"r","kind":"dispatch"}}`)}, true},
+		{"other dispatch", api.Thread{ID: "i", Title: "Fix the build", Metadata: json.RawMessage(`{"personalRun":{"runId":"r","kind":"dispatch"}}`)}, false},
+		{"herdr in a plain title", api.Thread{ID: "j", Title: "herdr · notes"}, false},
 	}
 	for _, c := range cases {
 		if got := hiddenFromThreadList(c.t); got != c.want {

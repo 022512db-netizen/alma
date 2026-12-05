@@ -710,7 +710,8 @@ func threadListedBefore(x, y *api.Thread) bool {
 
 // hiddenFromThreadList mirrors origin src/lib/threadListVisibility.ts: the
 // threads GET /api/threads leaves out of the sidebar (cron/routine runs,
-// legacy '⏰ Cron:' titles, team channels, prompt-app threads). A
+// legacy '⏰ Cron:' titles, team channels, prompt-app threads, herdr
+// follow-ups). A
 // thread_updated broadcast for one must not bring it into the list.
 func hiddenFromThreadList(t api.Thread) bool {
 	if t.PromptAppID != nil || isTeamChannel(t) || strings.HasPrefix(t.Title, "⏰ Cron:") {
@@ -720,10 +721,19 @@ func hiddenFromThreadList(t api.Thread) bool {
 		return false
 	}
 	var m struct {
-		IsCron any `json:"isCron"`
+		IsCron      any `json:"isCron"`
+		PersonalRun *struct {
+			Kind          string `json:"kind"`
+			HerdrFollowUp bool   `json:"herdrFollowUp"`
+		} `json:"personalRun"`
 	}
 	if json.Unmarshal(t.Metadata, &m) != nil {
 		return false
+	}
+	// A herdr follow-up posts its result back to the main conversation, so
+	// it stays out of the list (X: @khoilv); older ones are told by title.
+	if r := m.PersonalRun; r != nil && (r.HerdrFollowUp || r.Kind == "dispatch" && (t.Title == "herdr" || strings.HasPrefix(t.Title, "herdr · "))) {
+		return true
 	}
 	switch v := m.IsCron.(type) {
 	case nil:

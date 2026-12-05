@@ -25,6 +25,7 @@ import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
 import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../shared/lib/messageReply';
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
+import { isHerdrFollowUpThread } from './personal/herdrFollowUp';
 import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
@@ -3406,6 +3407,11 @@ const streamingDeltaTracker = new StreamingDeltaTracker();
 /** Check if a thread is a cron job thread (by metadata flag or legacy title prefix) */
 function isCronThread(t: { title: string; metadata: any }): boolean {
     return !!(t.metadata as any)?.isCron || t.title.startsWith('⏰ Cron:');
+}
+
+/** Kept out of the thread list: cron runs and herdr follow-ups. */
+function isListHidden(t: { title: string; metadata: any }): boolean {
+    return isCronThread(t) || isHerdrFollowUpThread(t);
 }
 
 // Go server bridge (server-go/): read once, and kept out of every child
@@ -15633,12 +15639,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const mappedThreadIds = new Set(
                         (sqlite.prepare('SELECT thread_id FROM channel_mappings').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
                     );
-                    const filtered = threads.filter(t => !mappedThreadIds.has(t.id) && !isCronThread(t));
+                    const filtered = threads.filter(t => !mappedThreadIds.has(t.id) && !isListHidden(t));
                     return res.json(filtered);
                 }
             }
-            // Still filter cron threads even when showExternal is true
-            res.json(threads.filter(t => !isCronThread(t)));
+            // Still filter cron threads and herdr follow-ups even when showExternal is true
+            res.json(threads.filter(t => !isListHidden(t)));
         } catch (error) {
             console.error('Error getting threads:', error);
             res.status(500).json({ error: `Failed to get threads: ${error instanceof Error ? error.message : String(error)}` });
