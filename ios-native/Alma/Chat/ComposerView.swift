@@ -243,7 +243,7 @@ struct ComposerView: View {
                     // to read over and send.
                     DictationPill(dictation: dictation, onSend: { words in
                         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        text = typed.isEmpty ? words : typed + " " + words
+                        setText(typed.isEmpty ? words : typed + " " + words)
                         if handsFree {
                             handsFree = false
                             sendSpoken()
@@ -539,7 +539,7 @@ struct ComposerView: View {
                 case .ignore: break
                 case .drop:
                     justSent = nil
-                    text = ""
+                    setText("")
                     return
                 case .disarm: justSent = nil
                 }
@@ -584,7 +584,7 @@ struct ComposerView: View {
                 // The words put here on purpose are not a keyboard's echo.
                 justSent = nil
                 tokens = refs
-                text = plain
+                setText(plain)
                 focused = true
             }
         }
@@ -595,10 +595,10 @@ struct ComposerView: View {
             justSent = nil
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 tokens = refs
-                text = plain
+                setText(plain)
             } else {
                 tokens += refs
-                text = plain + "\n" + text
+                setText(plain + "\n" + text)
             }
             attachments = refill.files.map(Self.attachment) + attachments
             focused = true
@@ -828,7 +828,7 @@ struct ComposerView: View {
     private func cancelEdit() {
         Haptics.selection()
         model.cancelEdit()
-        text = ""
+        setText("")
         tokens = []
         restoreDraft()
         focused = false
@@ -842,16 +842,26 @@ struct ComposerView: View {
         let (plain, refs) = ComposerReferences.unmaterialize(saved)
         justSent = nil
         tokens = refs
-        text = plain
+        setText(plain)
     }
 
     /// A quick phrase picked off Send's hold: it goes out as if typed and
     /// sent (into a running reply, it steers it, like any send then).
     private func sendPhrase(_ phrase: String) {
         guard !canSend, model.editing == nil else { return }
-        text = phrase
+        setText(phrase)
         tokens = []
         primaryAction()
+    }
+
+    /// Text put into the field by code rather than typed. The field's typing
+    /// undo still points at ranges of the text it replaced: undone (shake,
+    /// three-finger swipe, the shortcut bar's Undo) it edits past the end and
+    /// aborts in NSTextStorage — TestFlight crashes after a voice input
+    /// method's echo was dropped or the draft was swapped. Forget it.
+    private func setText(_ new: String) {
+        text = new
+        TextComposition.dropUndo()
     }
 
     /// Long press on Send while a reply runs: the message waits for the
@@ -959,7 +969,7 @@ struct ComposerView: View {
         guard recalled != text else { return }
         justSent = nil
         tokens = []
-        text = recalled
+        setText(recalled)
         Haptics.selection()
     }
 
@@ -1036,7 +1046,7 @@ struct ComposerView: View {
                 guard !words.isEmpty else { return }
                 // Words typed before the hold go with what was said.
                 let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                text = typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words
+                setText(typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words)
                 sendSpoken(voice: recording?.note)
             }
         case .cancel:
@@ -1071,7 +1081,7 @@ struct ComposerView: View {
             hold = nil
             guard !words.isEmpty else { return }
             let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            text = typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words
+            setText(typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words)
             heldWords = true
             focused = true
         }
@@ -1097,7 +1107,7 @@ struct ComposerView: View {
         app.shareDraft = nil
         if text.isEmpty, attachments.isEmpty { restoreDraft() }
         let p = share.payload
-        if !p.text.isEmpty { text = text.isEmpty ? p.text : text + "\n" + p.text }
+        if !p.text.isEmpty { setText(text.isEmpty ? p.text : text + "\n" + p.text) }
         for (i, f) in p.files.enumerated() {
             if let data = ShareInbox.data(of: i, in: p) {
                 add(data: data, filename: f.name)
@@ -1180,7 +1190,7 @@ struct ComposerView: View {
         if new.contains("](alma://") {
             let (plain, refs) = ComposerReferences.unmaterialize(new)
             for r in refs where !tokens.contains(r) { tokens.append(r) }
-            text = plain
+            setText(plain)
             return
         }
         tokens = ComposerReferences.prune(tokens, in: new)
@@ -1225,7 +1235,7 @@ struct ComposerView: View {
         guard let trigger else { return }
         let chars = Array(text)
         let head = String(chars[..<min(trigger.start, chars.count)])
-        text = head + replacement
+        setText(head + replacement)
     }
 
     private func loadCatalog() {
@@ -1271,10 +1281,10 @@ struct ComposerView: View {
             return String(Array(text)[..<min(trigger.start, text.count)])
         }()
         if ComposerSkills.contains(base, skill: skill) {
-            text = ComposerSkills.remove(base, skill: skill)
+            setText(ComposerSkills.remove(base, skill: skill))
         } else {
             let sep = base.isEmpty || base.last!.isWhitespace ? "" : " "
-            text = base + sep + ComposerSkills.token(for: skill) + " "
+            setText(base + sep + ComposerSkills.token(for: skill) + " ")
         }
         Task { await model.toggleSkill(skill.id) }
     }
@@ -1290,7 +1300,7 @@ struct ComposerView: View {
     private func runCompact() {
         Haptics.impact(.light)
         replaceRun(with: "")
-        text = text.trimmingCharacters(in: .whitespaces)
+        setText(text.trimmingCharacters(in: .whitespaces))
         trigger = nil
         Task { await model.compact() }
     }

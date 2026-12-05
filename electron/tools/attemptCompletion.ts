@@ -32,7 +32,7 @@ const attemptCompletionOutputSchema = z.object({
 });
 
 export const attemptCompletionTool = tool({
-    description: `Present the final result when the requested task is complete. Tool results are returned automatically: inspect them yourself and continue working when needed. Do not wait for the user to say "continue" or confirm successful tool results. Do not claim completion when a tool failed or work remains. Ask the user only when their input or permission is genuinely required. Put the actual answer or deliverable summary in result.`,
+    description: `Present the final result when the requested task is complete. Tool results are returned automatically: inspect them yourself and continue working when needed. Do not wait for the user to say "continue" or confirm successful tool results. Do not claim completion when a tool failed or work remains. Ask the user only when their input or permission is genuinely required. Put the actual answer or deliverable summary in result. While you work, keep the user informed: before each tool call, write one short sentence saying what you are about to do and why, in the user's language — they only see your text and the tool calls, so silent tool calls leave them guessing.`,
     inputSchema: zodSchema(attemptCompletionInputSchema),
     outputSchema: zodSchema(attemptCompletionOutputSchema),
     execute: async ({ result }) => {
