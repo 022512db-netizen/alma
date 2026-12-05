@@ -65,15 +65,17 @@ func TestHdtRemoteInputSelfIsWatchOnly(t *testing.T) {
 	}
 }
 
-// Where Alma's window can't leave the capture (Windows, Linux), this
-// computer's whole screen is not streamed at all: the picture would hold
-// the window holding the picture, without end (X: @MindfulReturn). A note
-// stands in its place; another computer, or one window alone, still shows.
+// This computer's whole screen is not streamed on any system: the picture
+// would hold the window holding the picture, without end (X:
+// @MindfulReturn), and keeping the window out of the capture took it off
+// a captured display altogether, Back button and all (Discord: Been on
+// macOS, Sloan on Windows). A note stands in its place; another computer,
+// or one window alone, still shows.
 func TestHdtSelfScreenNoMirror(t *testing.T) {
 	theme.RegisterFonts()
-	prev := hdtShieldSupported
-	hdtShieldSupported = false
-	defer func() { hdtShieldSupported = prev }()
+	if hdtShieldSupported {
+		t.Fatal("this computer's screen streams with Alma's window hidden from captures")
+	}
 
 	a := &App{}
 	defer func() { hdtMu.Lock(); delete(hdtStates, a); hdtMu.Unlock() }()

@@ -7,7 +7,6 @@ package app
 import (
 	"math"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -94,15 +93,20 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 	return st
 }
 
-// hdtShieldSupported: where hdtShieldSelf does anything (a var for tests).
-// Only macOS: Windows is left out (below), and Linux has no way for a
-// window to leave the capture, so mygo's SetContentProtection does nothing
-// there.
-var hdtShieldSupported = runtime.GOOS == "darwin"
+// hdtShieldSupported: whether this computer's whole screen streams, with
+// Alma's window kept out of the capture (hdtShieldSelf). Off on every
+// system now, macOS too: a window left out of captures is gone from any
+// display that is itself a capture (a DisplayLink dock, AirPlay, a remote
+// desktop app), and with it the Back button, so Alma could only be quit
+// (Discord: Been, macOS 0.4.1633). Windows took the whole window off the
+// screen the same way (Discord: Sloan), and Linux has no way for a window
+// to leave the capture. A note stands in for the picture instead. A var
+// for the e2e suite, whose "screen" is a fake.
+var hdtShieldSupported = false
 
 // hdtSelfMirrors says whether pane's whole screen is this computer's own,
-// where Alma's window can't leave the capture: the picture would hold the
-// window holding the picture, without end (X: @MindfulReturn, Windows).
+// where Alma's window isn't kept out of the capture: the picture would hold
+// the window holding the picture, without end (X: @MindfulReturn, Windows).
 // One window alone shows as it is: it isn't the one showing it.
 func (a *App) hdtSelfMirrors(pane *hdtPane) bool {
 	return !pane.Remote && !hdtShieldSupported && a.hdt().remoteWin[pane.HostID] == 0
