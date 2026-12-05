@@ -185,4 +185,24 @@ final class BubbleWrapUITests: XCTestCase {
         let label = app.staticTexts["agentGameScore"].firstMatch.label
         return Int(label.filter(\.isNumber)) ?? -1
     }
+
+    /// The agent stops for an Allow while the sheet is up: the strip says it
+    /// needs you, in its colour, with the way back (X: @lanyang_ai).
+    func testNeedsYouWhileWorking() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "open,ask"]
+        app.launchArguments = ["-agentGames.game", "bubbles", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForExistence(timeout: 30), "the bubble wrap didn't open")
+        shot("ask-0-working")
+        let back = app.buttons["bubbleWrapBack"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "no way back once the agent asks")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label ENDSWITH 'needs you'")).firstMatch.exists,
+                      "the strip doesn't say the agent needs you")
+        sleep(1)
+        shot("ask-1-needs-you")
+        back.tap()
+        XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForNonExistence(timeout: 5), "Back to Chat didn't close the sheet")
+    }
 }

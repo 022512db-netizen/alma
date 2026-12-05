@@ -1140,7 +1140,7 @@ private fun AgentChatView(
         }
     }
     bubbles?.let { start ->
-        BubbleWrapSheet(pane.agentName, pane.agentStatus, showsWorking, statusLine?.text ?: activity, start) { bubbles = null }
+        BubbleWrapSheet(pane.agentName, pane.agentStatus, showsWorking, statusLine?.text ?: activity, start, needsYou = showsBanner) { bubbles = null }
     }
     openSubagent?.let { tool ->
         AgentSubagentSheet(pane.id, tool) { openSubagent = null }

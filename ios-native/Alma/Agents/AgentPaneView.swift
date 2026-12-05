@@ -1136,6 +1136,7 @@ private struct AgentChatView: View {
                 .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
                 .pageSheet(isPresented: Binding { bubbles != nil } set: { if !$0 { bubbles = nil } }) {
                     BubbleWrapSheet(agentName: pane.agentName, status: pane.agentStatus, working: showsWorking,
+                                    needsYou: asking && answered == nil,
                                     activity: statusLine?.text ?? activity, start: bubbles ?? .now)
                 }
                 // Finding, the bar stands in the composer's place. The composer

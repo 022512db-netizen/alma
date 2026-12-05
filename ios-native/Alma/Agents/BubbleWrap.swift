@@ -40,6 +40,12 @@ struct BubbleWrapSheet: View {
     let agentName: String
     let status: AgentStatus
     let working: Bool
+    /// The agent waits on the reader: a permission to give or a question to
+    /// answer, the chat's prompt card. It may still count as working (a
+    /// question asked from inside a turn), and it outranks that: popping on
+    /// while it waits for an Allow is the wait the game was meant to ease
+    /// (X: @lanyang_ai).
+    var needsYou = false
     let activity: String?
     let start: Date
     @Environment(\.dismiss) private var dismiss
@@ -51,6 +57,10 @@ struct BubbleWrapSheet: View {
     @State private var fresh = 0
     @State private var rolled = false
     @State private var sound = PopSound()
+    #if DEBUG
+    /// ALMA_DEV_BUBBLES=…,ask: the agent stops to ask a moment after the sheet opens.
+    @State private var devAsk = false
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -133,9 +143,19 @@ struct BubbleWrapSheet: View {
         .background(Theme.Surface.background.ignoresSafeArea())
         .presentationDragIndicator(.visible)
         .onAppear { sound.start() }
+        #if DEBUG
+        .task {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"]?.contains("ask") == true else { return }
+            try? await Task.sleep(for: .seconds(2))
+            devAsk = true
+        }
+        #endif
         .onDisappear { sound.stop() }
         .onChange(of: working) { was, now in
-            if was && !now { Haptics.notify(status == .blocked ? .warning : .success) }
+            if was && !now && !needsYou { Haptics.notify(status == .blocked ? .warning : .success) }
+        }
+        .onChange(of: needsYou) { was, now in
+            if !was && now { Haptics.notify(.warning) }
         }
     }
 
@@ -185,7 +205,7 @@ struct BubbleWrapSheet: View {
     /// stops, a way back to the chat.
     @ViewBuilder private var strip: some View {
         HStack(spacing: 8) {
-            if working {
+            if working && !waits {
                 AlmaBusy(side: 20)
                 Text(verbatim: "\(agentName) · \(activity ?? String(localized: "Working…"))")
                     .font(.footnote)
@@ -199,10 +219,10 @@ struct BubbleWrapSheet: View {
                     .fixedSize()
                     .padding(.trailing, 6)
             } else {
-                Image(systemName: status == .blocked ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                Image(systemName: waits ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                     .font(.body)
-                    .foregroundStyle(status == .blocked ? AgentStatus.blocked.color : AgentStatus.done.color)
-                Text(status == .blocked ? String(localized: "\(agentName) needs you") : String(localized: "\(agentName) is done"))
+                    .foregroundStyle(waits ? AgentStatus.blocked.color : AgentStatus.done.color)
+                Text(waits ? String(localized: "\(agentName) needs you") : String(localized: "\(agentName) is done"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
@@ -224,8 +244,21 @@ struct BubbleWrapSheet: View {
         .padding(.leading, 10)
         .padding(.trailing, 4)
         .frame(height: 36)
-        .overlay(Capsule().strokeBorder(Theme.Surface.separator, lineWidth: 1))
+        // Waiting on the reader, the strip takes the colour of "needs you"
+        // in the agents list, so it reads from the corner of an eye that is
+        // on the bubbles.
+        .background(AgentStatus.blocked.color.opacity(waits ? 0.12 : 0), in: Capsule())
+        .overlay(Capsule().strokeBorder(waits ? AgentStatus.blocked.color.opacity(0.5) : Theme.Surface.separator, lineWidth: 1))
         .animation(Motion.settle, value: working)
+        .animation(Motion.settle, value: waits)
+    }
+
+    /// Waiting on the reader: herdr calls the agent blocked, or the chat holds its question.
+    private var waits: Bool {
+        #if DEBUG
+        if devAsk { return true }
+        #endif
+        return needsYou || (!working && status == .blocked)
     }
 }
 

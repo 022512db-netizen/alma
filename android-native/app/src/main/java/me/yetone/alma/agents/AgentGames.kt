@@ -107,7 +107,14 @@ internal object AgentGameAssets {
  * top keeps the agent in view and says when it's done.
  */
 @Composable
-fun BubbleWrapSheet(agentName: String, status: AgentStatus, working: Boolean, activity: String?, start: Instant, onDismiss: () -> Unit) {
+fun BubbleWrapSheet(
+    agentName: String, status: AgentStatus, working: Boolean, activity: String?, start: Instant,
+    // The agent waits on the reader (the chat's prompt card: a permission or
+    // a question), maybe from inside a turn that still counts as working. It
+    // outranks that (X: @lanyang_ai).
+    needsYou: Boolean = false,
+    onDismiss: () -> Unit,
+) {
     val sound = remember { PopSound() }
     DisposableEffect(Unit) {
         sound.start()
@@ -123,8 +130,13 @@ fun BubbleWrapSheet(agentName: String, status: AgentStatus, working: Boolean, ac
     val game = AgentGame.current
     var was by remember { mutableStateOf(working) }
     LaunchedEffect(working) {
-        if (was && !working) Haptics.notify(if (status == AgentStatus.Blocked) Haptics.Notify.Warning else Haptics.Notify.Success)
+        if (was && !working && !needsYou) Haptics.notify(if (status == AgentStatus.Blocked) Haptics.Notify.Warning else Haptics.Notify.Success)
         was = working
+    }
+    var waited by remember { mutableStateOf(needsYou) }
+    LaunchedEffect(needsYou) {
+        if (!waited && needsYou) Haptics.notify(Haptics.Notify.Warning)
+        waited = needsYou
     }
     IosSheet(onDismiss = onDismiss, page = true) {
         Column(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding()) {
@@ -164,7 +176,7 @@ fun BubbleWrapSheet(agentName: String, status: AgentStatus, working: Boolean, ac
                     contentAlignment = Alignment.Center,
                 ) { Sym("xmark", IosFont.body.semibold, Theme.Text.secondary) }
             }
-            GameStrip(agentName, status, working, activity, start, onDismiss, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            GameStrip(agentName, status, working, needsYou, activity, start, onDismiss, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
             when (game) {
                 AgentGame.Bubbles -> {
                     BubbleFilm(
@@ -210,14 +222,24 @@ fun BubbleWrapSheet(agentName: String, status: AgentStatus, working: Boolean, ac
 /** What the agent is up to, the way the working bar says it; once it
  *  stops, a way back to the chat. */
 @Composable
-private fun GameStrip(agentName: String, status: AgentStatus, working: Boolean, activity: String?, start: Instant, back: () -> Unit, modifier: Modifier) {
+private fun GameStrip(agentName: String, status: AgentStatus, working: Boolean, needsYou: Boolean, activity: String?, start: Instant, back: () -> Unit, modifier: Modifier) {
+    // Waiting on the reader: herdr calls it blocked, or the chat holds its question.
+    val waits = needsYou || (!working && status == AgentStatus.Blocked)
+    // Waiting, the strip takes the colour of "needs you", to be seen from
+    // the corner of an eye that is on the bubbles.
+    val tint by androidx.compose.animation.animateColorAsState(
+        if (waits) AgentStatus.Blocked.color.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent, label = "stripTint",
+    )
+    val edge by androidx.compose.animation.animateColorAsState(
+        if (waits) AgentStatus.Blocked.color.copy(alpha = 0.5f) else Theme.Surface.separator, label = "stripEdge",
+    )
     Row(
-        modifier.fillMaxWidth().height(36.dp).clip(CircleShape).border(1.dp, Theme.Surface.separator, CircleShape)
+        modifier.fillMaxWidth().height(36.dp).clip(CircleShape).background(tint).border(1.dp, edge, CircleShape)
             .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (working) {
+        if (working && !waits) {
             AlmaBusy(20.dp)
             T(
                 "$agentName · ${me.yetone.alma.support.L10n.tr(activity ?: "Working…")}", IosFont.footnote, Theme.Text.secondary,
@@ -225,7 +247,7 @@ private fun GameStrip(agentName: String, status: AgentStatus, working: Boolean, 
             )
             ElapsedText(start, IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, Modifier.padding(end = 6.dp))
         } else {
-            val blocked = status == AgentStatus.Blocked
+            val blocked = waits
             Sym(if (blocked) "exclamationmark.circle.fill" else "checkmark.circle.fill", IosFont.body, if (blocked) AgentStatus.Blocked.color else AgentStatus.Done.color)
             T(if (blocked) "$agentName needs you" else "$agentName is done", IosFont.footnote.medium, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
             Box(
