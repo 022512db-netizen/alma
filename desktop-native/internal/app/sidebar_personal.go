@@ -176,10 +176,11 @@ func persMainCachePut(base, id string) {
 	_ = os.WriteFile(p, b, 0o644)
 }
 
-// sbPersonalCard is the card: Alma herself, alive (mascot.go), centred and
-// two title lines tall, with no name beside her, as the phones show her
-// (Discord: Alex); the working spinner or the unread dot at its end;
-// picked, hovered and pressed as a row is.
+// sbPersonalCard is Alma herself, alive (mascot.go): her round figure,
+// centred and two title lines tall, with no name and no box around her
+// (Discord: Alex); a ring around her while her conversation is open, a
+// faint one under the pointer; the working spinner or the unread dot at
+// the row's end.
 func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ti := a.sb.pers.ti
 	if ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != a.sb.pers.id {
@@ -189,20 +190,15 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	active := a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
 	name := persName()
-	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(6.5, 8.125).AlignItems(ui.Center).Justify(ui.Center).
-		Margin(0, 0, 6.5, 0).Border(1, p.Border.Alpha(.5)).Label(name).Tooltip(name)
-	switch {
-	case active:
-		card.Background(p.Secondary)
-	case menuOpen || card.Hovered():
-		card.Background(p.Muted.Alpha(0.6))
-	default:
-		card.Background(p.Muted.Alpha(0.3))
-	}
-	card.Transition(colorFade(rowDuration))
+	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(4, 8.125).AlignItems(ui.Center).Justify(ui.Center).
+		Margin(0, 0, 6.5, 0).Label(name).Tooltip(name)
+	ring := sbMascotRing(p, active, menuOpen || card.Hovered())
 	working := a.generating[id]
 	card.Children(func() {
-		a.sbMascot(c, p, working)
+		ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).Radius(sbMascotSize/2+sbMascotRingGap+sbMascotRingWidth).
+			Border(sbMascotRingWidth, ring).Transition(colorFade(rowDuration)).PassThrough().Children(func() {
+			a.sbMascot(c, p, working)
+		})
 		switch {
 		case working:
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
@@ -222,6 +218,24 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	if card.Clicked() && !active {
 		a.ux21OpenRow(id)
 	}
+}
+
+// The ring around her: a hairline gap from her disc, then the line.
+const (
+	sbMascotRingGap   = 2.5
+	sbMascotRingWidth = 1.5
+)
+
+// sbMascotRing is the ring's colour: the foreground while her conversation
+// is open, the border colour under the pointer or her menu, else none.
+func sbMascotRing(p *theme.Palette, active, hovered bool) ui.Color {
+	switch {
+	case active:
+		return p.Foreground.Alpha(0.85)
+	case hovered:
+		return p.Border
+	}
+	return p.Border.Alpha(0)
 }
 
 // sbMascotSize is her disc on the card: two lines of a row's title.

@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Tests never read or write the user's own record of the main thread.
@@ -104,6 +105,9 @@ func TestSidebarPersonalShots(t *testing.T) {
 				a.threads = append(a.threads, api.Thread{ID: title, Title: title, UpdatedAt: now})
 			}
 			a.unread = map[string]bool{"main": true}
+			if mode == "" { // her conversation open: the ring
+				a.current, a.unread = "main", nil
+			}
 			a.sidebarMode = mode
 			a.sidebarShown = true
 			a.sb.pers = sbPersonal{id: "main", asked: true}
@@ -326,5 +330,27 @@ func TestSidebarPersonalLeavesNoGhost(t *testing.T) {
 	a.sbVisible()
 	if !a.sb.mo.hasGhost("t1") {
 		t.Fatal("a deleted chat leaves no ghost row")
+	}
+}
+
+// Her card is no box: only her round figure, ringed while her conversation
+// is open and faintly under the pointer, with no ring otherwise (Discord:
+// Alex).
+func TestSidebarPersonalRing(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		p := theme.For(dark)
+		if c := sbMascotRing(p, false, false); c.A != 0 {
+			t.Fatalf("dark=%v: a ring at rest (%v)", dark, c)
+		}
+		hover, open := sbMascotRing(p, false, true), sbMascotRing(p, true, false)
+		if hover.A == 0 || open.A == 0 {
+			t.Fatalf("dark=%v: no ring when hovered (%v) or open (%v)", dark, hover, open)
+		}
+		if hover == open {
+			t.Fatalf("dark=%v: the open ring is no brighter than the hover one", dark)
+		}
+		if got := sbMascotRing(p, true, true); got != open {
+			t.Fatalf("dark=%v: hovering the open card changed its ring", dark)
+		}
 	}
 }
