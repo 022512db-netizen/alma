@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import me.yetone.alma.support.Defaults
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -177,12 +178,27 @@ class SwipeAction(val title: String, val symbol: String, val color: Color, val a
  * open on the row under the finger as well (Discord: SleepyJoe). Only a drag
  * that starts inside the row, away from both edges, reveals its buttons.
  */
+/**
+ * Settings → Swipe actions. Off, list rows ignore sideways drags entirely, so
+ * a swipe meant as back never pulls out a row's buttons first; the same
+ * actions stay in each row's long-press menu (Discord: SleepyJoe).
+ */
+object SwipeActions {
+    const val KEY = "list.swipeActions"
+    var on by mutableStateOf(!Defaults.contains(KEY) || Defaults.bool(KEY))
+        private set
+
+    fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }
+}
+
 @Composable
 fun SwipeRow(
     leading: List<SwipeAction> = emptyList(),
     trailing: List<SwipeAction> = emptyList(),
     fullSwipe: Boolean = true,
     modifier: Modifier = Modifier,
+    /** Swipes even with Swipe actions off: rows whose actions have no long-press menu. */
+    always: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -199,6 +215,11 @@ fun SwipeRow(
     val minEdge = with(density) { 24.dp.toPx() }
     val maxLead = button * leading.size
     val maxTrail = button * trailing.size
+    if (!always && !SwipeActions.on) {
+        LaunchedEffect(Unit) { offset.snapTo(0f) }
+        Box(modifier.fillMaxWidth()) { content() }
+        return
+    }
     fun settle(v: Float) = scope.launch {
         val o = offset.value
         val target = when {

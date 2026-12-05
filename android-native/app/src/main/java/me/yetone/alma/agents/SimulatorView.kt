@@ -230,7 +230,7 @@ private fun PickerRow(d: SimulatorDevice, separator: Boolean, onPick: (Simulator
         }
     }
     if (d.booted) {
-        SwipeRow(trailing = listOf(SwipeAction("Shut Down", "power", Sys.red) { onShutdown() }), fullSwipe = false) { row() }
+        SwipeRow(trailing = listOf(SwipeAction("Shut Down", "power", Sys.red) { onShutdown() }), fullSwipe = false, always = true) { row() }
     } else {
         row()
     }

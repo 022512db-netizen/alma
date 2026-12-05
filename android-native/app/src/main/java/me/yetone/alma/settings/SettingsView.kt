@@ -199,7 +199,7 @@ private fun SettingsRoot(
             ) {
                 pairings.forEach { p ->
                     val active = p.id == current?.id
-                    SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red) { forget(p) })) {
+                    SwipeRow(trailing = listOf(SwipeAction("Forget", "trash", Sys.red) { forget(p) }), always = true) {
                         IosRow(
                             Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
                                 onClick = {
@@ -322,9 +322,14 @@ private fun SettingsRoot(
                         { Appearance.set(it) },
                     )
                 }
-                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Visual effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.design.VisualEffects.on, { me.yetone.alma.design.VisualEffects.set(it) })
+                }
+                // Off, list rows don't swipe; long-press keeps their actions (Discord: SleepyJoe).
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Swipe actions", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.design.SwipeActions.on, { me.yetone.alma.design.SwipeActions.set(it) })
                 }
             }
 
