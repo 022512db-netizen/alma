@@ -18,6 +18,8 @@ const h = vi.hoisted(() => {
         shots: 0,
         sessions: [] as Array<{ opts: Record<string, any>; frames: number; closed: boolean }>,
         rtc: false,
+        sources: [] as Array<{ id: string; name: string; display_id: string }>,
+        widths: [] as number[],
     };
     return { display, state };
 });
@@ -25,7 +27,7 @@ const h = vi.hoisted(() => {
 const LOCKED = "Windows is showing its lock screen or a security prompt, which can't be seen or controlled remotely. Unlock it at the computer";
 
 vi.mock('./headless/electron-shim', () => ({
-    desktopCapturer: { getSources: async () => [] },
+    desktopCapturer: { getSources: async () => h.state.sources },
     powerSaveBlocker: { start: () => 1, isStarted: () => false, stop() {} },
     screen: { getAllDisplays: () => [h.display], getPrimaryDisplay: () => h.display },
     systemPreferences: { getMediaAccessStatus: () => 'granted' },
@@ -35,8 +37,9 @@ vi.mock('./screen-windows', async () => {
     const { NativeScreenError } = await import('./window-capture-native-host');
     return {
         openWindowsScreen: async () => ({
-            shot: async () => {
+            shot: async (o: { maxWidth: number }) => {
                 h.state.shots += 1;
+                h.state.widths.push(o.maxWidth);
                 if (h.state.locked) throw new NativeScreenError(LOCKED, 'locked');
                 return { data: Buffer.from('jpeg').toString('base64'), width: 1920, height: 1080 };
             },
@@ -152,6 +155,8 @@ beforeEach(() => {
     h.state.shots = 0;
     h.state.sessions = [];
     h.state.rtc = false;
+    h.state.sources = [];
+    h.state.widths = [];
 });
 
 afterEach(() => {
@@ -217,6 +222,43 @@ describe('Windows behind its lock screen (screen-live)', () => {
         expect(ws.lastStatus().error).toBeUndefined();
         expect(s.frames).toBeGreaterThan(0);
         console.log(`[windows-lock] opened while locked, video connected, unlocked:\n  ${ws.log().join('\n  ')}`);
+        ws.emit('close');
+    });
+
+    it("the app's own capture streams the display, and a tiny shot still tells the lock (X: @Tomyu_2034)", async () => {
+        // A native app that grabs the monitor itself lists it.
+        h.state.rtc = true;
+        h.state.sources = [{ id: 'screen:1:0', name: 'Display 1', display_id: '1' }];
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, {});
+        ws.phone({ type: 'rtc_start', view: { w: 1080, h: 2400 } });
+        await ms(1000);
+        const s = h.state.sessions.at(-1)!;
+        expect(s.opts.source).toMatchObject({ kind: 'display', id: 'screen:1:0' });
+        s.opts.handlers.onSource('display', 1920, 1080, false, false);
+        s.opts.handlers.onState('connected');
+        await ms(100);
+        expect(ws.lastStatus()).toMatchObject({ bound: true, unlockAtComputer: false });
+
+        // No more screenshots for the video: only a probe now and then.
+        const frames = s.frames;
+        h.state.widths = [];
+        await ms(5_000);
+        expect(s.frames).toBe(frames);
+        expect(h.state.widths.length).toBeGreaterThan(0);
+        // The JPEG pump took 8 a second (40 here); a probe every 500ms.
+        expect(h.state.widths.length).toBeLessThanOrEqual(12);
+        expect(Math.max(...h.state.widths)).toBeLessThanOrEqual(32);
+
+        h.state.locked = true;
+        await ms(1_500);
+        expect(ws.lastStatus()).toMatchObject({ unlockAtComputer: true, error: LOCKED });
+
+        h.state.locked = false;
+        await ms(1_500);
+        expect(ws.lastStatus()).toMatchObject({ unlockAtComputer: false });
+        expect(ws.lastStatus().error).toBeUndefined();
+        expect(s.frames).toBe(frames);
         ws.emit('close');
     });
 });

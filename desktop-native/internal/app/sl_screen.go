@@ -83,9 +83,9 @@ func slSourcesHandler(granted func() bool, list func(screens, windows bool) ([]h
 
 var slSources = slSourcesHandler(slScreenGranted, herdr.SlListSources)
 
-// slScreenGranted is the grant where it is known; elsewhere there is no
-// capture to list anyway.
+// slScreenGranted is the grant where it is known (macOS); Windows asks
+// for none (and Linux has no capture to list).
 func slScreenGranted() bool {
 	g, known := slScreenAccess()
-	return known && g
+	return !known || g
 }

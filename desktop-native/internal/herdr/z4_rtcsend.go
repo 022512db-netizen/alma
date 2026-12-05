@@ -1066,7 +1066,8 @@ func (s *Z4RTCSend) encodeNative(f Z4NativeFrame, key bool) error {
 		return err
 	}
 	ne, ok := enc.(z4NativeEncoder)
-	if !ok {
+	rf, plain := f.(*Z4RGBAFrame)
+	if !ok && !plain {
 		return errors.New("this encoder takes no native frames")
 	}
 	if b, ok := f.(z4Blanker); ok {
@@ -1108,6 +1109,10 @@ func (s *Z4RTCSend) encodeNative(f Z4NativeFrame, key bool) error {
 		}
 	}
 	s.shown = true
+	if plain {
+		// A plain picture (Windows' GDI grabs): every encoder takes RGBA.
+		return enc.Encode(rf.Img, time.Since(s.startedAt()), key)
+	}
 	return ne.EncodeNative(f, time.Since(s.startedAt()), key)
 }
 

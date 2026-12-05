@@ -379,7 +379,10 @@ function pickDisplay(list: ScreenDisplay[], requested?: number): ScreenDisplay |
 
 /** The desktopCapturer source for a display — only when the app already holds Screen Recording (asking prompts on the user's screen). */
 async function displaySource(display: ReturnType<typeof displayInfo>, edge: number): Promise<RtcDisplaySource | undefined> {
-    if (process.platform !== 'darwin') return undefined;
+    // Windows: the native app grabs the monitor itself and feeds the encoder
+    // (sl_wincapture_windows.go), instead of the JPEG pump's 8 pictures a
+    // second (X: @Tomyu_2034). An older app lists no screens: the pump stays.
+    if (process.platform !== 'darwin' && process.platform !== 'win32') return undefined;
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
     // Just made: the capture finds it by its id before the source list does.
     if (phoneDisplays.isPhoneDisplay(display.id)) return { kind: 'display', id: `screen:${display.id}:0`, maxWidth: edge, maxHeight: edge };
@@ -791,6 +794,31 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 } finally {
                     pumpBusy = false;
                 }
+            } else if (ownScreen && windowId === undefined) {
+                // The app's own capture has nothing to grab behind Windows'
+                // lock screen and just keeps the last picture: a tiny shot
+                // tells the phone to unlock it at the computer, and when the
+                // picture is back.
+                pumpBusy = true;
+                try {
+                    await ownScreen.shot({ maxWidth: WINDOW_PROBE_WIDTH, quality: 0.3, displayId, cursor: false });
+                    if (lockedAtComputer !== null) {
+                        lockedAtComputer = null;
+                        noteDiag('unlocked at the computer', diagId);
+                        sendStatus();
+                    }
+                } catch (e) {
+                    const err = captureErrorFor(e);
+                    if (err.code === 'locked' && lockedAtComputer === null) {
+                        lockedAtComputer = err.message;
+                        console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
+                        sendStatus();
+                    }
+                } finally {
+                    pumpBusy = false;
+                }
+                schedule(lockedAtComputer !== null ? 1_000 : JPEG_INTERVAL_MS * 4);
+                return;
             }
             schedule(JPEG_INTERVAL_MS * 4);
             return;

@@ -5,12 +5,16 @@ package herdr
 // window captured as the video track directly, with the computer's sound
 // alongside. Electron's hidden bridge page gets it from Chromium's
 // getUserMedia(chromeMediaSource:'desktop'); the native app captures with
-// ScreenCaptureKit through purego (sl_sck_darwin.go). Elsewhere there is
-// none: electron/screen-live.ts only offers a display source on macOS.
+// ScreenCaptureKit through purego (sl_sck_darwin.go); on Windows the app
+// grabs the display with GDI at the session's frame rate and hands the
+// pictures straight to the encoder (app/sl_wincapture_windows.go, through
+// SlSetCapture). Linux has none: its pictures are the server's JPEG shots.
 
 import (
+	"image"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -114,6 +118,39 @@ func SlMainDisplay() uint32 {
 }
 
 const errSlNoCapture = slErr("no screen capture on this system")
+
+// SlSetCapture installs a capture an OS's own part of the app provides
+// (Windows: app/sl_wincapture_windows.go), where this package has none.
+func SlSetCapture(start func(SlCaptureOptions) (SlCapture, error), list func(screens, windows bool) ([]SlSource, error), mainDisplay func() uint32) {
+	slStartCapture, slListSources, slMainDisplay = start, list, mainDisplay
+}
+
+// SlFit is the even size w×h scales down to within mw×mh.
+func SlFit(w, h float64, mw, mh int) (int, int) { return slFit(w, h, mw, mh) }
+
+// Z4RGBAFrame is a captured picture that is a plain RGBA image (a GDI
+// grab on Windows): any encoder takes it (Z4RTCSend.encodeNative). free,
+// when set, gets it back once the last holder released it, to be reused.
+type Z4RGBAFrame struct {
+	Img  *image.RGBA
+	refs atomic.Int32
+	free func(*Z4RGBAFrame)
+}
+
+// NewZ4RGBAFrame wraps img, held once by the caller.
+func NewZ4RGBAFrame(img *image.RGBA, free func(*Z4RGBAFrame)) *Z4RGBAFrame {
+	f := &Z4RGBAFrame{Img: img, free: free}
+	f.refs.Store(1)
+	return f
+}
+
+func (f *Z4RGBAFrame) Size() (w, h int) { return f.Img.Rect.Dx(), f.Img.Rect.Dy() }
+func (f *Z4RGBAFrame) Retain()          { f.refs.Add(1) }
+func (f *Z4RGBAFrame) Release() {
+	if f.refs.Add(-1) == 0 && f.free != nil {
+		f.free(f)
+	}
+}
 
 // SlCaptureAvailable says whether this OS can capture a display source.
 func SlCaptureAvailable() bool { return slStartCapture != nil }
