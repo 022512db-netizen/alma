@@ -21,20 +21,28 @@ import (
 //     a write rescans it, and a name that appeared, went or now names
 //     another file is a "rename" (a new folder's contents are reported
 //     too, as FSEvents reports what was created in it);
-//   - files (up to darwinFileCap in all) are watched for writes and
-//     attribute changes, a "change";
+//   - files are a "change" when written or their attributes change. Only
+//     the darwinHotFiles most recently active hold a descriptor (files
+//     that appeared since the watch began, or were seen changing); the
+//     rest (up to darwinFileCap) are stat'ed every darwinPoll, and one
+//     that changed is promoted. Holding one for every file kept 3000+
+//     descriptors open for a single workspace, and a few workspaces ran
+//     the server out of them (Discord: INNOKSADK);
 //   - events are gathered for darwinBatch per path and a rename stays a
 //     rename, as FSEvents' coalesced flags keep "created".
 //
 // Not the same: FSEvents also flags a write to a file made shortly before
-// as created (Node then sends "add"), where this sends "change"; and past
+// as created (Node then sends "add"), where this sends "change"; a write
+// to a file not among the hot ones is seen up to darwinPoll late; and past
 // the file cap, writes to the rest are not seen until a rename touches
 // them.
 const (
-	darwinDirCap  = 4096
-	darwinFileCap = 4096
-	darwinBatch   = 50 * time.Millisecond
-	vnodeFlags    = unix.NOTE_WRITE | unix.NOTE_EXTEND | unix.NOTE_ATTRIB | unix.NOTE_DELETE | unix.NOTE_RENAME
+	darwinDirCap   = 4096
+	darwinFileCap  = 4096
+	darwinHotFiles = 128
+	darwinPoll     = 2 * time.Second
+	darwinBatch    = 50 * time.Millisecond
+	vnodeFlags     = unix.NOTE_WRITE | unix.NOTE_EXTEND | unix.NOTE_ATTRIB | unix.NOTE_DELETE | unix.NOTE_RENAME
 )
 
 type kqEntry struct {
@@ -47,6 +55,14 @@ type kqNode struct {
 	fd      int
 	dir     bool
 	entries map[string]kqEntry // folders: what the last scan saw
+	active  time.Time          // files: when it last appeared or changed
+}
+
+// coldFile is what a file without a descriptor looked like when last stat'ed.
+type coldFile struct {
+	size  int64
+	mtime int64
+	ctime int64
 }
 
 type darwinTree struct {
@@ -60,6 +76,8 @@ type darwinTree struct {
 	byRel     map[string]*kqNode
 	dirs      int
 	files     int
+	cold      map[string]coldFile
+	pollAt    time.Time
 	capWarned bool
 	lastErr   error
 	pend      map[string]string
@@ -88,7 +106,7 @@ func WatchTree(root string, l Listener, onErr func(error)) (io.Closer, error) {
 	unix.CloseOnExec(p[0])
 	unix.CloseOnExec(p[1])
 	t := &darwinTree{root: root, kq: kq, wakeR: p[0], wakeW: p[1], l: l, onErr: onErr,
-		byFD: map[int]*kqNode{}, byRel: map[string]*kqNode{}, pend: map[string]string{}, done: make(chan struct{})}
+		byFD: map[int]*kqNode{}, byRel: map[string]*kqNode{}, cold: map[string]coldFile{}, pollAt: time.Now().Add(darwinPoll), pend: map[string]string{}, done: make(chan struct{})}
 	var ev unix.Kevent_t
 	unix.SetKevent(&ev, t.wakeR, unix.EVFILT_READ, unix.EV_ADD)
 	if _, err := unix.Kevent(kq, []unix.Kevent_t{ev}, nil, nil); err != nil {
@@ -119,11 +137,8 @@ func join(rel, name string) string {
 
 // watch opens rel for events; false when it cannot be.
 func (t *darwinTree) watch(rel string, dir bool) bool {
-	if dir && t.dirs >= darwinDirCap || !dir && t.files >= darwinFileCap {
-		if !t.capWarned {
-			log.Printf("[FileWatcher] %s: over %d folders or %d files, the rest are not watched", t.root, darwinDirCap, darwinFileCap)
-		}
-		t.capWarned = true
+	if dir && t.dirs >= darwinDirCap {
+		t.warnCap()
 		t.lastErr = syscall.EMFILE
 		return false
 	}
@@ -140,7 +155,7 @@ func (t *darwinTree) watch(rel string, dir bool) bool {
 		t.lastErr = err
 		return false
 	}
-	n := &kqNode{rel: rel, fd: fd, dir: dir}
+	n := &kqNode{rel: rel, fd: fd, dir: dir, active: time.Now()}
 	t.byFD[fd] = n
 	t.byRel[rel] = n
 	if dir {
@@ -174,8 +189,96 @@ func (t *darwinTree) added(rel string, e kqEntry, emit bool) {
 	}
 	if e.dir {
 		t.watchDir(rel, emit)
+	} else if emit {
+		t.promote(rel) // new: likely to be written next
 	} else {
-		t.watch(rel, false)
+		t.track(rel)
+	}
+}
+
+func coldStat(path string) (coldFile, bool) {
+	var st unix.Stat_t
+	if err := unix.Lstat(path, &st); err != nil {
+		return coldFile{}, false
+	}
+	return coldFile{size: st.Size, mtime: st.Mtim.Nano(), ctime: st.Ctim.Nano()}, true
+}
+
+// track adds a file to the polled ones.
+func (t *darwinTree) track(rel string) {
+	if _, ok := t.cold[rel]; ok || t.byRel[rel] != nil {
+		return
+	}
+	if t.files+len(t.cold) >= darwinFileCap {
+		t.warnCap()
+		return
+	}
+	if c, ok := coldStat(t.abs(rel)); ok {
+		t.cold[rel] = c
+	}
+}
+
+// promote gives a file a descriptor, handing back the least recently
+// active one's when darwinHotFiles are taken.
+func (t *darwinTree) promote(rel string) {
+	if n := t.byRel[rel]; n != nil {
+		n.active = time.Now()
+		return
+	}
+	delete(t.cold, rel)
+	if t.files >= darwinHotFiles {
+		var oldest *kqNode
+		for _, n := range t.byRel {
+			if !n.dir && (oldest == nil || n.active.Before(oldest.active)) {
+				oldest = n
+			}
+		}
+		if oldest != nil {
+			t.closeNode(oldest)
+			t.track(oldest.rel)
+		}
+	}
+	if t.files+len(t.cold) >= darwinFileCap {
+		t.warnCap()
+		return
+	}
+	t.watch(rel, false)
+}
+
+// poll stats the files without a descriptor; one that changed is a
+// "change" and becomes hot.
+func (t *darwinTree) poll() {
+	var changed []string
+	for rel, c := range t.cold {
+		now, ok := coldStat(t.abs(rel))
+		if !ok {
+			continue // its folder's rescan reports it gone
+		}
+		if now != c {
+			changed = append(changed, rel)
+		}
+	}
+	for _, rel := range changed {
+		t.queue(EventChange, rel)
+		t.promote(rel)
+	}
+}
+
+func (t *darwinTree) warnCap() {
+	if !t.capWarned {
+		log.Printf("[FileWatcher] %s: over %d folders or %d files, the rest are not watched", t.root, darwinDirCap, darwinFileCap)
+	}
+	t.capWarned = true
+}
+
+func (t *darwinTree) closeNode(n *kqNode) {
+	unix.Close(n.fd)
+	delete(t.byFD, n.fd)
+	delete(t.byRel, n.rel)
+	if n.dir {
+		t.dirs--
+	} else {
+		t.files--
 	}
 }
 
@@ -198,16 +301,17 @@ func (t *darwinTree) scan(rel string) map[string]kqEntry {
 }
 
 func (t *darwinTree) unwatch(rel string) {
+	under := func(r string) bool {
+		return r == rel || len(r) > len(rel) && r[:len(rel)] == rel && r[len(rel)] == '/'
+	}
 	for r, n := range t.byRel {
-		if r == rel || len(r) > len(rel) && r[:len(rel)] == rel && r[len(rel)] == '/' {
-			unix.Close(n.fd)
-			delete(t.byFD, n.fd)
-			delete(t.byRel, r)
-			if n.dir {
-				t.dirs--
-			} else {
-				t.files--
-			}
+		if under(r) {
+			t.closeNode(n)
+		}
+	}
+	for r := range t.cold {
+		if under(r) {
+			delete(t.cold, r)
 		}
 	}
 }
@@ -263,12 +367,12 @@ func (t *darwinTree) run() {
 	defer close(t.done)
 	events := make([]unix.Kevent_t, 256)
 	for {
-		var timeout *unix.Timespec
-		if len(t.order) > 0 {
-			d := max(time.Until(t.flushAt), 0)
-			ts := unix.NsecToTimespec(int64(d))
-			timeout = &ts
+		wake := t.pollAt
+		if len(t.order) > 0 && t.flushAt.Before(wake) {
+			wake = t.flushAt
 		}
+		ts := unix.NsecToTimespec(int64(max(time.Until(wake), 0)))
+		timeout := &ts
 		n, err := unix.Kevent(t.kq, nil, events, timeout)
 		if err != nil {
 			if errors.Is(err, unix.EINTR) {
@@ -290,10 +394,15 @@ func (t *darwinTree) run() {
 			case node.dir && ev.Fflags&unix.NOTE_WRITE != 0:
 				t.rescan(node)
 			case !node.dir && ev.Fflags&(unix.NOTE_WRITE|unix.NOTE_EXTEND|unix.NOTE_ATTRIB) != 0:
+				node.active = time.Now()
 				t.queue(EventChange, node.rel)
 			case node.dir && ev.Fflags&unix.NOTE_ATTRIB != 0:
 				t.queue(EventChange, node.rel)
 			}
+		}
+		if !time.Now().Before(t.pollAt) {
+			t.poll()
+			t.pollAt = time.Now().Add(darwinPoll)
 		}
 		if len(t.order) > 0 && !time.Now().Before(t.flushAt) {
 			t.flush()
