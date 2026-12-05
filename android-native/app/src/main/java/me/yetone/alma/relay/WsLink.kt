@@ -23,6 +23,7 @@ sealed class WsIn {
 /** `address`: dial this resolved address of the URI's host (TLS and the
  *  Host header still use the name); null resolves it the library's way. */
 class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddress? = null) {
+    private val dialed = address
     val incoming = Channel<WsIn>(Channel.UNLIMITED)
     val opened = CompletableDeferred<Unit>()
     @Volatile var lastPongAt = 0L
@@ -57,7 +58,7 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
             closed = true
             val status = reason?.let { STATUS.find(it)?.groupValues?.get(1)?.toIntOrNull() }
             val c = WsIn.Closed(code, reason ?: "", status)
-            val why = reason?.takeIf { it.isNotBlank() } ?: lastError?.let(::describe) ?: "closed ($code)"
+            val why = closeReason(code, reason, remote, lastError, dialed)
             opened.completeExceptionally(DialFailure(status, why))
             incoming.trySend(c)
             incoming.close()
@@ -127,6 +128,22 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
             }
             return parts.joinToString(" ← ")
         }
+        /**
+         * Why a socket that never opened closed. A far end that hangs up
+         * before answering the upgrade (EOF, no HTTP reply) used to read
+         * "closed (-1)", the same as a dial this app gave up on itself; and
+         * neither said which of the relay's addresses was dialed, so a
+         * proxy's fake address or one edge IP a carrier drops could not be
+         * told from the relay itself (Discord: starryard).
+         */
+        fun closeReason(code: Int, reason: String?, remote: Boolean, error: Throwable?, dialed: InetAddress?): String {
+            val why = reason?.takeIf { it.isNotBlank() }
+                ?: error?.let(::describe)
+                ?: if (code == NEVER_CONNECTED && remote) "the server hung up before answering the WebSocket upgrade (no HTTP reply)"
+                else "closed ($code)"
+            return if (dialed != null) "$why [${dialed.hostAddress}]" else why
+        }
+        private const val NEVER_CONNECTED = -1
         private val STATUS = Regex("""(?:status code received|HTTP/1\.1)\D{0,4}(\d{3})""", RegexOption.IGNORE_CASE)
     }
 }

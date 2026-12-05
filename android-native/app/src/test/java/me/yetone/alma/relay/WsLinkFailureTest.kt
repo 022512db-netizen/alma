@@ -53,6 +53,26 @@ class WsLinkFailureTest {
     }
 
     @Test
+    fun aHangUpBeforeTheUpgradeSaysSo() {
+        // Accepts, reads the upgrade request, closes without a reply.
+        val server = ServerSocket(0)
+        thread(isDaemon = true) {
+            runCatching { server.accept().use { s -> s.getInputStream().read(ByteArray(2048)) } }
+        }
+        val why = failureOf("ws://127.0.0.1:${server.localPort}/")
+        server.close()
+        assertTrue("got \"$why\"", why.contains("hung up before answering"))
+    }
+
+    @Test
+    fun theDialedAddressIsNamed() {
+        val a = java.net.InetAddress.getByAddress(byteArrayOf(198.toByte(), 18, 0, 7))
+        val why = WsLink.closeReason(-1, "", true, null, a)
+        assertTrue(why, why.endsWith("[198.18.0.7]"))
+        assertTrue(WsLink.closeReason(-1, "", false, null, null) == "closed (-1)")
+    }
+
+    @Test
     fun describeReachesTheCause() {
         val e = SSLHandshakeException("").apply {
             initCause(CertPathValidatorException("Trust anchor for certification path not found."))
