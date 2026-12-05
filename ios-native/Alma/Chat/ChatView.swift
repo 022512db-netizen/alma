@@ -772,7 +772,10 @@ struct ChatView: View {
         // Rows are keyed by send, not by id (postmortem/364): the server's
         // row taking the sent bubble's place is the same row.
         let rows = RowKeys.keyed(model.messages)
-        let folds = TurnFold.turns(walked, generating: model.isGenerating)
+        // The personal conversation shows no tool calls or thinking, so it
+        // has no fold-all button: one there folded what couldn't be seen and
+        // read as broken (Discord: tangcuyu).
+        let folds = personalChat ? [:] : TurnFold.turns(walked, generating: model.isGenerating)
         let recoveryRepeats = RecoveryMessage.repeats(walked)
         let compactions = CompactionInline.place(walked)
         // A long thread is held a page at a time: the rail marks every

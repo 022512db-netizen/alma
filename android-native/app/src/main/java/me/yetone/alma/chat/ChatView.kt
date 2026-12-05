@@ -261,7 +261,10 @@ fun ChatView(
     // nothing, and the reply read through the composer (Discord: flyingcrp).
     val holdsWidget = remember(messages) { messages.any { m -> m.parts.any { it.widgetHTML != null } } }
     val personalChat = LocalPersonalChat.current
-    val folds = remember(messages, model.isGenerating) { TurnFold.turns(messages, model.isGenerating) }
+    // The personal conversation shows no tool calls or thinking, so it has
+    // no fold-all button: one there folded what couldn't be seen and read as
+    // broken (Discord: tangcuyu).
+    val folds = remember(messages, model.isGenerating, personalChat) { if (personalChat) emptyMap() else TurnFold.turns(messages, model.isGenerating) }
     val recoveryRepeats = remember(messages) { RecoveryMessage.repeats(messages) }
     val compactions = remember(messages) { CompactionInline.place(messages) }
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isSilentReply || it.isHiddenRepeat }) else emptySet() }
