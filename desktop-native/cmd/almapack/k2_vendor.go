@@ -89,13 +89,13 @@ var k2VendorTools = []k2VendorTool{
 		},
 	},
 	{
-		name: "rtk", version: "v0.29.0", script: "download-rtk.ts", varName: "RTK_VERSION",
+		name: "rtk", version: "v1.3.0", script: "download-rtk.ts", varName: "RTK_VERSION",
 		assets: map[string]k2Asset{
-			"darwin-arm64": {"https://github.com/rtk-ai/rtk/releases/download/v0.29.0/rtk-aarch64-apple-darwin.tar.gz", "37aa73c09f04436032b4c6ef18e486ef31e5d90cba34b19d2c2ba36e72fa4072"},
-			"darwin-x64":   {"https://github.com/rtk-ai/rtk/releases/download/v0.29.0/rtk-x86_64-apple-darwin.tar.gz", "600a50b63e53eff3c8bc1fbde0099b70b1bc7518baba50ebd85ff8cb25634ba6"},
-			"linux-x64":    {"https://github.com/rtk-ai/rtk/releases/download/v0.29.0/rtk-x86_64-unknown-linux-musl.tar.gz", "17151422df8928eece4a66254b974d6a72658820be00cc1a18aa87cb77cffc68"},
-			"linux-arm64":  {"https://github.com/rtk-ai/rtk/releases/download/v0.29.0/rtk-aarch64-unknown-linux-gnu.tar.gz", "11d9fd49b68dd6d05be953428482059bca69b7c0270a4fdd97e5ec1e4773a9db"},
-			"win32-x64":    {"https://github.com/rtk-ai/rtk/releases/download/v0.29.0/rtk-x86_64-pc-windows-msvc.zip", "aba4a5add0b1cd04dccf6ff1832ab650fb747658e6009f72e1d8af0dbd35fb9f"},
+			"darwin-arm64": {"https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-aarch64-apple-darwin.tar.gz", "a6c8188d84e0f412418748febb2fe9ae819bf79974d7822384b072a7f9de10fc"},
+			"darwin-x64":   {"https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-x86_64-apple-darwin.tar.gz", "ba587b28643cdb883985b9546a8c919ca115f443c18d423549276f3211ae9fcb"},
+			"linux-x64":    {"https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-x86_64-unknown-linux-musl.tar.gz", "e24a74d05cc66fe7e4eaa31421198314bbb68ad434570141808c58ee2bf4035a"},
+			"linux-arm64":  {"https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-aarch64-unknown-linux-gnu.tar.gz", "3b25b27eb22eb07d0d2f65cff338efb93aa96aae6f2e37c92e5c824db848f125"},
+			"win32-x64":    {"https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-x86_64-pc-windows-msvc.zip", "dafffdafcaf7213a5ce125e5d1ffe17207ce93bbb7b69214199b0bef11dc1341"},
 		},
 		keep: func(entry, _ string) string {
 			if b := k2Base(entry); b == "rtk" || b == "rtk.exe" {

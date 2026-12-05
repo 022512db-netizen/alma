@@ -12,7 +12,8 @@ import * as https from 'https';
 import { downloadWithRetry, githubRequestOptions } from './github-asset';
 import { execSync } from 'child_process';
 
-const RTK_VERSION = 'v0.29.0';
+// The Apache-2.0 "oss" edition: every command filter, no BUSL engine.
+const RTK_VERSION = 'v1.3.0';
 
 interface RtkBinary {
     platform: string;
@@ -26,35 +27,35 @@ const BINARIES: RtkBinary[] = [
     {
         platform: 'darwin',
         arch: 'arm64',
-        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-aarch64-apple-darwin.tar.gz`,
+        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-oss-aarch64-apple-darwin.tar.gz`,
         filename: 'rtk',
         archiveType: 'tar.gz',
     },
     {
         platform: 'darwin',
         arch: 'x64',
-        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-x86_64-apple-darwin.tar.gz`,
+        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-oss-x86_64-apple-darwin.tar.gz`,
         filename: 'rtk',
         archiveType: 'tar.gz',
     },
     {
         platform: 'linux',
         arch: 'x64',
-        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-x86_64-unknown-linux-musl.tar.gz`,
+        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-oss-x86_64-unknown-linux-musl.tar.gz`,
         filename: 'rtk',
         archiveType: 'tar.gz',
     },
     {
         platform: 'linux',
         arch: 'arm64',
-        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-aarch64-unknown-linux-gnu.tar.gz`,
+        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-oss-aarch64-unknown-linux-gnu.tar.gz`,
         filename: 'rtk',
         archiveType: 'tar.gz',
     },
     {
         platform: 'win32',
         arch: 'x64',
-        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-x86_64-pc-windows-msvc.zip`,
+        url: `https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-oss-x86_64-pc-windows-msvc.zip`,
         filename: 'rtk.exe',
         archiveType: 'zip',
     },
@@ -111,8 +112,10 @@ async function downloadRtkBinary(binary: RtkBinary): Promise<void> {
     const platformDir = path.join(VENDOR_DIR, `${binary.platform}-${binary.arch}`);
     const binaryPath = path.join(platformDir, binary.filename);
 
-    if (fs.existsSync(binaryPath)) {
-        console.log(`✓ ${binary.platform}-${binary.arch}/${binary.filename} already exists`);
+    const versionPath = path.join(platformDir, '.version');
+    const have = fs.existsSync(versionPath) ? fs.readFileSync(versionPath, 'utf8').trim() : '';
+    if (fs.existsSync(binaryPath) && have === RTK_VERSION) {
+        console.log(`✓ ${binary.platform}-${binary.arch}/${binary.filename} ${RTK_VERSION} already exists`);
         return;
     }
 
@@ -149,6 +152,7 @@ async function downloadRtkBinary(binary: RtkBinary): Promise<void> {
         throw new Error(`Expected binary not found after extraction: ${binaryPath}`);
     }
 
+    fs.writeFileSync(versionPath, RTK_VERSION);
     console.log(`✓ ${binary.platform}-${binary.arch}/${binary.filename} downloaded and extracted`);
 }
 

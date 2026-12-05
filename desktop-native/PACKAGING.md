@@ -85,7 +85,7 @@ Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
 
 - **Vendor tools** (k2, `cmd/almapack/k2_vendor.go`): origin's
   `pnpm download-vendors` (`scripts/download-{bun,uv,rtk,lark-cli}.ts`)
-  fetches bun 1.3.14, uv 0.6.6, rtk v0.29.0 and lark-cli 1.0.51 and
+  fetches bun 1.3.14, uv 0.6.6, rtk v1.3.0 (oss edition) and lark-cli 1.0.51 and
   electron-builder ships them as `Resources/<tool>`. almapack fetches the
   same archives for the target (darwin/linux/win32 × x64/arm64; rtk has no
   win32-arm64), checks a SHA-256 pinned in the table (origin's scripts check
