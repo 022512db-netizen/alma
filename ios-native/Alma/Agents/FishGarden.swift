@@ -134,8 +134,6 @@ final class FishGardenModel {
     private(set) var drops: [Int: Double] = [:]
     /// When a plot was picked, for the tree going and the fish flying.
     private(set) var picks: [Int: Double] = [:]
-    /// The plot the kitten looks at, and since when.
-    private(set) var look: (plot: Int, at: Double)?
     private(set) var happyAt: Double = -10
 
     enum Tapped { case planted, watered, picked(Int), busy }
@@ -172,7 +170,6 @@ final class FishGardenModel {
     func tap(_ i: Int, now: Double) -> Tapped {
         if let c = changes[i], now < c.at + c.dur * 0.6 { return .busy }
         if let p = picks[i], now < p + 0.35 { return .busy }
-        look = (i, now)
         let g = growth(i, now: now)
         switch plots[i].stage {
         case 0:
@@ -232,11 +229,6 @@ final class FishGardenModel {
         let d = now - happyAt
         return d >= 0 && d < 1.1 ? d / 1.1 : -1
     }
-
-    func looking(now: Double) -> Int? {
-        guard let l = look, now - l.at < 3 else { return nil }
-        return l.plot
-    }
 }
 
 enum FishEase {
@@ -273,7 +265,7 @@ struct FishLayout {
     var kittenBase: CGPoint { CGPoint(x: w * 0.15, y: h * 0.975) }
     var kittenH: CGFloat { u * 1.05 }
     var kittenRect: CGRect {
-        CGRect(x: kittenBase.x - kittenH * 0.4, y: kittenBase.y - kittenH, width: kittenH * 0.95, height: kittenH)
+        CGRect(x: kittenBase.x - kittenH * 0.32, y: kittenBase.y - kittenH, width: kittenH * 0.64, height: kittenH)
     }
     var basketBase: CGPoint { CGPoint(x: w * 0.84, y: h * 0.965) }
     var basketH: CGFloat { u * 0.42 }
@@ -305,17 +297,27 @@ struct FishInk {
     var hole: Color { dark ? Color(hex: 0x2F2721) : Color(hex: 0x9C8366) }
     var stem: Color { dark ? Color(hex: 0x6F8B60) : Color(hex: 0x7C9A69) }
     var leaf: Color { dark ? Color(hex: 0x7C9A6C) : Color(hex: 0x95B282) }
-    var fish: Color { dark ? Color(hex: 0x8199AD) : Color(hex: 0x8FAABF) }
-    var fin: Color { dark ? Color(hex: 0x667F95) : Color(hex: 0x7090A8) }
-    var eye: Color { Color(hex: 0x2E2A28) }
     var drop: Color { dark ? Color(hex: 0x7EA6C2) : Color(hex: 0x8DB8D6) }
-    var fur: Color { dark ? Color(hex: 0xC48E5C) : Color(hex: 0xE0A86E) }
-    var stripe: Color { dark ? Color(hex: 0x9E6E44) : Color(hex: 0xC48850) }
-    var cream: Color { dark ? Color(hex: 0xDCCBB2) : Color(hex: 0xF6E9D6) }
-    var pink: Color { Color(hex: 0xE3A39A) }
     var basket: Color { dark ? Color(hex: 0x8A7152) : Color(hex: 0xCBAA7B) }
     var weave: Color { dark ? Color(hex: 0x6C5940) : Color(hex: 0xAC8A5C) }
     var hairline: Color { Theme.Text.primary.opacity(dark ? 0.1 : 0.07) }
+}
+
+/// The kitten and the fish are photographs (made for Alma with an image
+/// model, cut out): `AgentGames/fish-kitten.webp`, its eyes shut in
+/// `fish-kitten-shut.webp`, and a crucian carp, nose right, in `fish-carp.webp`.
+@MainActor enum FishArt {
+    /// `aspect` is width over height.
+    struct Art { let image: Image; let aspect: CGFloat }
+    static let kitten = load("fish-kitten")
+    static let kittenShut = load("fish-kitten-shut")
+    static let carp = load("fish-carp")
+
+    private static func load(_ name: String) -> Art? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "AgentGames"),
+              let ui = UIImage(contentsOfFile: url.path), ui.size.height > 0 else { return nil }
+        return Art(image: Image(uiImage: ui).interpolation(.high), aspect: ui.size.width / ui.size.height)
+    }
 }
 
 private extension Color {
@@ -345,33 +347,6 @@ enum FishShapes {
     /// Twig ends the fish hang from, around the top of the stem.
     static func cropPoints(top t: CGPoint) -> [CGPoint] {
         [CGPoint(x: t.x - 0.24, y: t.y + 0.02), CGPoint(x: t.x + 0.24, y: t.y + 0.02), CGPoint(x: t.x + 0.02, y: t.y - 0.14)]
-    }
-
-    /// A fish of length `l`, its middle at 0,0, nose to +x.
-    static func body(_ l: CGFloat) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: 0.5 * l, y: 0))
-        p.addCurve(to: CGPoint(x: -0.3 * l, y: 0), control1: CGPoint(x: 0.38 * l, y: -0.3 * l), control2: CGPoint(x: -0.12 * l, y: -0.22 * l))
-        p.addCurve(to: CGPoint(x: 0.5 * l, y: 0), control1: CGPoint(x: -0.12 * l, y: 0.22 * l), control2: CGPoint(x: 0.38 * l, y: 0.3 * l))
-        p.closeSubpath()
-        return p
-    }
-
-    static func tail(_ l: CGFloat) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: -0.24 * l, y: 0))
-        p.addLine(to: CGPoint(x: -0.52 * l, y: -0.21 * l))
-        p.addQuadCurve(to: CGPoint(x: -0.44 * l, y: 0), control: CGPoint(x: -0.45 * l, y: -0.08 * l))
-        p.addQuadCurve(to: CGPoint(x: -0.52 * l, y: 0.21 * l), control: CGPoint(x: -0.45 * l, y: 0.08 * l))
-        p.closeSubpath()
-        return p
-    }
-
-    static func gill(_ l: CGFloat) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: 0.17 * l, y: -0.13 * l))
-        p.addQuadCurve(to: CGPoint(x: 0.17 * l, y: 0.13 * l), control: CGPoint(x: 0.25 * l, y: 0))
-        return p
     }
 
     /// An almond leaf from 0,0 to `len` along +x.
@@ -452,7 +427,7 @@ struct FishPainter {
             f.clip(to: Path(CGRect(x: -1, y: -3, width: 2, height: 3 - 0.015)))
             f.translateBy(x: 0, y: 0.07 - (1 - e) * 0.75)
             f.rotate(by: .degrees(90 + sin(now * 2 + phase) * 3))
-            paintFish(&f, l: FishShapes.buriedL, hair: hair)
+            paintFish(&f, l: FishShapes.buriedL)
         }
 
         if g > 1 { paintPlant(&c, g: g, sway: sway, phase: phase, hair: hair, fish: true) }
@@ -529,107 +504,41 @@ struct FishPainter {
                 fc.scaleBy(x: f, y: f)
                 fc.translateBy(x: 0, y: FishShapes.hangL / 2)
                 fc.rotate(by: .degrees(-90))
-                paintFish(&fc, l: FishShapes.hangL, hair: hair)
+                paintFish(&fc, l: FishShapes.hangL)
             }
         }
     }
 
-    private func paintFish(_ c: inout GraphicsContext, l: CGFloat, hair: CGFloat) {
-        c.fill(FishShapes.tail(l), with: .color(ink.fin))
-        c.fill(FishShapes.body(l), with: .color(ink.fish))
-        c.stroke(FishShapes.gill(l), with: .color(ink.fin), style: StrokeStyle(lineWidth: max(hair, 0.03 * l), lineCap: .round))
-        c.fill(Path(ellipseIn: CGRect(x: 0.3 * l - 0.035 * l, y: -0.06 * l - 0.035 * l, width: 0.07 * l, height: 0.07 * l)), with: .color(ink.eye))
+    /// A fish of length `l` (tail to nose), its middle at 0,0, nose to +x.
+    @MainActor private func paintFish(_ c: inout GraphicsContext, l: CGFloat) {
+        guard let a = FishArt.carp else { return }
+        let w = l * 1.02
+        let h = w / a.aspect
+        c.draw(a.image, in: CGRect(x: -0.52 * l, y: -h / 2, width: w, height: h))
     }
 
-    // The kitten, sitting, in its own units: 1 = its height, 0 at the top.
+    /// The kitten, sitting: it breathes, blinks now and then, and shuts its
+    /// eyes, pleased, with a little hop for a harvest or a pat.
     @MainActor private func paintKitten(_ ctx: inout GraphicsContext) {
-        let kh = lay.kittenH
-        let base = lay.kittenBase
+        guard let open = FishArt.kitten, let shut = FishArt.kittenShut else { return }
+        let kh = lay.kittenH, base = lay.kittenBase
+        let kw = kh * open.aspect
         let happy = model.happy(now: now)
-        var c = ctx
-        let bounce = happy >= 0 ? CGFloat(sin(happy * .pi * 2) * (1 - happy)) * 0.05 : 0
-        c.translateBy(x: base.x, y: base.y - kh * (1 + max(bounce, 0)))
-        c.scaleBy(x: kh, y: kh)
-        let hair = 1 / kh
-
-        // Tail, swaying, livelier while happy.
-        let wag = sin(now * (happy >= 0 ? 6 : 1.4)) * (happy >= 0 ? 0.09 : 0.05)
-        var tail = Path()
-        tail.move(to: CGPoint(x: 0.2, y: 0.9))
-        tail.addCurve(to: CGPoint(x: 0.5 + wag * 0.6, y: 0.5 + abs(wag) * 0.3),
-                      control1: CGPoint(x: 0.52, y: 0.96), control2: CGPoint(x: 0.6 + wag, y: 0.72))
-        c.stroke(tail, with: .color(ink.fur), style: StrokeStyle(lineWidth: 0.085, lineCap: .round))
-
-        c.fill(Path(ellipseIn: CGRect(x: -0.29, y: 0.37, width: 0.58, height: 0.62)), with: .color(ink.fur))
-        c.fill(Path(ellipseIn: CGRect(x: -0.13, y: 0.5, width: 0.26, height: 0.4)), with: .color(ink.cream))
-        for sx in [-1.0, 1.0] as [CGFloat] {
-            c.fill(Path(ellipseIn: CGRect(x: sx * 0.11 - 0.085, y: 0.93, width: 0.17, height: 0.09)), with: .color(ink.cream))
-        }
-
-        // Ears, then the head over them.
-        for sx in [-1.0, 1.0] as [CGFloat] {
-            var ear = Path()
-            ear.move(to: CGPoint(x: sx * 0.29, y: 0.24))
-            ear.addLine(to: CGPoint(x: sx * 0.25, y: -0.02))
-            ear.addLine(to: CGPoint(x: sx * 0.06, y: 0.1))
-            ear.closeSubpath()
-            c.fill(ear, with: .color(ink.fur))
-            var inner = Path()
-            inner.move(to: CGPoint(x: sx * 0.24, y: 0.18))
-            inner.addLine(to: CGPoint(x: sx * 0.225, y: 0.05))
-            inner.addLine(to: CGPoint(x: sx * 0.13, y: 0.11))
-            inner.closeSubpath()
-            c.fill(inner, with: .color(ink.pink))
-        }
-        c.fill(Path(ellipseIn: CGRect(x: -0.31, y: 0.04, width: 0.62, height: 0.52)), with: .color(ink.fur))
-        for x in [-0.075, 0.0, 0.075] as [CGFloat] {
-            var s = Path()
-            s.move(to: CGPoint(x: x, y: 0.06))
-            s.addLine(to: CGPoint(x: x * 0.8, y: 0.14))
-            c.stroke(s, with: .color(ink.stripe), style: StrokeStyle(lineWidth: 0.024, lineCap: .round))
-        }
-        c.fill(Path(ellipseIn: CGRect(x: -0.13, y: 0.3, width: 0.26, height: 0.15)), with: .color(ink.cream))
-
-        // Eyes: on the plot last tapped, blinking now and then; ^ ^ when happy.
-        var ex: CGFloat = 0.012, ey: CGFloat = 0
-        if let i = model.looking(now: now) {
-            let p = lay.plot(i).at
-            let dx = p.x - lay.kittenBase.x, dy = p.y - (lay.kittenBase.y - kh * 0.7)
-            let d = max(hypot(dx, dy), 1)
-            ex = dx / d * 0.025
-            ey = dy / d * 0.018
-        }
         let blink = happy < 0 && fmod(now, 4.3) < 0.13
-        for sx in [-1.0, 1.0] as [CGFloat] {
-            let cx = sx * 0.12 + ex, cy = 0.28 + ey
-            if happy >= 0 {
-                var arc = Path()
-                arc.move(to: CGPoint(x: cx - 0.042, y: cy + 0.012))
-                arc.addQuadCurve(to: CGPoint(x: cx + 0.042, y: cy + 0.012), control: CGPoint(x: cx, y: cy - 0.05))
-                c.stroke(arc, with: .color(ink.eye), style: StrokeStyle(lineWidth: 0.02, lineCap: .round))
-            } else {
-                let ry: CGFloat = blink ? 0.006 : 0.046
-                c.fill(Path(ellipseIn: CGRect(x: cx - 0.033, y: cy - ry, width: 0.066, height: ry * 2)), with: .color(ink.eye))
-            }
-        }
-        var nose = Path()
-        nose.move(to: CGPoint(x: -0.022, y: 0.345))
-        nose.addLine(to: CGPoint(x: 0.022, y: 0.345))
-        nose.addLine(to: CGPoint(x: 0, y: 0.37))
-        nose.closeSubpath()
-        c.fill(nose, with: .color(ink.pink))
-        var mouth = Path()
-        for sx in [-1.0, 1.0] as [CGFloat] {
-            mouth.move(to: CGPoint(x: 0, y: 0.368))
-            mouth.addQuadCurve(to: CGPoint(x: sx * 0.042, y: 0.388), control: CGPoint(x: sx * 0.008, y: 0.398))
-        }
-        c.stroke(mouth, with: .color(ink.eye.opacity(0.7)), style: StrokeStyle(lineWidth: max(hair, 0.01), lineCap: .round))
-        var whiskers = Path()
-        for sx in [-1.0, 1.0] as [CGFloat] {
-            whiskers.move(to: CGPoint(x: sx * 0.14, y: 0.355)); whiskers.addLine(to: CGPoint(x: sx * 0.37, y: 0.33))
-            whiskers.move(to: CGPoint(x: sx * 0.14, y: 0.375)); whiskers.addLine(to: CGPoint(x: sx * 0.37, y: 0.39))
-        }
-        c.stroke(whiskers, with: .color(ink.eye.opacity(0.45)), style: StrokeStyle(lineWidth: max(hair, 0.008), lineCap: .round))
+        let hop = happy >= 0 ? CGFloat(max(sin(happy * .pi * 2), 0) * (1 - happy)) * 0.05 : 0
+        let breath = 1 + CGFloat(sin(now * 2.4)) * 0.006
+
+        // Its shadow on the ground, a little smaller while it's up.
+        var sh = ctx
+        sh.addFilter(.blur(radius: kh * 0.025))
+        let sw = kw * 0.95 * (1 - hop * 2)
+        sh.fill(Path(ellipseIn: CGRect(x: base.x - sw / 2 + kw * 0.06, y: base.y - kh * 0.035, width: sw, height: kh * 0.07)),
+                with: .color(.black.opacity(ink.dark ? 0.32 : 0.16)))
+
+        var c = ctx
+        c.translateBy(x: base.x, y: base.y - kh * hop)
+        c.scaleBy(x: 1, y: breath)
+        c.draw((happy >= 0 || blink ? shut : open).image, in: CGRect(x: -kw / 2, y: -kh, width: kw, height: kh))
     }
 
     // The basket: in its own units, 1 = its height, 0 at its foot.
@@ -647,7 +556,7 @@ struct FishPainter {
             f.translateBy(x: slots[k].0, y: -0.86)
             f.rotate(by: .degrees(slots[k].1))
             f.translateBy(x: 0.18, y: 0)
-            paintFish(&f, l: 0.62, hair: hair)
+            paintFish(&f, l: 0.62)
         }
         var front = Path()
         front.move(to: CGPoint(x: -0.7, y: -0.8))
@@ -690,7 +599,7 @@ struct FishPainter {
                 f.translateBy(x: x, y: y)
                 let l = lay.u * (FishShapes.hangL * s + (0.62 * lay.basketH / lay.u - FishShapes.hangL * s) * q)
                 f.rotate(by: .degrees(-90 + Double(q) * 360 + Double(k) * 12))
-                paintFish(&f, l: l, hair: 1)
+                paintFish(&f, l: l)
             }
         }
     }

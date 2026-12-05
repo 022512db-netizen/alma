@@ -33,7 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -47,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,8 +60,6 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -107,8 +110,6 @@ class FishGardenModel(private val load: () -> String? = { null }, private val sa
     val changes = HashMap<Int, Change>()
     val drops = HashMap<Int, Double>()
     val picks = HashMap<Int, Double>()
-    private var lookPlot = -1
-    private var lookAt = 0.0
     private var happyAt = -10.0
 
     fun restore(now: Double, dev: String? = null) {
@@ -138,8 +139,6 @@ class FishGardenModel(private val load: () -> String? = { null }, private val sa
     fun tap(i: Int, now: Double): Tapped {
         changes[i]?.let { if (now < it.at + it.dur * 0.6) return Tapped.Busy }
         picks[i]?.let { if (now < it + 0.35) return Tapped.Busy }
-        lookPlot = i
-        lookAt = now
         val g = growth(i, now)
         return when (plots[i].stage) {
             0 -> {
@@ -200,7 +199,6 @@ class FishGardenModel(private val load: () -> String? = { null }, private val sa
         return if (d >= 0 && d < 1.1) d / 1.1 else -1.0
     }
 
-    fun looking(now: Double): Int? = if (lookPlot >= 0 && now - lookAt < 3) lookPlot else null
 }
 
 /** Where things are in the yard: two beds of three plots, the kitten at the front left, its basket at the front right. */
@@ -222,7 +220,7 @@ internal class FishLayout(val w: Float, val h: Float) {
 
     val kittenBase = Offset(w * 0.15f, h * 0.975f)
     val kittenH = u * 1.05f
-    val kittenRect = Rect(kittenBase.x - kittenH * 0.4f, kittenBase.y - kittenH, kittenBase.x + kittenH * 0.55f, kittenBase.y)
+    val kittenRect = Rect(kittenBase.x - kittenH * 0.32f, kittenBase.y - kittenH, kittenBase.x + kittenH * 0.32f, kittenBase.y)
     val basketBase = Offset(w * 0.84f, h * 0.965f)
     val basketH = u * 0.42f
 
@@ -239,7 +237,7 @@ internal class FishLayout(val w: Float, val h: Float) {
     }
 }
 
-private class FishInk(dark: Boolean, primary: Color) {
+private class FishInk(val dark: Boolean, primary: Color) {
     private fun c(light: Long, darkV: Long, d: Boolean) = Color(0xFF000000 or (if (d) darkV else light))
     val sky = primary.copy(alpha = 0.035f)
     val ground = c(0xE2D4BF, 0x40372E, dark)
@@ -248,14 +246,7 @@ private class FishInk(dark: Boolean, primary: Color) {
     val hole = c(0x9C8366, 0x2F2721, dark)
     val stem = c(0x7C9A69, 0x6F8B60, dark)
     val leaf = c(0x95B282, 0x7C9A6C, dark)
-    val fish = c(0x8FAABF, 0x8199AD, dark)
-    val fin = c(0x7090A8, 0x667F95, dark)
-    val eye = Color(0xFF2E2A28)
     val drop = c(0x8DB8D6, 0x7EA6C2, dark)
-    val fur = c(0xE0A86E, 0xC48E5C, dark)
-    val stripe = c(0xC48850, 0x9E6E44, dark)
-    val cream = c(0xF6E9D6, 0xDCCBB2, dark)
-    val pink = Color(0xFFE3A39A)
     val basket = c(0xCBAA7B, 0x8A7152, dark)
     val weave = c(0xAC8A5C, 0x6C5940, dark)
 }
@@ -278,26 +269,6 @@ internal object FishShapes {
     }
 
     fun cropPoints(t: Offset) = listOf(Offset(t.x - 0.24f, t.y + 0.02f), Offset(t.x + 0.24f, t.y + 0.02f), Offset(t.x + 0.02f, t.y - 0.14f))
-
-    fun body(l: Float) = Path().apply {
-        moveTo(0.5f * l, 0f)
-        cubicTo(0.38f * l, -0.3f * l, -0.12f * l, -0.22f * l, -0.3f * l, 0f)
-        cubicTo(-0.12f * l, 0.22f * l, 0.38f * l, 0.3f * l, 0.5f * l, 0f)
-        close()
-    }
-
-    fun tail(l: Float) = Path().apply {
-        moveTo(-0.24f * l, 0f)
-        lineTo(-0.52f * l, -0.21f * l)
-        quadraticTo(-0.45f * l, -0.08f * l, -0.44f * l, 0f)
-        quadraticTo(-0.45f * l, 0.08f * l, -0.52f * l, 0.21f * l)
-        close()
-    }
-
-    fun gill(l: Float) = Path().apply {
-        moveTo(0.17f * l, -0.13f * l)
-        quadraticTo(0.25f * l, 0f, 0.17f * l, 0.13f * l)
-    }
 
     fun leaf(len: Float) = Path().apply {
         moveTo(0f, 0f)
@@ -393,6 +364,19 @@ fun FishGardenYard(modifier: Modifier = Modifier, total: Int, onPicked: (Int) ->
             )
         }
     }
+}
+
+/**
+ * The kitten and the fish are photographs (made for Alma with an image
+ * model, cut out), as on iOS: `fish-kitten`, its eyes shut in
+ * `fish-kitten-shut`, and a crucian carp, nose right, in `fish-carp`.
+ */
+private object FishArt {
+    class Art(val image: ImageBitmap) { val aspectHW = image.height.toFloat() / image.width }
+    val kitten by lazy { load("fish-kitten") }
+    val kittenShut by lazy { load("fish-kitten-shut") }
+    val carp by lazy { load("fish-carp") }
+    private fun load(name: String) = AgentGameAssets.bitmap(name)?.let { Art(it.asImageBitmap()) }
 }
 
 private class FishPainter(val d: DrawScope, val lay: FishLayout, val model: FishGardenModel, val ink: FishInk, val now: Double) {
@@ -523,73 +507,43 @@ private class FishPainter(val d: DrawScope, val lay: FishLayout, val model: Fish
         }
     }
 
+    /** A fish of length `l` (tail to nose), its middle at 0,0, nose to +x. */
     private fun fish(l: Float, alpha: Float) = with(d) {
-        drawPath(FishShapes.tail(l), ink.fin, alpha)
-        drawPath(FishShapes.body(l), ink.fish, alpha)
-        drawPath(FishShapes.gill(l), ink.fin, alpha, Stroke(0.03f * l, cap = StrokeCap.Round))
-        oval(ink.eye, 0.3f * l - 0.035f * l, -0.06f * l - 0.035f * l, 0.07f * l, 0.07f * l, alpha)
+        val a = FishArt.carp ?: return@with
+        val w = l * 1.02f
+        picture(a, -0.52f * l, -w * a.aspectHW / 2, w, alpha)
     }
 
-    // The kitten, sitting, in its own units: 1 = its height, 0 at the top.
+    /** An image `w` wide with its top left at x,y (drawImage only takes pixel sizes, so scale to them). */
+    private fun DrawScope.picture(a: FishArt.Art, x: Float, y: Float, w: Float, alpha: Float = 1f) {
+        val k = w / a.image.width
+        withTransform({ translate(x, y); scale(k, k, Offset.Zero) }) {
+            drawImage(a.image, IntOffset.Zero, IntSize(a.image.width, a.image.height), IntOffset.Zero,
+                IntSize(a.image.width, a.image.height), alpha, filterQuality = FilterQuality.High)
+        }
+    }
+
+    // The kitten, sitting: it breathes, blinks now and then, and shuts its
+    // eyes, pleased, with a little hop for a harvest or a pat.
     private fun kitten() = with(d) {
+        val open = FishArt.kitten ?: return@with
+        val shut = FishArt.kittenShut ?: return@with
         val kh = lay.kittenH
         val base = lay.kittenBase
+        val kw = kh / open.aspectHW
         val happy = model.happy(now)
-        val bounce = if (happy >= 0) (sin(happy * Math.PI * 2) * (1 - happy) * 0.05).toFloat() else 0f
-        withTransform({ translate(base.x, base.y - kh * (1 + max(bounce, 0f))); scale(kh, kh, Offset.Zero) }) {
-            val hair = 1 / kh
-            val wag = (if (happy >= 0) sin(now * 6) * 0.09 else sin(now * 1.4) * 0.05).toFloat()
-            val tail = Path().apply {
-                moveTo(0.2f, 0.9f)
-                cubicTo(0.52f, 0.96f, 0.6f + wag, 0.72f, 0.5f + wag * 0.6f, 0.5f + abs(wag) * 0.3f)
-            }
-            drawPath(tail, ink.fur, style = Stroke(0.085f, cap = StrokeCap.Round))
-            oval(ink.fur, -0.29f, 0.37f, 0.58f, 0.62f)
-            oval(ink.cream, -0.13f, 0.5f, 0.26f, 0.4f)
-            for (sx in floatArrayOf(-1f, 1f)) oval(ink.cream, sx * 0.11f - 0.085f, 0.93f, 0.17f, 0.09f)
-            // Ears, then the head over them.
-            for (sx in floatArrayOf(-1f, 1f)) {
-                drawPath(Path().apply { moveTo(sx * 0.29f, 0.24f); lineTo(sx * 0.25f, -0.02f); lineTo(sx * 0.06f, 0.1f); close() }, ink.fur)
-                drawPath(Path().apply { moveTo(sx * 0.24f, 0.18f); lineTo(sx * 0.225f, 0.05f); lineTo(sx * 0.13f, 0.11f); close() }, ink.pink)
-            }
-            oval(ink.fur, -0.31f, 0.04f, 0.62f, 0.52f)
-            for (x in floatArrayOf(-0.075f, 0f, 0.075f)) {
-                drawLine(ink.stripe, Offset(x, 0.06f), Offset(x * 0.8f, 0.14f), 0.024f, StrokeCap.Round)
-            }
-            oval(ink.cream, -0.13f, 0.3f, 0.26f, 0.15f)
-
-            // Eyes: on the plot last tapped, blinking now and then; ^ ^ when happy.
-            var ex = 0.012f
-            var ey = 0f
-            model.looking(now)?.let { i ->
-                val p = lay.plot(i).first
-                val dx = p.x - base.x
-                val dy = p.y - (base.y - kh * 0.7f)
-                val dd = max(hypot(dx, dy), 1f)
-                ex = dx / dd * 0.025f
-                ey = dy / dd * 0.018f
-            }
-            val blink = happy < 0 && (now % 4.3) < 0.13
-            for (sx in floatArrayOf(-1f, 1f)) {
-                val cx = sx * 0.12f + ex
-                val cy = 0.28f + ey
-                if (happy >= 0) {
-                    drawPath(Path().apply { moveTo(cx - 0.042f, cy + 0.012f); quadraticTo(cx, cy - 0.05f, cx + 0.042f, cy + 0.012f) }, ink.eye, style = Stroke(0.02f, cap = StrokeCap.Round))
-                } else {
-                    val ry = if (blink) 0.006f else 0.046f
-                    oval(ink.eye, cx - 0.033f, cy - ry, 0.066f, ry * 2)
-                }
-            }
-            drawPath(Path().apply { moveTo(-0.022f, 0.345f); lineTo(0.022f, 0.345f); lineTo(0f, 0.37f); close() }, ink.pink)
-            val mouth = Path()
-            val whiskers = Path()
-            for (sx in floatArrayOf(-1f, 1f)) {
-                mouth.moveTo(0f, 0.368f); mouth.quadraticTo(sx * 0.008f, 0.398f, sx * 0.042f, 0.388f)
-                whiskers.moveTo(sx * 0.14f, 0.355f); whiskers.lineTo(sx * 0.37f, 0.33f)
-                whiskers.moveTo(sx * 0.14f, 0.375f); whiskers.lineTo(sx * 0.37f, 0.39f)
-            }
-            drawPath(mouth, ink.eye, 0.7f, Stroke(max(hair, 0.01f), cap = StrokeCap.Round))
-            drawPath(whiskers, ink.eye, 0.45f, Stroke(max(hair, 0.008f), cap = StrokeCap.Round))
+        val blink = happy < 0 && (now % 4.3) < 0.13
+        val hop = if (happy >= 0) (max(sin(happy * Math.PI * 2), 0.0) * (1 - happy) * 0.05).toFloat() else 0f
+        val breath = 1f + (sin(now * 2.4) * 0.006).toFloat()
+        // Its shadow on the ground, a little smaller while it's up.
+        val sw = kw * 0.95f * (1 - hop * 2)
+        drawOval(
+            Brush.radialGradient(listOf(Color.Black.copy(alpha = if (ink.dark) 0.32f else 0.16f), Color.Transparent),
+                Offset(base.x + kw * 0.06f, base.y), sw / 2),
+            Offset(base.x - sw / 2 + kw * 0.06f, base.y - kh * 0.035f), Size(sw, kh * 0.07f),
+        )
+        withTransform({ translate(base.x, base.y - kh * hop); scale(1f, breath, Offset.Zero) }) {
+            picture(if (happy >= 0 || blink) shut else open, -kw / 2, -kh, kw)
         }
     }
 
