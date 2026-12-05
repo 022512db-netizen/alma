@@ -211,8 +211,10 @@ struct BubbleWrapSheet: View {
 
 /// The working bar's hint: a small glass tip rising off Alma's animation.
 struct BubbleWrapTip: View {
-    /// Where its tail is, from its leading edge.
-    static let tailX: CGFloat = 19
+    /// Where its tail is, from its leading edge: past the rounded end, on
+    /// the flat of the bottom edge, so the hint's leading edge lines up
+    /// with the working bar's.
+    static let tailX: CGFloat = 26
     let open: () -> Void
     @AppStorage(AgentGame.storageKey) private var game: AgentGame = .bubbles
     @Environment(\.colorScheme) private var scheme
@@ -253,16 +255,30 @@ struct BubbleWrapTip: View {
 }
 
 /// A capsule with a small tail under its leading end, pointing down at Alma.
+/// One outline, the tail grown out of the flat of the bottom edge: drawn
+/// as a capsule plus a separate tail, the glass ringed each piece with its
+/// own rim and a seam showed where they met, worst where the tail sat in
+/// the capsule's rounded end.
 private struct TipShape: Shape {
     static let tail: CGFloat = 5
+    /// Half the tail's base.
+    static let base: CGFloat = 6
 
     func path(in rect: CGRect) -> Path {
-        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - Self.tail)
-        var p = Path(roundedRect: body, cornerRadius: body.height / 2, style: .continuous)
-        let x = rect.minX + BubbleWrapTip.tailX
-        p.move(to: CGPoint(x: x - 6, y: body.maxY - 0.5))
-        p.addQuadCurve(to: CGPoint(x: x, y: rect.maxY), control: CGPoint(x: x - 2, y: body.maxY + 1))
-        p.addQuadCurve(to: CGPoint(x: x + 6, y: body.maxY - 0.5), control: CGPoint(x: x + 2, y: body.maxY + 1))
+        let b = rect.maxY - Self.tail, r = (b - rect.minY) / 2
+        // Kept on the flat even when large type makes the ends rounder.
+        let x = min(max(rect.minX + BubbleWrapTip.tailX, rect.minX + r + Self.base + 1), rect.maxX - r - Self.base - 1)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        p.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY + r), radius: r)
+        p.addArc(tangent1End: CGPoint(x: rect.maxX, y: b), tangent2End: CGPoint(x: rect.maxX - r, y: b), radius: r)
+        p.addLine(to: CGPoint(x: x + Self.base, y: b))
+        p.addQuadCurve(to: CGPoint(x: x, y: rect.maxY), control: CGPoint(x: x + 2, y: b + 1))
+        p.addQuadCurve(to: CGPoint(x: x - Self.base, y: b), control: CGPoint(x: x - 2, y: b + 1))
+        p.addLine(to: CGPoint(x: rect.minX + r, y: b))
+        p.addArc(tangent1End: CGPoint(x: rect.minX, y: b), tangent2End: CGPoint(x: rect.minX, y: b - r), radius: r)
+        p.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.minX + r, y: rect.minY), radius: r)
         p.closeSubpath()
         return p
     }

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -249,25 +250,36 @@ fun BubbleWrapTip(modifier: Modifier = Modifier, open: () -> Unit) {
     }
 }
 
-/** A capsule with a little tail under it, at [TAIL_X] from the leading edge. */
+/**
+ * A capsule with a little tail under it, at [TAIL_X] from the leading edge.
+ * One outline, the tail grown out of the flat of the bottom edge: a capsule
+ * unioned with a separate tail left a notch where the tail sat in the
+ * capsule's rounded end (iOS's glass showed it as a seam).
+ */
 object TipShape : Shape {
     val TAIL = 5.dp
-    /** Where its tail is, from its leading edge. */
-    val TAIL_X = 19.dp
+    /** Where its tail is, from its leading edge: past the rounded end, so the hint lines up with the working bar. */
+    val TAIL_X = 26.dp
 
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val tail = with(density) { TAIL.toPx() }
-        val tx = with(density) { TAIL_X.toPx() }
         val u = density.density
-        val h = size.height - tail
+        val b = size.height - TAIL.value * u
+        val r = b / 2
+        val base = 6 * u
+        // Kept on the flat even when large text makes the ends rounder.
+        val x = (TAIL_X.value * u).coerceAtLeast(r + base + u).coerceAtMost(size.width - r - base - u)
+        val w = size.width
         val p = Path()
-        p.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, h, androidx.compose.ui.geometry.CornerRadius(h / 2)))
-        val t = Path()
-        t.moveTo(tx - 6 * u, h - 0.5f * u)
-        t.quadraticTo(tx - 2 * u, h + 1 * u, tx, size.height)
-        t.quadraticTo(tx + 2 * u, h + 1 * u, tx + 6 * u, h - 0.5f * u)
-        t.close()
-        return Outline.Generic(Path.combine(androidx.compose.ui.graphics.PathOperation.Union, p, t))
+        p.moveTo(r, 0f)
+        p.lineTo(w - r, 0f)
+        p.arcTo(Rect(w - 2 * r, 0f, w, b), -90f, 180f, false)
+        p.lineTo(x + base, b)
+        p.quadraticTo(x + 2 * u, b + 1 * u, x, size.height)
+        p.quadraticTo(x - 2 * u, b + 1 * u, x - base, b)
+        p.lineTo(r, b)
+        p.arcTo(Rect(0f, 0f, 2 * r, b), 90f, 180f, false)
+        p.close()
+        return Outline.Generic(p)
     }
 }
 
