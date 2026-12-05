@@ -469,7 +469,11 @@ export class BoardService {
         const q = idOrName.trim();
         const lower = q.toLowerCase();
         const b = this.boards.find(x => x.id === q) ?? this.boards.find(x => x.name.toLowerCase() === lower);
-        if (!b) throw new BoardError(404, 'not_found', `no board "${q}"; run \`alma board\``);
+        if (!b) {
+            // A card id where a board was asked for: say which command shows it (Discord: pseudoyu).
+            if (this.cards.some(c => c.id === q)) throw new BoardError(404, 'not_found', `${q} is a card, not a board; run \`alma board card ${q}\``);
+            throw new BoardError(404, 'not_found', `no board "${q}"; run \`alma board\``);
+        }
         return b;
     }
 

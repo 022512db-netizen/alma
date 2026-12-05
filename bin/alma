@@ -783,8 +783,8 @@ Usage:
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
   alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on
-  alma board show <board>              Its cards by column: To do, In progress, Review, Done
-  alma board card [<card>]             One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
+  alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
+  alma board card [<card>] [--json]    One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
   alma board add <board> <title> [--body B] [--agent A] [--model M] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
   alma board move <card> <todo|doing|review|done> [--index N]   Move a card; into doing starts its chat
   alma board run <card> [--pane P]     Start a card now (a new chat, or continue free chat P)
@@ -5567,8 +5567,12 @@ Environment:
     }
 
     if (cmd === 'board' || cmd === 'boards') {
-        const sub = args[1];
+        let sub = args[1];
         const rest = args.slice(2);
+        if (sub === '--json') {
+            sub = undefined;
+            rest.unshift('--json');
+        }
         const flag = name => {
             const i = rest.indexOf(name);
             if (i < 0) return undefined;
@@ -5674,8 +5678,29 @@ Environment:
             }
             return o;
         };
+        // --json prints what the server answered (Discord: pseudoyu); any other option ls/show/card do not take is an
+        // error, never part of a board name ("b_0s7wqr --json" used to be looked up as one).
+        const asJson = (!sub || ['ls', 'list', 'show', 'card'].includes(sub)) && has('--json');
+        const noOtherOptions = usage => {
+            const bad = rest.find(a => /^--?[a-z]/i.test(a));
+            if (bad) {
+                console.error(`Error: unknown option ${bad}\n${usage}`);
+                process.exit(1);
+            }
+        };
+        // A card id given to show: that card, as 'alma board card' shows it (unless a board has that name).
+        if (sub === 'show' && /^c_[a-z0-9]{6}$/.test(rest.join(' ').trim())) {
+            const q = rest.join(' ').trim();
+            const r = await fetch(`${BASE_URL}/api/boards/${encodeURIComponent(q)}`).catch(() => null);
+            if (r && r.status === 404) sub = 'card';
+        }
         if (!sub || sub === 'ls' || sub === 'list') {
+            noOtherOptions('Usage: alma board [--json]');
             const { boards } = await call('GET', '/api/boards');
+            if (asJson) {
+                console.log(JSON.stringify({ boards }, null, 2));
+                return;
+            }
             if (!boards.length) console.log('No boards yet. Make one: alma board new "<name>" --workspace <herdr workspace> (or --cwd <folder>)');
             for (const b of boards) console.log(boardLine(b));
             return;
@@ -5692,12 +5717,17 @@ Environment:
             return;
         }
         if (sub === 'show') {
+            noOtherOptions('Usage: alma board show <board id or name> [--json]');
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board show <board id or name>');
+                console.error('Usage: alma board show <board id or name> [--json]');
                 process.exit(1);
             }
             const { board, cards } = await call('GET', `/api/boards/${enc(q)}`);
+            if (asJson) {
+                console.log(JSON.stringify({ board, cards }, null, 2));
+                return;
+            }
             console.log(boardLine(board));
             for (const col of ['todo', 'doing', 'review', 'done']) {
                 const these = cards.filter(c => c.column === col);
@@ -5712,6 +5742,7 @@ Environment:
         }
         if (sub === 'card') {
             // A card in full. With no id, inside a herdr chat: the card this chat works on.
+            noOtherOptions('Usage: alma board card [<card>] [--json]');
             const q = rest.join(' ').trim();
             const pane = herdrChatPane();
             if (!q && !pane) {
@@ -5719,6 +5750,10 @@ Environment:
                 process.exit(1);
             }
             const o = q ? await call('GET', `/api/boards/cards/${enc(q)}`) : await call('GET', `/api/boards/by-pane/${enc(pane)}`);
+            if (asJson) {
+                console.log(JSON.stringify({ card: o.card ?? null, board: o.board ?? null }, null, 2));
+                return;
+            }
             if (!o.card) {
                 console.log(`This chat (herdr pane ${pane}) works on no board card. \`alma board\` lists the boards.`);
                 return;

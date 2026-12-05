@@ -94,6 +94,12 @@ describe('BoardService', () => {
         expect(() => svc.updateBoard(b.id, { agent: 'gemini' })).toThrow(/agent/);
     });
 
+    it('points a card id given as a board at the card command (Discord: pseudoyu)', async () => {
+        const b = board();
+        const c = (await svc.addCard(b.id, { title: 'A' })).card;
+        expect(() => svc.get(c.id)).toThrow(`${c.id} is a card, not a board; run \`alma board card ${c.id}\``);
+    });
+
     it('adds cards to To do in order and moves them within a column', async () => {
         const b = board();
         const a = (await svc.addCard(b.id, { title: 'A' })).card;

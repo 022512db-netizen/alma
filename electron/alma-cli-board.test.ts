@@ -1,0 +1,95 @@
+/**
+ * `alma board show b_0s7wqr --json` looked up a board named "b_0s7wqr --json",
+ * and `alma board show c_fa1gcb` (a card id) only said "no board"
+ * (Discord: pseudoyu). --json now prints the server's answer, any other option
+ * is an error, and a card id given to show shows that card.
+ */
+import { execFile } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const execFileAsync = promisify(execFile);
+const cliPath = path.resolve(process.cwd(), 'bin/alma');
+
+let server: Server | null = null;
+afterEach(async () => {
+    await new Promise<void>(resolve => (server ? server.close(() => resolve()) : resolve()));
+    server = null;
+});
+
+const board = { id: 'b_0s7wqr', name: 'Alma', counts: { todo: 1, doing: 0, review: 0, done: 0, needsYou: 0 }, workspace: 'alma', parallel: 0 };
+const card = { id: 'c_fa1gcb', boardId: board.id, title: 'Fix it', column: 'todo', history: [] };
+
+/** A server with one board and one card; records the paths asked for. */
+async function fakeAlma(): Promise<{ url: string; paths: string[] }> {
+    const paths: string[] = [];
+    server = createServer((req, res) => {
+        const p = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+        paths.push(p);
+        res.setHeader('Content-Type', 'application/json');
+        if (p === '/api/boards') return res.end(JSON.stringify({ boards: [board] }));
+        if (p === `/api/boards/${board.id}` || p === '/api/boards/Alma') return res.end(JSON.stringify({ board, cards: [card] }));
+        if (p === `/api/boards/cards/${card.id}`) return res.end(JSON.stringify({ card, board }));
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: { code: 'not_found', message: `no board "${p.split('/').pop()}"` } }));
+    });
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const a = server.address();
+    if (!a || typeof a === 'string') throw new Error('no port');
+    return { url: `http://127.0.0.1:${a.port}`, paths };
+}
+
+async function run(url: string, ...args: string[]) {
+    const env = { ...process.env, ALMA_API_URL: url };
+    delete env.HERDR_PANE_ID;
+    delete env.HC_TERMINAL_ID;
+    try {
+        const { stdout, stderr } = await execFileAsync(process.execPath, [cliPath, 'board', ...args], { env });
+        return { code: 0, stdout, stderr };
+    } catch (err) {
+        const e = err as { code?: number; stderr?: string; stdout?: string };
+        return { code: e.code ?? 1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+    }
+}
+
+describe('alma board options', () => {
+    it('show --json prints the board and its cards as JSON', async () => {
+        const alma = await fakeAlma();
+        const r = await run(alma.url, 'show', board.id, '--json');
+        expect(r.code).toBe(0);
+        expect(JSON.parse(r.stdout)).toEqual({ board, cards: [card] });
+        expect(alma.paths).not.toContain(`/api/boards/${board.id} --json`);
+    });
+
+    it('list and card take --json too', async () => {
+        const alma = await fakeAlma();
+        expect(JSON.parse((await run(alma.url, '--json')).stdout)).toEqual({ boards: [board] });
+        expect(JSON.parse((await run(alma.url, 'ls', '--json')).stdout)).toEqual({ boards: [board] });
+        expect(JSON.parse((await run(alma.url, 'card', card.id, '--json')).stdout)).toEqual({ card, board });
+    });
+
+    it('an unknown option is an error, not part of the board name', async () => {
+        const alma = await fakeAlma();
+        const r = await run(alma.url, 'show', board.id, '--jsno');
+        expect(r.code).not.toBe(0);
+        expect(r.stderr).toContain('unknown option --jsno');
+        expect(alma.paths).toEqual([]);
+    });
+
+    it('show with a card id shows that card', async () => {
+        const alma = await fakeAlma();
+        const r = await run(alma.url, 'show', card.id);
+        expect(r.code).toBe(0);
+        expect(r.stdout).toContain(`Card:  ${card.id} "Fix it"`);
+        expect(alma.paths).toContain(`/api/boards/cards/${card.id}`);
+    });
+
+    it('a board name still works', async () => {
+        const alma = await fakeAlma();
+        const r = await run(alma.url, 'show', 'Alma');
+        expect(r.code).toBe(0);
+        expect(r.stdout).toContain('b_0s7wqr  "Alma"');
+    });
+});
