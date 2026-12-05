@@ -283,7 +283,14 @@ func TestE2EHdcLongSession(t *testing.T) {
 	if b := hdcBuiltTurns(m); b > hdcWinKeep/5+20 {
 		t.Fatalf("back at the end: %d turns built", b)
 	}
-	full := hdcBuiltTurns(m)
+	// What the window holds, and how far it scrolls: what far out of sight
+	// is not built (hdc_cull.go) still takes its room.
+	winFirst, maxY := ps.winFirst, ps.scroll.MaxY
+	from, err := strconv.Atoi(strings.TrimLeft(winFirst, "uthr"))
+	if err != nil {
+		t.Fatalf("back at the end: the window starts at %q", winFirst)
+	}
+	full := turns + 200 - from // the window's turns
 
 	// Shown anew, as when its tab is switched back to (a chat not built in
 	// the frame before): the first frame builds the last few items, not the
@@ -303,8 +310,12 @@ func TestE2EHdcLongSession(t *testing.T) {
 	ps.builtFrame = 0
 	hdcFrames(m, ph, 1)
 	m.tt.OnFrame(nil)
-	if len(shots) < 2 || shots[0].built > full/3 {
-		t.Fatalf("shown anew: turns built frame by frame %v", shots)
+	peak := 0
+	for _, s := range shots {
+		peak = max(peak, s.built)
+	}
+	if len(shots) < 2 || shots[0].built > full/3 || peak < full-1 {
+		t.Fatalf("shown anew: turns built frame by frame %v, the window's %d", shots, full)
 	}
 	for i, s := range shots {
 		if !s.last {
@@ -312,8 +323,40 @@ func TestE2EHdcLongSession(t *testing.T) {
 		}
 	}
 	hdcFrames(m, ph, 3)
-	if b := hdcBuiltTurns(m); b != full || ps.warm != 0 || !ps.following || !m.tt.HasText(hdcLongTurn(turns+199)) {
-		t.Fatalf("shown anew, frames later: %d turns built of %d, warm %d, following %v", b, full, ps.warm, ps.following)
+	if ps.winFirst != winFirst || math.Abs(float64(ps.scroll.MaxY-maxY)) > 1 || ps.warm != 0 || !ps.following || !m.tt.HasText(hdcLongTurn(turns+199)) {
+		t.Fatalf("shown anew, frames later: window from %s (was %s), scrolls %v (was %v), warm %d, following %v",
+			ps.winFirst, winFirst, ps.scroll.MaxY, maxY, ps.warm, ps.following)
+	}
+
+	// Far up in one go, as a flung wheel or a dragged scroll bar does: every
+	// frame shows rows, never boxes left empty, down to the window's oldest
+	// turn.
+	onScreen := func() string {
+		for _, s := range m.tt.Texts() {
+			if len(s) < 12 {
+				continue
+			}
+			if r, ok := m.tt.Find(s); ok && r.Y > 100 && r.Y < 600 {
+				return s
+			}
+		}
+		return ""
+	}
+	for ps.scroll.Y > 0 {
+		ps.scroll.Y = max(0, min(ps.scroll.Y, ps.scroll.MaxY)-2500)
+		at := ps.scroll.Y
+		m.drain()
+		m.tt.Advance(16 * time.Millisecond)
+		m.tt.Frame()
+		if onScreen() == "" {
+			t.Fatalf("jumped up to %v of %v: nothing on screen", at, ps.scroll.MaxY)
+		}
+		if at == 0 {
+			break
+		}
+	}
+	if r, ok := m.tt.Find(hdcLongTurn(from)); !ok || r.Y < 0 || r.Y > 720 {
+		t.Fatalf("at the top: the window's oldest turn %q is not on screen (%v, %v)", hdcLongTurn(from), r, ok)
 	}
 }
 

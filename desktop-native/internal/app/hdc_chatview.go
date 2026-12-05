@@ -38,7 +38,11 @@ type (
 
 // hdcRise plays in once when first built: opacity 0 and y dy to rest over d.
 func hdcRise(c *ui.Context, key any, dy float32, d time.Duration, animate bool, fn func()) ui.Element {
-	e := ui.Column(c.Key(key)).Shrink(0)
+	return hdcRiseIn(ui.Column(c.Key(key)).Shrink(0), dy, d, animate, fn)
+}
+
+// hdcRiseIn is hdcRise in e, a column made for it.
+func hdcRiseIn(e ui.Element, dy float32, d time.Duration, animate bool, fn func()) ui.Element {
 	first := ui.Local(e, hdcRiseStKey{}, func() bool { return true })
 	if *first {
 		*first = false
@@ -311,7 +315,15 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if inScroll && g[0].Kind == herdr.KindUser {
 			defer func() { hdcTurnSeen(ps, id, el) }()
 		}
-		return hdcRise(c, "g-"+id, 10, 320*time.Millisecond, arrived, func() {
+		e := ui.Column(c.Key("g-" + id)).Shrink(0)
+		if inScroll {
+			if hdcCullStub(ps, g, e) { // hdc_cull.go: far out of sight
+				return e
+			}
+			from := len(ps.imgNow)
+			defer hdcCullBuilt(ps, id, from)
+		}
+		return hdcRiseIn(e, 10, 320*time.Millisecond, arrived, func() {
 			col := ui.Column(c).FillWidth().Gap(13)
 			hov := col.Hovered()
 			hdcCiteRow(c, p, ps, id, col) // hdc_cite.go: a cite's jump lands here
@@ -363,7 +375,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
 				inScroll = true
 				// p1: the page's leading (1.4, body's) for every item text without its own
-				ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), rowsR, 19.5, rowsL).LineHeight(1.4).Children(func() {
+				rows := ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), rowsR, 19.5, rowsL).LineHeight(1.4)
+				a.hdcCullBegin(c, p, ps, rows, first, hold == 0 && cut == 0) // hdc_cull.go
+				rows.Children(func() {
 					ps.olderShown = hasOlder || hold > 0 || cut > 0
 					if ps.olderShown {
 						b := ui.ButtonBase(c.Key("hdc-older")).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).

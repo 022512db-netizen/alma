@@ -129,6 +129,9 @@ type hdcPaneSt struct {
 	// (hdcWarm, hdc_window.go), 0 once it builds the whole window.
 	builtFrame uint64
 	warm       int
+	// cull: which groups far out of sight this frame stands in for
+	// (hdc_cull.go).
+	cull hdcCull
 
 	known     map[string]bool
 	arrivedAt map[string]time.Time
