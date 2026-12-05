@@ -133,6 +133,10 @@ export class HerdrTranscript {
                     }
                 }
                 const items = this.parse(buf, null, start);
+                if (this.format === 'agy' && items.length > 2 * want) {
+                    const page = this.agyTrim(buf, start, end, want, items.length);
+                    if (page) return page;
+                }
                 if (start === 0 && this.format === 'agy') items.unshift(...this.agyHead());
                 if (items.length >= want || start === 0 || chunk >= 256 * MB) return { items, start, end };
                 chunk *= 4;
@@ -140,6 +144,31 @@ export class HerdrTranscript {
         } finally {
             fs.closeSync(fd);
         }
+    }
+
+    /**
+     * The last lines of `buf` (read from `start`) that hold at least `want`
+     * items, as a page; null when only the whole of it does. The chunk is
+     * sized for Claude Code's lines, several KB an item, and agy's run under
+     * 1 KB: a 60-item page of a weeks-long agy session came back with ~550,
+     * and the phone laid every one of them out at once (X: @Orz_C).
+     */
+    private agyTrim(buf: Buffer, start: number, end: number, want: number, have: number): HerdrChatPage | null {
+        const starts: number[] = [];
+        for (let pos = 0; pos < buf.length;) {
+            starts.push(pos);
+            const nl = buf.indexOf(NEWLINE, pos);
+            if (nl < 0) break;
+            pos = nl + 1;
+        }
+        // Lines for a little more than `want` items at the chunk's rate,
+        // then twice as many until they hold enough.
+        for (let n = Math.ceil(((want * starts.length) / have) * 1.25) + 1; n < starts.length; n *= 2) {
+            const at = starts[starts.length - n];
+            const items = this.parse(buf.subarray(at), null, start + at);
+            if (items.length >= want) return { items, start: start + at, end };
+        }
+        return null;
     }
 
     /**

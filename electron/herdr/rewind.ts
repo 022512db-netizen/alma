@@ -129,7 +129,15 @@ export interface ChatTurn {
 /** What a rail mark carries of a message: enough for its card. */
 const TURN_TEXT = 400;
 
-const turnIndexes = new Map<string, { size: number; end: number; turns: ChatTurn[] }>();
+interface TurnIndex {
+    size: number;
+    end: number;
+    turns: ChatTurn[];
+    /** agy: the branch read (`agyBranch`); a rewind, in the file or only in agy's index, changes it. */
+    branch?: string;
+}
+
+const turnIndexes = new Map<string, TurnIndex>();
 
 /**
  * Every message the user sent in the session, oldest first: the rail's
@@ -140,9 +148,26 @@ const turnIndexes = new Map<string, { size: number; end: number; turns: ChatTurn
  */
 export function chatTurns(transcript: HerdrTranscript): ChatTurn[] {
     const clip = (id: string, text: string, queued?: boolean): ChatTurn => ({ id, text: text.length > TURN_TEXT ? text.slice(0, TURN_TEXT) : text, ...(queued ? { queued: true as const } : {}) });
-    if (transcript.format === 'agy') return agyPoints(transcript).map(p => clip(p.id, p.text));
     const size = fs.statSync(transcript.path).size;
     let known = turnIndexes.get(transcript.path);
+    if (transcript.format === 'agy') {
+        // Read whole only the first time, or when the file shrank or was
+        // rewound: a weeks-long agy session's file parsed anew for every
+        // message sent held the server up each time (X: @Orz_C).
+        const branch = transcript.agyBranch();
+        if (!known || size < known.size || known.branch !== branch) {
+            const page = transcript.readBefore(-1, Number.MAX_SAFE_INTEGER);
+            known = { size, end: page.end, turns: agyTurns(page.items).map(t => clip(t.id, t.text)), branch };
+        } else if (size !== known.size) {
+            const read = transcript.readFrom(known.end, new Map());
+            // A step held back for its whole copy is read on the next call.
+            known = { size: read.offset < size ? -1 : size, end: read.offset, turns: known.turns.concat(agyTurns(read.items).map(t => clip(t.id, t.text))), branch };
+        } else {
+            return known.turns;
+        }
+        remember(transcript.path, known);
+        return known.turns;
+    }
     if (!known || size < known.size) known = { size: 0, end: 0, turns: [] };
     if (size !== known.size) {
         const turns = known.turns.slice();
@@ -160,12 +185,21 @@ export function chatTurns(transcript: HerdrTranscript): ChatTurn[] {
             known.end
         );
         known = { size, end, turns };
-        turnIndexes.delete(transcript.path);
-        turnIndexes.set(transcript.path, known);
-        // A handful of sessions are open at a time; the oldest goes first.
-        if (turnIndexes.size > 32) turnIndexes.delete(turnIndexes.keys().next().value!);
+        remember(transcript.path, known);
     }
     return known.turns;
+}
+
+function remember(file: string, known: TurnIndex): void {
+    turnIndexes.delete(file);
+    turnIndexes.set(file, known);
+    // A handful of sessions are open at a time; the oldest goes first.
+    if (turnIndexes.size > 32) turnIndexes.delete(turnIndexes.keys().next().value!);
+}
+
+/** The messages the user sent among agy's items; one taken in mid-turn is no turn of its own. */
+function agyTurns(items: HerdrChatItem[]): { id: string; text: string }[] {
+    return items.filter(it => it.kind === 'user' && !it.queued).map(it => ({ id: it.id, text: it.text ?? '' }));
 }
 
 /** agy's points, as its chat shows them (its own rewinds already applied). */

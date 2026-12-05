@@ -1717,6 +1717,7 @@ private struct AgentChatView: View {
             .onChange(of: following) { _, now in
                 if now { prependHold.end() }
             }
+            .onChange(of: following, initial: true) { _, now in model.readerAtEnd = now }
             // The history started over: what was held is gone.
             .onChange(of: model.olderCount) { old, now in
                 if now < old { prependHold.end(); settledLive = 0 }

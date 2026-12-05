@@ -17,6 +17,7 @@ import {
     presenceConversation,
     type AgyLook,
 } from './agy-session';
+import { chatTurns } from './rewind';
 import { HerdrImageStore, HerdrTranscript, agyTool, agyUserText, type HerdrChatItem } from './transcript';
 
 const dirs: string[] = [];
@@ -303,6 +304,57 @@ describe('agy transcripts', () => {
             expect(t.readBefore(-1, 100).items).toHaveLength(13);
             expect(t.agyIndexed({ count: 8, at: mtime + 5_000 })).toBe(true);
             expect(texts(t.readBefore(-1, 100).items).at(-1)).toBe('answer three');
+        });
+
+        it("keeps the rail's messages to the branch, read again after a rewind in the file or the index", () => {
+            const t = write(tmp(), ...first);
+            const said = () => chatTurns(t).map(m => m.text);
+            expect(said()).toEqual(['one', 'two', 'three', 'four', 'five']);
+            fs.appendFileSync(t.path, `${user(13, 'six')}\n`);
+            expect(said()).toEqual(['one', 'two', 'three', 'four', 'five', 'six']);
+            fs.appendFileSync(t.path, `${user(2, 'two again')}\n`);
+            expect(said()).toEqual(['one', 'two again']);
+            fs.appendFileSync(t.path, `${plan(3, 'answer two again')}\n${user(4, 'three again')}\n`);
+            expect(said()).toEqual(['one', 'two again', 'three again']);
+            // agy's index says it went back to step 4 before the file does.
+            expect(t.agyIndexed({ count: 4, at: 0 }, 5)).toBe(true);
+            expect(said()).toEqual(['one', 'two again']);
+        });
+    });
+
+    describe('a weeks-long session (X: @Orz_C)', () => {
+        // agy's lines are short: a 60-item page sized for Claude Code's held ~10x that.
+        const lines: string[] = [];
+        for (let i = 0; lines.length < 3000; ) {
+            lines.push(step(i++, 'USER_INPUT', { content: `<USER_REQUEST>\nloop ${i}\n</USER_REQUEST>` }));
+            lines.push(step(i++, 'PLANNER_RESPONSE', { content: `reply ${i}`, tool_calls: [{ name: 'run_command', args: { CommandLine: q('ls') } }] }));
+            lines.push(step(i++, 'GENERIC', { content: 'out' }));
+            lines.push(step(i++, 'PLANNER_RESPONSE', { content: `done ${i}` }));
+        }
+
+        it('reads a page about as long as asked, the rest a page further back', () => {
+            const t = write(tmp(), ...lines);
+            const all = t.readBefore(-1, Number.MAX_SAFE_INTEGER).items;
+            const page = t.readBefore(-1, 60);
+            expect(page.items.length).toBeGreaterThanOrEqual(60);
+            expect(page.items.length).toBeLessThan(120);
+            expect(page.items.map(i => i.id)).toEqual(all.slice(-page.items.length).map(i => i.id));
+            // The cursor is a line start, and the page before ends there.
+            expect(fs.readFileSync(t.path).subarray(page.start - 1, page.start).toString()).toBe('\n');
+            const older = t.readBefore(page.start, 60);
+            expect(older.end).toBe(page.start);
+            expect([...older.items, ...page.items].map(i => i.id)).toEqual(all.slice(-(older.items.length + page.items.length)).map(i => i.id));
+        });
+
+        it('lists the messages sent without parsing the file again for each', () => {
+            const t = write(tmp(), ...lines);
+            expect(chatTurns(t)).toHaveLength(750);
+            const parse = vi.spyOn(t, 'parse');
+            fs.appendFileSync(t.path, `${step(3000, 'USER_INPUT', { content: '<USER_REQUEST>\nand one more\n</USER_REQUEST>' })}\n`);
+            const turns = chatTurns(t);
+            expect(turns).toHaveLength(751);
+            expect(turns.at(-1)?.text).toBe('and one more');
+            expect(parse.mock.calls.every(([buf]) => buf.length < 200)).toBe(true);
         });
     });
 

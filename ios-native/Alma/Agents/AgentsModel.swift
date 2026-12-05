@@ -1288,6 +1288,19 @@ final class AgentChatModel {
     private(set) var olderCount = 0
     /// The pane moved to another session: the next load starts over.
     private var mustReplace = true
+    /// The most rows the chat takes in after its latest page while the
+    /// reader follows the end. Those rows are laid out whole, not lazily, so
+    /// a weeks-long agy session kept open (or opened again after hours of
+    /// work) grew that part by thousands of rows, each new one redoing them
+    /// all, and the phone lagged and ran hot (X: @Orz_C). Past it, the chat
+    /// starts again from the latest page, the rest a scroll up.
+    static let liveMax = 200
+    /// The rows after "Load earlier"'s when the chat last started over.
+    @ObservationIgnored private var liveBase = 0
+    /// The reader is at the end of the chat, as the view says: rows far
+    /// above can go without moving anything they read.
+    @ObservationIgnored var readerAtEnd = true
+    private var liveTooLong: Bool { items.count - olderCount - liveBase > Self.liveMax }
     /// The session the items are from, as the Mac said.
     private var session: String?
     /// Bumped when the history starts over, so an older page asked for
@@ -1446,6 +1459,12 @@ final class AgentChatModel {
                 if items.isEmpty { phase = .failed(String(localized: "The computer answered with HTTP \(r.status).")) }
                 return
             }
+            // Away while the agent kept on: more came than the chat should
+            // take in at once. The latest page instead.
+            if resume && page.items.count > Self.liveMax {
+                mustReplace = true
+                return await loadLatest(backend)
+            }
             // Another session than the one shown, though no stream said so
             // (the link dropped while the pane moved on): merged, the new
             // session's page sat below the old one's whole talk.
@@ -1468,6 +1487,7 @@ final class AgentChatModel {
                 end = page.end
                 generation += 1
                 mustReplace = false
+                liveBase = items.count
             } else {
                 // A link that dropped and came back: what is on screen stays,
                 // and what arrived meanwhile joins it.
@@ -1491,7 +1511,8 @@ final class AgentChatModel {
     }
 
     /// Follows the transcript until the socket closes. Returns true when the
-    /// pane moved to another session and the history must be reloaded.
+    /// pane moved to another session, or the chat grew past `liveMax` under
+    /// a reader at its end, and the history must be reloaded.
     private static let silenceLimit: Duration = .seconds(30)
     private static let untickedSilenceLimit: Duration = .seconds(90)
     @ObservationIgnored private var heard = ContinuousClock.now
@@ -1547,6 +1568,7 @@ final class AgentChatModel {
                 if fresh.contains(where: { $0.kind == .user }) {
                     Task { await refreshTurns(backend) }
                 }
+                if readerAtEnd && liveTooLong { return true }
             case "queued":
                 setQueued(HerdrQueuedMessage.list(j["queued"]))
             case "settings":
