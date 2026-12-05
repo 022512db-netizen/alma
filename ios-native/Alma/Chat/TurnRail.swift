@@ -24,9 +24,17 @@ final class TurnRailTracker {
     private var tops: [String: CGFloat] = [:]
 
     /// The message being read: the last one whose top is above the upper
-    /// part of the reading area; at the end, the last one in view.
+    /// part of the reading area; at the end, the last one in view. A top
+    /// that is not finite is a row that left the lazy stack: its place is
+    /// forgotten. Kept, a row laid out once far below kept that old top
+    /// after a jump took the conversation past it, and the lit tick stayed
+    /// on the message before it whatever was read (Discord: Been).
     func report(_ id: String, top: CGFloat, marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool) -> Int? {
-        tops[id] = top
+        if top.isFinite {
+            tops[id] = top
+        } else {
+            tops[id] = nil
+        }
         return current(marks: marks, viewport: viewport, atEnd: atEnd)
     }
 
@@ -47,11 +55,13 @@ final class TurnRailTracker {
 }
 
 extension View {
-    /// Reports a sent message's top to the rail; other rows report nothing.
+    /// Reports a sent message's top to the rail, and `.nan` when its row
+    /// leaves the lazy stack; other rows report nothing.
     @ViewBuilder
     func turnRailProbe(_ id: String?, in space: String, report: @escaping (String, CGFloat) -> Void) -> some View {
         if let id {
             onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(space)).minY.rounded() } action: { report(id, $0) }
+                .onDisappear { report(id, .nan) }
         } else {
             self
         }

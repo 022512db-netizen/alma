@@ -56,4 +56,20 @@ final class AgentRailMarksTests: XCTestCase {
         XCTAssertEqual(tracker.report("u4", top: 900, marks: marks, viewport: 1000, atEnd: false), 1)
         XCTAssertEqual(tracker.report("u3", top: 100, marks: marks, viewport: 1000, atEnd: false), 2)
     }
+
+    /// A jump down the rail: the rows read before it leave the lazy stack
+    /// and are forgotten, so the lit tick follows to the message jumped to
+    /// (Discord: Been: it stayed on the one read before).
+    func testRowsThatLeftTheStackDoNotHoldTheLitTick() {
+        let tracker = TurnRailTracker()
+        let marks = (1...8).map { mark("u\($0)") }
+        _ = tracker.report("u2", top: -300, marks: marks, viewport: 1000, atEnd: false)
+        XCTAssertEqual(tracker.report("u3", top: 200, marks: marks, viewport: 1000, atEnd: false), 2)
+        _ = tracker.report("u4", top: 900, marks: marks, viewport: 1000, atEnd: false)
+        // The jump to u7.
+        _ = tracker.report("u6", top: -200, marks: marks, viewport: 1000, atEnd: false)
+        _ = tracker.report("u7", top: 100, marks: marks, viewport: 1000, atEnd: false)
+        for id in ["u2", "u3"] { _ = tracker.report(id, top: .nan, marks: marks, viewport: 1000, atEnd: false) }
+        XCTAssertEqual(tracker.report("u4", top: .nan, marks: marks, viewport: 1000, atEnd: false), 6)
+    }
 }
