@@ -189,7 +189,7 @@ func z6rTabStrip(c *ui.Context, ids, labels []string, cur string) (drawn bool, c
 				b.Padding(4, 12, 5, 12).Margin(-2, 0, 0, -3)
 			}
 			b.Children(func() {
-				ui.Text(c, labels[i]).FontSize(textSm).LineHeight(lhSm).TextColor(t.frame).NoWrap()
+				ui.Text(c, labels[i]).FontSize(textSm).LineHeight(lhSm).TextColor(w3CtlInk()).NoWrap()
 			})
 			if b.Clicked() {
 				clicked = id

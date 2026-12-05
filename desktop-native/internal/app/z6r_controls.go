@@ -79,12 +79,11 @@ func z6rCheckbox(c *ui.Context, box ui.Element, on bool) bool {
 		z6rXPBox(c, box, on)
 		return true
 	}
-	t := w3Cur.t
-	box.Size(13, 13).NoShadow().Border(0, ui.Transparent).Background(t.highlight)
+	box.Size(13, 13).NoShadow().Border(0, ui.Transparent).Background(w3FieldBg())
 	z6rWell(box)
 	box.Children(func() {
 		if on {
-			ui.Icon(c, z6rCheck98).Size(9, 9).TextColor(t.frame)
+			ui.Icon(c, z6rCheck98).Size(9, 9).TextColor(w3CtlInk())
 		}
 	})
 	return true

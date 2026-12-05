@@ -229,6 +229,9 @@ func gwmWin98Controls(c *ui.Context, name string, w *mygo.Window) ui.Element {
 		if !longhorn {
 			gwmRaised(b, t, down)
 			glyph = t.frame
+			if w3Cur.name == name && w3Cur.poi != nil {
+				glyph = w3CtlInk()
+			}
 		}
 		if down {
 			b.Padding(1, 0, 0, 0)

@@ -111,6 +111,7 @@ type w3State struct {
 	srcName string
 	re      func(ui.Color) ui.Color // tc_style.go: a worn chrome's colours
 	tab     *w3TabSkin
+	poi     *poiChrome    // poi_theme.go: a POI scheme's own chrome
 	band    theme.Palette // p with the band's white text and hovers
 	winW    float32
 }
@@ -129,6 +130,10 @@ func (a *App) w3Begin(p *theme.Palette, w *mygo.Window) {
 	if a.retroCustom(p.Dark) {
 		w3Cur.t, w3Cur.sk = retroTinted(name, p) // tc_style.go
 		w3Cur.re, w3Cur.tab = retroTintCache.re, retroTintCache.tab
+	}
+	w3Cur.poi = nil
+	if o := poiChromes[a.tcSchemeName(p.Dark)]; o != nil && name == "win98" {
+		w3Cur.t, w3Cur.sk, w3Cur.poi = o.t, o.skin(), o
 	}
 	w3Cur.blurred = gwmTrack(w).blurred
 	if w3Cur.src != p || w3Cur.srcName != name {
@@ -269,8 +274,12 @@ func w3Field(e ui.Element) {
 		return
 	}
 	sk, t := w3Cur.sk, w3Cur.t
+	if w3Cur.poi != nil && w3Cur.poi.flat {
+		e.Background(w3FieldBg()).Border(1, t.frame)
+		return
+	}
 	if w3Cur.name == "win98" {
-		e.Background(t.highlight).InsetShadow(-1, -1, 0, 0, t.highlight).InsetShadow(1, 1, 0, 0, t.shadow).
+		e.Background(w3FieldBg()).InsetShadow(-1, -1, 0, 0, t.highlight).InsetShadow(1, 1, 0, 0, t.shadow).
 			InsetShadow(-2, -2, 0, 0, t.face).InsetShadow(2, 2, 0, 0, t.frame)
 		return
 	}
@@ -296,6 +305,8 @@ func w3UserFg(p *theme.Palette) ui.Color {
 	switch {
 	case !w3On():
 		return p.ChatUserFg
+	case w3Cur.poi != nil:
+		return p.Foreground
 	case w3Cur.name == "win98":
 		return w3Cur.t.frame
 	}
@@ -310,7 +321,7 @@ func w3Bubble(b ui.Element, p *theme.Palette) {
 	sk := w3Cur.sk
 	if w3Cur.name == "win98" {
 		w3Field(b)
-		b.TextColor(w3Cur.t.frame)
+		b.TextColor(w3UserFg(p))
 		return
 	}
 	b.Background(sk.bubbleBg).Border(1, sk.bubbleBorder).TextColor(p.Foreground)
@@ -355,6 +366,9 @@ func w3MenuHover(b ui.Element, fg ui.Color) ui.Color {
 		return fg
 	}
 	b.Background(w3Cur.sk.menuHi)
+	if w3Cur.poi != nil {
+		return w3Cur.poi.selFg
+	}
 	if w3Cur.re != nil {
 		return w3Cur.sk.fg // the scheme's text on its primary
 	}
@@ -370,6 +384,9 @@ func w3SideRow(c *ui.Context, row ui.Element, active bool, fg ui.Color) ui.Color
 	}
 	sk, t := w3Cur.sk, w3Cur.t
 	row.NoShadow().Background(sk.sel)
+	if w3Cur.poi != nil {
+		return sk.selFg // POI's flat yellow (red) selection
+	}
 	if w3Cur.name == "win98" {
 		row.InsetShadow(-1, -1, 0, 0, t.highlight).InsetShadow(1, 1, 0, 0, t.shadow).
 			InsetShadow(-2, -2, 0, 0, t.face).InsetShadow(2, 2, 0, 0, t.frame)
@@ -397,7 +414,7 @@ func w3Button(b ui.Element, v btnVariant, hovered, down bool, fg ui.Color) ui.Co
 	if w3Cur.name == "win98" {
 		b.Background(t.surface).Border(0, ui.Transparent)
 		gwmRaised(b, t, down)
-		return t.frame
+		return w3CtlInk()
 	}
 	b.Background(ui.Transparent).Border(1, sk.btnBorder)
 	if down {

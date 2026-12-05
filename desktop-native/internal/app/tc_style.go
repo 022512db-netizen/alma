@@ -17,6 +17,7 @@ type tcStyle struct {
 	square bool
 	font   string
 	bg     string // a background image in tcBgDir (tc_bg.go), or ""
+	poi    bool   // a POI scheme's own style (poi_theme.go): no Tahoma
 }
 
 func tcStyleFrom(v any) tcStyle {
@@ -50,10 +51,17 @@ func (a *App) tcSchemeName(dark bool) string {
 // own chrome whatever is stored.
 func (a *App) tcStyleOf(name string) tcStyle {
 	var s tcStyle
+	stored := false
 	if name != "" {
 		if m, ok := a.settingAt("themeConfig.styles").(map[string]any); ok {
-			s = tcStyleFrom(m[name])
+			var v any
+			if v, stored = m[name]; stored {
+				s = tcStyleFrom(v)
+			}
 		}
+	}
+	if ps, ok := poiStyle(name); ok && !stored {
+		s = ps // poi_theme.go: POI's chrome until a style is saved
 	}
 	if palRetroThemes[name] {
 		s.chrome = name
@@ -79,10 +87,14 @@ func tcStyleUI(s tcStyle, t *ui.Theme) {
 	if t == nil {
 		return
 	}
+	font := t.Font
 	if s.chrome != "" {
 		// win98.css's family-wide `* { border-radius: 0 !important }`.
 		t.SquareCorners, t.Radius = true, 0
 		w3ThemeUI(s.chrome, t) // w3_retro.go: Tahoma, the 98 scrollbar
+	}
+	if s.poi {
+		t.Font = font // the system's, when IBM Plex Sans is missing
 	}
 	if s.square {
 		t.SquareCorners, t.Radius = true, 0

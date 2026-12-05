@@ -87,6 +87,9 @@ var tcThemeList = []tcThemeInfo{
 	{"pastelbeans", "Pastel Beans", "dark"},
 	{"penumbra_dark", "Penumbra Dark", "dark"},
 	{"penumbra_light", "Penumbra Light", "light"},
+	{"poi-light", "POI Machine", "light"},
+	{"poi-machine", "POI Machine Dark", "dark"},
+	{"poi-samaritan", "POI Samaritan", "dark"},
 	{"poimandres", "Poimandres", "dark"},
 	{"radium", "Radium", "dark"},
 	{"rosepine-dawn", "Rose Pine Dawn", "light"},
@@ -250,6 +253,13 @@ func tcPaletteFrom(dark bool, v tcCSSVars) *theme.Palette {
 // without the dashes) over the app palette.
 func tcPluginPalette(dark bool, colors map[string]string) *theme.Palette {
 	p := theme.For(dark)
+	tcLayColors(p, colors)
+	return p
+}
+
+// tcLayColors sets the palette's colors a plugin theme (or a built-in
+// scheme's own table, poi_theme.go) names, leaving the rest.
+func tcLayColors(p *theme.Palette, colors map[string]string) {
 	set := func(dst *ui.Color, key string) {
 		if c, ok := tcColor(colors[key]); ok {
 			*dst = c
@@ -278,7 +288,9 @@ func tcPluginPalette(dark bool, colors map[string]string) *theme.Palette {
 	set(&p.SidebarAccent, "sidebarAccent")
 	set(&p.SidebarAccFg, "sidebarAccentForeground")
 	set(&p.SidebarBorder, "sidebarBorder")
-	return p
+	set(&p.ChatUserBg, "chatUserBg")
+	set(&p.ChatUserFg, "chatUserForeground")
+	set(&p.CodeBlockBg, "codeBlockBg")
 }
 
 // ---- color-generator.ts ----
