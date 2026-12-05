@@ -16,12 +16,61 @@
 //   `thread_goal_updated` events say the same where that database can't be read.
 
 import Database from 'better-sqlite3';
+import { Cron } from 'croner';
 import fs from 'fs';
 import path from 'path';
 import { StringDecoder } from 'string_decoder';
 
 /** Why a chat stays awake, or null when nothing of its own is coming. */
 export type OngoingWork = 'goal' | 'loop' | null;
+
+/** One check of a Claude Code goal: whether it was met and why not. */
+export interface GoalCheck {
+    at: number;
+    met: boolean;
+    reason: string;
+}
+
+/** A chat's goal as its agent keeps it, for the chat's Goal chip (GET /api/herdr/ongoing). */
+export interface OngoingGoal {
+    objective: string;
+    /** active, met, failed (Claude Code); active, paused, blocked, usage_limited, budget_limited, complete (Codex). */
+    status: string;
+    /** When it was set, and when it last changed or was checked (ms). */
+    since: number;
+    at: number;
+    /** Claude Code: the checks so far, the last one, and up to four before it (newest first). */
+    checks: number;
+    last: GoalCheck | null;
+    earlier: GoalCheck[];
+    /** Codex: what it has spent of its budget. */
+    tokenBudget?: number | null;
+    tokensUsed?: number;
+    timeUsedSeconds?: number;
+}
+
+/** A chat's loop: what it runs, how often, and when next (ms). */
+export interface OngoingLoop {
+    prompt: string;
+    /** A /loop's wakeup: the seconds it last waited; null for a cron job. */
+    every: number | null;
+    cron: string | null;
+    next: number | null;
+    /** Rounds done, when the first began and the last ended. */
+    runs: number;
+    since: number;
+    last: number | null;
+}
+
+export interface OngoingDetail {
+    goal: OngoingGoal | null;
+    loop: OngoingLoop | null;
+}
+
+/** A goal met or failed stays shown this long at most, or until the next prompt. */
+export const GOAL_ENDED_SHOWN_MS = 24 * 60 * 60 * 1000;
+/** Codex keeps no prompt time we read: a goal it completed stays shown this long. */
+const CODEX_COMPLETE_SHOWN_MS = 30 * 60 * 1000;
 
 /** Claude Code expires a recurring cron job after this long (recurringMaxAgeMs). */
 export const CRON_RECURRING_MAX_MS = 7 * 24 * 60 * 60 * 1000;
@@ -35,26 +84,49 @@ export const GOAL_STALE_MS = CRON_RECURRING_MAX_MS;
 export const CRON_ONE_SHOT_MS = 6 * 60 * 60 * 1000;
 /** ScheduleWakeup's delay is clamped to this. */
 const WAKEUP_MAX_MS = 60 * 60 * 1000;
+/** A loop's round that schedules the next wakeup this long after it came started a new loop. */
+const LOOP_ROUND_MAX_MS = 6 * 60 * 60 * 1000;
 /** A wakeup this late has not come (the agent was busy, or it was cancelled). */
 const WAKEUP_SLACK_MS = 10 * 60 * 1000;
+
+interface CronJob {
+    at: number;
+    recurring: boolean;
+    cron?: string;
+    prompt?: string;
+}
 
 interface ClaudeState {
     /** The goal's condition while one is set and not reached. */
     goal: string | null;
     /** When the goal was last set or checked. */
     goalAt: number;
+    /** The goal's detail: set when, its checks; or the one just met or failed. */
+    goalSince?: number;
+    goalChecks?: GoalCheck[];
+    goalCount?: number;
+    goalEnded?: OngoingGoal | null;
+    /** When the person last sent a prompt. */
+    promptAt?: number;
     /** When the last scheduled wakeup is due. */
     wakeupDue: number | null;
     wakeupCall: string | null;
+    /** The /loop the wakeups belong to: its prompt, delay, rounds. */
+    wakeupPrompt?: string;
+    wakeupEvery?: number | null;
+    wakeupRuns?: number;
+    wakeupSince?: number;
+    wakeupLast?: number | null;
     /** Cron jobs created and not cancelled: id → when, and whether it repeats. */
-    crons: Map<string, { at: number; recurring: boolean }>;
+    crons: Map<string, CronJob>;
     /** Calls waiting on their result: tool_use id → what it was. */
-    pending: Map<string, { name: string; at: number; jobId?: string }>;
+    pending: Map<string, { name: string; at: number; jobId?: string; cron?: string; prompt?: string; recurring?: boolean }>;
 }
 
 interface CodexState {
     status: string | null;
     at: number;
+    objective?: string;
 }
 
 interface Scan<S> {
@@ -87,15 +159,19 @@ function msOf(v: unknown): number | null {
 
 /** Folds one Claude Code transcript line into the state. */
 export function foldClaudeLine(s: ClaudeState, raw: string): void {
-    if (!raw.includes('goal_status') && !raw.includes('ScheduleWakeup') && !raw.includes('Cron') && !raw.includes('session_cron_carry') && !(s.pending.size && raw.includes('tool_result'))) return;
+    const prompt = raw.includes('"type":"user"') && !raw.includes('tool_result');
+    if (!prompt && !raw.includes('goal_status') && !raw.includes('ScheduleWakeup') && !raw.includes('Cron') && !raw.includes('session_cron_carry') && !(s.pending.size && raw.includes('tool_result'))) return;
     let line: {
         type?: string;
+        isMeta?: unknown;
         timestamp?: unknown;
         attachment?: {
             type?: string;
             met?: unknown;
             failed?: unknown;
+            sentinel?: unknown;
             condition?: unknown;
+            reason?: unknown;
             tasks?: unknown;
             wakeup?: { scheduledFor?: unknown } | null;
         };
@@ -106,19 +182,60 @@ export function foldClaudeLine(s: ClaudeState, raw: string): void {
     } catch {
         return;
     }
+    if (line.type === 'user' && line.isMeta !== true) {
+        const text = textOf(line.message?.content).trim();
+        // The person's own words, not a command's echo or a reminder.
+        if (text && !text.startsWith('<')) s.promptAt = timeOf(line);
+    }
     if (line.type === 'attachment' && line.attachment?.type === 'goal_status') {
         const a = line.attachment;
-        s.goal = a.met === true || a.failed === true || typeof a.condition !== 'string' || !a.condition ? null : a.condition;
-        s.goalAt = timeOf(line);
+        const at = timeOf(line);
+        const condition = typeof a.condition === 'string' ? a.condition : '';
+        const reason = typeof a.reason === 'string' ? a.reason : '';
+        const ended = a.met === true || a.failed === true || !condition;
+        if (ended) {
+            // `/goal clear` writes a sentinel with met: true: no outcome to show.
+            s.goalEnded =
+                condition && a.sentinel !== true
+                    ? {
+                          objective: condition,
+                          status: a.failed === true ? 'failed' : 'met',
+                          since: s.goal === condition ? (s.goalSince ?? at) : at,
+                          at,
+                          checks: (s.goal === condition ? (s.goalCount ?? 0) : 0) + 1,
+                          last: { at, met: a.met === true, reason },
+                          earlier: s.goal === condition ? [...(s.goalChecks ?? [])].reverse().slice(0, 4) : [],
+                      }
+                    : null;
+            s.goal = null;
+        } else {
+            if (s.goal !== condition) {
+                s.goalSince = at;
+                s.goalChecks = [];
+                s.goalCount = 0;
+            }
+            s.goal = condition;
+            s.goalEnded = null;
+            if (a.sentinel !== true) {
+                s.goalCount = (s.goalCount ?? 0) + 1;
+                s.goalChecks = [...(s.goalChecks ?? []), { at, met: false, reason }].slice(-5);
+            }
+        }
+        s.goalAt = at;
         return;
     }
     if (line.type === 'attachment' && line.attachment?.type === 'session_cron_carry') {
         const a = line.attachment;
         const at = timeOf(line);
         s.crons = new Map();
-        for (const t of Array.isArray(a.tasks) ? (a.tasks as { id?: unknown; createdAt?: unknown; recurring?: unknown }[]) : []) {
+        for (const t of Array.isArray(a.tasks) ? (a.tasks as { id?: unknown; createdAt?: unknown; recurring?: unknown; cron?: unknown; prompt?: unknown }[]) : []) {
             if (!t || typeof t.id !== 'string') continue;
-            s.crons.set(t.id, { at: msOf(t.createdAt) ?? at, recurring: t.recurring === true });
+            s.crons.set(t.id, {
+                at: msOf(t.createdAt) ?? at,
+                recurring: t.recurring === true,
+                ...(typeof t.cron === 'string' ? { cron: t.cron } : {}),
+                ...(typeof t.prompt === 'string' ? { prompt: t.prompt } : {}),
+            });
         }
         s.wakeupDue = msOf(a.wakeup?.scheduledFor);
         s.wakeupCall = null;
@@ -136,12 +253,28 @@ export function foldClaudeLine(s: ClaudeState, raw: string): void {
                     s.wakeupCall = null;
                 } else {
                     const delay = Number(b.input?.delaySeconds);
-                    s.wakeupDue = at + Math.min(Math.max(Number.isFinite(delay) ? delay : 0, 60) * 1000, WAKEUP_MAX_MS);
+                    const wait = Math.min(Math.max(Number.isFinite(delay) ? delay : 0, 60) * 1000, WAKEUP_MAX_MS);
+                    // A wakeup while none is pending starts the loop's count over
+                    // (a round may take a while before it schedules the next).
+                    if (s.wakeupDue === null || at > s.wakeupDue + LOOP_ROUND_MAX_MS || !s.wakeupRuns) {
+                        s.wakeupRuns = 0;
+                        s.wakeupSince = at;
+                    }
+                    s.wakeupRuns = (s.wakeupRuns ?? 0) + 1;
+                    s.wakeupLast = at;
+                    s.wakeupEvery = wait / 1000;
+                    if (typeof b.input?.prompt === 'string') s.wakeupPrompt = b.input.prompt;
+                    s.wakeupDue = at + wait;
                     s.wakeupCall = b.id;
                 }
                 s.pending.set(b.id, { name: 'ScheduleWakeup', at });
             } else if (b.name === 'CronCreate') {
-                s.pending.set(b.id, { name: 'CronCreate', at });
+                s.pending.set(b.id, {
+                    name: 'CronCreate',
+                    at,
+                    ...(typeof b.input?.cron === 'string' ? { cron: b.input.cron } : {}),
+                    ...(typeof b.input?.prompt === 'string' ? { prompt: b.input.prompt } : {}),
+                });
             } else if (b.name === 'CronDelete' && typeof b.input?.id === 'string') {
                 s.pending.set(b.id, { name: 'CronDelete', at, jobId: b.input.id });
             }
@@ -157,7 +290,13 @@ export function foldClaudeLine(s: ClaudeState, raw: string): void {
                 }
             } else if (call.name === 'CronCreate') {
                 const m = failed ? null : /Scheduled (recurring job|one-shot task) ([^\s(]+)/.exec(textOf(b.content));
-                if (m) s.crons.set(m[2].replace(/\.$/, ''), { at: call.at, recurring: m[1] === 'recurring job' });
+                if (m)
+                    s.crons.set(m[2].replace(/\.$/, ''), {
+                        at: call.at,
+                        recurring: m[1] === 'recurring job',
+                        ...(call.cron ? { cron: call.cron } : {}),
+                        ...(call.prompt ? { prompt: call.prompt } : {}),
+                    });
             } else if (call.name === 'CronDelete' && !failed && call.jobId) {
                 s.crons.delete(call.jobId);
             }
@@ -173,14 +312,77 @@ export function claudeOngoing(s: ClaudeState, now: number): OngoingWork {
     return null;
 }
 
+/** When a cron expression next fires after `now`, in local time; null when it can't be read. */
+export function cronNext(expr: string, now: number): number | null {
+    try {
+        return new Cron(expr, { paused: true }).nextRun(new Date(now))?.getTime() ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/** What a Claude Code transcript's goal and loop are, as of `now`. */
+export function claudeDetail(s: ClaudeState, now: number): OngoingDetail {
+    let goal: OngoingGoal | null = null;
+    if (s.goal && now - s.goalAt < GOAL_STALE_MS) {
+        const checks = s.goalChecks ?? [];
+        goal = {
+            objective: s.goal,
+            status: 'active',
+            since: s.goalSince ?? s.goalAt,
+            at: s.goalAt,
+            checks: s.goalCount ?? 0,
+            last: checks.length ? checks[checks.length - 1] : null,
+            earlier: checks.slice(0, -1).reverse().slice(0, 4),
+        };
+    } else if (s.goalEnded && now - s.goalEnded.at < GOAL_ENDED_SHOWN_MS && !((s.promptAt ?? 0) > s.goalEnded.at)) {
+        goal = s.goalEnded;
+    }
+    let loop: OngoingLoop | null = null;
+    if (s.wakeupDue !== null && now < s.wakeupDue + WAKEUP_SLACK_MS) {
+        loop = {
+            prompt: s.wakeupPrompt ?? '',
+            every: s.wakeupEvery ?? null,
+            cron: null,
+            next: s.wakeupDue,
+            runs: s.wakeupRuns ?? 0,
+            since: s.wakeupSince ?? s.wakeupDue,
+            last: s.wakeupLast ?? null,
+        };
+    } else {
+        let newest: CronJob | null = null;
+        for (const job of s.crons.values())
+            if (now - job.at < (job.recurring ? CRON_RECURRING_MAX_MS : CRON_ONE_SHOT_MS) && (!newest || job.at > newest.at)) newest = job;
+        if (newest)
+            loop = {
+                prompt: newest.prompt ?? '',
+                every: null,
+                cron: newest.cron ?? null,
+                next: newest.cron ? cronNext(newest.cron, now) : null,
+                runs: 0,
+                since: newest.at,
+                last: null,
+            };
+    }
+    return { goal, loop };
+}
+
+/** A Codex goal shown: one still going, or done a moment ago. */
+function codexShown(g: OngoingGoal, now: number): boolean {
+    if (g.status === 'complete') return now - g.at < CODEX_COMPLETE_SHOWN_MS;
+    return now - g.at < GOAL_STALE_MS;
+}
+
 /** Folds one Codex rollout line into the state (thread_goal_updated). */
 export function foldCodexLine(s: CodexState, raw: string): void {
     if (!raw.includes('thread_goal')) return;
     try {
-        const line = JSON.parse(raw) as { type?: string; timestamp?: unknown; payload?: { type?: string; goal?: { status?: unknown } | null } };
+        const line = JSON.parse(raw) as { type?: string; timestamp?: unknown; payload?: { type?: string; goal?: { status?: unknown; objective?: unknown } | null } };
         if (line.payload?.type !== 'thread_goal_updated') return;
         const status = line.payload.goal?.status;
         s.status = typeof status === 'string' ? status : null;
+        const objective = line.payload.goal?.objective;
+        s.objective = typeof objective === 'string' ? objective : undefined;
         s.at = timeOf(line as { timestamp?: unknown });
     } catch {
         /* not a whole line */
@@ -198,6 +400,37 @@ export function codexGoalStatus(home: string, threadId: string): { status: strin
             | { status?: unknown; updated_at_ms?: unknown }
             | undefined;
         return typeof row?.status === 'string' ? { status: row.status, at: Number(row.updated_at_ms) || 0 } : null;
+    } catch {
+        return undefined;
+    } finally {
+        db?.close();
+    }
+}
+
+/** A Codex thread's whole goal row in `<home>/goals_1.sqlite`; undefined when that database can't be read. */
+export function codexGoal(home: string, threadId: string): OngoingGoal | null | undefined {
+    const file = path.join(home, 'goals_1.sqlite');
+    if (!fs.existsSync(file)) return undefined;
+    let db: Database.Database | null = null;
+    try {
+        db = new Database(file, { readonly: true, fileMustExist: true });
+        const row = db
+            .prepare('SELECT objective, status, token_budget, tokens_used, time_used_seconds, created_at_ms, updated_at_ms FROM thread_goals WHERE thread_id = ?')
+            .get(threadId) as Record<string, unknown> | undefined;
+        if (!row || typeof row.status !== 'string') return null;
+        const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
+        return {
+            objective: typeof row.objective === 'string' ? row.objective : '',
+            status: row.status,
+            since: n(row.created_at_ms),
+            at: n(row.updated_at_ms),
+            checks: 0,
+            last: null,
+            earlier: [],
+            tokenBudget: row.token_budget === null || row.token_budget === undefined ? null : n(row.token_budget),
+            tokensUsed: n(row.tokens_used),
+            timeUsedSeconds: n(row.time_used_seconds),
+        };
     } catch {
         return undefined;
     } finally {
@@ -223,7 +456,7 @@ export class OngoingScan {
     /** A chat's ongoing work: `agent` is the pane's, `file` its transcript, `sessionId` the agent's id. */
     of(agent: string, file: string, sessionId: string, now = Date.now()): OngoingWork {
         if (agent === 'claude') {
-            const scan = this.read(this.claude, file, () => ({ goal: null, goalAt: 0, wakeupDue: null, wakeupCall: null, crons: new Map(), pending: new Map() }), foldClaudeLine);
+            const scan = this.readClaude(file);
             return scan ? claudeOngoing(scan.state, now) : null;
         }
         if (agent === 'codex') {
@@ -236,6 +469,31 @@ export class OngoingScan {
             return active(scan?.state) ? 'goal' : null;
         }
         return null;
+    }
+
+    /** A chat's goal and loop in full, for its Goal chip; null when it has neither. */
+    detail(agent: string, file: string, sessionId: string, now = Date.now()): OngoingDetail | null {
+        let d: OngoingDetail | null = null;
+        if (agent === 'claude') {
+            const scan = this.readClaude(file);
+            d = scan ? claudeDetail(scan.state, now) : null;
+        } else if (agent === 'codex') {
+            const home = codexHomeOf(file);
+            let goal = home ? codexGoal(home, sessionId) : undefined;
+            if (goal === undefined) {
+                const scan = this.read(this.codex, file, () => ({ status: null, at: 0 }), foldCodexLine);
+                const st = scan?.state;
+                goal = st?.status
+                    ? { objective: st.objective ?? '', status: st.status, since: st.at, at: st.at, checks: 0, last: null, earlier: [] }
+                    : null;
+            }
+            d = { goal: goal && codexShown(goal, now) ? goal : null, loop: null };
+        }
+        return d && (d.goal || d.loop) ? d : null;
+    }
+
+    private readClaude(file: string): Scan<ClaudeState> | null {
+        return this.read(this.claude, file, () => ({ goal: null, goalAt: 0, wakeupDue: null, wakeupCall: null, crons: new Map(), pending: new Map() }), foldClaudeLine);
     }
 
     private read<S>(cache: Map<string, Scan<S>>, file: string, fresh: () => S, fold: (s: S, line: string) => void): Scan<S> | null {

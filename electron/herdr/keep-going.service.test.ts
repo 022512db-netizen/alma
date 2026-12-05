@@ -143,6 +143,14 @@ describe('HerdrService: a loop or goal keeps its chat awake', () => {
         // Two hours: the 30 minutes of sleep went by four times.
         await run(120, loopGoesOn);
         expect(f.slept.sort()).toEqual(['goal-met', 'plain']);
+        // What each chat's Goal chip shows (GET /api/herdr/ongoing).
+        const shown = await f.svc.ongoingDetails();
+        expect(Object.keys(shown).sort()).toEqual(['codex-goal', 'cron', 'goal', 'wakeup']);
+        expect(shown.goal.goal).toMatchObject({ objective: 'all tests pass', status: 'active' });
+        expect(shown.wakeup.loop).toMatchObject({ prompt: '/loop check CI', every: 1500, runs: 5 });
+        expect(shown.cron.loop).toMatchObject({ cron: '*/15 * * * *', prompt: 'check CI' });
+        expect(shown['codex-goal'].goal).toMatchObject({ objective: 'migrate', status: 'active' });
+        expect(Object.keys(await f.svc.ongoingDetails('goal'))).toEqual(['goal']);
 
         // Each ends: the loop stops calling ScheduleWakeup, the cron is deleted, the goals are met.
         const now = Date.now();

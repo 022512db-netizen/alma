@@ -44,7 +44,7 @@ import { HerdrPins } from './pins';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { OngoingScan } from './keep-going';
+import { OngoingScan, type OngoingDetail } from './keep-going';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
@@ -1184,6 +1184,27 @@ export class HerdrService {
     /** Chats found with a loop or goal still going stay awake until it is over, like those waiting on an answer. */
     private async recheckGoingOn(): Promise<void> {
         for (const id of [...this.goingOn]) if (!(await this.goesOn(id))) this.goingOn.delete(id);
+    }
+
+    /** The goal and loop of each chat on this machine, by pane, for their Goal chips (keep-going.ts). */
+    async ongoingDetails(only?: string): Promise<Record<string, OngoingDetail>> {
+        const snap = this.hub.currentSnapshot() as { panes?: PaneSession[] } | null;
+        const out: Record<string, OngoingDetail> = {};
+        for (const p of snap?.panes ?? []) {
+            if ((only && p.pane_id !== only) || this.remoteAddress(p.pane_id)) continue;
+            const agent = p.agent_session?.agent ?? p.agent ?? '';
+            if (agent !== 'claude' && agent !== 'codex') continue;
+            try {
+                await this.prepareTranscript(p.pane_id);
+                const found = this.transcriptFor(p.pane_id);
+                if ('error' in found || found.transcript.format !== agent) continue;
+                const d = this.ongoing.detail(agent, found.transcript.path, found.sessionId);
+                if (d) out[p.pane_id] = d;
+            } catch {
+                /* that chat has none to show */
+            }
+        }
+        return out;
     }
 
     /** Whether the pane's agent has a loop still scheduled or a goal not yet reached (keep-going.ts). */
@@ -3731,6 +3752,17 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/prs', async (_req: Request, res: Response) => {
         try {
             res.json({ prs: await prs.forPanes(svc.localPaneCwds()) });
+        } catch (err) {
+            res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // Each chat's goal and loop, as its agent keeps them (keep-going.ts), by
+    // pane id: the chip in its header and the mark on its row.
+    app.get('/api/herdr/ongoing', async (req: Request, res: Response) => {
+        try {
+            const pane = typeof req.query.pane === 'string' && req.query.pane ? req.query.pane : undefined;
+            res.json({ ongoing: await svc.ongoingDetails(pane), now: Date.now() });
         } catch (err) {
             res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
         }

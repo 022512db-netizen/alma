@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { codexGoalStatus, codexHomeOf, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_STALE_MS, OngoingScan } from './keep-going';
+import { codexGoalStatus, codexHomeOf, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_ENDED_SHOWN_MS, GOAL_STALE_MS, OngoingScan } from './keep-going';
 
 let dir: string;
 beforeEach(() => {
@@ -189,5 +189,93 @@ describe('Codex', () => {
         expect(scan.of('codex', file, 't1', T0 + 60_000)).toBe('goal');
         write(file, [ev('complete')], true);
         expect(scan.of('codex', file, 't1', T0 + 60_000)).toBeNull();
+    });
+});
+
+describe('detail, for the Goal chip', () => {
+    const prompt = (at: number, text: string) => ({ type: 'user', timestamp: iso(at), message: { role: 'user', content: text } });
+
+    it("keeps a Claude Code goal's set time, its checks and the last reason", () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [goal(T0, { met: false, sentinel: true, condition: 'CI green' })]);
+        expect(scan.detail('claude', file, 's', T0 + 1000)).toEqual({
+            goal: { objective: 'CI green', status: 'active', since: T0, at: T0, checks: 0, last: null, earlier: [] },
+            loop: null,
+        });
+        write(file, [goal(T0 + 60_000, { met: false, condition: 'CI green', reason: 'one job red' }), goal(T0 + 120_000, { met: false, condition: 'CI green', reason: 'still red' })], true);
+        const d = scan.detail('claude', file, 's', T0 + 130_000)!;
+        expect(d.goal).toMatchObject({ since: T0, at: T0 + 120_000, checks: 2, last: { at: T0 + 120_000, met: false, reason: 'still red' } });
+        expect(d.goal!.earlier).toEqual([{ at: T0 + 60_000, met: false, reason: 'one job red' }]);
+        // Met: shown as met until the next prompt.
+        write(file, [goal(T0 + 180_000, { met: true, condition: 'CI green', reason: 'all green' })], true);
+        expect(scan.detail('claude', file, 's', T0 + 200_000)!.goal).toMatchObject({ status: 'met', since: T0, checks: 3, last: { met: true, reason: 'all green' } });
+        expect(scan.detail('claude', file, 's', T0 + 180_000 + GOAL_ENDED_SHOWN_MS)).toBeNull();
+        write(file, [prompt(T0 + 240_000, 'thanks')], true);
+        expect(scan.detail('claude', file, 's', T0 + 250_000)).toBeNull();
+    });
+
+    it('shows nothing for a goal cleared, and a new condition starts over', () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [goal(T0, { met: false, condition: 'a', reason: 'no' }), goal(T0 + 1, { met: true, sentinel: true, condition: 'a' })]);
+        expect(scan.detail('claude', file, 's', T0 + 10)).toBeNull();
+        write(file, [goal(T0 + 2, { met: false, sentinel: true, condition: 'b' })], true);
+        expect(scan.detail('claude', file, 's', T0 + 10)!.goal).toMatchObject({ objective: 'b', since: T0 + 2, checks: 0 });
+    });
+
+    it("counts a /loop's rounds and says when the next one comes", () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [use(T0, 'w1', 'ScheduleWakeup', { delaySeconds: 1800, prompt: '/babysit-prs' }), result(T0, 'w1', 'Scheduled')]);
+        expect(scan.detail('claude', file, 's', T0 + 60_000)!.loop).toEqual({ prompt: '/babysit-prs', every: 1800, cron: null, next: T0 + 1800_000, runs: 1, since: T0, last: T0 });
+        // The round it woke for ran long, then scheduled the next.
+        write(file, [use(T0 + 50 * 60_000, 'w2', 'ScheduleWakeup', { delaySeconds: 1800, prompt: '/babysit-prs' })], true);
+        expect(scan.detail('claude', file, 's', T0 + 51 * 60_000)!.loop).toMatchObject({ runs: 2, since: T0, next: T0 + 80 * 60_000 });
+        write(file, [use(T0 + 52 * 60_000, 'w3', 'ScheduleWakeup', { stop: true })], true);
+        expect(scan.detail('claude', file, 's', T0 + 53 * 60_000)).toBeNull();
+        write(file, [use(T0 + 60 * 60_000, 'w4', 'ScheduleWakeup', { delaySeconds: 600, prompt: 'again' })], true);
+        expect(scan.detail('claude', file, 's', T0 + 61 * 60_000)!.loop).toMatchObject({ prompt: 'again', runs: 1, since: T0 + 60 * 60_000, every: 600 });
+    });
+
+    it("gives a cron job's expression, prompt and next time", () => {
+        const file = path.join(dir, 's.jsonl');
+        write(file, [
+            use(T0, 'c1', 'CronCreate', { cron: '*/10 * * * *', prompt: 'check', recurring: true }),
+            result(T0, 'c1', 'Scheduled recurring job 3f2a91bc (every 10 minutes).'),
+        ]);
+        const loop = new OngoingScan().detail('claude', file, 's', T0 + 3 * 60_000)!.loop!;
+        expect(loop).toMatchObject({ prompt: 'check', cron: '*/10 * * * *', every: null, next: T0 + 10 * 60_000 });
+    });
+
+    it("reads a Codex goal's budget and time from goals_1.sqlite", () => {
+        const home = path.join(dir, '.codex');
+        const d = path.join(home, 'sessions', '2026', '11', '30');
+        fs.mkdirSync(d, { recursive: true });
+        const file = path.join(d, 'rollout-x.jsonl');
+        write(file, [{ type: 'session_meta', payload: { id: 't1' } }]);
+        const db = new Database(path.join(home, 'goals_1.sqlite'));
+        db.exec(
+            'CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY NOT NULL, goal_id TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL, token_budget INTEGER, tokens_used INTEGER NOT NULL DEFAULT 0, time_used_seconds INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL)'
+        );
+        const set = db.prepare("INSERT OR REPLACE INTO thread_goals VALUES ('t1', 'g', 'ship it', ?, 500000, 182000, 1920, ?, ?)");
+        set.run('budget_limited', T0 - 3_600_000, T0);
+        const scan = new OngoingScan();
+        expect(scan.detail('codex', file, 't1', T0 + 60_000)!.goal).toEqual({
+            objective: 'ship it',
+            status: 'budget_limited',
+            since: T0 - 3_600_000,
+            at: T0,
+            checks: 0,
+            last: null,
+            earlier: [],
+            tokenBudget: 500000,
+            tokensUsed: 182000,
+            timeUsedSeconds: 1920,
+        });
+        set.run('complete', T0 - 3_600_000, T0);
+        expect(scan.detail('codex', file, 't1', T0 + 60_000)!.goal!.status).toBe('complete');
+        expect(scan.detail('codex', file, 't1', T0 + 3_600_000)).toBeNull();
+        db.close();
     });
 });
