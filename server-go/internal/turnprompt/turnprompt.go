@@ -98,6 +98,19 @@ type Facts struct {
 	// Headless is a non-interactive run (`alma run`): no persona, mood,
 	// onboarding or chat-UI sections, plus headlessRunText.
 	Headless bool `json:"headless"`
+	// CompanionOff is chat.companionEnabled false (turn-prompt.ts
+	// companionOff): no companion identity, emotion, fatigue, selfie, travel
+	// or personality-evolution sections (Discord: flydreamu2).
+	CompanionOff bool `json:"companionOff"`
+}
+
+// withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
+// the PERSONALITY EVOLUTION note persona appends after SOUL.md.
+func withoutEvolution(soul string) string {
+	if i := strings.LastIndex(soul, "\n\nPERSONALITY EVOLUTION — "); i >= 0 {
+		return soul[:i]
+	}
+	return soul
 }
 
 // Prompt is turn-prompt.ts BasePrompt.
@@ -215,7 +228,12 @@ func Assemble(f *Facts) Prompt {
 		osName = "Windows"
 	}
 	var head string
-	if p.SoulContext != "" || f.Headless {
+	plain := f.Headless || f.CompanionOff
+	soul := p.SoulContext
+	if f.CompanionOff {
+		soul = withoutEvolution(soul)
+	}
+	if p.SoulContext != "" || plain {
 		head = "LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.\n\nCORE BEHAVIOR:\n- Be concise and direct.\n- Never fabricate tool outputs, file contents, or command results.\n- Never expose API keys, tokens, secrets, passwords, or any credentials in your replies — redact them.\n\nTOOLS & EXECUTION:\n- When you need to perform an action (file ops, running commands, web search, etc.), call the appropriate tool.\n- Prefer using the `alma` CLI for Alma operations when available.\n\nSYSTEM INFO - You are running on " +
 			platformInfo +
 			"." +
@@ -238,9 +256,9 @@ func Assemble(f *Facts) Prompt {
 	}
 	var sp strings.Builder
 	if f.Headless {
-		sp.WriteString(head + headlessRunText + p.SecurityContext + p.SoulContext + p.UserContext + skillsFirstText)
+		sp.WriteString(head + headlessRunText + p.SecurityContext + soul + p.UserContext + skillsFirstText)
 	} else {
-		sp.WriteString(head + p.SecurityContext + p.SoulContext + p.UserContext + globalConfigText + skillsFirstText + deepLinksText)
+		sp.WriteString(head + p.SecurityContext + soul + p.UserContext + globalConfigText + skillsFirstText + deepLinksText)
 		sp.WriteString(notificationText)
 	}
 	if f.CrewCatalog != "" {
@@ -251,7 +269,7 @@ func Assemble(f *Facts) Prompt {
 	if p.UserMdMissing && !f.Headless {
 		sp.WriteString(setupNeededText)
 	}
-	if !f.Headless {
+	if !plain {
 		sp.WriteString(p.TravelPrompt)
 	}
 	// Which thread this is, and the one it was forked from, ride in the
@@ -264,7 +282,7 @@ func Assemble(f *Facts) Prompt {
 			". Use this when creating thread-specific files (e.g., .alma/todos-" + f.ThreadID + ".md)." + threadNote
 	}
 	moodText := f.Mood.EmotionPrompt + f.Mood.FatiguePrompt + p.SelfiePrompt
-	if f.Headless {
+	if plain {
 		moodText = ""
 	}
 	dynamic := "<reminder>Authoritative Local DateTime: " +
@@ -389,6 +407,8 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		if o, ok := jsonx.AsObject(v); ok {
 			if chat, ok := jsonx.AsObject(o.Val("chat")); ok {
 				f.InfographicEnabled = jsonx.Truthy(chat.Val("infographicEnabled"))
+				on, isBool := chat.Val("companionEnabled").(bool)
+				f.CompanionOff = isBool && !on
 			}
 		}
 	case !errors.Is(err, sql.ErrNoRows):

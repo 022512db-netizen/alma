@@ -1618,6 +1618,7 @@
             "singleDollarTextMathDesc": "启用单美元符号内联数学公式渲染（例如 $x = y$）。默认关闭以避免与普通美元符号冲突。详见 https://github.com/vercel/streamdown/issues/108",
             "infographicEnabled": "启用信息图可视化",
             "infographicEnabledDesc": "开启时会在 system prompt 中注入信息图相关提示，引导 AI 生成可视化内容。关闭仅移除该提示，不影响已有信息图块的渲染。",
+            "companionEnabled": "拟人陪伴",
             "autoCollapseReasoning": "默认折叠思考过程",
             "autoCollapseReasoningDesc": "启用后，在生成回复时将默认折叠 AI 的思考过程（如 DeepSeek-R1 的 <think> 标签内容），让聊天界面更整洁。",
             "historyRetentionDays": "历史记录保留天数",
@@ -3552,6 +3553,7 @@
             "temperature": "越低越稳定，越高越有创意",
             "singleDollar": "像 $x = y$ 这样的行内公式",
             "infographic": "鼓励 AI 生成可视化图示",
+            "companion": "对话里的情绪、疲劳、自拍和性格成长",
             "hashline": "编辑引用 LINE#HASH 标记而不是精确文本",
             "autoCompact": "上下文快满时总结较早的轮次",
             "keepRecent": "完整保留的最近轮次，2–20"

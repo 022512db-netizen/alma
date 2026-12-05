@@ -1580,6 +1580,7 @@
             "singleDollarTextMathDesc": "単一ドル記号によるインライン数式のレンダリングを有効にします（例：$x = y$）。通常のドル記号との競合を避けるため、デフォルトでは無効です。詳細: https://github.com/vercel/streamdown/issues/108",
             "infographicEnabled": "インフォグラフィック可視化を有効にする",
             "infographicEnabledDesc": "有効にすると、システムプロンプトにインフォグラフィックのガイダンスを注入し、AIに可視化を生成させます。無効にしてもガイダンスが削除されるだけで、既存のインフォグラフィックブロックは正常にレンダリングされます。",
+            "companionEnabled": "コンパニオン人格",
             "historyRetentionDays": "履歴保持日数",
             "historyRetentionDaysDesc": "指定された日数より古いチャット記録は自動的に削除されます (1-365日)",
             "autoSettle": {
@@ -3505,6 +3506,7 @@
             "temperature": "低いほど安定、高いほど創造的",
             "singleDollar": "$x = y$ のようなインライン数式",
             "infographic": "AI に図解の作成を促します",
+            "companion": "会話での感情・疲労・自撮り・性格の成長",
             "hashline": "編集は正確なテキストではなく LINE#HASH タグを参照",
             "autoCompact": "コンテキストが埋まると古いターンを要約",
             "keepRecent": "そのまま残す最近のターン数（2〜20）"

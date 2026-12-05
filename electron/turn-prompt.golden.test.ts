@@ -15,7 +15,7 @@ vi.mock('./mood-context', () => ({ loadMoodContext: vi.fn() }));
 vi.mock('./persona-context', () => ({ loadPersonaContext: vi.fn() }));
 vi.mock('./shellDetector', () => ({ getShellInfo: vi.fn(), isPwsh: vi.fn() }));
 
-import { assembleBasePrompt, promptClock, type BasePromptFacts } from './turn-prompt';
+import { assembleBasePrompt, promptClock, withoutEvolution, type BasePromptFacts } from './turn-prompt';
 
 const TESTDATA = path.join(__dirname, '..', 'server-go', 'internal', 'turnprompt', 'testdata');
 const GOLDEN = path.join(TESTDATA, 'golden.jsonl');
@@ -81,6 +81,28 @@ describe('assembleBasePrompt golden', () => {
         expect(run.dynamicContext).toContain('PARENT');
         expect(run.systemPrompt).not.toContain('PARENT THREAD');
         expect(run.systemPrompt.length).toBeLessThan(chat.systemPrompt.length - 10_000);
+    });
+
+    it('drops the companion sections when Companion persona is off, keeping SOUL.md and the chat UI (Discord: flydreamu2)', () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const plain = cases.find(c => c.name === 'darwin-plain')!.facts;
+        for (const facts of [...['darwin-soul-companion-off', 'win-pwsh7-companion-off'].map(n => cases.find(c => c.name === n)!.facts), { ...plain, companionOff: true }]) {
+            expect(facts.companionOff).toBe(true);
+            const off = assembleBasePrompt(facts);
+            const on = assembleBasePrompt({ ...facts, companionOff: false });
+            for (const s of ['EMOTION SYSTEM', '\n\nS1']) {
+                if (!on.dynamicContext.includes(s)) continue;
+                expect(off.dynamicContext).not.toContain(s);
+            }
+            expect(on.dynamicContext).toContain('EMOTION SYSTEM');
+            for (const s of ['You are Alma — not an assistant', 'PERSONALITY EVOLUTION', 'TRAVEL']) expect(off.systemPrompt).not.toContain(s);
+            for (const s of ['<notification_protocol>', 'DEEP LINKS', 'SKILLS FIRST']) expect(off.systemPrompt).toContain(s);
+            expect(off.systemPrompt).not.toContain('HEADLESS');
+        }
+        expect(assembleBasePrompt({ ...plain, companionOff: false }).systemPrompt).toContain('You are Alma — not an assistant');
+        const soul = assembleBasePrompt(cases.find(c => c.name === 'darwin-soul-companion-off')!.facts);
+        expect(soul.systemPrompt).toContain('SOUL: me');
+        expect(withoutEvolution('\n\nSOUL: me\n\nPERSONALITY EVOLUTION — x')).toBe('\n\nSOUL: me');
     });
 
     it('reads the clock as Date does', () => {

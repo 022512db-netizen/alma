@@ -60,6 +60,13 @@ export interface BasePromptFacts {
      * sections stay out and a task-run note goes in.
      */
     headless?: boolean;
+    /**
+     * Settings → Chat → Companion persona off (chat.companionEnabled false):
+     * a plain assistant. No companion identity, emotion, fatigue, selfie,
+     * travel or personality-evolution sections; SOUL.md and USER.md still go
+     * in as written (Discord: flydreamu2).
+     */
+    companionOff?: boolean;
 }
 
 export interface BasePrompt {
@@ -172,7 +179,14 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         crewCatalog: req.crewCatalog,
         infographicEnabled: Boolean(parsed?.chat?.infographicEnabled ?? false),
         headless: req.headless === true,
+        companionOff: parsed?.chat?.companionEnabled === false,
     };
+}
+
+/** soulContext without the PERSONALITY EVOLUTION note persona-context appends after SOUL.md. */
+export function withoutEvolution(soulContext: string): string {
+    const i = soulContext.lastIndexOf('\n\nPERSONALITY EVOLUTION — ');
+    return i < 0 ? soulContext : soulContext.slice(0, i);
 }
 
 /** The task-run note of a headless turn (`alma run`), after the minimal identity. */
@@ -382,7 +396,9 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
     // System prompt without memory context (memory context is injected into messages for better prompt caching)
     // If the user provides SOUL.md, prefer a minimal system prompt so persona is primarily defined by SOUL.
     const headless = f.headless === true;
-    const useMinimalSystemPrompt = Boolean(soulContext) || headless;
+    // Companion persona off, or a headless run: no companion sections.
+    const plain = headless || f.companionOff === true;
+    const useMinimalSystemPrompt = Boolean(soulContext) || plain;
     const deepLinksPrompt = `\n\nDEEP LINKS — You can produce \`alma://\` links inside your replies. They render as clickable cards in chat and route the user inside Alma. Use them when a link genuinely shortens the user's next step; do not sprinkle them everywhere.
 
 Patterns (case-sensitive):
@@ -405,7 +421,7 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
         (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +
         (headless ? HEADLESS_RUN_PROMPT : '') +
         securityContext +
-        soulContext +
+        (f.companionOff === true ? withoutEvolution(soulContext) : soulContext) +
         userContext +
         (headless ? '' : globalConfigPrompt) +
         skillsFirstPrompt +
@@ -466,7 +482,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     // before the last turn for better prompt caching (these change frequently)
 
     // Travel prompt goes into main system prompt (not dynamic context) for stronger authority
-    if (travelPrompt && !headless) {
+    if (travelPrompt && !plain) {
         systemPrompt += travelPrompt;
     }
     // Which thread this is, and the one it was forked from, ride in the turn's
@@ -476,7 +492,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     const threadNote =
         (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
         parentThreadPrompt;
-    const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${headless ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
+    const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${plain ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
 
     // Default to false since LLMs often generate incorrect Infographic DSL syntax
     const infographicEnabled = f.infographicEnabled && !headless;

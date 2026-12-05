@@ -29,6 +29,7 @@ func init() {
 		"chat.enableMarkdown":                 true,
 		"chat.singleDollarTextMath":           false,
 		"chat.infographicEnabled":             true,
+		"chat.companionEnabled":               true,
 		"chat.autoCollapseReasoning":          false,
 		"chat.defaultToolSelection":           "auto",
 		"chat.defaultSkillSelection":          "auto",
@@ -110,6 +111,7 @@ var chatAdvancedAnchors = map[string]bool{
 	"settings-chat-acp-max-idle":     true,
 	"settings-chat-single-dollar":    true,
 	"settings-chat-infographic":      true,
+	"settings-chat-companion":        true,
 	"settings-chat-browser-pip":      true,
 	"settings-chat-browser-pip-top":  true,
 	"settings-chat-hashline-edit":    true,
@@ -286,6 +288,10 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 		T("settings.chat.singleDollarTextMath", "Render Single Dollar Sign Math"), T("settings.chatShort.singleDollar", "Inline math like $x = y$"), md, nil)
 	chatSwitch(c, p, s, "settings-chat-infographic", "chat.infographicEnabled",
 		T("settings.chat.infographicEnabled", "Enable Infographic Visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
+	// Off: a plain assistant, no emotion/fatigue/selfie/personality-growth
+	// prompts in chats (turn-prompt.ts companionOff, Discord: flydreamu2).
+	chatSwitch(c, p, s, "settings-chat-companion", "chat.companionEnabled",
+		T("settings.chat.companionEnabled", "Companion persona"), T("settings.chatShort.companion", "Emotions, fatigue, selfies and personality growth in chats"), false, nil)
 	chatSwitch(c, p, s, "settings-chat-browser-pip", "chat.browserAutoPip", T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"),
 		"", false, nil)
 	// bp_pip_level.go: off, the panel stays with the main window.

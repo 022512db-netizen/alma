@@ -1619,6 +1619,7 @@
             "singleDollarTextMathDesc": "Enable rendering of inline math with single dollar signs (e.g., $x = y$). Disabled by default to avoid conflicts with regular dollar signs. See https://github.com/vercel/streamdown/issues/108",
             "infographicEnabled": "Enable Infographic Visualization",
             "infographicEnabledDesc": "When enabled, injects infographic guidance into the system prompt to encourage AI to generate visualizations. Disabling only removes the guidance; existing infographic blocks will still render normally.",
+            "companionEnabled": "Companion persona",
             "autoCollapseReasoning": "Auto-collapse reasoning process",
             "autoCollapseReasoningDesc": "When enabled, AI thinking process (e.g., DeepSeek-R1 <think> blocks) will be collapsed by default to keep the chat interface clean.",
             "historyRetentionDays": "History Retention Days",
@@ -3553,6 +3554,7 @@
             "temperature": "Lower is steadier, higher is more creative",
             "singleDollar": "Inline math like $x = y$",
             "infographic": "Encourage the AI to draw visualizations",
+            "companion": "Emotions, fatigue, selfies and personality growth in chats",
             "hashline": "Edits reference LINE#HASH tags instead of exact text",
             "autoCompact": "Summarize older turns as the context window fills",
             "keepRecent": "Recent turns kept in full, 2–20"
