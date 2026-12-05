@@ -663,7 +663,9 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
 		}
 		if !collapsed {
-			ui.Column(c).Grow(1).Padding(6.5, 8.125, 8.125, 8.125).Children(func() {
+			// 3.25 on top: the first row sits as far under the tabs as
+			// Simple's first chat (13.4 from the tab box), not 19.9.
+			ui.Column(c).Grow(1).Padding(w3Num(3.25, 6.5), 8.125, 8.125, 8.125).Children(func() {
 				if a.selectMode {
 					a.sbProjSelectBand(c, p)
 				} else {
@@ -672,8 +674,6 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 					a.sbPinnedSection(c, p)
 					if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list
 						a.sbProjHeader(c, p)
-					} else {
-						ui.Box(c).Height(3.25).Shrink(0) // the header's mb, which the scroller's -mt takes back
 					}
 				}
 				g := &s.projGlide
