@@ -1885,12 +1885,18 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		if latest != nil {
 			executed := hasExecutedToolWork(latest.Parts)
 			if !hasVisible && !executed {
+				if te := t.takeCapturedError(); te != nil {
+					return nil, te
+				}
 				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
 			}
 			if hasVisible && !executed && isToolSelectionPayloadText(assistantResponseText(latest.Parts)) {
 				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
 			}
 		} else if !hasVisible {
+			if te := t.takeCapturedError(); te != nil {
+				return nil, te
+			}
 			return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
 		}
 
@@ -2501,6 +2507,22 @@ func (t *turn) validate(toolName string, v any) (any, error) {
 }
 
 // toTurnError maps a stream error onto what Node's error classification reads.
+// takeCapturedError is the stream's captured error, as the turn's error, for
+// a turn that ended without visible output: server.ts throws it in place of
+// LLM_EMPTY_STREAM, so a deterministic failure (an ACP agent's -32603) is
+// shown as itself instead of retried three times as an empty reply (#885).
+// nil when the stream captured none.
+func (t *turn) takeCapturedError() *nodebridge.TurnError {
+	t.mu.Lock()
+	captured := t.captured
+	t.mu.Unlock()
+	if captured == nil {
+		return nil
+	}
+	t.setCaptured(nil, false)
+	return toTurnError(captured)
+}
+
 func toTurnError(err any) *nodebridge.TurnError {
 	if te := cutError(err); te != nil {
 		return te
@@ -2543,6 +2565,10 @@ func toTurnErrorAsIs(err any) *nodebridge.TurnError {
 			}
 		}
 		return out
+	case *acp.RequestError:
+		// An ACP agent's JSON-RPC error: Node turns it into an Error whose
+		// message carries data.details (acpStreamError).
+		return &nodebridge.TurnError{Message: e.Detail(), Name: "Error"}
 	case *ai.RetryError:
 		out := &nodebridge.TurnError{Message: e.Message, Name: e.Name()}
 		if e.LastError != nil {

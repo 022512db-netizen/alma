@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { AcpAgentExitedError, AcpAgentSpawnError, acpErrorMessage, acpStartupErrorText, acpStartupFailureText, probeAcpAgentStderr, watchAcpAgentExit } from './acp-startup-error';
+import { AcpAgentExitedError, AcpAgentSpawnError, acpErrorMessage, acpStreamError, acpStartupErrorText, acpStartupFailureText, probeAcpAgentStderr, watchAcpAgentExit } from './acp-startup-error';
 
 // codex-acp 0.16.0 with `model_reasoning_effort = "max"` in ~/.codex/config.toml
 // (reproduced against the real package): it prints this and exits 1 before
@@ -147,5 +147,24 @@ describe.skipIf(process.platform === 'win32')('probeAcpAgentStderr', () => {
     it('reports a command that cannot start', async () => {
         const out = await probeAcpAgentStderr({ command: '/nonexistent/codex-acp', args: [] }, 2000);
         expect(out).toMatch(/ENOENT/);
+    });
+});
+
+describe('acpStreamError', () => {
+    // #885: a session/prompt that fails with -32603 reaches the stream as the
+    // JSON-RPC object, and only "Internal error" was ever shown.
+    it("turns a JSON-RPC error object into an Error that says the agent's details", () => {
+        const raw = { code: -32603, message: 'Internal error', data: { details: 'pty.node: cannot open shared object file' } };
+        const e = acpStreamError(raw) as Error & { code?: unknown; data?: unknown };
+        expect(e).toBeInstanceOf(Error);
+        expect(e.message).toBe('Internal error: pty.node: cannot open shared object file');
+        expect(e.code).toBe(-32603);
+        expect(e.data).toEqual(raw.data);
+    });
+    it('passes Errors and other values through', () => {
+        const err = new Error('x');
+        expect(acpStreamError(err)).toBe(err);
+        expect(acpStreamError('boom')).toBe('boom');
+        expect(acpStreamError(undefined)).toBe(undefined);
     });
 });

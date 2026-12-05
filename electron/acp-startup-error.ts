@@ -98,6 +98,20 @@ export function acpErrorMessage(error: unknown): string {
     return 'Unknown error';
 }
 
+/**
+ * An ACP stream error as an Error. The SDK hands a failed session/prompt over
+ * as the JSON-RPC error object itself, which is not an Error: the turn read it
+ * as "Internal error" (or "[object Object]") and lost `data.details`, where
+ * the agent says what actually broke (issue #885: a missing node-pty build).
+ * Errors and anything else pass through unchanged.
+ */
+export function acpStreamError(error: unknown): unknown {
+    if (error instanceof Error || !error || typeof error !== 'object') return error;
+    const e = error as { message?: unknown; code?: unknown; data?: unknown };
+    if (typeof e.message !== 'string' || !e.message) return error;
+    return Object.assign(new Error(acpErrorMessage(error)), { code: e.code, data: e.data });
+}
+
 // eslint-disable-next-line no-control-regex -- ANSI escapes are control characters
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const NPM_NOISE = /^npm (warn|notice|WARN|NOTICE)\b/;

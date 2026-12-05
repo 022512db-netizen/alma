@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/acp"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/acpsession"
@@ -30,6 +32,9 @@ type fakeACP struct {
 	resetFn  func()
 	toolsSet []string
 	turnCtx  [2]string
+	// fail, when set, is the prompt's error: the stream starts, then ends
+	// with it as the real model does (an error part, no finish).
+	fail error
 }
 
 type acpModel struct{ h *fakeACP }
@@ -52,7 +57,16 @@ func (m acpModel) DoStream(ctx context.Context, o provider.CallOptions) (*provid
 	tid, mid := acpsession.TurnFromContext(ctx)
 	h.turnCtx = [2]string{tid, mid}
 	h.mu.Unlock()
+	fail := h.fail
 	seq := iter.Seq[provider.StreamPart](func(yield func(provider.StreamPart) bool) {
+		if fail != nil {
+			for _, p := range []provider.StreamPart{{Type: "stream-start"}, {Type: provider.StreamError, Error: fail}} {
+				if !yield(p) {
+					return
+				}
+			}
+			return
+		}
 		for _, p := range []provider.StreamPart{{Type: "stream-start"}, {Type: "text-start", ID: "1"}, {Type: "text-delta", ID: "1", Delta: text},
 			{Type: "text-end", ID: "1"}, {Type: "finish", FinishReason: &provider.FinishReason{Unified: "stop"}}} {
 			if !yield(p) {
@@ -202,5 +216,19 @@ func TestToolPausedExcept(t *testing.T) {
 	}
 	if toolPausedExcept(parts, func(id string) bool { return id == "c1" }) {
 		t.Fatal("denied tool must not pause the timer")
+	}
+}
+
+// #885: an agent that answers the prompt with -32603 and the cause in
+// data.details. The turn fails with that text, at once, instead of
+// LLM_EMPTY_STREAM (retried three times, then shown as an empty reply).
+func TestACPPromptErrorIsTheTurnsError(t *testing.T) {
+	h := &fakeACP{script: []string{""}, fail: &acp.RequestError{Code: -32603, Message: "Internal error", Data: jsjson.Obj("details", "pty.node: cannot open shared object file")}}
+	_, fin := runACPTurn(t, h)
+	if fin.Error == nil || fin.Error.Message != "Internal error: pty.node: cannot open shared object file" {
+		t.Fatalf("finish %+v", fin)
+	}
+	if len(h.prompts) != 1 {
+		t.Fatalf("prompts=%d", len(h.prompts))
 	}
 }

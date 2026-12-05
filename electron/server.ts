@@ -299,7 +299,7 @@ import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } f
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { lazyLanguageModelV3 } from './lazy-language-model';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
-import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
+import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
 import { resolvePresentationRenderer } from './presentations/rendererInstall';
@@ -30598,7 +30598,7 @@ ${memoryList}`;
                       onError: streamError => {
                           console.error('ACP stream error:', streamError);
                           if (!turn.capturedStreamError) {
-                              turn.capturedStreamError = streamError;
+                              turn.capturedStreamError = acpStreamError(streamError);
                           }
                       },
                   })
@@ -31481,6 +31481,15 @@ ${memoryList}`;
             // (cursor/auto often ends that way); retrying would discard it and
             // re-run every tool.
             if (!hasVisibleAssistantOutput && !hasExecutedToolWork(latestStreamedMessage) && !turn.abortController.signal.aborted) {
+                // The stream said why it ended empty (an ACP agent's -32603 with
+                // its details, a provider's error chunk): that is the turn's error.
+                // As LLM_EMPTY_STREAM it was retried three times and then shown
+                // only as "empty response" (issue #885).
+                if (turn.capturedStreamError) {
+                    const realError = turn.capturedStreamError instanceof Error ? turn.capturedStreamError : new Error(this.formatGenerationError(turn.capturedStreamError));
+                    console.error(`[STREAM_ERROR] LLM ended without user-visible output, with captured error for thread: ${threadId}, model: ${model}:`, realError.message);
+                    throw realError;
+                }
                 console.error(`[STREAM_ERROR] LLM ended without user-visible output for thread: ${threadId}, model: ${model}`);
                 throw new Error('LLM_EMPTY_STREAM');
             }

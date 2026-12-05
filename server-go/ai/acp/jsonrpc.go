@@ -52,6 +52,31 @@ type RequestError struct {
 
 func (e *RequestError) Error() string { return e.Message }
 
+// Detail is acp-startup-error.ts's acpErrorMessage: the message, then what
+// the agent put in data (a string, data.details, else data.message) when it
+// says more. An agent's -32603 is "Internal error" with the cause only in
+// data.details (issue #885: a missing node-pty build).
+func (e *RequestError) Detail() string {
+	var detail string
+	switch d := e.Data.(type) {
+	case string:
+		detail = d
+	case *jsjson.Object:
+		if v, ok := d.Get("details"); ok {
+			detail, _ = v.(string)
+		}
+		if detail == "" {
+			if v, ok := d.Get("message"); ok {
+				detail, _ = v.(string)
+			}
+		}
+	}
+	if detail != "" && detail != e.Message {
+		return e.Message + ": " + detail
+	}
+	return e.Message
+}
+
 // Object is the {code, message, data} wire shape.
 func (e *RequestError) Object() *jsjson.Object {
 	o := jsjson.Obj("code", e.Code, "message", e.Message)
