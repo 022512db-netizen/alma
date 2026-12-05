@@ -1,4 +1,5 @@
 import { app, session } from './headless/electron-shim';
+import { withMultiKeyRotation } from './multi-key-fetch';
 import { databaseService } from './database-sqlite';
 import { Agent, ProxyAgent, buildConnector, Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import * as dns from 'dns';
@@ -974,7 +975,7 @@ function logRequest(line: string): void {
     }
 }
 
-export const networkFetch: typeof fetch = async (input, init = {}) => {
+const networkFetchOnce: typeof fetch = async (input, init = {}) => {
     if (input instanceof Request) {
         console.warn('networkFetch received a Request object; falling back to native fetch without overrides.');
         return baseFetch(input, init);
@@ -1066,6 +1067,12 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
 
     throw lastError instanceof Error ? lastError : new Error('Network request failed');
 };
+
+/**
+ * Every request Alma sends; one carrying several API keys in its auth header
+ * (a key field of `sk-a,sk-b`) tries them in turn (multi-key-fetch.ts).
+ */
+export const networkFetch: typeof fetch = withMultiKeyRotation(networkFetchOnce);
 
 /**
  * Wrap a custom fetch function with proxy support.

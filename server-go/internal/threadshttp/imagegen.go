@@ -107,6 +107,7 @@ func (s *Service) ServeImageGen(w http.ResponseWriter, r *http.Request) {
 	modelID, ok1 := in.Val("modelId").(string)
 	prompt, ok2 := in.Val("prompt").(string)
 	apiKey, ok3 := in.Val("apiKey").(string)
+	apiKey = providers.PrimaryAPIKey(apiKey)
 	imgSize, ok4 := in.Val("imgSize").(string)
 	refsAny, ok5 := in.Val("referenceImages").([]any)
 	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {

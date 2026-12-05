@@ -204,6 +204,7 @@ func (s *Service) geminiImageModels(ctx context.Context, google *jsonx.Object) (
 		apiPath = ""
 	}
 	key, _ := google.Val("apiKey").(string)
+	key = PrimaryAPIKey(key)
 	f := &netFetcher{DB: s.DB, Plain: true}
 	res, err := f.Fetch(ctx, base+apiPath+"/models?key="+key, nil)
 	if err != nil {

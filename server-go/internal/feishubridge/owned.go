@@ -544,6 +544,7 @@ func (b *Bot) whisperKey() string {
 	}
 	for _, p := range rows {
 		key, _ := p.Val("apiKey").(string)
+		key = providers.PrimaryAPIKey(key)
 		if p.Val("type") == "openai" && key != "" && key != "dummy" && !jsonx.Truthy(p.Val("baseURL")) {
 			return key
 		}

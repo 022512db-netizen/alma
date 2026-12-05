@@ -805,6 +805,7 @@ func (b *Bot) openAIKey() string {
 	first := ""
 	for _, p := range rows {
 		key, _ := p.Val("apiKey").(string)
+		key = providers.PrimaryAPIKey(key)
 		if !jsonx.Truthy(p.Val("enabled")) || p.Val("type") != "openai" || key == "" || key == "dummy" {
 			continue
 		}

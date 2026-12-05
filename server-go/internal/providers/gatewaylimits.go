@@ -222,7 +222,7 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 		}
 	}
 	if key, _ := p.Val("apiKey").(string); key != "" {
-		hdr.Set("Authorization", "Bearer "+key)
+		hdr.Set("Authorization", "Bearer "+PrimaryAPIKey(key))
 	}
 	h := make([]header, 0, hdr.Len())
 	for _, k := range hdr.Keys() {

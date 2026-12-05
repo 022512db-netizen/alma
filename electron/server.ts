@@ -555,6 +555,7 @@ import {
 } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
 import { keyRouteFor, providerForModel, publicProvider, sealKeyRoutes } from './provider-key-routes';
+import { hasMultipleApiKeys, splitApiKeys } from './multi-key-fetch';
 import { GoTurnBridge, adoptGoPayload, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
@@ -10573,7 +10574,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const normalizedBaseURL = normalizedType === 'opencode-go' ? resolveOpenCodeGoBaseURL(baseURL) : baseURL;
 
             // Create base provider
-            let newProvider = databaseService.createProvider(name, normalizedType, apiKey || '', normalizedBaseURL, id);
+            const storedKey = typeof apiKey === 'string' && hasMultipleApiKeys(apiKey) ? splitApiKeys(apiKey).join(',') : apiKey || '';
+            let newProvider = databaseService.createProvider(name, normalizedType, storedKey, normalizedBaseURL, id);
 
             // Apply additional fields if provided (especially for ACP providers)
             const additionalUpdates: Record<string, unknown> = {};
@@ -10631,6 +10633,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const baseURLChanging = oldProvider && 'baseURL' in updates && oldProvider.baseURL !== updates.baseURL;
             // Per-model keys are sealed; a route sent back with a blank key keeps its stored one.
             if ('keyRoutes' in updates) updates.keyRoutes = sealKeyRoutes(updates.keyRoutes, oldProvider?.keyRoutes);
+            // Several keys (one per line or comma-separated) are stored as `a,b`: a header cannot carry a new line.
+            if (typeof updates.apiKey === 'string' && hasMultipleApiKeys(updates.apiKey)) updates.apiKey = splitApiKeys(updates.apiKey).join(',');
 
             const updatedProvider = databaseService.updateProvider(id, updates);
 
@@ -18880,6 +18884,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (goTurnNoBaseURLBlocks(provider)) return 'b5:custom-no-base-url';
         // A per-model key (alma-releases#894) is sealed with the key only Node holds.
         if (prepared.modelId && keyRouteFor(provider.keyRoutes, prepared.modelId)) return 'b5:key-route';
+        // Several keys in the key field are tried in turn by networkFetch (multi-key-fetch.ts).
+        if (hasMultipleApiKeys(provider.apiKey)) return 'b5:multi-key';
         // go-bridge(turns) B10: the system proxy streams in Go — its provider
         // fetch asks Node which proxy Chromium reports for each URL
         // (/__alma_go/turn/resolve-proxy, the dispatcher's own cache).

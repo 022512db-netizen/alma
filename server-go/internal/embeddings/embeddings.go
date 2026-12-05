@@ -153,6 +153,7 @@ func rowOf(o *jsonx.Object) (row, bool) {
 	if r.apiKey, ok = o.Val("apiKey").(string); !ok {
 		return r, false
 	}
+	r.apiKey = providers.PrimaryAPIKey(r.apiKey)
 	switch b := o.Val("baseURL").(type) {
 	case string:
 		r.baseURL, r.hasBase = b, b != ""

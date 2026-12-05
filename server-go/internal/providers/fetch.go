@@ -298,7 +298,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		}
 	}
 
-	list, warning, er, err := s.fetchList(ctx, row, typ, apiKey, baseURL)
+	list, warning, er, err := s.fetchEachKey(ctx, row, typ, apiKey, baseURL)
 	if err != nil {
 		return err
 	}
@@ -417,6 +417,46 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 }
 
 // fetchList is fetchProviderModels' switch.
+// fetchEachKey is fetchList for a key field holding several keys
+// (multi-key-fetch.ts): each key lists the models it reaches, and the lists
+// are merged in key order. Keys that fail are skipped; when every one does,
+// the first key's answer stands.
+func (s *Service) fetchEachKey(ctx context.Context, row *jsonx.Object, typ, apiKey, baseURL string) ([]fetched, string, *early, error) {
+	keys := SplitAPIKeys(apiKey)
+	if len(keys) < 2 {
+		return s.fetchList(ctx, row, typ, apiKey, baseURL)
+	}
+	var merged []fetched
+	seen := map[string]bool{}
+	var warning string
+	var firstEr *early
+	var firstErr error
+	ok := false
+	for i, k := range keys {
+		list, warn, er, err := s.fetchList(ctx, row, typ, k, baseURL)
+		if err != nil || er != nil {
+			if i == 0 {
+				firstEr, firstErr = er, err
+			}
+			continue
+		}
+		ok = true
+		if warning == "" {
+			warning = warn
+		}
+		for _, f := range list {
+			if !seen[f.id] {
+				seen[f.id] = true
+				merged = append(merged, f)
+			}
+		}
+	}
+	if !ok {
+		return nil, "", firstEr, firstErr
+	}
+	return merged, warning, nil, nil
+}
+
 func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey, baseURL string) ([]fetched, string, *early, error) {
 	custom := baseURL != ""
 	or := func(def string) string {

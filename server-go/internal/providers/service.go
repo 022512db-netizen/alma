@@ -194,6 +194,9 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if !ok1 || !ok2 || !ok3 {
 		return errDefer
 	}
+	if MultipleAPIKeys(apiKey) {
+		return errDefer // several keys are stored joined by commas (server.ts)
+	}
 	if id == "" {
 		id = generateID()
 	}
@@ -282,6 +285,9 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	if updates.Has("id") {
 		return errDefer // Drizzle would rewrite the primary key
+	}
+	if k, _ := updates.Val("apiKey").(string); MultipleAPIKeys(k) {
+		return errDefer // several keys are stored joined by commas (server.ts)
 	}
 	db, err := s.db()
 	if err != nil {
