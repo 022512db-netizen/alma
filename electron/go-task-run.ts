@@ -77,6 +77,7 @@ import {
     type GoSubagentRequest,
 } from './go-subagent-bridge';
 import { toolSchemas, toWire } from './go-turn-bridge';
+import { subagentSessionId, withSessionHeader } from './llm-session';
 import { builtinToolKey, builtInToolsInGo } from './turn-tools';
 import { providerRegistry } from './plugins/providerRegistry';
 import type { UIPart } from './streaming-delta-types';
@@ -292,7 +293,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
               }
             : {}),
         ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
-        ...(subagentServiceTierHeader ? { headers: subagentServiceTierHeader as Record<string, string> } : {}),
+        headers: withSessionHeader(subagentServiceTierHeader as Record<string, string> | undefined, subagentSessionId(traceThreadId, task.id)) ?? {},
         visionInput: subagentVisionInput,
         maxSteps: resolveSubagentMaxSteps(task),
         compaction: !!compactionStep,

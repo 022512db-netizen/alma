@@ -21,6 +21,18 @@ export function currentLlmSession(): string | undefined {
 }
 
 /**
+ * A subagent run's own x-session-id: the chat that started it, then the run
+ * (the task id, so a resumed task keeps it). Its calls used to name the
+ * parent chat, so a gateway that keeps a session on one account once its
+ * cache is warm (Magpie with account rotation) sent every concurrent
+ * subagent of a chat through the same account; with an id of its own each
+ * run gets an account picked for it and keeps its own cache (Discord: Swann).
+ */
+export function subagentSessionId(parentThreadId: string | null | undefined, runId: string): string {
+    return parentThreadId ? `${parentThreadId}:subagent:${runId}` : `subagent:${runId}`;
+}
+
+/**
  * headers with x-session-id set to sessionId, unless a header of that name
  * (any case) is already there or there is no session to name.
  */

@@ -479,7 +479,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 			Messages:     []ai.ModelMessage{ai.UserMessage(in.Prompt)},
 		},
 		Tools:           tools,
-		Headers:         in.Headers,
+		Headers:         subagentRunHeaders(in),
 		ProviderOptions: providerOptions,
 		StopWhen:        []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= maxSteps }},
 		RepairToolCall:  repairToolCall,
@@ -954,5 +954,55 @@ func (t *subagentTracker) deltas(threadID, messageID string, parts []ai.UIMessag
 		}
 		t.parts[i] = t.snap(&prev, c)
 	}
+	return out
+}
+
+// subagentSessionID is llm-session.ts's subagentSessionId: a subagent run's
+// own x-session-id, under the chat that started it. Its calls used to name
+// the parent chat, so a gateway that keeps a warm session on one account
+// (Magpie with account rotation) sent every concurrent subagent of a chat
+// through the same account (Discord: Swann).
+func subagentSessionID(parentThreadID, runID string) string {
+	if parentThreadID == "" {
+		return "subagent:" + runID
+	}
+	return parentThreadID + ":subagent:" + runID
+}
+
+// subagentSessionHeaders is withSessionHeader on run-setup's headers: h with
+// x-session-id set to session, unless h names one already (any case).
+func subagentSessionHeaders(h *jsjson.Object, session string) *jsjson.Object {
+	out := jsjson.NewObject()
+	if h != nil {
+		for _, k := range h.Keys() {
+			v, _ := h.Get(k)
+			if strings.EqualFold(k, "x-session-id") {
+				if s, ok := v.(string); ok && s != "" {
+					return h
+				}
+			}
+			out.Set(k, v)
+		}
+	}
+	out.Set("x-session-id", session)
+	return out
+}
+
+// subagentRunHeaders: the run's headers, naming its own session when Node's
+// request did not.
+func subagentRunHeaders(in *SubagentRequest) map[string]string {
+	if in.RunID == "" {
+		return in.Headers
+	}
+	for k, v := range in.Headers {
+		if strings.EqualFold(k, "x-session-id") && v != "" {
+			return in.Headers
+		}
+	}
+	out := make(map[string]string, len(in.Headers)+1)
+	for k, v := range in.Headers {
+		out[k] = v
+	}
+	out["x-session-id"] = subagentSessionID(in.ThreadID, in.RunID)
 	return out
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentLlmSession, goCallSession, runInLlmSession, withSessionHeader } from './llm-session';
+import { currentLlmSession, goCallSession, runInLlmSession, subagentSessionId, withSessionHeader } from './llm-session';
 
 describe('llm-session', () => {
     it('carries the chat through async work', async () => {
@@ -26,5 +26,15 @@ describe('llm-session', () => {
         expect(goCallSession({ op: 'call', req: { threadId: 'r1' } })).toBe('r1');
         expect(goCallSession({ threadId: '' })).toBeUndefined();
         expect(goCallSession(null)).toBeUndefined();
+    });
+
+    it('names a session of its own for each subagent run (Discord: Swann)', () => {
+        expect(subagentSessionId('t1', 'task-a')).toBe('t1:subagent:task-a');
+        expect(subagentSessionId('t1', 'task-b')).not.toBe(subagentSessionId('t1', 'task-a'));
+        expect(subagentSessionId(undefined, 'task-a')).toBe('subagent:task-a');
+        expect(withSessionHeader({ 'x-service-tier': 'priority' }, subagentSessionId('t1', 'task-a'))).toEqual({
+            'x-service-tier': 'priority',
+            'x-session-id': 't1:subagent:task-a',
+        });
     });
 });

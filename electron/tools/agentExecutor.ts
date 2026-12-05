@@ -73,7 +73,7 @@ import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAg
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
-import { currentLlmSession, withSessionHeader } from '../llm-session';
+import { currentLlmSession, subagentSessionId, withSessionHeader } from '../llm-session';
 import { recordAuxUsage } from '../usage-tracking';
 import { getReasoningProviderOptions, mergeProviderOptions } from '../reasoning-provider-options';
 import type { JSONObject } from '@ai-sdk/provider';
@@ -1837,12 +1837,13 @@ export async function executeAgent(
         const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
         // Fast mode: the agent's own pin, else the Settings → Agents pin, else the parent chat's choice.
         const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId, task.agentProfileId);
-        // The subagent's model calls name the chat that started it, as the
-        // turn's own do: its model comes with usage:false, so the tracking
-        // middleware that adds x-session-id never sees it, and a
-        // session-grouping gateway (Magpie) listed each run as an anonymous
-        // session of its own.
-        const subagentHeaders = withSessionHeader(subagentServiceTierHeader, task.parentThreadId ?? threadId ?? currentLlmSession()) ?? {};
+        // The subagent's model calls name a session of the run's own, under
+        // the chat that started it (subagentSessionId): its model comes with
+        // usage:false, so the tracking middleware that adds x-session-id
+        // never sees it and a session-grouping gateway (Magpie) listed each
+        // run as an anonymous session; the parent's id instead pinned all of
+        // a chat's concurrent subagents to one account.
+        const subagentHeaders = withSessionHeader(subagentServiceTierHeader, subagentSessionId(task.parentThreadId ?? threadId ?? currentLlmSession(), task.id)) ?? {};
 
         /**
          * Mirror each tool call into the task's JSONL log as it reaches a

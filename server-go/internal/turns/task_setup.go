@@ -293,6 +293,7 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	messageID := fmt.Sprintf("subagent-%s-%d", taskID, time.Now().UnixMilli())
 	req := base.Clone()
 	req.Set("runId", taskID)
+	req.Set("headers", subagentSessionHeaders(obj(req, "headers"), subagentSessionID(threadID, taskID)))
 	req.Set("systemPrompt", systemPrompt)
 	if p, has := recDefined(rec, "prompt"); has {
 		req.Set("prompt", p)
