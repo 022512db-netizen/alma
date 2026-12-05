@@ -1207,9 +1207,27 @@ export async function getRemoteDefaultBranch(workspacePath: string, remote: stri
     return null;
 }
 
+// refExists: does `ref` name a commit in the repository?
+async function refExists(workspacePath: string, ref: string): Promise<boolean> {
+    try {
+        await runGit(workspacePath, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 // Fetch and get the latest ref for creating a worktree
 // Returns the ref to use as the starting point (e.g., "origin/main")
+// A custom base branch may also be "HEAD" (the project's current checkout,
+// committed work included, no fetch) or a branch, tag or commit that exists
+// only on this computer (Discord: humorce).
 export async function fetchAndGetLatestRef(workspacePath: string, baseBranch?: string | null): Promise<string | null> {
+    baseBranch = baseBranch?.trim() || null;
+    if (baseBranch && baseBranch.toUpperCase() === 'HEAD') {
+        console.log('[Git] Base branch is HEAD, will create worktree from current HEAD');
+        return null;
+    }
     try {
         const remote = await getDefaultRemote(workspacePath);
         if (!remote) {
@@ -1229,6 +1247,10 @@ export async function fetchAndGetLatestRef(workspacePath: string, baseBranch?: s
         // If a custom base branch is specified, use it instead of auto-detecting
         if (baseBranch) {
             const ref = `${remote}/${baseBranch}`;
+            if (!(await refExists(workspacePath, `refs/remotes/${ref}`)) && (await refExists(workspacePath, baseBranch))) {
+                console.log(`[Git] Will create worktree based on local base: ${baseBranch}`);
+                return baseBranch;
+            }
             console.log(`[Git] Will create worktree based on custom base branch: ${ref}`);
             return ref;
         }

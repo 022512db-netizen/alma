@@ -2,6 +2,7 @@ package workspaces
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -60,5 +61,43 @@ func TestDepProjectType(t *testing.T) {
 	}
 	if installCommand("") != nil || len(installCommand("pip")) != 4 {
 		t.Error("installCommand")
+	}
+}
+
+// A base branch may be the project's own HEAD, a branch only on this
+// computer, or one the remote has (Discord: humorce).
+func TestFetchAndGetLatestRefBase(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	origin, repo := filepath.Join(dir, "origin.git"), filepath.Join(dir, "repo")
+	sh := func(cwd string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = cwd
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	sh(dir, "init", "-q", "--bare", "-b", "main", origin)
+	sh(dir, "init", "-q", "-b", "main", repo)
+	sh(repo, "commit", "-q", "--allow-empty", "-m", "a")
+	sh(repo, "remote", "add", "origin", origin)
+	sh(repo, "push", "-q", "origin", "main", "main:develop")
+	sh(repo, "branch", "local-only")
+	g := &git{cwd: repo}
+	for base, want := range map[string]string{
+		"":           "origin/main",
+		"HEAD":       "",
+		" head ":     "",
+		"develop":    "origin/develop",
+		"local-only": "local-only",
+		"nowhere":    "origin/nowhere",
+	} {
+		if got := g.fetchAndGetLatestRef(base); got != want {
+			t.Errorf("fetchAndGetLatestRef(%q) = %q, want %q", base, got, want)
+		}
 	}
 }

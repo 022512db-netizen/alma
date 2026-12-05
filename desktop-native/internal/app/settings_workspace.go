@@ -608,7 +608,7 @@ func (a *App) wsBranchInput(c *ui.Context, p *theme.Palette, st *wsState, w api.
 	in := ui.TextInputBase(c.Key("ws-branch-"+w.ID), v).Placeholder(i18n.T("workspace.autoWorktreeBaseBranch", "Base Branch")).
 		PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textXs).LineHeight(lhXs).
 		Size(91, 19.5).Padding(0, sgInputPadX).Radius(radiusMd).Border(sgRule, p.Input).Margin(0, sgInlineX, 0, 0).
-		Tooltip(i18n.T("workspace.autoWorktreeBaseBranchDescription", `Optional. e.g. "develop" or "feat/abc". If left empty, the remote default branch will be used.`))
+		Tooltip(i18n.T("workspace.autoWorktreeBaseBranchDescription", `Optional. e.g. "develop" or "feat/abc", a branch only on this computer, or "HEAD" for the project's current checkout. If left empty, the remote default branch will be used.`))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}

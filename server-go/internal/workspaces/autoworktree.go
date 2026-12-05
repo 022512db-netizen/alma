@@ -94,7 +94,15 @@ func jsLower(s string) string {
 // fetchAndGetLatestRef is gitService.fetchAndGetLatestRef: the ref a new
 // worktree branch starts from, "" for the current HEAD. Every failure reads
 // as "" (Node catches and logs it).
+//
+// A base branch of "HEAD" is the project's current checkout (no fetch), and
+// one that exists only on this computer is used as it is (Discord: humorce).
 func (g *git) fetchAndGetLatestRef(baseBranch string) string {
+	baseBranch = strings.TrimSpace(baseBranch)
+	if strings.EqualFold(baseBranch, "HEAD") {
+		log.Printf("[Git] Base branch is HEAD, will create worktree from current HEAD")
+		return ""
+	}
 	remote, err := g.defaultRemote()
 	if err != nil {
 		log.Printf("[Git] Error fetching latest ref: %v", err)
@@ -115,6 +123,10 @@ func (g *git) fetchAndGetLatestRef(baseBranch string) string {
 	}
 	if baseBranch != "" {
 		ref := remote + "/" + baseBranch
+		if !g.refExists("refs/remotes/"+ref) && g.refExists(baseBranch) {
+			log.Printf("[Git] Will create worktree based on local base: %s", baseBranch)
+			return baseBranch
+		}
 		log.Printf("[Git] Will create worktree based on custom base branch: %s", ref)
 		return ref
 	}
@@ -134,6 +146,12 @@ func (g *git) fetchAndGetLatestRef(baseBranch string) string {
 	ref := remote + "/" + branch
 	log.Printf("[Git] Will create worktree based on: %s", ref)
 	return ref
+}
+
+// refExists reports whether ref names a commit in the repository.
+func (g *git) refExists(ref string) bool {
+	_, err := g.run("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	return err == nil
 }
 
 // CreateAutoWorktree makes the worktree and its workspaces row for a turn
