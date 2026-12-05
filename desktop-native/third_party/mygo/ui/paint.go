@@ -810,6 +810,7 @@ func (p *Painter) popClip() {
 // background, underline or strikethrough of ts, and the colors, backgrounds
 // and lines of the spans of sp, if any.
 func (p *Painter) textLayout(l *text.Layout, x, y float32, color Color, ts textStyle, sp *spanPaint) {
+	p.rt.text.Keep(l)
 	p.textBackgrounds(l, x, y, ts, sp)
 	// Content transitions also paint the old layout; only the current text
 	// carries its selection, in the same position, clip and opacity as its glyphs.

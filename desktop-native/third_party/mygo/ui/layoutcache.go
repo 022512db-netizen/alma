@@ -411,6 +411,7 @@ func (e *node) textLayout(width float32) *text.Layout {
 	}
 	for _, l := range t.at {
 		if l != nil && sameParams(&l.Params, &p) {
+			textSystem().Keep(l)
 			return l
 		}
 	}

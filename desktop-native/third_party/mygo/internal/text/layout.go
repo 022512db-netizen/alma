@@ -308,6 +308,8 @@ type Layout struct {
 	boundaries    []int // retained whole-grapheme offsets for visual navigation
 	// Truncated reports that MaxLines cut the text.
 	Truncated bool
+	// cache is the entry of the System's cache holding this layout (Keep).
+	cache *cached
 }
 
 // Line is a line of a Layout.
@@ -448,6 +450,8 @@ type cached struct {
 	usedAt     int64 // the System's now when it was used last
 	bytes      int
 	prev, next *cached
+	// in reports that the System's cache holds it.
+	in bool
 }
 
 var shared = sync.OnceValue(newSystem)
@@ -750,9 +754,27 @@ func (s *System) Layout(p Params) *Layout {
 		}
 		s.layouts[p] = c
 		s.layoutBytes += c.bytes
+		c.in, c.layout.cache = true, c
 		s.useLayout(c)
 	}
 	return &c.layout
+}
+
+// Keep tells the System that a frame used l, a layout Layout returned,
+// without asking for it again: an element keeps the layouts of its text
+// and draws them frame after frame. Otherwise the cache took them for
+// unused and let them go, and a long conversation whose rows came back
+// (a tab switched to, rows scrolled into view) was laid out anew, over a
+// thousand texts in one frame (Discord: Sloan).
+func (s *System) Keep(l *Layout) {
+	if s == nil || l == nil || l.cache == nil {
+		return
+	}
+	s.mu.Lock()
+	if c := l.cache; c.in {
+		s.useLayout(c)
+	}
+	s.mu.Unlock()
 }
 
 // The memory estimate includes text, shaped glyphs and room for lazy caret
@@ -848,6 +870,7 @@ func (s *System) useLayout(c *cached) {
 }
 
 func (s *System) removeLayout(c *cached) {
+	c.in = false
 	s.unlinkLayout(c)
 	delete(s.layouts, c.layout.Params)
 	s.layoutBytes -= c.bytes
@@ -855,6 +878,7 @@ func (s *System) removeLayout(c *cached) {
 
 func (s *System) clearLayouts() {
 	for s.oldest != nil {
+		s.oldest.in = false
 		s.unlinkLayout(s.oldest)
 	}
 	clear(s.layouts)
