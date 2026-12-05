@@ -888,6 +888,7 @@
         }
     },
     "settings": {
+        "channelEffort": { "default": "Default effort" },
         "personal": {
             "unavailable": "The personal agent is not available. Restart Alma and try again.",
             "kind": {

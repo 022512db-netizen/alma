@@ -887,6 +887,7 @@
         }
     },
     "settings": {
+        "channelEffort": { "default": "默认思考强度" },
         "personal": {
             "unavailable": "个人代理不可用。请重启 Alma 后再试。",
             "kind": {

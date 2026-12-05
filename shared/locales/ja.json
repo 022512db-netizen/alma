@@ -878,6 +878,7 @@
         }
     },
     "settings": {
+        "channelEffort": { "default": "既定の思考レベル" },
         "agents": {
             "subagents": "サブエージェント",
             "subagentsDesc": "チャットは Task ツールでサブエージェントに作業を任せられます。オフにすると、すべてのチャットが自分で作業します。",
