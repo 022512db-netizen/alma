@@ -322,3 +322,29 @@ func TestVTRuneWidth(t *testing.T) {
 		}
 	}
 }
+
+// A program asking the terminal's colors (kiro-cli asks OSC 11 to pick its
+// light or dark palette) gets the theme's, ended as it asked (X: @_lsmurfs_).
+func TestVTColorQueries(t *testing.T) {
+	vt := newVT(20, 4)
+	vt.Write([]byte("\x1b]11;?\x07"))
+	if len(vt.reply) != 0 {
+		t.Fatalf("answered with no colors: %q", vt.reply)
+	}
+	light := artTermThemeFor(false)
+	vt.colorOf = light.colorOf
+	vt.Write([]byte("\x1b]11;?\x07\x1b]10;?\x1b\\\x1b]10;?;?\x07\x1b]4;1;?;300;?\x07\x1b]11;rgb:0000/0000/0000\x07"))
+	want := "\x1b]11;rgb:ffff/ffff/ffff\x07" +
+		"\x1b]10;rgb:1a1a/1a1a/1a1a\x1b\\" +
+		"\x1b]10;rgb:1a1a/1a1a/1a1a\x07\x1b]11;rgb:ffff/ffff/ffff\x07" +
+		"\x1b]4;1;rgb:e4e4/5656/4949\x07"
+	if got := string(vt.reply); got != want {
+		t.Fatalf("reply %q, want %q", got, want)
+	}
+	vt.reply = vt.reply[:0]
+	vt.colorOf = artTermThemeFor(true).colorOf
+	vt.Write([]byte("\x1bc\x1b]11;?\x1b\\"))
+	if got := string(vt.reply); got != "\x1b]11;rgb:2828/2c2c/3434\x1b\\" {
+		t.Fatalf("after a reset: %q", got)
+	}
+}

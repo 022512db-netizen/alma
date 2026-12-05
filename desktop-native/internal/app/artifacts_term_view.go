@@ -80,6 +80,23 @@ func (t *artTermTheme) color(c vtColor, def ui.Color) ui.Color {
 	return ui.RGB(uint8(r), uint8(g), uint8(b))
 }
 
+// colorOf is the vt's answer to a color query (vtTerm.colorOf): the
+// colors the grid is drawn in, the cursor in the foreground's.
+func (t *artTermTheme) colorOf(code, index int) (r, g, b uint8, ok bool) {
+	var c ui.Color
+	switch code {
+	case 10, 12:
+		c = t.fg
+	case 11:
+		c = t.bg
+	case 4:
+		c = t.color(vtIndex(index), t.fg)
+	default:
+		return 0, 0, 0, false
+	}
+	return c.R, c.G, c.B, true
+}
+
 // cellColors is a cell's foreground and background (ok false: the
 // default background, unpainted).
 func (t *artTermTheme) cellColors(cl *vtCell) (fg, bg ui.Color, hasBg bool) {
@@ -171,6 +188,9 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 	st := &s.term
 	m := a.artTermMetrics(st)
 	th := a.e1TermTheme(p)
+	if ss.vt != nil {
+		ss.vt.colorOf = th.colorOf
+	}
 	blink := a.artTermSettingBool("cursorBlink", true)
 	g := ui.Box(c).Grow(1).FillWidth().MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
 		Label(artTermName(ss.name))

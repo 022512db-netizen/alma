@@ -5,7 +5,9 @@ package app
 // pure (no UI): artifacts_term_view.go draws it.
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -177,6 +179,10 @@ type vtTerm struct {
 
 	// reply is what the terminal answers (DA, DSR), for the app to send.
 	reply []byte
+	// colorOf answers color queries (OSC 4/10/11/12) with the colors the
+	// view draws in: code 10 the foreground, 11 the background, 12 the
+	// cursor, 4 palette color index. nil: the queries go unanswered.
+	colorOf func(code, index int) (r, g, b uint8, ok bool)
 	// changed counts every change to what shows, for the view.
 	changed uint32
 	// bell rang since the view last looked.
@@ -277,7 +283,7 @@ func (t *vtTerm) byte(c byte) {
 		switch t.state {
 		case vtOSC:
 			if c == 0x07 {
-				t.oscDone()
+				t.oscDone(true)
 				t.state = vtGround
 			} else if c == 0x1b {
 				t.state = vtOSCEsc
@@ -313,7 +319,7 @@ func (t *vtTerm) byte(c byte) {
 	case vtOSC:
 		t.osc = append(t.osc, c)
 	case vtOSCEsc:
-		t.oscDone()
+		t.oscDone(false)
 		t.state = vtGround
 		if c != '\\' {
 			t.esc(c)
@@ -416,17 +422,68 @@ func (t *vtTerm) escDesignate(c byte) {
 
 func (t *vtTerm) reset() {
 	cols, rows := t.cols, t.rows
-	*t = vtTerm{cols: cols, rows: rows, autowrap: true, cursorShown: true, sb: t.sb[:0], evicted: t.evicted + len(t.sb), changed: t.changed + 1, reply: t.reply}
+	*t = vtTerm{cols: cols, rows: rows, autowrap: true, cursorShown: true, sb: t.sb[:0], evicted: t.evicted + len(t.sb), changed: t.changed + 1, reply: t.reply, colorOf: t.colorOf}
 	t.main = t.newBuffer()
 	t.alt = t.newBuffer()
 	t.buf = t.main
 	t.resetTabs()
 }
 
-func (t *vtTerm) oscDone() {
+func (t *vtTerm) oscDone(bel bool) {
 	s := string(t.osc)
 	if len(s) > 2 && (s[:2] == "0;" || s[:2] == "2;") {
 		t.title = s[2:]
+	}
+	t.oscColorQuery(s, bel)
+}
+
+// oscColorQuery answers OSC 10/11/12 (foreground, background, cursor) and
+// OSC 4 (palette) queries as xterm.js does, ending the answer the way the
+// query ended. Programs such as kiro-cli pick a light or a dark palette by
+// the background they are told; unanswered, kiro took the terminal for a
+// dark one and drew its pale colors on the light theme's white, around
+// typed text that came out black (X: @_lsmurfs_).
+func (t *vtTerm) oscColorQuery(s string, bel bool) {
+	if t.colorOf == nil {
+		return
+	}
+	num, rest, ok := strings.Cut(s, ";")
+	if !ok {
+		return
+	}
+	end := "\x1b\\"
+	if bel {
+		end = "\x07"
+	}
+	put := func(code string, c, i int) {
+		r, g, b, ok := t.colorOf(c, i)
+		if ok {
+			t.reply = fmt.Appendf(t.reply, "\x1b]%s;rgb:%02x%02x/%02x%02x/%02x%02x%s", code, r, r, g, g, b, b, end)
+		}
+	}
+	switch num {
+	case "10", "11", "12":
+		// Each further parameter is the next dynamic color: 10;?;? asks
+		// for the foreground and the background.
+		n, _ := strconv.Atoi(num)
+		for _, q := range strings.Split(rest, ";") {
+			if n > 12 {
+				break
+			}
+			if q == "?" {
+				put(strconv.Itoa(n), n, 0)
+			}
+			n++
+		}
+	case "4":
+		parts := strings.Split(rest, ";")
+		for k := 0; k+1 < len(parts); k += 2 {
+			i, err := strconv.Atoi(parts[k])
+			if err != nil || i < 0 || i > 255 || parts[k+1] != "?" {
+				continue
+			}
+			put("4;"+parts[k], 4, i)
+		}
 	}
 }
 
