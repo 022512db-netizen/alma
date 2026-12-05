@@ -2,6 +2,7 @@ package me.yetone.alma.relay
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -69,7 +70,17 @@ class WsLinkFailureTest {
         val a = java.net.InetAddress.getByAddress(byteArrayOf(198.toByte(), 18, 0, 7))
         val why = WsLink.closeReason(-1, "", true, null, a)
         assertTrue(why, why.endsWith("[198.18.0.7]"))
-        assertTrue(WsLink.closeReason(-1, "", false, null, null) == "closed (-1)")
+        assertEquals(
+            "closed (-1): closed by the socket library before the WebSocket upgrade, TCP not connected",
+            WsLink.closeReason(-1, "", false, null, null),
+        )
+        assertEquals("closed (1006)", WsLink.closeReason(1006, "", false, null, null))
+    }
+
+    @Test
+    fun aSilentLocalCloseSaysWhoAndHowFar() {
+        val why = WsLink.closeReason(-1, null, false, null, null, byApp = true, tcpUp = true, afterMs = 104)
+        assertEquals("closed (-1): closed by the app before the WebSocket upgrade, TCP connected, 104ms after dialing", why)
     }
 
     @Test

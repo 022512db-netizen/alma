@@ -34,6 +34,10 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
      *  onError and then closes with a blank reason, so without it the log
      *  read "Couldn't reach the relay: " and nothing more (Discord: starryard). */
     @Volatile private var lastError: Exception? = null
+    /** Set by [cancel] before it closes: a socket this app gave up on is
+     *  told apart from one the socket library closed by itself. */
+    @Volatile private var cancelledByApp = false
+    @Volatile private var connectStartedAt = 0L
 
     private val client = object : WebSocketClient(uri) {
         override fun onOpen(handshakedata: ServerHandshake?) {
@@ -58,7 +62,12 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
             closed = true
             val status = reason?.let { STATUS.find(it)?.groupValues?.get(1)?.toIntOrNull() }
             val c = WsIn.Closed(code, reason ?: "", status)
-            val why = closeReason(code, reason, remote, lastError, dialed)
+            val why = closeReason(
+                code, reason, remote, lastError, dialed,
+                byApp = cancelledByApp,
+                tcpUp = runCatching { socket?.isConnected == true }.getOrDefault(false),
+                afterMs = if (connectStartedAt > 0) (System.nanoTime() - connectStartedAt) / 1_000_000 else -1,
+            )
             opened.completeExceptionally(DialFailure(status, why))
             incoming.trySend(c)
             incoming.close()
@@ -76,7 +85,10 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
         client.isTcpNoDelay = true
     }
 
-    fun connect() = client.connect()
+    fun connect() {
+        connectStartedAt = System.nanoTime()
+        client.connect()
+    }
 
     /** The socket is open for sending; false once it is closing or closed. */
     val isOpen: Boolean get() = runCatching { client.isOpen }.getOrDefault(false)
@@ -103,6 +115,7 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
     }
 
     fun cancel() {
+        cancelledByApp = true
         closed = true
         runCatching { client.close() }
         // A socket still connecting may ignore close(); drop the TCP too.
@@ -136,11 +149,28 @@ class WsLink(uri: URI, socketFactory: SocketFactory? = null, address: InetAddres
          * proxy's fake address or one edge IP a carrier drops could not be
          * told from the relay itself (Discord: starryard).
          */
-        fun closeReason(code: Int, reason: String?, remote: Boolean, error: Throwable?, dialed: InetAddress?): String {
+        fun closeReason(
+            code: Int,
+            reason: String?,
+            remote: Boolean,
+            error: Throwable?,
+            dialed: InetAddress?,
+            byApp: Boolean = false,
+            tcpUp: Boolean = false,
+            afterMs: Long = -1,
+        ): String {
             val why = reason?.takeIf { it.isNotBlank() }
                 ?: error?.let(::describe)
                 ?: if (code == NEVER_CONNECTED && remote) "the server hung up before answering the WebSocket upgrade (no HTTP reply)"
-                else "closed ($code)"
+                // A socket closed before it opened with nothing said: which
+                // side closed it and how far it got (TCP up or not, how long)
+                // is all there is to go on (Discord: starryard, Android 6.43).
+                else if (code == NEVER_CONNECTED) {
+                    val who = if (byApp) "closed by the app" else "closed by the socket library"
+                    val tcp = if (tcpUp) "TCP connected" else "TCP not connected"
+                    val t = if (afterMs >= 0) ", ${afterMs}ms after dialing" else ""
+                    "closed (-1): $who before the WebSocket upgrade, $tcp$t"
+                } else "closed ($code)"
             return if (dialed != null) "$why [${dialed.hostAddress}]" else why
         }
         private const val NEVER_CONNECTED = -1

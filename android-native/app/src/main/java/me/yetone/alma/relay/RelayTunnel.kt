@@ -1021,9 +1021,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             kotlinx.coroutines.runInterruptible(Dispatchers.IO) { java.net.InetAddress.getAllByName(host).toList() }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            // The socket library looks the name up again by itself; this
+            // says the phone's own lookup failed, and why (Discord: starryard).
+            Log.relay.info("relay lookup of $host failed: ${WsLink.describe(e)}")
             return null
         }
+        if (all.isEmpty()) Log.relay.info("relay lookup of $host returned no address")
         val picked = pickRelayAddress(all, relayAddressTurn.getAndIncrement())
         if (all.size > 1) Log.relay.debug("relay handshake via ${picked?.hostAddress} (${all.size} addresses)")
         return picked
