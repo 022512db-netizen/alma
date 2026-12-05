@@ -1,10 +1,17 @@
 package app
 
 import (
+	"log"
 	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -49,7 +56,9 @@ func (a *App) mxMdOptions(p *theme.Palette, s *msgUIState) {
 		case strings.HasPrefix(low, "mailto:"):
 			openExternal(strings.TrimSpace(u))
 		default:
-			if path := mxFileLinkPath(u); path != "" {
+			if dir := a.mxLocalDirLink(u); dir != "" {
+				mxOpenDir(dir)
+			} else if path := mxFileLinkPath(u); path != "" {
 				a.tsOpenFileRef(path) // ts_fileref.go: the dock's Files tab, PDFs included
 			}
 		}
@@ -99,4 +108,85 @@ func mxFileLinkPath(u string) string {
 // carry an image an <img> shows: Google's s2 service.
 func mxFaviconAnyStatus(u string) bool {
 	return strings.HasPrefix(u, "https://www.google.com/s2/favicons")
+}
+
+// A link to a folder on this computer ([打开会话目录](/Users/me/sessions),
+// file:///Users/me/sessions/) opens the folder in Finder / File Explorer.
+// It has no extension, so it was no file link: a click did nothing, and
+// the menu's Open Link handed the bare path to the system, which macOS
+// refused with error -50 (Discord: Lifesign).
+
+// mxDirLinkCandidate is the local path a link may name as a folder: a
+// file:// URL's path, or an absolute or ~/ path; "" for anything else.
+func mxDirLinkCandidate(u string) string {
+	u = strings.TrimSpace(u)
+	if u == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(u, "file://"); ok {
+		if i := strings.IndexByte(rest, '/'); i > 0 { // file://host/path
+			rest = rest[i:]
+		}
+		if len(rest) > 3 && rest[0] == '/' && rest[2] == ':' { // file:///C:/x
+			rest = rest[1:]
+		}
+		u = rest
+	} else if strings.Contains(u, "://") {
+		return ""
+	}
+	if p, err := url.PathUnescape(u); err == nil {
+		u = p
+	}
+	if u == "~" || strings.HasPrefix(u, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		u = filepath.Join(home, u[1:])
+	}
+	if !tsAbsolute.MatchString(strings.ReplaceAll(u, `\`, "/")) {
+		return ""
+	}
+	return u
+}
+
+// mxLocalDirLink is the folder u names when it is one on this computer;
+// "" for anything else, and in a chat whose files are on another computer.
+func (a *App) mxLocalDirLink(u string) string {
+	p := mxDirLinkCandidate(u)
+	if p == "" || a.artSide(a.artS()).remote {
+		return ""
+	}
+	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return p
+}
+
+// mxOpenDirHook, set by tests, takes the folder mxOpenDir would open.
+var mxOpenDirHook func(string)
+
+func mxOpenDir(p string) {
+	if mxOpenDirHook != nil {
+		mxOpenDirHook(p)
+		return
+	}
+	if !mygo.App.IsReady() {
+		return
+	}
+	if err := mygo.Shell.OpenPath(p); err != nil {
+		log.Printf("open folder %s: %v", p, err)
+	}
+}
+
+// mxDirLinkMenu is the link menu of a folder link: open it, copy its path.
+func mxDirLinkMenu(p string) []ui.LinkMenuItem {
+	label := i18n.T("workspace.openInExplorer", "Open in File Explorer")
+	if runtime.GOOS == "darwin" {
+		label = i18n.T("workspace.openInFinder", "Open in Finder")
+	}
+	return []ui.LinkMenuItem{
+		{Label: label, Run: func() { mxOpenDir(p) }},
+		{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(p) }},
+	}
 }

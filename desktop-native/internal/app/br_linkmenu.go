@@ -37,6 +37,9 @@ var (
 func brLinkMenu() {
 	ui.LinkMenu = func(url string) []ui.LinkMenuItem {
 		if a := menusApp; a != nil {
+			if dir := a.mxLocalDirLink(url); dir != "" { // mx_links.go: a folder on this computer
+				return mxDirLinkMenu(dir)
+			}
 			if items, ok := a.tsFileRefMenu(url); ok { // ts_fileref_menu.go: a file a reply names
 				return items
 			}
