@@ -1378,12 +1378,15 @@ final class AgentChatModel {
         running = true
         defer { running = false }
         while !Task.isCancelled {
-            await loadLatest(backend)
+            let reached = await loadLatest(backend)
             await refreshTurns(backend)
             // A new chat has no transcript until its first message: keep
             // asking, so what is sent next shows without leaving the chat.
+            // An ask the link dropped is asked again soon, not after the
+            // wait for a nudge: back from a lost link the chat sat on "No
+            // conversation yet" for most of a minute with the agent at work.
             if case .unavailable = phase {
-                await waitForNudge()
+                if reached { await waitForNudge() } else { try? await Task.sleep(for: .seconds(2)) }
                 continue
             }
             // A first load that failed (the tunnel still coming up) left the
@@ -1424,7 +1427,9 @@ final class AgentChatModel {
         return c.string ?? c.path
     }
 
-    private func loadLatest(_ backend: any Backend) async {
+    /// Returns false when the link dropped before the Mac answered.
+    @discardableResult
+    private func loadLatest(_ backend: any Backend) async -> Bool {
         do {
             // Holding the chat up to `end`, ask for everything after it: a
             // Mac that knows `since` answers with all that came meanwhile, so
@@ -1453,11 +1458,11 @@ final class AgentChatModel {
                 }
                 miss = SessionMiss(json?["error"]?["detail"])
                 phase = .unavailable(code)
-                return
+                return true
             }
             guard let raw = json?["page"], let page = HerdrChatPage(raw) else {
                 if items.isEmpty { phase = .failed(String(localized: "The computer answered with HTTP \(r.status).")) }
-                return
+                return true
             }
             // Away while the agent kept on: more came than the chat should
             // take in at once. The latest page instead.
@@ -1500,13 +1505,15 @@ final class AgentChatModel {
             settings = HerdrAgentSettings(json?["settings"])
             phase = .ready
             cache?.save(chat: raw, pane: paneID)
+            return true
         } catch {
             // Cancelled (the link was rebuilt and `run` starts over on the
             // new one) or the link dropped: the connection banner says so,
             // and the chat keeps loading rather than turning into "couldn't
             // load" with Swift's own English for a cancelled task.
-            if error.isLinkDrop { return }
+            if error.isLinkDrop { return false }
             if items.isEmpty { phase = .failed(error.localizedDescription) }
+            return true
         }
     }
 
@@ -1625,10 +1632,34 @@ final class AgentChatModel {
 
     /// The Mac took it. It stays until the transcript or the queue shows
     /// it, or a while in case neither ever does (a pane with no transcript).
+    /// While the chat is still waiting for its transcript it stays: a new
+    /// chat's first message, sent just before the phone lost its link, went
+    /// after 20s while the chat had not read the transcript yet, and the
+    /// chat said "No conversation yet" under a working agent — the message
+    /// looked lost.
     func sent(_ id: String) {
+        let hold = Self.sentHold
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
+            let since = ContinuousClock.now
+            repeat {
+                try? await Task.sleep(for: hold)
+            } while self?.waitingForTranscript == true && ContinuousClock.now - since < hold * 90
             self?.sending.removeAll { $0.id == id }
+        }
+    }
+
+    /// How long a sent message is shown before the transcript or the queue
+    /// has it; tests shorten it.
+    static var sentHold: Duration = .seconds(20)
+
+    /// The chat has not read the transcript a message just sent will be in:
+    /// its first load is still to come or failed, or the agent has not
+    /// written its session yet.
+    var waitingForTranscript: Bool {
+        switch phase {
+        case .ready: return false
+        case .loading, .failed: return true
+        case .unavailable(let code): return code == "transcript_not_found" || code == "no_agent_session"
         }
     }
 

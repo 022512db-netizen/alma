@@ -1372,11 +1372,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         running = true
         try {
             while (coroutineContext.isActive) {
-                loadLatest(backend)
+                val reached = loadLatest(backend)
                 // A new chat has no transcript until its first message: keep
                 // asking, so what is sent next shows without leaving the chat.
+                // An ask the link dropped is asked again soon, not after the
+                // wait for a nudge: back from a lost link the chat sat on "No
+                // conversation yet" for most of a minute with the agent at work.
                 if (phase is Phase.Unavailable) {
-                    waitForNudge()
+                    if (reached) waitForNudge() else delay(2_000)
                     continue
                 }
                 // A first load that failed (the tunnel still coming up) left
@@ -1432,7 +1435,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         return p
     }
 
-    private suspend fun loadLatest(backend: Backend) {
+    /** Returns false when the link dropped before the computer answered. */
+    private suspend fun loadLatest(backend: Backend): Boolean {
         try {
             // Holding the chat up to `end`, ask for everything after it: a
             // Mac that knows `since` answers with all that came meanwhile, so
@@ -1461,12 +1465,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 }
                 miss = SessionMiss.from(json?.get("error")?.get("detail"))
                 phase = Phase.Unavailable(code)
-                return
+                return true
             }
             val page = HerdrChatPage.from(json?.get("page"))
             if (page == null) {
                 if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
-                return
+                return true
             }
             // Another session than the one shown, though no stream said so
             // (the link dropped while the pane moved on): merged, the new
@@ -1507,17 +1511,21 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             settings = HerdrAgentSettings.from(json?.get("settings"))
             phase = Phase.Ready
             json?.get("page")?.let { cache?.save(it, paneID) }
+            return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             // The link dropped: the connection banner says so and `run`
             // loads again on the next link; the chat keeps loading.
-            if (e.isLinkDrop) return
+            if (e.isLinkDrop) return false
             if (items.isEmpty()) phase = Phase.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't load the chat."))
+            return true
         }
     }
 
     private companion object {
+        /** How long a sent message is shown before the transcript or the queue has it. */
+        const val SENT_HOLD_MS = 20_000L
         const val CHAT_SILENCE_LIMIT_MS = 30_000L
         const val CHAT_UNTICKED_SILENCE_LIMIT_MS = 90_000L
     }
@@ -1645,13 +1653,32 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     }
 
     /** The computer took it. It stays until the transcript or the queue
-     *  shows it, or a while in case neither ever does (no transcript). */
+     *  shows it, or a while in case neither ever does (no transcript).
+     *  While the chat is still waiting for its transcript it stays: a new
+     *  chat's first message, sent just before the phone lost its link, went
+     *  after 20s while the chat had not read the transcript yet, and the
+     *  chat said "No conversation yet" under a working agent — the message
+     *  looked lost. */
     fun sent(id: String, scope: CoroutineScope) {
+        val hold = SENT_HOLD_MS
         scope.launch {
-            delay(20_000)
+            val since = System.currentTimeMillis()
+            do {
+                delay(hold)
+            } while (waitingForTranscript && System.currentTimeMillis() - since < hold * 90)
             sending = sending.filter { it.id != id }
         }
     }
+
+    /** The chat has not read the transcript a message just sent will be in:
+     *  its first load is still to come or failed, or the agent has not
+     *  written its session yet. */
+    val waitingForTranscript: Boolean
+        get() = when (val p = phase) {
+            Phase.Ready -> false
+            Phase.Loading, is Phase.Failed -> true
+            is Phase.Unavailable -> p.code == "transcript_not_found" || p.code == "no_agent_session"
+        }
 
     /** The computer didn't take it. */
     fun unsend(id: String) {
