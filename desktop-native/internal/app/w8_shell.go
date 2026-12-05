@@ -47,6 +47,9 @@ func (a *App) w8Unread(c *ui.Context, st *w8State) {
 			if json.Unmarshal([]byte(raw), &ids) == nil {
 				for _, id := range ids {
 					if id != "" {
+						if a.unread == nil {
+							a.unread = map[string]bool{}
+						}
 						a.unread[id] = true
 					}
 				}

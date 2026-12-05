@@ -377,7 +377,9 @@ describe('LeadService', () => {
         svc.archive({ lead: 'alma:lead1', child: '#1' });
         const again = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now });
         expect(again.isLeadThread('lead1')).toBe(true);
-        expect(again.all().leads[0]).toMatchObject({ ref: 'alma:lead1', counts: { total: 0 } });
+        expect(again.all().leads[0]).toMatchObject({ ref: 'alma:lead1', counts: { total: 0 }, children: [] });
+        svc.archive({ lead: 'alma:lead1', child: '#1', archived: false });
+        expect(svc.all().leads[0].children).toEqual(['alma:old']);
         expect((again.links({ ref: 'alma:lead1' }) as { children: { archived: boolean }[] }).children[0].archived).toBe(true);
     });
 

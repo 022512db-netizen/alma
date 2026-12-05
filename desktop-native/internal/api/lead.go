@@ -92,6 +92,9 @@ type LeadSummary struct {
 	Active bool       `json:"active"`
 	Open   LeadOpen   `json:"open"`
 	Counts LeadCounts `json:"counts"`
+	// Children are its threads' refs (not archived), oldest first; an
+	// older server leaves them out.
+	Children []string `json:"children"`
 }
 
 // LeadTargetAgent is an agent the Hand off dialog offers.

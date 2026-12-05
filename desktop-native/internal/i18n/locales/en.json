@@ -6711,6 +6711,8 @@
         "goalPlaceholder": "What should the threads get done?",
         "noThreads": "No threads yet",
         "archived": "Archived ({{count}})",
+        "showThreads": "Show its threads",
+        "hideThreads": "Hide its threads",
         "archive": "Archive",
         "unarchive": "Unarchive",
         "openThread": "Open",

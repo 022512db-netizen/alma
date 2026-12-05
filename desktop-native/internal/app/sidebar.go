@@ -122,6 +122,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	var work []int
 	if !a.selectMode && !collapsed {
 		work, rows = a.inboxSplit(rows) // ux_inbox.go: background work folds into Working
+		rows = a.leadNestRows(rows)     // lead_nest.go: a lead's threads under it
 	}
 	mo := &a.sb.mo
 	mo.shown = rows
@@ -228,6 +229,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	} else {
 		row.Height(denH)
 	}
+	if d := a.leadNestDepth(id); d > 0 && !collapsed {
+		row.MarginStart(leadNestIndent(d, denGap)) // lead_nest.go
+	}
 	if a.f6.sideReq == id { // F6 (ux19_focus.go)
 		a.f6.sideReq = ""
 		row.FocusFromKeyboard()
@@ -259,9 +263,12 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		row.Children(func() {})
 		return
 	}
-	delClicked := false
+	delClicked, foldClicked := false, false
 	row.Children(func() {
 		titleLine := func() {
+			// lead_nest.go: a lead folds its threads
+			foldClicked = a.leadNestChevron(c, p, id, fg)
+
 			var marks []sbInk // the torch lights the row's icons with its title
 			var lit *sbLit
 			if t.IsFavorited {
@@ -338,7 +345,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 14)
 		}
 	})
-	if delClicked || renaming {
+	if delClicked || foldClicked || renaming {
 		return
 	}
 	if row.RightClicked() {

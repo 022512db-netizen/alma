@@ -6688,6 +6688,8 @@
         "goalPlaceholder": "这些线程要完成什么？",
         "noThreads": "还没有线程",
         "archived": "已归档（{{count}}）",
+        "showThreads": "展开子会话",
+        "hideThreads": "收起子会话",
         "archive": "归档",
         "unarchive": "取消归档",
         "openThread": "打开",

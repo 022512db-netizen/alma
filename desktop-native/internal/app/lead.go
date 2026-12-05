@@ -57,6 +57,7 @@ type leadHub struct {
 	// all is GET /api/lead/all by ref: the sidebar's marks, Lead mode's
 	// check in the chat's menu.
 	all     map[string]api.LeadSummary
+	allVer  int // counts the answers, for the sidebar's nesting (lead_nest.go)
 	allAt   time.Time
 	allBusy bool
 	// unsupported: the server has no /api/lead (an older Alma); asked
@@ -68,6 +69,8 @@ type leadHub struct {
 	panelRef   string
 	panelShown *leadRef
 	panelPres  presence
+
+	nest leadNest // the sidebar's lead threads under their lead (lead_nest.go)
 
 	handoff leadHandoff
 	newMenu struct {
@@ -248,6 +251,7 @@ func (a *App) leadPollStart(r *leadRef) {
 				a.update(func() {
 					if r.poll == pl || r.poll == nil {
 						r.links = l
+						a.leadHub().allVer++
 					}
 				})
 			}
@@ -310,6 +314,7 @@ func (a *App) leadFetchAll() {
 			for _, l := range leads {
 				h.all[l.Ref] = l
 			}
+			h.allVer++
 		})
 	}()
 }
@@ -425,6 +430,7 @@ func (a *App) leadArchive(r *leadRef, child string, archived bool) {
 			}
 		}
 		r.links = &l
+		a.leadHub().allVer++
 	}
 	ref := r.ref
 	go func() {

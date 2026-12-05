@@ -6638,6 +6638,8 @@
         "goalPlaceholder": "スレッドで何を達成しますか？",
         "noThreads": "スレッドはまだありません",
         "archived": "アーカイブ済み（{{count}}）",
+        "showThreads": "スレッドを表示",
+        "hideThreads": "スレッドを隠す",
         "archive": "アーカイブ",
         "unarchive": "アーカイブを解除",
         "openThread": "開く",

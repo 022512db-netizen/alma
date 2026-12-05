@@ -474,7 +474,7 @@ export class LeadService {
         return this.info(l);
     }
 
-    all(): { leads: (LeadInfo & { counts: { total: number; working: number; needs_you: number; done: number } })[] } {
+    all(): { leads: (LeadInfo & { counts: { total: number; working: number; needs_you: number; done: number }; children: string[] })[] } {
         const leads = Object.values(this.store.leads)
             .filter(l => l.active || l.children.some(c => !c.archived))
             .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -488,6 +488,8 @@ export class LeadService {
                         needs_you: live.filter(s => s === 'needs_you').length,
                         done: live.filter(s => s === 'done' || s === 'idle').length,
                     },
+                    // The threads' refs, oldest first: a sidebar files them under the lead.
+                    children: l.children.filter(c => !c.archived).sort((a, b) => a.n - b.n).map(c => c.ref),
                 };
             });
         return { leads };
