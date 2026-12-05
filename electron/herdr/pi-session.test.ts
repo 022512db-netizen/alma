@@ -101,6 +101,28 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
         expect(finder.find(panes, now + 140_000)).toEqual([{ paneId: 'p1', sessionId: 'its-own', agent: 'pi' }]);
     });
 
+    it('gives each of two pis in a folder its own session, whichever speaks first (X: giluoo64514)', () => {
+        const now = Date.parse('2026-11-01T03:00:00Z');
+        const finder = new PiSessionFinder(home);
+        expect(finder.find([], now)).toEqual([]);
+        const first = { pane_id: 'p1', agent: 'pi', cwd: A };
+        const second = { pane_id: 'p2', agent: 'pi', cwd: A };
+        expect(finder.find([first], now + 10_000)).toEqual([]);
+        expect(finder.find([first, second], now + 20_000)).toEqual([]);
+        // The second pi, begun just before Alma saw it, is talked to first.
+        write(A, now + 19_000, 'seconds', now + 30_000);
+        expect(finder.find([first, second], now + 31_000)).toEqual([{ paneId: 'p2', sessionId: 'seconds', agent: 'pi' }]);
+        // herdr gives it back as the pane's; the first pi speaks later.
+        const named = { ...second, agent_session: { value: 'seconds' } };
+        write(A, now + 9_000, 'firsts', now + 40_000);
+        expect(finder.find([first, named], now + 41_000)).toEqual([{ paneId: 'p1', sessionId: 'firsts', agent: 'pi' }]);
+        // Asked again with neither named, each keeps its own.
+        expect(finder.find([first, second], now + 42_000)).toEqual([
+            { paneId: 'p1', sessionId: 'firsts', agent: 'pi' },
+            { paneId: 'p2', sessionId: 'seconds', agent: 'pi' },
+        ]);
+    });
+
     it('reads the session file a pi was run with (--session)', () => {
         expect(piArgvSession(['pi', '--session', 'C:\\Users\\u\\.pi\\agent\\sessions\\--C--x--\\2026-11-19T10-00-00-000Z_abc-1.jsonl'])).toMatchObject({ id: 'abc-1' });
         expect(piArgvSession(['pi', '--session=/h/.pi/agent/sessions/--a--/2026-11-19T10-00-00-000Z_abc-2.jsonl'])).toMatchObject({ id: 'abc-2' });

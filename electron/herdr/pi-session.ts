@@ -312,6 +312,9 @@ export function piSessionReport(paneId: string, sessionId: string, now = Date.no
     return { pane_id: paneId, source: `herdr:${agent}`, agent, seq: now * 1_000_000, agent_session_id: sessionId, session_start_source: 'resume' };
 }
 
+/** How long after Alma first saw a pi its session file may say it began: the clocks of a look. */
+const PI_SEEN_SLACK_MS = 2_000;
+
 /**
  * Names the herdr command line's pi panes that have no session. A pane's pi
  * began no earlier than a minute before Alma first saw it without one; a pi
@@ -332,19 +335,45 @@ export class PiSessionFinder {
         if (missing.length === 0) return [];
         const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
         const folder = (p: UnnamedPiPane) => (p.foreground_cwd || p.cwd)!;
+        for (const p of missing) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, now);
+        // With two pis in a folder, a session begun as one of them came up is
+        // that one's: pi names its file for when it started, a little before
+        // Alma sees it, so it is the pi seen first at or after then. Without
+        // this the pi seen earlier took the session the other began, kept
+        // it, and its chat showed the other's talk (X: giluoo64514; Herdr.app
+        // panes, by their processes' starts: X: Anthony25794594).
+        const watchFrom = this.watchFrom ?? now;
+        const ownerOf = (agent: PiAgent, cwd: string, at: number): string | null => {
+            let owner: { id: string; seen: number } | null = null;
+            let tie = false;
+            for (const q of missing) {
+                const seen = this.firstSeen.get(q.pane_id)!;
+                if (q.agent !== agent || folder(q) !== cwd || seen <= watchFrom) continue;
+                if (at < seen - 60_000 || at > seen + PI_SEEN_SLACK_MS) continue;
+                if (owner && seen === owner.seen) tie = true;
+                else if (!owner || seen < owner.seen) [owner, tie] = [{ id: q.pane_id, seen }, false];
+            }
+            return tie ? null : (owner?.id ?? null);
+        };
         const out: { paneId: string; sessionId: string; agent: PiAgent }[] = [];
         for (const p of missing) {
             // omp keeps its sessions apart from pi's, under ~/.omp.
             const agent = p.agent as PiAgent;
-            if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, now);
             const alone = missing.filter(q => q.agent === agent && folder(q) === folder(p)).length === 1;
+            const notOwn = new Set(claimed);
+            if (!alone) {
+                for (const f of piSessionsIn(this.home, folder(p), agent)) {
+                    const owner = ownerOf(agent, folder(p), f.at);
+                    if (owner !== null && owner !== p.pane_id) notOwn.add(f.id);
+                }
+            }
             // A pi that came up while Alma watched is in no older session
             // until it writes to one: the folder's last-written file is some
             // earlier pi's, and the new pane's chat showed that talk
             // (GitHub: alma-releases#568).
             const seen = this.firstSeen.get(p.pane_id)!;
             const writtenSince = seen > this.watchFrom ? seen - 60_000 : -Infinity;
-            const id = piSessionIn(this.home, folder(p), seen - 60_000, claimed, alone, writtenSince, agent);
+            const id = piSessionIn(this.home, folder(p), seen - 60_000, notOwn, alone, writtenSince, agent);
             if (!id) continue;
             claimed.add(id);
             out.push({ paneId: p.pane_id, sessionId: id, agent });
