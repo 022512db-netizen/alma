@@ -828,9 +828,13 @@ struct SeededRandom {
 
 // MARK: - Sound
 
-/// The games' sounds, made up at start rather than recorded. A bubble's
-/// snap is a burst of noise through a band-pass, a few milliseconds long,
-/// over a soft low thump. The axe biting is a hard click and the ring of
+/// The games' sounds. A bubble's pop is recorded: twelve real pops of bubble
+/// wrap (`AgentGames/pop01…12.wav`, cut from CC0 recordings on Freesound —
+/// "Bubble wrap" by Macif and "Popping Bubble Wrap" by Dwums96), because a
+/// real pop is an instant crack, bright around 6–8 kHz, gone to -20 dB in
+/// two or three milliseconds, then a faint plastic tail, and nothing made up
+/// from noise or a tone sounded like it. The rest are made up at start. The
+/// axe biting is a hard click and the ring of
 /// the round's wood; a split adds the crackle of fibres tearing; a round set
 /// on the block is a dull knock. The swing is air rushing past the head, a
 /// blow that glances is a bright skid, and a stick landing in the yard is a
@@ -856,7 +860,7 @@ final class PopSound {
         }
         try? session.setActive(true, options: [])
         if buffers.isEmpty {
-            buffers[.pop] = (0..<12).compactMap { _ in Self.pop(format) }
+            buffers[.pop] = (1...12).compactMap { Self.recorded(String(format: "pop%02d", $0), format) }
             buffers[.chop] = (0..<6).compactMap { _ in Self.wood(format, kind: .chop) }
             buffers[.split] = (0..<4).compactMap { _ in Self.wood(format, kind: .split) }
             buffers[.knock] = (0..<4).compactMap { _ in Self.wood(format, kind: .knock) }
@@ -960,24 +964,15 @@ final class PopSound {
         return buf
     }
 
-    /// A rounded "pok" rather than a hiss: a short snap of low-centred
-    /// noise over a tone that drops as the air leaves, and a soft thump
-    /// under it. The attack ramps over a fraction of a millisecond so the
-    /// start never clicks.
-    private static func pop(_ format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let rate = format.sampleRate
-        var snap = Biquad.bandPass(.random(in: 900...1500), q: 0.9, rate: rate)
-        let f0 = Double.random(in: 560...820)
-        let low0 = Double.random(in: 120...160)
-        var phase = 0.0, lowPhase = 0.0
-        return buffer(format, seconds: 0.11, gain: 0.7) { _, t in
-            let attack = min(1, t / 0.0008)
-            phase += 2 * Double.pi * f0 * pow(0.5, min(1, t / 0.03)) / rate
-            lowPhase += 2 * Double.pi * low0 * pow(80 / low0, min(1, t / 0.04)) / rate
-            let body = sin(phase) * exp(-t / 0.022) + sin(2 * phase) * 0.18 * exp(-t / 0.010)
-            let thump = sin(lowPhase) * 0.35 * exp(-t / 0.02)
-            return attack * (body + thump) + snap.run(Double.random(in: -1...1) * exp(-t / 0.0018)) * 0.5
-        }
+    /// A recording in `AgentGames/`, read into the players' format.
+    private static func recorded(_ name: String, _ format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "AgentGames"),
+              let file = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false),
+              file.processingFormat.sampleRate == format.sampleRate, file.processingFormat.channelCount == format.channelCount,
+              let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: buf)) != nil
+        else { return nil }
+        return buf
     }
 
     /// The axe coming down: noise through a band that rises and swells as

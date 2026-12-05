@@ -299,9 +299,13 @@ class SeededRandom(seed: Long) {
 // MARK: - Sound
 
 /**
- * The games' sounds, made up at start rather than recorded. A bubble's snap
- * is a burst of noise through a band-pass, a few milliseconds long, over a
- * soft low thump. The axe biting is a hard click and the ring of the
+ * The games' sounds. A bubble's pop is recorded: twelve real pops of bubble
+ * wrap (`assets/AgentGames/pop01…12.wav`, cut from CC0 recordings on
+ * Freesound — "Bubble wrap" by Macif and "Popping Bubble Wrap" by Dwums96),
+ * because a real pop is an instant crack, bright around 6–8 kHz, gone to
+ * -20 dB in two or three milliseconds, then a faint plastic tail, and nothing
+ * made up from noise or a tone sounded like it. The rest are made up at
+ * start. The axe biting is a hard click and the ring of the
  * round's wood; a split adds the crackle of fibres tearing; a round set on
  * the block is a dull knock. The axe's swish through the air, the skid of
  * a blow that glances, and the clack of firewood landing come with them.
@@ -331,8 +335,20 @@ class PopSound {
                 Kind.Pop to 12, Kind.Chop to 6, Kind.Split to 4, Kind.Knock to 4, Kind.Swish to 4, Kind.Glance to 4, Kind.Clatter to 6,
             )) {
                 for (i in 0 until n) {
+                    if (kind == Kind.Pop) {
+                        // A recording, copied out of the APK each start (a few
+                        // kilobytes) so a new version's pops replace the old.
+                        val name = "pop%02d.wav".format(i + 1)
+                        val f = File(dir, name)
+                        runCatching {
+                            Platform.context.assets.open("AgentGames/$name").use { src -> f.outputStream().use { src.copyTo(it) } }
+                        }.onSuccess {
+                            val id = p.load(f.path, 1)
+                            synchronized(ids) { ids.getOrPut(kind) { mutableListOf() }.add(id) }
+                        }
+                        continue
+                    }
                     val samples = when (kind) {
-                        Kind.Pop -> popSamples()
                         Kind.Swish -> swishSamples()
                         Kind.Glance -> glanceSamples()
                         Kind.Clatter -> clatterSamples()
@@ -416,26 +432,6 @@ class PopSound {
             val tail = (RATE * 0.005).toInt()
             for (k in 0 until tail) out[frames - 1 - k] *= k.toFloat() / tail
             return out
-        }
-
-        /** A rounded "pok" rather than a hiss: a short snap of low-centred
-         *  noise over a tone that drops as the air leaves, and a soft thump
-         *  under it. The attack ramps over a fraction of a millisecond so the
-         *  start never clicks. */
-        fun popSamples(): FloatArray {
-            val snap = Biquad.bandPass(r(900.0, 1500.0), 0.9)
-            val f0 = r(560.0, 820.0)
-            val low0 = r(120.0, 160.0)
-            var phase = 0.0
-            var lowPhase = 0.0
-            return buffer(0.11, 0.7) { t ->
-                val attack = min(1.0, t / 0.0008)
-                phase += 2 * PI * f0 * 0.5.pow(min(1.0, t / 0.03)) / RATE
-                lowPhase += 2 * PI * low0 * (80 / low0).pow(min(1.0, t / 0.04)) / RATE
-                val body = sin(phase) * exp(-t / 0.022) + sin(2 * phase) * 0.18 * exp(-t / 0.010)
-                val thump = sin(lowPhase) * 0.35 * exp(-t / 0.02)
-                attack * (body + thump) + snap.run(r(-1.0, 1.0) * exp(-t / 0.0018)) * 0.5
-            }
         }
 
         /** The axe coming down: noise through a band that rises and swells
