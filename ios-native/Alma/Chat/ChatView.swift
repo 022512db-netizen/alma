@@ -521,6 +521,8 @@ struct ChatView: View {
     /// The list's row key of message `id`: what a scroll to it targets
     /// (rows are keyed by send, RowKeys).
     private func rowKey(_ id: String) -> String { RowKeys.key(of: id, in: model.messages) }
+    /// The lazy stack's child holding the newest exchange.
+    static let tailKey = "chat.tailExchange"
 
     /// Where a follow lands. While the newest exchange is held at the top
     /// and still fits under the hold, the pin is the last user message's
@@ -913,6 +915,9 @@ struct ChatView: View {
                                         tailHeight = h
                                     }
                                 }
+                                // A jump's way into the newest exchange: its rows'
+                                // ids only resolve once this child is laid out.
+                                .id(Self.tailKey)
                             }
                             .scrollTargetLayout()
                         Color.clear.frame(height: 1).id("bottom")
@@ -1173,11 +1178,18 @@ struct ChatView: View {
                     // A mark still showing from the jump before goes now.
                     markedRow = nil
                     citeMark = nil
+                    // In the newest exchange: its rows share one child of the
+                    // lazy stack and can't be found while it is off screen, so
+                    // the first scroll goes to that child (Discord: Been: the
+                    // rail's last tick, the last message sent, never jumped).
+                    let inTail = index >= split
                     Task { @MainActor in
                         // Reduce Motion: there at once, no glide past the rows between.
                         let glide: Animation? = reduceMotion ? nil : Motion.settle
                         let anchor: UnitPoint = request.top ? .top : .center
-                        withAnimation(glide) { proxy.scrollTo(rowKey(request.messageId), anchor: anchor) }
+                        withAnimation(glide) {
+                            if inTail { proxy.scrollTo(Self.tailKey, anchor: .top) } else { proxy.scrollTo(rowKey(request.messageId), anchor: anchor) }
+                        }
                         // Again once the rows passed on the way have measured.
                         try? await Task.sleep(for: .milliseconds(350))
                         guard model.jumpRequest == request else { return }
