@@ -388,6 +388,11 @@ type System struct {
 	// made counts the layouts made (LayoutsMade), and gen the times the
 	// system forgot its layouts (Generation).
 	made, gen uint64
+	// typeset is the time Layout and Shape spent making layouts, and
+	// slowest the slowest of them since TakeSlowest: frame statistics
+	// tell what text a stalled frame laid out.
+	typeset time.Duration
+	slowest SlowLayout
 
 	glyphs map[glyphKey]*atlasEntry
 	places map[placeKey]placement
@@ -731,7 +736,9 @@ func (s *System) Layout(p Params) *Layout {
 	p.Style.Family = strings.Clone(p.Style.Family)
 	p.Style.Features = strings.Clone(p.Style.Features)
 	p.Style.Lang = strings.Clone(p.Style.Lang)
+	t0 := time.Now()
 	c := s.layout(p)
+	s.timeLayout(c, time.Since(t0))
 	c.bytes = layoutBytes(c)
 	// A large paragraph is kept only where it fits next to the layouts
 	// recent frames used: evicting those for it would have the ordinary
@@ -872,13 +879,48 @@ func (s *System) Generation() uint64 {
 	return s.gen
 }
 
+// SlowLayout is a layout that took long to make: how many runes and
+// lines it had and how long it took. It says nothing of the text itself.
+type SlowLayout struct {
+	Runes, Lines int
+	Took         time.Duration
+}
+
+// Typeset returns the time spent making layouts so far.
+func (s *System) Typeset() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.typeset
+}
+
+// TakeSlowest returns the slowest layout made since the last call and
+// forgets it.
+func (s *System) TakeSlowest() SlowLayout {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.slowest
+	s.slowest = SlowLayout{}
+	return l
+}
+
+// timeLayout counts a layout made in took.
+func (s *System) timeLayout(c *cached, took time.Duration) {
+	s.typeset += took
+	if took > s.slowest.Took {
+		s.slowest = SlowLayout{Runes: len(c.layout.Runes), Lines: len(c.layout.Lines), Took: took}
+	}
+}
+
 // Shape lays out p.Text as Layout does, but caches nothing, for text that
 // its caller keeps or rarely draws twice. The result belongs to the
 // caller.
 func (s *System) Shape(p Params) *Layout {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return &s.layout(p).layout
+	t0 := time.Now()
+	c := s.layout(p)
+	s.timeLayout(c, time.Since(t0))
+	return &c.layout
 }
 
 // Metrics returns the ascent, descent and default line height of a style.

@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -51,6 +52,10 @@ func main() {
 	app.LcInstall()          // lc_lifecycle.go: userData/lifecycle.log
 	app.Z1MigrateElectron()  // z1_electron_migrate.go
 	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window
+	// A frame that stalls goes to native.log with what it did — how long
+	// text layout took and the largest text it laid out — so a reported
+	// beachball can be matched to its cause (Discord: Sloan).
+	ui.LogSlowFrames(300 * time.Millisecond)
 	a := app.New()
 	var server atomic.Pointer[sidecar.Server] // set as soon as it is spawned: a quit while it starts stops it too
 	launchSettings := app.Gd1Prefetch()       // gd1_launch.go: the remembered launch target, read before any window

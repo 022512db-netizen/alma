@@ -21,6 +21,17 @@ import (
 // tells whether it is set.
 var frameStatsThreshold, frameStatsOn = frameStatsSetting(os.Getenv("MYGO_FRAME_STATS"))
 
+// LogSlowFrames logs, as MYGO_FRAME_STATS does, the frames that take
+// longer than threshold, unless MYGO_FRAME_STATS says otherwise: an app
+// keeps a record of the stalls its users report. Call it before the first
+// window opens.
+func LogSlowFrames(threshold time.Duration) {
+	if _, set := os.LookupEnv("MYGO_FRAME_STATS"); set || threshold <= 0 {
+		return
+	}
+	frameStatsThreshold, frameStatsOn = threshold, true
+}
+
 // frameLog writes the log of a frame; tests replace it.
 var frameLog = log.Print
 
@@ -68,7 +79,8 @@ type frameStats struct {
 	passes      int
 	samples     [stats]metrics.Sample
 	before      [stats]float64
-	layouts     uint64 // the text system's, before the frame
+	layouts     uint64        // the text system's, before the frame
+	typeset     time.Duration // the text system's, before the frame
 }
 
 func newFrameStats(threshold time.Duration) *frameStats {
@@ -105,7 +117,8 @@ func (f *frameStats) begin(rt *engine) {
 	if f == nil {
 		return
 	}
-	f.before, f.layouts = f.read(), rt.text.LayoutsMade()
+	f.before, f.layouts, f.typeset = f.read(), rt.text.LayoutsMade(), rt.text.Typeset()
+	rt.text.TakeSlowest()
 	f.laps, f.passes = [phases]time.Duration{}, 0
 	f.start = time.Now()
 	f.last = f.start
@@ -157,7 +170,14 @@ func (f *frameStats) end(rt *engine) {
 	if d[statCycles] > 0 || d[statAssist] > 0 {
 		gc = fmt.Sprintf("GC: %.0f cycles ended, %s ms of assists", d[statCycles], ms(time.Duration(d[statAssist]*float64(time.Second))))
 	}
-	frameLog(fmt.Sprintf("mygo: frame %d took %s ms: build %s%s, layout %s, paint %s, present %s (%s), other %s; meanwhile the process made about %.0f allocations, %.1f KB, %d text layouts; %s",
+	typeset := ""
+	if made := rt.text.LayoutsMade() - f.layouts; made > 0 {
+		typeset = fmt.Sprintf(" taking %s ms", ms(rt.text.Typeset()-f.typeset))
+		if sl := rt.text.TakeSlowest(); sl.Took > 0 {
+			typeset += fmt.Sprintf(", the slowest %s ms for %d runes in %d lines", ms(sl.Took), sl.Runes, sl.Lines)
+		}
+	}
+	frameLog(fmt.Sprintf("mygo: frame %d took %s ms: build %s%s, layout %s, paint %s, present %s (%s), other %s; meanwhile the process made about %.0f allocations, %.1f KB, %d text layouts%s; %s",
 		rt.frame, ms(total), ms(f.laps[phaseBuild]), passes, ms(f.laps[phaseLayout]), ms(f.laps[phasePaint]), ms(f.laps[phasePresent]), path, ms(other),
-		d[statObjects]+d[statTiny], d[statBytes]/1024, rt.text.LayoutsMade()-f.layouts, gc))
+		d[statObjects]+d[statTiny], d[statBytes]/1024, rt.text.LayoutsMade()-f.layouts, typeset, gc))
 }
