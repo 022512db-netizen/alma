@@ -236,7 +236,12 @@ async function smokeTest() {
             try {
                 const health = await fetch(`http://127.0.0.1:${port}/api/health`);
                 const page = await fetch(`http://127.0.0.1:${port}/`);
-                if (health.ok && page.ok && (await page.text()).includes('<div id="root">')) break;
+                // The web UI is the native app built for browsers (almapack
+                // -web-only): a loader page that fetches one .wasm. Both must
+                // be served — the React page's <div id="root"> is gone since
+                // c3ceb935f, and looking for it failed every Linux build.
+                const wasm = health.ok && page.ok ? /fetch\("([^"]+\.wasm)"\)/.exec(await page.text())?.[1] : undefined;
+                if (wasm && (await fetch(new URL(wasm, `http://127.0.0.1:${port}/`))).ok) break;
             } catch {
                 // Not listening yet.
             }
