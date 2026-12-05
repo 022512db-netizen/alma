@@ -26,7 +26,8 @@ struct AgentPaneView: View {
     /// The page's width, for the title in a Duo's top strip (`railTitle`).
     @State private var pageWidth: CGFloat = 0
     let paneID: String
-    @State private var mode: Mode?
+    // ALMA_DEV_HERDR_MODE=screen opens on the terminal (a dev hook).
+    @State private var mode: Mode? = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MODE"] == "screen" ? .screen : nil
     /// Images in the chat open here, full screen, to zoom and pan.
     @State private var lightbox = Lightbox()
     /// The Mac's whole desktop, driven from the phone, as in Alma's own

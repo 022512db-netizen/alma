@@ -22,6 +22,12 @@ struct TurnRailMark: Identifiable, Equatable {
 /// being read redraws anything.
 final class TurnRailTracker {
     private var tops: [String: CGFloat] = [:]
+    /// Where each mark is on the rail, kept for the marks it was made of.
+    /// Every row's report on every scroll frame walked the whole rail, and
+    /// a weeks-long agy loop's has thousands of marks (X: @Orz_C); only the
+    /// rows laid out are looked at now.
+    private var positions: [String: Int] = [:]
+    private var positionsOf: (count: Int, first: String?, last: String?) = (0, nil, nil)
 
     /// The message being read: the last one whose top is above the upper
     /// part of the reading area; at the end, the last one in view. A top
@@ -41,13 +47,19 @@ final class TurnRailTracker {
     func current(marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool) -> Int? {
         guard !marks.isEmpty, viewport > 0 else { return nil }
         let line = atEnd ? viewport : viewport * 0.4
-        var found: Int?
-        var first: Int?
-        for (i, m) in marks.enumerated() {
-            guard let y = tops[m.id] else { continue }
-            if first == nil { first = i }
-            if y <= line { found = i } else { break }
+        if positionsOf.count != marks.count || positionsOf.first != marks.first?.id || positionsOf.last != marks.last?.id {
+            positions.removeAll(keepingCapacity: true)
+            for (i, m) in marks.enumerated() where positions[m.id] == nil { positions[m.id] = i }
+            positionsOf = (marks.count, marks.first?.id, marks.last?.id)
         }
+        // The rows laid out, in rail order: the last whose top is above the
+        // line, before the first one below it.
+        let laidOut = tops.compactMap { id, y in positions[id].map { (i: $0, y: y) } }.sorted { $0.i < $1.i }
+        var found: Int?
+        for row in laidOut {
+            if row.y <= line { found = row.i } else { break }
+        }
+        let first = laidOut.first?.i
         // Above the first message laid out is the reply to the one before
         // it, which may be one not loaded yet.
         return found ?? max(0, (first ?? 0) - 1)
@@ -163,7 +175,68 @@ struct TurnRail: View {
 
     // MARK: Ticks
 
+    /// Past this many marks the ticks are drawn in one canvas, the lit one
+    /// alone a view of its own (it glides). A view a tick, a weeks-long agy
+    /// loop's thousands of them were laid out again on every update of the
+    /// chat, and the phone lagged and ran hot (X: @Orz_C).
+    static let viewTicks = 80
+
+    @ViewBuilder
     private func ticks(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
+        if marks.count > Self.viewTicks {
+            drawnTicks(rail, size)
+        } else {
+            tickViews(rail, size)
+        }
+    }
+
+    private func drawnTicks(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
+        let lit = pick ?? current
+        let thin = rail.step < 5
+        let height: CGFloat = thin ? 1.5 : 2
+        let finger = fingerY
+        let count = marks.count
+        let color = Theme.Text.primary
+        let near: (CGFloat) -> CGFloat = { ty in
+            finger.map { f in
+                let d = (ty - f) / Self.reach
+                return exp(-d * d)
+            } ?? 0
+        }
+        let litY = lit.map { y($0, rail) }
+        let litWidth = Self.litTick + Self.swell * (litY.map(near) ?? 0)
+        return ZStack(alignment: .topLeading) {
+            Canvas { context, _ in
+                // The ones the finger leaves alone in one path; past a few
+                // hundred, ticks closer than half a point add nothing.
+                var plain = Path()
+                var lastY = -CGFloat.infinity
+                for i in 0..<count where i != lit {
+                    let ty = y(i, rail)
+                    let n = near(ty)
+                    let width = Self.tick + Self.swell * n
+                    let rect = CGRect(x: size.width - Self.edge - width, y: ty - height / 2, width: width, height: height)
+                    if n > 0.01 {
+                        context.fill(Path(roundedRect: rect, cornerRadius: height / 2), with: .color(color.opacity(0.28 + 0.5 * Double(n))))
+                    } else if ty - lastY >= 0.5 {
+                        plain.addRoundedRect(in: rect, cornerSize: CGSize(width: height / 2, height: height / 2))
+                        lastY = ty
+                    }
+                }
+                context.fill(plain, with: .color(color.opacity(0.28)))
+            }
+            if let litY {
+                Capsule()
+                    .fill(color.opacity(0.95))
+                    .frame(width: litWidth, height: height)
+                    .position(x: size.width - Self.edge - litWidth / 2, y: litY)
+                    .animation(reduceMotion ? nil : Self.glide, value: lit)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func tickViews(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
         let lit = pick ?? current
         let thin = rail.step < 5
         return ForEach(Array(marks.indices), id: \.self) { i in

@@ -1090,6 +1090,14 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/rewind") {
             if method == "POST" { try await Task.sleep(for: .seconds(1.5)) }
             json = rewindRoute(method, path, body: body.flatMap { JSONValue.parse($0) }, edit: edit)
+        } else if path.hasPrefix("/api/herdr/chat/turns"), let n = Int(ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG"] ?? "") {
+            // A weeks-long loop's rail: thousands of messages sent before the
+            // page, as a real Mac lists them (ALMA_DEV_HERDR_LONG_TURNS=k).
+            let older = Int(ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG_TURNS"] ?? "") ?? 4000
+            let held = (DevHerdrFixture.longChat(n)["items"]?.array ?? []).filter { $0["kind"]?.string == "user" }
+            let turns: [JSONValue] = (0..<older).map { ["id": .string("old\($0)"), "text": .string("check the job and continue #\($0)")] }
+                + held.map { ["id": $0["id"] ?? .null, "text": $0["text"] ?? .null] }
+            json = ["session_id": "s-p4", "turns": .array(turns)]
         } else if path.hasPrefix("/api/herdr/chat"), let file = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CHAT_FILE"],
                   let data = FileManager.default.contents(atPath: file) {
             // A real Mac's /api/herdr/chat answer, saved to a file: that chat
@@ -1204,7 +1212,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // ALMA_DEV_HERDR_SCREEN: p1's screen as given (a permission-screens
             // fixture, from HerdrShotsUITests).
             let given = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SCREEN"]
-            var screen = paneID == "p9" ? DevHerdrFixture.agyScreen : paneID == "p1" ? (given ?? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen)) : ""
+            // ALMA_DEV_HERDR_LONG: p4's terminal keeps printing, a line every half second.
+            let longScreen: String? = paneID == "p4" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG"] != nil
+                ? { let t = Int(Date().timeIntervalSince1970 * 2); return (0..<37).map { "  ⏺ Bash(step \(t - 36 + $0)) ⎿ ok · \(String(repeating: "▪", count: (t + $0) % 40))" }.joined(separator: "\n") }() : nil
+            var screen = longScreen ?? (paneID == "p9" ? DevHerdrFixture.agyScreen : paneID == "p1" ? (given ?? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen)) : "")
             // What the phone typed, echoed as a shell would: a line per
             // Enter, then the input line ("❯ "), so a UI test reads it back.
             let echo = lock.withLock { () -> (sent: [String], input: String) in

@@ -72,4 +72,19 @@ final class AgentRailMarksTests: XCTestCase {
         for id in ["u2", "u3"] { _ = tracker.report(id, top: .nan, marks: marks, viewport: 1000, atEnd: false) }
         XCTAssertEqual(tracker.report("u4", top: .nan, marks: marks, viewport: 1000, atEnd: false), 6)
     }
+
+    /// A weeks-long agy loop (X: @Orz_C): thousands of messages on the rail,
+    /// the last few laid out. The lit tick is found from those rows, and a
+    /// message sent since moves it on.
+    func testALongRailFindsTheMessageFromTheRowsLaidOut() {
+        let tracker = TurnRailTracker()
+        var marks = (0..<6000).map { mark("u\($0)") }
+        _ = tracker.report("u5997", top: -400, marks: marks, viewport: 1000, atEnd: false)
+        _ = tracker.report("u5998", top: 150, marks: marks, viewport: 1000, atEnd: false)
+        XCTAssertEqual(tracker.report("u5999", top: 700, marks: marks, viewport: 1000, atEnd: false), 5998)
+        marks.append(mark("u6000"))
+        _ = tracker.report("u5998", top: -300, marks: marks, viewport: 1000, atEnd: false)
+        _ = tracker.report("u5999", top: 100, marks: marks, viewport: 1000, atEnd: false)
+        XCTAssertEqual(tracker.report("u6000", top: 300, marks: marks, viewport: 1000, atEnd: false), 6000)
+    }
 }
