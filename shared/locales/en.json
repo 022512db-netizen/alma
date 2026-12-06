@@ -1359,6 +1359,7 @@
                 "herdrOnly": "Herdr only"
             },
             "confirmThreadDelete": "Ask before deleting a chat",
+            "confirmHerdrTabClose": "Ask before closing an agent tab",
             "logs": "Logs",
             "openLogFolder": "Open Log Folder",
             "permissionRequest": {

@@ -101,6 +101,14 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					sbDelConfirmSet(!sbDelConfirmOn())
 				}
 			}))
+			if s.on("general.herdrEnabled") { // hds_closeskip.go
+				closeLabel := T("settings.general.confirmHerdrTabClose", "Ask before closing an agent tab")
+				a2Mark(c, p, "settings-general-confirm-tab-close", sRow(c.Key("confirm-tab-close"), p, closeLabel, "", func() {
+					if sSwitch(c, p, closeLabel, hdsCloseConfirmOn()) {
+						hdsCloseConfirmSet(!hdsCloseConfirmOn())
+					}
+				}))
+			}
 			if mac && !a.rcRemote() { // this computer's ⌘Q
 				label := T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit")
 				a2Mark(c, p, "settings-general-confirm-quit", sRow(c.Key("confirm-quit"), p, label, "", func() {

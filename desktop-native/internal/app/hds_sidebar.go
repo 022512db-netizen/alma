@@ -1947,7 +1947,11 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 			if sbMenuItem(c, p, "close", hdsIX, p.Destructive, closeL, p.Destructive, nil).Margin(0).Clicked() && open {
 				s.ctxMenu = nil
-				a.hdsAsk(pend("close"))
+				if pd := pend("close"); pd.kind == "closeTab" && !hdsCloseConfirmOn() {
+					a.hdsClose(sel, *pd) // "Don't ask again" (hds_closeskip.go)
+				} else {
+					a.hdsAsk(pd)
+				}
 			}
 		})
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {

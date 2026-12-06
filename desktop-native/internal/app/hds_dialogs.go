@@ -19,7 +19,7 @@ import (
 func (a *App) hdsAsk(pd *hdsPending) {
 	s := &a.hds
 	s.pending = pd
-	s.renameErr, s.renameBusy, s.renameSelected = "", false, false
+	s.renameErr, s.renameBusy, s.renameSelected, s.closeSkip = "", false, false, false
 	switch pd.kind {
 	case "renameTab":
 		// origin prefills the raw label: an unnamed tab opens empty.
@@ -163,39 +163,55 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 	}
 	cancel := func() { s.pending = nil }
 	g3AlertDialog(c, p, "hds-close", &s.closePres, open, cancel, i18n.T("herdr.close.title", "Close {{name}}?", "name", name), desc, func() {
+		if pd.kind == "closeTab" {
+			ui.Row(c).Grow(1).AlignSelf(ui.Center).Children(func() {
+				if sCheckbox(c, p, i18n.T("sidebar.deleteConfirm.dontAskAgain", "Don't ask again"), s.closeSkip, false) {
+					s.closeSkip = !s.closeSkip
+				}
+			})
+		}
 		if g3AlertButton(c.Key("cancel"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() && open {
 			cancel()
 		}
 		if g3AlertButton(c.Key("ok"), p, true, action).Clicked() && open {
 			s.pending = nil
-			st := sel.Store
-			if st == nil {
-				return
+			if pd.kind == "closeTab" && s.closeSkip {
+				hdsCloseConfirmSet(false)
 			}
-			shown := s.shownPane
-			go func() {
-				var err error
-				if pd.kind == "closeWorkspace" {
-					err = st.CloseWorkspace(a.ctx, pd.ws)
-				} else {
-					err = st.CloseTab(a.ctx, pd.tab)
-				}
-				if err != nil {
-					a.hdsFail("herdr.close.failed", "Couldn't close it: {{error}}", err)
-					return
-				}
-				a.update(func() {
-					if shown == "" || shown != a.hds.shownPane {
-						return
-					}
-					pane := sel.State.Snapshot.FindPane(shown)
-					if pane != nil && (pane.TabID == pd.tab.ID || pd.ws.Has(pane.WorkspaceID) && pd.kind == "closeWorkspace") {
-						a.navigate("/agents")
-					}
-				})
-			}()
+			a.hdsClose(sel, pd)
 		}
 	})
+}
+
+// hdsClose closes the tab or workspace pd names. Closing what the main
+// area shows goes back to /agents.
+func (a *App) hdsClose(sel hdsSel, pd hdsPending) {
+	st := sel.Store
+	if st == nil {
+		return
+	}
+	shown := a.hds.shownPane
+	go func() {
+		var err error
+		if pd.kind == "closeWorkspace" {
+			err = st.CloseWorkspace(a.ctx, pd.ws)
+		} else {
+			err = st.CloseTab(a.ctx, pd.tab)
+		}
+		if err != nil {
+			a.hdsFail("herdr.close.failed", "Couldn't close it: {{error}}", err)
+			return
+		}
+		a.update(func() {
+			if shown == "" || shown != a.hds.shownPane {
+				return
+			}
+			pane := sel.State.Snapshot.FindPane(shown)
+			if pane != nil && (pane.TabID == pd.tab.ID || pd.ws.Has(pane.WorkspaceID) && pd.kind == "closeWorkspace") {
+				a.navigate("/agents")
+			}
+		})
+	}()
 }
 
 // hdsRecentFolders is the folders panes are open in, the busiest first.

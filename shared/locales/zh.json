@@ -1358,6 +1358,7 @@
                 "herdrOnly": "仅 Herdr"
             },
             "confirmThreadDelete": "删除对话前先确认",
+            "confirmHerdrTabClose": "关闭 Agent 标签页前先确认",
             "logs": "日志",
             "openLogFolder": "打开日志文件夹",
             "permissionRequest": {

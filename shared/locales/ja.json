@@ -1459,6 +1459,7 @@
                 "herdrOnly": "Herdr のみ"
             },
             "confirmThreadDelete": "会話を削除する前に確認する",
+            "confirmHerdrTabClose": "エージェントのタブを閉じる前に確認する",
             "logs": "ログ",
             "openLogFolder": "ログフォルダを開く",
             "permissionRequest": {

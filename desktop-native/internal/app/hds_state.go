@@ -169,6 +169,7 @@ type hdsState struct {
 	// Dialogs.
 	pending, pendingShown  *hdsPending
 	renamePres, closePres  presence
+	closeSkip              bool // the close-tab confirm's "Don't ask again" (hds_closeskip.go)
 	mergePres              presence
 	renameText, renameErr  string
 	renameBusy             bool
