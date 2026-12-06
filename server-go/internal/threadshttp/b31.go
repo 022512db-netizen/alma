@@ -201,7 +201,7 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool
 		usedFtsMap := false
 		var ftsMapReady string
 		if err := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&ftsMapReady); err == nil && ftsMapReady == "1" {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?)`, id); err == nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?) AND thread_id = ?`, id, id); err == nil {
 				_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE thread_id = ?`, id)
 				usedFtsMap = true
 			}
@@ -381,4 +381,29 @@ func (s *Service) goalSetGo(w http.ResponseWriter, r *http.Request, threadID str
 	out.Set("started", started)
 	httpx.JSON(w, r, http.StatusOK, out)
 	return true
+}
+
+// deleteMessageFTS mirrors msgindex.DeleteFTS without importing msgindex
+// (which imports refs -> threadshttp): uses persistent messages_fts_map when
+// backfilled for O(log N) rowid deletion and keeps the map clean so FTS5
+// max-rowid reuse cannot cause stale cross-thread collisions. Errors are
+// swallowed to match Node when FTS is not set up.
+func deleteMessageFTS(ctx context.Context, tx dbtx, id string) {
+	var ftsMapReady string
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&ftsMapReady); err == nil && ftsMapReady == "1" {
+		var mapped int64
+		err := tx.QueryRowContext(ctx, `SELECT fts_rowid FROM messages_fts_map WHERE message_id = ?`, id).Scan(&mapped)
+		if err == nil {
+			res, derr := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = ? AND message_id = ?`, mapped, id)
+			_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, id)
+			if derr == nil {
+				if n, _ := res.RowsAffected(); n > 0 {
+					return
+				}
+			}
+		} else if errors.Is(err, sql.ErrNoRows) {
+			return
+		}
+	}
+	tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE message_id = ?`, id) //nolint:errcheck
 }

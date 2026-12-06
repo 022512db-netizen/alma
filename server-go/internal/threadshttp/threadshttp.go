@@ -1220,7 +1220,7 @@ func (s *Service) deleteMessage(w http.ResponseWriter, r *http.Request, _ []byte
 			return err
 		}
 		// Node logs/swallows these two (FTS or references not set up).
-		tx.Exec(`DELETE FROM messages_fts WHERE message_id = ?`, id)    //nolint:errcheck
+		deleteMessageFTS(r.Context(), tx, id)
 		tx.Exec(`DELETE FROM reference_links WHERE message_id = ?`, id) //nolint:errcheck
 		_, err = tx.Exec(`UPDATE "chat_threads" SET "updated_at" = ? WHERE "id" = ?`, dbrow.Now(), threadID)
 		return err

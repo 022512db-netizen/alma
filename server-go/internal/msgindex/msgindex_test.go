@@ -258,3 +258,43 @@ func TestReindex(t *testing.T) {
 		t.Fatalf("CJK under the jieba kill switch: %v", err)
 	}
 }
+
+func TestDeleteFTSMapSyncAndRowidReuse(t *testing.T) {
+	ctx := context.Background()
+	db := open(t)
+	for _, q := range []string{
+		`DELETE FROM messages_fts`,
+		`CREATE TABLE fts_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+		`CREATE TABLE messages_fts_map (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, fts_rowid INTEGER NOT NULL)`,
+		`CREATE INDEX idx_messages_fts_map_thread ON messages_fts_map(thread_id)`,
+		`INSERT INTO fts_metadata (key, value) VALUES ('fts_map_v1', '1')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	if err := WriteFTS(ctx, db, "m1", "t1", "alpha one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteFTS(ctx, db, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(t, db, `SELECT message_id FROM messages_fts_map`); got != "" {
+		t.Fatalf("expected empty map after DeleteFTS, got %q", got)
+	}
+	// FTS5 reuses deleted max rowid (1) for m2 in thread t2.
+	if err := WriteFTS(ctx, db, "m2", "t2", "beta two"); err != nil {
+		t.Fatal(err)
+	}
+	// Even if a stale rowid entry existed for t1 pointing at rowid 1, a guarded
+	// thread delete must never drop t2's reused rowid.
+	if _, err := db.Exec(`INSERT INTO messages_fts_map (message_id, thread_id, fts_rowid) VALUES ('stale', 't1', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?) AND thread_id = ?`, "t1", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(t, db, `SELECT message_id || ':' || thread_id FROM messages_fts`); got != "m2:t2" {
+		t.Fatalf("expected m2:t2 preserved, got %q", got)
+	}
+}

@@ -1236,7 +1236,7 @@ var rollbackTxHook func()
 // deleteMessageRow is databaseService.deleteMessage's writes for one row
 // known to exist: the row, its gallery images, FTS entry and reference
 // links, and the thread's updatedAt.
-func deleteMessageRow(tx dbtx, id, threadID string) (bool, error) {
+func deleteMessageRow(ctx context.Context, tx dbtx, id, threadID string) (bool, error) {
 	res, err := tx.Exec(`DELETE FROM "chat_messages" WHERE "id" = ?`, id)
 	if err != nil {
 		return false, err
@@ -1247,7 +1247,7 @@ func deleteMessageRow(tx dbtx, id, threadID string) (bool, error) {
 	if _, err := tx.Exec(`DELETE FROM gallery_images WHERE message_id = ?`, id); err != nil {
 		return false, err
 	}
-	tx.Exec(`DELETE FROM messages_fts WHERE message_id = ?`, id)    //nolint:errcheck
+	deleteMessageFTS(ctx, tx, id)
 	tx.Exec(`DELETE FROM reference_links WHERE message_id = ?`, id) //nolint:errcheck
 	_, err = tx.Exec(`UPDATE "chat_threads" SET "updated_at" = ? WHERE "id" = ?`, dbrow.Now(), threadID)
 	return err == nil, err
@@ -1399,7 +1399,7 @@ func (s *Service) rollback(w http.ResponseWriter, r *http.Request, body []byte, 
 				return err
 			}
 			for _, id := range later {
-				ok, err := deleteMessageRow(tx, id, threadID)
+				ok, err := deleteMessageRow(r.Context(), tx, id, threadID)
 				if err != nil {
 					return err
 				}

@@ -149,23 +149,19 @@ func storeFTSRowid(db Execer, id string, rowid int64) {
 	ftsRowidMu.Unlock()
 }
 
-// WriteFTS is updateFtsForMessage's FTS half for the message's text (Text
-// or TextFromJSON): the old row is deleted and, for non-empty text, the
-// tokenized text inserted. Uses the in-memory rowid cache AND the persistent
-// `messages_fts_map` table (when backfilled) to avoid O(N) UNINDEXED FTS5 scans
-// even cold after process restarts.
-func WriteFTS(ctx context.Context, db Execer, messageID, threadID, text string) error {
-	tok, ok := Tokenize(text)
-	if !ok {
-		return ErrNode
-	}
-	mapReady := false
-	{
-		var v string
-		if err := db.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&v); err == nil && v == "1" {
-			mapReady = true
-		}
-	}
+func ftsMapReady(ctx context.Context, db Execer) bool {
+	var v string
+	return db.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&v) == nil && v == "1"
+}
+
+// DeleteFTS removes messageID from messages_fts (and messages_fts_map when
+// backfilled) via O(log N) rowid lookup, falling back to an UNINDEXED scan if
+// the persistent map is not yet ready.
+func DeleteFTS(ctx context.Context, db Execer, messageID string) error {
+	return deleteFTSWithMap(ctx, db, messageID, ftsMapReady(ctx, db))
+}
+
+func deleteFTSWithMap(ctx context.Context, db Execer, messageID string, mapReady bool) error {
 	deleted := false
 	if rowid, hit := lookupFTSRowid(db, messageID); hit {
 		var got string
@@ -201,6 +197,23 @@ func WriteFTS(ctx context.Context, db Execer, messageID, threadID, text string) 
 		if _, err := db.ExecContext(ctx, `DELETE FROM messages_fts WHERE message_id = ?`, messageID); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// WriteFTS is updateFtsForMessage's FTS half for the message's text (Text
+// or TextFromJSON): the old row is deleted and, for non-empty text, the
+// tokenized text inserted. Uses the in-memory rowid cache AND the persistent
+// `messages_fts_map` table (when backfilled) to avoid O(N) UNINDEXED FTS5 scans
+// even cold after process restarts.
+func WriteFTS(ctx context.Context, db Execer, messageID, threadID, text string) error {
+	tok, ok := Tokenize(text)
+	if !ok {
+		return ErrNode
+	}
+	mapReady := ftsMapReady(ctx, db)
+	if err := deleteFTSWithMap(ctx, db, messageID, mapReady); err != nil {
+		return err
 	}
 	if text == "" {
 		return nil

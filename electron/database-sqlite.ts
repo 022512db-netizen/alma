@@ -2944,6 +2944,11 @@ export class DatabaseService {
                 if (currentVersion < 6) {
                     needsRecreate = true;
                     this.sqlite.exec('DROP TABLE IF EXISTS messages_fts');
+                    this.ftsMapReadyCache = false;
+                    try {
+                        this.sqlite.prepare("DELETE FROM fts_metadata WHERE key = 'fts_map_v1'").run();
+                        this.sqlite.exec('DELETE FROM messages_fts_map');
+                    } catch {}
                     console.log('Dropping old FTS table for recreation with jieba segmentation');
                 }
             }
@@ -3009,7 +3014,6 @@ export class DatabaseService {
                  WHERE metadata LIKE '%"source":"recovery"%' OR message LIKE '%[System: The app was restarted%'`
             )
             .all() as Array<{ id: string; message: string; metadata: string | null }>;
-        const drop = this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?');
         let purged = 0;
         for (const row of rows) {
             try {
@@ -3017,7 +3021,7 @@ export class DatabaseService {
             } catch {
                 continue;
             }
-            drop.run(row.id);
+            this.deleteFtsRowForMessage(row.id);
             purged++;
         }
         if (purged) console.log(`[FTS] removed ${purged} startup-recovery message(s) from the search index`);
@@ -3038,11 +3042,24 @@ export class DatabaseService {
             const ids = this.sqlite.prepare('SELECT id, thread_id FROM chat_messages').all() as Array<{ id: string; thread_id: string }>;
             const getMessage = this.sqlite.prepare('SELECT message FROM chat_messages WHERE id = ?');
             const insertFts = this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)');
+            const mapReady = this.isFtsMapReady();
+            const putMap = mapReady
+                ? this.sqlite.prepare('INSERT OR REPLACE INTO messages_fts_map (message_id, thread_id, fts_rowid) VALUES (?, ?, ?)')
+                : null;
             let indexedCount = 0;
             const tx = this.sqlite.transaction(() => {
-                // Clear existing FTS data
+                // Clear existing FTS data and keep messages_fts_map synchronized
+                // so future rowid deletes cannot hit reassigned FTS5 rowids.
                 this.sqlite!.exec('DELETE FROM messages_fts');
                 this.ftsRowids.clear();
+                if (putMap) {
+                    this.sqlite!.exec('DELETE FROM messages_fts_map');
+                } else {
+                    this.ftsMapReadyCache = false;
+                    try {
+                        this.sqlite!.prepare("DELETE FROM fts_metadata WHERE key = 'fts_map_v1'").run();
+                    } catch {}
+                }
 
                 for (const { id, thread_id } of ids) {
                     const row = getMessage.get(id) as { message?: string } | undefined;
@@ -3052,7 +3069,11 @@ export class DatabaseService {
                         // Tokenize content for CJK support
                         const tokenizedContent = tokenizeForIndex(content);
                         const info = insertFts.run(id, thread_id, tokenizedContent);
-                        this.rememberFtsRowid(id, Number(info.lastInsertRowid));
+                        const rowid = Number(info.lastInsertRowid);
+                        this.rememberFtsRowid(id, rowid);
+                        if (putMap && Number.isFinite(rowid) && rowid > 0) {
+                            putMap.run(id, thread_id, rowid);
+                        }
                         indexedCount++;
                     }
                 }
@@ -3308,9 +3329,9 @@ export class DatabaseService {
                         fts_rowid: number;
                     }>;
                     if (rows.length > 0) {
-                        const delFts = this.sqlite.prepare('DELETE FROM messages_fts WHERE rowid = ?');
+                        const delFts = this.sqlite.prepare('DELETE FROM messages_fts WHERE rowid = ? AND thread_id = ?');
                         for (const r of rows) {
-                            delFts.run(r.fts_rowid);
+                            delFts.run(r.fts_rowid, threadId);
                             this.ftsRowids.delete(r.message_id);
                         }
                         this.sqlite.prepare('DELETE FROM messages_fts_map WHERE thread_id = ?').run(threadId);
