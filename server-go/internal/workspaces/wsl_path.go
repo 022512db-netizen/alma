@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,6 +179,39 @@ func listWslDistros() []string {
 		}
 	}
 	return wslDistros.names
+}
+
+// WslFolderHere is, on Windows, a folder inside WSL as Windows names it: a
+// pane working in WSL, or another computer handing a chat over to one, names
+// its folder the Linux way (/home/u/app), which is no folder on Windows. The
+// first distro that has it, the default first: \\wsl.localhost\<distro>\home\u\app.
+// "" elsewhere, for a path that is not a Linux one, or one no distro has
+// (electron/herdr/files.ts wslFolderHere; Discord: -。-).
+func WslFolderHere(posix string) string {
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	return wslHostFolder(posix, listWslDistros(), func(p string) bool {
+		st, err := os.Stat(p)
+		return err == nil && st.IsDir()
+	})
+}
+
+// wslHostFolder is WslFolderHere over the given distros (files.ts wslHostFolder).
+func wslHostFolder(posix string, distros []string, isDir func(string) bool) string {
+	if !strings.HasPrefix(posix, "/") || strings.HasPrefix(posix, "//") || strings.HasPrefix(posix, `/\`) {
+		return ""
+	}
+	tail := posix
+	if len(tail) > 1 {
+		tail = strings.TrimRight(tail, "/")
+	}
+	for _, d := range wslUNCDirs(tail, distros) {
+		if isDir(d) {
+			return d
+		}
+	}
+	return ""
 }
 
 // isWslUNC reports whether p is a folder inside a WSL distro.

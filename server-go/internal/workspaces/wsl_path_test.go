@@ -113,3 +113,23 @@ func TestWslUNCAndGitEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestWslHostFolder(t *testing.T) {
+	has := map[string]bool{`\\wsl.localhost\Debian\home\u\app`: true, `\\wsl$\Ubuntu\home\u\old`: true, `\\wsl.localhost\Ubuntu\`: true}
+	isDir := func(p string) bool { return has[p] }
+	distros := []string{"Ubuntu", "Debian"}
+	for _, c := range []struct{ in, want string }{
+		{"/home/u/app", `\\wsl.localhost\Debian\home\u\app`},
+		{"/home/u/app/", `\\wsl.localhost\Debian\home\u\app`},
+		{"/home/u/old", `\\wsl$\Ubuntu\home\u\old`},
+		{"/", `\\wsl.localhost\Ubuntu\`},
+		{"/home/u/none", ""},
+		{`C:\home\u\app`, ""},
+		{"//server/share", ""},
+		{"~/app", ""},
+	} {
+		if got := wslHostFolder(c.in, distros, isDir); got != c.want {
+			t.Errorf("%q: %q, want %q", c.in, got, c.want)
+		}
+	}
+}

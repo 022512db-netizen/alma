@@ -91,3 +91,38 @@ func TestTaskCwdThatIsNotHere(t *testing.T) {
 		t.Fatal("opened a workspace for a folder that is not here")
 	}
 }
+
+// A Mac handing a chat over to a Windows computer, in a folder inside WSL
+// there (/home/u/app), was told there was no such folder: the Go server
+// looked for it as C:\home\u\app (Discord: -。-). It is checked and opened
+// as the distro's folder.
+func TestTaskCwdInWsl(t *testing.T) {
+	oldHost, oldDir := hostDir, isDir
+	defer func() { hostDir, isDir = oldHost, oldDir }()
+	const unc = `\\wsl.localhost\Ubuntu\home\u\app`
+	hostDir = func(p string) string {
+		if p == "/home/u/app" || p == "/home/u/app/" {
+			return unc
+		}
+		return ""
+	}
+	isDir = func(p string) bool { return p == unc }
+	f := newHub()
+	v, _ := jsonx.Parse([]byte(`{"workspaces":[],"tabs":[],"panes":[]}`))
+	f.snap = v
+	var created string
+	f.calls["workspace.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		created = js(p)
+		return map[string]any{"workspace": map[string]any{"workspace_id": "w7"}, "root_pane": map[string]any{"pane_id": "w7:p1"}}, nil
+	}
+	for _, m := range []string{"agent.start", "agent.prompt", "tab.rename"} {
+		f.calls[m] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{}, nil }
+	}
+	reg, s := hubReg(f)
+	s.DataDir = t.TempDir()
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"/home/u/app/","agent":"pi","text":"go"}`, 200)
+	u, _ := json.Marshal(unc)
+	if want := `{"label":"app","cwd":` + string(u) + `,"focus":false}`; created != want {
+		t.Fatalf("workspace.create %s (%s)", created, js(got))
+	}
+}

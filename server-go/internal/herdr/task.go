@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
 type snapWorkspace struct {
@@ -303,6 +304,20 @@ var lookupHome = func() (string, bool) { return os.LookupEnv("HOME") }
 var isDir = func(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
+}
+
+// hostDir is where herdr opens a folder named another way on this computer
+// (task.ts deps.hostDir): on Windows a WSL folder /home/u/app is
+// \\wsl.localhost\<distro>\home\u\app. "" for a folder taken as it is;
+// tests replace it.
+var hostDir = workspaces.WslFolderHere
+
+// hereDir is p as herdr opens it here.
+func hereDir(p string) string {
+	if d := hostDir(p); d != "" {
+		return d
+	}
+	return p
 }
 
 var tildeRe = regexp.MustCompile(`^~(/|$)`)
@@ -784,7 +799,9 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	// herdr's shell cannot start in a folder that is not there, and says only
 	// `cannot start "/bin/zsh": No such file or directory` (a handoff from
 	// another computer, with that computer's folder).
-	if req.cwd != "" && !isDir(req.cwd) {
+	// A folder in WSL on Windows is named the Linux way, from a pane there
+	// or from a Mac handing a chat over to it (Discord: -。-).
+	if req.cwd != "" && !isDir(hereDir(req.cwd)) {
 		return nil, rpcErr("not_found", "there is no folder "+trimSlash(req.cwd)+" here")
 	}
 
@@ -820,7 +837,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		p.Set("workspace_id", ws.id)
 		p.Set("focus", false)
 		if cwd != nil && *cwd != "" {
-			p.Set("cwd", *cwd)
+			p.Set("cwd", hereDir(*cwd))
 		}
 		made, _, err := h.call("tab.create", p, 0)
 		if err != nil {
@@ -839,7 +856,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		}
 		p := jsonx.NewObject()
 		p.Set("label", label)
-		p.Set("cwd", c)
+		p.Set("cwd", hereDir(c))
 		p.Set("focus", false)
 		made, _, err := h.call("workspace.create", p, 0)
 		if err != nil {
