@@ -252,12 +252,17 @@ func (b *Backend) Run() error {
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
 	b.running = false
+	b.removeTrays()
 	return nil
 }
 
 // Quit ends the event loop. Modal loops (dialogs, menus) end too: they
-// forward WM_QUIT to the loop they run in.
-func (b *Backend) Quit() { procPostQuitMessage.Call(0) }
+// forward WM_QUIT to the loop they run in. The quit is settled by now, so
+// the tray icons go at once.
+func (b *Backend) Quit() {
+	b.removeTrays()
+	procPostQuitMessage.Call(0)
+}
 
 func (b *Backend) Signal() {
 	if b.appHwnd == 0 || !b.signaled.CompareAndSwap(false, true) {

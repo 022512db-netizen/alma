@@ -354,6 +354,21 @@ func (t *tray) Destroy() {
 	delete(t.b.trays, t.id)
 }
 
+// removeTrays takes the app's icons out of the notification area. Windows
+// does not when the process ends: an icon is left behind until the mouse
+// passes over it, dead to clicks. After an update's restart it sat next
+// to the new one, and after Quit Alma it stayed as if Alma still ran
+// (Discord: nicanya).
+func (b *Backend) removeTrays() {
+	for _, t := range b.trays {
+		if t.added {
+			d := t.data(0)
+			procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&d)))
+			t.added = false
+		}
+	}
+}
+
 // trayMessage handles the callback message of the notification area.
 func (b *Backend) trayMessage(id uint32, event uint32) {
 	t := b.trays[id]
