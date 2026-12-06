@@ -182,12 +182,19 @@ func (a *Agent) Attach(ctx context.Context) {
 	a.turns.attached = true
 	changed := false
 	for _, r := range a.st.runs {
-		if r.Val("status") == "running" && a.staleLocked(r) {
-			r.Set("status", "failed")
-			r.Set("error", "Interrupted (Alma quit while it ran)")
-			r.Set("completedAt", a.iso())
-			changed = true
+		// Whatever its age, a run no turn carries any more ends now, so the
+		// phones' "N running in the background" counts no ghosts after a
+		// restart (Discord: SongRenShuo).
+		if r.Val("status") != "running" {
+			continue
 		}
+		if th := sv(r, "threadId"); th != "" && a.host.IsGenerating(ctx, th) {
+			continue
+		}
+		r.Set("status", "failed")
+		r.Set("error", "Interrupted (Alma quit while it ran)")
+		r.Set("completedAt", a.iso())
+		changed = true
 	}
 	if changed {
 		a.save()

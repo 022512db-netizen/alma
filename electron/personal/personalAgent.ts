@@ -378,10 +378,13 @@ export class PersonalAgent implements PersonalAgentApi {
 
     attach(host: PersonalHost): void {
         this.host = host;
-        // Runs that were mid-flight when the app quit will never report.
+        // Runs that were mid-flight when the app quit will never report:
+        // whatever its age, a run no turn carries any more ends now, so the
+        // phones' "N running in the background" counts no ghosts after a
+        // restart (Discord: SongRenShuo).
         let changed = false;
         for (const r of this.state.runs) {
-            if (r.status === 'running' && Date.now() - Date.parse(r.startedAt) > 6 * 3600_000) {
+            if (r.status === 'running' && !(r.threadId && host.isGenerating(r.threadId))) {
                 r.status = 'failed';
                 r.error = 'Interrupted (Alma quit while it ran)';
                 r.completedAt = new Date().toISOString();

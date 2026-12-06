@@ -560,3 +560,23 @@ func TestDispatchWhileBusyWrapsItsNote(t *testing.T) {
 		t.Fatalf("words left outside the notes: %q", got)
 	}
 }
+
+// A run a restart cut off ends at launch whatever its age; one a turn still
+// carries stays (Discord: SongRenShuo).
+func TestAttachEndsRunsARestartCutOff(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"},"runs":[`+
+		`{"id":"rlive0001","kind":"dispatch","status":"running","threadId":"bg1","startedAt":"`+fixedNow.Add(-time.Minute).UTC().Format(time.RFC3339)+`","title":"Live"},`+
+		`{"id":"rdead0001","kind":"dispatch","status":"running","threadId":"bg2","startedAt":"`+fixedNow.Add(-2*time.Hour).UTC().Format(time.RFC3339)+`","title":"Dead"},`+
+		`{"id":"rwait0001","kind":"dispatch","status":"waiting","threadId":"bg3","title":"Pay"}]}`)
+	h.generating = 1 // the first run asked about is still generating
+	a.Attach(context.Background())
+	if got := a.GetRun("rlive0001").Val("status"); got != "running" {
+		t.Fatalf("live run: %v", got)
+	}
+	if got := a.GetRun("rdead0001"); got.Val("status") != "failed" || got.Val("error") != "Interrupted (Alma quit while it ran)" {
+		t.Fatalf("cut-off run: %v %v", got.Val("status"), got.Val("error"))
+	}
+	if got := a.GetRun("rwait0001").Val("status"); got != "waiting" {
+		t.Fatalf("waiting run: %v", got)
+	}
+}

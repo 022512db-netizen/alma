@@ -1221,6 +1221,19 @@ describe('PersonalAgent', () => {
         expect(agent.ownsNotification('main')).toBe(false);
     });
 
+    it('ends at launch a run a restart cut off, whatever its age; one a turn still carries stays (SongRenShuo)', async () => {
+        const { agent } = setup();
+        const dead = await agent.dispatch({ task: 'dead' });
+        const live = await agent.dispatch({ task: 'live' });
+        expect(agent.listRuns(5).filter(r => r.status === 'running')).toHaveLength(2);
+        const again = new PersonalAgent(dir);
+        again.attach(makeHost({ isGenerating: id => id === live.threadId }).host);
+        const runs = new Map(again.listRuns(5).map(r => [r.id, r]));
+        expect(runs.get(dead.id)?.status).toBe('failed');
+        expect(runs.get(dead.id)?.error).toBe('Interrupted (Alma quit while it ran)');
+        expect(runs.get(live.id)?.status).toBe('running');
+    });
+
     it('keeps its state across restarts', async () => {
         const { agent } = setup();
         await agent.dispatch({ task: 'x' });
