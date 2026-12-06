@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parseHerdrChats } from '../../../../shared/lib/herdr/taskCards';
 
 // 2026-12-06: the agent named herdr chats by pane id only (`w2:p7`), which tells
 // the user nothing and can't be tapped. The rule that every chat a reply mentions
@@ -24,5 +25,23 @@ describe('herdr card rule in the bundled skills', () => {
         expect(s).toContain('that reply carries the chat\'s card, one card per chat you mention');
         expect(s).toContain('run `alma herdr card --pane <pane>` in the same turn');
         expect(s).toContain('do it even while the chat is busy');
+    });
+
+    // A skill's text comes back as a tool output (tool-Skill) in the turn that
+    // loads it, and the clients turn every card line in a tool output into a card:
+    // an example line like `✅ Herdr chat started: w2:p31 [claude] in "alma"`
+    // showed two cards for chats that don't exist. Examples use placeholders.
+    it('no bundled skill holds a line the clients would read as a card', () => {
+        const root = new URL('../', import.meta.url);
+        for (const dir of readdirSync(root, { withFileTypes: true })) {
+            if (!dir.isDirectory()) continue;
+            let text: string;
+            try {
+                text = readFileSync(new URL(`${dir.name}/SKILL.md`, root), 'utf8');
+            } catch {
+                continue;
+            }
+            expect(parseHerdrChats(text), dir.name).toEqual([]);
+        }
     });
 });

@@ -58,7 +58,7 @@ alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xm
 The command prints a line like this as its first and its last line:
 
 ```
-✅ Herdr chat started: w2:p31 [claude] in "alma"
+✅ Herdr chat started: <pane> [<agent>] in "<workspace>"
 ```
 
 Alma shows it in this conversation as a card that opens the chat. Tell the user in one short line where the task went (the workspace, and whether the chat is new or the one they already had), then stop. Don't wait for it and don't poll it.
@@ -71,7 +71,7 @@ When you only need to show the user where a chat is — it is mid-turn (`working
 alma herdr card --pane w2:p7      # busy or not; sends nothing to the chat
 ```
 
-It prints the same kind of line (`✅ Herdr chat: w2:p7 [claude] in "alma" — <tab>`), and Alma shows it as the same card that opens the chat. Add `--computer <name>` for a chat on another computer. Use it whenever you point the user at an existing chat: "it's still running there", "that's the chat that has it", the result of `alma herdr chats` they asked about, a chat you report on. That is the rule at the top: every chat a reply mentions gets its card.
+It prints the same kind of line (`✅ Herdr chat: <pane> [<agent>] in "<workspace>" — <tab>`), and Alma shows it as the same card that opens the chat. Add `--computer <name>` for a chat on another computer. Use it whenever you point the user at an existing chat: "it's still running there", "that's the chat that has it", the result of `alma herdr chats` they asked about, a chat you report on. That is the rule at the top: every chat a reply mentions gets its card.
 
 If the command also says you'll be told when it stops (the personal agent's tasks), you follow the chat: each time it stops you get its last reply and anything waiting on its screen. A chat that stops has not necessarily finished: it may be asking a question or waiting for a go-ahead. Don't tell the user it's done unless the task is done the way the user counts it: for code, merged (not a branch, not an open PR), and released with the release checked when the user ships their work. Until then, send the chat its next step. Answer it for the user when you can; ask the user only what only they can decide.
 
