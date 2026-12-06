@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agyAsks, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, showsChoice, tailLines, waitsOnPerson } from './core-status';
+import { agyAsks, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, pickerOpen, showsChoice, tailLines, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -327,5 +327,18 @@ describe('claudeComposer', () => {
     it('is null without a composer', () => {
         expect(claudeComposer('❯ [Image #1]\n  ⎿  [Image #1]')).toBeNull();
         expect(composerHoldsPaste('$ ls\n────\nfoo\n────')).toBe(false);
+    });
+});
+
+describe('pickerOpen', () => {
+    it("sees omp's model selector, not its composer or a question", () => {
+        const picker = ['│   ○ anthropic   │   magpie/kimi/k3-256k   262k │', '├────┴────┤', '│ ⏎/→ models · ↑/↓ providers · type to search · ⌥←/⌥→ kind · ⎋ close  │', '╰──────────╯', ''].join('\n');
+        expect(pickerOpen(picker)).toBe(true);
+        expect(pickerOpen(picker.replace('⎋ close', 'Esc close'))).toBe(true);
+        const composer = [' π > ◒ Gemini 4 Neon · routing group > ▶─1%──┃──1M─', '╰─            ⇧⇥ to change thinking effort', ''].join('\n');
+        expect(pickerOpen(composer)).toBe(false);
+        expect(pickerOpen('│ ↑/↓ choose · ⏎ answer · ⎋ cancel │\n╰────╯')).toBe(false);
+        // Words of the conversation higher up don't count.
+        expect(pickerOpen(['press ⎋ close to leave', 'a', 'b', 'c', 'd'].join('\n'))).toBe(false);
     });
 });

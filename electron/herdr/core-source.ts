@@ -35,7 +35,7 @@ import {
     piSessionTouchedSince,
     piSessionWrittenAt,
 } from './pi-session';
-import { TURN_READERS, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { TURN_READERS, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
@@ -1848,6 +1848,17 @@ export class HerdrCoreSource {
                     } | null;
                     if (r && waitsOnPerson(r.text ?? ''))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
+                }
+                // A picker of omp's left open (the model chip sends a bare
+                // /model) would take the message as its search: close it.
+                const term = await this.terminal(address).catch(() => null);
+                for (let i = 0; term && isPiAgent(this.agentOf(term)) && i < 3; i++) {
+                    const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                        text?: string;
+                    } | null;
+                    if (!r || !pickerOpen(r.text ?? '')) break;
+                    await this.client.type(address, '\x1b', { cols: term.cols ?? 80, rows: term.rows ?? 24 });
+                    await sleep(150);
                 }
                 const text = String(params.text ?? '');
                 let sent: { started?: boolean } | null;

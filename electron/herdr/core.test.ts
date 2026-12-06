@@ -1841,6 +1841,25 @@ describe('HerdrCoreSource', () => {
         expect(core.calls.some(c => c.method === 'terminal.keys')).toBe(false);
     });
 
+    it("closes omp's model picker before a message, which it would take as its search (Discord: SayaGoodBye)", async () => {
+        core.terminals.set('t1', term('t1', { foreground: { pid: 601, name: 'omp', argv: ['omp'], cwd: '/work/app' } }));
+        const picker = ['│   ○ anthropic   │   magpie/kimi/k3-256k   262k │', '│ ⏎/→ models · ↑/↓ providers · type to search · ⎋ close │', '╰──────╯'].join('\n');
+        core.readText = picker;
+        core.onTyped = data => {
+            if (data === '\x1b') core.readText = ' π > ◒ Gemini 4 Neon > ▶─1%──1M─\n╰─   ⇧⇥ to change thinking effort';
+        };
+        core.sendResult = { started: true };
+        await source.call('agent.prompt', { target: 'hc:t1', text: 'hello' }, 1_000);
+        expect(core.typed).toEqual(['\x1b']);
+        expect(core.calls.filter(c => c.method === 'terminal.send').map(c => c.params.text)).toEqual(['hello']);
+        core.onTyped = null;
+
+        // With the composer showing, nothing is pressed first.
+        core.typed = [];
+        await source.call('agent.prompt', { target: 'hc:t1', text: 'again' }, 1_000);
+        expect(core.typed).toEqual([]);
+    });
+
     it('presses Enter again when images alone sat in the composer and the agent never started', async () => {
         core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
         const stuck = ['❯ earlier', '  ⎿  Interrupted', '────────────', '❯ [Image #1] [Image #2]', '────────────', '  Opus 5.5 │ ◑ thinking'].join('\n');

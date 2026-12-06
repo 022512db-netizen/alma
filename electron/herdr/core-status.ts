@@ -214,6 +214,19 @@ export function tailLines(file: string, bytes = 256 * 1024): string[] {
     }
 }
 
+/**
+ * Whether oh-my-pi has one of its pickers open over the composer (the
+ * /model selector, /settings…), which ends in "⎋ close" ("Esc close"
+ * where the key is spelled out). It takes what is typed as its search,
+ * so a message sent then is lost in it (Discord: SayaGoodBye). Only
+ * "close": "⎋ cancel" and "⎋ back" also end a question, whose Escape
+ * would turn the agent down.
+ */
+export function pickerOpen(screen: string): boolean {
+    const rows = screen.split(/\r?\n/).filter(l => l.trim());
+    return rows.slice(-3).some(r => /(?:⎋|\besc)\s+close\b/i.test(r));
+}
+
 const OPTION = /^\s*(?:[│|]\s*)?(?:[❯›>]\s*)?(\d+)\.\s+(.*?)\s*(?:│.*)?$/;
 
 /**
