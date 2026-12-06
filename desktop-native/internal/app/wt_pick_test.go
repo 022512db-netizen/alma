@@ -113,3 +113,89 @@ func TestCmpWsExistingWorktreePick(t *testing.T) {
 		t.Fatalf("chosen workspace = %+v", cur)
 	}
 }
+
+// Picking a project that has worktrees of its own keeps the card open, so
+// they show under it, ready to pick; one without closes it as before
+// (X: @LeptonBit: "only a new one could be made").
+func TestCmpWsPickProjectShowsItsWorktrees(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/workspaces/p1/git/worktrees":
+			_, _ = w.Write([]byte(`{"worktrees":[
+				{"path":"/r/proj","head":"a1","branch":"main","isMain":true,"isLocked":false},
+				{"path":"/r/proj-feat","head":"b2","branch":"feat-login","isMain":false,"isLocked":false}]}`))
+		case r.Method == "GET" && r.URL.Path == "/api/workspaces/p2/git/worktrees":
+			_, _ = w.Write([]byte(`{"worktrees":[{"path":"/r/other","head":"d4","branch":"main","isMain":true,"isLocked":false}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	a := New()
+	posted := make(chan func(), 16)
+	a.post = func(fn func()) { posted <- fn }
+	a.client = api.NewClient(srv.URL)
+	ws := a.cmpWs()
+	ws.list = []api.CmpWorkspace{{ID: "p1", Path: "/r/proj", Name: "proj"}, {ID: "p2", Path: "/r/other", Name: "other"}}
+	ws.at = time.Now()
+	ws.homeSet = true
+	ws.p.open = true
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		sel := a.cmpWsSelection("")
+		var cur *api.CmpWorkspace
+		if sel.id != "" {
+			cur = a.cmpWsFind(sel.id)
+		}
+		ui.Column(c).Size(300, 560).Children(func() {
+			a.cmpWsBody(c, a.palette(c), "", sel, cur, cur != nil, "", false)
+		})
+	}, 400, 600)
+	pump := func(until func() bool, what string) {
+		t.Helper()
+		tt.Frame()
+		for end := time.Now().Add(5 * time.Second); !until(); {
+			select {
+			case fn := <-posted:
+				fn()
+			case <-time.After(20 * time.Millisecond):
+			}
+			tt.Frame()
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+		tt.Frame()
+	}
+	hover := func(s string) {
+		t.Helper()
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("%q is not in the card", s)
+		}
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	}
+
+	hover("/r/proj")
+	pump(func() bool { _, ok := ws.trees["p1"]; return ok }, "hovering the project did not read its worktrees")
+	if err := tt.Click("/r/proj"); err != nil {
+		t.Fatal(err)
+	}
+	pump(func() bool { return ws.homeID != nil && *ws.homeID == "p1" }, "the project was not chosen")
+	pump(func() bool { return tt.HasText("feat-login") }, "the project's worktree did not show under it")
+	if !ws.p.open {
+		t.Fatal("the card closed before its worktrees could be picked")
+	}
+
+	hover("/r/other")
+	pump(func() bool { _, ok := ws.trees["p2"]; return ok }, "hovering the other project did not read its worktrees")
+	if err := tt.Click("/r/other"); err != nil {
+		t.Fatal(err)
+	}
+	pump(func() bool { return ws.homeID != nil && *ws.homeID == "p2" }, "the other project was not chosen")
+	if ws.p.open {
+		t.Fatal("a project with no other worktrees kept the card open")
+	}
+}

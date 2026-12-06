@@ -57,6 +57,17 @@ func (a *App) cmpWsTreesLoad(base string) {
 	}()
 }
 
+// cmpWsHasTrees reports whether a project has worktrees besides its own
+// folder.
+func cmpWsHasTrees(list []api.CmpGitWorktree) bool {
+	for _, t := range list {
+		if !t.IsMain {
+			return true
+		}
+	}
+	return false
+}
+
 // cmpWsTreeName names a worktree by its branch, else its folder.
 func cmpWsTreeName(t api.CmpGitWorktree) string {
 	if t.Branch != nil && *t.Branch != "" {

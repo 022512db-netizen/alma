@@ -20,6 +20,7 @@ type sbState struct {
 	sz     ux28Snooze               // ux28_snooze.go: snoozed threads
 	foot   map[sbFootKey]*sbFootFit // sx_sidebar.go: the footers' pills, icons alone when they do not fit
 	footIn *sbFootFit
+	fresh  map[string]bool // sb_fresh.go: chats made by a project's +, untouched so far
 	inited bool
 
 	// The thread lists' sliding selections (mg_glide.go), one a mode: the

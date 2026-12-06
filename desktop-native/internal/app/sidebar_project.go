@@ -597,6 +597,8 @@ func (a *App) sbNewThreadIn(wsID string) {
 			ts := a.state(t.ID)
 			ts.data = &api.ThreadWithMessages{Thread: *t}
 			a.pushNav(t.ID)
+			a.sbLeaveFresh(a.current, t.ID)
+			a.sbMarkFresh(t.ID)
 			a.current = t.ID
 			ts.entryFence = nowMs()
 			// focusThread once the row is in: its highlight sweeps.

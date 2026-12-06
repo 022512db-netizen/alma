@@ -636,7 +636,22 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 				}
 				id := ws.ID
 				selected := id == sel.id
-				row := a.cmpWsRow(c.Key("ws-"+id), p, ic, cmpWsName(ws), tag, desc, selected, true, func() { choose(&id) })
+				// A local project's existing worktrees (wt_pick.go) are read
+				// as its row is hovered; picking one that has any keeps the
+				// card open, so they show under it (X: @LeptonBit).
+				local := ws.RemoteHostID == nil && !ws.IsTemporary && !ws.IsWorktree && !ws.IsSession
+				row := a.cmpWsRow(c.Key("ws-"+id), p, ic, cmpWsName(ws), tag, desc, selected, true, func() {
+					if local && q == "" && cmpWsHasTrees(w.trees[id]) {
+						a.cmpWsPatch(key, map[string]any{"workspaceId": id})
+						return
+					}
+					choose(&id)
+				})
+				if local && row.Hovered() {
+					if _, ok := w.trees[id]; !ok {
+						a.cmpWsTreesLoad(id)
+					}
+				}
 				if selected && entering {
 					row.ScrollIntoView()
 				}
