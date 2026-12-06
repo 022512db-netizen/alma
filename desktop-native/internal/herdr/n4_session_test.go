@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestN4ChatSessionChange mirrors origin 4aafa602's chatStore tests: a page
@@ -52,16 +53,24 @@ func TestN4ChatSessionChange(t *testing.T) {
 		t.Fatalf("same session: %v", got)
 	}
 
-	// A read error is the same session: everything stays.
+	// A read error is the same session: everything stays, and the chat
+	// keeps following (chatKeepsThrough).
 	reply(`{"error":{"code":"read_failed"}}`)
 	s.loadLatest(ctx)
-	if st := s.State(); len(st.Items) != 2 || st.Phase.Code != "read_failed" {
+	if st := s.State(); len(st.Items) != 2 || st.Phase.Kind != "ready" {
 		t.Fatalf("read_failed: %+v", st)
 	}
 
-	// No transcript any more: the old session's messages go.
+	// No transcript any more, past the grace: the old session's messages go.
 	gen = s.State().Generation
 	reply(`{"error":{"code":"no_transcript"}}`)
+	s.loadLatest(ctx)
+	if got := ids(); len(got) != 2 {
+		t.Fatalf("a moment's miss: %v", got)
+	}
+	s.mu.Lock()
+	s.missSince = time.Now().Add(-chatMissGrace)
+	s.mu.Unlock()
 	s.loadLatest(ctx)
 	if st := s.State(); len(st.Items) != 0 || len(st.Queued) != 0 || st.Settings != nil || st.Phase.Kind != "unavailable" || st.Generation == gen || s.sessionID != "" || !s.mustReplace {
 		t.Fatalf("unavailable: %+v", st)

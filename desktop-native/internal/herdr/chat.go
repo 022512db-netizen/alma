@@ -98,6 +98,9 @@ type ChatStore struct {
 	generation int
 	nudges     int
 	cancel     context.CancelFunc
+	// missSince: when the computer began saying, of a chat with messages
+	// on screen, that it has none (chatMissGrace).
+	missSince time.Time
 }
 
 // NewChatStore makes a store; Start begins following.
@@ -202,6 +205,32 @@ func (s *ChatStore) waitForNudge(ctx context.Context) {
 	}
 }
 
+// chatMissGrace is how long the computer may say a chat with messages
+// on screen has no conversation before they go. The pane's herdr read can
+// fail for a moment (the merged snapshot lost a backend's panes for a
+// poll), and its agent's session can be unknown for a moment while herdr
+// looks again; the chat emptied out each time, put up "This pane's agent
+// doesn't share a transcript" and stayed so until the next look, up to
+// 15 seconds later. An agent that quit for real still clears it, a little
+// later.
+const chatMissGrace = 10 * time.Second
+
+// chatKeepsThrough: whether a chat with messages keeps them through the
+// error code its latest read got, given when such errors began (since,
+// set here at the first). A reading error and a pane the computer can't
+// find say nothing about the session, so they never empty it: a pane
+// closed for good takes its chat away with it.
+func chatKeepsThrough(code string, since *time.Time, now time.Time) bool {
+	switch code {
+	case "read_failed", "pane_not_found":
+		return true
+	}
+	if since.IsZero() {
+		*since = now
+	}
+	return now.Sub(*since) < chatMissGrace
+}
+
 func (s *ChatStore) chatPath(before int) string {
 	q := url.Values{"pane": {s.PaneID}, "limit": {"60"}}
 	if before >= 0 {
@@ -225,6 +254,15 @@ func (s *ChatStore) loadLatest(ctx context.Context) {
 	}
 	j := chatJmap(r.JSON)
 	if code, ok := chatJmap(j["error"])["code"].(string); ok {
+		// A chat with messages on screen keeps them through a miss that
+		// may be a moment's (chatKeepsThrough): emptied at once, the
+		// whole conversation vanished for a herdr read that timed out.
+		s.mu.Lock()
+		keep := len(s.state.Items) > 0 && chatKeepsThrough(code, &s.missSince, time.Now())
+		s.mu.Unlock()
+		if keep {
+			return
+		}
 		// n4 (4aafa602): the pane has no conversation to show now (its
 		// agent quit, or a new one hasn't written its first line), so the
 		// old session's messages go; a reading error is the same session.
@@ -255,6 +293,7 @@ func (s *ChatStore) loadLatest(ctx context.Context) {
 	settings := ParseAgentSettings(j["settings"])
 	session, _ := j["session_id"].(string)
 	s.set(func(st *ChatState) {
+		s.missSince = time.Time{}
 		// n4 (4aafa602): another session than the one on screen, though no
 		// stream said so (the link dropped while the pane moved on): merged,
 		// the new session's page sat below the old one's whole talk.

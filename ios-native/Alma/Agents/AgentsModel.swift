@@ -1288,6 +1288,26 @@ final class AgentChatModel {
     private(set) var olderCount = 0
     /// The pane moved to another session: the next load starts over.
     private var mustReplace = true
+    /// When the Mac began saying, of a chat with messages on screen, that
+    /// it has none (missGrace).
+    @ObservationIgnored private var missSince: Date?
+    /// How long the Mac may say a chat with messages has no conversation
+    /// before they go. Its herdr read can miss the pane for a moment, and
+    /// the agent's session can be unknown for a moment while herdr looks
+    /// again; the chat emptied out each time. An agent that quit for real
+    /// still clears it, a little later.
+    @ObservationIgnored var missGrace: TimeInterval = 10
+
+    /// Whether a chat with messages keeps them through the error its latest
+    /// read got. A reading error and a pane the Mac can't find say nothing
+    /// about the session, so they never empty it; the rest do once they
+    /// outlast grace.
+    static func keepsThrough(_ code: String, since: inout Date?, now: Date, grace: TimeInterval) -> Bool {
+        if code == "read_failed" || code == "pane_not_found" { return true }
+        let first = since ?? now
+        since = first
+        return now.timeIntervalSince(first) < grace
+    }
     /// The most rows the chat takes in after its latest page while the
     /// reader follows the end. Those rows are laid out whole, not lazily, so
     /// a weeks-long agy session kept open (or opened again after hours of
@@ -1438,6 +1458,11 @@ final class AgentChatModel {
             let r = try await backend.get(chatPath(since: resume ? end : nil))
             let json = r.json
             if let code = json?["error"]?["code"]?.string {
+                // A chat with messages on screen keeps them through a miss
+                // that may be a moment's (keepsThrough): emptied at once,
+                // the whole conversation vanished for a herdr read that
+                // timed out on the Mac.
+                if !items.isEmpty && Self.keepsThrough(code, since: &missSince, now: Date(), grace: missGrace) { return true }
                 // No conversation now (the agent quit, or a new one hasn't
                 // written yet): what comes next is another session's, not
                 // more of this one (X: duoyuli_x).
@@ -1504,6 +1529,7 @@ final class AgentChatModel {
             setQueued(HerdrQueuedMessage.list(json?["queued"]))
             settings = HerdrAgentSettings(json?["settings"])
             phase = .ready
+            missSince = nil
             cache?.save(chat: raw, pane: paneID)
             return true
         } catch {

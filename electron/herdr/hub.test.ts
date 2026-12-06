@@ -261,6 +261,46 @@ describe('HerdrHub', () => {
         expect((both.currentSnapshot() as { panes: { pane_id: string }[] }).panes.map(p => p.pane_id)).toEqual(['w1:p1', 'hc:t1']);
     });
 
+    it("keeps a backend's panes through a read of it that failed for a moment while the other answered (herdr chat emptied out)", async () => {
+        vi.useFakeTimers();
+        const corePane = { pane_id: 'hc:t1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'claude', agent_status: 'idle' };
+        let fail: Error | null = null;
+        const core = {
+            client: { socket: __filename, sockets: () => [__filename], subscribe: vi.fn(() => () => {}) },
+            snapshot: vi.fn(async () => {
+                if (fail) throw fail;
+                return { workspaces: [], tabs: [], panes: [corePane], layouts: [] };
+            }),
+        };
+        const hub = new HerdrHub(fakeClient([pane('idle')]), core);
+        const ids = () => (hub.currentSnapshot() as { panes: { pane_id: string }[] }).panes.map(p => p.pane_id);
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ids()).toEqual(['w1:p1', 'hc:t1']);
+
+        // A read of herdr-core times out: its panes stay, from the last read.
+        fail = new Error('session.snapshot timed out');
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(ids()).toEqual(['w1:p1', 'hc:t1']);
+        fail = null;
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(ids()).toEqual(['w1:p1', 'hc:t1']);
+
+        // Failing on and on, it is gone after all.
+        fail = new Error('session.snapshot timed out');
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(ids()).toEqual(['w1:p1']);
+
+        // Refused is a stopped Herdr.app at once.
+        fail = null;
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(ids()).toEqual(['w1:p1', 'hc:t1']);
+        fail = new Error(`connect ECONNREFUSED ${__filename}`);
+        await vi.advanceTimersByTimeAsync(2_000);
+        hub.stop();
+        expect(ids()).toEqual(['w1:p1']);
+    });
+
     it('keeps quiet about herdr-core when Herdr.app is not installed either', async () => {
         vi.useFakeTimers();
         const missing = path.join(os.homedir(), '.config', 'herdr-missing', 'herdr.sock');

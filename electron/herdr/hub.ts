@@ -195,6 +195,14 @@ export class HerdrHub {
     private refreshing = false;
     /** When reads began failing while online with herdr's socket in place (OFFLINE_GRACE_MS). */
     private failingSince: number | null = null;
+    /**
+     * Each backend's last snapshot and when it was read. With the old herdr
+     * and herdr-core both up, one of them missing a read dropped all its
+     * panes from the merged snapshot until the next poll: an open chat
+     * asked for its pane in that moment, was told the pane was gone, and
+     * wiped its messages (the herdr chat emptied out at random).
+     */
+    private lastRead: { herdr?: { snap: Record<string, unknown>; at: number }; core?: { snap: ReturnType<typeof coreSnapshot>; at: number } } = {};
     /** A kick came while a refresh was out: its read may predate the change, so read again after it. */
     private kickedMidRefresh = false;
     private stopped = true;
@@ -334,7 +342,19 @@ export class HerdrHub {
             const stopped = () => this.stopped;
             if (old.snap) this.events.ensure(this.client, () => this.kick(), stopped);
             if (core?.snap && this.core) this.coreEvents.ensure(this.core.client, (event, params) => this.onEvent(event, params), stopped);
-            this.apply(mergeSnapshots(old.snap, core?.snap ?? null));
+            // The other one answered: a read that failed for a moment, its
+            // socket still there, keeps that backend's panes from its last
+            // read instead of dropping them for a poll.
+            const now = Date.now();
+            const held = <T>(r: { snap: T | null; missing?: boolean; refused?: boolean }, last: { snap: T; at: number } | undefined): T | null =>
+                r.snap ?? (!r.missing && !r.refused && last && now - last.at < OFFLINE_GRACE_MS ? last.snap : null);
+            const oldSnap = held(old, this.lastRead.herdr);
+            const coreSnap: ReturnType<typeof coreSnapshot> | null = core ? held<ReturnType<typeof coreSnapshot>>(core, this.lastRead.core) : null;
+            if (old.snap) this.lastRead.herdr = { snap: old.snap, at: now };
+            else if (!oldSnap) delete this.lastRead.herdr;
+            if (core?.snap) this.lastRead.core = { snap: core.snap, at: now };
+            else if (!coreSnap) delete this.lastRead.core;
+            this.apply(mergeSnapshots(oldSnap, coreSnap));
             this.schedulePoll(POLL_MS);
         } finally {
             this.refreshing = false;

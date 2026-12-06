@@ -71,6 +71,8 @@ final class HerdrFirstSendTests: XCTestCase {
         backend.error = nil
         backend.items = [FakeBackend.item("old1", "user", "earlier"), FakeBackend.item("old2", "assistant", "reply")]
         let model = AgentChatModel(paneID: "p1")
+        // The miss lasts past the grace a moment's miss is kept through.
+        model.missGrace = 0
         runs.append(Task { await model.run(backend) })
         await wait { model.items.count == 2 }
         XCTAssertEqual(model.items.count, 2)
@@ -81,5 +83,35 @@ final class HerdrFirstSendTests: XCTestCase {
         XCTAssertEqual(model.phase, .unavailable("no_agent_session"))
         XCTAssertTrue(model.items.isEmpty, "the first message of the new session shows alone")
         XCTAssertFalse(model.hasOlder)
+    }
+
+    /// The chat emptied out at random: a read the Mac answered with the
+    /// pane missing for a moment (its herdr read timed out) or no session
+    /// for a moment wiped every message.
+    func testAMomentsMissKeepsTheChat() async {
+        let backend = FakeBackend()
+        backend.error = nil
+        backend.items = [FakeBackend.item("u1", "user", "hello"), FakeBackend.item("a1", "assistant", "hi")]
+        let model = AgentChatModel(paneID: "p1")
+        runs.append(Task { await model.run(backend) })
+        await wait { model.items.count == 2 }
+        for code in ["pane_not_found", "no_agent_session", "transcript_not_found", "read_failed"] {
+            backend.error = code
+            model.nudge()
+            try? await Task.sleep(for: .milliseconds(1500))
+            XCTAssertEqual(model.items.map(\.id), ["u1", "a1"], "\(code) emptied the chat")
+            XCTAssertEqual(model.phase, .ready, code)
+            backend.error = nil
+            try? await Task.sleep(for: .milliseconds(1500))
+        }
+    }
+
+    func testOnlyALastingMissEmptiesTheChat() {
+        var since: Date?
+        let t0 = Date()
+        XCTAssertTrue(AgentChatModel.keepsThrough("no_agent_session", since: &since, now: t0, grace: 10))
+        XCTAssertTrue(AgentChatModel.keepsThrough("no_agent_session", since: &since, now: t0.addingTimeInterval(9), grace: 10))
+        XCTAssertFalse(AgentChatModel.keepsThrough("no_agent_session", since: &since, now: t0.addingTimeInterval(11), grace: 10))
+        XCTAssertTrue(AgentChatModel.keepsThrough("pane_not_found", since: &since, now: t0.addingTimeInterval(3600), grace: 10))
     }
 }

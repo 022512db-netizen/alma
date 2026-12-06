@@ -1286,6 +1286,20 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
 /** One agent pane's conversation: a page of history, older pages on demand,
  *  and live items from /ws/herdr/chat. */
+/** How long the computer may say a chat with messages has no conversation
+ *  before they go. Its herdr read can miss the pane for a moment, and the
+ *  agent's session can be unknown for a moment while herdr looks again; the
+ *  chat emptied out each time. An agent that quit for real still clears it,
+ *  a little later. */
+internal const val CHAT_MISS_GRACE_MS = 10_000L
+
+/** Whether a chat with messages keeps them through the error its latest
+ *  read got, such errors having begun at [since]. A reading error and a pane
+ *  the computer can't find say nothing about the session, so they never
+ *  empty it; the rest do once they outlast CHAT_MISS_GRACE_MS. */
+internal fun chatKeepsThrough(code: String, since: Long, now: Long): Boolean =
+    code == "read_failed" || code == "pane_not_found" || now - since < CHAT_MISS_GRACE_MS
+
 class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) {
     /** A send's words on their way from the composer to their bubble. */
     val flight = me.yetone.alma.design.SendFlight()
@@ -1335,6 +1349,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     var olderCount by mutableIntStateOf(0); private set
     /** The pane moved to another session: the next load starts over. */
     private var mustReplace = true
+    /** When the computer began saying, of a chat with messages on screen,
+     *  that it has none (CHAT_MISS_GRACE_MS); 0 while it hasn't. */
+    private var missSince = 0L
     /** The session the items are from, as the computer said. */
     var session by mutableStateOf<String?>(null); private set
     /** Every message sent in the session, oldest first, as the computer
@@ -1446,6 +1463,15 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             val json = r.json
             val code = json?.get("error")?.get("code")?.string
             if (code != null) {
+                // A chat with messages on screen keeps them through a miss
+                // that may be a moment's (chatKeepsThrough): emptied at
+                // once, the whole conversation vanished for a herdr read
+                // that timed out on the computer.
+                if (items.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    if (missSince == 0L) missSince = now
+                    if (chatKeepsThrough(code, missSince, now)) return true
+                }
                 // No conversation now (the agent quit, or a new one hasn't
                 // written yet): what comes next is another session's, not
                 // more of this one.
@@ -1510,6 +1536,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             applyQueued(HerdrQueuedMessage.list(json?.get("queued")))
             settings = HerdrAgentSettings.from(json?.get("settings"))
             phase = Phase.Ready
+            missSince = 0L
             json?.get("page")?.let { cache?.save(it, paneID) }
             return true
         } catch (e: CancellationException) {
