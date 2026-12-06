@@ -58,8 +58,13 @@ func TestOmpSlashCommands(t *testing.T) {
 			t.Errorf("omp's built-ins lack /%s", n)
 		}
 	}
-	if names["tree"] {
-		t.Error("omp's built-ins list /tree, which opens a full-screen view")
+	// /tree opens omp's full-screen view: listed, and answered on the
+	// pane's screen (Discord: SayaGoodBye).
+	if !names["tree"] {
+		t.Error("omp's built-ins lack /tree")
+	}
+	if !(ChatPane{Agent: "omp", SessionAgent: "pi"}).CommandShowsOnScreen("/tree") {
+		t.Error("omp's /tree isn't answered on the pane's screen")
 	}
 }
 
