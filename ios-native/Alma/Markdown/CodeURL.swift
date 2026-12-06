@@ -190,7 +190,11 @@ enum ThreadLink {
 
     static func open(_ url: URL) -> OpenURLAction.Result {
         guard let id = id(url) else { return .systemAction }
-        MainActor.assumeIsolated { AppDelegate.app?.open(threadId: id, push: true) }
+        // A light tap as the chat comes in, so the jump is felt (Discord: Been).
+        MainActor.assumeIsolated {
+            Haptics.impact(.light)
+            AppDelegate.app?.open(threadId: id, push: true)
+        }
         return .handled
     }
 }

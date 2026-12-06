@@ -143,7 +143,12 @@ class MainActivity : ComponentActivity() {
             // Back went to the list (Discord: Been).
             val uris = remember {
                 me.yetone.alma.support.SafeUriHandler(this) { link ->
-                    me.yetone.alma.support.threadLinkId(link)?.let { app.open(it, push = true); true } ?: false
+                    // A light tap as the chat comes in, so the jump is felt (Discord: Been).
+                    me.yetone.alma.support.threadLinkId(link)?.let {
+                        me.yetone.alma.support.Haptics.impact(me.yetone.alma.support.Haptics.Impact.Light)
+                        app.open(it, push = true)
+                        true
+                    } ?: false
                 }
             }
             // Settings → Appearance → Text Size, on top of the phone's own font size.
