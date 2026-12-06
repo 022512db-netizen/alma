@@ -200,6 +200,15 @@ export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
         defaultArgs: ['--experimental-acp'],
         installHint: 'npm install -g @google/gemini-cli',
     },
+    // Command Code (Langbase) serves ACP itself: `cmd acp`. Its other bin names
+    // are taken here, since `cmd` on Windows is cmd.exe. Sign-in is `cmd login`
+    // in a terminal; the ACP session reuses it (Discord: ndemonctur).
+    commandcode: {
+        packageName: 'command-code',
+        binName: 'commandcode',
+        defaultArgs: ['acp'],
+        installHint: 'npm install -g command-code',
+    },
     // Antigravity CLI (`agy`) — Google's successor to Gemini CLI for personal Google
     // accounts (Gemini CLI's "Sign in with Google" was retired for them in June 2026).
     // Before agy 1.5.1 had its own ACP server (`agy acp`, the preset since 0.4.1462)
