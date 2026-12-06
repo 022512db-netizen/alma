@@ -404,6 +404,9 @@ func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 		if !ok {
 			return nil, nil
 		}
+		if r.Same {
+			return obj("reply", r.Reply, "work", false, "same", true), nil
+		}
 		return obj("reply", r.Reply, "work", r.Work), nil
 	case "busyDispatchWords":
 		return strOrNil(a.BusyDispatchWords(ctx, sv(in, "userMessageId"), sv(in, "text"), sv(in, "sideReply"))), nil

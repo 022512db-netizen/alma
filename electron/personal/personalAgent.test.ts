@@ -795,6 +795,17 @@ describe('PersonalAgent', () => {
         expect(asked.prompt).toMatch(/我好困呀/);
         const work = setup({ smallText: async () => 'WORK\n好嘞，我另外查，查完跟你说' });
         expect(await work.agent.sideReply('帮我查下明天天气', '')).toEqual({ reply: '好嘞，我另外查，查完跟你说', work: true });
+        // Discord: xsw — "可以" started the turn, "提个 issue。" 8 s later asks for the same thing:
+        // SAME, so the turn in progress takes it and nothing runs it a second time.
+        let sameAsked = { system: '', prompt: '' };
+        const same = setup({
+            smallText: async (system: string, prompt: string) => {
+                sameAsked = { system, prompt };
+                return 'SAME\n在提了';
+            },
+        });
+        expect(await same.agent.sideReply('提个 issue。', 'assistant: 要不要我提个 issue？\nuser: 可以')).toEqual({ reply: '在提了', work: false, same: true });
+        expect(sameAsked.system).toMatch(/CHAT, WORK or SAME/);
         expect(await setup().agent.sideReply('x', '')).toBeNull();
         expect(await setup({ smallText: async () => 'Sure! Here is a plan' }).agent.sideReply('x', '')).toBeNull();
         // The tool model failing, the main conversation's model answers.

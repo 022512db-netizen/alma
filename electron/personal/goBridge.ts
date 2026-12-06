@@ -11,7 +11,7 @@
  * Nothing here ever writes state.json.
  */
 
-import { isBackgroundSource, normalizePersonalSettings, type InboundMessage, type PersonalSettings, type TriageDecision } from './policy';
+import { isBackgroundSource, normalizePersonalSettings, type InboundMessage, type PersonalSettings, type SideReply, type TriageDecision } from './policy';
 import { stopBrief, type HerdrTaskStop } from '../herdr/watch';
 import {
     PersonalError,
@@ -36,7 +36,7 @@ export interface PersonalAgentApi {
     contextFor(threadId: string, source: string | undefined): string | null;
     gate(toolName: string, input: unknown, ctx: { threadId?: string; source?: string }): Promise<string | null>;
     noteToolCall(ctx: { threadId?: string; source?: string; userMessageId?: string }): void;
-    sideReplyFor(userMessageId: string, text: string, context: string): Promise<{ reply: string; work: boolean } | null>;
+    sideReplyFor(userMessageId: string, text: string, context: string): Promise<SideReply | null>;
     dispatchWhileBusy(threadId: string, text: string, contextFile?: string | null, userMessageId?: string): Promise<BackgroundRun | null>;
     busyDispatchWords(userMessageId: string, text: string, side: { reply: string } | null): string | null | Promise<string | null>;
     herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null>;
@@ -221,7 +221,7 @@ export class GoPersonalAgent implements PersonalAgentApi {
         this.send({ op: 'noteToolCall', threadId: ctx.threadId ?? '', source: ctx.source ?? '', userMessageId: ctx.userMessageId ?? '' });
     }
 
-    sideReplyFor(userMessageId: string, text: string, context: string): Promise<{ reply: string; work: boolean } | null> {
+    sideReplyFor(userMessageId: string, text: string, context: string): Promise<SideReply | null> {
         return this.call({ op: 'sideReplyFor', userMessageId, text, context });
     }
 

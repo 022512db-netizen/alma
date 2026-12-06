@@ -23509,18 +23509,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
             );
         };
-        if (side && !side.work) {
+        if (side?.same) {
+            // It asks for what the turn in progress is already doing ("可以",
+            // then "提个 issue。"): a run of its own would do it a second time
+            // (Discord: xsw). That turn takes it below, as a steer, and sees it
+            // next to what it has already done.
+            await say(side.reply);
+            console.log(`[Personal] busy main conversation: same request as the turn in progress, folded into it`);
+        } else if (side && !side.work) {
             await say(side.reply);
             console.log(`[Personal] busy main conversation: answered on the side`);
             return;
         }
-        let contextFile: string | null = null;
-        try {
-            contextFile = writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId));
-        } catch {
-            /* context is a courtesy */
-        }
-        const run = await agent.dispatchWhileBusy(threadId, text, contextFile, savedId);
+        const run = side?.same ? null : await this.dispatchBusyRun(agent, threadId, savedId, text);
         if (run) {
             const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
             if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
@@ -23532,9 +23533,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
             return;
         }
-        // No run could start (budget, no model): the turn in progress takes it,
-        // or a turn of its own if that one has ended meanwhile — so it is the
-        // main conversation's to answer after all.
+        // No run (the same request as the turn in progress, or none could
+        // start: budget, no model): the turn in progress takes it, or a turn
+        // of its own if that one has ended meanwhile — so it is the main
+        // conversation's to answer after all.
         const back = databaseService.updateMessageMetadata(savedId, { personalBusy: false } as Record<string, unknown>);
         if (back) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(back));
         if (this.isGenerationActuallyLive(threadId)) {
@@ -23545,6 +23547,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
         const model = databaseService.getThreadById(threadId)?.model;
         if (model) await this.generateChatResponse(threadId, model, null, { source: 'steering-followup' });
+    }
+
+    private async dispatchBusyRun(agent: NonNullable<ReturnType<typeof getPersonalAgent>>, threadId: string, savedId: string, text: string) {
+        let contextFile: string | null = null;
+        try {
+            contextFile = writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId));
+        } catch {
+            /* context is a courtesy */
+        }
+        return agent.dispatchWhileBusy(threadId, text, contextFile, savedId);
     }
 
     /** Appends a message at the end of a thread's active path and tells the clients. */

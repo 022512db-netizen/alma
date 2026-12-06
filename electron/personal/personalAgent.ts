@@ -62,6 +62,7 @@ import {
     parseSideReply,
     parseTriage,
     sideReplyPrompt,
+    type SideReply,
     stringField,
     systemReminder,
 } from './policy';
@@ -891,6 +892,8 @@ export class PersonalAgent implements PersonalAgentApi {
             '',
             systemReminder(
                 "The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.",
+                // Discord: xsw — "可以", then "提个 issue。" 8 s later: the turn and this run each filed one.
+                'That turn is still running and does what its latest messages asked. If this message asks for the same thing (repeats or confirms a request made there), do not do it here: check whether it has already been done (an issue, a commit, a message that now exists) and report that instead of doing it a second time.',
                 // The conversation is a file the run reads for itself, never pasted
                 // in: pasted, the other work in it pollutes the run's context.
                 ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : [])
@@ -1225,13 +1228,13 @@ export class PersonalAgent implements PersonalAgentApi {
      * time: then nothing is said, rather than a stock line (the work's own
      * answer comes when it is done).
      */
-    async sideReply(text: string, context: string): Promise<{ reply: string; work: boolean } | null> {
+    async sideReply(text: string, context: string): Promise<SideReply | null> {
         const host = this.host;
         if (!host) return null;
         const { system, prompt } = sideReplyPrompt(text, context);
         const main = this.mainThreadId();
         const mainModel = (main && host.threadModel(main)) || host.defaultModel();
-        const ask = (model: string | undefined, ms: number): Promise<{ reply: string; work: boolean } | null> => {
+        const ask = (model: string | undefined, ms: number): Promise<SideReply | null> => {
             let timer: ReturnType<typeof setTimeout> | undefined;
             const late = new Promise<null>(resolve => {
                 timer = setTimeout(() => resolve(null), ms);
@@ -1270,7 +1273,7 @@ export class PersonalAgent implements PersonalAgentApi {
      * A message that is work (or that could not be judged, and so becomes a
      * run) is acked before anything is dispatched; chat is not.
      */
-    async sideReplyFor(userMessageId: string, text: string, context: string): Promise<{ reply: string; work: boolean } | null> {
+    async sideReplyFor(userMessageId: string, text: string, context: string): Promise<SideReply | null> {
         const side = await this.sideReply(text, context);
         if (!side || side.work) this.ack(userMessageId);
         return side;

@@ -146,8 +146,9 @@ func SideReplyPrompt(text, context string) (system, prompt string) {
 		"[Right now] You are in the middle of something else in this conversation (the conversation below shows what). The user just sent a new message. Answer it now, without tools, the way a person glances up from what they're doing — don't drop the other thing, and don't mention it unless they ask about it.",
 		"- If you can answer from what you know and the conversation (chat, feelings, an opinion, a quick fact, a question about what you are doing), just answer it.",
 		`- If it asks you to do something that needs tools or time (look something up, check, change, send, build, fix anything), react to what they actually said, the way a friend would, and say what you'll check — about this thing, in your own words. "是不是没上传啊？" → "有可能，我看下 TestFlight 那边"; "桌面端大概多久？" → "我看看构建跑到哪了". Never a stock line like "我另外去弄，弄完告诉你" or "I'll do this on the side". Do not pretend to have done it or guess the answer.`,
+		`- If it asks for, approves or repeats what you are already doing right now — the thing the latest messages above asked you to do, which this turn is acting on (you asked "要不要我提个 issue？", they said "可以", and now "提个 issue。") — it is the same request, not a new one: say in a few words that it is under way ("在提了"). Doing it a second time on the side would do it twice (Discord: xsw).`,
 		"",
-		"Output format: the first line is exactly CHAT or WORK (WORK only for the second case). Then, from the next line, your reply text as you would send it. Nothing else.",
+		"Output format: the first line is exactly CHAT, WORK or SAME (WORK only for the second case, SAME only for the third). Then, from the next line, your reply text as you would send it. Nothing else.",
 	}, "\n")
 	var p []string
 	if context != "" {
@@ -157,14 +158,16 @@ func SideReplyPrompt(text, context string) (system, prompt string) {
 	return system, strings.Join(p, "\n")
 }
 
-// SideReply is parseSideReply's answer.
+// SideReply is parseSideReply's answer. Same: the message asks for what the
+// turn in progress is already doing, so it goes to that turn, never a run.
 type SideReply struct {
 	Reply string
 	Work  bool
+	Same  bool
 }
 
 var (
-	sideReplyRE    = regexp.MustCompile(`(?is)^\s*\**\s*(CHAT|WORK)\b[\s*:：.-]*(.*)$`)
+	sideReplyRE    = regexp.MustCompile(`(?is)^\s*\**\s*(CHAT|WORK|SAME)\b[\s*:：.-]*(.*)$`)
 	sideQuoteStart = regexp.MustCompile(`^["“'「『]+`)
 	sideQuoteEnd   = regexp.MustCompile(`["”'」』]+$`)
 )
@@ -180,6 +183,9 @@ func ParseSideReply(out string) (SideReply, bool) {
 	reply = jsonx.TrimJS(reply)
 	if reply == "" || len(utf16.Encode([]rune(reply))) > 600 {
 		return SideReply{}, false
+	}
+	if strings.EqualFold(m[1], "SAME") {
+		return SideReply{Reply: reply, Same: true}, true
 	}
 	return SideReply{Reply: reply, Work: strings.EqualFold(m[1], "WORK")}, true
 }

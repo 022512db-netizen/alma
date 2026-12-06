@@ -877,7 +877,11 @@ func (a *Agent) DispatchWhileBusy(ctx context.Context, threadID, text, contextFi
 	if main == "" || threadID != main || ask == "" {
 		return nil
 	}
-	note := []string{"The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them."}
+	note := []string{
+		"The user sent this in the main conversation while you were busy with something else there, so it runs here on its own. Treat it as the user's request and answer it fully; your conclusion is posted back to them.",
+		// Discord: xsw — "可以", then "提个 issue。" 8 s later: the turn and this run each filed one.
+		"That turn is still running and does what its latest messages asked. If this message asks for the same thing (repeats or confirms a request made there), do not do it here: check whether it has already been done (an issue, a commit, a message that now exists) and report that instead of doing it a second time.",
+	}
 	if contextFile != "" {
 		note = append(note, "", ConversationFileNote(contextFile, "The main conversation so far"))
 	}
