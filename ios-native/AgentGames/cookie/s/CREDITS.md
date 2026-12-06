@@ -24,11 +24,12 @@ their end, so they repeat without a seam.
 | 660866 | Chocolate Crumble and Snapping / Cutting ( Moderately thick and hard dark chocolate ).wav | Finnssound | https://freesound.org/people/Finnssound/sounds/660866/ | CC0 | snap03 (18.320 s), snap04 (19.393 s) |
 | 687282 | Pretzel snaps (food).m4a | ForSoundDesign | https://freesound.org/people/ForSoundDesign/sounds/687282/ | CC0 | crack01 (15.142 s), crack02 (7.423 s), crack03 (2.276 s) |
 | 802590 | Shells Moving - Falling into a Teacup | JelloApocalypse | https://freesound.org/people/JelloApocalypse/sounds/802590/ | CC0 | drop01 (2.129 s), drop02 (3.145 s), drop03 (6.221 s), drop04 (1.551 s) |
+| 707334 | Skittles hitting ceramic bowl, slowly.wav | mht23SD | https://freesound.org/people/mht23SD/sounds/707334/ | CC0 | dish01 (0.647 s), dish02 (4.485 s), dish03 (0.513 s) |
 | 634132 | Various Soup Plate Hits | Erbsland-Music | https://freesound.org/people/Erbsland-Music/sounds/634132/ | CC0 | drop05 (3.002 s) |
 | 624746 | Stirring cereal with spoon.m4a | MinnyMelody | https://freesound.org/people/MinnyMelody/sounds/624746/ | CC0 | scrape01 (0.637 s), scrape02 (5.970 s) |
 | 634130 | Stir Rock Candy in Glass | Erbsland-Music | https://freesound.org/people/Erbsland-Music/sounds/634130/ | CC0 | scrape03 (8.002 s) |
 | 501736 | baking sheet lay down.WAV | cupido-1 | https://freesound.org/people/cupido-1/sounds/501736/ | CC0 | tap01 (3.916 s), tap02 (8.681 s) |
-| 873911 | Putting item on counter | cb9382 | https://freesound.org/people/cb9382/sounds/873911/ | CC0 | place (0.566 s) |
+| 873911 | Putting item on counter | cb9382 | https://freesound.org/people/cb9382/sounds/873911/ | CC0 | place01 (0.566 s) |
 | 459552 | Mac&cheese.wav | wmaresco | https://freesound.org/people/wmaresco/sounds/459552/ | CC0 | stir (loop, 51.0 s) |
 | 730089 | Simmer | TravieDoodle | https://freesound.org/people/TravieDoodle/sounds/730089/ | CC0 | simmer (loop, 2.0 s) |
 | 637004 | Liquid, Mud, Organic, viscous,Squishy, gloopy, low frecuency.wav | julianmateo_ | https://freesound.org/people/julianmateo_/sounds/637004/ | CC0 | pour (loop, 30.0 s) |
@@ -39,6 +40,7 @@ their end, so they repeat without a seam.
 - **660866**: a dark chocolate bar about 1 cm thick, snapped and cut.
 - **687282**: pretzels snapped. Stands in for a firm biscuit cracking.
 - **802590**: empty pistachio shells dropped into a ceramic teacup. Stands in for chocolate chips dropped into a dish.
+- **707334**: Skittles poured slowly into a ceramic bowl, one at a time. Stands in for one chocolate chip landing in the dish.
 - **634132**: a ceramic soup plate tapped lightly.
 - **624746**: dry crispy cereal stirred with a spoon in a ceramic bowl. Stands in for scraping chips.
 - **634130**: rock candy stirred in a glass container.

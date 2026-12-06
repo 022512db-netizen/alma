@@ -88,7 +88,7 @@ const spr = (kind, i) => I[SPR[kind || 'chip'] + String(i).padStart(2,'0')];
 const buzz = ms => { if (post) post({t: 'haptic', ms}); else try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 
 // ---- sound: CC0 recordings, played with Web Audio ----
-const SOUNDS = {snap: 4, crack: 3, drop: 5, scrape: 3, tap: 2, place: 1, stir: 0, simmer: 0, pour: 0};  // 0: one looping file
+const SOUNDS = {snap: 4, crack: 3, drop: 5, dish: 3, scrape: 3, tap: 2, place: 1, stir: 0, simmer: 0, pour: 0};  // 0: one looping file
 let AC = null; const BUF = {}, LOOPS = {};
 function audio() {
   if (AC) { if (AC.state === 'suspended' && !document.hidden) AC.resume().catch(() => {}); return AC; }
@@ -606,7 +606,7 @@ function frame(now) {
   flying = flying.filter(f => {
     f.t += dt/.42; const t = easeInOut(Math.min(1, f.t));
     f.x = f.x0 + (f.x1 - f.x0)*t; f.y = f.y0 + (f.y1 - f.y0)*t - Math.sin(t*Math.PI)*36; f.r = f.r0 + (f.r1 - f.r0)*t - (cookie ? cookie.rot : 0); f.s = f.s0 + (1 - f.s0)*t + Math.sin(t*Math.PI)*.08;
-    if (f.t >= 1) { const v = f.kind === 'chip' ? 1 : .5; dishPile.push(f.spot); save.dish += v; save.total += v; if (cookie) cookie.got = (cookie.got || 0) + v; persist(); buzz(8); play('drop', .75); ui(); return false; }
+    if (f.t >= 1) { const v = f.kind === 'chip' ? 1 : .5; dishPile.push(f.spot); save.dish += v; save.total += v; if (cookie) cookie.got = (cookie.got || 0) + v; persist(); buzz(8); play('dish', .6); ui(); return false; }
     return true;
   });
   if (mode !== 'pick' && mode !== 'box' && mode !== 'choose') {
