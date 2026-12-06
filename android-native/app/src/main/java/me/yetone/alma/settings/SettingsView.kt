@@ -404,6 +404,10 @@ private fun SettingsRoot(
             IosSection(header = "About") {
                 VersionRow()
                 UpdateRow()
+                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Download updates on Wi-Fi", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(AppUpdate.autoDownload, { AppUpdate.autoDownload = it })
+                }
                 Labeled("Models available", "${app.models.size}")
                 IosRow(onClick = { push(SettingsPage.LOG) }, separator = false) {
                     T("Connection log", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)

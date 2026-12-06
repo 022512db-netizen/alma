@@ -16,6 +16,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -282,12 +283,35 @@ object AppUpdate {
 
     // MARK: - Download
 
-    /** Downloads [available] in the background, but only on an unmetered network; a tap downloads on any. */
+    private const val NO_AUTO_DOWNLOAD = "update.noAutoDownload"
+    private val autoDownloadState by lazy { mutableStateOf(!Defaults.bool(NO_AUTO_DOWNLOAD)) }
+
+    /**
+     * Settings → About: fetch a new version in the background on Wi-Fi. On
+     * unless turned off; off, nothing downloads until the update is tapped
+     * (Discord: xsw).
+     */
+    var autoDownload: Boolean
+        get() = autoDownloadState.value
+        set(value) {
+            autoDownloadState.value = value
+            Defaults.set(NO_AUTO_DOWNLOAD, !value)
+            if (!value && !installAfterDownload) download?.cancel() else prefetch()
+        }
+
+    /**
+     * Downloads [available] in the background, but only over Wi-Fi or
+     * Ethernet that isn't metered; a tap downloads on any. Not "any unmetered
+     * network": an unlimited 5G plan reports itself unmetered, and that
+     * still spent mobile data (Discord: xsw).
+     */
     private fun prefetch() {
         val r = available ?: return
-        if (ready || failed || !r.isApk) return
-        val cm = Platform.context.getSystemService(ConnectivityManager::class.java)
-        if (cm?.isActiveNetworkMetered != false) return
+        if (!autoDownload || ready || failed || !r.isApk) return
+        val cm = Platform.context.getSystemService(ConnectivityManager::class.java) ?: return
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return
+        val local = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        if (!local || caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || cm.isActiveNetworkMetered) return
         startDownload(r, installAfter = false)
     }
 
