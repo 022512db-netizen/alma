@@ -121,7 +121,10 @@ func menuItem(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg ui
 // menuSeparator is -mx-1 my-1 h-px. Its 3.25 top margin collapses with
 // the preceding item's mb-0.5 (1.625), so only the difference is added.
 func menuSeparator(c *ui.Context, p *theme.Palette) {
-	ui.Box(c).Height(1).Margin(3, -4, 3, -4).Background(lineSoft(p)) // --line-2
+	// The theme's own border, as the message and composer menus draw it: a
+	// fixed --line-2 grey sank into the popover of a themed palette and the
+	// thread menu's rules read darker than every other menu's (Discord: Xylo).
+	ui.Box(c).Height(1).Margin(3, -4, 3, -4).Background(p.Border)
 }
 
 // ---- sidebar row context menu ----

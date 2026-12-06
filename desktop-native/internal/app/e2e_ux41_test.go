@@ -63,6 +63,10 @@ func TestE2EUx41TurnIntoProject(t *testing.T) {
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	pjSettle(p, t, tt, 400*time.Millisecond)
 	shot(t, tt, "ux41-1-menu")
+	if err := tt.Click("More"); err != nil { // the rarely used items sit in More
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 300*time.Millisecond)
 	if err := tt.Click("Turn into project"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +86,9 @@ func TestE2EUx41TurnIntoProject(t *testing.T) {
 	r, _ = tt.Find("Pixel garden")
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	pjSettle(p, t, tt, 400*time.Millisecond)
+	if tt.Click("More") == nil {
+		pjSettle(p, t, tt, 300*time.Millisecond)
+	}
 	if _, ok := tt.Find("Turn into project"); ok {
 		t.Fatal("still offered once it is a project")
 	}

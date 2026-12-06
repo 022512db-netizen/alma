@@ -282,7 +282,11 @@ func TestE2ELeadAlma(t *testing.T) {
 
 		// Hand off… from the sidebar's menu.
 		leadE2EClickAt(t, tt, "Release notes", func(r ui.Rect) bool { return r.X < 266 }, true) // the sidebar row
-		until("the menu", func() bool { return tt.HasText("Hand off…") && tt.HasText("Lead mode") })
+		until("the menu", func() bool { return tt.HasText("More") })
+		if err := tt.Click("More"); err != nil { // Hand off… and Lead mode sit in the menu's More
+			t.Fatal(err)
+		}
+		until("More", func() bool { return tt.HasText("Hand off…") && tt.HasText("Lead mode") })
 		x.shot("lead-alma-menu-" + scheme)
 		if err := tt.Click("Hand off…"); err != nil {
 			t.Fatal(err)
@@ -373,6 +377,9 @@ func TestE2ELeadHerdr(t *testing.T) {
 			if row.W > 0 {
 				tt.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
 				e.idle(500 * time.Millisecond)
+				if tt.Click("More") == nil {
+					e.idle(500 * time.Millisecond)
+				}
 			}
 			if tt.HasText("Hand off…") {
 				if !tt.HasText("Lead mode") {

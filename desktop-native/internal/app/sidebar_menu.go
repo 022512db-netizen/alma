@@ -176,10 +176,6 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			}
 			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy"))            // ux37_copy_thread.go
 			sub("export", apIDownload, i18n.T("sidebar.contextMenu.export", "Export")) // ex_thread_export.go
-			if !sbIsCron(t) && item("share", luShare2, p.Foreground, i18n.T("sidebar.contextMenu.shareAsImage", "Share as image…"), p.Foreground) {
-				a.ux46Share(t) // ux46_share_item.go
-				close()
-			}
 			if !a.qwQuickChat() {
 				on := a.unread[t.ID]
 				if item("unread", luMailDot, p.Foreground, ux36Label(on, 1), p.Foreground) { // ux36_mark_unread.go
@@ -203,37 +199,6 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
-			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
-				a.ux23RegenTitle(t.ID) // ux23_title.go
-				close()
-			}
-			if !sbIsCron(t) {
-				check := func(key string, icon *ui.SVG, label string, on bool) bool {
-					b := sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
-						if on {
-							ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0)
-						}
-					})
-					a.ux20MenuItemFocus(b, key, &first)
-					if b.Hovered() && s.subOpen != "" {
-						s.subOpen = ""
-					}
-					return b.Clicked() && open
-				}
-				a.leadThreadMenuItems(c, p, t, item, check, close) // lead_ui.go: Hand off…, Lead mode
-			}
-			if a.sb.teamHosting && !sbIsCron(t) {
-				shared := sbThreadMeta(t).TeamShared
-				on := shared != nil && shared != false
-				label := i18n.T("sidebar.contextMenu.shareWithTeam", "Share with team")
-				if on {
-					label = i18n.T("sidebar.contextMenu.stopSharingWithTeam", "Stop sharing with team")
-				}
-				if item("team", sbIUsers, p.Foreground, label, p.Foreground) {
-					a.sbShareWithTeam(t.ID, !on)
-					close()
-				}
-			}
 			favIcon, favFg := luStar, p.Foreground
 			favLabel := i18n.T("sidebar.contextMenu.favorite", "Add to Favorites")
 			if t.IsFavorited {
@@ -244,20 +209,11 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.sbToggleFavorite(t.ID)
 				close()
 			}
-			if !gtd && t.IsFavorited {
-				ic, fg := luStar, p.MutedForeground
-				label := i18n.T("sidebar.contextMenu.pinFavorite", "Add to Project Card")
-				if t.IsFavoritePinned {
-					ic, fg = sbIStarFill, sbAmber
-					label = i18n.T("sidebar.contextMenu.unpinFavorite", "Remove from Project Card")
-				}
-				if item("pinfav", ic, fg, label, p.Foreground) {
-					a.sbToggleFavoritePin(t.ID)
-					close()
-				}
-			}
 			if !sbIsCron(t) {
 				sub("snooze", sbIClock, i18n.T("sidebar.snooze.menu", "Snooze")) // ux28_snooze.go
+			}
+			if a.sbMoreCount(c, p, t) > 0 {
+				sub("more", luEllipsis, i18n.T("chat.messageMenu.more", "More")) // the rarely used rest
 			}
 			if proj {
 				pinned := t.SidebarPinSlot != nil
@@ -307,42 +263,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
-			if lbl, ok := a.ux45Label(t); ok {
-				if item("autosettle", sbIClock, p.Foreground, lbl, p.Foreground) { // ux25_autosettle.go
-					a.ux45Toggle(t)
-					close()
-				}
-			}
 			if a.mvOffer(t) {
 				sub("move", luFolderInput, mvLabel()) // sidebar_move.go
-			}
-			if a.ux41Offer(t) && !a.generating[t.ID] {
-				if item("toproj", luFolderPlus, p.Foreground, i18n.T("sidebar.contextMenu.turnIntoProject", "Turn into project"), p.Foreground) { // ux39_project_scope.go
-					a.ux41Turn(t)
-					close()
-				}
-			}
-			if ws := a.ux44Project(t); ws != "" {
-				if item("card", sbIIdCard, p.Foreground, i18n.T("projectCard.open", "Project card"), p.Foreground) { // ux39_project_scope.go
-					a.pjOpenProjectCard(ws)
-					close()
-				}
-			}
-			if lbl, ok := a.ux39MenuLabel(t); ok {
-				if item("scope", luFolderTree, p.Foreground, lbl, p.Foreground) { // ux39_project_scope.go
-					a.ux39Toggle(t)
-					close()
-				}
 			}
 			if a.ux47Offer(t) {
 				if item("discard-draft", luX, p.Foreground, i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), p.Foreground) { // ux47_discard_draft.go
 					a.ux47Discard(t.ID)
-					close()
-				}
-			}
-			if !proj && !ux38Archived(t) {
-				if item("show-in-project", luTarget, p.Foreground, sbShowInProjectLabel(), p.Foreground) { // sb_reveal.go
-					a.sbReveal(t.ID, true)
 					close()
 				}
 			}
@@ -411,6 +337,16 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			a.ux28SubMenu(c, p, t, fs, close)
 		case "ppast":
 			a.persPastSub(c, p, fs, close) // d6_persona.go
+		case "more":
+			a.sbMoreItems(c, p, t, func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
+				return fs(sbMenuItem(c, p, key, icon, iconFg, label, fg, nil)).Clicked()
+			}, func(key string, icon *ui.SVG, label string, on bool) bool {
+				return fs(sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
+					if on {
+						ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+					}
+				})).Clicked()
+			}, close)
 		case "copy":
 			a.ux37SubMenu(c, p, t, fs, close)
 		case "export":

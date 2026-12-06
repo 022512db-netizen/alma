@@ -66,6 +66,10 @@ func TestE2EUx44ProjectCard(t *testing.T) {
 	}
 	menu("Lantern wiring")
 	shot(t, tt, "ux44-1-menu")
+	if err := tt.Click("More"); err != nil { // the rarely used items sit in More
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 300*time.Millisecond)
 	if err := tt.Click("Project card"); err != nil {
 		t.Fatal(err)
 	}

@@ -52,6 +52,10 @@ func TestE2EUx46ShareItem(t *testing.T) {
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	pjSettle(p, t, tt, 400*time.Millisecond)
 	shot(t, tt, "ux46-1-menu")
+	if err := tt.Click("More"); err != nil { // the rarely used items sit in More
+		t.Fatal(err)
+	}
+	pjSettle(p, t, tt, 300*time.Millisecond)
 	if err := tt.Click("Share as image…"); err != nil {
 		t.Fatal(err)
 	}
