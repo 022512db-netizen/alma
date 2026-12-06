@@ -278,7 +278,7 @@ struct ComposerView: View {
             .accessibilityElement()
             .accessibilityLabel("Dictate")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(startTapDictation)
+            .accessibilityAction { startTapDictation() }
             .accessibilityIdentifier("composerMic")
     }
     private var sendSize: CGFloat { pieces ? Self.pieceSize : tools ? ComposerTools.sendSize : 36 }
