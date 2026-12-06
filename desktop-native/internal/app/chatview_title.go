@@ -246,6 +246,7 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 	}
 	n, incognito, ws = a.mrMetaDip(c, row, n, incognito, ws) // mr_title.go: the identity settle, with its blur
 	row.Children(func() {
+		a.cvMarks(c, p) // sb_marks.go: the chat's star (and pin)
 		if incognito {
 			eye := ui.Box(c).Size(12, 12).Margin(0.5, 0, 0, 0).Children(func() {
 				ui.Icon(c, cviEyeOff).Size(12, 12).TextColor(p.Primary)

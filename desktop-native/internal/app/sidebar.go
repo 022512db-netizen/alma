@@ -263,7 +263,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		row.Children(func() {})
 		return
 	}
-	delClicked, foldClicked := false, false
+	delClicked, foldClicked, starClicked := false, false, false
 	row.Children(func() {
 		titleLine := func() {
 			// lead_nest.go: a lead folds its threads
@@ -272,8 +272,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			var marks []sbInk // the torch lights the row's icons with its title
 			var lit *sbLit
 			if t.IsFavorited {
-				ink := sbAmber.Alpha(0.5)
-				marks = append(marks, sbInk{ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink})
+				var star sbInk
+				star, starClicked = a.sbStarMark(c, id, 13) // sb_marks.go: a click unfavourites
+				marks = append(marks, star)
 			}
 			if t.IsIncognito {
 				marks = append(marks, sbInk{ui.Icon(c, luEye).Size(12, 12).TextColor(p.MutedForeground).Shrink(0), p.MutedForeground})
@@ -345,7 +346,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 14)
 		}
 	})
-	if delClicked || foldClicked || renaming {
+	if delClicked || foldClicked || starClicked || renaming {
 		return
 	}
 	if row.RightClicked() {

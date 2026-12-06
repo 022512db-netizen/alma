@@ -884,13 +884,14 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
+	unpinned := false
 	row.Children(func() {
-		pinInk := p.MutedForeground.Alpha(0.8)
-		pin := ui.Icon(c, sbIPin).Size(12, 12).TextColor(pinInk).Shrink(0)
+		var pin sbInk // sb_marks.go: a click unpins
+		pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
 		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
 			FontWeight(sbRowWeight(active)).TextColor(fg)
 		lit := a.sbLamp(c, p, row, tt, id, fg, active) // sidebar_lamp.go: the pin and the pen take the light too
-		lit.lightAll(sbInk{pin, pinInk})
+		lit.lightAll(pin)
 		a.gwcRedact(tt, fg, gwcBar)
 		lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		if a.generating[id] {
@@ -900,6 +901,10 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 				FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
 		}
 	})
+	if unpinned {
+		a.sbSetPin(id, 0)
+		return
+	}
 	if row.Clicked() && !active && !a.ux21Shifted(c, row, nil, id) {
 		a.ux21OpenRow(id)
 	}
@@ -1400,7 +1405,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
 	fg = fadeColor(row, fgKey{}, fg, 200*time.Millisecond)
-	delClicked := false
+	delClicked, starClicked := false, false
 	x := a.sbExtraOf(id)
 	show := hovered || menuOpen || a.armedDelete == id
 	split := !a.generating[id] && a.sbInSplit(id)
@@ -1426,8 +1431,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			ui.Row(c).Gap(w3Num(6, 4.875)).AlignItems(ui.Center).Children(func() {
 				var star sbInk
 				if t.IsFavorited {
-					ink := sbAmber.Alpha(0.5)
-					star = sbInk{ui.Icon(c, sbIStarFill).Size(13, 13).TextColor(ink).Shrink(0), ink} // the Button's [&_svg]:size-4
+					star, starClicked = a.sbStarMark(c, id, 13) // sb_marks.go: a click unfavourites
 				}
 				var lit *sbLit // the torch lights the row's icons with its title
 				if renaming {
@@ -1490,7 +1494,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			})
 		}
 	})
-	if delClicked || renaming {
+	if delClicked || starClicked || renaming {
 		return
 	}
 	if row.RightClicked() {
