@@ -48,12 +48,16 @@ func k2Base(entry string) string { return path.Base(strings.TrimSuffix(entry, "/
 var k2VendorTools = []k2VendorTool{
 	{
 		name: "bun", version: "1.3.14", script: "download-bun.ts", varName: "BUN_VERSION", stamp: true,
+		// Linux and Windows x64 take bun's baseline build: the default one
+		// needs AVX2 and dies with SIGILL on CPUs without it (Celeron,
+		// Atom, some VMs), taking every alma CLI command with it (Discord:
+		// Taichi94). Every Intel Mac macOS 13 runs on has AVX2.
 		assets: map[string]k2Asset{
 			"darwin-arm64": {"https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-darwin-aarch64.zip", "d8b96221828ad6f97ac7ac0ab7e95872341af763001e8803e8267652c2652620"},
 			"darwin-x64":   {"https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-darwin-x64.zip", "4183df3374623e5bab315c547cfa0974533cd457d86b73b639f7a87974cd6633"},
-			"linux-x64":    {"https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64.zip", "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f"},
+			"linux-x64":    {"https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64-baseline.zip", "a063908ae08b7852ca10939bbdc6ceed3ddabce8fb9402dce83d65d73b36e6c7"},
 			"linux-arm64":  {"https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-aarch64.zip", "a27ffb63a8310375836e0d6f668ae17fa8d8d18b88c37c821c65331973a19a3b"},
-			"win32-x64":    {"https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64.zip", "0a0620930b6675d7ba440e81f4e0e00d3cfbe096c4b140d3fff02205e9e18922"},
+			"win32-x64":    {"https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64-baseline.zip", "538f9c846355d9e847b2671bc00c47da4229a0befb24df3282b739770f3b475f"},
 		},
 		// bun-<platform>/bun(.exe): only the binary.
 		keep: func(entry, _ string) string {

@@ -16,6 +16,12 @@ interface BunBinary {
     arch: string;
     url: string;
     filename: string;
+    /**
+     * 'baseline' for Linux and Windows x64: bun's default x64 build needs
+     * AVX2 and dies with SIGILL on CPUs without it (Celeron, Atom, some VMs),
+     * taking every alma CLI command with it (Discord: Taichi94).
+     */
+    variant?: 'baseline';
 }
 
 const BINARIES: BunBinary[] = [
@@ -34,7 +40,8 @@ const BINARIES: BunBinary[] = [
     {
         platform: 'linux',
         arch: 'x64',
-        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip`,
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64-baseline.zip`,
+        variant: 'baseline',
         filename: 'bun',
     },
     {
@@ -46,7 +53,8 @@ const BINARIES: BunBinary[] = [
     {
         platform: 'win32',
         arch: 'x64',
-        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-windows-x64.zip`,
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-windows-x64-baseline.zip`,
+        variant: 'baseline',
         filename: 'bun.exe',
     },
 ];
@@ -105,10 +113,12 @@ async function downloadBunBinary(binary: BunBinary): Promise<void> {
     const zipPath = path.join(platformDir, 'bun.zip');
     const versionStampPath = path.join(platformDir, '.version');
 
-    // Skip only if the existing binary matches the pinned version
+    const stamp = binary.variant ? `${BUN_VERSION}-${binary.variant}` : BUN_VERSION;
+
+    // Skip only if the existing binary matches the pinned version and build
     if (fs.existsSync(binaryPath)) {
         const stampedVersion = fs.existsSync(versionStampPath) ? fs.readFileSync(versionStampPath, 'utf8').trim() : null;
-        if (stampedVersion === BUN_VERSION) {
+        if (stampedVersion === stamp) {
             console.log(`✓ ${binary.filename} v${BUN_VERSION} already exists`);
             return;
         }
@@ -161,7 +171,7 @@ async function downloadBunBinary(binary: BunBinary): Promise<void> {
     // Clean up zip
     fs.unlinkSync(zipPath);
 
-    fs.writeFileSync(versionStampPath, `${BUN_VERSION}\n`);
+    fs.writeFileSync(versionStampPath, `${stamp}\n`);
 
     console.log(`✓ ${binary.filename} v${BUN_VERSION} downloaded and extracted`);
 }

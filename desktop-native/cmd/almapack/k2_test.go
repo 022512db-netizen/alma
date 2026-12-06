@@ -35,6 +35,8 @@ func TestK2VendorKeep(t *testing.T) {
 	}{
 		{"bun", "bun-darwin-aarch64/bun", "darwin-arm64", "bun"},
 		{"bun", "bun-windows-x64/bun.exe", "win32-x64", "bun.exe"},
+		{"bun", "bun-windows-x64-baseline/bun.exe", "win32-x64", "bun.exe"},
+		{"bun", "bun-linux-x64-baseline/bun", "linux-x64", "bun"},
 		{"bun", "bun-darwin-aarch64/LICENSE", "darwin-arm64", ""},
 		{"bun", "bun", "darwin-arm64", ""}, // not in the archive's folder
 		{"uv", "uv-aarch64-apple-darwin/uv", "darwin-arm64", "uv"},
@@ -51,6 +53,13 @@ func TestK2VendorKeep(t *testing.T) {
 	for _, c := range cases {
 		if got := k2Tool(t, c.tool).keep(c.entry, c.platform); got != c.want {
 			t.Errorf("%s keep(%q, %s) = %q, want %q", c.tool, c.entry, c.platform, got, c.want)
+		}
+	}
+	// Linux and Windows x64 take bun's baseline build, which runs without
+	// AVX2 (Discord: Taichi94).
+	for _, plat := range []string{"linux-x64", "win32-x64"} {
+		if u := k2Tool(t, "bun").assets[plat].url; !strings.Contains(u, "-x64-baseline.zip") {
+			t.Errorf("bun %s: %s is not the baseline build", plat, u)
 		}
 	}
 	// Every tool has the five platforms origin ships, with full pins.
