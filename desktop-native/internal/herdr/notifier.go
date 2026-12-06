@@ -224,6 +224,20 @@ type Alert struct {
 	Path string
 }
 
+// doneSettle is how long a pane must stay done before it is told as
+// finished; a variable so tests can shorten it.
+var doneSettle = 2500 * time.Millisecond
+
+// stillStatus tells whether pane id in s is still status.
+func stillStatus(s Snapshot, id string, status AgentStatus) bool {
+	for _, p := range s.Panes {
+		if p.ID == id {
+			return p.AgentStatus == status
+		}
+	}
+	return false
+}
+
 func fetchLastWords(b *Backend, paneID string) string {
 	// The transcript lands a moment after the status turns.
 	time.Sleep(700 * time.Millisecond)
@@ -342,7 +356,20 @@ func (n *Notifier) watch(hostID string, store *Store) func() {
 				tone = "attention"
 			}
 			go func(p Pane) {
+				// A turn's done only once it stays done: between two tool
+				// calls an agent can read as done for a moment and go back
+				// to working, and the toast and its chime came mid-turn
+				// (Discord: edc). Asking is told at once, if still asked.
+				if p.AgentStatus == StatusDone {
+					time.Sleep(doneSettle)
+				}
+				if !stillStatus(store.State().Snapshot, p.ID, p.AgentStatus) {
+					return
+				}
 				said := fetchLastWords(store.Backend, p.ID)
+				if !stillStatus(store.State().Snapshot, p.ID, p.AgentStatus) {
+					return
+				}
 				a := Alert{
 					Key: hostID + ":" + p.ID + ":" + string(p.AgentStatus), Title: words.Title, Subtitle: words.Subtitle,
 					Body: words.Status, CTA: i18n.T("herdr.notify.open", "Open"), Path: PaneRoute(hostID, p.ID),
