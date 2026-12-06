@@ -122,6 +122,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIUserInterfaceStyle: Automatic
+        # ProMotion: without this key an iPhone caps the app's own
+        # animations (display links, Core Animation) at 60 Hz; the system
+        # still lowers the rate when nothing moves.
+        CADisableMinimumFrameDurationOnPhone: true
         # A mouse or trackpad on the iPad reports as one (pointer touches,
         # buttons, wheel), not as a finger: the Mac screen uses it as the
         # Mac's mouse.
