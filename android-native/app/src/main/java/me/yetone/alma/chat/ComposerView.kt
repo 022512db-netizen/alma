@@ -214,6 +214,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val softKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     var text by remember { mutableStateOf("") }
     /** The bar's width as last laid out, in dp: wide enough to measure against. */
@@ -334,7 +335,16 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     LaunchedEffect(Unit) { me.yetone.alma.artifacts.Dictation.prewarm() }
     // Cleared field: what is typed next is typed.
     LaunchedEffect(text.isBlank()) { if (text.isBlank()) heldWords = false }
-    val holdAvailable = personalChat && model.editing == null
+    // Holding the empty field talks in every conversation, keyboard up or
+    // not, as on iOS: only Alma's own had it, so a thread's empty field had
+    // no way to talk and its long press brought up Autofill (Discord:
+    // tangcuyu). Not with TalkBack, for an edit, or while a reply runs that
+    // a send would not steer.
+    val touchExploring = remember(context) {
+        (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)
+            ?.isTouchExplorationEnabled == true
+    }
+    val holdAvailable = !touchExploring && model.editing == null && !tapDictating && !(model.isGenerating && !personalChat)
     // Words typed: the field's long press is the text's, and talking is
     // the mic at the field's end (iOS's micShown).
     val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
@@ -1288,14 +1298,17 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                     maxLines = 6,
                 )
                 }
-                // The resting, empty field is the hold-to-talk button; with
-                // the keyboard up or words in it, the text owns its touches —
-                // a long press selects, never talks (Discord: tangcuyu); the
-                // microphone button talks then.
-                if ((hold != null && holdByZone) || (hold == null && holdAvailable && !focused && text.isEmpty())) {
+                // The empty field is the hold-to-talk button, keyboard up or
+                // not (iOS's FocusedFieldHold); with words in it, the text
+                // owns its touches — a long press selects, never talks
+                // (Discord: tangcuyu), and the mic at its end talks then.
+                if ((hold != null && holdByZone) || (hold == null && holdAvailable && text.isEmpty())) {
                     Box(
                         Modifier.matchParentSize().holdToTalkZone(
-                            onTap = { runCatching { focusRequester.requestFocus() } },
+                            onTap = {
+                                runCatching { focusRequester.requestFocus() }
+                                softKeyboard?.show() // focused already, the keyboard may be down
+                            },
                             onBegin = { beginHold(byZone = true) },
                             onMove = ::aimHold,
                             onRelease = ::endHold,
