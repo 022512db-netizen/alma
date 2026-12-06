@@ -15,6 +15,10 @@ import {
     screenCaptureWouldPrompt,
     shouldAutoStartActivityRecorder,
     upgradeSensitiveApps,
+    capturePace,
+    DEEP_IDLE_MS,
+    NO_POWER_LIMITS,
+    parsePmset,
 } from './activityRecorderPolicy';
 
 describe('isWaylandSession', () => {
@@ -177,5 +181,30 @@ describe('prebuiltSwiftHelper', () => {
         expect(prebuiltSwiftHelper(res, 'alma-ocr', 'SRC')).toBe(bin);
         expect(prebuiltSwiftHelper(undefined, 'alma-ocr', 'SRC')).toBeNull();
         fs.rmSync(res, { recursive: true, force: true });
+    });
+});
+
+describe('power pacing (Discord: Xmegz)', () => {
+    it('reads pmset', () => {
+        const batt = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234)\t81%; discharging;";
+        const ac = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1234)\t100%; charged;";
+        expect(parsePmset(batt, ' sleep 1\n lowpowermode         0\n', 'Note: No thermal warning level has been recorded')).toEqual({
+            onBattery: true,
+            lowPower: false,
+            hot: false,
+        });
+        expect(parsePmset(ac, ' lowpowermode         1\n', '')).toMatchObject({ onBattery: false, lowPower: true });
+        expect(parsePmset(ac, ' powermode            1\n', '').lowPower).toBe(true);
+        expect(parsePmset(ac, '', 'CPU Power notify\n\tCPU_Scheduler_Limit \t= 100\n\tCPU_Available_CPUs \t= 10\n\tCPU_Speed_Limit \t= 70').hot).toBe(true);
+        expect(parsePmset(ac, '', '\tCPU_Speed_Limit \t= 100').hot).toBe(false);
+    });
+
+    it('slows on battery, pauses timed captures in Low Power Mode, when throttled or nobody is there', () => {
+        expect(capturePace(NO_POWER_LIMITS, false)).toEqual({ timed: true, visualStride: 1, ocrStride: 1 });
+        expect(capturePace({ ...NO_POWER_LIMITS, onBattery: true }, false)).toEqual({ timed: true, visualStride: 3, ocrStride: 2 });
+        expect(capturePace({ ...NO_POWER_LIMITS, lowPower: true }, false).timed).toBe(false);
+        expect(capturePace({ ...NO_POWER_LIMITS, hot: true }, false).timed).toBe(false);
+        expect(capturePace(NO_POWER_LIMITS, true).timed).toBe(false);
+        expect(DEEP_IDLE_MS).toBe(300_000);
     });
 });

@@ -34,7 +34,18 @@ import * as os from 'os';
 import { randomUUID } from 'crypto';
 
 import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
-import { DEFAULT_SENSITIVE_APPS, prebuiltSwiftHelper, screenCaptureWouldPrompt, upgradeSensitiveApps } from './activityRecorderPolicy';
+import {
+    capturePace,
+    DEEP_IDLE_MS,
+    DEFAULT_SENSITIVE_APPS,
+    NO_POWER_LIMITS,
+    parsePmset,
+    prebuiltSwiftHelper,
+    screenCaptureWouldPrompt,
+    upgradeSensitiveApps,
+    type CapturePace,
+    type PowerState,
+} from './activityRecorderPolicy';
 import {
     AppleScriptHelper,
     AppleScriptTimeoutError,
@@ -413,6 +424,9 @@ export class ActivityRecorderService {
     private lastCaptureAttemptAt = 0;
     private lastInputAt = 0;
     private visualIdleTicks = 0;
+    private visualPowerTicks = 0;
+    private power: PowerState = NO_POWER_LIMITS;
+    private powerTimer: NodeJS.Timeout | null = null;
     private captureInFlight = false;
     // Native (ScreenCaptureKit-via-daemon) capture: null = not yet probed,
     // true = in use, false = unavailable this session (fell back to desktopCapturer).
@@ -570,7 +584,13 @@ export class ActivityRecorderService {
         this.startPowerMonitorHooks();
 
         // Heartbeat: capture on a timer even if no input happened
+        // Battery, Low Power Mode and thermal throttling slow or pause the
+        // timed captures (capturePace); probed once a minute.
+        this.probePower();
+        this.powerTimer = setInterval(() => this.probePower(), 60_000);
+
         this.heartbeatTimer = setInterval(() => {
+            if (!this.pace().timed) return;
             this.maybeCapture('heartbeat').catch(err => console.error('[ActivityRecorder] heartbeat capture error:', err));
         }, this.config.heartbeatIntervalMs);
 
@@ -598,6 +618,9 @@ export class ActivityRecorderService {
                     this.visualIdleTicks = 0;
                     return;
                 }
+                const pace = this.pace(now);
+                if (!pace.timed) return;
+                if (pace.visualStride > 1 && ++this.visualPowerTicks % pace.visualStride !== 0) return;
                 // Idle backoff: once there's been no input for a while, only let
                 // 1 in N ticks through (N grows with idle time, capped).
                 if (inputTracked) {
@@ -1073,9 +1096,12 @@ export class ActivityRecorderService {
             // Run OCR synchronously (Swift helper is fast, 200-400ms typical).
             // Sampling: only OCR 1 in every N snapshots when ocrEveryN > 1.
             let ocrText: string | null = null;
-            const ocrN = Math.max(1, this.config.ocrEveryN || 1);
+            const ocrN = Math.max(1, this.config.ocrEveryN || 1) * this.pace().ocrStride;
             this.snapshotsSinceLastOcr++;
-            const shouldOcr = this.config.enableOcr && !!this.ocrBinaryPath && (ocrN === 1 || this.snapshotsSinceLastOcr >= ocrN);
+            // A heartbeat of an unchanged screen reads the same text again: skip it.
+            const sameAsLast = !!isDuplicate?.isDup;
+            const shouldOcr =
+                this.config.enableOcr && !!this.ocrBinaryPath && !sameAsLast && (ocrN === 1 || this.snapshotsSinceLastOcr >= ocrN);
             if (shouldOcr) {
                 this.snapshotsSinceLastOcr = 0;
                 try {
@@ -1102,6 +1128,60 @@ export class ActivityRecorderService {
             // persisting, don't leak the temp JPEG.
             dropPendingJpeg();
             this.captureInFlight = false;
+        }
+    }
+
+    /** How hard the timed captures may work now (power state + whether anyone is at the computer). */
+    private pace(now = Date.now()): CapturePace {
+        return capturePace(this.power, this.deepIdle(now));
+    }
+
+    /**
+     * Nobody has touched the computer for DEEP_IDLE_MS (the display has
+     * usually slept by then). Needs the system's idle time: with none
+     * reported (0) it never counts as away.
+     */
+    private deepIdle(now: number): boolean {
+        const sysMs = (powerMonitor.getSystemIdleTime?.() ?? 0) * 1000;
+        if (sysMs < DEEP_IDLE_MS) return false;
+        return !(this.lastInputAt > 0 && now - this.lastInputAt < DEEP_IDLE_MS);
+    }
+
+    private probePower(): void {
+        const apply = (next: PowerState) => {
+            const p = this.power;
+            if (p.onBattery !== next.onBattery || p.lowPower !== next.lowPower || p.hot !== next.hot) {
+                console.log(`[ActivityRecorder] power: battery=${next.onBattery} lowPower=${next.lowPower} throttled=${next.hot}`);
+            }
+            this.power = next;
+        };
+        if (process.platform === 'darwin') {
+            const run = (args: string[]) =>
+                new Promise<string>(resolve => execFile('/usr/bin/pmset', args, { timeout: 5_000 }, (_err, out) => resolve(String(out ?? ''))));
+            Promise.all([run(['-g', 'batt']), run(['-g']), run(['-g', 'therm'])])
+                .then(([batt, settings, therm]) => apply(parsePmset(batt, settings, therm)))
+                .catch(() => {});
+        } else if (process.platform === 'linux') {
+            const dir = '/sys/class/power_supply';
+            const read = (f: string) => {
+                try {
+                    return fs.readFileSync(path.join(dir, f), 'utf8').trim();
+                } catch {
+                    return '';
+                }
+            };
+            let mains = false;
+            let online = false;
+            try {
+                for (const name of fs.readdirSync(dir)) {
+                    if (read(`${name}/type`) !== 'Mains') continue;
+                    mains = true;
+                    if (read(`${name}/online`) === '1') online = true;
+                }
+            } catch {
+                /* no power_supply class */
+            }
+            apply({ ...NO_POWER_LIMITS, onBattery: mains && !online });
         }
     }
 
@@ -1571,6 +1651,10 @@ export class ActivityRecorderService {
         if (this.heartbeatTimer) {
             clearInterval(this.heartbeatTimer);
             this.heartbeatTimer = null;
+        }
+        if (this.powerTimer) {
+            clearInterval(this.powerTimer);
+            this.powerTimer = null;
         }
         if (this.visualTimer) {
             clearInterval(this.visualTimer);
