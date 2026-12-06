@@ -134,6 +134,7 @@ var (
 	procWindowFromPoint               = user32.NewProc("WindowFromPoint")
 	procLoadCursorW                   = user32.NewProc("LoadCursorW")
 	procLoadIconW                     = user32.NewProc("LoadIconW")
+	procLoadImageW                    = user32.NewProc("LoadImageW")
 	procCreateIconFromResourceEx      = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon                   = user32.NewProc("DestroyIcon")
 	procReleaseCapture                = user32.NewProc("ReleaseCapture")

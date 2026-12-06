@@ -46,9 +46,10 @@ const (
 	nifInfo    = 0x10
 	nifShowTip = 0x80
 
-	niifNone    = 0x00
-	niifUser    = 0x04
-	niifNoSound = 0x10
+	niifNone      = 0x00
+	niifUser      = 0x04
+	niifNoSound   = 0x10
+	niifLargeIcon = 0x20
 
 	ninBalloonTimeout   = wmUser + 4
 	ninBalloonUserClick = wmUser + 5
@@ -81,7 +82,7 @@ type tray struct {
 }
 
 func (b *Backend) NewTray(h platform.TrayHandler) (platform.Tray, error) {
-	whitenTemplate = whiten
+	trayImage = prepareTrayImage
 	b.nextTray++
 	t := &tray{b: b, h: h, id: b.nextTray}
 	t.dark = t.Dark()
@@ -133,9 +134,9 @@ func (t *tray) update() {
 
 func (t *tray) SetImage(data []byte, template bool) error {
 	img := data
-	if template && t.dark && whitenTemplate != nil {
+	if trayImage != nil {
 		var err error
-		if img, err = whitenTemplate(data); err != nil {
+		if img, err = trayImage(data, template && t.dark, trayIconSize()); err != nil {
 			return err
 		}
 	}
@@ -151,30 +152,88 @@ func (t *tray) SetImage(data []byte, template bool) error {
 	return nil
 }
 
-// whitenTemplate is whiten once NewTray links it: the taskbar's
+// trayImage is prepareTrayImage once NewTray links it: the taskbar's
 // appearance changes reach SetImage from the window procedure of every
-// app, and whiten's PNG encoder would cost those without a tray 140 KB.
-var whitenTemplate func([]byte) ([]byte, error)
+// app, and its PNG encoder would cost those without a tray 140 KB.
+var trayImage func(data []byte, white bool, size int) ([]byte, error)
 
-// whiten draws a template image white, keeping its alpha.
-func whiten(data []byte) ([]byte, error) {
+// trayIconSize is the notification area's icon size at the system's DPI
+// (SM_CXSMICON): 16 pixels at 100%, 20 at 125%, 24 at 150%.
+func trayIconSize() int {
+	const smCxSmIcon = 49
+	if n := int(systemMetric(smCxSmIcon, 0)); n > 0 {
+		return n
+	}
+	return 16
+}
+
+// prepareTrayImage draws a template image white when white, and shrinks
+// an image larger than size to it, averaging the pixels each one covers.
+// Windows shrinks an icon by dropping pixels, so a 32-pixel portrait in a
+// 16-pixel slot came out jagged and blotchy, and the notification, which
+// enlarges the same icon, showed the blotches magnified.
+func prepareTrayImage(data []byte, white bool, size int) ([]byte, error) {
 	src, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 	r := src.Bounds()
-	dst := image.NewNRGBA(r)
+	if !white && (size <= 0 || r.Dx() <= size && r.Dy() <= size) {
+		return data, nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {
-			_, _, _, a := src.At(x, y).RGBA()
-			dst.SetNRGBA(x, y, color.NRGBA{255, 255, 255, uint8(a >> 8)})
+			c := color.RGBAModel.Convert(src.At(x, y)).(color.RGBA)
+			if white {
+				c = color.RGBA{c.A, c.A, c.A, c.A}
+			}
+			img.SetRGBA(x-r.Min.X, y-r.Min.Y, c)
 		}
 	}
+	if size > 0 && (img.Rect.Dx() > size || img.Rect.Dy() > size) {
+		img = shrink(img, size)
+	}
 	var b bytes.Buffer
-	if err := png.Encode(&b, dst); err != nil {
+	if err := png.Encode(&b, img); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// shrink scales a premultiplied image down to size×size by area: each
+// pixel is the average of the source area it covers, fractions weighted.
+func shrink(src *image.RGBA, size int) *image.RGBA {
+	sw, sh := src.Rect.Dx(), src.Rect.Dy()
+	dst := image.NewRGBA(image.Rect(0, 0, size, size))
+	fx, fy := float64(sw)/float64(size), float64(sh)/float64(size)
+	for dy := 0; dy < size; dy++ {
+		y0, y1 := float64(dy)*fy, float64(dy+1)*fy
+		for dx := 0; dx < size; dx++ {
+			x0, x1 := float64(dx)*fx, float64(dx+1)*fx
+			var acc [4]float64
+			var area float64
+			for sy := int(y0); sy < sh && float64(sy) < y1; sy++ {
+				wy := min(y1, float64(sy+1)) - max(y0, float64(sy))
+				for sx := int(x0); sx < sw && float64(sx) < x1; sx++ {
+					w := wy * (min(x1, float64(sx+1)) - max(x0, float64(sx)))
+					i := src.PixOffset(sx, sy)
+					for k := 0; k < 4; k++ {
+						acc[k] += w * float64(src.Pix[i+k])
+					}
+					area += w
+				}
+			}
+			if area == 0 {
+				continue
+			}
+			i := dst.PixOffset(dx, dy)
+			for k := 0; k < 4; k++ {
+				dst.Pix[i+k] = uint8(min(255, acc[k]/area+0.5))
+			}
+		}
+	}
+	return dst
 }
 
 func (t *tray) SetTitle(string) {}
@@ -380,6 +439,13 @@ func (b *Backend) showNotification(n *platform.Notification) error {
 	copyUTF16(d.InfoTitle[:], title)
 	copyUTF16(d.Info[:], body)
 	d.InfoFlags = niifUser
+	// The application's own icon, large: Windows 10 and later show a
+	// balloon as a toast, which enlarged the small tray icon to its
+	// picture's size, a blur.
+	if big := b.balloonIcon(); big != 0 {
+		d.BalloonIcon = big
+		d.InfoFlags |= niifLargeIcon
+	}
 	if n.Silent {
 		d.InfoFlags |= niifNoSound
 	}
@@ -388,6 +454,20 @@ func (b *Backend) showNotification(n *platform.Notification) error {
 		return fmt.Errorf("mygo: cannot show the notification")
 	}
 	return nil
+}
+
+// balloonIcon is the icon resource `mygo build` embeds, at the large icon
+// size of the system's DPI (SM_CXICON), loaded once; 0 without one.
+func (b *Backend) balloonIcon() uintptr {
+	if b.balloon == 0 {
+		const imageIcon, smCxIcon = 1, 11
+		size := systemMetric(smCxIcon, 0)
+		if size == 0 {
+			size = 32
+		}
+		b.balloon, _, _ = procLoadImageW.Call(instance(), 1, imageIcon, size, size, 0)
+	}
+	return b.balloon
 }
 
 func (b *Backend) RemoveNotification(id string) {

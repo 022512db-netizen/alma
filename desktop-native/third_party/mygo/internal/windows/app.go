@@ -66,6 +66,7 @@ type Backend struct {
 
 	trays          map[uint32]*tray
 	nextTray       uint32
+	balloon        uintptr // the notification's icon (balloonIcon)
 	taskbarCreated uint32
 
 	// ITaskbarList3 (taskbar.go) and the message telling a window its
