@@ -520,7 +520,12 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 		}
 		return
 	}
-	cmdShiftA := c.Shortcut(ui.Cmd|ui.Shift, ui.KeyA) || (ui.Cmd != ui.Ctrl && c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA))
+	// Switch Sidebar in Settings → Keybindings; on the Mac its default
+	// also answers to Control-Shift-A, as it did before it could be set.
+	cmdShiftA := a.palKey(c, "switchSidebar")
+	if v, ok := a.palBinding("switchSidebar"); !cmdShiftA && ok && v == "Cmd+Shift+A" && ui.Cmd != ui.Ctrl {
+		cmdShiftA = c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA)
+	}
 	if !a.hdsAlmaOn() { // hds_off.go: Herdr only
 		switch {
 		case hdsAlmaRoute(route):

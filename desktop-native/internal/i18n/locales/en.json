@@ -2206,6 +2206,10 @@
                 "label": "Toggle Sidebar",
                 "description": "Show or hide the sidebar"
             },
+            "switchSidebar": {
+                "label": "Switch Sidebar",
+                "description": "Switch the sidebar between Alma and Herdr"
+            },
             "toggleWhisper": {
                 "label": "Toggle Voice Input",
                 "description": "Start or stop voice recording"

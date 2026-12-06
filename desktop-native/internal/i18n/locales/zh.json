@@ -2205,6 +2205,10 @@
                 "label": "切换侧边栏",
                 "description": "显示或隐藏侧边栏"
             },
+            "switchSidebar": {
+                "label": "切换 Alma / Herdr 侧边栏",
+                "description": "在 Alma 和 Herdr 两个侧边栏之间切换"
+            },
             "toggleWhisper": {
                 "label": "切换语音输入",
                 "description": "开始或停止语音录制"

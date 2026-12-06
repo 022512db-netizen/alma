@@ -36,6 +36,7 @@ var kbSConfigs = []kbSConfig{
 	{"sendMessage", "sendMessage", "Send Message", "Send the current message", "Enter", "Enter"},
 	{"openSettings", "openSettings", "Open Settings", "Open the settings window", "Cmd+,", "Ctrl+,"},
 	{"toggleSidebar", "toggleSidebar", "Toggle Sidebar", "Show or hide the sidebar", "Cmd+B", "Ctrl+B"},
+	{"switchSidebar", "switchSidebar", "Switch Sidebar", "Switch the sidebar between Alma and Herdr", "Cmd+Shift+A", "Ctrl+Shift+A"},
 	{"toggleArtifacts", "toggleArtifacts", "Toggle Workspace Panel", "Open or close the panel with the terminal, changes and preview", "Cmd+Alt+B", "Ctrl+Alt+B"},
 	{"toggleDockFill", "toggleDockFill", "Fill With Workspace Panel", "Let the workspace panel fill the window, or restore it to its width", "Cmd+Alt+F", "Ctrl+Alt+F"},
 	{"toggleTerminal", "toggleTerminal", "Toggle Terminal", "Open the panel on Terminal, or close it", "Cmd+J", "Ctrl+J"},

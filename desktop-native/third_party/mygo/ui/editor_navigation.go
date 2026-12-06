@@ -56,8 +56,14 @@ func (ed *editor) wants(k keyEvent) bool {
 		// They type nothing: they go to shortcuts, as F3 finding the next
 		// match.
 		return false
-	case KeyA, KeyC, KeyX, KeyV, KeyZ, KeyY:
-		if m == Cmd {
+	case KeyZ:
+		if m == Cmd { // with Shift, redo
+			return true
+		}
+	case KeyA, KeyC, KeyX, KeyV, KeyY:
+		// Exactly Command: with Shift added they are the app's own
+		// shortcuts, as Command-Shift-A switching a sidebar.
+		if k.mods == Cmd {
 			return true
 		}
 	}
@@ -283,7 +289,7 @@ func (ed *editor) key(c *context, st *state, k editEvent) {
 		}
 		return
 	}
-	if m != Cmd {
+	if m != Cmd || shift && k.key != KeyZ {
 		return
 	}
 	switch k.key {

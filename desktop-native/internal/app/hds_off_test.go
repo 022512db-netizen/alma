@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -196,5 +197,58 @@ func TestHdsHerdrOnlyRoutes(t *testing.T) {
 	tt.Frame()
 	if a.cvRoute() != "" {
 		t.Errorf("Alma and Herdr: the new chat went to %q", a.cvRoute())
+	}
+}
+
+// Switch Sidebar reaches the window from a field with the caret in it (the
+// field took ⌘⇧A as Select All), and it is set in Settings → Keybindings,
+// the toggle's tooltip saying the keys it is set to (Discord: humorce).
+func TestHdsSwitchKeysFromAField(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	a.settingsTree = map[string]any{}
+	draft := "draft"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.TextArea(c.Key("f"), &draft).Label("Message").Size(180, 40)
+		a.hdsShortcuts(c)
+	}, 200, 100)
+	tt.Frame()
+	a.navigate("")
+	tt.Frame()
+	if err := tt.Click("Message"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused("Message") {
+		t.Fatal("the field did not take the focus")
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
+	tt.Frame()
+	if r := a.cvRoute(); !herdr.IsAgentsPath(r) {
+		t.Fatalf("⌘⇧A in a field went to %q, not Herdr", r)
+	}
+	a.settingsTree = map[string]any{"keybindings": map[string]any{"switchSidebar": "Cmd+Shift+H"}}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
+	tt.Frame()
+	if r := a.cvRoute(); !herdr.IsAgentsPath(r) {
+		t.Errorf("⌘⇧A, bound elsewhere, still switched to %q", r)
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyH)
+	tt.Frame()
+	if r := a.cvRoute(); herdr.IsAgentsPath(r) {
+		t.Errorf("the new binding stayed on %q", r)
+	}
+	if tip, want := a.hdsToggleTip(), kbLabel("Cmd+Shift+H"); !strings.Contains(tip, want) {
+		t.Errorf("tooltip %q does not say %q", tip, want)
+	}
+	a.settingsTree = map[string]any{"keybindings": map[string]any{"switchSidebar": ""}}
+	if tip := a.hdsToggleTip(); strings.Contains(tip, "(") {
+		t.Errorf("cleared binding, tooltip %q", tip)
+	}
+	if draft != "draft" {
+		t.Errorf("the field's text became %q", draft)
 	}
 }

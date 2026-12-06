@@ -5,6 +5,7 @@ package app
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -133,7 +134,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		if track {
 			group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
 		}
-		szTitleTip(c, p, group, offMacKeys(i18n.T("herdr.toggle.shortcut", "Switch sidebar (⌘⇧A)"))) // z6: title=, the system tooltip
+		szTitleTip(c, p, group, a.hdsToggleTip()) // z6: title=, the system tooltip
 		gw := group.LayoutBounds().W
 		if gw > 0 {
 			a.hds.togW = gw
@@ -447,4 +448,18 @@ func hdsSegRoom(label string, iconW float32) float32 {
 		}
 	}
 	return iconW + 6 + n + 8
+}
+
+// hdsToggleTip is the toggle's tooltip, with the keys Switch Sidebar is
+// bound to in Settings → Keybindings, none when it is cleared.
+func (a *App) hdsToggleTip() string {
+	tip := i18n.T("herdr.toggle.shortcut", "Switch sidebar (⌘⇧A)")
+	v, ok := a.palBinding("switchSidebar")
+	if !ok {
+		for _, keys := range []string{" (⌘⇧A)", "（⌘⇧A）", "(⌘⇧A)"} {
+			tip = strings.Replace(tip, keys, "", 1)
+		}
+		return tip
+	}
+	return strings.Replace(tip, "⌘⇧A", kbLabel(v), 1)
 }
