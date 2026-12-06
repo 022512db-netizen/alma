@@ -1559,8 +1559,39 @@ export class HerdrCoreSource {
 
     private async findSpace(id: string): Promise<Space> {
         const space = (await this.layout()).value?.spaces?.find(s => s.id === fromCoreId(id));
-        if (!space) throw new HerdrRpcError('workspace_not_found', `no workspace ${id}`);
-        return space;
+        if (space) return space;
+        // A space only its terminals name, as the snapshot shows it: one in
+        // WSL, whose shells run on the distro's hc where Herdr.app doesn't
+        // see them, so the window never keeps it. Handing a chat over in it
+        // said "no workspace" (Discord: -。-).
+        const t = await this.labeledTerminal(fromCoreId(id));
+        if (!t) throw new HerdrRpcError('workspace_not_found', `no workspace ${id}`);
+        return { id: fromCoreId(id), folder: await this.hostFolder(t), name: null, tabs: [] };
+    }
+
+    /** The first live terminal hc started for space `spaceId`. */
+    private async labeledTerminal(spaceId: string): Promise<CoreTerminal | undefined> {
+        return (await this.spaceTerminals(spaceId))[0];
+    }
+
+    private async spaceTerminals(spaceId: string): Promise<CoreTerminal[]> {
+        const list = (await this.client.call('terminal.list', {}, 5_000)) as { terminals?: CoreTerminal[] };
+        return (list?.terminals ?? []).filter(t => (t.state === undefined || t.state === 'live') && t.labels?.[SPACE_LABEL] === spaceId);
+    }
+
+    /**
+     * A terminal's folder as a new shell here takes it: one on a WSL
+     * distro's hc names it the Linux way, which Windows reads as C:\home…,
+     * so it is \\wsl.localhost\<distro>\… then.
+     */
+    private async hostFolder(t: CoreTerminal): Promise<string | null> {
+        const cwd = t.foreground?.cwd || t.cwd || null;
+        const machine = machineOf(t.address);
+        if (!cwd || !machine) return cwd;
+        const listed = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
+        const via = listed?.machines?.find(m => m.name === machine)?.target ?? '';
+        const distro = /^wsl\.exe -d ([\w.-]+) -e sh -c$/.exec(via)?.[1];
+        return distro && cwd.startsWith('/') ? `\\\\wsl.localhost\\${distro}${cwd.replace(/\//g, '\\')}` : cwd;
     }
 
     private async findTab(id: string): Promise<{ space: Space; tab: Tab }> {
@@ -1903,8 +1934,10 @@ export class HerdrCoreSource {
 
             case 'workspace.close': {
                 const space = await this.findSpace(String(params.workspace_id ?? ''));
+                const inTabs = (space.tabs ?? []).flatMap(t => terminalsIn(t.root));
+                const labeled = (await this.spaceTerminals(space.id)).map(t => t.address).filter(a => !inTabs.includes(a));
                 await this.closeTerminals(
-                    (space.tabs ?? []).flatMap(t => terminalsIn(t.root)),
+                    [...inTabs, ...labeled],
                     spaces => void spaces.splice(0, spaces.length, ...spaces.filter(s => s.id !== space.id))
                 );
                 return { ok: true };

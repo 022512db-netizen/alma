@@ -1997,6 +1997,28 @@ describe('HerdrCoreSource', () => {
         expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ cwd: '/home/u/app' });
     });
 
+    it('hands a chat over in a WSL space the window never kept: one only its terminals name (Discord: -。-)', async () => {
+        const win = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+            platform: 'win32',
+        });
+        core.machines.push({ name: 'wsl-ubuntu', target: 'wsl.exe -d Ubuntu -e sh -c' });
+        core.terminals.set('wsl-ubuntu/t9', term('wsl-ubuntu/t9', { cwd: '/home/u/app', foreground: { pid: 10, name: 'pi', argv: ['pi'], cwd: '/home/u/app' }, labels: { 'herdr.space': 'q1' } }));
+        core.doc = { value: { spaces: [] }, version: 1 };
+        const snap = await win.snapshot();
+        expect((snap.workspaces as { workspace_id: string }[]).map(w => w.workspace_id)).toEqual(['hc:q1']);
+
+        const tab = (await win.call('tab.create', { workspace_id: 'hc:q1' }, 5_000)) as { tab: { workspace_id: string } };
+        expect(tab.tab.workspace_id).toBe('hc:q1');
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ on: 'wsl-ubuntu', cwd: '/home/u/app', labels: { 'herdr.space': 'q1' } });
+
+        await win.call('workspace.close', { workspace_id: 'hc:q1' }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal)).toContain('wsl-ubuntu/t9');
+        await expect(win.call('tab.create', { workspace_id: 'hc:nope' }, 5_000)).rejects.toThrow(/no workspace hc:nope/);
+    });
+
     it('opens workspaces and tabs in the window doc, and edits it', async () => {
         const ws = (await source.call('workspace.create', { label: 'Docs', cwd: '/work/docs' }, 5_000)) as {
             workspace: { workspace_id: string };
