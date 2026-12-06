@@ -33,7 +33,7 @@ import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, 
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
-import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere } from './files';
+import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands, wslCommandRoots } from './commands';
 import { installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
@@ -3747,10 +3747,19 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 
     // The agents a new tab can start on this computer (installed-agents.ts),
     // for the New Tab menus; null when it can't tell, and they list all.
-    // With ?workspace=, a workspace inside WSL lists the distro's agents.
+    // With ?workspace=, a workspace inside WSL lists the distro's agents;
+    // with ?folder= (a board's place), a folder inside WSL does.
     app.get('/api/herdr/agents', async (req: Request, res: Response) => {
         const ws = String(req.query.workspace ?? '');
-        const distro = ws && process.platform === 'win32' ? wslDistroOfWorkspace(svc.hub.currentSnapshot(), ws, wslFolderHere) : null;
+        const folder = String(req.query.folder ?? '');
+        const distro =
+            process.platform !== 'win32'
+                ? null
+                : ws
+                  ? wslDistroOfWorkspace(svc.hub.currentSnapshot(), ws, wslFolderHere)
+                  : folder
+                    ? (wslGuestFolder(folder)?.distro ?? null)
+                    : null;
         if (distro) {
             const inWsl = await installedAgentKindsInWsl(distro);
             if (inWsl) return res.json({ installed: inWsl, wsl: distro });

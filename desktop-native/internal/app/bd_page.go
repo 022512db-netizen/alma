@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -573,7 +574,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		a.bdComposerFiles(c, p, f)
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
 			a.bdPlaceField(c, p, "bd-add-place", f, true)
-			bdAgentChips(c, p, "bd-add-agent", &f.agent)
+			bdAgentChips(c, p, "bd-add-agent", &f.agent, a.bdInstalled(f, true))
 			bdModelField(c, p, "bd-add-model", &f.model)
 		})
 		if f.err != "" {
@@ -753,18 +754,75 @@ func bdModelField(c *ui.Context, p *theme.Palette, key string, v *string) {
 	})
 }
 
+// bdInstalled is the agents installed where form f's agent would start:
+// the place's computer, or the WSL distro a place on Windows is in. It
+// asks again when the place changes; nil while unknown.
+func (a *App) bdInstalled(f *bdForm, card bool) []herdr.AgentKind {
+	st := a.bdSt()
+	if a.hds.reg == nil {
+		return nil
+	}
+	s := a.hds.reg.Store(st.host)
+	if s == nil {
+		return nil
+	}
+	place := f.place
+	if card && place == "" {
+		if bd := st.board(); bd != nil {
+			if place = bd.Workspace; place == "" {
+				place = bd.Cwd
+			}
+		}
+	}
+	snap := s.State().Snapshot
+	ws := ""
+	for _, w := range snap.Workspaces {
+		if place != "" && (w.Label == place || w.ID == place) {
+			ws = w.ID
+			break
+		}
+	}
+	key := "ws:" + ws
+	if ws == "" {
+		key = "dir:" + place
+	}
+	if st.agentsFor != key {
+		st.agentsFor = key
+		if ws != "" {
+			s.RefreshAgentsIn(ws)
+		} else {
+			s.RefreshAgentsAt(place)
+		}
+	}
+	return s.State().Installed
+}
+
+// bdBoardKinds is the agents a board runs (agy since Discord: tovelo),
+// narrowed to the ones installed when that is known (Discord: jym); the
+// one already chosen stays.
+func bdBoardKinds(installed []herdr.AgentKind, cur string) []herdr.AgentKindInfo {
+	var all, have []herdr.AgentKindInfo
+	for _, k := range herdr.AgentKinds {
+		if k.Kind == "claude" || k.Kind == "codex" || k.Kind == "pi" || k.Kind == "agy" {
+			all = append(all, k)
+			if slices.Contains(installed, k.Kind) || string(k.Kind) == cur {
+				have = append(have, k)
+			}
+		}
+	}
+	if installed == nil || !slices.ContainsFunc(have, func(k herdr.AgentKindInfo) bool { return slices.Contains(installed, k.Kind) }) {
+		return all
+	}
+	return have
+}
+
 // bdAgentChips picks the agent: the setting's (none), or one of the
-// four boards run (agy since Discord: tovelo).
-func bdAgentChips(c *ui.Context, p *theme.Palette, key string, v *string) {
+// ones boards run that is installed there.
+func bdAgentChips(c *ui.Context, p *theme.Palette, key string, v *string, installed []herdr.AgentKind) {
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, i18n.T("board.agent", "Agent"))
 		ui.Row(c).Gap(4.875).Wrap().Children(func() {
-			kinds := []herdr.AgentKindInfo{{Kind: "", Title: i18n.T("board.agentDefault", "Default")}}
-			for _, k := range herdr.AgentKinds {
-				if k.Kind == "claude" || k.Kind == "codex" || k.Kind == "pi" || k.Kind == "agy" {
-					kinds = append(kinds, k)
-				}
-			}
+			kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("board.agentDefault", "Default")}}, bdBoardKinds(installed, *v)...)
 			for _, k := range kinds {
 				k := k
 				on := *v == string(k.Kind)

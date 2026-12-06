@@ -110,7 +110,11 @@ type bdState struct {
 
 	cards    []bdCard
 	cardsFor string // the board cards are of
-	loading  bool
+
+	// agentsFor is the place whose installed agents were last asked for
+	// (bdInstalled): the agent chips list only those (Discord: jym).
+	agentsFor string
+	loading   bool
 
 	seq, mutSeq int // fetch/mutation order: a fetch older than a move is dropped
 	inflight    int // mutations on their way

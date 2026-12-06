@@ -1004,13 +1004,22 @@ func (s *Store) loadAgents(ctx context.Context) { s.loadAgentsIn(ctx, "") }
 // the host's own): on Windows, a workspace inside WSL has the distro's
 // (Discord: jym). An answer overtaken by a later ask is dropped.
 func (s *Store) loadAgentsIn(ctx context.Context, ws string) {
+	q := ""
+	if ws != "" {
+		q = "workspace=" + url.QueryEscape(ws)
+	}
+	s.loadAgentsQuery(ctx, q)
+}
+
+// loadAgentsQuery is loadAgentsIn with the query (workspace= or folder=).
+func (s *Store) loadAgentsQuery(ctx context.Context, q string) {
 	s.mu.Lock()
 	s.agentsAsk++
 	ask := s.agentsAsk
 	s.mu.Unlock()
 	path := "/api/herdr/agents"
-	if ws != "" {
-		path += "?workspace=" + url.QueryEscape(ws)
+	if q != "" {
+		path += "?" + q
 	}
 	r, err := s.Backend.Get(ctx, path)
 	if err != nil || !r.OK {
@@ -1048,13 +1057,31 @@ func (s *Store) RefreshAgents() { s.RefreshAgentsIn("") }
 
 // RefreshAgentsIn is RefreshAgents for a new tab in workspace ws.
 func (s *Store) RefreshAgentsIn(ws string) {
+	q := ""
+	if ws != "" {
+		q = "workspace=" + url.QueryEscape(ws)
+	}
+	s.refreshAgentsQuery(q)
+}
+
+// RefreshAgentsAt is RefreshAgents for an agent started in folder dir: on
+// Windows, a folder inside WSL has the distro's (a board's cards).
+func (s *Store) RefreshAgentsAt(dir string) {
+	q := ""
+	if dir != "" {
+		q = "folder=" + url.QueryEscape(dir)
+	}
+	s.refreshAgentsQuery(q)
+}
+
+func (s *Store) refreshAgentsQuery(q string) {
 	if s.State().Available != AvailYes {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		s.loadAgentsIn(ctx, ws)
+		s.loadAgentsQuery(ctx, q)
 	}()
 }
 

@@ -193,7 +193,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			})
 			a.bdPlaceField(c, p, "bd-place", f, false)
 			a.bdAdvanced(c, p, "bd-adv", &f.adv, func() {
-				bdAgentChips(c, p, "bd-agent", &f.agent)
+				bdAgentChips(c, p, "bd-agent", &f.agent, a.bdInstalled(f, false))
 				bdModelField(c, p, "bd-model", &f.model)
 				was := 0
 				if bd := st.board(); bd != nil && !creating {
@@ -485,7 +485,7 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			}
 			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
 				a.bdPlaceField(c, p, "bd-det-place", f, true)
-				bdAgentChips(c, p, "bd-det-agent", &f.agent)
+				bdAgentChips(c, p, "bd-det-agent", &f.agent, a.bdInstalled(f, true))
 				bdModelField(c, p, "bd-det-model", &f.model)
 			})
 		})
