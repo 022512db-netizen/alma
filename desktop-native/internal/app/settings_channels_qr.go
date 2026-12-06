@@ -251,9 +251,13 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 	s := &a.sw
 	fs := st.feishu(brand)
 	isLark := brand == "lark"
-	brandName, region := "飞书", "飞书"
+	// Its own words in the UI language (Discord: humorce); the brand is a name.
+	q := func(key, fallback string, args ...any) string {
+		return i18n.T("settings.feishuQr."+key, fallback, args...)
+	}
+	brandName, region := q("brandFeishu", "Feishu"), q("brandFeishu", "Feishu")
 	if isLark {
-		brandName, region = "Lark", "Lark（国际版）"
+		brandName, region = "Lark", q("regionLark", "Lark (international)")
 	}
 	on := s.on(brand + ".enabled")
 	phase := "idle"
@@ -281,9 +285,9 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 		fs.connPoll.at = time.Time{}
 	}
 	hints := map[string]string{
-		"installing":   "正在准备 " + brandName + " CLI…",
-		"pending_scan": "请使用手机打开 " + brandName + " App，扫描二维码并确认",
-		"finalizing":   "正在完成连接…",
+		"installing":   q("installing", "Preparing the {{brand}} CLI…", "brand", brandName),
+		"pending_scan": q("pendingScan", "Open the {{brand}} app on your phone, scan the QR code and confirm", "brand", brandName),
+		"finalizing":   q("finalizing", "Finishing the connection…"),
 	}
 	cancel := func() {
 		client := a.client
@@ -297,9 +301,9 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 	}
 	sStack(c, sgCardGap, func() {
 		chCard(c.Key("fs-bot"), p, sgStackY, func() {
-			chBrandHeader(c, p, chBrandFeishu, 20, sgInlineX, brandName+" 机器人")
+			chBrandHeader(c, p, chBrandFeishu, 20, sgInlineX, q("bot", "{{brand}} Bot", "brand", brandName))
 			ui.Column(c).Gap(sgStackY).Children(func() {
-				if chSwitchRow(c, p, "启用 "+brandName+" 机器人", "连接 Alma 到 "+region+" 进行消息对话", on, nil) {
+				if chSwitchRow(c, p, q("enableBot", "Enable {{brand}} Bot", "brand", brandName), q("enableBotDescription", "Connect Alma to {{region}} for messaging", "region", region), on, nil) {
 					chUpdate(s, brand, "enabled", !on)
 				}
 				if !on {
@@ -314,22 +318,22 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							img := ui.Box(c).Size(169, 169).Radius(7.375).Border(1, p.Border).Background(ui.Hex("#ffffff")).Clip()
 							img.Children(func() {
 								if src := fs.qr.image(fs.conn.QRDataURL); src != nil {
-									ui.Image(c, src).Size(167, 167).Label(brandName + " 扫码连接二维码")
+									ui.Image(c, src).Size(167, 167).Label(q("qrAlt", "{{brand}} QR code", "brand", brandName))
 								}
 							})
 							if fs.conn.ScanPurpose == "user" {
 								ui.RichText(c).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center).Children(func() {
-									ui.Text(c, "再扫一次").FontWeight(500).TextColor(p.Foreground)
-									ui.Text(c, "，为 "+brandName+" 文档 / 云盘授权（第二步）")
+									ui.Text(c, q("scanAgain", "Scan once more")).FontWeight(500).TextColor(p.Foreground)
+									ui.Text(c, q("scanAgainDetail", " to authorize {{brand}} Docs / Drive (step two)", "brand", brandName))
 								})
 							} else {
 								ui.Text(c, hints["pending_scan"]).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center)
 							}
 							ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 								g2Spinner(c, img, 9.75, p.MutedForeground)
-								ui.Text(c, "等待扫码确认…").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+								ui.Text(c, q("waitingForScan", "Waiting for the scan to be confirmed…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 							})
-							if chXsButton(c.Key("cancel"), p, nil, "取消", false).Clicked() {
+							if chXsButton(c.Key("cancel"), p, nil, i18n.T("common.cancel", "Cancel"), false).Clicked() {
 								cancel()
 							}
 						})
@@ -339,23 +343,23 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							box.Children(func() { g2Spinner(c, box, 20, p.MutedForeground) })
 							hint := hints[phase]
 							if hint == "" {
-								hint = "处理中…"
+								hint = q("working", "Working…")
 							}
 							ui.Text(c, hint).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-							if chXsButton(c.Key("cancel"), p, nil, "取消", false).Clicked() {
+							if chXsButton(c.Key("cancel"), p, nil, i18n.T("common.cancel", "Cancel"), false).Clicked() {
 								cancel()
 							}
 						})
 					default:
 						ui.Column(c).Gap(sgCardListGap).AlignItems(ui.Center).Padding(sgIconX, 0).Children(func() {
-							ui.Text(c, "扫描一个二维码即可连接，无需手动创建应用或填写任何密钥").FontSize(textSm).LineHeight(lhSm).
+							ui.Text(c, q("intro", "Scan one QR code to connect, with no app to create and no keys to fill in")).FontSize(textSm).LineHeight(lhSm).
 								TextColor(p.MutedForeground).TextAlign(ui.Center)
 							if phase == "error" && fs.conn != nil && fs.conn.Error != "" {
 								ui.Text(c, fs.conn.Error).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Center).MaxWidth(661)
 							}
-							icon, label := siChQrCode, "扫码连接"
+							icon, label := siChQrCode, q("connect", "Scan to Connect")
 							if phase == "error" {
-								icon, label = siChRefreshCw, "重新生成二维码"
+								icon, label = siChRefreshCw, q("regenerate", "Generate a New QR Code")
 							}
 							if wsButton(c.Key("start"), p, btnPrimary, icon, sgTight, label, 26, fs.connecting, fs.connecting).Clicked() && !fs.connecting {
 								a.chFeishuStart(fs, brand)
@@ -363,26 +367,27 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 						})
 					}
 				})
-				a.chModelField(c.Key("fs-model"), p, st, brand, "默认模型", brandName+" 对话使用的 AI 模型。未设置时使用全局默认模型。", "选择模型...")
+				a.chModelField(c.Key("fs-model"), p, st, brand, i18n.T("settings.weixin.defaultModel", "Default Model"), q("defaultModelDescription", "AI model for {{brand}} conversations. Falls back to the global default if not set.", "brand", brandName), i18n.T("settings.weixin.selectModelPlaceholder", "Select model..."))
 				// A group @ answered in a topic of its own (Discord: closedai777).
-				if thr := s.on(brand + ".replyInThread"); chSwitchRow(c, p, "群聊用话题回复", "群里 @ 机器人时在话题里回复，每个话题是一段独立对话", thr, nil) {
+				if thr := s.on(brand + ".replyInThread"); chSwitchRow(c, p, q("replyInThread", "Reply in Topics in Groups"), q("replyInThreadDescription", "When the bot is @-mentioned in a group it replies in a topic; each topic is its own conversation"), thr, nil) {
 					chUpdate(s, brand, "replyInThread", !thr)
 				}
 				// Only the listed users' direct messages and the listed groups are answered (Discord: closedai777).
-				if wl := s.on(brand + ".allowlistOnly"); chSwitchRow(c, p, "只响应白名单", "开启后只回复白名单里用户的私聊和白名单里的群", wl, nil) {
+				if wl := s.on(brand + ".allowlistOnly"); chSwitchRow(c, p, q("allowlistOnly", "Only Answer the Allowlist"), q("allowlistOnlyDescription", "Only direct messages from allowlisted users and allowlisted groups get a reply"), wl, nil) {
 					chUpdate(s, brand, "allowlistOnly", !wl)
 				}
 				if s.on(brand + ".allowlistOnly") {
-					a.chIDList(c, p, st, brand, "allowedUserIds", nil, "私聊白名单", "", "Open ID，如 ou_xxxxx", nil)
-					a.chIDList(c, p, st, brand, "allowedChatIds", nil, "群聊白名单", "", "Chat ID，如 oc_xxxxx", nil)
+					a.chIDList(c, p, st, brand, "allowedUserIds", nil, q("userAllowlist", "Direct Message Allowlist"), "", q("userIdPlaceholder", "Open ID, e.g. ou_xxxxx"), nil)
+					a.chIDList(c, p, st, brand, "allowedChatIds", nil, q("chatAllowlist", "Group Allowlist"), "", q("chatIdPlaceholder", "Chat ID, e.g. oc_xxxxx"), nil)
 				}
-				other := "与 Lark（国际版）的连接相互独立，可同时使用。"
+				otherRegion := q("regionLark", "Lark (international)")
 				if isLark {
-					other = "与飞书（中国版）的连接相互独立，可同时使用。"
+					otherRegion = q("regionFeishu", "Feishu (China)")
 				}
+				other := q("independent", "Independent of the {{other}} connection; both can be used at once.", "other", otherRegion)
 				ui.Column(c).Gap(sgIconX).Children(func() {
-					chIconLabel(c, p, siChGlobe, 16, "连接模式")
-					sDesc(c, p, "基于官方 "+brandName+" CLI（lark-cli）的 WebSocket 长连接，自动创建应用与管理凭证，无需公网 IP 或内网穿透工具。"+other, 0)
+					chIconLabel(c, p, siChGlobe, 16, q("mode", "Connection Mode"))
+					sDesc(c, p, q("modeDescription", "A WebSocket connection through the official {{brand}} CLI (lark-cli) that creates the app and manages credentials for you; no public IP or tunnelling tool needed. {{independent}}", "brand", brandName, "independent", other), 0)
 				})
 			})
 		})
@@ -391,8 +396,10 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 		}
 		if connected && fs.status != nil {
 			chStatusCard(c.Key("fs-status"), p, fs.status, chStatusText{
-				title: "运行状态", connection: "连接状态", running: "运行中", stopped: "已停止", started: "启动时间",
-				lastEvent: "最后事件", noEvents: "暂无事件", debugLogs: "调试日志", botLog: "Bot 日志", bridgeLog: "Bridge 日志",
+				title: q("status", "Status"), connection: q("connectionStatus", "Connection Status"),
+				running: i18n.T("settings.weixin.running", "Running"), stopped: i18n.T("settings.weixin.stopped", "Stopped"), started: q("startedAt", "Started"),
+				lastEvent: q("lastEvent", "Last Event"), noEvents: i18n.T("settings.weixin.noEventsYet", "No events yet"), debugLogs: i18n.T("settings.weixin.debugLogs", "Debug Logs"),
+				botLog: q("botLog", "Bot Log"), bridgeLog: q("bridgeLog", "Bridge Log"), i18nAgo: true,
 			})
 		}
 		a.chBindings(c.Key("fs-bind"), p, st, brand, "Chat ID", "e.g. oc_xxxxx")
@@ -410,7 +417,10 @@ func (a *App) chFeishuConnected(c *ui.Context, p *theme.Palette, fs *chFeishuSta
 			appID, _ = app["app_id"].(string)
 		}
 	}
-	line := "通过 " + brandName + " CLI 已建立连接"
+	q := func(key, fallback string, args ...any) string {
+		return i18n.T("settings.feishuQr."+key, fallback, args...)
+	}
+	line := q("connectedVia", "Connected through the {{brand}} CLI", "brand", brandName)
 	if appID != "" {
 		line = "App: " + appID
 	}
@@ -421,13 +431,13 @@ func (a *App) chFeishuConnected(c *ui.Context, p *theme.Palette, fs *chFeishuSta
 		ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
 			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				chDot(c, chGreen)
-				ui.Text(c, "已连接 · "+region).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+				ui.Text(c, q("connectedRegion", "Connected · {{region}}", "region", region)).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 			})
 			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		})
-		label := "断开连接"
+		label := q("disconnect", "Disconnect")
 		if fs.disconnecting {
-			label = "正在断开…"
+			label = q("disconnecting", "Disconnecting…")
 		}
 		if chDangerXs(c.Key("disconnect"), p, siChUnlink, label, fs.disconnecting).Clicked() && !fs.disconnecting {
 			client := a.client
@@ -680,7 +690,7 @@ func (a *App) chFeishuBlocked(c *ui.Context, p *theme.Palette, st *chState, bran
 		return
 	}
 	ui.Column(c.Key("blocked-"+key)).Gap(sgTextY).Margin(sgIconX, 0, 0, 0).Children(func() {
-		sDesc(c, p, "最近被拦下，点一下加入白名单", 0)
+		sDesc(c, p, i18n.T("settings.feishuQr.blockedHint", "Blocked recently. Click one to add it to the allowlist"), 0)
 		ui.Row(c).Wrap().Gap(sgIconX).Children(func() {
 			for _, r := range rows {
 				label := r.ID

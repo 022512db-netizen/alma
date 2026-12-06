@@ -665,9 +665,9 @@ func (a *App) cvGoalLoop(c *ui.Context, p *theme.Palette, home bool) {
 				if !paused {
 					cvIndPulse(ic)
 				}
-				label := "进行中的目标"
+				label := i18n.T("chat.goalStrip.goalActive", "Goal in progress")
 				if paused {
-					label = "已暂停的目标"
+					label = i18n.T("chat.goalStrip.goalPaused", "Goal paused")
 				}
 				cvIndText(c, label, textSm, 16.25, p.Foreground).FontWeight(500).Shrink(0)
 				if t.editing {
@@ -701,17 +701,17 @@ func (a *App) cvGoalLoop(c *ui.Context, p *theme.Palette, home bool) {
 					cvIndText(c, goal.Condition, textSm, 16.25, p.MutedForeground).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).Tooltip(tip)
 				}
 				ui.Row(c).AlignItems(ui.Center).Gap(1.625).Shrink(0).Children(func() {
-					svg, title := cviiPause, "暂停"
+					svg, title := cviiPause, i18n.T("herdr.ongoing.pause", "Pause")
 					if paused {
-						svg, title = cviiPlay, "继续"
+						svg, title = cviiPlay, i18n.T("herdr.ongoing.resume", "Resume")
 					}
 					if iconBtn("cvgl-pause", svg, title) {
 						a.cvIndGLAct(id, func() error { return a.client.CVIndGoalPaused(a.ctx, id, !paused) })
 					}
-					if iconBtn("cvgl-edit-btn", cviiPencil, "编辑") {
+					if iconBtn("cvgl-edit-btn", cviiPencil, i18n.T("herdr.ongoing.edit", "Edit")) {
 						t.editDraft, t.editing, t.editFocus = goal.Condition, true, false
 					}
-					if iconBtn("cvgl-del", cviiTrash2, "删除") {
+					if iconBtn("cvgl-del", cviiTrash2, i18n.T("herdr.ongoing.clear", "Clear goal")) {
 						a.cvIndGLAct(id, func() error { return a.client.CVIndGoalClear(a.ctx, id) })
 					}
 				})
@@ -720,11 +720,11 @@ func (a *App) cvGoalLoop(c *ui.Context, p *theme.Palette, home bool) {
 		if loop != nil {
 			row("cvgl-loop", func() {
 				ui.Icon(c, cviiRefreshCw).Size(15, 15).TextColor(p.MutedForeground).Shrink(0)
-				cvIndText(c, "循环中", textSm, 16.25, p.Foreground).FontWeight(500).Shrink(0)
+				cvIndText(c, i18n.T("chat.goalStrip.looping", "Looping"), textSm, 16.25, p.Foreground).FontWeight(500).Shrink(0)
 				cvIndText(c, loop.Prompt, textSm, 16.25, p.MutedForeground).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 				mins := strconv.Itoa(int(math.Round(loop.IntervalMs / 60000)))
-				cvIndText(c, "每 "+mins+" 分钟 · 第 "+strconv.Itoa(loop.Iterations)+" 次", textXs, 13, p.MutedForeground).Shrink(0)
-				if iconBtn("cvgl-stop", cviiTrash2, "停止") {
+				cvIndText(c, i18n.T("chat.goalStrip.loopMeta", "Every {{mins}} min · run {{count}}", "mins", mins, "count", strconv.Itoa(loop.Iterations)), textXs, 13, p.MutedForeground).Shrink(0)
+				if iconBtn("cvgl-stop", cviiTrash2, i18n.T("herdr.ongoing.stop", "Stop loop")) {
 					a.cvIndGLAct(id, func() error { return a.client.CVIndLoopStop(a.ctx, id) })
 				}
 			})
