@@ -56,6 +56,12 @@ Order of trust when answering:
   - Cmd/Ctrl+S **stashes** the message being written and brings it back.
   - `/compact` compresses the conversation history to save tokens; `/fast`
     turns Fast on or off for models that have it.
+  - The small ring by the composer is **Context Usage**: how full the
+    model's window is, when it auto-compacts, "Compact now", and the
+    **Images in context** — every attached image and tool screenshot the
+    next request carries. Click one to take it out of what the model is sent
+    (the chat still shows it; click again to put it back), or "Keep latest"
+    1 / 3 / 5; "Put all back" undoes it. Remembered per chat.
   - Voice input: Cmd/Ctrl+Shift+V (set up in Settings › Speech).
 - **Workspace panel** (right, Cmd/Ctrl+Alt+B) for chats in a project, with
   tabs **Terminal** (Cmd/Ctrl+J), **Changes** — the git diff

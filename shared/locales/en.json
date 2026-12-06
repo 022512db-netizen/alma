@@ -420,7 +420,12 @@
             "autoCompactOff": "Auto-compact is off",
             "overflowNotice": "Context is over the limit — it will be compacted before the next message.",
             "compactFailed": "Compaction failed",
-            "nothingToCompact": "Nothing left to compact"
+            "nothingToCompact": "Nothing left to compact",
+            "images": "Images in context",
+            "keepLatest": "Keep latest",
+            "restoreAll": "Put all back",
+            "imageRemove": "Click to take it out of the context",
+            "imageRestore": "Out of the context — click to put it back"
         },
         "queuedMessages": {
             "count_one": "{{count}} queued message",

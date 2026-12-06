@@ -672,6 +672,8 @@
 {"method":"POST","path":"/api/threads/:id/switch"},
 {"method":"GET","path":"/api/threads/:id/turns"},
 {"method":"GET","path":"/api/threads/:threadId/agent-crew"},
+{"method":"GET","path":"/api/threads/:threadId/context-images"},
+{"method":"PUT","path":"/api/threads/:threadId/context-images"},
 {"method":"GET","path":"/api/threads/:threadId/context-usage"},
 {"method":"GET","path":"/api/threads/:threadId/diff-stats"},
 {"method":"GET","path":"/api/threads/:threadId/file-writes"},

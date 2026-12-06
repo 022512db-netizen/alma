@@ -365,6 +365,49 @@ func (c *Client) ContextUsage(ctx context.Context, threadID, model string) (*Con
 	return &out, nil
 }
 
+// ContextImage is one image the next request would carry: a user's
+// attachment or a tool's picture, and whether the user took it out of the
+// context (GET/PUT /api/threads/:id/context-images).
+type ContextImage struct {
+	Key       string `json:"key"`
+	MessageID string `json:"messageId"`
+	Source    string `json:"source"` // "attachment" or "tool"
+	ToolName  string `json:"toolName"`
+	URL       string `json:"url"` // a /api/gallery/cache/ path or an http(s) URL; "" when inline
+	Excluded  bool   `json:"excluded"`
+}
+
+// ContextImages is a thread's images, oldest first.
+type ContextImages struct {
+	Images []ContextImage `json:"images"`
+}
+
+// ContextImages lists the images in a thread's context.
+func (c *Client) ContextImages(ctx context.Context, threadID string) (*ContextImages, error) {
+	var out ContextImages
+	if err := c.do(ctx, http.MethodGet, "/api/threads/"+url.PathEscape(threadID)+"/context-images", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetContextImages sets which images are out of the context: keepRecent >= 0
+// keeps the newest keepRecent and takes the rest out; otherwise excluded is
+// the whole set.
+func (c *Client) SetContextImages(ctx context.Context, threadID string, excluded []string, keepRecent int) (*ContextImages, error) {
+	body := map[string]any{"excluded": excluded}
+	if keepRecent >= 0 {
+		body = map[string]any{"keepRecent": keepRecent}
+	} else if excluded == nil {
+		body["excluded"] = []string{}
+	}
+	var out ContextImages
+	if err := c.do(ctx, http.MethodPut, "/api/threads/"+url.PathEscape(threadID)+"/context-images", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ToolModel is GET /api/tool-model: the model used for titles and memory,
 // "" when none is configured or auto-detected.
 func (c *Client) ToolModel(ctx context.Context) (string, error) {

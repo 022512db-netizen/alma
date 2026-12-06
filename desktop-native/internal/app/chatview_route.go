@@ -41,6 +41,11 @@ type cvState struct {
 	// back found it idle while the server was still compacting it.
 	compactingIDs map[string]bool
 
+	// The context's images in the gauge popover (chatview_gauge_images.go).
+	imgs       *api.ContextImages
+	imgsThread string
+	imgsSeq    int
+
 	tl cvTimeline
 
 	provChecked bool

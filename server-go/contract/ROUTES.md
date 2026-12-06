@@ -747,6 +747,8 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/threads/:id/switch` | threads | electron/server.ts:5794 | TestCtThreadsB46, TestThreads2Switch |
 | GET | `/api/threads/:id/turns` | threads | electron/server.ts:5755 |  |
 | GET | `/api/threads/:threadId/agent-crew` | threads | electron/server.ts:5802 | TestCtThreadsB51, TestThreads2ReadOnlyViews |
+| GET | `/api/threads/:threadId/context-images` | threads | electron/server.ts:5823 |  |
+| PUT | `/api/threads/:threadId/context-images` | threads | electron/server.ts:5824 |  |
 | GET | `/api/threads/:threadId/context-usage` | threads | electron/server.ts:5804 | TestCtThreadsB49, TestThreads2ContextUsage |
 | GET | `/api/threads/:threadId/diff-stats` | threads | electron/server.ts:5806 | TestCtThreadsB8FileWritesAndDiffStats, TestThreads2FileWritesAndDiffStats |
 | GET | `/api/threads/:threadId/file-writes` | threads | electron/server.ts:5805 | TestCtThreadsB8FileWritesAndDiffStats, TestThreads2FileWritesAndDiffStats |

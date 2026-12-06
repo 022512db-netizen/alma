@@ -119,6 +119,7 @@ import { stepCompactionAnchor } from './stepCompactionAnchor';
 import { goCompactPersist, useGoCompactPersist } from './compact-persist';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
+import { type ContextImage, contextImageExclusions, listContextImages, sanitizeExclusions, withoutExcludedContextImages } from './contextImages';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
@@ -5819,6 +5820,8 @@ export class APIServer {
         this.app.get('/api/threads/:threadId/agent-crew', this.getThreadAgentCrew.bind(this));
         this.app.get('/api/threads/:threadId/missions/:missionId/harness', this.getMissionHarnessTimeline.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
+        this.app.get('/api/threads/:threadId/context-images', this.getThreadContextImages.bind(this));
+        this.app.put('/api/threads/:threadId/context-images', this.setThreadContextImages.bind(this));
         this.app.get('/api/threads/:threadId/file-writes', this.getThreadFileWrites.bind(this));
         this.app.get('/api/threads/:threadId/diff-stats', this.getThreadDiffStats.bind(this));
         // Agent operation traces (first-class execution snapshots)
@@ -17672,6 +17675,60 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         return updatedMessage ?? null;
     }
 
+    /** The images the next request would carry, and which the user took out (contextImages.ts). */
+    private threadContextImages(threadId: string) {
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return null;
+        const excluded = contextImageExclusions(thread.metadata);
+        const effective: UIMessage[] = buildEffectiveMessages(databaseService.getActivePathMessages(threadId));
+        // One row per image, at its latest place, oldest first.
+        const latest = new Map<string, ContextImage>();
+        for (const image of listContextImages(effective)) {
+            latest.delete(image.key);
+            latest.set(image.key, image);
+        }
+        const images = [...latest.values()].map(image => ({ ...image, excluded: excluded.has(image.key) }));
+        return { threadId, images, excludedCount: images.filter(i => i.excluded).length };
+    }
+
+    private getThreadContextImages(req: express.Request, res: express.Response) {
+        try {
+            const answer = this.threadContextImages(req.params.threadId);
+            if (!answer) return res.status(404).json({ error: 'Thread not found' });
+            res.json(answer);
+        } catch (error) {
+            console.error('Error listing context images:', error);
+            res.status(500).json({ error: 'Failed to list context images' });
+        }
+    }
+
+    /**
+     * PUT {excluded: [keys]} sets the thread's whole exclusion set;
+     * {keepRecent: N} keeps the newest N images and takes the rest out.
+     */
+    private setThreadContextImages(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const current = this.threadContextImages(threadId);
+            if (!current) return res.status(404).json({ error: 'Thread not found' });
+            const body = (req.body ?? {}) as { excluded?: unknown; keepRecent?: unknown };
+            let next: string[] | null;
+            if (body.keepRecent !== undefined) {
+                const n = Number(body.keepRecent);
+                if (!Number.isInteger(n) || n < 0) return res.status(400).json({ error: 'keepRecent must be a whole number' });
+                next = current.images.slice(0, Math.max(0, current.images.length - n)).map(i => i.key);
+            } else {
+                next = sanitizeExclusions(body.excluded);
+                if (!next) return res.status(400).json({ error: 'excluded must be a list of image keys' });
+            }
+            databaseService.updateThread(threadId, { metadata: { contextImageExclusions: next } } as any, { skipUpdatedAt: true });
+            res.json(this.threadContextImages(threadId));
+        } catch (error) {
+            console.error('Error updating context images:', error);
+            res.status(500).json({ error: 'Failed to update context images' });
+        }
+    }
+
     private async getThreadContextUsage(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
@@ -27954,9 +28011,15 @@ ${memoryList}`;
         // The history conversion and what follows it (the user's files, the
         // vision relay, the image strip), as one step.
         const convertTurnHistory = async (): Promise<ModelMessage[]> => {
+            // Images the user took out of the context (the context-usage
+            // popover) go to the model as a note; the thread still shows them.
+            const historyMessages = withoutExcludedContextImages(
+                messagesWithMemory,
+                contextImageExclusions(databaseService.getThreadById(threadId)?.metadata)
+            );
             // go-bridge(turnhistory): Go converts the history when it can (turn-history.ts).
-            let modelMessages = await buildTurnHistory(turnHistoryRequest, async () => {
-                const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messagesWithMemory));
+            let modelMessages = await buildTurnHistory({ ...turnHistoryRequest, messages: historyMessages }, async () => {
+                const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(historyMessages));
                 // A corrupted image payload anywhere in the replayed history wedges
                 // the thread on EVERY later turn — see modelMessageSanitizer.ts.
                 return withSanitizedModelMessages(

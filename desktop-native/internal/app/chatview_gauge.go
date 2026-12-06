@@ -91,6 +91,12 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 	if b.Clicked() {
 		a.cv.gaugeOpen = !a.cv.gaugeOpen
 		a.cv.gaugeErr = ""
+		if a.cv.gaugeOpen {
+			a.cvImgsFetch()
+		}
+	}
+	if a.cv.gaugeOpen && a.cv.imgsThread != a.current {
+		a.cvImgsFetch()
 	}
 	open := a.cv.gaugeOpen
 	shown := a.cv.gaugePres.shown(open)
@@ -151,6 +157,7 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 					ui.Text(c, a.cv.gaugeErr).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 				}
 			})
+			a.cvGaugeImages(c, p)
 			ui.Column(c).Padding(6.5).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
 				label := i18n.T("chat.contextUsage.compactNow", "Compact now")
 				if busy {

@@ -419,7 +419,12 @@
             "autoCompactOff": "自动压缩已关闭",
             "overflowNotice": "上下文已超限，下一条消息发送前将自动压缩。",
             "compactFailed": "压缩失败",
-            "nothingToCompact": "没有可压缩的内容"
+            "nothingToCompact": "没有可压缩的内容",
+            "images": "上下文中的图片",
+            "keepLatest": "只留最近",
+            "restoreAll": "全部放回",
+            "imageRemove": "点一下移出上下文",
+            "imageRestore": "已移出上下文，点一下放回"
         },
         "queuedMessages": {
             "count_other": "{{count}} 条待发送消息",
