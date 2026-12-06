@@ -6,7 +6,7 @@ import UIKit
 
 /// The games offered while an agent works.
 enum AgentGame: String, CaseIterable {
-    case bubbles, firewood
+    case bubbles, firewood, cookie
 
     static let storageKey = "agentGames.game"
 
@@ -14,6 +14,7 @@ enum AgentGame: String, CaseIterable {
         switch self {
         case .bubbles: "Bubble Wrap"
         case .firewood: "Firewood"
+        case .cookie: "Chocolate Chips"
         }
     }
 
@@ -21,6 +22,7 @@ enum AgentGame: String, CaseIterable {
         switch self {
         case .bubbles: "circle.grid.2x2"
         case .firewood: "flame"
+        case .cookie: "circle.hexagongrid"
         }
     }
 
@@ -28,13 +30,15 @@ enum AgentGame: String, CaseIterable {
         switch self {
         case .bubbles: "Restless? Pop some bubbles"
         case .firewood: "Restless? Split some firewood"
+        case .cookie: "Restless? Pick some chocolate chips"
         }
     }
 }
 
 /// A game to play while an agent works, opened from the working bar:
-/// a sheet of bubble wrap to squeeze, or shapiro500's Firewood, played on
-/// its own page. The header switches between them.
+/// a sheet of bubble wrap to squeeze, shapiro500's Firewood, played on
+/// its own page, or a cookie to pick the chocolate chips out of. The header
+/// switches between them.
 /// The strip on top keeps the agent in view and says when it's done.
 struct BubbleWrapSheet: View {
     let agentName: String
@@ -56,6 +60,7 @@ struct BubbleWrapSheet: View {
     @State private var fresh = 0
     @State private var rolled = false
     @State private var sound = PopSound()
+    @State private var cookieScore = ""
     #if DEBUG
     /// ALMA_DEV_BUBBLES=…,ask: the agent stops to ask a moment after the sheet opens.
     @State private var devAsk = false
@@ -70,6 +75,7 @@ struct BubbleWrapSheet: View {
                         switch game {
                         case .bubbles: Text(verbatim: "\(popped) / \(count)")
                         case .firewood: Text("by shapiro500")
+                        case .cookie: Text(verbatim: cookieScore)
                         }
                     }
                     .font(.footnote.monospacedDigit())
@@ -135,6 +141,12 @@ struct BubbleWrapSheet: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                     .accessibilityIdentifier("firewoodYard")
+            case .cookie:
+                CookieChips(score: $cookieScore)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .accessibilityIdentifier("cookieTable")
             }
         }
         .background(Theme.Surface.background.ignoresSafeArea())

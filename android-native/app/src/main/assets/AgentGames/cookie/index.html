@@ -1,0 +1,754 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Chocolate Chips</title>
+<style>
+:root{--fg:#1d1b19;--faint:#8c867f;--chip:rgba(29,27,25,.07);--accent:#1d1b19;--on:#fbfaf8;color-scheme:light}
+:root[data-theme="dark"]{--fg:#eeebe7;--faint:#8a847d;--chip:rgba(238,235,231,.09);--accent:#eeebe7;--on:#1c1b1a;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{--font:-apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Hiragino Sans","Noto Sans CJK SC",Roboto,sans-serif}
+/* iOS 27.2 WebKit draws Chinese and Japanese as boxes when -apple-system comes first, so those put their own face first */
+html:lang(zh){--font:"PingFang SC","Noto Sans CJK SC",-apple-system,system-ui,Roboto,sans-serif}
+html:lang(ja){--font:"Hiragino Sans","Noto Sans CJK JP",-apple-system,system-ui,Roboto,sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:14px/1.4 -apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Hiragino Sans","Noto Sans CJK SC",Roboto,sans-serif;-webkit-font-smoothing:antialiased;font-family:var(--font);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+body{display:flex;flex-direction:column}
+.stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.ft{display:flex;align-items:center;gap:8px;padding:10px 14px 12px;min-height:54px}
+.ft .msg{flex:1;min-width:0;font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+#btns{display:flex;gap:8px}
+.btn{font:600 13px/1 inherit;font-family:inherit;color:var(--fg);background:var(--chip);border:0;border-radius:999px;padding:9px 14px;cursor:pointer;transition:transform .12s cubic-bezier(.23,1,.32,1),opacity .15s ease;white-space:nowrap}
+.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.38;cursor:default}
+.btn.main{background:var(--accent);color:var(--on)}
+</style>
+</head>
+<body>
+<div class="stage" id="stage"><canvas id="cv"></canvas></div>
+<div class="ft"><span class="msg" id="msg"></span><span id="btns"></span></div>
+<script>
+(() => {
+const CHIPS = [[536,47,240,213,657.5,150.2],[181,188,237,198,298.7,288.0],[858,234,234,214,973.5,339.9],[392,298,226,218,512.5,413.5],[675,351,238,241,791.8,475.5],[102,455,235,225,216.4,565.6],[484,524,253,224,610.5,646.6],[952,538,224,206,1069.0,636.2],[678,687,236,240,804.7,812.7],[276,698,216,195,382.1,792.9],[167,847,212,191,267.8,943.6],[891,848,226,224,1001.9,964.2],[450,949,240,196,571.6,1054.2]];
+const MOULD = {w:2136,h:613,cav:[{x:57,y:127,w:389,h:370},{x:472,y:99,w:369,h:376},{x:865,y:95,w:415,h:397},{x:1304,y:98,w:419,h:395},{x:1768,y:88,w:276,h:419}]};
+// ---- host: the app around the page (iOS WKWebView / Android WebView), or a plain browser ----
+const Q = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = Q.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+const post = window.webkit && webkit.messageHandlers && webkit.messageHandlers.alma ? m => webkit.messageHandlers.alma.postMessage(m)
+  : window.AlmaHost ? m => AlmaHost.post(JSON.stringify(m)) : null;
+const LANG = (() => { const l = (Q.get('lang') || navigator.language || 'en').toLowerCase(); return l.startsWith('zh') ? 'zh' : l.startsWith('ja') ? 'ja' : 'en'; })();
+document.documentElement.lang = LANG;
+const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
+const STR = {
+  en: {shapes: ['Heart', 'Star', 'Paw', 'Shell', 'Bar'], chips: n => `${n} chips`, short: n => `${n} short`, broken: 'Broken', melting: 'Melting', meltingShape: s => `Melting · ${s}`,
+    boxCount: n => n === 1 ? '1 chocolate' : `${n} chocolates`, dish: n => `${n} in the dish`, dishNeed: (n, m) => `${n} in the dish · ${m} more to melt`,
+    smashed: n => `Too much force, the cookie broke · ${n} left in it`, intact: (a, n) => `${a} whole · ${n} in the dish`, melt: 'Melt', box: 'Box', next: 'New cookie',
+    pickMould: 'Pick a mould', back: 'Back', hard: 'Still hard, the spoon only scrapes', notYet: 'Not melted through, warm it a little longer', warming: 'Warming over hot water…',
+    stir: 'Soft now, stir round the bowl', pour: 'Hold on the mould to pour', tap: a => a ? 'Tap once more' : 'Tap twice to knock the bubbles out', set: 'Setting…', ready: 'Set',
+    unmould: 'Turn it out', done: s => `A chocolate ${s.toLowerCase()}`, putBox: 'Into the box', made: n => `${n} made`, empty: 'Still empty', backPick: 'Back to the cookie'},
+  zh: {shapes: ['爱心', '星星', '猫爪', '贝壳', '排块'], chips: n => `${n} 颗`, short: n => `差 ${n}`, broken: '碎了', melting: '融化', meltingShape: s => `融化 · ${s}`,
+    boxCount: n => `${n} 块巧克力`, dish: n => `碟里 ${n} 颗`, dishNeed: (n, m) => `碟里 ${n} 颗，再抠 ${m} 颗就能融`,
+    smashed: n => `用力太猛，饼碎了 · ${n} 颗没抠出来`, intact: (a, n) => `完好 ${a} 颗 · 碟里 ${n} 颗`, melt: '融化', box: '礼盒', next: '换一块',
+    pickMould: '选一个模具', back: '返回', hard: '还硬着，搅不动', notYet: '还没化透，再热一会', warming: '隔水加热，等豆子发亮变软…',
+    stir: '软了，在碗里转圈搅拌', pour: '按住格子，把巧克力倒进去', tap: a => `轻敲两下，把气泡震出来${a ? '（再一下）' : ''}`, set: '等它凝固…', ready: '凝固好了',
+    unmould: '倒出来', done: s => `一块${s}`, putBox: '放进礼盒', made: n => `做了 ${n} 块`, empty: '还是空的', backPick: '回去抠'},
+  ja: {shapes: ['ハート', '星', '肉球', '貝', '板'], chips: n => `${n} 粒`, short: n => `あと ${n}`, broken: '割れた', melting: '溶かす', meltingShape: s => `溶かす · ${s}`,
+    boxCount: n => `チョコ ${n} 個`, dish: n => `お皿に ${n} 粒`, dishNeed: (n, m) => `お皿に ${n} 粒 · あと ${m} 粒で溶かせる`,
+    smashed: n => `力を入れすぎてクッキーが割れた · ${n} 粒取れず`, intact: (a, n) => `無傷 ${a} 粒 · お皿に ${n} 粒`, melt: '溶かす', box: '箱', next: '次のクッキー',
+    pickMould: '型を選ぶ', back: '戻る', hard: 'まだ固くて混ぜられない', notYet: 'まだ溶けきっていない、もう少し温めて', warming: '湯せんで温め中、つやが出て柔らかくなるまで…',
+    stir: '柔らかくなった、ボウルの中でぐるぐる混ぜて', pour: '型を押さえて流し込む', tap: a => a ? 'もう1回' : '軽く2回たたいて気泡を抜く', set: '固まるのを待つ…', ready: '固まった',
+    unmould: '取り出す', done: s => `${s}のチョコ`, putBox: '箱に入れる', made: n => `${n} 個作った`, empty: 'まだ空っぽ', backPick: 'クッキーに戻る'},
+}[LANG];
+const SHAPES = [20, 20, 26, 26, 39].map((c, i) => ({n: STR.shapes[i], c}));
+const CK = 1254;
+
+// images
+const I = {}; const names = ['cookie-a','cookie-b','dish','bowl','bowl-half','bowl-raw','bowl-soft','pot','mould-empty','box'];
+CHIPS.forEach((_, i) => { const k = String(i).padStart(2,'0'); names.push('chip'+k, 'hole'+k, 'stub'+k, 'stubchip'+k, 'half'+k); });
+for (let i = 0; i < 5; i++) names.push('fill'+i, 'piece'+i);
+let pending = names.length;
+names.forEach(n => { const im = new Image(); im.onload = () => { if (--pending === 0) start(); }; im.src = 'a/'+n+'.webp'; I[n] = im; });
+
+
+const stage = document.getElementById('stage'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const msgEl = document.getElementById('msg'), btnsEl = document.getElementById('btns');
+let W = 0, H = 0, DPR = 1;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- state ----
+const rnd = (a, b) => a + Math.random()*(b-a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const easeOut = t => 1 - Math.pow(1-t, 4);           // strong ease-out
+const easeInOut = t => t < .5 ? 8*t*t*t*t : 1 - Math.pow(-2*t+2, 4)/2;
+const fmt = n => { const w = Math.floor(n + 1e-6); return n - w > .25 ? (w ? w + '½' : '½') : String(w); };
+const SPR = {chip: 'chip', half: 'half', stub: 'stubchip'};
+const spr = (kind, i) => I[SPR[kind || 'chip'] + String(i).padStart(2,'0')];
+// haptics: the app maps a length in ms (or a pattern, for the cookie breaking) to its own feedback
+const buzz = ms => { if (post) post({t: 'haptic', ms: Array.isArray(ms) ? -1 : ms}); else try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+
+// ---- sound: CC0 recordings, played with Web Audio ----
+const SOUNDS = {snap: 4, crack: 3, break: 2, drop: 5, scrape: 3, tap: 2, place: 1, stir: 0, simmer: 0, pour: 0};  // 0: one looping file
+let AC = null; const BUF = {}, LOOPS = {};
+function audio() {
+  if (AC) { if (AC.state === 'suspended' && !document.hidden) AC.resume().catch(() => {}); return AC; }
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; }
+  Object.entries(SOUNDS).forEach(([n, c]) => {
+    BUF[n] = [];
+    (c ? Array.from({length: c}, (_, k) => n + String(k + 1).padStart(2, '0')) : [n]).forEach(f =>
+      fetch('s/' + f + '.wav').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => AC.decodeAudioData(b)).then(d => BUF[n].push(d)).catch(() => {}));
+  });
+  return AC;
+}
+function play(n, vol = 1, rate = 1) {
+  if (!AC || AC.state !== 'running' || !BUF[n] || !BUF[n].length) return;
+  const src = AC.createBufferSource(), g = AC.createGain();
+  src.buffer = BUF[n][Math.random()*BUF[n].length | 0]; src.playbackRate.value = rate*rnd(.94, 1.06);
+  g.gain.value = Math.min(1, vol); src.connect(g).connect(AC.destination); src.start();
+}
+// a looping sound faded to `vol` (0 = silent); called every frame
+function loop(n, vol) {
+  let l = LOOPS[n];
+  if (!l) { if (vol <= 0 || !AC || AC.state !== 'running' || !BUF[n] || !BUF[n].length) return;
+    const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = BUF[n][0]; src.loop = true; g.gain.value = 0;
+    src.connect(g).connect(AC.destination); src.start(0, Math.random()*src.buffer.duration); l = LOOPS[n] = {src, g, v: 0}; }
+  if (Math.abs(l.v - vol) > .01) { l.v = vol; l.g.gain.setTargetAtTime(vol, AC.currentTime, .06); }
+}
+document.addEventListener('visibilitychange', () => { if (!AC) return; document.hidden ? AC.suspend().catch(() => {}) : AC.resume().catch(() => {}); });
+
+// ---- save: the dish, the box, the cookie being worked and a melt under way survive closing the game ----
+let save = {dish: 0, total: 0, box: []};
+try { const s = window.__almaSave !== undefined ? window.__almaSave : JSON.parse((window.AlmaHost && AlmaHost.load ? AlmaHost.load() : localStorage.getItem('chipsProto')) || 'null');
+  if (s && typeof s === 'object') save = Object.assign(save, s); } catch {}
+const r3 = v => Math.round(v*1000)/1000;
+function persist() {
+  if (cookie && !cookie.broken) save.cookie = {rot: r3(cookie.rot), intact: cookie.intact, got: cookie.got || 0, stress: r3(cookie.stress), rays: cookie.rays && cookie.rays.map(r => ({a: r3(r.a), pts: r.pts.map(p => p.map(Math.round))})),
+    chips: cookie.chips.map(c => [c.state, r3(c.loose), r3(c.tough), r3(c.strain), r3(c.crack)]),
+    crumbs: cookie.crumbs.slice(-90).map(c => ({cx: Math.round(c.cx), cy: Math.round(c.cy), s: r3(c.s), rot: r3(c.rot), pts: c.pts.map(p => p.map(r3)), choc: !!c.choc, tx: Math.round(c.tx), ty: Math.round(c.ty)}))};
+  else delete save.cookie;
+  const json = JSON.stringify(save);
+  if (post) post({t: 'save', json}); else try { localStorage.setItem('chipsProto', json); } catch {}
+}
+function restoreCookie() {
+  const c = save.cookie; if (!c || !Array.isArray(c.chips) || c.chips.length !== CHIPS.length) return false;
+  newCookie(false);
+  Object.assign(cookie, {rot: c.rot, intact: c.intact, got: c.got, stress: c.stress, rays: c.rays || null, crumbs: c.crumbs || []});
+  c.chips.forEach(([state, loose, tough, strain, crack], i) => Object.assign(cookie.chips[i], {state, loose, tough, strain, crack}));
+  return true;
+}
+
+let mode = 'pick';
+let cookie;            // {rot, chips:[{state, loose, tough, off, rot, holeA}], crumbs:[], slide}
+let dishPile = [];     // [{i, x, y, r}] positions in dish units (-1..1)
+let flying = [];       // chips flying to the dish
+let air = [];          // crumbs in the air
+let active = null;     // chip being worked
+let carry = null;      // detached chip following the finger
+const P = {x: 0, y: 0, down: false};
+
+function newCookie(slideIn) {
+  cookie = {rot: rnd(-0.5, 0.5), slide: slideIn ? 1 : 0, slideT: slideIn ? 0 : 1, crumbs: [], stress: 0, rays: null, broken: null, intact: 0,
+    // state: in -> (stub) -> out.  strain: how close the chocolate is to snapping
+    chips: CHIPS.map(() => ({state: 'in', loose: 0, tough: rnd(.8, 1.4), strain: 0, crack: rnd(-.6, .6), ox: 0, oy: 0, r: 0, holeA: 0}))};
+}
+function rebuildPile() {
+  dishPile = [];
+  for (let k = 0; k < Math.min(Math.floor(save.dish), 48); k++) dishPile.push(pileSpot(k % 13, 'chip'));
+  if (save.dish % 1) dishPile.push(pileSpot(5, 'half'));
+}
+function pileSpot(i, kind) {
+  const n = dishPile.length, rr = Math.sqrt(Math.random()) * Math.max(.08, .5 - n*.004), a = rnd(0, 7);
+  return {i, kind, x: Math.cos(a)*rr, y: Math.sin(a)*rr*.95, r: rnd(-3, 3)};
+}
+
+// ---- layout ----
+let L = {};
+function layout() {
+  const r = stage.getBoundingClientRect();
+  W = r.width; H = r.height; DPR = Math.min(3, devicePixelRatio || 1);
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  const D = Math.min(W - 40, H*.56);
+  L.cd = D; L.cx = W/2; L.cy = 18 + D/2; L.k = D/CK;
+  L.dd = Math.min(196, H - D - 46); L.dx = W/2; L.dy = H - L.dd/2 - 10;
+}
+addEventListener('resize', layout);
+if (window.ResizeObserver) new ResizeObserver(layout).observe(stage);
+
+// cookie <-> stage coordinates
+function toStage(x, y) {
+  const c = Math.cos(cookie.rot), s = Math.sin(cookie.rot), u = (x - CK/2)*L.k, v = (y - CK/2)*L.k;
+  return [L.cx + u*c - v*s + cookie.slide*W, L.cy + u*s + v*c];
+}
+function toCookie(x, y) {
+  const c = Math.cos(-cookie.rot), s = Math.sin(-cookie.rot), u = x - L.cx - cookie.slide*W, v = y - L.cy;
+  return [CK/2 + (u*c - v*s)/L.k, CK/2 + (u*s + v*c)/L.k];
+}
+
+// ---- crumbs ----
+function crumbAt(ci, dirx, diry, burst, choc) {
+  const c = CHIPS[ci];
+  const a = burst ? rnd(0, 6.283) : Math.atan2(diry, dirx) + rnd(-.9, .9);
+  const rad = Math.max(c[2], c[3]) * .42;
+  const [sx, sy] = toStage(c[4] + Math.cos(a)*rad, c[5] + Math.sin(a)*rad);
+  const sp = burst ? rnd(30, 120) : rnd(15, 50);
+  const pts = []; const n = 5 + (Math.random()*3|0);
+  for (let i = 0; i < n; i++) { const t = i/n*6.283; pts.push([Math.cos(t)*rnd(.55, 1), Math.sin(t)*rnd(.55, 1)]); }
+  air.push({x: sx, y: sy, z: 0, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, vz: rnd(40, 120), s: choc ? rnd(1.4, 2.6) : rnd(2.2, burst ? 5 : 3.5), rot: rnd(0, 6), vr: rnd(-6, 6), pts, choc,
+    tx: choc ? c[4] + rnd(-30, 30) : c[4] + Math.cos(a)*rad*rnd(1, 1.25), ty: choc ? c[5] + rnd(-30, 30) : c[5] + Math.sin(a)*rad*rnd(1, 1.25)});
+}
+function drawCrumb(cr, x, y, z) {
+  const s = cr.s * (1 + z*.012);
+  if (z > 0) { ctx.save(); ctx.globalAlpha = .18; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(x + z*.25, y + z*.35, s*.9, s*.7, 0, 0, 6.283); ctx.fill(); ctx.restore(); }
+  ctx.save(); ctx.translate(x, y - z*.15); ctx.rotate(cr.rot);
+  ctx.beginPath(); cr.pts.forEach(([px, py], i) => i ? ctx.lineTo(px*s, py*s) : ctx.moveTo(px*s, py*s)); ctx.closePath();
+  ctx.save(); ctx.shadowColor = 'rgba(40,20,5,.35)'; ctx.shadowBlur = 1.5; ctx.shadowOffsetX = .6; ctx.shadowOffsetY = .8; ctx.fillStyle = cr.choc ? '#1d130e' : '#c99a5b'; ctx.fill(); ctx.restore();
+  ctx.clip();
+  const ts = 3.2;  // texture: torn dough of the bare cookie, or the chocolate itself
+  ctx.drawImage(I[cr.choc ? 'cookie-a' : 'cookie-b'], cr.tx - s*ts, cr.ty - s*ts, s*ts*2, s*ts*2, -s, -s, s*2, s*2);
+  ctx.restore();
+}
+
+// ---- drawing ----
+function drawShadowed(img, x, y, w, h, blur, oy, alpha) {
+  ctx.save(); ctx.shadowColor = `rgba(30,18,8,${alpha})`; ctx.shadowBlur = blur*DPR; ctx.shadowOffsetY = oy*DPR; ctx.shadowOffsetX = oy*.4*DPR;
+  ctx.drawImage(img, x, y, w, h); ctx.restore();
+}
+function drawDish(alpha = 1) {
+  const d = L.dd;
+  ctx.save(); ctx.globalAlpha = alpha;
+  drawShadowed(I.dish, L.dx - d/2, L.dy - d/2, d, d*614/600, 14, 5, .22);
+  const inner = d*.34, cs = L.k;  // same camera as the cookie
+  dishPile.forEach((p, n) => {
+    const c = CHIPS[p.i], w = c[2]*cs, h = c[3]*cs;
+    ctx.save(); ctx.translate(L.dx + p.x*inner*2, L.dy + p.y*inner*2); ctx.rotate(p.r);
+    ctx.shadowColor = 'rgba(30,15,5,.35)'; ctx.shadowBlur = 4*DPR; ctx.shadowOffsetY = 1.5*DPR;
+    ctx.drawImage(spr(p.kind, p.i), -w/2, -h/2, w, h); ctx.restore();
+  });
+  ctx.restore();
+}
+// the cookie itself, in cookie units (0..CK), without its own shadow
+function drawBody(c2, live) {
+  c2.drawImage(I['cookie-a'], 0, 0, CK, CK);
+  cookie.chips.forEach((st, i) => {
+    const c = CHIPS[i], k = String(i).padStart(2,'0');
+    if (st.state === 'out') { c2.drawImage(I['hole'+k], c[0], c[1]); return; }
+    if (st.state === 'stub' && !(live && st.holeA > 0)) { c2.drawImage(I['stub'+k], c[0], c[1]); }
+    if (st.state === 'in' && st.strain > .18 && !(live && st.holeA > 0)) chipCrack(c2, i, st);
+    if (live && st.holeA > 0) {
+      c2.save(); c2.globalAlpha = Math.min(1, st.holeA); c2.drawImage(I['hole'+k], c[0], c[1]); c2.restore();
+      c2.save(); c2.translate(c[4] + st.ox/L.k, c[5] + st.oy/L.k); c2.rotate(st.r);
+      c2.shadowColor = 'rgba(25,12,4,.45)'; c2.shadowBlur = 3*DPR*st.holeA; c2.shadowOffsetY = 1.5*DPR*st.holeA;
+      c2.drawImage(I[(st.state === 'stub' ? 'stubchip' : 'chip')+k], c[0] - c[4], c[1] - c[5]); c2.restore();
+      if (st.state === 'in' && st.strain > .18) { c2.save(); c2.translate(st.ox/L.k, st.oy/L.k); chipCrack(c2, i, st); c2.restore(); }
+    }
+  });
+  drawCracks(c2);
+}
+// a hairline across a strained chip: lighter fracture face, dark shadow beside it
+function chipCrack(c2, i, st) {
+  const c = CHIPS[i], len = Math.min(1, (st.strain - .18)/.6), R = Math.min(c[2], c[3])*.36, a = st.crack;
+  const n = 7, pts = [];
+  for (let k = 0; k <= n; k++) { const t = -1 + 2*k/n, j = Math.sin(k*2.7 + i)*R*.07;
+    pts.push([c[4] + Math.cos(a)*t*R*len - Math.sin(a)*j, c[5] + Math.sin(a)*t*R*len + Math.cos(a)*j]); }
+  c2.save(); c2.lineJoin = 'round'; c2.lineCap = 'round';
+  c2.strokeStyle = 'rgba(0,0,0,.55)'; c2.lineWidth = 5; line(c2, pts, 2.5);
+  c2.strokeStyle = `rgba(178,150,128,${.45 + .4*len})`; c2.lineWidth = 2.4; line(c2, pts, 0);
+  c2.restore();
+}
+function line(c2, pts, oy) { c2.beginPath(); pts.forEach(([x, y], k) => k ? c2.lineTo(x, y + oy) : c2.moveTo(x, y + oy)); c2.stroke(); }
+// fracture paths that will split the cookie, grown from the chip that was forced
+function makeRays(i) {
+  const c = CHIPS[i], n = Math.random() < .55 ? 2 : 3, a0 = rnd(0, 6.283), rays = [];
+  for (let r = 0; r < n; r++) {
+    const a = a0 + r*6.283/n + rnd(-.35, .35), pts = [[c[4], c[5]]];
+    let x = c[4], y = c[5], h = a;
+    while (Math.hypot(x - CK/2, y - CK/2) < CK*.56) { h += rnd(-.5, .5); h += (a - h)*.3; const st = rnd(7, 15), q = rnd(-3.5, 3.5);
+      x += Math.cos(h)*st; y += Math.sin(h)*st; pts.push([x - Math.sin(h)*q, y + Math.cos(h)*q]); }
+    rays.push({a, pts});
+  }
+  return rays;
+}
+function rayLen(r) { let L0 = 0; for (let k = 1; k < r.pts.length; k++) L0 += Math.hypot(r.pts[k][0] - r.pts[k-1][0], r.pts[k][1] - r.pts[k-1][1]); return L0; }
+function ptsUpTo(r, t) {   // the first t (0..1) of a ray
+  const out = [r.pts[0]]; let left = rayLen(r)*t;
+  for (let k = 1; k < r.pts.length && left > 0; k++) {
+    const [x0, y0] = r.pts[k-1], [x1, y1] = r.pts[k], d = Math.hypot(x1 - x0, y1 - y0);
+    if (d <= left) { out.push([x1, y1]); left -= d; } else { out.push([x0 + (x1 - x0)*left/d, y0 + (y1 - y0)*left/d]); left = 0; }
+  }
+  return out;
+}
+function drawCracks(c2) {
+  if (!cookie.rays || cookie.broken) return;
+  const g = clamp((cookie.stress - .12)/.88, 0, 1); if (g <= 0) return;
+  c2.save(); c2.beginPath(); c2.arc(CK/2, CK/2, CK*.485, 0, 6.283); c2.clip(); c2.lineJoin = 'round'; c2.lineCap = 'round';
+  cookie.rays.forEach((r, k) => {
+    const pts = ptsUpTo(r, Math.min(1, g*(k ? .8 : 1.1)));
+    c2.strokeStyle = 'rgba(70,40,15,.28)'; c2.lineWidth = 7 + 6*g; line(c2, pts, 1);
+    c2.strokeStyle = 'rgba(38,20,8,.82)'; c2.lineWidth = 2.5 + 4*g; line(c2, pts, 0);
+  });
+  c2.restore();
+}
+function endA(r) { const [x, y] = r.pts[r.pts.length - 1]; return Math.atan2(y - CK/2, x - CK/2); }
+function piecePoly(rays, k) {
+  const A = rays[k], B = rays[(k + 1) % rays.length], R = CK*.75;
+  let a0 = endA(A), a1 = endA(B); while (a1 <= a0) a1 += 6.283;
+  const poly = A.pts.slice();
+  for (let t = 0; t <= 12; t++) { const a = a0 + (a1 - a0)*t/12; poly.push([CK/2 + Math.cos(a)*R, CK/2 + Math.sin(a)*R]); }
+  return poly.concat(B.pts.slice().reverse());
+}
+function breakCookie(i) {
+  if (!cookie.rays) cookie.rays = makeRays(i);
+  const rays = cookie.rays, D = L.cd, sc = L.k*DPR;
+  const pieces = rays.map((_, k) => {
+    const poly = piecePoly(rays, k), A = endA(rays[k]), B = endA(rays[(k + 1) % rays.length]);
+    let mid = (A + ((B - A + 6.283*2) % 6.283)/2);
+    const cv2 = document.createElement('canvas'); cv2.width = Math.ceil(D*DPR); cv2.height = Math.ceil(D*DPR);
+    const c2 = cv2.getContext('2d'); c2.scale(sc, sc);
+    c2.save(); c2.beginPath(); poly.forEach(([x, y], n) => n ? c2.lineTo(x, y) : c2.moveTo(x, y)); c2.closePath(); c2.clip();
+    drawBody(c2, false);
+    // the broken face: crumb from the inside of the cookie along both fracture edges
+    c2.globalCompositeOperation = 'source-atop'; c2.lineJoin = 'round'; c2.lineCap = 'round';
+    const pat = c2.createPattern(I['cookie-b'], 'no-repeat');
+    [rays[k], rays[(k + 1) % rays.length]].forEach(r => {
+      c2.strokeStyle = 'rgba(90,52,20,.22)'; c2.lineWidth = 16; line(c2, r.pts, 0);
+      c2.strokeStyle = pat; c2.lineWidth = 7; line(c2, r.pts, 0);
+    });
+    c2.restore();
+    return {cv: cv2, dir: mid, d: rnd(6, 11), rot: rnd(-.05, .05), t: 0};
+  });
+  cookie.broken = {pieces, t: 0, at: i};
+  // a shower of crumbs along the breaks
+  rays.forEach(r => r.pts.forEach(([x, y], n) => { if (n % 2 || Math.hypot(x - CK/2, y - CK/2) > CK*.48) return;
+    for (let q = 0; q < 2; q++) { const [sx, sy] = toStage(x, y), a = rnd(0, 6.283), sp = rnd(30, 110);
+      const pts = []; for (let m = 0; m < 6; m++) { const t = m/6*6.283; pts.push([Math.cos(t)*rnd(.55, 1), Math.sin(t)*rnd(.55, 1)]); }
+      air.push({x: sx, y: sy, z: 0, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, vz: rnd(60, 160), s: rnd(2, 5.5), rot: rnd(0, 6), vr: rnd(-8, 8), pts, tx: x, ty: y}); } }));
+  cookie.chips.forEach(st => { st.ox = st.oy = st.r = 0; st.holeA = 0; });
+  active = null; carry = null; buzz([40, 30, 70]); play('break'); persist(); ui();
+}
+function drawCookie() {
+  const D = L.cd;
+  ctx.save(); ctx.translate(L.cx + cookie.slide*W, L.cy); ctx.rotate(cookie.rot);
+  if (cookie.broken) {
+    const B = cookie.broken, e = easeOut(clamp(B.t, 0, 1));
+    B.pieces.forEach(pc => {
+      ctx.save(); ctx.translate(Math.cos(pc.dir)*pc.d*e, Math.sin(pc.dir)*pc.d*e); ctx.rotate(pc.rot*e);
+      drawShadowed(pc.cv, -D/2, -D/2, D, D, 14 + 8*e, 5 + 2*e, .3);
+      ctx.restore();
+    });
+  } else {
+    // body to an offscreen layer so the shadow follows the outline
+    const want = Math.ceil(D*DPR);
+    if (!bodyCv || bodyCv.width !== want) { bodyCv = document.createElement('canvas'); bodyCv.width = bodyCv.height = want; }
+    const c2 = bodyCv.getContext('2d'); c2.setTransform(1, 0, 0, 1, 0, 0); c2.clearRect(0, 0, want, want); c2.scale(L.k*DPR, L.k*DPR);
+    drawBody(c2, true);
+    const sh = cookie.shake ? Math.sin(cookie.shake*40)*cookie.shake*1.6 : 0;
+    drawShadowed(bodyCv, -D/2 + sh, -D/2, D, D, 22, 7, .28);
+  }
+  ctx.restore();
+  cookie.crumbs.forEach(cr => { const [x, y] = toStage(cr.cx, cr.cy); drawCrumb(cr, x, y, 0); });
+}
+let bodyCv = null;
+function drawCarry(ch) {
+  const c = CHIPS[ch.i], w = c[2]*L.k*ch.s, h = c[3]*L.k*ch.s, lift = (ch.s - 1)/.14;
+  ctx.save();
+  ctx.shadowColor = `rgba(25,12,4,${.28 + .1*lift})`; ctx.shadowBlur = (3 + 14*lift)*DPR; ctx.shadowOffsetX = (2 + 7*lift)*DPR; ctx.shadowOffsetY = (2 + 11*lift)*DPR;
+  ctx.translate(ch.x, ch.y); ctx.rotate(ch.r + (cookie ? cookie.rot : 0));
+  ctx.drawImage(spr(ch.kind, ch.i), -w/2, -h/2, w, h);
+  ctx.restore();
+}
+
+// ---- melt bench ----
+const M = {shape: -1, heat: 0, potOut: 0, hard: 0, stir: 0, angle: 0, lastA: null, fill: 0, pour: null, taps: 0, bubbles: [], set: 0, cam: 0, drops: [], spun: 0, out: 0};
+function mouldRect(t) {   // t: 0 = whole plate, 1 = zoomed on the chosen cavity
+  const s0 = (W - 24)/MOULD.w, x0 = 12, y0 = H*.40 - MOULD.h*s0/2;
+  if (M.shape < 0 || t <= 0) return {s: s0, x: x0, y: y0};
+  const cav = MOULD.cav[M.shape], s1 = Math.min(188/cav.w, 196/cav.h);
+  const x1 = W/2 - (cav.x + cav.w/2)*s1, y1 = H*.70 - (cav.y + cav.h/2)*s1;
+  const e = easeInOut(t); return {s: s0 + (s1 - s0)*e, x: x0 + (x1 - x0)*e, y: y0 + (y1 - y0)*e};
+}
+function bowlRect() {
+  const d = Math.min(W*.62, H*.42), t = easeOut(clamp(M.cam, 0, 1));
+  return {d, x: W/2, y: -d/2 + (d/2 + 16 + d/2)*t};
+}
+function drawMelt() {
+  const mr = mouldRect(M.cam);
+  // dish slides away once the chips are in the bowl
+  if (M.cam < 1) { ctx.save(); ctx.translate(0, easeInOut(M.cam)*H*.5); drawDish(1 - M.cam); ctx.restore(); }
+  // plate
+  ctx.save(); ctx.globalAlpha = 1 - M.out;
+  const jig = M.jig ? Math.sin(M.jig*30)*M.jig*3 : 0;
+  drawShadowed(I['mould-empty'], mr.x, mr.y + jig, MOULD.w*mr.s, MOULD.h*mr.s, 10, 3, .16);
+  MOULD.cav.forEach((cav, i) => {
+    if (M.shape < 0) {
+      const ok = save.dish >= SHAPES[i].c;
+      ctx.fillStyle = getComputedStyle(document.body).color; ctx.globalAlpha = ok ? .75 : .38;
+      ctx.font = '600 12px ' + FONT; ctx.textAlign = 'center';
+      ctx.fillText(ok ? STR.chips(SHAPES[i].c) : STR.short(fmt(SHAPES[i].c - save.dish)), mr.x + (cav.x + cav.w/2)*mr.s, mr.y + (MOULD.h + 70)*mr.s + 12);
+      ctx.globalAlpha = 1;
+    }
+  });
+  if (M.shape >= 0 && M.fill > 0) {
+    const cav = MOULD.cav[M.shape], fx = mr.x + cav.x*mr.s, fy = mr.y + cav.y*mr.s + jig, fw = cav.w*mr.s, fh = cav.h*mr.s;
+    ctx.save();
+    if (M.fill < 1 && M.pour) {
+      const far = Math.hypot(fw, fh), r = far*(.04 + Math.pow(M.fill, .85)*1.02);
+      ctx.beginPath();
+      for (let a = 0; a <= 64; a++) { const t = a/64*6.283, w = 1 + .06*Math.sin(t*5 + M.fill*9) + .04*Math.sin(t*9 - M.fill*13);
+        const px = M.pour.x + Math.cos(t)*r*w, py = M.pour.y + Math.sin(t)*r*w; a ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.clip();
+    }
+    const wet = 1 - M.set;
+    ctx.filter = `brightness(${1 + .14*wet}) contrast(${1 + .12*wet}) saturate(${1 + .1*wet})`;
+    ctx.drawImage(I['fill'+M.shape], fx, fy, fw, fh);
+    ctx.restore();
+    M.bubbles.forEach(b => { const t = b.t; if (t < 0) return; const bx = fx + b.x*fw, by = fy + b.y*fh - t*3, r = b.r*(1 - t*.35);
+      ctx.save(); ctx.globalAlpha = 1 - t*t;
+      ctx.fillStyle = 'rgba(70,38,22,.55)'; ctx.beginPath(); ctx.arc(bx, by, r, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = 'rgba(18,8,3,.6)'; ctx.lineWidth = .8; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,238,220,.75)'; ctx.beginPath(); ctx.arc(bx - r*.35, by - r*.4, r*.32, 0, 6.283); ctx.fill();
+      ctx.restore(); });
+  }
+  ctx.restore();
+  // finished piece
+  if (M.out > 0) {
+    const cav = MOULD.cav[M.shape], pc = I['piece'+M.shape], sc = Math.min(cav.w*mr.s/pc.width, cav.h*mr.s/pc.height)*1.02;
+    const t = clamp(M.out, 0, 1), b = t < 1 ? Math.sin(t*Math.PI)*.05 : 0;
+    const w = pc.width*sc*(1 + b), h = pc.height*sc*(1 + b), cx = mr.x + (cav.x + cav.w/2)*mr.s, cy = mr.y + (cav.y + cav.h/2)*mr.s;
+    ctx.save(); ctx.globalAlpha = Math.min(1, t*2);
+    drawShadowed(pc, cx - w/2, cy - h/2, w, h, 12, 5, .3); ctx.restore();
+  }
+  // bowl
+  if (M.cam > 0 && M.out < 1) {
+    const br = bowlRect(), d = br.d, m = M.stir;
+    ctx.save(); ctx.globalAlpha = 1 - M.out;
+    const top = I.bowl, half = I['bowl-half'];
+    // the water bath underneath: the bowl sits on a pan of simmering water until it is taken off to pour
+    if (M.potOut < 1) {
+      // pot.webp: 900x613, pan rim centred at (421,265), r 261; the rim sits a little wider than the bowl
+      const ps = d*.64/261, po = easeOut(M.potOut)*W*.6;
+      ctx.save(); ctx.globalAlpha *= 1 - M.potOut;
+      drawShadowed(I.pot, br.x - 421*ps + po, br.y - 265*ps, 900*ps, 613*ps, 18, 6, .2);
+      ctx.restore();
+    }
+    ctx.save(); drawShadowed(half, br.x - d/2, br.y - d/2, d, d*718/700, 16, 6, .22); ctx.restore();
+    // contents turn with the spoon; the rim stays put
+    ctx.save(); ctx.beginPath(); ctx.arc(br.x, br.y + d*.012, d*.405, 0, 6.283); ctx.clip();
+    ctx.translate(br.x, br.y); ctx.rotate(M.spun*.35); ctx.translate(-br.x, -br.y);
+    // hard chips -> warmed, glossy, slumping (heat) -> half melted -> smooth (stirring)
+    const aSoft = clamp(1 - (m - .06)/.36, 0, 1), aRaw = clamp(1 - M.heat/.6, 0, 1)*aSoft;
+    ctx.globalAlpha = 1; ctx.drawImage(half, br.x - d/2, br.y - d/2, d, d*718/700);
+    ctx.globalAlpha = aSoft; ctx.drawImage(I['bowl-soft'], br.x - d/2, br.y - d/2, d, d*718/700);
+    ctx.globalAlpha = aRaw; ctx.drawImage(I['bowl-raw'], br.x - d/2, br.y - d/2, d, d*718/700);
+    ctx.globalAlpha = clamp((m - .45)/.5, 0, 1); ctx.drawImage(top, br.x - d/2, br.y - d/2, d, d*717/700);
+    ctx.restore();
+    // steam slipping out between the bowl and the pan
+    if (M.potOut < 1 && M.heat > 0) drawSteam(br, d);
+    // chips falling in
+    M.drops.forEach(dr => { if (dr.t < 1) drawCarry({i: dr.i, kind: dr.kind, x: dr.x0 + (br.x + dr.ex*d*.25 - dr.x0)*easeInOut(dr.t), y: dr.y0 + (br.y + dr.ey*d*.25 - dr.y0)*easeInOut(dr.t) - Math.sin(dr.t*Math.PI)*40, r: dr.r, s: 1 + Math.sin(dr.t*Math.PI)*.12}); });
+    // stream
+    if (M.pouring && M.pour) {
+      // a tapered ribbon from the lip of the bowl, thinning as it falls
+      const sx = br.x + d*.1, sy = br.y + d*.42, ex = M.pour.x, ey = M.pour.y, qx = sx + 4, qy = (sy + ey)/2, now = performance.now()/1000;
+      const at = t => [(1-t)*(1-t)*sx + 2*(1-t)*t*qx + t*t*ex, (1-t)*(1-t)*sy + 2*(1-t)*t*qy + t*t*ey];
+      const L1 = [], R1 = [];
+      for (let k = 0; k <= 24; k++) { const t = k/24, [x, y] = at(t), [x2, y2] = at(Math.min(1, t + .01)), nx = -(y2 - y), ny = x2 - x, nl = Math.hypot(nx, ny) || 1;
+        const w = (13 - 7*Math.sqrt(t) + Math.sin(now*14 + t*9)*.5)/2; L1.push([x + nx/nl*w, y + ny/nl*w]); R1.push([x - nx/nl*w, y - ny/nl*w]); }
+      ctx.save();
+      ctx.beginPath(); L1.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); R1.reverse().forEach(([x, y]) => ctx.lineTo(x, y)); ctx.closePath();
+      ctx.shadowColor = 'rgba(30,12,4,.35)'; ctx.shadowBlur = 4*DPR; ctx.shadowOffsetX = 2*DPR; ctx.fillStyle = '#3b2015'; ctx.fill(); ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = 'rgba(255,232,212,.42)'; ctx.lineWidth = 1.3; ctx.beginPath();
+      for (let k = 0; k <= 24; k++) { const [x, y] = L1[k]; const [rx, ry] = at(k/24); const px = rx + (x - rx)*.45, py = ry + (y - ry)*.45; k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.stroke();
+      // where it lands, the surface rings out
+      ctx.strokeStyle = 'rgba(25,10,4,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ex, ey, 7 + (now*20 % 6), 4.5 + (now*20 % 6)*.6, 0, 0, 6.283); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+const STEAM = Array.from({length: 7}, (_, k) => ({a: k/7*6.283 + rnd(-.3, .3), ph: rnd(0, 1), sp: rnd(.22, .34), w: rnd(.8, 1.3)}));
+function drawSteam(br, d) {
+  const now = performance.now()/1000, k = clamp(M.heat*1.6, 0, 1)*(1 - M.potOut);
+  ctx.save(); ctx.filter = 'blur(5px)'; ctx.lineCap = 'round';
+  STEAM.forEach(w => {
+    const t = (now*w.sp + w.ph) % 1, r0 = d*.53, x0 = br.x + Math.cos(w.a)*r0, y0 = br.y + Math.sin(w.a)*r0*.96;
+    const rise = t*d*.32, drift = Math.sin(now*1.3 + w.a*3)*8*t;
+    ctx.globalAlpha = k*.32*Math.sin(t*Math.PI);
+    ctx.strokeStyle = '#fbf8f3'; ctx.lineWidth = (7 + 10*t)*w.w;
+    ctx.beginPath(); ctx.moveTo(x0, y0 - rise*.3);
+    ctx.quadraticCurveTo(x0 + drift + Math.cos(w.a)*6, y0 - rise*.65, x0 + drift*1.6 + Math.cos(w.a)*10, y0 - rise);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+// ---- box ----
+const BOXC = [.19, .5, .81];
+function drawBox() {
+  const d = Math.min(W - 40, H - 40), x = W/2 - d/2, y = H/2 - d*814/800/2;
+  drawShadowed(I.box, x, y, d, d*814/800, 16, 6, .22);
+  const last = save.box.slice(Math.floor(Math.max(0, save.box.length - 1)/9)*9);
+  last.forEach((s, k) => {
+    const pc = I['piece'+s], cell = d*.24, sc = Math.min(cell/pc.width, cell/pc.height);
+    const cx = x + BOXC[k%3]*d, cy = y + BOXC[k/3|0]*d*814/800;
+    drawShadowed(pc, cx - pc.width*sc/2, cy - pc.height*sc/2, pc.width*sc, pc.height*sc, 6, 2.5, .35);
+  });
+}
+
+// ---- footer ----
+let lastScore = '';
+function ui() {
+  const out = cookie ? cookie.chips.filter(c => c.state === 'out').length : 0;
+  const got = cookie ? cookie.got || 0 : 0, broke = cookie && cookie.broken;
+  const score = mode === 'pick' ? (broke ? STR.broken : `${fmt(got)} / 13`) : mode === 'box' ? STR.boxCount(save.box.length) : (M.shape >= 0 ? STR.meltingShape(SHAPES[M.shape].n) : STR.melting);
+  if (score !== lastScore) { lastScore = score; if (post) post({t: 'score', text: score}); else document.title = score; }
+  let msg = '', btns = [];
+  const cheapest = Math.min(...SHAPES.map(s => s.c));
+  if (mode === 'pick') {
+    const done = out === 13 || broke;
+    msg = STR.dish(fmt(save.dish));
+    if (save.dish < cheapest && save.dish > 0) msg = STR.dishNeed(fmt(save.dish), fmt(cheapest - save.dish));
+    if (broke) msg = STR.smashed(13 - out);
+    else if (out === 13) msg = STR.intact(cookie.intact, fmt(save.dish));
+    btns.push([STR.melt, () => go('choose'), save.dish < cheapest, save.dish >= cheapest && !done ? 'main' : '']);
+    if (save.box.length && !broke) btns.push([STR.box, () => go('box')]);
+    btns.push([STR.next, fresh, false, done ? 'main' : '']);
+  } else if (mode === 'choose') { msg = STR.pickMould; btns.push([STR.back, () => go('pick')]); }
+  else if (mode === 'stir') msg = M.hard > 0 ? (M.heat < .4 ? STR.hard : STR.notYet) : M.heat < .4 ? STR.warming : (M.stir < 1 ? STR.stir : '');
+  else if (mode === 'pour') msg = STR.pour;
+  else if (mode === 'tap') msg = STR.tap(M.taps > 0);
+  else if (mode === 'set') msg = STR.set;
+  else if (mode === 'ready') { msg = STR.ready; btns.push([STR.unmould, unmould, false, 'main']); }
+  else if (mode === 'done') { msg = STR.done(SHAPES[M.shape].n); btns.push([STR.putBox, () => { save.box.push(M.shape); delete save.melt; persist(); play('place', .8); go('box'); }, false, 'main']); }
+  else if (mode === 'box') { msg = save.box.length ? STR.made(save.box.length) : STR.empty; btns.push([STR.backPick, () => go('pick'), false, 'main']); }
+  msgEl.textContent = msg;
+  const key = btns.map(b => b[0] + (b[2] ? 1 : 0) + (b[3] || '')).join('|');
+  if (btnsEl.dataset.key !== key) {
+    btnsEl.dataset.key = key; btnsEl.textContent = '';
+    btns.forEach(([t, fn, dis, cls]) => { const b = document.createElement('button'); b.className = 'btn' + (cls ? ' ' + cls : ''); b.textContent = t; b.disabled = !!dis; b.onclick = fn; btnsEl.appendChild(b); });
+  }
+}
+function go(m) {
+  mode = m;
+  if (m === 'choose') Object.assign(M, {shape: -1, heat: 0, potOut: 0, hard: 0, stir: 0, spun: 0, lastA: null, fill: 0, pour: null, taps: 0, bubbles: [], set: 0, cam: 0, drops: [], out: 0, pouring: false, jig: 0});
+  ui();
+}
+function fresh() {
+  const old = cookie; old.leaving = 0; newCookie(true); leaving = old; persist(); ui();
+}
+let leaving = null;
+function unmould() { mode = 'unmould'; M.outT = 0; ui(); buzz(12); }
+
+// ---- input ----
+function pt(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+stage.addEventListener('pointerdown', e => {
+  stage.setPointerCapture(e.pointerId);
+  const [x, y] = pt(e); P.x = x; P.y = y; P.down = true; P.sx = x; P.sy = y; P.lx = x; P.ly = y; P.dir = null; P.t = performance.now(); P.v = 0; P.ts = e.timeStamp;
+  if (mode === 'pick' && !cookie.broken) {
+    const [u, v] = toCookie(x, y); let best = -1, bd = 1e9;
+    cookie.chips.forEach((st, i) => { if (st.state === 'out') return; const c = CHIPS[i], dd = Math.hypot(u - c[4], v - c[5]); if (dd < Math.max(c[2], c[3])*.62 && dd < bd) { bd = dd; best = i; } });
+    if (best >= 0) { active = best; const st = cookie.chips[best]; st.holeA = Math.max(st.holeA, .04); buzz(4); }
+  } else if (mode === 'choose') {
+    const mr = mouldRect(0);
+    MOULD.cav.forEach((cav, i) => {
+      if (x > mr.x + cav.x*mr.s && x < mr.x + (cav.x + cav.w)*mr.s && y > mr.y + cav.y*mr.s - 10 && y < mr.y + (cav.y + cav.h)*mr.s + 30 && save.dish >= SHAPES[i].c) pickShape(i);
+    });
+  } else if (mode === 'stir') {
+    const br = bowlRect(); if (Math.hypot(x - br.x, y - br.y) < br.d*.5) M.lastA = Math.atan2(y - br.y, x - br.x);
+  } else if (mode === 'pour') {
+    const mr = mouldRect(1), cav = MOULD.cav[M.shape];
+    if (x > mr.x + cav.x*mr.s - 20 && x < mr.x + (cav.x + cav.w)*mr.s + 20 && y > mr.y + cav.y*mr.s - 20 && y < mr.y + (cav.y + cav.h)*mr.s + 20) { if (!M.pour) M.pour = {x, y}; M.pouring = true; buzz(6); }
+  } else if (mode === 'tap') {
+    M.taps++; M.jig = 1; buzz(14); play('tap');
+    for (let k = 0; k < 6; k++) M.bubbles.push({x: rnd(.28, .72), y: rnd(.3, .72), r: rnd(1.6, 3.4), t: -rnd(0, .35)});
+    if (M.taps >= 2) setTimeout(() => { mode = 'set'; ui(); }, 450);
+    ui();
+  }
+});
+stage.addEventListener('pointermove', e => {
+  if (!P.down) return;
+  const [x, y] = pt(e); const mx = x - P.lx, my = y - P.ly, len = Math.hypot(mx, my);
+  const dt = clamp((e.timeStamp - (P.ts || e.timeStamp))/1000, .008, .05), step = Math.hypot(x - P.x, y - P.y);
+  P.v = P.v*.55 + step/dt*.45; P.ts = e.timeStamp;
+  P.x = x; P.y = y;
+  if (mode === 'pick' && active != null && !carry) {
+    const st = cookie.chips[active];
+    if (force(active, st, dt, Math.hypot(x - P.sx, y - P.sy), x, y, 'jerk')) return;
+    if (len > 1.2) {
+      if (P.dir && (mx*P.dir[0] + my*P.dir[1]) < -0.2*len*Math.hypot(...P.dir)) {
+        // a change of direction works the chip loose
+        const fast = len > 26 || P.v > 900;  // a jerk only strains it
+        st.loose = Math.min(1, st.loose + (fast ? 0 : rnd(.12, .2)/st.tough));
+        if (Math.random() < .35 + st.loose*.5) { crumbAt(active, mx, my, false); play('crack', .1 + st.loose*.15, 1.5); }
+        buzz(Math.round(3 + st.loose*8));
+      }
+      if (P.v < 900) st.loose = Math.min(1, st.loose + len*.0012/st.tough);
+      P.dir = [mx, my]; P.lx = x; P.ly = y;
+    }
+    st.holeA = Math.max(st.holeA, Math.min(1, .08 + st.loose*1.05));
+    const dx = x - P.sx, dy = y - P.sy, max = 2 + st.loose*7, d = Math.hypot(dx, dy) || 1, f = max*Math.tanh(d*(.25 + .5*st.loose)/max);
+    st.ox = dx/d*f; st.oy = dy/d*f; st.r = clamp(dx*.008*(.3 + st.loose), -.22, .22);
+    if (st.loose >= 1 && d > 16) detach(active, x, y, st.state === 'stub' ? 'stub' : 'chip');
+  } else if (carry) {
+    carry.tx = x; carry.ty = y;
+  } else if (mode === 'stir' && M.lastA != null) {
+    const br = bowlRect(), a = Math.atan2(y - br.y, x - br.x); let da = a - M.lastA;
+    if (da > Math.PI) da -= 2*Math.PI; if (da < -Math.PI) da += 2*Math.PI;
+    M.lastA = a; const before = Math.floor(M.stir*16);
+    // chocolate only gives way once the heat has softened it
+    const cap = M.heat < .4 ? 0 : Math.min(1, M.heat*1.15);
+    if (M.stir >= cap) { M.hard = .9; if (Math.random() < Math.abs(da)*1.5) buzz(3); if (performance.now() - (M.scraped || 0) > 220 && Math.abs(da) > .04) { M.scraped = performance.now(); play('scrape', .7); } ui(); }
+    else M.stirV = Math.min(1, (M.stirV || 0) + Math.abs(da)*2.2);
+    if (M.stir < cap) M.spun += da;  // hard chips don't turn with the spoon, it only scrapes over them
+    M.stir = Math.min(cap, M.stir + Math.abs(da)/(8*Math.PI));
+    if (Math.floor(M.stir*16) > before) buzz(5);
+    if (M.stir >= 1) { mode = 'pour'; buzz(18); save.melt = {s: M.shape, at: 'pour'}; persist(); ui(); }
+  } else if (mode === 'pour' && M.pouring) {
+    M.pour.x += (x - M.pour.x)*.08; M.pour.y += (y - M.pour.y)*.08;
+  }
+});
+const up = () => {
+  P.down = false;
+  if (mode === 'pick' && active != null && !carry) { const st = cookie.chips[active]; st.spring = 1; }
+  if (carry) release();
+  active = null; M.lastA = null; M.pouring = false;
+};
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+
+// force: a fast jerk snaps the chocolate, hauling on a chip that is still stuck bends the cookie
+function force(i, st, dt, d, x, y, kind) {
+  const fs = kind === 'jerk' ? clamp((P.v - 900)/1400, 0, 1) : 0;                          // finger speed, px/s
+  const fp = kind === 'pull' ? clamp((d - 40)/90, 0, 1)*(1 - .85*Math.min(1, st.loose)) : 0;  // held past what the chip gives
+  if (fs <= 0 && fp <= 0) return false;
+  if (st.state === 'in') st.strain += (fs*5 + fp*.5)*dt/st.tough;
+  const was = cookie.stress;
+  cookie.stress += (fp + fs*.22)*dt*.95;
+  if (cookie.stress > .1 && !cookie.rays) cookie.rays = makeRays(i);
+  if (Math.floor(cookie.stress*6) > Math.floor(was*6)) { buzz(12 + cookie.stress*20 | 0); cookie.shake = .5; play('crack', .45 + cookie.stress*.45, .9); }
+  if (cookie.stress >= 1) { breakCookie(i); return true; }
+  if (st.state === 'in' && st.strain >= 1) { snap(i, x, y); return true; }
+  return false;
+}
+function snap(i, x, y) {
+  const st = cookie.chips[i];
+  st.state = 'stub'; st.loose = 0; st.strain = 0; st.tough *= 1.25; st.holeA = 0;
+  const [sx, sy] = toStage(CHIPS[i][4] + st.ox/L.k, CHIPS[i][5] + st.oy/L.k);
+  st.ox = st.oy = st.r = 0;
+  carry = {i, kind: 'half', x: sx, y: sy, tx: x, ty: y, s: 1, r: rnd(-.2, .2), t0: performance.now()};
+  for (let k = 0; k < 7; k++) crumbAt(i, x - sx, y - sy, true, true);
+  buzz(30); play('snap'); active = null; persist(); ui();
+}
+function detach(i, x, y, kind) {
+  const st = cookie.chips[i], c = CHIPS[i];
+  st.state = 'out'; if (kind === 'chip') cookie.intact++;
+  const [sx, sy] = toStage(c[4] + st.ox/L.k, c[5] + st.oy/L.k);
+  carry = {i, kind, x: sx, y: sy, tx: x, ty: y, s: 1, r: st.r, t0: performance.now()};
+  for (let k = 0, n = 6 + (Math.random()*4|0); k < n; k++) crumbAt(i, 0, 0, true);
+  buzz(24); play('crack', .55, 1.2); active = null; persist(); ui();
+}
+function release() {
+  const ch = carry; carry = null;
+  const spot = pileSpot(ch.i, ch.kind), inner = L.dd*.34;
+  flying.push({...ch, x0: ch.x, y0: ch.y, x1: L.dx + spot.x*inner*2, y1: L.dy + spot.y*inner*2, r0: ch.r + cookie.rot, r1: spot.r, s0: ch.s, t: 0, spot});
+}
+function pickShape(i) {
+  M.shape = i; mode = 'stir'; buzz(10);
+  // the chips leave the dish for the bowl
+  const n = SHAPES[i].c; save.dish -= n; save.melt = {s: i, at: 'stir'}; persist();
+  const inner = L.dd*.34, moved = dishPile.splice(Math.max(0, dishPile.length - n));
+  M.drops = moved.slice(-12).map((p, k) => ({i: p.i, kind: p.kind, x0: L.dx + p.x*inner*2, y0: L.dy + p.y*inner*2, ex: rnd(-.5, .5), ey: rnd(-.5, .5), r: p.r, t: -k*.06}));
+  ui();
+}
+
+// ---- loop ----
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last)/1000); last = now;
+  if (cookie && cookie.slideT < 1) { cookie.slideT = Math.min(1, cookie.slideT + dt/.42); cookie.slide = 1 - easeInOut(cookie.slideT); }
+  if (leaving) { leaving.leaving += dt/.42; if (leaving.leaving >= 1) leaving = null; }
+  if (cookie && cookie.broken && cookie.broken.t < 1) cookie.broken.t += dt/.32;
+  if (cookie && cookie.shake) cookie.shake = Math.max(0, cookie.shake - dt*3);
+  // a pull that is held keeps bending the cookie
+  if (mode === 'pick' && active != null && !carry && P.down && !cookie.broken) force(active, cookie.chips[active], dt, Math.hypot(P.x - P.sx, P.y - P.sy), P.x, P.y, 'pull');
+  // springs back when let go too early
+  if (cookie) cookie.chips.forEach(st => { if (st.spring) { st.ox *= .78; st.oy *= .78; st.r *= .78; if (Math.abs(st.ox) + Math.abs(st.oy) < .05) { st.ox = st.oy = st.r = 0; st.spring = 0; } } });
+  // crumbs
+  air = air.filter(cr => {
+    cr.vz -= 520*dt; cr.z = Math.max(0, cr.z + cr.vz*dt); cr.x += cr.vx*dt; cr.y += cr.vy*dt; cr.rot += cr.vr*dt;
+    if (cr.z <= 0 && cr.vz < 0) { if (Math.abs(cr.vz) > 60) { cr.vz *= -.25; cr.vx *= .4; cr.vy *= .4; return true; }
+      const [u, v] = toCookie(cr.x, cr.y); cookie.crumbs.push({...cr, cx: u, cy: v}); if (cookie.crumbs.length > 140) cookie.crumbs.shift(); return false; }
+    return true;
+  });
+  if (carry) {
+    const k = 1 - Math.pow(.0005, dt); carry.x += (carry.tx - carry.x)*k; carry.y += (carry.ty - carry.y)*k;
+    carry.s += (1.14 - carry.s)*Math.min(1, dt*14);
+  }
+  flying = flying.filter(f => {
+    f.t += dt/.42; const t = easeInOut(Math.min(1, f.t));
+    f.x = f.x0 + (f.x1 - f.x0)*t; f.y = f.y0 + (f.y1 - f.y0)*t - Math.sin(t*Math.PI)*36; f.r = f.r0 + (f.r1 - f.r0)*t - (cookie ? cookie.rot : 0); f.s = f.s0 + (1 - f.s0)*t + Math.sin(t*Math.PI)*.08;
+    if (f.t >= 1) { const v = f.kind === 'chip' ? 1 : .5; dishPile.push(f.spot); save.dish += v; save.total += v; if (cookie) cookie.got = (cookie.got || 0) + v; persist(); buzz(8); play('drop', .75); ui(); return false; }
+    return true;
+  });
+  if (mode !== 'pick' && mode !== 'box' && mode !== 'choose') {
+    if (M.shape >= 0 && M.cam < 1) M.cam = Math.min(1, M.cam + dt/.55);
+    if (mode === 'stir' && M.cam >= 1 && !M.heatHeld) { const was = M.heat; M.heat = Math.min(1, M.heat + dt/5); if (was < .4 && M.heat >= .4) { buzz(8); ui(); } }
+    if (M.hard > 0) { M.hard -= dt; if (M.hard <= 0) ui(); }
+    if (mode !== 'stir' && M.heat >= 1 && M.potOut < 1) M.potOut = Math.min(1, M.potOut + dt/.45);
+    M.drops.forEach(d => { const was = d.t; d.t += dt/.45; if (was < 1 && d.t >= 1) play('drop', .5, .85); });
+    if (M.pouring && M.fill < 1) { M.fill = Math.min(1, M.fill + dt*.3); if (M.fill >= 1) { M.pouring = false; mode = 'tap'; buzz(14); ui(); } }
+    if (M.jig) M.jig = Math.max(0, M.jig - dt*4);
+    M.bubbles = M.bubbles.filter(b => (b.t += dt*.9) < 1);
+    if (mode === 'set') { M.set = Math.min(1, M.set + dt/2.8); if (M.set >= 1) { mode = 'ready'; buzz(10); save.melt = {s: M.shape, at: 'ready'}; persist(); ui(); } }
+    if (mode === 'unmould') { M.out = Math.min(1, M.out + dt/.5); if (M.out >= 1) { mode = 'done'; play('place', .6); ui(); } }
+  }
+  // the pan simmers while the bowl sits on it; the spoon is heard while it moves; the stream while it pours
+  const bath = mode !== 'pick' && mode !== 'box' && mode !== 'choose' && M.cam >= 1 && M.potOut < 1;
+  loop('simmer', bath ? .25 + .55*M.heat : 0);
+  M.stirV = Math.max(0, (M.stirV || 0) - dt*3);
+  loop('stir', mode === 'stir' && P.down ? Math.min(.8, M.stirV) : 0);
+  loop('pour', mode === 'pour' && M.pouring ? .7 : 0);
+  // one bad frame must not stop the game
+  try { draw(); } catch (e) { console.error(e); } finally { requestAnimationFrame(frame); }
+}
+function draw() {
+  // a web view can start at no size at all (Android lays it out a frame later)
+  if (W < 80 || H < 80) { layout(); if (W < 80 || H < 80) return; }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (mode === 'pick') {
+    drawDish();
+    if (leaving) { const keep = cookie; cookie = leaving; const s = cookie.slide; cookie.slide = -easeInOut(Math.min(1, leaving.leaving)); drawCookie(); cookie.slide = s; cookie = keep; }
+    drawCookie();
+    air.forEach(cr => drawCrumb(cr, cr.x, cr.y, cr.z));
+    flying.forEach(drawCarry);
+    if (carry) drawCarry(carry);
+  } else if (mode === 'box') drawBox();
+  else drawMelt();
+}
+
+function start() {
+  window.__t = {chip: i => toStage(CHIPS[i][4], CHIPS[i][5]), bowl: () => bowlRect(),
+    heat: () => M.heat, holdHeat: v => { M.heatHeld = v != null; if (v != null) M.heat = v; ui(); }, stir: () => M.stir, cav: (i, z) => { const r = mouldRect(z), c = MOULD.cav[i]; return [r.x + (c.x + c.w/2)*r.s, r.y + (c.y + c.h/2)*r.s]; }, mode: () => mode,
+    st: () => ({stress: cookie.stress, broken: !!cookie.broken, dish: save.dish, chips: cookie.chips.map(c => c.state[0] + (c.strain ? c.strain.toFixed(2) : ''))})};
+  window.__t.fill = n => { save.dish = Math.max(save.dish, n || 40); rebuildPile(); persist(); if (mode !== 'pick') go('pick'); ui(); };
+  window.__t.reset = () => { save = {dish: 0, total: 0, box: []}; rebuildPile(); newCookie(false); air = []; persist(); go('pick'); };
+  window.__t.save = () => JSON.stringify(save);
+  window.__setTheme = t => { document.documentElement.dataset.theme = t; };
+  if (Q.get('dev') === 'fill') save.dish = Math.max(save.dish, 40);
+  layout(); if (!restoreCookie()) newCookie(false); rebuildPile(); restoreMelt(); ui(); requestAnimationFrame(frame);
+  if (post) post({t: 'ready'});
+}
+// a melt that was under way when the game closed picks up at the step it had reached
+function restoreMelt() {
+  const m = save.melt; if (!m || !(m.s >= 0 && m.s < SHAPES.length)) { delete save.melt; return; }
+  Object.assign(M, {shape: m.s, heat: 0, potOut: 0, hard: 0, stir: 0, spun: 0, lastA: null, fill: 0, pour: null, taps: 0, bubbles: [], set: 0, cam: 1, drops: [], out: 0, pouring: false, jig: 0});
+  mode = 'stir';
+  if (m.at === 'pour' || m.at === 'ready') Object.assign(M, {heat: 1, stir: 1, potOut: 1}), mode = 'pour';
+  if (m.at === 'ready') { Object.assign(M, {fill: 1, set: 1, pour: null}); mode = 'ready'; }
+}
+// sound unlocks with the first touch
+addEventListener('pointerdown', audio, {capture: true});
+})();
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // The games offered while an agent works (iOS: Agents/BubbleWrap.swift):
 // the working bar's hint, the sheet with its switcher and the agent's
 // strip, and the pop sound. The games themselves are BubbleFilm.kt
-// and FirewoodWeb.kt (shapiro500's own page).
+// FirewoodWeb.kt (shapiro500's own page) and CookieChips.kt.
 
 package me.yetone.alma.agents
 
@@ -57,7 +57,8 @@ import java.time.Instant
 /** The games offered while an agent works. */
 enum class AgentGame(val key: String, val title: String, val symbol: String, val tip: String) {
     Bubbles("bubbles", "Bubble Wrap", "circle.grid.2x2", "Restless? Pop some bubbles"),
-    Firewood("firewood", "Firewood", "flame", "Restless? Split some firewood");
+    Firewood("firewood", "Firewood", "flame", "Restless? Split some firewood"),
+    Cookie("cookie", "Chocolate Chips", "circle.hexagongrid", "Restless? Pick some chocolate chips");
 
     companion object {
         const val STORAGE_KEY = "agentGames.game"
@@ -114,6 +115,7 @@ fun BubbleWrapSheet(
     var fresh by remember { mutableIntStateOf(0) }
     var rolled by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var cookieScore by remember { mutableStateOf("") }
     val game = AgentGame.current
     var was by remember { mutableStateOf(working) }
     LaunchedEffect(working) {
@@ -152,7 +154,11 @@ fun BubbleWrapSheet(
                         )
                     }
                     T(
-                        if (game == AgentGame.Bubbles) "$popped / $count" else "by shapiro500",
+                        when (game) {
+                            AgentGame.Bubbles -> "$popped / $count"
+                            AgentGame.Firewood -> "by shapiro500"
+                            AgentGame.Cookie -> cookieScore
+                        },
                         IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary,
                         Modifier.testTag("agentGameScore"), maxLines = 1,
                     )
@@ -198,6 +204,11 @@ fun BubbleWrapSheet(
                 AgentGame.Firewood -> FirewoodWeb(
                     Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .clip(RoundedCornerShape(16.dp)).testTag("firewoodYard"),
+                )
+                AgentGame.Cookie -> CookieChips(
+                    { cookieScore = it },
+                    Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                        .clip(RoundedCornerShape(16.dp)).testTag("cookieTable"),
                 )
             }
         }

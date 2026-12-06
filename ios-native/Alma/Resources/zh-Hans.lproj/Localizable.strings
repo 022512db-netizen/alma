@@ -1693,6 +1693,8 @@
 "Restless? Split some firewood" = "等得焦躁了吗？劈劈柴吧";
 "Firewood" = "劈柴";
 "by shapiro500" = "作者 shapiro500";
+"Chocolate Chips" = "抠巧克力豆";
+"Restless? Pick some chocolate chips" = "等得焦躁了吗？抠抠巧克力吧";
 
 /* Goal and loop (AgentGoal.swift) */
 "Goal" = "目标";

@@ -130,12 +130,7 @@ final class BubbleWrapUITests: XCTestCase {
         openGame(app)
         let yard = app.descendants(matching: .any)["firewoodYard"].firstMatch
         if !yard.exists {
-            let item = app.buttons.matching(NSPredicate(format: "label IN %@", ["Firewood", "劈柴"])).firstMatch
-            // A tap while the sheet is still settling can miss the menu.
-            app.buttons["agentGameSwitcher"].tap()
-            if !item.waitForExistence(timeout: 3) { app.buttons["agentGameSwitcher"].tap() }
-            XCTAssertTrue(item.waitForExistence(timeout: 5), "the switcher offers no firewood")
-            item.tap()
+            pickGame(app, ["Firewood", "劈柴"])
         }
         XCTAssertTrue(yard.waitForExistence(timeout: 5), "picking Firewood didn't open it")
         // shapiro500's page is up once our spinner gives way to it (the
@@ -157,14 +152,78 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertTrue(yard.waitForExistence(timeout: 5), "Firewood wasn't kept as the game")
 
         // Back to the bubbles, as the other test expects to find them.
-        app.buttons["agentGameSwitcher"].tap()
-        let bubbles = app.buttons.matching(NSPredicate(format: "label IN %@", ["Bubble Wrap", "捏泡泡"])).firstMatch
-        XCTAssertTrue(bubbles.waitForExistence(timeout: 5))
-        bubbles.tap()
+        pickGame(app, ["Bubble Wrap", "捏泡泡"])
         sleep(1)
         shot("back")
         XCTAssertTrue(app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch.waitForExistence(timeout: 5),
                       "switching back didn't bring the bubbles")
+    }
+
+    /// Chocolate Chips: the page comes up with its score in the header,
+    /// a melt can be started, and it is still under way after a relaunch.
+    func testCookieChips() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip", "ALMA_DEV_COOKIE": "fill"]
+        app.launch()
+        openGame(app)
+        let table = app.descendants(matching: .any)["cookieTable"].firstMatch
+        if !table.exists {
+            pickGame(app, ["Chocolate Chips", "抠巧克力豆"])
+        }
+        XCTAssertTrue(table.waitForExistence(timeout: 5), "picking Chocolate Chips didn't open it")
+        let score = app.descendants(matching: .any)["agentGameScore"].firstMatch
+        let counted = expectation(for: NSPredicate(format: "label CONTAINS '/ 13' OR label CONTAINS '融化' OR label CONTAINS 'Melting'"), evaluatedWith: score)
+        wait(for: [counted], timeout: 20)
+        sleep(1)
+        shot("cookie")
+
+        let page = app.webViews.firstMatch
+        if score.label.contains("/ 13") {
+            let melt = page.buttons.matching(NSPredicate(format: "label IN %@", ["Melt", "融化"])).firstMatch
+            XCTAssertTrue(melt.waitForExistence(timeout: 5), "no Melt button on the page")
+            melt.tap()
+            sleep(1)
+            shot("cookie-moulds")
+            // The heart, the first of the moulds across the top of the table.
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.37)).tap()
+        }
+        let melting = expectation(for: NSPredicate(format: "label CONTAINS '·'"), evaluatedWith: score)
+        wait(for: [melting], timeout: 10)
+        sleep(6)
+        shot("cookie-bath")
+        let shape = score.label
+
+        app.terminate()
+        app.launch()
+        openGame(app)
+        XCTAssertTrue(table.waitForExistence(timeout: 5), "Chocolate Chips wasn't kept as the game")
+        let kept = expectation(for: NSPredicate(format: "label == %@", shape), evaluatedWith: score)
+        wait(for: [kept], timeout: 20)
+        shot("cookie-resumed")
+
+        // Back to the bubbles, as the other tests expect to find them.
+        pickGame(app, ["Bubble Wrap", "捏泡泡"])
+        XCTAssertTrue(app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch.waitForExistence(timeout: 5),
+                      "switching back didn't bring the bubbles")
+    }
+
+    /// Picks a game from the header's menu. A tap while the sheet or the
+    /// menu is still moving can miss, so it opens the menu again until the
+    /// item can be hit.
+    private func pickGame(_ app: XCUIApplication, _ labels: [String]) {
+        let item = app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+        for _ in 0..<3 {
+            app.buttons["agentGameSwitcher"].tap()
+            if item.waitForExistence(timeout: 3) {
+                let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: item)
+                if XCTWaiter().wait(for: [hittable], timeout: 3) == .completed { item.tap(); return }
+            }
+            // Open but out of reach: close it, and open it again.
+            if item.exists { app.buttons["agentGameSwitcher"].tap() }
+            sleep(1)
+        }
+        XCTFail("the switcher offers no \(labels[0])")
     }
 
     private func openGame(_ app: XCUIApplication) {

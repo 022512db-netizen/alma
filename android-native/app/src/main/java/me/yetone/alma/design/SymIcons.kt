@@ -56,6 +56,8 @@ private fun ImageVector.Builder.f(d: String) {
 internal object SymIcons {
     /** SF `flame`: Lucide's flame. */
     val Flame: ImageVector by lazy { icon("flame") { s("M8.5 14.5A2.5 2.5 0 0 0 11 12C11 10.62 10.5 10 10 9C8.93 6.86 9.78 4.95 12 3C12.5 5.5 14 7.9 16 9.5C18 11.1 19 13 19 15A7 7 0 1 1 5 15C5 13.85 5.43 12.71 6 12A2.5 2.5 0 0 0 8.5 14.5Z") } }
+    /** SF `circle.hexagongrid`: a ring with seven dots in a hexagon (the cookie game). */
+    val CircleHexagonGrid: ImageVector by lazy { icon("circle-hexagongrid") { s("M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"); sf("M11.10 12.00A0.9 0.9 0 1 0 12.90 12.00A0.9 0.9 0 1 0 11.10 12.00ZM15.08 14.30A0.9 0.9 0 1 0 16.88 14.30A0.9 0.9 0 1 0 15.08 14.30ZM11.10 16.60A0.9 0.9 0 1 0 12.90 16.60A0.9 0.9 0 1 0 11.10 16.60ZM7.12 14.30A0.9 0.9 0 1 0 8.92 14.30A0.9 0.9 0 1 0 7.12 14.30ZM7.12 9.70A0.9 0.9 0 1 0 8.92 9.70A0.9 0.9 0 1 0 7.12 9.70ZM11.10 7.40A0.9 0.9 0 1 0 12.90 7.40A0.9 0.9 0 1 0 11.10 7.40ZM15.08 9.70A0.9 0.9 0 1 0 16.88 9.70A0.9 0.9 0 1 0 15.08 9.70Z") } }
     /** SF `circle.grid.2x2`: four rings in a square. */
     val CircleGrid2x2: ImageVector by lazy { icon("circle-grid-2x2") { s("M3.5 7.5A4 4 0 1 0 11.5 7.5A4 4 0 1 0 3.5 7.5ZM12.5 7.5A4 4 0 1 0 20.5 7.5A4 4 0 1 0 12.5 7.5ZM3.5 16.5A4 4 0 1 0 11.5 16.5A4 4 0 1 0 3.5 16.5ZM12.5 16.5A4 4 0 1 0 20.5 16.5A4 4 0 1 0 12.5 16.5Z") } }
     val X: ImageVector by lazy { icon("x") { s("M18 6L6 18M6 6L18 18") } }

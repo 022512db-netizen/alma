@@ -25,6 +25,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "xmark" -> SymIcons.X
     "flame" -> SymIcons.Flame
     "circle.grid.2x2" -> SymIcons.CircleGrid2x2
+    "circle.hexagongrid" -> SymIcons.CircleHexagonGrid
     "xmark.circle" -> SymIcons.CircleX
     "xmark.circle.fill" -> SymIcons.CircleXFill
     "checkmark" -> SymIcons.Check
