@@ -281,13 +281,7 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 			r.hdsOpenNewWorkspace(sel)
 		default:
 			s.newTabMenu = !s.newTabMenu
-			if s.newTabMenu {
-				if pr := r.hdsProjectOf(sel); pr != nil {
-					sel.Store.RefreshAgentsIn(pr.ID)
-				} else {
-					sel.Store.RefreshAgents()
-				}
-			}
+			s.newTabAsked = ""
 		}
 	}
 	if !screen {

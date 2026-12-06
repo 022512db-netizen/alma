@@ -109,6 +109,9 @@ type hdsState struct {
 
 	// The sidebar.
 	hostMenu, moreMenu, newTabMenu bool
+	// newTabAsked is the computer and workspace the open New Tab menu last
+	// asked installed agents for.
+	newTabAsked string
 	// nc is ⌘N's agent picker (hdnc_picker.go).
 	nc                             hdncState
 	hdm                            hdmState // Add / Manage computers (hdm_dialogs.go)

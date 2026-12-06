@@ -224,7 +224,11 @@ func (a *App) hdsSettingsFooter(c *ui.Context, p *theme.Palette, spacer bool) {
 		}
 		b.Transition(colorFade(hoverDuration))
 		if b.Clicked() {
-			a.showSettings("", a.settingsAnchor)
+			if k := a.settingsApp(); k != a {
+				k.showSettings("", "")
+			} else {
+				a.showSettings("", a.settingsAnchor)
+			}
 		}
 		b.Children(func() { ui.Icon(c, siSettings).Size(iconSize, iconSize).TextColor(p.Foreground) })
 		if show, _ := a.cvUpdateBadge(); show {
@@ -758,6 +762,24 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 
 // hdsNewTabMenu opens under the window's new-chat button (sbNewButton);
 // end aligns it to the anchor's right edge.
+// hdsNewTabWs is the workspace the New Tab menu starts a tab in: the
+// picked project, else the active tab's, else the first; nil when there
+// is none.
+func hdsNewTabWs(snap herdr.Snapshot, project *herdr.Workspace, activePane string) *herdr.Workspace {
+	if project != nil {
+		return project
+	}
+	if pane := snap.FindPane(activePane); pane != nil {
+		if w := snap.FindWorkspace(pane.WorkspaceID); w != nil {
+			return w
+		}
+	}
+	if len(snap.Workspaces) == 0 {
+		return nil
+	}
+	return &snap.Workspaces[0]
+}
+
 func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, project *herdr.Workspace, end bool) {
 	s := &a.hds
 	snap := sel.State.Snapshot
@@ -769,16 +791,18 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			}
 			return
 		}
-		cur := project
-		if cur == nil {
-			if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
-				cur = snap.FindWorkspace(pane.WorkspaceID)
-			}
+		ws := *hdsNewTabWs(snap, project, hdsActivePane(sel, a.cvRoute()))
+		// The agents listed are the ones installed where this workspace's
+		// tabs run: with no project picked that's the active tab's
+		// workspace, which may be in WSL (Discord: jym).
+		key := ws.ID
+		if sel.Host != nil {
+			key = sel.Host.ID + "\x00" + ws.ID
 		}
-		if cur == nil {
-			cur = &snap.Workspaces[0]
+		if s.newTabAsked != key && sel.Store != nil {
+			s.newTabAsked = key
+			sel.Store.RefreshAgentsIn(ws.ID)
 		}
-		ws := *cur
 		hdsSection(c, p, ws.Label, 4.875)
 		// A plain shell first: a tab needn't start an agent.
 		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)

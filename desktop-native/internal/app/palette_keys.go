@@ -71,7 +71,7 @@ func (a *App) palShortcuts(c *ui.Context) {
 		a.nwOpen("") // nw_window.go
 	}
 	if a.palKey(c, "openSettings") {
-		a.showSettings("", "")
+		a.settingsApp().showSettings("", "")
 	}
 	if a.palKey(c, "toggleSidebar") {
 		a.sidebarShown = !a.sidebarShown

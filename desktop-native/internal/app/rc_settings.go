@@ -12,6 +12,8 @@ package app
 import (
 	"encoding/json"
 	"log"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 // rcSettingsTabs are the sections a remote chat's Settings lists.
@@ -111,4 +113,23 @@ func (a *App) rcAdoptSettings(tree map[string]any) {
 	if a.win != nil {
 		a.win.Invalidate()
 	}
+}
+
+// settingsApp is the App whose Settings ⌘, and the herdr sidebar's gear
+// open: on the herdr side with another computer picked, that computer's
+// (as the Alma side does with its picked computer), so Settings follows
+// what the window shows (Discord: jym). This computer's while that
+// computer's chat isn't connected.
+func (a *App) settingsApp() *App {
+	if a.rc.parent != nil || !a.hdsOn() {
+		return a
+	}
+	sel := a.hdsSelected()
+	if sel.Host == nil || !sel.Host.Remote || sel.Host.ID == herdr.LocalHostID {
+		return a
+	}
+	if k := a.rcKid(sel.Host.ID); k != nil && k.rcReady() {
+		return k
+	}
+	return a
 }
