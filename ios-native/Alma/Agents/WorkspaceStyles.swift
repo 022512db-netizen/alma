@@ -75,6 +75,9 @@ private enum Ink {
     /// light; dark raises by lightening, so --card and --pill-hover there.
     static let rest = Theme.dyn(0xf1f1f4, 0x232327)
     static let lifted = Theme.dyn(0xffffff, 0x36363d)
+    /// The step between them (--pill-hover; --pill in dark): the deck's
+    /// middle card.
+    static let between = Theme.dyn(0xe9e9ee, 0x2d2d33)
     static let hairline: CGFloat = 0.75
     static let waiting = AgentStatus.blocked.color
     /// Strong ease-out (UI motion rule), for the deck's card coming in.
@@ -203,8 +206,9 @@ struct WorkspaceCards<Menu: View>: View {
     }
 }
 
-/// One workspace at a time, the others stacked behind it as two hairline
-/// edges; a row of pips below says where in the deck it is. Swipe or tap
+/// One workspace at a time, lifted like the chosen card, the others stacked
+/// behind it as two borderless edges sinking back a step at a time; a row of
+/// pips below says where in the deck it is. Swipe or tap
 /// the card for the next, tap a pip to jump.
 struct WorkspaceDeck<Menu: View>: View {
     let faces: [WorkspaceFace]
@@ -220,8 +224,8 @@ struct WorkspaceDeck<Menu: View>: View {
     var body: some View {
         VStack(spacing: 10) {
             ZStack(alignment: .top) {
-                edge(inset: 16, offset: 10)
-                edge(inset: 8, offset: 5)
+                if faces.count > 2 { edge(inset: 16, offset: 10, fill: Ink.rest) }
+                if faces.count > 1 { edge(inset: 8, offset: 5, fill: Ink.between) }
                 if faces.indices.contains(index) {
                     card(faces[index], at: index)
                         .id(faces[index].id)
@@ -238,10 +242,9 @@ struct WorkspaceDeck<Menu: View>: View {
         .padding(.vertical, 2)
     }
 
-    private func edge(inset: CGFloat, offset: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 11, style: .continuous)
-            .fill(Theme.Surface.background)
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.Text.primary.opacity(0.07), lineWidth: Ink.hairline))
+    private func edge(inset: CGFloat, offset: CGFloat, fill: Color) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(fill)
             .frame(height: Self.cardHeight)
             .padding(.horizontal, inset)
             .offset(y: offset)
@@ -251,14 +254,14 @@ struct WorkspaceDeck<Menu: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(f.ws == nil ? String(localized: "All Workspaces") : f.label)
-                    .font(.system(size: 20, design: .serif))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
                 Text(String(format: "%02d / %02d", i, max(faces.count - 1, 0)))
-                    .font(.system(size: 11, design: .serif))
-                    .foregroundStyle(Theme.Text.tertiary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.Palette.control)
                     .monospacedDigit()
             }
             Spacer(minLength: 0)
@@ -289,9 +292,9 @@ struct WorkspaceDeck<Menu: View>: View {
         .padding(.bottom, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: Self.cardHeight)
-        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.Personal.entryCard))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.Text.primary.opacity(0.12), lineWidth: Ink.hairline))
-        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Ink.lifted))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.border, lineWidth: Ink.hairline))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture { step(1) }
         .simultaneousGesture(
             DragGesture(minimumDistance: 20).onEnded { g in

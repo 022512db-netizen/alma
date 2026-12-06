@@ -29,7 +29,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -1607,11 +1606,12 @@ private fun spaceFaces(snapshot: HerdrSnapshot, sort: AgentSort, muted: Set<Stri
     }
 }
 
-private val SpaceSerif = FontFamily.Serif
 /** A workspace card at rest and the chosen one lifted off it: --pill and
  *  --card in light; dark raises by lightening, so --card and --pill-hover. */
 private val SpaceRest = dyn(0xf1f1f4, 0x232327)
 private val SpaceLifted = dyn(0xffffff, 0x36363d)
+/** The step between them (--pill-hover; --pill in dark): the deck's middle card. */
+private val SpaceBetween = dyn(0xe9e9ee, 0x2d2d33)
 private val SpaceEase = androidx.compose.animation.core.CubicBezierEasing(.23f, 1f, .32f, 1f)
 
 private fun tabsText(n: Int) = if (n == 1) "1 tab" else "$n tabs"
@@ -1733,8 +1733,9 @@ private fun WorkspaceCards(
     }
 }
 
-/** The workspaces as a deck: the chosen one face up, two hairline edges
- *  under it for the rest, and a row of pips. Swipe or tap to turn a card. */
+/** The workspaces as a deck: the chosen one face up and lifted like the
+ *  chosen card, two borderless edges under it sinking back a step at a time,
+ *  and a row of pips. Swipe or tap to turn a card. */
 @Composable
 private fun WorkspaceDeck(
     faces: List<SpaceFace>,
@@ -1745,8 +1746,7 @@ private fun WorkspaceDeck(
     if (faces.isEmpty()) return
     val i = faces.indexOfFirst { it.id == selected }.coerceAtLeast(0)
     val fg = Theme.Text.primary
-    val bg = Theme.Surface.background
-    val shape = RoundedCornerShape(11.dp)
+    val shape = RoundedCornerShape(10.dp)
     val density = LocalDensity.current
     fun step(d: Int) {
         Haptics.selection()
@@ -1754,14 +1754,9 @@ private fun WorkspaceDeck(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = HomeMargin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().height(90.dp)) {
-            for ((inset, drop) in listOf(16.dp to 10.dp, 8.dp to 5.dp)) {
-                Box(
-                    Modifier.padding(start = inset, end = inset, top = drop).fillMaxWidth().height(80.dp)
-                        .clip(shape).background(bg).border(1.dp, fg.copy(alpha = .07f), shape),
-                )
-            }
+            if (faces.size > 2) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().height(80.dp).clip(shape).background(SpaceRest.value))
+            if (faces.size > 1) Box(Modifier.padding(start = 8.dp, end = 8.dp, top = 5.dp).fillMaxWidth().height(80.dp).clip(shape).background(SpaceBetween.value))
             val face = faces[i]
-            val fill = androidx.compose.ui.graphics.lerp(bg, fg, .045f)
             var drag by remember { mutableFloatStateOf(0f) }
             val threshold = with(density) { 40.dp.toPx() }
             SpaceMenuHost(face.ws?.let(menu), shape, { step(1) }) { m ->
@@ -1774,7 +1769,7 @@ private fun WorkspaceDeck(
                                 onDragCancel = { drag = 0f },
                             ) { change, d -> change.consume(); drag += d }
                         }
-                        .clip(shape).background(fill).border(1.dp, fg.copy(alpha = .12f), shape),
+                        .clip(shape).background(SpaceLifted.value).border(1.dp, Theme.Palette.border, shape),
                 ) {
                     androidx.compose.animation.AnimatedContent(
                         face,
@@ -1793,13 +1788,13 @@ private fun WorkspaceDeck(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 T(
                                     if (f.ws == null) "All Workspaces" else f.title,
-                                    IosFont.title3.copy(fontFamily = SpaceSerif, fontWeight = FontWeight.Normal),
-                                    fg.copy(alpha = .95f), Modifier.weight(1f), maxLines = 1,
+                                    IosFont.headline,
+                                    fg, Modifier.weight(1f), maxLines = 1,
                                 )
                                 androidx.compose.material3.Text(
                                     "%02d / %02d".format(idx, faces.size - 1),
-                                    style = IosFont.caption2.copy(fontFamily = SpaceSerif),
-                                    color = fg.copy(alpha = .32f),
+                                    style = IosFont.caption2.copy(fontFeatureSettings = "tnum"),
+                                    color = Theme.P.ctlFg.value,
                                 )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

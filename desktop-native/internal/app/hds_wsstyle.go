@@ -370,20 +370,23 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 	a.hdsWsRecordBottom(col)
 	col.Children(func() {
 		ui.Box(c.Key("deck")).FillWidth().Height(cardH + 10).Shrink(0).Children(func() {
-			// Two hairline edges under the card: the rest of the deck.
+			// The cards' steps: the one on top lifted like the open page
+			// (--card on its hairline ring), the two under it borderless,
+			// sinking back into the sidebar a step at a time.
+			base, mid, lifted := p.Muted, p.Accent, p.Card
+			if p.Dark {
+				base, mid, lifted = p.Card, p.Muted, p.Accent
+			}
 			if len(spaces) > 2 {
-				ui.Box(c).Absolute().Left(16).Right(16).Top(10).Height(cardH).Radius(11).Border(1, p.Foreground.Alpha(0.07)).Background(p.Sidebar).PassThrough()
+				ui.Box(c).Absolute().Left(16).Right(16).Top(10).Height(cardH).Radius(10).Background(base).PassThrough()
 			}
 			if len(spaces) > 1 {
-				ui.Box(c).Absolute().Left(8).Right(8).Top(5).Height(cardH).Radius(11).Border(1, p.Foreground.Alpha(0.08)).Background(p.Sidebar).PassThrough()
+				ui.Box(c).Absolute().Left(8).Right(8).Top(5).Height(cardH).Radius(10).Background(mid).PassThrough()
 			}
-			b := ui.ButtonBase(c.Key("deckcard")).Absolute().Left(0).Right(0).Top(0).Height(cardH).Radius(11).Label(label).
-				Background(hdsDeckFill(p)).Padding(12, 14, 11, 14).Justify(ui.SpaceBetween)
-			edge := p.Foreground.Alpha(0.12)
-			if b.Hovered() {
-				edge = p.Foreground.Alpha(0.2)
-			}
-			b.Border(1, edge).Transition(colorFade(200 * time.Millisecond))
+			b := ui.ButtonBase(c.Key("deckcard")).Absolute().Left(0).Right(0).Top(0).Height(cardH).Radius(10).Label(label).
+				Padding(12, 14, 11, 14).Justify(ui.SpaceBetween)
+			sbOnLook(b, p)
+			b.Background(lifted)
 			hdsWsPress(b)
 			b.Children(func() {
 				// Keyed by the space, so a new card fades in, rising a little.
@@ -391,10 +394,10 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 					Transition(ui.ElementTransition{Enter: &ui.Motion{Y: 4, Animation: &ui.Animation{Duration: 220 * time.Millisecond, Ease: hdsWsCurve}}}).
 					Children(func() {
 						ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Baseline).Children(func() {
-							ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).Font(theme.FontSerif).FontSize(20).LineHeight(1.2).
-								TextColor(p.Foreground.Alpha(0.95)).MaxLines(1).Ellipsis("…")
-							ui.Text(c, fmt.Sprintf("%02d / %02d", at, len(spaces)-1)).Shrink(0).Font(theme.FontSerif).FontSize(11).
-								TextColor(p.Foreground.Alpha(0.32)).NoWrap()
+							ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).FontSize(16).FontWeight(600).LineHeight(1.3).
+								TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+							ui.Text(c, fmt.Sprintf("%02d / %02d", at, len(spaces)-1)).Shrink(0).FontSize(11).FontFeatures("tnum").
+								TextColor(mgCtlFg(p)).NoWrap()
 						})
 						ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 							meta := p.Foreground.Alpha(0.45)
@@ -478,13 +481,4 @@ func hdsWsPipLabel(ws *herdr.Workspace) string {
 		return i18n.T("herdr.sidebar.wsAll", "All workspaces")
 	}
 	return ws.Label
-}
-
-// hdsDeckFill is the top card's face: a step above the sidebar, flat and
-// opaque, so the cards under it do not show through.
-func hdsDeckFill(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return p.Sidebar.Mix(p.Foreground, 0.05)
-	}
-	return p.Background
 }
