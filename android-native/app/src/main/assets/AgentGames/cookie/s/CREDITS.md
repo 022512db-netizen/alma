@@ -24,9 +24,7 @@ their end, so they repeat without a seam.
 | 660866 | Chocolate Crumble and Snapping / Cutting ( Moderately thick and hard dark chocolate ).wav | Finnssound | https://freesound.org/people/Finnssound/sounds/660866/ | CC0 | snap03 (18.320 s), snap04 (19.393 s) |
 | 687282 | Pretzel snaps (food).m4a | ForSoundDesign | https://freesound.org/people/ForSoundDesign/sounds/687282/ | CC0 | crack01 (15.142 s), crack02 (7.423 s), crack03 (2.276 s) |
 | 802590 | Shells Moving - Falling into a Teacup | JelloApocalypse | https://freesound.org/people/JelloApocalypse/sounds/802590/ | CC0 | drop01 (2.129 s), drop02 (3.145 s), drop03 (6.221 s), drop04 (1.551 s) |
-| 269348 | Dry Beans In Plastic Bowl | PhilllChabbb | https://freesound.org/people/PhilllChabbb/sounds/269348/ | CC0 | dish01 (94.381 s) |
-| 269347 | Dry Beans In Glass Bowl | PhilllChabbb | https://freesound.org/people/PhilllChabbb/sounds/269347/ | CC0 | dish02 (1.362 s) |
-| 536089 | Nuts Drop Hazelnut | EminYILDIRIM | https://freesound.org/people/EminYILDIRIM/sounds/536089/ | CC0 | dish03 (1.080 s) |
+| 573197 | candy_bar_drop.wav | j1987 | https://freesound.org/people/j1987/sounds/573197/ | CC0 | dish01 (0.428 s), dish02 (4.492 s), dish03 (1.903 s) |
 | 634132 | Various Soup Plate Hits | Erbsland-Music | https://freesound.org/people/Erbsland-Music/sounds/634132/ | CC0 | drop05 (3.002 s) |
 | 624746 | Stirring cereal with spoon.m4a | MinnyMelody | https://freesound.org/people/MinnyMelody/sounds/624746/ | CC0 | scrape01 (0.637 s), scrape02 (5.970 s) |
 | 634130 | Stir Rock Candy in Glass | Erbsland-Music | https://freesound.org/people/Erbsland-Music/sounds/634130/ | CC0 | scrape03 (8.002 s) |
@@ -42,7 +40,7 @@ their end, so they repeat without a seam.
 - **660866**: a dark chocolate bar about 1 cm thick, snapped and cut.
 - **687282**: pretzels snapped. Stands in for a firm biscuit cracking.
 - **802590**: empty pistachio shells dropped into a ceramic teacup. Stands in for chocolate chips dropped into a dish.
-- **269348**, **269347**, **536089**: single dry beans dropped into a small bowl, and a hazelnut dropped. A dull, short tap with no ring, standing in for one chocolate chip landing in the dish (a candy shell on ceramic rang like metal).
+- **573197**: a chocolate bar dropped flat on a wooden surface. One dull, soft tok with no pitch in its tail, standing in for a chocolate chip landing in the dish (hard candy, beans and nuts in a bowl all rang like metal).
 - **634132**: a ceramic soup plate tapped lightly.
 - **624746**: dry crispy cereal stirred with a spoon in a ceramic bowl. Stands in for scraping chips.
 - **634130**: rock candy stirred in a glass container.
