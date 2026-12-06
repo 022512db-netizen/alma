@@ -1,9 +1,8 @@
 // Chocolate Chips: pick the hard dark chips out of a cookie, gently, or the
-// chip snaps or the cookie breaks; melt what you saved over hot water and
-// pour it into a mould (iOS: Agents/CookieChips.swift). The game is one page
-// with its photographs, in assets/AgentGames/cookie (the same folder as
-// iOS's), drawn in a WebView; the sheet's header shows its score and the app
-// keeps its save.
+// chip snaps; melt what you saved over hot water and pour it into a mould
+// (iOS: Agents/CookieChips.swift). The game is one page with its photographs,
+// in assets/AgentGames/cookie (the same folder as iOS's), drawn in a WebView;
+// the sheet's header shows its score and the app keeps its save.
 
 package me.yetone.alma.agents
 
@@ -147,13 +146,13 @@ fun CookieChips(onScore: (String) -> Unit, modifier: Modifier = Modifier) {
                                 "haptic" -> {
                                     // The page speaks in vibration lengths, as a browser would:
                                     // a tick while working a chip loose, a knock when one comes
-                                    // out or snaps, a crunch when the cookie breaks (-1).
+                                    // out, the cookie creaking when a chip is forced, a crunch
+                                    // when one snaps in two.
                                     val ms = m.optDouble("ms", 10.0)
                                     val now = System.currentTimeMillis()
-                                    if (!(ms in 0.0..5.99 && now - lastHaptic < 50)) {
+                                    if (!(ms < 6 && now - lastHaptic < 50)) {
                                         lastHaptic = now
                                         when {
-                                            ms < 0 -> Haptics.notify(Haptics.Notify.Error)
                                             ms < 6 -> Haptics.impact(Haptics.Impact.Soft)
                                             ms < 12 -> Haptics.impact(Haptics.Impact.Light)
                                             ms < 20 -> Haptics.impact(Haptics.Impact.Medium)

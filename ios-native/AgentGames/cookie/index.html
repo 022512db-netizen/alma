@@ -41,21 +41,21 @@ const LANG = (() => { const l = (Q.get('lang') || navigator.language || 'en').to
 document.documentElement.lang = LANG;
 const FONT = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
 const STR = {
-  en: {shapes: ['Heart', 'Star', 'Paw', 'Shell', 'Bar'], chips: n => `${n} chips`, short: n => `${n} short`, broken: 'Broken', melting: 'Melting', meltingShape: s => `Melting · ${s}`,
+  en: {shapes: ['Heart', 'Star', 'Paw', 'Shell', 'Bar'], chips: n => `${n} chips`, short: n => `${n} short`, melting: 'Melting', meltingShape: s => `Melting · ${s}`,
     boxCount: n => n === 1 ? '1 chocolate' : `${n} chocolates`, dish: n => `${n} in the dish`, dishNeed: (n, m) => `${n} in the dish · ${m} more to melt`,
-    smashed: n => `Too much force, the cookie broke · ${n} left in it`, intact: (a, n) => `${a} whole · ${n} in the dish`, melt: 'Melt', box: 'Box', next: 'New cookie',
+    intact: (a, n) => `${a} whole · ${n} in the dish`, melt: 'Melt', box: 'Box', next: 'New cookie',
     pickMould: 'Pick a mould', back: 'Back', hard: 'Still hard, the spoon only scrapes', notYet: 'Not melted through, warm it a little longer', warming: 'Warming over hot water…',
     stir: 'Soft now, stir round the bowl', pour: 'Hold on the mould to pour', tap: a => a ? 'Tap once more' : 'Tap twice to knock the bubbles out', set: 'Setting…', ready: 'Set',
     unmould: 'Turn it out', done: s => `A chocolate ${s.toLowerCase()}`, putBox: 'Into the box', made: n => `${n} made`, empty: 'Still empty', backPick: 'Back to the cookie'},
-  zh: {shapes: ['爱心', '星星', '猫爪', '贝壳', '排块'], chips: n => `${n} 颗`, short: n => `差 ${n}`, broken: '碎了', melting: '融化', meltingShape: s => `融化 · ${s}`,
+  zh: {shapes: ['爱心', '星星', '猫爪', '贝壳', '排块'], chips: n => `${n} 颗`, short: n => `差 ${n}`, melting: '融化', meltingShape: s => `融化 · ${s}`,
     boxCount: n => `${n} 块巧克力`, dish: n => `碟里 ${n} 颗`, dishNeed: (n, m) => `碟里 ${n} 颗，再抠 ${m} 颗就能融`,
-    smashed: n => `用力太猛，饼碎了 · ${n} 颗没抠出来`, intact: (a, n) => `完好 ${a} 颗 · 碟里 ${n} 颗`, melt: '融化', box: '礼盒', next: '换一块',
+    intact: (a, n) => `完好 ${a} 颗 · 碟里 ${n} 颗`, melt: '融化', box: '礼盒', next: '换一块',
     pickMould: '选一个模具', back: '返回', hard: '还硬着，搅不动', notYet: '还没化透，再热一会', warming: '隔水加热，等豆子发亮变软…',
     stir: '软了，在碗里转圈搅拌', pour: '按住格子，把巧克力倒进去', tap: a => `轻敲两下，把气泡震出来${a ? '（再一下）' : ''}`, set: '等它凝固…', ready: '凝固好了',
     unmould: '倒出来', done: s => `一块${s}`, putBox: '放进礼盒', made: n => `做了 ${n} 块`, empty: '还是空的', backPick: '回去抠'},
-  ja: {shapes: ['ハート', '星', '肉球', '貝', '板'], chips: n => `${n} 粒`, short: n => `あと ${n}`, broken: '割れた', melting: '溶かす', meltingShape: s => `溶かす · ${s}`,
+  ja: {shapes: ['ハート', '星', '肉球', '貝', '板'], chips: n => `${n} 粒`, short: n => `あと ${n}`, melting: '溶かす', meltingShape: s => `溶かす · ${s}`,
     boxCount: n => `チョコ ${n} 個`, dish: n => `お皿に ${n} 粒`, dishNeed: (n, m) => `お皿に ${n} 粒 · あと ${m} 粒で溶かせる`,
-    smashed: n => `力を入れすぎてクッキーが割れた · ${n} 粒取れず`, intact: (a, n) => `無傷 ${a} 粒 · お皿に ${n} 粒`, melt: '溶かす', box: '箱', next: '次のクッキー',
+    intact: (a, n) => `無傷 ${a} 粒 · お皿に ${n} 粒`, melt: '溶かす', box: '箱', next: '次のクッキー',
     pickMould: '型を選ぶ', back: '戻る', hard: 'まだ固くて混ぜられない', notYet: 'まだ溶けきっていない、もう少し温めて', warming: '湯せんで温め中、つやが出て柔らかくなるまで…',
     stir: '柔らかくなった、ボウルの中でぐるぐる混ぜて', pour: '型を押さえて流し込む', tap: a => a ? 'もう1回' : '軽く2回たたいて気泡を抜く', set: '固まるのを待つ…', ready: '固まった',
     unmould: '取り出す', done: s => `${s}のチョコ`, putBox: '箱に入れる', made: n => `${n} 個作った`, empty: 'まだ空っぽ', backPick: 'クッキーに戻る'},
@@ -84,11 +84,11 @@ const easeInOut = t => t < .5 ? 8*t*t*t*t : 1 - Math.pow(-2*t+2, 4)/2;
 const fmt = n => { const w = Math.floor(n + 1e-6); return n - w > .25 ? (w ? w + '½' : '½') : String(w); };
 const SPR = {chip: 'chip', half: 'half', stub: 'stubchip'};
 const spr = (kind, i) => I[SPR[kind || 'chip'] + String(i).padStart(2,'0')];
-// haptics: the app maps a length in ms (or a pattern, for the cookie breaking) to its own feedback
-const buzz = ms => { if (post) post({t: 'haptic', ms: Array.isArray(ms) ? -1 : ms}); else try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+// haptics: the app maps a length in ms to its own feedback
+const buzz = ms => { if (post) post({t: 'haptic', ms}); else try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 
 // ---- sound: CC0 recordings, played with Web Audio ----
-const SOUNDS = {snap: 4, crack: 3, break: 2, drop: 5, scrape: 3, tap: 2, place: 1, stir: 0, simmer: 0, pour: 0};  // 0: one looping file
+const SOUNDS = {snap: 4, crack: 3, drop: 5, scrape: 3, tap: 2, place: 1, stir: 0, simmer: 0, pour: 0};  // 0: one looping file
 let AC = null; const BUF = {}, LOOPS = {};
 function audio() {
   if (AC) { if (AC.state === 'suspended' && !document.hidden) AC.resume().catch(() => {}); return AC; }
@@ -122,7 +122,7 @@ try { const s = window.__almaSave !== undefined ? window.__almaSave : JSON.parse
   if (s && typeof s === 'object') save = Object.assign(save, s); } catch {}
 const r3 = v => Math.round(v*1000)/1000;
 function persist() {
-  if (cookie && !cookie.broken) save.cookie = {rot: r3(cookie.rot), intact: cookie.intact, got: cookie.got || 0, stress: r3(cookie.stress), rays: cookie.rays && cookie.rays.map(r => ({a: r3(r.a), pts: r.pts.map(p => p.map(Math.round))})),
+  if (cookie) save.cookie = {rot: r3(cookie.rot), intact: cookie.intact, got: cookie.got || 0,
     chips: cookie.chips.map(c => [c.state, r3(c.loose), r3(c.tough), r3(c.strain), r3(c.crack)]),
     crumbs: cookie.crumbs.slice(-90).map(c => ({cx: Math.round(c.cx), cy: Math.round(c.cy), s: r3(c.s), rot: r3(c.rot), pts: c.pts.map(p => p.map(r3)), choc: !!c.choc, tx: Math.round(c.tx), ty: Math.round(c.ty)}))};
   else delete save.cookie;
@@ -132,7 +132,7 @@ function persist() {
 function restoreCookie() {
   const c = save.cookie; if (!c || !Array.isArray(c.chips) || c.chips.length !== CHIPS.length) return false;
   newCookie(false);
-  Object.assign(cookie, {rot: c.rot, intact: c.intact, got: c.got, stress: c.stress, rays: c.rays || null, crumbs: c.crumbs || []});
+  Object.assign(cookie, {rot: c.rot, intact: c.intact, got: c.got, crumbs: c.crumbs || []});
   c.chips.forEach(([state, loose, tough, strain, crack], i) => Object.assign(cookie.chips[i], {state, loose, tough, strain, crack}));
   return true;
 }
@@ -147,9 +147,9 @@ let carry = null;      // detached chip following the finger
 const P = {x: 0, y: 0, down: false};
 
 function newCookie(slideIn) {
-  cookie = {rot: rnd(-0.5, 0.5), slide: slideIn ? 1 : 0, slideT: slideIn ? 0 : 1, crumbs: [], stress: 0, rays: null, broken: null, intact: 0,
+  cookie = {rot: rnd(-0.5, 0.5), slide: slideIn ? 1 : 0, slideT: slideIn ? 0 : 1, crumbs: [], intact: 0,
     // state: in -> (stub) -> out.  strain: how close the chocolate is to snapping
-    chips: CHIPS.map(() => ({state: 'in', loose: 0, tough: rnd(.8, 1.4), strain: 0, crack: rnd(-.6, .6), ox: 0, oy: 0, r: 0, holeA: 0}))};
+    chips: CHIPS.map(() => ({state: 'in', loose: 0, tough: rnd(.8, 1.15), strain: 0, crack: rnd(-.6, .6), ox: 0, oy: 0, r: 0, holeA: 0}))};
 }
 function rebuildPile() {
   dishPile = [];
@@ -242,7 +242,6 @@ function drawBody(c2, live) {
       if (st.state === 'in' && st.strain > .18) { c2.save(); c2.translate(st.ox/L.k, st.oy/L.k); chipCrack(c2, i, st); c2.restore(); }
     }
   });
-  drawCracks(c2);
 }
 // a hairline across a strained chip: lighter fracture face, dark shadow beside it
 function chipCrack(c2, i, st) {
@@ -256,94 +255,16 @@ function chipCrack(c2, i, st) {
   c2.restore();
 }
 function line(c2, pts, oy) { c2.beginPath(); pts.forEach(([x, y], k) => k ? c2.lineTo(x, y + oy) : c2.moveTo(x, y + oy)); c2.stroke(); }
-// fracture paths that will split the cookie, grown from the chip that was forced
-function makeRays(i) {
-  const c = CHIPS[i], n = Math.random() < .55 ? 2 : 3, a0 = rnd(0, 6.283), rays = [];
-  for (let r = 0; r < n; r++) {
-    const a = a0 + r*6.283/n + rnd(-.35, .35), pts = [[c[4], c[5]]];
-    let x = c[4], y = c[5], h = a;
-    while (Math.hypot(x - CK/2, y - CK/2) < CK*.56) { h += rnd(-.5, .5); h += (a - h)*.3; const st = rnd(7, 15), q = rnd(-3.5, 3.5);
-      x += Math.cos(h)*st; y += Math.sin(h)*st; pts.push([x - Math.sin(h)*q, y + Math.cos(h)*q]); }
-    rays.push({a, pts});
-  }
-  return rays;
-}
-function rayLen(r) { let L0 = 0; for (let k = 1; k < r.pts.length; k++) L0 += Math.hypot(r.pts[k][0] - r.pts[k-1][0], r.pts[k][1] - r.pts[k-1][1]); return L0; }
-function ptsUpTo(r, t) {   // the first t (0..1) of a ray
-  const out = [r.pts[0]]; let left = rayLen(r)*t;
-  for (let k = 1; k < r.pts.length && left > 0; k++) {
-    const [x0, y0] = r.pts[k-1], [x1, y1] = r.pts[k], d = Math.hypot(x1 - x0, y1 - y0);
-    if (d <= left) { out.push([x1, y1]); left -= d; } else { out.push([x0 + (x1 - x0)*left/d, y0 + (y1 - y0)*left/d]); left = 0; }
-  }
-  return out;
-}
-function drawCracks(c2) {
-  if (!cookie.rays || cookie.broken) return;
-  const g = clamp((cookie.stress - .12)/.88, 0, 1); if (g <= 0) return;
-  c2.save(); c2.beginPath(); c2.arc(CK/2, CK/2, CK*.485, 0, 6.283); c2.clip(); c2.lineJoin = 'round'; c2.lineCap = 'round';
-  cookie.rays.forEach((r, k) => {
-    const pts = ptsUpTo(r, Math.min(1, g*(k ? .8 : 1.1)));
-    c2.strokeStyle = 'rgba(70,40,15,.28)'; c2.lineWidth = 7 + 6*g; line(c2, pts, 1);
-    c2.strokeStyle = 'rgba(38,20,8,.82)'; c2.lineWidth = 2.5 + 4*g; line(c2, pts, 0);
-  });
-  c2.restore();
-}
-function endA(r) { const [x, y] = r.pts[r.pts.length - 1]; return Math.atan2(y - CK/2, x - CK/2); }
-function piecePoly(rays, k) {
-  const A = rays[k], B = rays[(k + 1) % rays.length], R = CK*.75;
-  let a0 = endA(A), a1 = endA(B); while (a1 <= a0) a1 += 6.283;
-  const poly = A.pts.slice();
-  for (let t = 0; t <= 12; t++) { const a = a0 + (a1 - a0)*t/12; poly.push([CK/2 + Math.cos(a)*R, CK/2 + Math.sin(a)*R]); }
-  return poly.concat(B.pts.slice().reverse());
-}
-function breakCookie(i) {
-  if (!cookie.rays) cookie.rays = makeRays(i);
-  const rays = cookie.rays, D = L.cd, sc = L.k*DPR;
-  const pieces = rays.map((_, k) => {
-    const poly = piecePoly(rays, k), A = endA(rays[k]), B = endA(rays[(k + 1) % rays.length]);
-    let mid = (A + ((B - A + 6.283*2) % 6.283)/2);
-    const cv2 = document.createElement('canvas'); cv2.width = Math.ceil(D*DPR); cv2.height = Math.ceil(D*DPR);
-    const c2 = cv2.getContext('2d'); c2.scale(sc, sc);
-    c2.save(); c2.beginPath(); poly.forEach(([x, y], n) => n ? c2.lineTo(x, y) : c2.moveTo(x, y)); c2.closePath(); c2.clip();
-    drawBody(c2, false);
-    // the broken face: crumb from the inside of the cookie along both fracture edges
-    c2.globalCompositeOperation = 'source-atop'; c2.lineJoin = 'round'; c2.lineCap = 'round';
-    const pat = c2.createPattern(I['cookie-b'], 'no-repeat');
-    [rays[k], rays[(k + 1) % rays.length]].forEach(r => {
-      c2.strokeStyle = 'rgba(90,52,20,.22)'; c2.lineWidth = 16; line(c2, r.pts, 0);
-      c2.strokeStyle = pat; c2.lineWidth = 7; line(c2, r.pts, 0);
-    });
-    c2.restore();
-    return {cv: cv2, dir: mid, d: rnd(6, 11), rot: rnd(-.05, .05), t: 0};
-  });
-  cookie.broken = {pieces, t: 0, at: i};
-  // a shower of crumbs along the breaks
-  rays.forEach(r => r.pts.forEach(([x, y], n) => { if (n % 2 || Math.hypot(x - CK/2, y - CK/2) > CK*.48) return;
-    for (let q = 0; q < 2; q++) { const [sx, sy] = toStage(x, y), a = rnd(0, 6.283), sp = rnd(30, 110);
-      const pts = []; for (let m = 0; m < 6; m++) { const t = m/6*6.283; pts.push([Math.cos(t)*rnd(.55, 1), Math.sin(t)*rnd(.55, 1)]); }
-      air.push({x: sx, y: sy, z: 0, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, vz: rnd(60, 160), s: rnd(2, 5.5), rot: rnd(0, 6), vr: rnd(-8, 8), pts, tx: x, ty: y}); } }));
-  cookie.chips.forEach(st => { st.ox = st.oy = st.r = 0; st.holeA = 0; });
-  active = null; carry = null; buzz([40, 30, 70]); play('break'); persist(); ui();
-}
 function drawCookie() {
   const D = L.cd;
   ctx.save(); ctx.translate(L.cx + cookie.slide*W, L.cy); ctx.rotate(cookie.rot);
-  if (cookie.broken) {
-    const B = cookie.broken, e = easeOut(clamp(B.t, 0, 1));
-    B.pieces.forEach(pc => {
-      ctx.save(); ctx.translate(Math.cos(pc.dir)*pc.d*e, Math.sin(pc.dir)*pc.d*e); ctx.rotate(pc.rot*e);
-      drawShadowed(pc.cv, -D/2, -D/2, D, D, 14 + 8*e, 5 + 2*e, .3);
-      ctx.restore();
-    });
-  } else {
-    // body to an offscreen layer so the shadow follows the outline
-    const want = Math.ceil(D*DPR);
-    if (!bodyCv || bodyCv.width !== want) { bodyCv = document.createElement('canvas'); bodyCv.width = bodyCv.height = want; }
-    const c2 = bodyCv.getContext('2d'); c2.setTransform(1, 0, 0, 1, 0, 0); c2.clearRect(0, 0, want, want); c2.scale(L.k*DPR, L.k*DPR);
-    drawBody(c2, true);
-    const sh = cookie.shake ? Math.sin(cookie.shake*40)*cookie.shake*1.6 : 0;
-    drawShadowed(bodyCv, -D/2 + sh, -D/2, D, D, 22, 7, .28);
-  }
+  // body to an offscreen layer so the shadow follows the outline
+  const want = Math.ceil(D*DPR);
+  if (!bodyCv || bodyCv.width !== want) { bodyCv = document.createElement('canvas'); bodyCv.width = bodyCv.height = want; }
+  const c2 = bodyCv.getContext('2d'); c2.setTransform(1, 0, 0, 1, 0, 0); c2.clearRect(0, 0, want, want); c2.scale(L.k*DPR, L.k*DPR);
+  drawBody(c2, true);
+  const sh = cookie.shake ? Math.sin(cookie.shake*40)*cookie.shake*1.6 : 0;
+  drawShadowed(bodyCv, -D/2 + sh, -D/2, D, D, 22, 7, .28);
   ctx.restore();
   cookie.crumbs.forEach(cr => { const [x, y] = toStage(cr.cx, cr.cy); drawCrumb(cr, x, y, 0); });
 }
@@ -500,19 +421,18 @@ function drawBox() {
 let lastScore = '';
 function ui() {
   const out = cookie ? cookie.chips.filter(c => c.state === 'out').length : 0;
-  const got = cookie ? cookie.got || 0 : 0, broke = cookie && cookie.broken;
-  const score = mode === 'pick' ? (broke ? STR.broken : `${fmt(got)} / 13`) : mode === 'box' ? STR.boxCount(save.box.length) : (M.shape >= 0 ? STR.meltingShape(SHAPES[M.shape].n) : STR.melting);
+  const got = cookie ? cookie.got || 0 : 0;
+  const score = mode === 'pick' ? `${fmt(got)} / 13` : mode === 'box' ? STR.boxCount(save.box.length) : (M.shape >= 0 ? STR.meltingShape(SHAPES[M.shape].n) : STR.melting);
   if (score !== lastScore) { lastScore = score; if (post) post({t: 'score', text: score}); else document.title = score; }
   let msg = '', btns = [];
   const cheapest = Math.min(...SHAPES.map(s => s.c));
   if (mode === 'pick') {
-    const done = out === 13 || broke;
+    const done = out === 13;
     msg = STR.dish(fmt(save.dish));
     if (save.dish < cheapest && save.dish > 0) msg = STR.dishNeed(fmt(save.dish), fmt(cheapest - save.dish));
-    if (broke) msg = STR.smashed(13 - out);
-    else if (out === 13) msg = STR.intact(cookie.intact, fmt(save.dish));
+    if (out === 13) msg = STR.intact(cookie.intact, fmt(save.dish));
     btns.push([STR.melt, () => go('choose'), save.dish < cheapest, save.dish >= cheapest && !done ? 'main' : '']);
-    if (save.box.length && !broke) btns.push([STR.box, () => go('box')]);
+    if (save.box.length) btns.push([STR.box, () => go('box')]);
     btns.push([STR.next, fresh, false, done ? 'main' : '']);
   } else if (mode === 'choose') { msg = STR.pickMould; btns.push([STR.back, () => go('pick')]); }
   else if (mode === 'stir') msg = M.hard > 0 ? (M.heat < .4 ? STR.hard : STR.notYet) : M.heat < .4 ? STR.warming : (M.stir < 1 ? STR.stir : '');
@@ -545,7 +465,7 @@ function pt(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.
 stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture(e.pointerId);
   const [x, y] = pt(e); P.x = x; P.y = y; P.down = true; P.sx = x; P.sy = y; P.lx = x; P.ly = y; P.dir = null; P.t = performance.now(); P.v = 0; P.ts = e.timeStamp;
-  if (mode === 'pick' && !cookie.broken) {
+  if (mode === 'pick') {
     const [u, v] = toCookie(x, y); let best = -1, bd = 1e9;
     cookie.chips.forEach((st, i) => { if (st.state === 'out') return; const c = CHIPS[i], dd = Math.hypot(u - c[4], v - c[5]); if (dd < Math.max(c[2], c[3])*.62 && dd < bd) { bd = dd; best = i; } });
     if (best >= 0) { active = best; const st = cookie.chips[best]; st.holeA = Math.max(st.holeA, .04); buzz(4); }
@@ -578,12 +498,12 @@ stage.addEventListener('pointermove', e => {
     if (len > 1.2) {
       if (P.dir && (mx*P.dir[0] + my*P.dir[1]) < -0.2*len*Math.hypot(...P.dir)) {
         // a change of direction works the chip loose
-        const fast = len > 26 || P.v > 900;  // a jerk only strains it
-        st.loose = Math.min(1, st.loose + (fast ? 0 : rnd(.12, .2)/st.tough));
+        const fast = len > 34 || P.v > 1600;  // a jerk only strains it
+        st.loose = Math.min(1, st.loose + (fast ? 0 : rnd(.16, .26)/st.tough));
         if (Math.random() < .35 + st.loose*.5) { crumbAt(active, mx, my, false); play('crack', .1 + st.loose*.15, 1.5); }
         buzz(Math.round(3 + st.loose*8));
       }
-      if (P.v < 900) st.loose = Math.min(1, st.loose + len*.0012/st.tough);
+      if (P.v < 1600) st.loose = Math.min(1, st.loose + len*.0016/st.tough);
       P.dir = [mx, my]; P.lx = x; P.ly = y;
     }
     st.holeA = Math.max(st.holeA, Math.min(1, .08 + st.loose*1.05));
@@ -616,18 +536,17 @@ const up = () => {
 };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 
-// force: a fast jerk snaps the chocolate, hauling on a chip that is still stuck bends the cookie
+// force: a fast jerk, or hauling on a chip that is still stuck, snaps the chocolate.
+// The cookie shakes and creaks first, and the strain eases off again once the finger lets go.
 function force(i, st, dt, d, x, y, kind) {
-  const fs = kind === 'jerk' ? clamp((P.v - 900)/1400, 0, 1) : 0;                          // finger speed, px/s
-  const fp = kind === 'pull' ? clamp((d - 40)/90, 0, 1)*(1 - .85*Math.min(1, st.loose)) : 0;  // held past what the chip gives
+  if (st.state !== 'in') return false;
+  const fs = kind === 'jerk' ? clamp((P.v - 1600)/1800, 0, 1) : 0;                         // finger speed, px/s
+  const fp = kind === 'pull' ? clamp((d - 70)/110, 0, 1)*(1 - .9*Math.min(1, st.loose)) : 0;  // held past what the chip gives
   if (fs <= 0 && fp <= 0) return false;
-  if (st.state === 'in') st.strain += (fs*5 + fp*.5)*dt/st.tough;
-  const was = cookie.stress;
-  cookie.stress += (fp + fs*.22)*dt*.95;
-  if (cookie.stress > .1 && !cookie.rays) cookie.rays = makeRays(i);
-  if (Math.floor(cookie.stress*6) > Math.floor(was*6)) { buzz(12 + cookie.stress*20 | 0); cookie.shake = .5; play('crack', .45 + cookie.stress*.45, .9); }
-  if (cookie.stress >= 1) { breakCookie(i); return true; }
-  if (st.state === 'in' && st.strain >= 1) { snap(i, x, y); return true; }
+  const was = st.strain;
+  st.strain += (fs*3 + fp*.3)*dt/st.tough;
+  if (Math.floor(st.strain*4) > Math.floor(was*4)) { buzz(10 + st.strain*14 | 0); cookie.shake = .4; play('crack', .25 + st.strain*.3, 1.1); }
+  if (st.strain >= 1) { snap(i, x, y); return true; }
   return false;
 }
 function snap(i, x, y) {
@@ -667,12 +586,11 @@ function frame(now) {
   const dt = Math.min(.05, (now - last)/1000); last = now;
   if (cookie && cookie.slideT < 1) { cookie.slideT = Math.min(1, cookie.slideT + dt/.42); cookie.slide = 1 - easeInOut(cookie.slideT); }
   if (leaving) { leaving.leaving += dt/.42; if (leaving.leaving >= 1) leaving = null; }
-  if (cookie && cookie.broken && cookie.broken.t < 1) cookie.broken.t += dt/.32;
   if (cookie && cookie.shake) cookie.shake = Math.max(0, cookie.shake - dt*3);
   // a pull that is held keeps bending the cookie
-  if (mode === 'pick' && active != null && !carry && P.down && !cookie.broken) force(active, cookie.chips[active], dt, Math.hypot(P.x - P.sx, P.y - P.sy), P.x, P.y, 'pull');
+  if (mode === 'pick' && active != null && !carry && P.down) force(active, cookie.chips[active], dt, Math.hypot(P.x - P.sx, P.y - P.sy), P.x, P.y, 'pull');
   // springs back when let go too early
-  if (cookie) cookie.chips.forEach(st => { if (st.spring) { st.ox *= .78; st.oy *= .78; st.r *= .78; if (Math.abs(st.ox) + Math.abs(st.oy) < .05) { st.ox = st.oy = st.r = 0; st.spring = 0; } } });
+  if (cookie) cookie.chips.forEach(st => { if (st.strain && !P.down) st.strain = Math.max(0, st.strain - dt*.12); if (st.spring) { st.ox *= .78; st.oy *= .78; st.r *= .78; if (Math.abs(st.ox) + Math.abs(st.oy) < .05) { st.ox = st.oy = st.r = 0; st.spring = 0; } } });
   // crumbs
   air = air.filter(cr => {
     cr.vz -= 520*dt; cr.z = Math.max(0, cr.z + cr.vz*dt); cr.x += cr.vx*dt; cr.y += cr.vy*dt; cr.rot += cr.vr*dt;
@@ -729,7 +647,7 @@ function draw() {
 function start() {
   window.__t = {chip: i => toStage(CHIPS[i][4], CHIPS[i][5]), bowl: () => bowlRect(),
     heat: () => M.heat, holdHeat: v => { M.heatHeld = v != null; if (v != null) M.heat = v; ui(); }, stir: () => M.stir, cav: (i, z) => { const r = mouldRect(z), c = MOULD.cav[i]; return [r.x + (c.x + c.w/2)*r.s, r.y + (c.y + c.h/2)*r.s]; }, mode: () => mode,
-    st: () => ({stress: cookie.stress, broken: !!cookie.broken, dish: save.dish, chips: cookie.chips.map(c => c.state[0] + (c.strain ? c.strain.toFixed(2) : ''))})};
+    st: () => ({dish: save.dish, chips: cookie.chips.map(c => c.state[0] + (c.strain ? c.strain.toFixed(2) : ''))})};
   window.__t.fill = n => { save.dish = Math.max(save.dish, n || 40); rebuildPile(); persist(); if (mode !== 'pick') go('pick'); ui(); };
   window.__t.reset = () => { save = {dish: 0, total: 0, box: []}; rebuildPile(); newCookie(false); air = []; persist(); go('pick'); };
   window.__t.save = () => JSON.stringify(save);

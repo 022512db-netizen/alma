@@ -23,8 +23,6 @@ their end, so they repeat without a seam.
 | 851574 | choc_unwrap_break | pbeare70 | https://freesound.org/people/pbeare70/sounds/851574/ | CC0 | snap01 (2.996 s), snap02 (4.578 s) |
 | 660866 | Chocolate Crumble and Snapping / Cutting ( Moderately thick and hard dark chocolate ).wav | Finnssound | https://freesound.org/people/Finnssound/sounds/660866/ | CC0 | snap03 (18.320 s), snap04 (19.393 s) |
 | 687282 | Pretzel snaps (food).m4a | ForSoundDesign | https://freesound.org/people/ForSoundDesign/sounds/687282/ | CC0 | crack01 (15.142 s), crack02 (7.423 s), crack03 (2.276 s) |
-| 443469 | Crisp Crunch.m4a | Yin_Yang_Jake007 | https://freesound.org/people/Yin_Yang_Jake007/sounds/443469/ | CC0 | break01 (0.662 s) |
-| 152744 | Crunch 3.wav | sribubba | https://freesound.org/people/sribubba/sounds/152744/ | CC0 | break02 (1.540 s) |
 | 802590 | Shells Moving - Falling into a Teacup | JelloApocalypse | https://freesound.org/people/JelloApocalypse/sounds/802590/ | CC0 | drop01 (2.129 s), drop02 (3.145 s), drop03 (6.221 s), drop04 (1.551 s) |
 | 634132 | Various Soup Plate Hits | Erbsland-Music | https://freesound.org/people/Erbsland-Music/sounds/634132/ | CC0 | drop05 (3.002 s) |
 | 624746 | Stirring cereal with spoon.m4a | MinnyMelody | https://freesound.org/people/MinnyMelody/sounds/624746/ | CC0 | scrape01 (0.637 s), scrape02 (5.970 s) |
@@ -40,8 +38,6 @@ their end, so they repeat without a seam.
 - **851574**: posh chocolate unwrapped and blocks broken off. Only the two clean breaks at the end are used.
 - **660866**: a dark chocolate bar about 1 cm thick, snapped and cut.
 - **687282**: pretzels snapped. Stands in for a firm biscuit cracking.
-- **443469**: a rice cracker crushed into pieces.
-- **152744**: Triscuit crackers crushed by hand.
 - **802590**: empty pistachio shells dropped into a ceramic teacup. Stands in for chocolate chips dropped into a dish.
 - **634132**: a ceramic soup plate tapped lightly.
 - **624746**: dry crispy cereal stirred with a spoon in a ceramic bowl. Stands in for scraping chips.

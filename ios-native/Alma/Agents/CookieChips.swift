@@ -3,8 +3,8 @@ import UIKit
 import WebKit
 
 /// Chocolate Chips: pick the hard dark chips out of a cookie, gently, or
-/// the chip snaps or the cookie breaks; melt what you saved over hot water
-/// and pour it into a mould. The game is one page with its photographs
+/// the chip snaps; melt what you saved over hot water and pour it into a
+/// mould. The game is one page with its photographs
 /// (`AgentGames/cookie/`, shared with Android), drawn in a web view; the
 /// sheet's header shows its score and the app keeps its save.
 struct CookieChips: View {
@@ -131,14 +131,13 @@ struct CookiePage: UIViewRepresentable {
         }
 
         /// The page speaks in vibration lengths, as a browser would: a tick
-        /// while working a chip loose, a knock when one comes out or snaps,
-        /// a crunch when the cookie breaks (-1).
+        /// while working a chip loose, a knock when one comes out, the cookie
+        /// creaking when a chip is forced, a crunch when one snaps in two.
         private func haptic(_ ms: Double) {
             let now = Date()
-            if ms >= 0, ms < 6, now.timeIntervalSince(lastHaptic) < 0.05 { return }
+            if ms < 6, now.timeIntervalSince(lastHaptic) < 0.05 { return }
             lastHaptic = now
             switch ms {
-            case ..<0: Haptics.notify(.error)
             case ..<6: UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.5)
             case ..<12: UIImpactFeedbackGenerator(style: .light).impactOccurred()
             case ..<20: UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.8)
