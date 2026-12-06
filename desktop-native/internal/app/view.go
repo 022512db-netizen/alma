@@ -112,6 +112,7 @@ func (a *App) View(c *ui.Context) {
 	if k, _ := a.settingAt("general.appIcon").(string); k != "" && k != theme.AppIconKey() {
 		theme.SetAppIcon(k)
 	}
+	a.apPrevSweep()  // ap_preview.go: a file preview the last frame left out
 	if a.rcView(c) { // another computer's chat shows (rc_host.go)
 		return
 	}

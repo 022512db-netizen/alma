@@ -69,6 +69,7 @@ func apPrevStale(pv *apPrev, s *artState) bool {
 // apFilePreview is FilePreview's switch over the binary types.
 func (a *App) apFilePreview(c *ui.Context, p *theme.Palette, s *artState) {
 	ps := a.apS()
+	ps.pvDrawn = true
 	v := &s.files.view
 	pv := ps.pv
 	if apPrevStale(pv, s) {
@@ -99,6 +100,23 @@ func (a *App) apFilePreview(c *ui.Context, p *theme.Palette, s *artState) {
 			a.apPptView(c, p, pv)
 		}
 	})
+}
+
+// apPrevSweep drops the file preview once a frame went by without it. Its
+// web view only hid when the preview's X closed it (or another file, tab or
+// thread took its place), and a hidden page went on playing: a video kept
+// talking after the X (Discord: Freedom). FilePreview unmounting took the
+// <video> with it.
+func (a *App) apPrevSweep() {
+	ps := a.apS()
+	if !ps.pvDrawn && ps.pv != nil {
+		if ps.pv.web != nil {
+			ps.pv.web.destroy()
+			delete(ps.webs, "file|"+ps.pv.key)
+		}
+		ps.pv = nil
+	}
+	ps.pvDrawn = false
 }
 
 // apPrevLoad starts what the kind needs: the page, or the bytes.

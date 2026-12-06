@@ -55,11 +55,12 @@ type apState struct {
 	wasShown bool
 	rendered float32
 
-	code   map[string]*apCodeCache
-	webs   map[string]*apWeb
-	views  map[string]*apViewState
-	script map[string]*apScriptRun
-	pv     *apPrev // the Files tab's open preview (ap_preview.go)
+	code    map[string]*apCodeCache
+	webs    map[string]*apWeb
+	views   map[string]*apViewState
+	script  map[string]*apScriptRun
+	pv      *apPrev // the Files tab's open preview (ap_preview.go)
+	pvDrawn bool    // a frame built it (apPrevSweep)
 }
 
 // apViewState is a renderer's zoom and pan.
