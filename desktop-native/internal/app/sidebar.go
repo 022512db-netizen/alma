@@ -311,8 +311,8 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		}
 		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
-		split := !a.generating[id] && a.sbInSplit(id)
-		end := jump > 0 || show && !split || a.generating[id] || a.unread[id] && !(split && hovered)
+		split := !a.sbBusy(id) && a.sbInSplit(id)
+		end := jump > 0 || show && !split || a.sbBusy(id) || a.unread[id] && !(split && hovered)
 		if x.any() {
 			col := ui.Column(c).Grow(1).MinWidth(0)
 			if !end {
@@ -329,7 +329,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		switch {
 		case jump > 0:
 			ux3Badge(c, p, jump)
-		case a.generating[id]:
+		case a.sbBusy(id):
 			// A running thread keeps its spinner under the pointer, as
 			// Sidebar.tsx renders WorkingIndicator in place of the end
 			// button: the row just clicked open sits under the pointer, so

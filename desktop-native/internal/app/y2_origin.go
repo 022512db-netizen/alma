@@ -137,15 +137,14 @@ func (a *App) y2OnEvent(ev api.Event) {
 		var d struct {
 			Compacting *[]string `json:"compacting"`
 		}
-		if id == "" || json.Unmarshal(ev.Data, &d) != nil || d.Compacting == nil {
+		if json.Unmarshal(ev.Data, &d) != nil || d.Compacting == nil {
 			return
 		}
-		a.cv.compacting = false
+		a.cv.compactingIDs = map[string]bool{}
 		for _, t := range *d.Compacting {
-			if t == id {
-				a.cv.compacting = true
-			}
+			a.cvSetCompacting(t, true)
 		}
+		a.cv.compacting = id != "" && a.cv.compactingIDs[id]
 	case "context_compaction_started":
 		if ev.ThreadID() == id && id != "" {
 			a.y2SetInfo(nil)

@@ -651,14 +651,14 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				lit := a.sbLamp(c, p, row, tt, id, tfg, active || on || menuOpen) // sidebar_lamp.go
 				lit.lightAll(marks...)
 				a.gwcRedact(tt, tfg, gwcBar)
-				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.generating[id] || a.unread[id]) {
+				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || a.unread[id]) {
 					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
 				}
 				lit.lightAll(a.sbDraftPen(c, p, id, 12))
 			}
 		})
 		switch {
-		case a.generating[id]:
+		case a.sbBusy(id):
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})

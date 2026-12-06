@@ -36,6 +36,10 @@ type cvState struct {
 	gaugePres                        presence
 	gaugeThread                      string // the thread the flags below are for
 	compacting, overflowPending      bool   // Chat.tsx isCompacting / overflowPending
+	// compactingIDs is every thread with a compaction in flight, kept
+	// across thread switches: leaving a thread mid-/compact and coming
+	// back found it idle while the server was still compacting it.
+	compactingIDs map[string]bool
 
 	tl cvTimeline
 

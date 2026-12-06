@@ -181,13 +181,36 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 	}
 }
 
-// cvGaugeSync drops the per-thread compaction flags when the thread
-// changes, as Chat.tsx's thread-switch reset does.
+// cvGaugeSync resets the per-thread flags when the thread changes, as
+// Chat.tsx's thread-switch reset does; a compaction still running on
+// the thread switched to comes back from compactingIDs.
 func (a *App) cvGaugeSync() {
 	if a.cv.gaugeThread != a.current {
 		a.cv.gaugeThread = a.current
-		a.cv.compacting, a.cv.overflowPending = false, false
+		a.cv.compacting = a.current != "" && a.cv.compactingIDs[a.current]
+		a.cv.overflowPending = false
 	}
+}
+
+// cvSetCompacting records a compaction starting or ending on any thread.
+func (a *App) cvSetCompacting(id string, on bool) {
+	if id == "" {
+		return
+	}
+	if on {
+		if a.cv.compactingIDs == nil {
+			a.cv.compactingIDs = map[string]bool{}
+		}
+		a.cv.compactingIDs[id] = true
+	} else {
+		delete(a.cv.compactingIDs, id)
+	}
+}
+
+// sbBusy is what puts the spinner on a sidebar row: a running turn, or a
+// compaction (auto or /compact) still in flight there.
+func (a *App) sbBusy(id string) bool {
+	return a.generating[id] || a.cv.compactingIDs[id] || a.cmp.compacting[id]
 }
 
 // cvOnEvent tracks Chat.tsx's isCompacting and overflowPending from the
@@ -199,6 +222,12 @@ func (a *App) cvOnEvent(ev api.Event) {
 	case "context_compaction_started", "context_compacted", "context_overflow_detected":
 	default:
 		return
+	}
+	switch ev.Type {
+	case "context_compaction_started":
+		a.cvSetCompacting(ev.ThreadID(), true)
+	case "context_compacted":
+		a.cvSetCompacting(ev.ThreadID(), false)
 	}
 	a.cvGaugeSync()
 	if ev.ThreadID() != a.current || a.current == "" {

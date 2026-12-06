@@ -1408,13 +1408,13 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	delClicked, starClicked := false, false
 	x := a.sbExtraOf(id)
 	show := hovered || menuOpen || a.armedDelete == id
-	split := !a.generating[id] && a.sbInSplit(id)
+	split := !a.sbBusy(id) && a.sbInSplit(id)
 	// What stands at the line's end over the time: it gives way to them.
-	over := renaming || show || split || a.generating[id] || a.unread[id]
+	over := renaming || show || split || a.sbBusy(id) || a.unread[id]
 	// The hover × and the armed Delete stand in the row's flow, at its end:
 	// laid over it they covered the title's end (the armed Delete half of
 	// it), and the title, no shorter for them, ran on under them.
-	inflow := show && !renaming && !split && !a.generating[id]
+	inflow := show && !renaming && !split && !a.sbBusy(id)
 	if inflow {
 		row.PaddingEnd(4.875)
 	}
@@ -1477,7 +1477,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				})
 			}
 			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 13)
-		case a.generating[id]: // ProjectSidebar.tsx: WorkingIndicator, hovered or not
+		case a.sbBusy(id): // ProjectSidebar.tsx: WorkingIndicator, hovered or not
 			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
