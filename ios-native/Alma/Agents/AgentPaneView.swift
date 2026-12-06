@@ -263,7 +263,7 @@ struct AgentPaneView: View {
             } message: {
                 Text(leadError ?? "")
             }
-            .pageSheet(item: $desktop) { desktop in
+            .computerCover(item: $desktop) { desktop in
                 ComputerSheet(live: desktop, link: desktopLink) { self.desktop = nil }
             }
         } else if agentsHere?.connected == false || agentsHere == nil {

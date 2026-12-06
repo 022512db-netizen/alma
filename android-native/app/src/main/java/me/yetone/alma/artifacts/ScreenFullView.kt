@@ -2,8 +2,8 @@
 // desktop is wider than it is tall, so the phone on its side shows it at
 // about twice the size the portrait tab can. Flat, it is a real full screen,
 // as Yosei's (2026-12-06), the same as on iOS: no status bar or navigation
-// bar, no band of buttons, the picture edge to edge but for the camera's
-// cutout. The bar (close, status, pointer mode, rotate, mic, keys) waits
+// bar, no band of buttons, the picture edge to edge, the camera over its
+// top as over any full-screen picture. The bar (close, status, pointer mode, rotate, mic, keys) waits
 // behind a small handle at the top and comes down over the picture when it
 // is tapped or pulled; a tap anywhere else puts it away. A keyboard button
 // sits in the bottom-left corner. Held half-open, the bar keeps its band.
@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -114,7 +116,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
      *  upper half and the keys on the lower one, like a laptop. */
     val tabletop = me.yetone.alma.support.LocalFold.current?.takeIf { it.tabletop }
     // Flat: as last left. Held half-open the keys are the laptop's.
-    val showsKeys = if (tabletop != null) tabletopKeys ?: true else keysRemembered
+    // Flat, also while the phone's keyboard is up: a click into a text
+    // field on the computer brings it, and the row comes with it.
+    val showsKeys = if (tabletop != null) tabletopKeys ?: true else keysRemembered || live.keyboardShown
     /** A tablet or a foldable: the window turns with the device and has
      *  room either way, so no rotate button. Not the width: a phone held
      *  sideways is 600dp wide and more, and lost the button that turns it
@@ -204,6 +208,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
 
     /** Where the top bar's band ends (dp from the screen's top edge). */
     var barBottom by remember { mutableStateOf(0f) }
+    /** The top of the keys floating over the picture, in the window (dp). */
+    var rowTop by remember { mutableStateOf<Float?>(null) }
     /** Keys and keyboard go together, back to the corner button. */
     fun hideKeys() {
         live.setKeyboard(false)
@@ -320,8 +326,43 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 enabled = live.bound,
             ) {
                 Haptics.selection()
+                if (showsKeys) live.setKeyboard(false)
                 setKeys(!showsKeys)
                 if (flat) live.fullBarShown = false
+            }
+
+            // Quality, sound and lock, which had the Computer page's status
+            // line, in a menu of their own (as on iOS).
+            val canLock = live.bound && !live.locked && !live.unlockAtComputer
+            if (live.rtcActive || live.audioTrack != null || canLock) {
+                var moreMenu by remember { mutableStateOf(false) }
+                Box {
+                    ChromeCircle("ellipsis", "More", modifier = Modifier.testTag("screen.more")) {
+                        Haptics.selection()
+                        moreMenu = true
+                    }
+                    me.yetone.alma.design.IosMenu(
+                        moreMenu, { moreMenu = false },
+                        buildList {
+                            if (live.rtcActive) add(me.yetone.alma.design.MenuItem(
+                                "Quality", symbol = "gauge.with.dots.needle.33percent", subtitle = live.quality.title,
+                                children = ScreenQuality.entries.map { q ->
+                                    me.yetone.alma.design.MenuItem(q.title, subtitle = q.detail, checked = q == live.quality) { live.chooseQuality(q) }
+                                },
+                            ))
+                            if (live.audioTrack != null) add(me.yetone.alma.design.MenuItem(
+                                if (live.soundMuted) "Unmute" else "Mute",
+                                symbol = if (live.soundMuted) "speaker.wave.2" else "speaker.slash",
+                            ) { live.toggleSound() })
+                            if (canLock) add(me.yetone.alma.design.MenuItem("Lock computer", symbol = "lock") {
+                                Haptics.impact(Haptics.Impact.Medium)
+                                live.lockComputer()
+                            })
+                        },
+                        offset = androidx.compose.ui.unit.DpOffset(0.dp, 36.dp),
+                        alignment = Alignment.TopEnd,
+                    )
+                }
             }
         }
     }
@@ -341,12 +382,16 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         }
 
         // MARK: Picture
-        // Flat, the whole screen but for the camera's cutout; held half-open,
-        // from the top bar's bottom edge: the picture area (ScreenPictureArea)
-        // has what the bar leaves.
+        // Flat, the whole screen from its top edge, as Yosei's: the camera
+        // sits over the Mac's menu bar, whose middle is empty (kept below
+        // the cutout it left a black band across the top, iOS photo of an
+        // open iPhone Duo, 2026-12-07); sideways the picture still keeps
+        // clear of a cutout at the side. Held half-open, from the top bar's
+        // bottom edge: the picture area (ScreenPictureArea) has what the bar
+        // leaves.
         androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth()
-                .then(if (flat) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)
+                .then(if (flat) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)) else Modifier)
                 .testTag("screen.pictureArea"),
         ) {
             // Upright in mouse mode: the picture on top and a trackpad
@@ -372,7 +417,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // (Fitting the phone, flat, the keys float over the picture:
             // the room never changes for them.)
             val imeLift = if (live.bound && showsKeys && tabletop == null && !fits)
-                with(density) { WindowInsets.ime.getBottom(density).toDp().value } else 0f
+                // Less the navigation bar the band already stood on.
+                with(density) { (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0).toDp().value } else 0f
             val steadyHeight = maxHeight.value + imeLift
             val split = if (ScreenPointerMode.mouse && ScreenPointerMode.pad && live.hasPicture &&
                 !landscape && tabletop == null && (fits || zoom.scale <= 1f)
@@ -402,7 +448,10 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             )) {
                 // The page's room, the keyboard down: the shape the Mac is
                 // asked for (a split's picture is its own room).
-                ScreenContent(live, zoom, restHeight = if (split == null) steadyHeight else null) { zoom = it }
+                ScreenContent(
+                    live, zoom, restHeight = if (split == null) steadyHeight else null,
+                    coverTop = if (fits && flat && live.bound && showsKeys) rowTop else null,
+                ) { zoom = it }
                 // The window orb: on the whole desktop of a computer that
                 // takes its asks, the picture flat and unlocked.
                 androidx.compose.animation.AnimatedVisibility(
@@ -496,13 +545,21 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 }
             }
         } else if (live.bound && showsKeys && !fits) {
-            Box(Modifier.imePadding()) { ScreenKeyboardBar(live, onHide = { hideKeys() }) }
+            Box(Modifier.imePadding().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+                ScreenKeyboardBar(live, onHide = { hideKeys() })
+            }
         }
     }
     if (flat && live.bound && showsKeys && fits) {
         // Fitting the phone, the keys (and the keyboard under them) float
         // over the picture, which keeps its size.
-        Box(Modifier.align(Alignment.BottomCenter).imePadding()) { ScreenKeyboardBar(live, onHide = { hideKeys() }) }
+        Box(
+            Modifier.align(Alignment.BottomCenter).imePadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
+                .onGloballyPositioned { rowTop = it.positionInWindow().y / density.density },
+        ) { ScreenKeyboardBar(live, onHide = { hideKeys() }) }
     }
     if (flat && live.fullBarShown && live.hasPicture) {
         // A tap beside the bar puts it away, as any menu's would.

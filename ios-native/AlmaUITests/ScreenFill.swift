@@ -29,6 +29,23 @@ enum ScreenFill {
         handle(app).exists || app.buttons["Turn sideways"].firstMatch.exists || app.buttons["Turn upright"].firstMatch.exists
     }
 
+    /// The full page's zoom, read off its probe; 1 when there is none.
+    static func zoom(_ app: XCUIApplication) -> Double {
+        let label = app.otherElements["screen.padProbe"].firstMatch.label
+        guard let r = label.range(of: "zoom=") else { return 1 }
+        return Double(label[r.upperBound...].prefix { "0123456789.".contains($0) }) ?? 1
+    }
+
+    /// Waits up to `timeout` for the page to be zoomed in.
+    static func zoomed(_ app: XCUIApplication, timeout: TimeInterval = 3) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if zoom(app) > 1.01 { return true }
+            usleep(200_000)
+        } while Date() < end
+        return false
+    }
+
     /// Brings the bar down when it is put away.
     static func showBar(_ app: XCUIApplication) {
         let h = handle(app)

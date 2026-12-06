@@ -1,12 +1,12 @@
-// The Screen tab of the workspace sheet: the Mac's desktop, live, with
-// the phone driving it. A thin status line on top, the picture in the
-// middle (tap clicks, hold and lift right-clicks, drag scrolls, pinch zooms the
-// view locally; in mouse mode the fingers drive a pointer instead, as on a
-// trackpad: ScreenPointer.swift), and a keyboard bar at the bottom: a row of keys the
-// software keyboard lacks, then the phone's keyboard, typing straight into
-// whatever has focus on the computer. There is no input box: the keyboard
-// comes up by itself when a click lands in a text field on the Mac (and
-// goes away when the focus leaves), as remote-desktop apps do it.
+// The computer's screen on the phone: only ever full screen (2026-12-07:
+// "远程桌面只能有全屏模式，不能有其他模式"). There used to be a Computer
+// page — a status line, the picture in the room it left, a keyboard bar —
+// with a Full screen button, and the full page came up over it. On an
+// iPhone Duo the full page kept falling back to that page (folded and
+// unfolded, by the hinge, by rebuilds of the presentations under it), the
+// bug of many fixes. Now there is no page under it to fall back to: the
+// full page (ScreenFullView) is the page, and its close leaves the
+// computer.
 
 import SwiftUI
 import UIKit
@@ -14,355 +14,58 @@ import WebRTC
 
 struct ScreenLiveView: View {
     let live: ScreenLiveModel
-
-    @State private var zoom = PageZoom()
-    /// Dev only (ALMA_DEV_SCREEN_REMOUNT): bumped to put up a fresh full
-    /// page, as jym's phone did around each Control tap.
-    @State private var devRemount = 0
-    /// Tap the status line: codec, frame rate and path instead of just the rate.
-    @State private var linkDetail = false
-    /// The stage's room (global, its sides' safe area left out), to tell
-    /// the full page where the picture is.
-    @State private var stageRoom: CGRect = .zero
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The Computer page fills the screen and draws the full page itself
-    /// (ComputerSheet): no cover presented from here.
-    @Environment(\.screenFullInPlace) private var fullInPlace
-
-    /// The same screen filling the phone, free to turn with it (the
-    /// model's, so a rebuild of this page never takes it away).
-    private var fullScreen: Bool { live.fullPage.shown }
-    private var fullByFold: Bool { live.fullPage.byFold }
-    private var stageHidden: Bool { live.fullPage.stageHidden }
-    /// The system cover, where the full page is not drawn in place.
-    private var coverShown: Binding<Bool> {
-        Binding(get: { !fullInPlace && live.fullPage.shown },
-                set: { if !fullInPlace, !$0 { live.fullPage.close() } })
-    }
+    /// Leaves the computer: the full page's close.
+    let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            statusLine
-            Divider().overlay(Theme.Surface.separator)
-            ZStack {
-                Theme.Surface.grouped.ignoresSafeArea()
-                content
+        ScreenFullView(live: live, onClose: onClose)
+            .background(Color.black.ignoresSafeArea())
+            .onAppear {
+                #if DEBUG
+                devHooks()
+                #endif
             }
-            .overlay(alignment: .bottom) {
-                if live.locked, live.connected {
-                    ScreenUnlockCard(live: live)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                } else if live.unlockAtComputer, live.connected, live.hasPicture {
-                    ScreenUnlockAtComputerCard(hint: live.unlockHint)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                } else if live.mouseHintShown, live.hasPicture {
-                    ScreenMouseHint(live: live)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
-            }
-            .animation(Motion.snappy, value: live.locked)
-            .animation(Motion.snappy, value: live.unlockAtComputer)
-            .animation(Motion.snappy, value: live.mouseHintShown)
-            .onChange(of: live.hasPicture, initial: true) { _, has in if has { live.offerHint() } }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if live.bound { ScreenKeyboardBar(live: live) }
-        }
-        // The Control picker, drawn here over the page (see ScreenTargetPanel).
-        .overlay { ScreenTargetPanel(live: live, host: .page) }
-        // The full page gone by any way (its close, the fold undone): a
-        // picker left up on it must not come back with the next one.
-        .onChange(of: fullScreen) { _, on in
-            if !on, live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
-        }
-        // Where the full page is not drawn in place (a sheet on a phone, a
-        // workspace's tab), the system cover; ScreenFullPageCover is the
-        // page, the same either way.
-        //
-        // Its black is its own, the presentation's clear: a full-screen
-        // presentation with a background of its own takes every page under
-        // it off the screen once it is up, and an iPhone Duo's pages off the
-        // screen read another width and lay out again — the family of
-        // pages that went the moment they were up. Over a clear one they
-        // stay where they are.
-        .fullScreenCover(isPresented: coverShown) {
-            ScreenFullPageCover(live: live)
-                .background {
-                    if !live.fullPage.byFold { Color.black.ignoresSafeArea() }
-                }
-                .presentationBackground(.clear)
-                .id(devRemount)
-        }
-        #if DEBUG
-        // jym's log: the full page went and came back 18 ms after each
-        // Control tap. Do the same here, so a test sees Control survive it.
-        .onChange(of: live.targetPickerOn) {
-            guard ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_REMOUNT"] == "1" else { return }
+    }
+
+    #if DEBUG
+    private func devHooks() {
+        if DevFlags.screenWindows != "" {
+            // "desktop": the stand-in Mac's whole desktop, its windows
+            // listed (the window orb's).
+            let mode = DevFlags.screenWindows
+            live.debugSeedWindows(targeting: mode == "window" || mode == "closed" || mode == "settings")
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(15))
-                devRemount += 1
+                try? await Task.sleep(for: .milliseconds(900))
+                if mode == "closed" {
+                    live.debugReceive(["type": "status", "bound": true, "width": 1512, "height": 982,
+                                       "windows": true, "windowClosed": true])
+                } else if mode != "window" && mode != "desktop" {
+                    live.openTargetPicker(on: .fullScreen)
+                }
+            }
+        } else if DevFlags.screenMouse != "", !live.bound {
+            // The stand-in Mac, on the whole desktop.
+            live.debugSeedWindows(targeting: false)
+        }
+        if let after = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FIELD_FOCUS"].flatMap(Double.init) {
+            // The Mac's focus going into a field a moment after a click
+            // from the phone, as screen-live.ts tells it.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(after))
+                live.debugReceive(["type": "focus", "editable": true, "after": "click"])
             }
         }
-        #endif
-        // A Duo folded like a laptop becomes one from here too, not only
-        // from the full page: the picture goes up out of this one into the
-        // lid (see ScreenFullView), no cover sliding up over it. Unfolded,
-        // the page stays, the whole screen.
-        .onScreenLaptopPosture { now in
-            live.fullPage.hostFolded = now
-            let next = ScreenLaptopPosture.fullPage(
-                folded: now || DevFlags.screenLaptop, shown: fullScreen, byFold: fullByFold)
-            if next.shown, !fullScreen {
-                Log.view.info("hinge: folded, the full page opens")
-                openByFold(hand: nil)
-            } else if next.shown != fullScreen || next.byFold != fullByFold {
-                Log.view.info("hinge: folded \(now), the full page \(next.shown ? "stays" : "goes")")
-                if next.shown { live.fullPage.byFold = next.byFold } else { live.fullPage.close() }
-            }
-        } hand: { p in
-            // The hand has started folding: the page comes up at once, so
-            // the picture can go with the hand from the first degree, but
-            // only once until the phone has been flat again (HandGate).
-            guard !fullScreen else { live.handGate.whileShown(p); return }
-            guard !reduceMotion, live.hasPicture, live.handGate.opens(p) else { return }
-            Log.view.info("hinge: the hand opens the full page at p=\(String(format: "%.3f", p))")
-            openByFold(hand: p)
-        }
-        .onAppear {
-            live.retain()
-            #if DEBUG
-            if DevFlags.screenWindows != "" {
-                // "desktop": the stand-in Mac's whole desktop, its windows
-                // listed (the window orb's).
-                let mode = DevFlags.screenWindows
-                live.debugSeedWindows(targeting: mode == "window" || mode == "closed" || mode == "settings")
-                if mode == "desktop", DevFlags.screenFull { live.fullPage.shown = true }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(900))
-                    if mode == "closed" {
-                        live.debugReceive(["type": "status", "bound": true, "width": 1512, "height": 982,
-                                           "windows": true, "windowClosed": true])
-                    } else if mode != "window" && mode != "desktop" {
-                        live.openTargetPicker(on: .page)
-                    }
-                }
-            } else if DevFlags.screenMouse != "", !live.bound {
-                // The stand-in Mac, on the whole desktop.
-                live.debugSeedWindows(targeting: false)
-                if DevFlags.screenFull { live.fullPage.shown = true }
-            }
-            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_KEYBOARD"] == "1" {
-                // The phone's keyboard up over the picture, as a click into a field on the Mac raises it.
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(1500))
-                    live.keyboardShown = true
-                }
-            }
-            if DevFlags.dictationSample, !DevFlags.screenFull {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(2500))
-                    live.dictation.startSample()
-                }
-            }
-            if DevFlags.clipboardSample {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(3000))
-                    live.debugReceive(["type": "clipboard", "text": "Copied on the Mac, now on the phone"])
-                }
-            }
-            #endif
-        }
-        .onDisappear { live.release() }
-    }
-
-    // MARK: - Status
-
-    private var statusLine: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
-                .frame(width: 6, height: 6)
-            Text(statusText)
-                .font(.footnote)
-                .foregroundStyle(live.clipboardNotice || live.windowClosedNotice ? Theme.Text.primary : Theme.Text.secondary)
-                .lineLimit(1)
-                .contentTransition(.opacity)
-                .animation(Motion.snappy, value: live.clipboardNotice)
-                .animation(Motion.snappy, value: live.windowClosedNotice)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard live.link != nil else { return }
-                    Haptics.selection()
-                    withAnimation(Motion.snappy) { linkDetail.toggle() }
-                }
-                .accessibilityAddTraits(live.link != nil ? .isButton : [])
-            Spacer(minLength: 0)
-            if live.windowsSupported {
-                // Its name before the status words: those can give way.
-                ScreenTargetButton(live: live) { live.openTargetPicker(on: .page) }
-                    .layoutPriority(1)
-            } else if live.displays.count > 1 {
-                ScreenDisplayMenu(live: live)
-            }
-            if live.bound, live.workspaces.count > 1 {
-                ScreenWorkspaceMenu(live: live)
-            }
-            if live.rtcActive {
-                ScreenQualityMenu(live: live)
-            }
-            if live.bound {
-                ScreenMouseModeButton(live: live)
-            }
-            if live.audioTrack != nil {
-                Button {
-                    Haptics.selection()
-                    live.soundMuted.toggle()
-                } label: {
-                    Image(systemName: live.soundMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.Text.primary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(live.soundMuted ? "Unmute" : "Mute")
-            }
-            if live.bound, !live.locked, !live.unlockAtComputer {
-                ScreenLockButton(live: live)
-            }
-            if zoom.scale > 1 {
-                Button {
-                    Haptics.selection()
-                    withAnimation(Motion.snappy) { zoom = PageZoom() }
-                } label: {
-                    Text("1×").font(.footnote.weight(.medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.Text.primary)
-                .accessibilityIdentifier("screen.zoomReset")
-            }
-            if live.hasPicture {
-                Button {
-                    Haptics.selection()
-                    withAnimation(ScreenFullPageCover.rise) { live.fullPage.shown = true }
-                } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.Text.primary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Full screen")
+        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_KEYBOARD"] == "1" {
+            // The phone's keyboard up over the picture, as a click into a field on the Mac raises it.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1500))
+                live.keyboardShown = true
             }
         }
-        .padding(.horizontal, Theme.Spacing.gutter)
-        .frame(height: 36)
-        .background(Theme.Surface.background)
     }
-
-    private var statusText: String {
-        if !live.connected { return live.lastError ?? String(localized: "Connecting…") }
-        guard live.bound else { return live.lastError ?? String(localized: "No display") }
-        if live.unlockAtComputer { return live.unlockStatus }
-        if live.windowClosedNotice { return String(localized: "The window was closed") }
-        if live.clipboardNotice { return String(localized: "Copied from the computer") }
-        return live.pictureStatus(detail: linkDetail)
-    }
-
-    // MARK: - Picture
-
-    @ViewBuilder private var content: some View {
-        if !live.connected, let err = live.lastError, live.frame == nil {
-            ContentUnavailableView {
-                Label("Couldn't reach the computer", systemImage: "wifi.exclamationmark")
-            } description: { Text(err) } actions: {
-                Button("Try Again") { live.reconnect() }
-            }
-        } else if live.connected, live.unlockAtComputer, !live.hasPicture {
-            // Windows' lock screen: say so and wait, no Try Again to spin on.
-            ContentUnavailableView {
-                Label("The computer is locked", systemImage: "lock.fill")
-            } description: { Text(live.unlockHint) }
-        } else if live.connected, !live.bound, let err = live.lastError {
-            ContentUnavailableView {
-                Label("Screen unavailable", systemImage: "display.trianglebadge.exclamationmark")
-            } description: { Text(err) }
-        } else if live.connected, !live.hasPicture, let err = live.lastError {
-            // Streaming began but no picture came: say why, not spin.
-            ContentUnavailableView {
-                Label("No picture yet", systemImage: "display.trianglebadge.exclamationmark")
-            } description: { Text(err) } actions: {
-                Button("Try Again") { live.reconnect() }
-            }
-        } else if live.hasPicture {
-            stage
-        } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private var stage: some View {
-        ScreenStage(live: live, zoom: $zoom, clearOfSides: true, tellsCanvas: !fullScreen)
-            .opacity(stageHidden ? 0 : 1)
-            // Edge to edge: a side the status bar or the camera keeps
-            // (an opened-out Duo held sideways, a phone's notch) is
-            // trackpad too, and the picture sits in the middle of the
-            // screen, not of what the bars leave.
-            .ignoresSafeArea(.container, edges: .horizontal)
-            .onGeometryChange(for: CGRect.self) { g in
-                let side = ScreenStage.side(g.safeAreaInsets)
-                return g.frame(in: .global).insetBy(dx: side, dy: 0)
-            } action: { stageRoom = $0; noteDock() }
-            .onChange(of: zoom.scale) { noteDock() }
-            .background {
-                // Not under a full page drawn over it: that page's own
-                // catcher takes the keys, and this one, put back when the
-                // page goes, takes them again.
-                if !(fullInPlace && fullScreen) { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
-            }
-            .onAppear { seedZoom() }
-            #if DEBUG
-            .background(StageWindowProbe(live: live).allowsHitTesting(false))
-            #endif
-    }
-
-    /// The fold opens the full page: no motion of its own, the picture
-    /// starting where this one is.
-    private func openByFold(hand: Double?) {
-        live.handGate.pageOpened()
-        noteDock()
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) {
-            live.fullPage.handStart = hand
-            live.fullPage.byFold = true
-            live.fullPage.shown = true
-        }
-        hideStageUnderPage()
-    }
-
-    /// A moment after the page opened by the fold is up: its own picture
-    /// has drawn by then, so hiding this one never leaves a gap.
-    private func hideStageUnderPage() {
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(60))
-            if fullScreen, fullByFold { live.fullPage.stageHidden = true }
-        }
-    }
-
-    /// Where this picture is, for the full page's fold to start from.
-    private func noteDock() {
-        let dock = ScreenStage.pictureRect(ScreenStage.aspect(of: live), in: stageRoom, scale: zoom.scale)
-        if live.fullPage.dock != dock { live.fullPage.dock = dock }
-    }
-
-    private func seedZoom() {
-        guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
-        zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
-    }
+    #endif
 }
+
 
 // MARK: - Lock screen
 
@@ -622,205 +325,30 @@ private struct RemoteBrowserPage: View {
     }
 }
 
-/// The full-screen page, as the Computer page opens it: by the button, or
-/// by folding the phone. Drawn by ComputerSheet over the page where the
-/// page fills the screen, else presented by ScreenLiveView as a cover.
-struct ScreenFullPageCover: View {
-    let live: ScreenLiveModel
-
-    /// Coming up, as a cover does (strong ease-out); going, quicker.
-    static let rise = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.32)
-    static let sink = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.24)
-
-    var body: some View {
-        let f = live.fullPage
-        ScreenFullView(live: live, hostFolded: f.hostFolded, openedByFold: f.byFold,
-                       dock: f.dock, handStart: f.handStart) {
-            withAnimation(Self.sink) { live.fullPage.close() }
-        } onDocked: {
-            // Flat again before the fold got anywhere: the picture is
-            // back on the page, and this one goes with no motion. The hand
-            // can't bring it up again till the phone has been flat.
-            Log.view.info("hinge: back where it lay, the full page goes (the hand waits for flat)")
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { live.fullPage.close() }
-        }
-        .background(FullPageHostProbe(live: live).allowsHitTesting(false))
-        #if DEBUG
-        .overlay(alignment: .bottomTrailing) {
-            // For UI tests: whether the Computer page under it is still on
-            // the screen.
-            Text(verbatim: live.debugStageOnWindow ? "under on" : "under off")
-                .font(.system(size: 4)).opacity(0.01).allowsHitTesting(false)
-                .accessibilityIdentifier("screen.underOnWindow")
-        }
-        #endif
-    }
-}
-
-/// Tells the model when the controller the full page is up in goes off
-/// the screen with the page still open (ScreenLiveModel.fullPageTakenDown):
-/// the presented one it sits in, or, drawn in place, the page's own. Its
-/// content built again in the same controller (a remount) leaves that
-/// controller on the screen, and is not counted.
-private struct FullPageHostProbe: UIViewRepresentable {
-    let live: ScreenLiveModel
-
-    func makeUIView(context: Context) -> Probe {
-        let view = Probe()
-        view.isUserInteractionEnabled = false
-        view.live = live
-        return view
-    }
-
-    func updateUIView(_ view: Probe, context: Context) { view.live = live }
-
-    final class Probe: UIView {
-        weak var live: ScreenLiveModel?
-        private weak var host: UIViewController?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard window != nil else { return }
-            var found: UIViewController?
-            var next: UIResponder? = self.next
-            while let r = next {
-                if let vc = r as? UIViewController {
-                    found = vc
-                    if let presenting = vc.presentingViewController, presenting.presentedViewController === vc { break }
-                }
-                next = r.next
-            }
-            host = found
-            #if DEBUG
-            dropBySystem()
-            #endif
-        }
-
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            guard newWindow == nil, let host else { return }
-            let dismissed = host.isBeingDismissed
-            DispatchQueue.main.async { [weak live] in
-                guard dismissed || host.viewIfLoaded?.window == nil else { return }
-                live?.fullPageTakenDown()
-            }
-        }
-
-        #if DEBUG
-        /// ALMA_DEV_SCREEN_SYSTEM_DROP=1: 2.5s after the page is up, the
-        /// presentation under it lets it go (a UIKit dismissal, `shown`
-        /// left as it is), as whatever looped on the Duo's outer display did.
-        private func dropBySystem() {
-            guard ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_SYSTEM_DROP"] == "1" else { return }
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(2500))
-                guard let self, window != nil, live?.fullPage.shown == true, let host,
-                      let presenting = host.presentingViewController, presenting.presentedViewController === host else { return }
-                Log.view.info("dev: the system takes the full page down")
-                presenting.dismiss(animated: true)
-            }
-        }
-        #endif
-    }
-}
-
-#if DEBUG
-/// For UI tests: whether the Computer page's stage is still on the screen
-/// (in a window) while the full page is up over it.
-private struct StageWindowProbe: UIViewRepresentable {
-    let live: ScreenLiveModel
-
-    func makeUIView(context: Context) -> Probe {
-        let view = Probe()
-        view.live = live
-        return view
-    }
-
-    func updateUIView(_ view: Probe, context: Context) { view.live = live }
-
-    final class Probe: UIView {
-        weak var live: ScreenLiveModel?
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            let on = window != nil
-            DispatchQueue.main.async { [weak live] in live?.debugStageOnWindow = on }
-        }
-    }
-}
-#endif
-
-/// The Computer page fills the screen and draws the full page over itself.
-extension EnvironmentValues {
-    @Entry var screenFullInPlace = false
-}
-
+/// The computer, as the chats list, herdr and an agent pane open it: its
+/// screen, full (ScreenLiveView). A tab of the computer's Chrome that a
+/// link from an agent's chat opened there is a page of its own, with Done.
 struct ComputerSheet: View {
     let live: ScreenLiveModel
     /// The link this sheet came up to show in the computer's browser, if any.
     var link: URL? = nil
     let done: () -> Void
-    /// Presented as a cover (PageSheet, regular width): it is the whole
-    /// screen, so the full page is drawn here, in the page's own tree.
-    /// Presented as a cover of its own at the end of the chain (the chats
-    /// list's or the agent pane's cover, then this one), it was taken down
-    /// the moment it was up on an opened-out iPhone Duo, every time.
-    @Environment(\.pageSheetFillsScreen) private var fillsScreen
-
-    private var fullInPlace: Bool { fillsScreen && live.fullPage.shown }
-    /// Dev only (ALMA_DEV_SCREEN_DROP_LOOP): bumped to build the page again
-    /// while the full page is up, taking down the cover it presented.
-    @State private var devPresenter = 0
 
     var body: some View {
-        page
-            .id(devPresenter)
-            #if DEBUG
-            // The page under the full page built again and again while it
-            // is up, as whatever looped on the Duo's outer display did: each
-            // rebuild takes the cover down, and `shown` puts it back up.
-            .task(id: live.fullPage.shown) {
-                guard live.fullPage.shown, ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_DROP_LOOP"] == "1" else { return }
-                while !Task.isCancelled, live.fullPage.shown {
-                    try? await Task.sleep(for: .milliseconds(900))
-                    guard !Task.isCancelled, live.fullPage.shown else { return }
-                    devPresenter += 1
-                }
-            }
-            #endif
-            .accessibilityHidden(fullInPlace)
-            .environment(\.screenFullInPlace, fillsScreen)
-            .overlay {
-                if fullInPlace {
-                    ScreenFullPageCover(live: live)
-                        .background {
-                            // A page the fold opened brings its own black in
-                            // over the picture; the button's comes up dark.
-                            (live.fullPage.byFold ? Color.clear : Color.black)
-                                .contentShape(Rectangle())
-                                .ignoresSafeArea()
-                        }
-                        #if DEBUG
-                        .overlay(alignment: .bottomLeading) {
-                            // For UI tests: the full page is drawn here, not presented.
-                            Text(verbatim: "in place").opacity(0.01).allowsHitTesting(false)
-                                .accessibilityIdentifier("screen.fullInPlace")
-                        }
-                        #endif
-                        .environment(\.screenFullInPlace, true)
-                        .transition(.move(edge: .bottom))
-                }
-            }
+        if live.chromeTab != nil || live.openingLink != nil {
+            browserPage
+        } else {
+            ScreenLiveView(live: live, onClose: done)
+        }
     }
 
-    private var page: some View {
+    private var browserPage: some View {
         NavigationStack {
             Group {
                 if let tab = live.chromeTab {
                     RemoteBrowserPage(tab: tab)
                 } else {
-                    ScreenLiveView(live: live)
+                    Theme.Surface.grouped
                 }
             }
                 .overlay {
@@ -856,9 +384,35 @@ struct ComputerSheet: View {
                     }
                 }
         }
-        .presentationDragIndicator(.visible)
+        .background(Theme.Surface.background.ignoresSafeArea())
     }
 }
+
+extension View {
+    /// The computer, presented: always the whole screen, never a sheet
+    /// (the full page is its only page). The presentation's background is
+    /// clear and the page brings its own black: a full-screen presentation
+    /// with a background of its own takes the pages under it off the
+    /// screen, and an iPhone Duo's pages off the screen read another width
+    /// and lay out again.
+    func computerCover(item: Binding<ScreenLiveModel?>,
+                       @ViewBuilder content: @escaping (ScreenLiveModel) -> some View) -> some View {
+        fullScreenCover(item: item) { m in
+            content(m)
+                .environment(\.pageSheetFillsScreen, true)
+                .presentationBackground(.clear)
+        }
+    }
+
+    func computerCover(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> some View) -> some View {
+        fullScreenCover(isPresented: isPresented) {
+            content()
+                .environment(\.pageSheetFillsScreen, true)
+                .presentationBackground(.clear)
+        }
+    }
+}
+
 
 /// A row of keys the software keyboard lacks, then the keyboard button:
 /// the phone's keyboard types straight into whatever has focus on the
@@ -923,6 +477,38 @@ struct ScreenKeyboardBar: View {
     ]
 
     var body: some View {
+        Group {
+            if floating {
+                // The full-screen page: Yosei's one row of glass.
+                ScreenQuickRow(live: live, keyboardUp: typingFocused.wrappedValue, composing: composing,
+                               moreShown: $moreShown, field: { typingField }, onHide: onHide)
+            } else {
+                panel
+                    .modifier(ScreenBarSurface(floating: false))
+            }
+        }
+        .environment(\.screenKeyFill, keyFill)
+        .onChange(of: live.dictation.isActive) { _, active in
+            if active { live.keyboardShown = false }
+        }
+        .onAppear { live.claimKeyboard(owner) }
+        .onDisappear { live.releaseKeyboard(owner) }
+    }
+
+    /// The keyboard's way onto the computer, unseen: it only has to hold
+    /// the keyboard up.
+    private var typingField: some View {
+        LiveTypingField(focused: typingFocused, onType: { live.type($0) }, onKey: { live.key($0) },
+                        onPaste: { live.pastePhoneClipboard() }, onRepeat: { live.rawKey($0) },
+                        onComposing: { composing = $0 })
+            .frame(width: 1, height: 1)
+            .opacity(0.02)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// The Screen tab's bar: a row of keys over the keyboard's own row.
+    private var panel: some View {
         VStack(spacing: 0) {
             if moreShown {
                 ScreenMoreKeys(live: live)
@@ -987,17 +573,7 @@ struct ScreenKeyboardBar: View {
                     .accessibilityLabel("Delete")
 
                     keyboardButton
-                        .background {
-                            // The keyboard's way onto the computer, unseen:
-                            // it only has to hold the keyboard up.
-                            LiveTypingField(focused: typingFocused, onType: { live.type($0) }, onKey: { live.key($0) },
-                                            onPaste: { live.pastePhoneClipboard() }, onRepeat: { live.rawKey($0) },
-                                            onComposing: { composing = $0 })
-                                .frame(width: 1, height: 1)
-                                .opacity(0.02)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
+                        .background { typingField }
 
                     ScreenMicButton(live: live)
 
@@ -1031,13 +607,6 @@ struct ScreenKeyboardBar: View {
             .padding(.vertical, 8)
         }
         .animation(Motion.snappy, value: moreShown)
-        .modifier(ScreenBarSurface(floating: floating))
-        .environment(\.screenKeyFill, keyFill)
-        .onChange(of: live.dictation.isActive) { _, active in
-            if active { live.keyboardShown = false }
-        }
-        .onAppear { live.claimKeyboard(owner) }
-        .onDisappear { live.releaseKeyboard(owner) }
     }
 
     private var dictating: Bool { live.dictation.state != .idle }
@@ -1307,6 +876,8 @@ struct ScreenStage: View {
     @State private var stageID = UUID()
     /// The room it tells: the steady room, or the room as it is (`followsRoom`).
     @State private var canvas: CGSize = .zero
+    /// The phone's keyboard is over the picture and an end was picked for it.
+    @State private var keyboardPlaced = false
     /// The room as it was before the keyboard came up: only its width, or
     /// a taller room, replaces it.
     @State private var steady: CGSize = .zero
@@ -1503,6 +1074,23 @@ struct ScreenStage: View {
                     let floor = now.viewport.height - now.covered - now.fit.height * zoom.scale
                     if zoom.offset.height < floor { zoom.offset.height = min(0, floor) }
                 }
+                // The keyboard over the picture's bottom: one end of the
+                // computer's screen above it, its bottom unless the click
+                // that brought the keyboard was up top, and the keys bar's
+                // button flips between them, as Yosei's (2026-12-07): kept
+                // where it was, the keyboard hid a chat's field at the
+                // bottom of the Mac's screen.
+                .onChange(of: g.covered, initial: true) { _, covered in
+                    if tellsCanvas {
+                        live.keyboardCovers = covered > 0.5
+                        let picture = g.fit.height * zoom.scale
+                        live.keyboardSeen = picture > 0 ? min((g.viewport.height - covered) / picture, 1) : 1
+                    }
+                    placeUnderKeyboard(g, covered: covered)
+                }
+                .onChange(of: live.keyboardShown) { placeUnderKeyboard(g, covered: g.covered) }
+                .onChange(of: live.keyboardShowsBottom) { placeUnderKeyboard(g, covered: g.covered) }
+                .onDisappear { if tellsCanvas { live.keyboardCovers = false } }
                 // The keys bar shown or hidden: the room the picture fills
                 // changes shape, and so does the one the Mac is asked for.
                 .onChange(of: restBottom) { [top, inner] _, rest in
@@ -1600,6 +1188,39 @@ struct ScreenStage: View {
         let lift = min(middle, max(0, middle + viewport.height - room.height))
         return Layout(room: laid, fit: fit, viewport: viewport,
                       covered: max(0, middle - lift + viewport.height - room.height), lift: lift)
+    }
+
+    /// The picture, at its size, slid up so its bottom sits on the
+    /// keyboard, or back down to show its top. Zoomed, the pan is the
+    /// user's own and stays.
+    private func placeUnderKeyboard(_ g: Layout, covered: CGFloat) {
+        // Only the phone's keyboard: the keys bar alone floats over the
+        // picture's bottom, which stays where it is (with no switch to
+        // flip it, a bar shown on its own slid the picture up for good).
+        let under = live.keyboardShown ? covered : 0
+        if under > 0.5, !keyboardPlaced, tellsCanvas {
+            live.keyboardShowsBottom = Self.showsBottom(clickY: live.lastClickY,
+                                                        picture: g.fit.height * zoom.scale,
+                                                        seen: g.viewport.height - covered)
+        }
+        keyboardPlaced = under > 0.5
+        guard abs(zoom.scale - 1) < 0.001 else { return }
+        // The keyboard gone, back down: at 1× nothing is left to pan, and
+        // a lift kept left a band of black at the bottom.
+        let y: CGFloat = under > 0.5 && live.keyboardShowsBottom ? -under : 0
+        guard zoom.offset.height != y else { return }
+        zoom.offset.height = y
+        Log.view.info("screen keyboard: the picture's \(under <= 0.5 ? "place back" : live.keyboardShowsBottom ? "bottom" : "top") above it, \(Int(under)) under it")
+    }
+
+    /// Which end of the picture shows above the keyboard as it comes up:
+    /// the top only when the click that brought it (`clickY`, 0–1 down
+    /// the screen) is in what the top leaves in sight (`seen` of the
+    /// `picture`'s height); with no click, the bottom, where a chat's or
+    /// a terminal's field is.
+    nonisolated static func showsBottom(clickY: CGFloat?, picture: CGFloat, seen: CGFloat) -> Bool {
+        guard let clickY, picture > 0 else { return true }
+        return clickY * picture > seen - 24
     }
 
     private static func logKeyboard(_ what: String, _ note: Notification, _ live: ScreenLiveModel) {

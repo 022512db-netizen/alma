@@ -2,8 +2,8 @@ import XCTest
 
 /// The full-screen Computer page flat, every shape it comes in (a phone
 /// upright and sideways, an iPad, an open iPhone Duo): a real full screen,
-/// as Yosei's (2026-12-06). The picture has the screen but for the camera's
-/// housing, no band of buttons over it; the bar waits behind a handle at the
+/// as Yosei's (2026-12-06). The picture has the screen from its top edge
+/// (the camera over it), no band of buttons over it; the bar waits behind a handle at the
 /// top and comes down over the picture when it is tapped; the keys come up
 /// from a corner button and float over the picture. (Folded, the bar keeps
 /// its band: ScreenFoldFitUITests.) Shots and rects go to DESIGN_SHOTS_DIR.
@@ -75,7 +75,7 @@ final class ScreenTopBandUITests: XCTestCase {
     }
 
     /// At rest: no bar, the handle at the top, the picture the screen's
-    /// from the camera's housing down to the bottom edge (fitting the
+    /// from its top edge down to the bottom edge (fitting the
     /// phone, with no trackpad under it). Then the handle brings the bar
     /// down over the picture and puts it back. Returns the picture's room.
     @discardableResult
@@ -99,8 +99,11 @@ final class ScreenTopBandUITests: XCTestCase {
             XCTFail("\(tag): no room around \(picture) among \(ScreenFill.all(app)); stages \(ScreenFill.stages(app))"); return nil
         }
         note("\(tag): \(ScreenFill.describe(picture, in: room))")
-        // Only the camera's housing above it: no band of buttons.
-        XCTAssertLessThanOrEqual(room.minY - window.minY, 70, "\(tag): the room \(room) starts below the top of \(window)")
+        // Nothing above it, not even black where the camera is: an open
+        // Duo's top inset stays tall with the status bar gone, and the
+        // picture kept below it left a band across the top (photo,
+        // 2026-12-07 04:55; Yosei's reaches the edge).
+        XCTAssertLessThanOrEqual(room.minY - window.minY, fit ? 0.5 : 70, "\(tag): the room \(room) starts below the top of \(window)")
         if fit, trackpad(app) == nil {
             // Down to the bottom edge, home indicator and all; the keys bar
             // (and the keyboard) float over it. With the keys up the room's
@@ -193,6 +196,12 @@ final class ScreenTopBandUITests: XCTestCase {
             XCTAssertNotNil(keysBar(app), "\(name): the corner button brought no keys")
             XCTAssertFalse(corner.exists, "\(name): the corner button stayed beside the keys")
             save("\(name)-corner-keys")
+            // The keyboard came up with them: down first (the row's own
+            // keyboard button), then the row's hide button shows.
+            let kb = app.buttons["screen.keyboardToggle"].firstMatch
+            if kb.waitForExistence(timeout: 3), kb.label == "Hide Keyboard" { kb.tap(); sleep(2) }
+            if app.keyboards.firstMatch.exists, kb.exists, kb.label == "Hide Keyboard" { kb.tap(); sleep(2) }
+            save("\(name)-corner-keys-down")
             // Their own hide button: back to the corner button.
             let hide = app.buttons["screen.keysHide"].firstMatch
             XCTAssertTrue(hide.waitForExistence(timeout: 5), "\(name): no hide button on the keys")
@@ -215,18 +224,5 @@ final class ScreenTopBandUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
             app.terminate()
         }
-    }
-
-    /// The Screen tab, not full screen: its status line (and the Full
-    /// screen button on it) is a row above the picture, never over it.
-    func testTabPage() {
-        let app = launch(fit: false, keys: false, full: false)
-        let full = app.buttons["Full screen"].firstMatch
-        guard full.waitForExistence(timeout: 30) else { XCTFail("tab: no Full screen button"); return }
-        sleep(4)
-        guard let picture = picture(app) else { XCTFail("tab: no picture"); return }
-        note("tab: window \(Self.text(app.windows.firstMatch.frame)) full screen button \(Self.text(full.frame)) picture \(Self.text(picture))")
-        save("tab")
-        XCTAssertLessThanOrEqual(full.frame.maxY, picture.minY + 0.5, "tab: the status line's button \(full.frame) over the picture \(picture)")
     }
 }

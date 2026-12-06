@@ -333,7 +333,7 @@ struct AgentsHomeView: View {
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .pageSheet(isPresented: $gamesShown) { BubbleWrapSheet() }
-        .pageSheet(item: $desktop) { desktop in
+        .computerCover(item: $desktop) { desktop in
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
         }
         .background(RailProbe(rail: $rail))

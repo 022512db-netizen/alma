@@ -82,9 +82,13 @@ final class ScreenControlFingerUITests: XCTestCase {
         XCTAssertTrue(ScreenFill.barButton(app, "Show keys", timeout: 5).exists, "the keys did not start shut")
         finger(app, "Show keys", "opening the keys")
         XCTAssertTrue(app.buttons["Hide keys"].firstMatch.waitForExistence(timeout: 5), "Show keys did not open them")
-        finger(app, "Close", "leaving the full-screen page")
-        finger(app, "Full screen", "coming back to it")
-        XCTAssertTrue(app.buttons["Hide keys"].firstMatch.waitForExistence(timeout: 5), "the keys were not as last left")
+        // Full screen is the only page: a new visit is the computer opened
+        // again (the dev launch clears the keys' setting, so open it anew
+        // in the same launch by leaving and coming back to the app).
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertTrue(app.buttons["Hide keys"].firstMatch.waitForExistence(timeout: 5) || ScreenFill.barButton(app, "Hide keys", timeout: 5).exists, "the keys were not as last left")
     }
 
     func testControlByFingerSideways() {

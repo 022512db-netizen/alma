@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -60,11 +61,17 @@ private fun DevComputerSurface(app: AppModel, full: Boolean = false) {
         }
     }
     // computerfull: the full-screen page (its tabletop layout with ALMA_DEV_FOLD=tabletop).
+    // computer: the same page (the screen is only ever full screen); its
+    // close leaves a marker the checks look for.
+    var left by remember { mutableStateOf(false) }
     if (full) { me.yetone.alma.artifacts.ScreenFullView(live) {}; return }
-    Column(Modifier.fillMaxSize().background(Theme.Surface.background).statusBarsPadding()) {
-        NavBar(title = { NavTitle("Computer") })
-        Box(Modifier.weight(1f)) { me.yetone.alma.artifacts.ScreenLiveView(live) }
+    if (left) {
+        Box(Modifier.fillMaxSize().background(Theme.Surface.background), contentAlignment = Alignment.Center) {
+            T("screen.left", modifier = Modifier.testTag("screen.left"))
+        }
+        return
     }
+    me.yetone.alma.artifacts.ScreenLiveView(live) { left = true }
 }
 
 /** VideoExport on ALMA_DEV_SOURCE_FILE, with what came out (Android only). */

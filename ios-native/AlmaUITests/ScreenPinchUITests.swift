@@ -3,6 +3,7 @@ import XCTest
 /// Pinching the Computer page's picture zooms it, on the whole desktop and
 /// on one window alike (the stand-in Mac of ALMA_DEV_SCREEN_WINDOWS), and
 /// the picture fills the box it shows through, before and after.
+@MainActor
 final class ScreenPinchUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -56,8 +57,7 @@ final class ScreenPinchUITests: XCTestCase {
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
         XCTAssertLessThan(blackBefore, 0.02, "the picture leaves part of its box black at 1× (\(before))", file: file, line: line)
         stage.pinch(withScale: 2.5, velocity: 2)
-        let reset = app.buttons["screen.zoomReset"]
-        XCTAssertTrue(reset.waitForExistence(timeout: 3), "the pinch did not zoom (stage \(before) → \(stage.frame))", file: file, line: line)
+        XCTAssertTrue(ScreenFill.zoomed(app), "the pinch did not zoom (stage \(before) → \(stage.frame))", file: file, line: line)
         sleep(1)
         let after = stage.frame
         let blackAfter = blackShare(stage)
@@ -261,7 +261,7 @@ final class ScreenPinchUITests: XCTestCase {
         let before = stage.frame
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
         stage.pinch(withScale: 2.5, velocity: 2)
-        XCTAssertTrue(app.buttons["screen.zoomReset"].waitForExistence(timeout: 3), "the pinch did not zoom")
+        XCTAssertTrue(ScreenFill.zoomed(app), "the pinch did not zoom")
         sleep(1)
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
         XCTAssertGreaterThan(stage.frame.width * stage.frame.height, before.width * before.height * 1.2)
@@ -302,7 +302,7 @@ final class ScreenPinchUITests: XCTestCase {
         sleep(3)
         if pinch {
             stage.pinch(withScale: 2.5, velocity: 2)
-            XCTAssertTrue(app.buttons["screen.zoomReset"].waitForExistence(timeout: 3), "the pinch did not zoom")
+            XCTAssertTrue(ScreenFill.zoomed(app), "the pinch did not zoom")
             sleep(1)
         }
         let show = app.buttons["Show Keyboard"]
@@ -319,7 +319,7 @@ final class ScreenPinchUITests: XCTestCase {
         sleep(1)
         let after = XCUIScreen.main.screenshot()
         add(XCTAttachment(screenshot: after))
-        if pinch { XCTAssertTrue(app.buttons["screen.zoomReset"].exists, "the keyboard undid the zoom") }
+        if pinch { XCTAssertTrue(ScreenFill.zoom(app) > 1.01, "the keyboard undid the zoom") }
         // The top of the box, well clear of the keyboard and its bar.
         let top = CGRect(x: box.minX + 4, y: box.minY + 4, width: box.width - 8, height: min(box.height * 0.25, 80))
         let d = difference(before, after, in: top)

@@ -223,13 +223,22 @@ private fun WorkspaceRoot(
                 onTab,
             )
         }
+        // The screen is only ever full screen: its tab is the page under the
+        // cover, and closing the cover goes back to the tab before it.
+        var beforeScreen by remember { mutableStateOf(WorkspaceSheet.Tab.Files) }
+        LaunchedEffect(tab) { if (tab != WorkspaceSheet.Tab.Screen) beforeScreen = tab }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 WorkspaceSheet.Tab.Files -> FolderView(ws, null)
                 WorkspaceSheet.Tab.Changes -> ChangesListView(ws)
                 WorkspaceSheet.Tab.Browser -> BrowserLiveView(ws)
                 WorkspaceSheet.Tab.Terminal -> TerminalTabView(ws)
-                WorkspaceSheet.Tab.Screen -> ScreenLiveView(ws.screen)
+                WorkspaceSheet.Tab.Screen -> {
+                    Box(Modifier.fillMaxSize().background(me.yetone.alma.design.Theme.Surface.grouped))
+                    me.yetone.alma.design.FullScreenCover(visible = true, onDismiss = { onTab(beforeScreen) }, darkTop = true, darkBottom = false) {
+                        ScreenLiveView(ws.screen) { onTab(beforeScreen) }
+                    }
+                }
             }
         }
     }

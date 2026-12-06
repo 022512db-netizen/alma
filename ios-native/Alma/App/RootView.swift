@@ -163,6 +163,10 @@ private struct DevComputerSurface: View {
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
             if let live, !DevFlags.screenPaged { ComputerSheet(live: live) {} }
+            if DevFlags.screenPaged, live != nil, paged == nil {
+                // For UI tests: the computer's close took it away.
+                Text(verbatim: "left").opacity(0.01).accessibilityIdentifier("screen.left")
+            }
             Text(verbatim: "\(churn)").opacity(0.01)
             Text(verbatim: "clicks \(live?.debugClicks ?? 0)").opacity(0.01)
                 .accessibilityIdentifier("screen.debugClicks")
@@ -172,8 +176,8 @@ private struct DevComputerSurface: View {
                 .allowsHitTesting(false)
         }
         // ALMA_DEV_SCREEN_PAGED=1: presented as the chats list presents it.
-        .pageSheet(item: $paged) { (m: ScreenLiveModel) in
-            ComputerSheet(live: m) {}
+        .computerCover(item: $paged) { (m: ScreenLiveModel) in
+            ComputerSheet(live: m) { paged = nil }
         }
         // ALMA_DEV_SCREEN_PAGED=narrow: the list under the page goes compact
         // for a moment while the picker is up, as an iPhone Duo's column does

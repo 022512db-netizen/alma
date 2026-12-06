@@ -63,8 +63,9 @@ class ScreenRotateHoldTest {
                 scenario.onActivity { a ->
                     a.setContent {
                         CompositionLocalProvider(LocalApp provides app) {
-                            // ComputerSheet: the chats list's "Control Computer".
-                            IosSheet(onDismiss = {}, page = true) { ScreenLiveView(live) }
+                            // ComputerSheet: the chats list's "Control Computer",
+                            // only ever full screen.
+                            ComputerSheet(live) {}
                         }
                     }
                 }
@@ -73,8 +74,6 @@ class ScreenRotateHoldTest {
                     live.debugReceive(JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982))
                     live.debugReceive(frameJson())
                 }
-                rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Full screen")).fetchSemanticsNodes().isNotEmpty() }
-                rule.onNodeWithContentDescription("Full screen").performClick()
                 rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("Turn sideways")).fetchSemanticsNodes().isNotEmpty() }
                 rule.onNodeWithContentDescription("Turn sideways").performClick()
 

@@ -74,6 +74,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -132,61 +134,12 @@ import me.yetone.alma.support.JsonValue
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** The computer's screen: only ever full screen (2026-12-07, "远程桌面只能有
+ *  全屏模式，不能有其他模式"), as on iOS. There is no Computer page with a
+ *  Full screen button any more; close leaves the computer. */
 @Composable
-fun ScreenLiveView(live: ScreenLiveModel) {
-    var zoom by remember { mutableStateOf(PageZoom()) }
-    /** The same screen filling the phone, free to turn with it. */
-    var fullScreen by remember { mutableStateOf(false) }
-    /** Tap the status line: codec, frame rate and path instead of just the rate. */
-    var linkDetail by remember { mutableStateOf(false) }
-    /** The sheet choosing the whole screen or one window. */
-    var picking by remember { mutableStateOf(false) }
-
-    DisposableEffect(live) {
-        live.retain()
-        onDispose { live.release() }
-    }
-    LaunchedEffect(live) {
-        if (DevFlags.dictationSample && !DevFlags.screenFull) {
-            delay(2500)
-            live.dictation.startSample()
-        }
-    }
-    LaunchedEffect(live) {
-        if (DevFlags.screenWindows.isNotEmpty() && !DevFlags.screenFull) {
-            delay(1500)
-            picking = true
-        }
-    }
-    LaunchedEffect(live) {
-        if (DevFlags.clipboardSample) {
-            delay(3000)
-            live.debugReceive(JsonValue.of("type" to "clipboard", "text" to "Copied on the Mac, now on the phone"))
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        // MARK: Status
-        ScreenStatusLine(
-            live = live,
-            linkDetail = linkDetail,
-            onToggleDetail = { linkDetail = !linkDetail },
-            zoomed = zoom.scale > 1,
-            onResetZoom = { zoom = PageZoom() },
-            onFullScreen = { fullScreen = true },
-            onPickTarget = { picking = true },
-        )
-        Hairline(color = Theme.Surface.separator)
-        Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped)) {
-            ScreenContent(live, zoom, tellsCanvas = !fullScreen, onZoom = { zoom = it })
-        }
-        if (live.bound) ScreenKeyboardBar(live)
-    }
-
-    FullScreenCover(visible = fullScreen, onDismiss = { fullScreen = false }, darkTop = true, darkBottom = false) {
-        ScreenFullView(live) { fullScreen = false }
-    }
-    if (picking) ScreenTargetSheet(live) { picking = false }
+fun ScreenLiveView(live: ScreenLiveModel, onClose: () -> Unit) {
+    ScreenFullView(live, onClose)
 }
 
 /** A moment's word that takes the status line: the chosen window closed,
@@ -204,57 +157,6 @@ internal fun screenStatusText(live: ScreenLiveModel, linkDetail: Boolean, notice
     if (live.unlockAtComputer) return if (live.typeToUnlock) "Locked — type the password to unlock" else "Locked — unlock it at the computer"
     if (notice != null) return notice
     return live.pictureStatus(linkDetail)
-}
-
-@Composable
-private fun ScreenStatusLine(
-    live: ScreenLiveModel,
-    linkDetail: Boolean,
-    onToggleDetail: () -> Unit,
-    zoomed: Boolean,
-    onResetZoom: () -> Unit,
-    onFullScreen: () -> Unit,
-    onPickTarget: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().height(36.dp).background(Theme.Surface.background)
-            .padding(horizontal = Theme.Spacing.gutter),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Theme.accent else Theme.Text.tertiary))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            ScreenStatusText(live, linkDetail, onToggleDetail, primaryOnNotice = true)
-        }
-        // A desktop that can show one window gets the full picker; an older
-        // one only its monitors, when it has several.
-        if (live.windowsSupported) ScreenTargetPill(live, onClick = onPickTarget)
-        else if (live.displays.size > 1) ScreenDisplayMenu(live)
-        if (live.bound && live.workspaces.size > 1) ScreenWorkspaceMenu(live)
-        if (live.rtcActive) ScreenQualityMenu(live)
-        if (live.hasPicture) ScreenPointerModeButton(live)
-        if (live.audioTrack != null) ScreenSoundButton(live)
-        if (live.bound && !live.locked && !live.unlockAtComputer) ScreenLockButton(live)
-        if (zoomed) {
-            Box(
-                Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                    Haptics.selection()
-                    onResetZoom()
-                },
-            ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
-        }
-        if (live.hasPicture) {
-            Box(
-                Modifier.size(28.dp)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        Haptics.selection()
-                        onFullScreen()
-                    }
-                    .semanticsLabel("Full screen"),
-                contentAlignment = Alignment.Center,
-            ) { Sym("arrow.up.left.and.arrow.down.right", IosFont.footnote.medium, Theme.Text.primary) }
-        }
-    }
 }
 
 /** The status words, cross-fading when the clipboard notice comes and goes;
@@ -277,9 +179,17 @@ internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onTogg
 
 /** The picture, or why there is none. */
 @Composable
-internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean = true, restHeight: Float? = null, onZoom: (PageZoom) -> Unit) {
+internal fun ScreenContent(
+    live: ScreenLiveModel,
+    zoom: PageZoom,
+    tellsCanvas: Boolean = true,
+    restHeight: Float? = null,
+    /** Where the keys floating over the picture begin, in the window (dp). */
+    coverTop: Float? = null,
+    onZoom: (PageZoom) -> Unit,
+) {
     Box(Modifier.fillMaxSize()) {
-        ScreenPicture(live, zoom, tellsCanvas, restHeight, onZoom)
+        ScreenPicture(live, zoom, tellsCanvas, restHeight, coverTop, onZoom)
         if (live.hasPicture) ScreenMouseHint(Modifier.align(Alignment.TopCenter))
         if (live.hasPicture) ScreenFrozenBadge(live.frozen != null && !live.unlockAtComputer, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
@@ -312,7 +222,7 @@ private fun ScreenFrozenBadge(frozen: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean, restHeight: Float?, onZoom: (PageZoom) -> Unit) {
+private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean, restHeight: Float?, coverTop: Float?, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
         !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
@@ -342,7 +252,7 @@ private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Bo
             }
             // A hardware keyboard drives the computer from anywhere on the
             // page, not only from the typing field.
-            Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom, tellsCanvas = tellsCanvas, restHeight = restHeight) }
+            Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom, tellsCanvas = tellsCanvas, restHeight = restHeight, coverTop = coverTop) }
         }
         else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
@@ -429,6 +339,14 @@ fun ScreenWorkspaceMenu(live: ScreenLiveModel, side: Dp = 28.dp, floating: Boole
  *  Settings on the chats list, and from an agent pane's menu. */
 @Composable
 fun ComputerSheet(live: ScreenLiveModel, link: String? = null, done: () -> Unit) {
+    // The desktop itself is only ever full screen; the sheet is for a
+    // browser tab the computer opened (or is opening) for a link.
+    if (live.chromeTab == null && live.openingLink == null) {
+        FullScreenCover(visible = true, onDismiss = done, darkTop = true, darkBottom = false) {
+            ScreenLiveView(live, onClose = done)
+        }
+        return
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val host = link?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() }
     IosSheet(onDismiss = done, page = true) {
@@ -449,7 +367,7 @@ fun ComputerSheet(live: ScreenLiveModel, link: String? = null, done: () -> Unit)
             Box(Modifier.weight(1f)) {
                 val tab = live.chromeTab
                 if (tab != null) BrowserLiveView(live.remoteBrowser, "/ws/chrome?ack=1&tab=$tab", chrome = true)
-                else ScreenLiveView(live)
+                else Box(Modifier.fillMaxSize().background(Theme.Surface.background))
                 val opening = live.openingLink
                 androidx.compose.animation.AnimatedVisibility(opening != null, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) {
                     val shown = remember { mutableStateOf(opening) }
@@ -471,30 +389,13 @@ fun ComputerSheet(live: ScreenLiveModel, link: String? = null, done: () -> Unit)
 
 // MARK: - Keyboard bar
 
-private data class ScreenKey(val label: String, val symbol: String?, val key: String)
-
-private val screenKeys = listOf(
-    ScreenKey("esc", null, "Escape"),
-    ScreenKey("tab", null, "Tab"),
-    ScreenKey("", "arrow.up", "up"),
-    ScreenKey("", "arrow.down", "down"),
-    ScreenKey("", "arrow.left", "left"),
-    ScreenKey("", "arrow.right", "right"),
-    ScreenKey("⌘ C", null, "cmd+c"),
-    ScreenKey("⌘ V", null, "cmd+v"),
-    ScreenKey("⌘ Z", null, "cmd+z"),
-    ScreenKey("⌘ tab", null, "cmd+tab"),
-    ScreenKey("⌘ space", null, "cmd+space"),
-)
-
-/** A row of keys the software keyboard lacks, then the keyboard button: the
- *  phone's keyboard types straight into whatever has focus on the computer,
- *  with no box to type into first. It also comes up by itself when a click
- *  on the Mac lands in a text field, and goes away when the focus leaves.
- *  Shared by the Screen tab and the full-screen page. */
+/** The full-screen page's keys: one row of glass right on the keyboard
+ *  ([ScreenQuickRow]), and the keyboard's way onto the computer. The
+ *  phone's keyboard types straight into whatever has focus on the
+ *  computer, with no box to type into first; it also comes up by itself
+ *  when the focus there enters a text field, and goes away when it leaves. */
 @Composable
 fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null) {
-    val dictating = live.dictation.state != Dictation.State.Idle
     var moreShown by rememberSaveable { mutableStateOf(false) }
     // This bar's claim on the keyboard: the frontmost bar holds it.
     val owner = remember { Any() }
@@ -505,161 +406,35 @@ fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null) {
     val front = live.keyboardOwners.lastOrNull() === owner
     val typing = live.keyboardShown && front
     // What the phone's input method is still composing (pinyin, kana):
-    // shown in the button, since the field it lives in is not.
+    // shown over the row, since the field it lives in is not.
     var composing by remember { mutableStateOf("") }
 
     LaunchedEffect(live.dictation.isActive) {
         if (live.dictation.isActive) live.setKeyboard(false)
     }
 
-    // `.safeAreaInset(edge: .bottom)`: the bar sits above the home indicator,
-    // its background running down under it.
-    Column(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea()) {
-        Hairline(color = Theme.Surface.separator)
-        AnimatedVisibility(
-            visible = moreShown,
-            enter = expandVertically(Motion.snappy()) + fadeIn(Motion.snappy()),
-            exit = shrinkVertically(Motion.snappy()) + fadeOut(Motion.snappy()),
-        ) {
-            Column {
-                ScreenMoreKeys(live)
-                Hairline(color = Theme.Surface.separator)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth()
-                .padding(start = Theme.Spacing.gutter, top = 8.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScreenPasteButton(live)
-            for (m in ScreenModifier.entries) ScreenModifierKey(live, m)
-            Box(Modifier.width(1.dp).height(20.dp).background(Theme.Surface.separator))
-            for (k in screenKeys) {
-                Box(
-                    Modifier.screenKey(live, k.key)
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Theme.Surface.composer)
-                        // `.frame(minWidth: 34).padding(.horizontal, 8)`: the
-                        // minimum is the label's, so a key is at least 50 wide.
-                        .padding(horizontal = 8.dp)
-                        .defaultMinSize(minWidth = 34.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (k.symbol != null) Sym(k.symbol, IosFont.footnote.medium, Theme.Text.primary)
-                    else T(k.label, IosFont.footnote.medium, Theme.Text.primary, maxLines = 1)
-                }
-            }
-            Spacer(Modifier.width(2.dp))
-        }
-        // Pinned outside the scroll: the way to F-keys and shortcuts.
-        Box(
-            Modifier.padding(start = 6.dp, end = Theme.Spacing.gutter)
-                .pressable {
-                    Haptics.selection()
-                    moreShown = !moreShown
-                }
-                .height(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (moreShown) Theme.accent.copy(alpha = 0.16f) else Theme.Surface.composer)
-                .defaultMinSize(minWidth = 34.dp)
-                .semantics { contentDescription = if (moreShown) "Fewer Keys" else "More Keys" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Sym(if (moreShown) "chevron.down" else "ellipsis", IosFont.footnote.semibold, if (moreShown) Theme.accent else Theme.Text.primary)
-        }
-        }
-
-        // While dictating, the words take the row the field had.
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val rowAlpha by animateFloatAsState(if (dictating) 0f else 1f, Motion.snappy(), label = "row")
-            Row(
-                Modifier.fillMaxWidth().alpha(rowAlpha)
-                    .then(if (dictating) Modifier.blockTouches() else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ScreenKeyGlyph(live, "delete.left", "Backspace", "Delete")
-                Box(Modifier.weight(1f).height(36.dp), contentAlignment = Alignment.Center) {
-                    // The keyboard's way onto the computer, unseen: it only
-                    // has to hold the keyboard up.
-                    LiveTypingField(
-                        onType = { live.type(it) },
-                        onKey = { live.key(it) },
-                        live = live,
-                        onPaste = { live.pastePhoneClipboard() },
-                        focused = typing,
-                        onDismissed = { if (front && live.keyboardShown) live.setKeyboard(false) },
-                        onComposing = { composing = it },
-                        modifier = Modifier.size(1.dp).alpha(0.01f).clearAndSetSemantics {},
-                    )
-                    ScreenKeyboardButton(live, typing, composing)
-                }
-                ScreenMicButton(live)
-                ScreenKeyGlyph(live, "return", "Enter", "Return")
-                if (onHide != null) {
-                    // Full screen: the keys put away by their own bar, back
-                    // to the corner keyboard button (as on iOS).
-                    Box(
-                        Modifier.size(36.dp)
-                            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
-                                Haptics.selection()
-                                onHide()
-                            }
-                            .semanticsLabel("Hide keys")
-                            .testTag("screen.keysHide"),
-                        contentAlignment = Alignment.Center,
-                    ) { Sym("chevron.down", IosFont.body.medium, Theme.Text.primary) }
-                }
-            }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = dictating,
-                enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.96f),
-                exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.96f),
-            ) {
-                DictationPill(live.dictation, onSend = { live.type(it) })
-            }
-        }
-    }
-}
-
-/** Opens and closes the phone's keyboard by hand. While an input method
- *  composes, it shows the word being composed. */
-@Composable
-private fun ScreenKeyboardButton(live: ScreenLiveModel, typing: Boolean, composing: String) {
-    val label = when {
-        typing -> if (live.focusSecure) "Typing a password" else "Typing on the computer"
-        else -> "Keyboard"
-    }
-    Row(
-        Modifier.fillMaxSize()
-            .clip(CircleShape)
-            .pressable {
-                Haptics.selection()
-                live.toggleKeyboard()
-            }
-            .background(Theme.Surface.composer)
-            .padding(horizontal = 12.dp)
-            .semantics { contentDescription = if (typing) "Hide Keyboard" else "Show Keyboard" },
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (typing && composing.isNotEmpty()) {
-            T(composing, IosFont.subheadline, Theme.Text.primary, maxLines = 1)
-        } else {
-            val color = if (typing) Theme.Text.secondary else Theme.Text.primary
-            Sym(if (typing) "keyboard.chevron.compact.down" else if (live.focusSecure) "lock" else "keyboard", IosFont.subheadline, color)
-            T(label, IosFont.subheadline, color, maxLines = 1)
-        }
-    }
+    ScreenQuickRow(
+        live = live,
+        keyboardUp = typing,
+        composing = composing,
+        moreShown = moreShown,
+        onMore = { moreShown = it },
+        field = {
+            // The keyboard's way onto the computer, unseen: it only has to
+            // hold the keyboard up.
+            LiveTypingField(
+                onType = { live.type(it) },
+                onKey = { live.key(it) },
+                live = live,
+                onPaste = { live.pastePhoneClipboard() },
+                focused = typing,
+                onDismissed = { if (front && live.keyboardShown) live.setKeyboard(false) },
+                onComposing = { composing = it },
+                modifier = Modifier.size(1.dp).alpha(0.01f).clearAndSetSemantics {},
+            )
+        },
+        onHide = onHide,
+    )
 }
 
 /** An invisible zero-width space the field always holds before the caret.
@@ -875,7 +650,7 @@ fun LiveTypingField(
 
 /** `.allowsHitTesting(false)`: every touch on this subtree is swallowed
  *  before its children see it. */
-private fun Modifier.blockTouches(): Modifier = this.pointerInput(Unit) {
+internal fun Modifier.blockTouches(): Modifier = this.pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
             val e = awaitPointerEvent(PointerEventPass.Initial)
@@ -905,6 +680,9 @@ fun ScreenStage(
      *  room the stage remembered couldn't tell them apart, and the Mac kept
      *  the bar-less shape under the bar. */
     restHeight: Float? = null,
+    /** The top of the keys floating over the picture, in the window (dp):
+     *  with the keyboard up they and it hide what is below. */
+    coverTop: Float? = null,
 ) {
     // The old shape while the picture moves to a display of another
     // (ScreenLiveModel.shapeHold), then eased into the new one.
@@ -934,9 +712,28 @@ fun ScreenStage(
         // box it shows through grows with it, up to the room, so a phone
         // held upright stops looking at a strip of a magnified desktop and
         // sees as much of it as the screen can hold.
-        BoxWithConstraints(modifier.fillMaxSize().testTag("screen.room"), contentAlignment = Alignment.Center) {
+        val density = LocalDensity.current.density
+        /** The room's top edge in the window (dp), for what the keys hide. */
+        var roomTop by remember { mutableStateOf<Float?>(null) }
+        BoxWithConstraints(
+            modifier.fillMaxSize().testTag("screen.room")
+                .onGloballyPositioned { roomTop = it.positionInWindow().y / density },
+        ) {
             val room = Size(maxWidth.value, maxHeight.value)
-            val fit = screenStageFit(aspect, room)
+            // The software keyboard up: the Mac's display keeps its shape
+            // whatever the room does (ScreenPhoneFit.keyboardUp).
+            val imeUp = WindowInsets.isImeVisible
+            LaunchedEffect(imeUp) { live.noteSoftKeyboard(imeUp) }
+            // With the keyboard up the picture keeps its size, as Yosei's
+            // and iOS's (ScreenStage.layout): laid out in the room as it is
+            // with the keyboard down, it rises until it meets the room's top,
+            // and the keyboard covers the rest. What shows of it is the end
+            // the click was in, flipped by the row's small screen.
+            val hidden = if (imeUp && coverTop != null && roomTop != null)
+                (roomTop!! + room.height - coverTop).coerceIn(0f, room.height) else 0f
+            val openHeight = room.height - hidden
+            val laid = if (restHeight != null && restHeight > room.height + 0.5f) Size(room.width, restHeight) else room
+            val fit = screenStageFit(aspect, laid)
             // "Fit to phone screen" asks for a display at this shape: this
             // stage's steady room (the keyboard coming up doesn't reshape
             // the Mac's display), told while it is the one that says.
@@ -948,23 +745,54 @@ fun ScreenStage(
                 if (tellsCanvas) live.notePhoneCanvas(canvas, stageId) else live.dropPhoneCanvas(stageId)
             }
             DisposableEffect(Unit) { onDispose { live.dropPhoneCanvas(stageId) } }
-            // The software keyboard up: the Mac's display keeps its shape
-            // whatever the room does (ScreenPhoneFit.keyboardUp).
-            val imeUp = WindowInsets.isImeVisible
-            LaunchedEffect(imeUp) { live.noteSoftKeyboard(imeUp) }
-            val viewport = Size(min(room.width, fit.width * zoom.scale), min(room.height, fit.height * zoom.scale))
+            val viewport = Size(min(laid.width, fit.width * zoom.scale), min(laid.height, fit.height * zoom.scale))
+            val middle = (laid.height - viewport.height) / 2f
+            val lift = min(middle, maxOf(0f, middle + viewport.height - openHeight))
+            /** How much of the box the keyboard (and the keys on it) hides. */
+            val covered = maxOf(0f, middle - lift + viewport.height - openHeight)
+            /** The part of the box in sight, and where it sits in the room. */
+            val shown = Size(viewport.width, maxOf(0f, viewport.height - covered))
+            val origin = Offset((room.width - viewport.width) / 2f, middle - lift)
+
+            // The keyboard covering the picture: the row's small screen
+            // says so, and at 1× the picture shows the end the click that
+            // brought the keyboard was in (or the one picked since).
+            val wasCovering = remember { booleanArrayOf(false) }
+            LaunchedEffect(covered, live.keyboardShowsBottom, live.keyboardShown, zoom.scale) {
+                // Only the phone's keyboard: the keys bar alone floats over
+                // the picture's bottom, which stays put (with no switch on
+                // the bar to flip it back, it slid the picture up for good).
+                val covers = covered > 0.5f && live.keyboardShown
+                val picture = fit.height * zoom.scale
+                if (tellsCanvas) {
+                    if (covers && !wasCovering[0]) {
+                        live.keyboardShowsBottom = ScreenQuick.showsBottom(live.lastClickY, picture, viewport.height - covered)
+                    }
+                    live.keyboardCovers = covers
+                    live.keyboardSeen = if (covers && picture > 0f) min((viewport.height - covered) / picture, 1f) else 1f
+                }
+                wasCovering[0] = covers
+                if (zoom.scale == 1f) {
+                    val y = if (covers && live.keyboardShowsBottom) -covered else 0f
+                    if (zoom.offset != Offset(0f, y)) onZoom(PageZoom(1f, Offset(0f, y)))
+                } else {
+                    val y = zoom.offset.y.coerceIn(minOf(shown.height - picture, 0f), 0f)
+                    if (y != zoom.offset.y) onZoom(zoom.copy(offset = Offset(zoom.offset.x, y)))
+                }
+            }
+            DisposableEffect(Unit) { onDispose { if (tellsCanvas) live.keyboardCovers = false } }
 
             // The room changed shape (the phone turned): a zoom measured in
-            // the old one no longer lines up.
-            var seenRoom by remember { mutableStateOf(room) }
-            LaunchedEffect(room) {
-                if (room != seenRoom) {
-                    seenRoom = room
+            // the old one no longer lines up. The keyboard coming and going
+            // leaves the laid-out room as it was.
+            var seenRoom by remember { mutableStateOf(laid) }
+            LaunchedEffect(laid) {
+                if (laid != seenRoom) {
+                    seenRoom = laid
                     if (zoom.scale != 1f) onZoom(PageZoom())
                 }
             }
             // How big the picture is shown, in device pixels: the Mac sends no more.
-            val density = LocalDensity.current.density
             LaunchedEffect(fit, zoom.scale, density) {
                 live.noteView(fit.width * zoom.scale * density, fit.height * zoom.scale * density)
             }
@@ -995,7 +823,8 @@ fun ScreenStage(
             // magnified page, and centring them in the box would hide half
             // the overflow above the top with no way to drag it down.
             Box(
-                Modifier.size(viewport.width.dp, viewport.height.dp).clipToBounds().background(Color.Black).testTag("screen.stage"),
+                Modifier.offset(origin.x.dp, origin.y.dp).size(shown.width.dp, shown.height.dp)
+                    .clipToBounds().background(Color.Black).testTag("screen.stage"),
             ) {
                 Box(Modifier.placedLayer(fit.width * zoom.scale, fit.height * zoom.scale, zoom.offset)) {
                     ScreenLayers(live)
@@ -1017,14 +846,13 @@ fun ScreenStage(
             // picture takes a pinch too. With one window shown, a tall one
             // or any held sideways, that black is most of the screen: a
             // pinch on it did nothing (Discord: Been).
-            val origin = screenStageOrigin(viewport, room)
             // A trackpad in mouse mode even where the picture's own cursor
             // is the pointer (the phone then draws none), as on iOS.
             if (ScreenPointerMode.mouse) {
                 ScreenTrackpad(
                     live = live,
                     size = fit,
-                    viewport = viewport,
+                    viewport = shown,
                     zoom = zoom,
                     onZoom = onZoom,
                     origin = origin,
@@ -1038,7 +866,7 @@ fun ScreenStage(
                         live, live.displaySize.width / fit.width / zoom.scale,
                         Modifier.align(Alignment.TopStart)
                             .offset(x = maxOf(0f, room.width - STRIP_WIDTH).dp, y = top.dp)
-                            .height(maxOf(min(viewport.height, room.height - top), 0f).dp),
+                            .height(maxOf(min(shown.height, openHeight - top), 0f).dp),
                     )
                 }
             } else PageTouchSurface(
@@ -1046,7 +874,7 @@ fun ScreenStage(
                 pageSize = live.displaySize,
                 zoom = zoom,
                 onZoom = onZoom,
-                viewport = viewport,
+                viewport = shown,
                 origin = origin,
                 longPress = true,
                 tapDrag = true,
@@ -1200,27 +1028,4 @@ fun ScreenMicButton(live: ScreenLiveModel, prominent: Boolean = false, modifier:
             if (active) Theme.accent else Theme.Text.primary,
         )
     }
-}
-
-/** Mutes the Mac's sound on the phone; shown while the Mac sends it. */
-@Composable
-private fun ScreenSoundButton(live: ScreenLiveModel) {
-    Box(
-        Modifier.size(28.dp)
-            .clickable(remember { MutableInteractionSource() }, null) {
-                Haptics.selection()
-                live.toggleSound()
-            }
-            .semanticsLabel(if (live.soundMuted) "Unmute" else "Mute"),
-        contentAlignment = Alignment.Center,
-    ) { Sym(if (live.soundMuted) "speaker.slash.fill" else "speaker.wave.2.fill", IosFont.footnote.medium, Theme.Text.primary) }
-}
-
-/** `NavGlyph` for a key on the bar: a tap sends it, held it repeats. */
-@Composable
-private fun ScreenKeyGlyph(live: ScreenLiveModel, symbol: String, key: String, label: String) {
-    Box(
-        Modifier.size(36.dp).screenKey(live, key, scale = 1f, dim = 0.5f).semanticsLabel(label),
-        contentAlignment = Alignment.Center,
-    ) { Sym(symbol, IosFont.body.medium, Theme.Text.primary) }
 }

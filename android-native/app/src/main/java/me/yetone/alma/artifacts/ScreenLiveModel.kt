@@ -835,6 +835,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         keyboardShown = false
         keyboardAuto = false
         focusSecure = false
+        keyboardCovers = false
     }
 
     /** A drawn stand-in desktop for headless runs with no Mac picture. */
@@ -1406,6 +1407,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  the Mac, which counts them itself). */
     fun click(at: Offset) {
         val (x, y) = fraction(at) ?: return
+        lastClickY = y.toFloat()
         send(JsonValue.of("type" to "pointer", "action" to "click", "x" to x, "y" to y))
     }
 
@@ -1550,6 +1552,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             sendMove()
         }
         val (x, y) = fraction(cursor) ?: return
+        if (action == "click" || action == "down") lastClickY = y.toFloat()
         send(JsonValue.of("type" to "pointer", "action" to action, "x" to x, "y" to y))
     }
 
@@ -1561,6 +1564,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         moveJob = null
         cursorAt = at
         val (x, y) = fraction(at) ?: return
+        lastClickY = y.toFloat()
         send(JsonValue.of("type" to "pointer", "action" to "down", "x" to x, "y" to y, "fresh" to true))
     }
 
@@ -1572,6 +1576,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         moveJob = null
         cursorAt = at
         val (x, y) = fraction(at) ?: return
+        lastClickY = y.toFloat()
         send(JsonValue.of("type" to "pointer", "action" to "down", "x" to x, "y" to y))
     }
 
@@ -1609,6 +1614,21 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private var keyboardAuto = false
     /** The Mac's keyboard focus is in a password field. */
     var focusSecure by mutableStateOf(false)
+        private set
+
+    // The full page's picture with the keyboard over it, as Yosei's: it
+    // keeps its size, and shows the end the click went in (the bottom with
+    // none), with a small switch on the keys row to flip to the other.
+
+    /** The bottom of the picture shows above the keyboard, not the top. */
+    var keyboardShowsBottom by mutableStateOf(true)
+    /** The keyboard hides part of the picture (the switch shows then). */
+    var keyboardCovers by mutableStateOf(false)
+    /** How much of the picture's height is in sight above it (0–1). */
+    var keyboardSeen by mutableStateOf(1f)
+    /** How far down the screen (0–1) the last click went: where the field
+     *  it brought the keyboard for is. */
+    var lastClickY: Float? = null
         private set
     /** The keyboard bars on screen, newest last: only the frontmost one (the
      *  full-screen page over the Screen tab) holds the keyboard. */

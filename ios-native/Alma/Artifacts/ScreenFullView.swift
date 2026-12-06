@@ -3,8 +3,8 @@
 // about twice the size the portrait tab can. Flat, it is a real full
 // screen (as Yosei's, which the user held up as the one to follow,
 // 2026-12-06): no status bar, no band of buttons, the picture edge to
-// edge, kept only from the camera's housing. The bar (close, status,
-// rotate, mouse mode, mic, keys) waits behind a small handle at the top
+// edge, the camera over it as over any full-screen picture. The bar
+// (close, status, rotate, mouse mode, mic, keys) waits behind a small handle at the top
 // and comes down over the picture when it is tapped or pulled; a tap
 // anywhere else puts it away. A keyboard button sits in the bottom-left
 // corner; the keys and the phone's keyboard it brings up float over the
@@ -69,10 +69,6 @@ struct ScreenFullView: View {
     /// Mouse mode as it was before the laptop layout turned it on.
     @State private var mouseBeforeLaptop: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Drawn over the Computer page (ComputerSheet), not presented: the
-    /// dark scheme is this page's alone, not the presentation's, or the
-    /// page under it would turn light again only once this one is gone.
-    @Environment(\.screenFullInPlace) private var inPlace
 
     // The fold (see Folding): how far into the lid the picture is drawn,
     // whether the page is laid out as the laptop (only at rest there), the
@@ -95,6 +91,13 @@ struct ScreenFullView: View {
     /// The bar is over the picture: put down by hand, or while there is no
     /// picture to cover (connecting, an error: the status and Close matter).
     private var chromeUp: Bool { chromeShown || !live.hasPicture }
+    /// A folded iPhone Duo's outer display: the system's status stands in
+    /// a column down the right edge, and the controls go down it under the
+    /// status, Yosei's way (ScreenRail). Upright only: sideways a phone's
+    /// camera makes a column of its own, too narrow a room for them.
+    private var railed: Bool {
+        flat && live.hasPicture && !landscape && housing.right >= ScreenRailMetrics.minColumn
+    }
 
     /// The window orb is up: on the whole desktop of a Mac that takes its
     /// asks, the picture flat and unlocked.
@@ -151,7 +154,10 @@ struct ScreenFullView: View {
     /// As last left, every way up (shut at first): the picture is the
     /// page, and the keys stood across the bottom of an iPad's screen
     /// unasked; who types a lot opens them once, not on every visit.
-    private var showsKeys: Bool { keysShown }
+    /// The keys bar, put out by hand, or with the keyboard: the keyboard's
+    /// field is in it, so one that came up by itself (a click into a field
+    /// on the Mac) brought nothing up while the bar was put away.
+    private var showsKeys: Bool { keysShown || (flat && live.keyboardShown) }
     private var aspect: CGFloat { ScreenStage.aspect(of: live) }
     /// Mouse mode with the phone upright: the picture goes to the top and
     /// the room under it, down to the keys, is a trackpad of its own.
@@ -245,6 +251,20 @@ struct ScreenFullView: View {
             }
         }
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: keyboardButtonShown)
+        .overlay {
+            // The phone's keyboard up, the row over it has the same
+            // buttons: the rail would stand half under the keyboard.
+            if railed, !live.keyboardShown {
+                ScreenRail(live: live, keysUp: showsKeys, onKeyboard: railKeyboard) { moreMenu(rail: true) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, max(0, (housing.right - ScreenRailMetrics.width) / 2))
+                    .padding(.bottom, 18)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: railed)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: live.keyboardShown)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { wide = $0 }
         .background {
             // The window's insets change with the status bar going and the
@@ -255,6 +275,11 @@ struct ScreenFullView: View {
                 } action: { _ in housing = ScreenHousing.read(Self.keyWindow) }
         }
         .onChange(of: flat) { _, now in if !now { chromeShown = false } }
+        // The Control picker covers the page: the bar goes away under it,
+        // not left standing over the dimmed picture when it closes.
+        .onChange(of: live.targetPickerOn) { _, on in
+            if on != nil, flat, live.hasPicture { withAnimation(Motion.snappy) { chromeShown = false } }
+        }
         .onScreenLaptopPosture { now in
             guard hostFolded == nil else { return }
             laptopPosture = now
@@ -313,7 +338,7 @@ struct ScreenFullView: View {
         .statusBarHidden(landscape || flat)
         .persistentSystemOverlays(flat ? .hidden : .automatic)
         .defersSystemGestures(on: flat ? .all : [])
-        .modifier(DarkPage(inPlace: inPlace))
+        .preferredColorScheme(.dark)
         .onAppear {
             arrive()
             live.retain()
@@ -749,7 +774,7 @@ struct ScreenFullView: View {
     /// The keyboard button in the bottom-left corner, flat with the keys
     /// put away: the keys and the phone's keyboard come up together.
     private var keyboardButtonShown: Bool {
-        flat && live.bound && live.hasPicture && !showsKeys && !chromeShown
+        flat && live.bound && live.hasPicture && !showsKeys && !chromeShown && !railed
             && live.dictation.state == .idle && !live.locked && !live.unlockAtComputer && !live.mouseHintShown
     }
 
@@ -843,6 +868,8 @@ struct ScreenFullView: View {
                 } label: { Text("1×").font(.footnote.weight(.medium)) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Text.primary)
+                    .fixedSize()
+                    .accessibilityIdentifier("screen.zoomReset")
             }
         }
         .padding(.horizontal, 12)
@@ -917,12 +944,82 @@ struct ScreenFullView: View {
             .accessibilityLabel(landscape ? "Turn upright" : "Turn sideways")
         }
 
-        if live.bound {
-            ScreenMouseModeButton(live: live, floating: true)
-        }
+        if !railed {
+            if live.bound {
+                ScreenMouseModeButton(live: live, floating: true)
+            }
 
-        micButton
-        keysButton
+            micButton
+            keysButton
+            if moreShown { moreMenu(rail: false) }
+        }
+    }
+
+    /// The rail's keyboard button: keys and keyboard come up together, and
+    /// go down together.
+    private func railKeyboard() {
+        if showsKeys {
+            live.keyboardShown = false
+            withAnimation(Motion.snappy) { keysShown = false }
+        } else {
+            withAnimation(Motion.snappy) { keysShown = true }
+            live.keyboardShown = true
+        }
+    }
+
+    /// What the Computer page's status line had besides (it is gone: the
+    /// full page is the only one): the quality, the sound, the lock.
+    private var moreShown: Bool {
+        live.rtcActive || live.audioTrack != nil || (live.bound && !live.locked && !live.unlockAtComputer)
+    }
+
+    /// On the rail it is also where Close is: the bar waits behind its handle.
+    private func moreMenu(rail: Bool) -> some View {
+        Menu {
+            if rail {
+                Button(role: .destructive, action: close) {
+                    Label("Close", systemImage: "xmark")
+                }
+            }
+            if live.rtcActive {
+                Picker(selection: Binding(get: { live.quality }, set: { Haptics.selection(); live.quality = $0 })) {
+                    ForEach(ScreenQuality.allCases) { q in
+                        Text(q.title).tag(q)
+                    }
+                } label: {
+                    Label("Quality", systemImage: "gauge.with.dots.needle.33percent")
+                }
+                .pickerStyle(.menu)
+            }
+            if live.audioTrack != nil {
+                Button {
+                    Haptics.selection()
+                    live.soundMuted.toggle()
+                } label: {
+                    Label(live.soundMuted ? "Unmute" : "Mute",
+                          systemImage: live.soundMuted ? "speaker.wave.2" : "speaker.slash")
+                }
+            }
+            if live.bound, !live.locked, !live.unlockAtComputer {
+                Button {
+                    Haptics.impact(.medium)
+                    live.lockComputer()
+                } label: {
+                    Label("Lock computer", systemImage: "lock")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(rail ? .body.weight(.semibold) : .footnote.weight(.semibold))
+                .frame(width: rail ? ScreenRailMetrics.width : 30, height: rail ? ScreenRailMetrics.button : 30)
+                .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.Text.primary)
+        .floatingChrome(Circle(), interactive: false, when: !rail)
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("screen.more")
     }
 
     /// Shuts the pad under the picture; the mode button's long press has it back.
@@ -953,7 +1050,9 @@ struct ScreenFullView: View {
             if laptop {
                 laptopChoice = false
             } else {
-                withAnimation(Motion.snappy) { keysShown = !showsKeys }
+                let shown = !showsKeys
+                if !shown { live.keyboardShown = false }
+                withAnimation(Motion.snappy) { keysShown = shown }
             }
         } label: {
             Image(systemName: showsKeys || laptop ? "keyboard.chevron.compact.down" : "keyboard")
@@ -1082,30 +1181,38 @@ struct ScreenFullView: View {
                 let rest = Self.restFloor
                 let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
                 let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
-                // Flat, the picture starts below the camera's housing (an
-                // iPhone upright); the bar floats over it, put away.
-                let top: CGFloat = flat ? max(0, housing.top - frame.minY) : 0
+                // Flat, the picture starts at the screen's top edge, as
+                // Yosei's: the camera sits over the Mac's menu bar, whose
+                // middle is empty. Kept below the top inset it left a black
+                // band across an open iPhone Duo's top, whose inset stays
+                // tall with the status bar gone (photo, 2026-12-07 04:55).
+                // The bar floats over it, put away.
+                let top: CGFloat = 0
+                let window = Self.keyWindow
+                let sides = (max(0, housing.left - frame.minX),
+                             max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - housing.right)))
+                // On the rail's screen the picture (and the pad under it)
+                // keeps clear of the rail's column.
+                let page = railed ? CGSize(width: max(1, g.size.width - sides.1), height: g.size.height) : g.size
                 let split = !padWanted ? nil : fitsPhone
-                    ? ScreenPictureArea.fitted(page: g.size, top: top, floor: bottom, steadyFloor: steadyBottom)
-                    : ScreenPictureArea.shaped(page: g.size, aspect: aspect, floor: bottom)
+                    ? ScreenPictureArea.fitted(page: page, top: top, floor: bottom, steadyFloor: steadyBottom)
+                    : ScreenPictureArea.shaped(page: page, aspect: aspect, floor: bottom)
                 // Fitting the phone, the room the Mac's display is made at
                 // is what shows of the picture: below the top bar, above the
                 // keys bar (where it rests), clear of the screen's sides.
                 // The bars floated over a picture at the page's shape and
                 // covered the Mac's menu bar (a Duo half folded, 2026-11-30).
-                // Flat, that is the whole screen less the camera's housing:
-                // the keys bar and the keyboard float over its bottom and the
-                // Mac's display keeps its shape under them.
-                let window = Self.keyWindow
-                let sides = (max(0, housing.left - frame.minX),
-                             max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - housing.right)))
+                // Flat, that is the whole screen, top edge to bottom: the
+                // keys row and the keyboard float over its bottom and the
+                // Mac's display keeps its shape under them (the row's small
+                // screen shows the other end).
                 let floor = window.map { $0.bounds.height - frame.minY } ?? steadyBottom
                 let fitted: ScreenPictureArea? = !fitsPhone || split != nil ? nil
                     : shownLaptop || deckShown ? .underBar(page: g.size, top: top)
                     : .clear(page: g.size, top: top, floor: floor, left: sides.0, right: sides.1)
                 // Every way the page is laid out, the picture's room is the
                 // area's: the page itself when nothing is under it.
-                let area = split ?? fitted ?? .page(g.size)
+                let area = split ?? fitted ?? .page(page)
                 let follows = shownLaptop || deckShown || split != nil || fitted != nil
                 // Fitted flat, the keys bar rests on the room's bottom and
                 // rises with the keyboard: the picture rises above it.
@@ -1272,19 +1379,6 @@ struct ScreenPictureArea: Equatable {
     }
 }
 
-/// The full page is dark: as its presentation's scheme when it is presented,
-/// as its own environment when drawn over the Computer page.
-private struct DarkPage: ViewModifier {
-    let inPlace: Bool
-    func body(content: Content) -> some View {
-        if inPlace {
-            content.environment(\.colorScheme, .dark)
-        } else {
-            content.preferredColorScheme(.dark)
-        }
-    }
-}
-
 /// The camera's housing on the window's edges (points): the part of the
 /// screen a full-screen picture keeps clear of. The home indicator's band
 /// is not one of them: the picture runs under it, to the bottom edge.
@@ -1295,7 +1389,9 @@ struct ScreenHousing: Equatable {
 
     @MainActor static func read(_ window: UIWindow?) -> ScreenHousing {
         guard let window else { return ScreenHousing() }
-        let i = window.safeAreaInsets
+        // The root view's: the window's, and what the app adds to them
+        // (ALMA_DEV_SCREEN_SIDE_BAR stands a folded Duo's status column in).
+        let i = window.rootViewController?.view.safeAreaInsets ?? window.safeAreaInsets
         // Sideways, an iPhone says both sides are unsafe while its camera
         // is on one only: the other side's band would go to waste.
         switch window.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait {

@@ -1764,3 +1764,12 @@
 /* A message's menu: a new chat that starts from it (desktop: chat.createBranch). */
 "Branch" = "创建分支";
 "Branching…" = "正在创建分支…";
+
+/* Remote screen: the quick row and the side rail */
+"Address Bar" = "地址栏";
+"Apps, %@ in front" = "应用，前台为 %@";
+"Forward" = "前进";
+"Left" = "左";
+"Right" = "右";
+"Reload" = "重新载入";
+"All Windows" = "所有窗口";

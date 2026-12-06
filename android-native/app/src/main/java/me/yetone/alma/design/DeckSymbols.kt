@@ -75,11 +75,21 @@ internal object DeckSymbols {
     }
     private val ArrowUpToLine by lazy { icon("arrow-up-to-line", listOf("M5 3h14", "M18 13l-6-6-6 6", "M12 7v14")) }
 
+    // The full-screen keys row (artifacts/ScreenQuickRow.kt).
+    /** Tab: Lucide arrow-right-to-line. */
+    private val ArrowRightToLine by lazy { icon("arrow-right-to-line", listOf("M17 12H3", "M11 18l6-6-6-6", "M21 5v14")) }
+    /** New tab: Lucide copy-plus. */
+    private val CopyPlus by lazy {
+        icon("copy-plus", listOf("M15 12v6", "M12 15h6", rect(8f, 8f, 14f, 14f, 2f), "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"))
+    }
+
     operator fun get(name: String): ImageVector? = when (name) {
         "square.grid.2x2" -> Grid
         "plus.forwardslash.minus" -> Diff
         "eye" -> Eye
         "arrow.up.to.line" -> ArrowUpToLine
+        "arrow.right.to.line" -> ArrowRightToLine
+        "plus.square.on.square" -> CopyPlus
         "gearshape.fill" -> SymIcons.Settings
         "macwindow.on.rectangle" -> SymIcons.MacWindow
         "face.smiling" -> Smile

@@ -1444,16 +1444,12 @@ private fun ToolbarButton(
     ) { content(if (enabled) Theme.Text.primary else Sys.tertiaryLabel) }
 }
 
-/** The computer's screen from the chats list: `ComputerSheet`, titled "Computer" with Done. */
+/** The computer's screen from the chats list: only ever full screen, its
+ *  close back to the list (as `ComputerSheet` on iOS). */
 @Composable
 private fun ComputerSheet(live: ScreenLiveModel, done: () -> Unit) {
-    IosSheet(done, page = true) {
-        // Nothing scrolls under this bar: iOS draws its glass flat.
-        val sheetGlass = LocalSheetGlass.current
-        CompositionLocalProvider(LocalSheetGlass provides sheetGlass?.copy(flat = true)) {
-            NavBar(title = { NavTitle("Computer") }, trailing = { NavTextButton("Done") { done() } })
-        }
-        Box(Modifier.fillMaxWidth().weight(1f)) { ScreenLiveView(live = live) }
+    me.yetone.alma.design.FullScreenCover(visible = true, onDismiss = done, darkTop = true, darkBottom = false) {
+        ScreenLiveView(live = live, onClose = done)
     }
 }
 

@@ -171,7 +171,7 @@ final class ScreenOneCursorUITests: XCTestCase {
         guard let stage = frontStage(app) else { return }
         let before = onePointer(app, on: stage)
         stage.pinch(withScale: 2.5, velocity: 2)
-        XCTAssertTrue(app.buttons.matching(identifier: "screen.zoomReset").firstMatch.waitForExistence(timeout: 3), "the pinch did not zoom")
+        XCTAssertTrue(ScreenFill.zoomed(app), "the pinch did not zoom")
         sleep(1)
         let on = pointers(app, on: stage)
         XCTAssertEqual(on.count, 1, "pointers on the zoomed picture: \(on.map(\.frame))")

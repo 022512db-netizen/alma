@@ -287,30 +287,7 @@ enum ScreenFitSize: String, CaseIterable, Sendable {
 
 /// The page a Control picker is drawn on.
 enum ScreenPickerHost: Sendable {
-    case page, fullScreen
-}
-
-/// The full-screen page over the Computer page, and what it opens from.
-struct ScreenFullPage: Equatable {
-    var shown = false
-    /// Folding the phone into the laptop opened it: it came up from the
-    /// page's picture, with no motion of its own.
-    var byFold = false
-    /// The hand opened it part way into the fold, this far.
-    var handStart: Double?
-    /// The page's reading of the hinge: folded like a laptop.
-    var hostFolded = false
-    /// Where the page's picture is (global), for the fold to start from.
-    var dock: CGRect = .zero
-    /// The page's picture is hidden under it (opened by the fold: the
-    /// page's own would show through while the black fades in).
-    var stageHidden = false
-
-    mutating func close() {
-        shown = false
-        byFold = false
-        stageHidden = false
-    }
+    case fullScreen
 }
 
 @MainActor @Observable
@@ -577,6 +554,20 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var keyboardAuto = false
     /// The keyboard came up by itself (the Mac's focus moved to a field).
     var keyboardIsAuto: Bool { keyboardAuto }
+    /// The keyboard over the picture's bottom: which end of the computer's
+    /// screen shows above it. Its bottom, where a chat's or a terminal's
+    /// field sits, unless the click that brought the keyboard was up top;
+    /// the keys bar's button flips it, as Yosei's (recording, 2026-12-07).
+    var keyboardShowsBottom = true
+    /// The shown picture has part of it under the keyboard: the flip
+    /// button is there only then.
+    var keyboardCovers = false
+    /// How much of the picture's height is in sight above the keyboard
+    /// (0–1): the end switch's frame.
+    var keyboardSeen: CGFloat = 1
+    /// How far down the computer's screen (0–1) the last click landed:
+    /// the field the keyboard most likely came up for.
+    private(set) var lastClickY: CGFloat?
     /// The Mac's keyboard focus is in a password field.
     private(set) var focusSecure = false
     /// The keyboard bars on screen, newest last: only the frontmost one
@@ -762,9 +753,7 @@ final class ScreenLiveModel: Identifiable {
             try? await Task.sleep(for: .seconds(1.5))
             guard let self, !Task.isCancelled, holders == 0 else { return }
             pendingDisconnect = nil
-            // No page has held it for a while: the Computer page is gone,
-            // and its full page goes with it (it was the page's state).
-            fullPage = ScreenFullPage()
+            // No page has held it for a while: the computer's page is gone.
             disconnect()
         }
     }
@@ -904,56 +893,6 @@ final class ScreenLiveModel: Identifiable {
         Log.view.info("screen: Control picker gone (\(host))")
         targetPickerOn = nil
     }
-
-    /// The full-screen page over the Computer page. Kept here, not in the
-    /// page's @State, for the same reason as the picker: on an opened-out
-    /// iPhone Duo the page came up and went again by itself the moment it
-    /// was up, every time (screen recording, 2026-12-01 04:35) — a rebuild
-    /// along the chain of presentations under it took the page's state,
-    /// and the page with it. Where the Computer page fills the screen, the
-    /// full page is drawn in its tree too (ComputerSheet), not presented.
-    var fullPage = ScreenFullPage() {
-        // Each opening counts its own takedowns (fullPageTakenDown).
-        didSet {
-            if fullPage.shown != oldValue.shown { fullPageTakedowns = [] }
-        }
-    }
-    /// Whether the hand folding the phone may bring the full page up (see
-    /// HandGate). Here for the same reason: the Computer page's @State
-    /// goes with a rebuild, and a gate that re-arms with it holds nothing.
-    /// Read on every hinge reading, so not observed.
-    @ObservationIgnored var handGate = ScreenLaptopPosture.HandGate()
-
-    /// When the open full page has been taken down since it opened.
-    @ObservationIgnored private var fullPageTakedowns: [Date] = []
-
-    /// The controller the full page was up in went off the screen while
-    /// the page is still open: something other than its close took it down
-    /// (the presentation under it rebuilt or let it go), and `shown` puts it
-    /// straight back up. Once is a rebuild; again is a loop: on a folded
-    /// iPhone Duo's outer display one tap on Full screen had the page slide
-    /// up and down forever, nothing short of a force quit stopping it
-    /// (screen recordings, 2026-12-02 19:05 and 2026-12-03 17:08). The
-    /// second time within a few seconds closes the page. Counted by the
-    /// takedown itself, not by a new controller: the breaker that waited for
-    /// a new controller (bf63145a7) never fired on the phone, where the page
-    /// came back in the same one, or one at the same address.
-    func fullPageTakenDown() {
-        guard fullPage.shown else { return }
-        let now = Date()
-        fullPageTakedowns = fullPageTakedowns.filter { now.timeIntervalSince($0) < Self.fullPageTakedownWindow } + [now]
-        guard fullPageTakedowns.count >= Self.fullPageTakedownLimit else {
-            Log.view.error("full page: taken down while open; it goes back up")
-            return
-        }
-        Log.view.error("full page: taken down while open \(fullPageTakedowns.count) times in \(Int(Self.fullPageTakedownWindow))s, closed so it stops")
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) { fullPage.close() }
-    }
-
-    static let fullPageTakedownLimit = 2
-    static let fullPageTakedownWindow: TimeInterval = 5
 
     /// Ask the Mac for its windows; the answer arrives as `windows`.
     func requestWindows() {
@@ -1342,8 +1281,6 @@ final class ScreenLiveModel: Identifiable {
 
     /// Clicks sent, for a UI test to read (the Computer page's stand-in).
     private(set) var debugClicks = 0
-    /// The Computer page's stage is in a window (StageWindowProbe, debug only).
-    var debugStageOnWindow = true
     /// Scroll steps sent (`scroll` and `scroll_to`), the same way.
     private(set) var debugScrolls = 0
     /// Where the last click went, as the fraction of the display sent and
@@ -2292,6 +2229,7 @@ final class ScreenLiveModel: Identifiable {
         flushScroll()
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
+        lastClickY = Self.fraction(p, of: displaySize)?.y
         send(["type": "pointer", "action": "click", "x": x, "y": y])
         debugClicked(p)
         debugTapped()
@@ -2382,6 +2320,7 @@ final class ScreenLiveModel: Identifiable {
         flushScroll()
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
+        lastClickY = Self.fraction(p, of: displaySize)?.y
         var msg: [String: JSONValue] = ["type": "pointer", "action": "down", "x": x, "y": y]
         if fresh { msg["fresh"] = .bool(true) }
         send(.object(msg))

@@ -1237,7 +1237,7 @@ struct ThreadsView: View {
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
             ShareTargetSheet(payload: p) { id in placeShare(p, in: id) }
         }
-        .pageSheet(item: $desktop) { desktop in
+        .computerCover(item: $desktop) { desktop in
             ComputerSheet(live: desktop) { self.desktop = nil }
         }
         .sheet(isPresented: $reordering) { ProjectOrderView() }

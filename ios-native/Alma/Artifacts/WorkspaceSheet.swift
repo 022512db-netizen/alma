@@ -21,6 +21,8 @@ struct WorkspaceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path = NavigationPath()
     @State private var lightbox = Lightbox()
+    /// Where the screen's close goes back to.
+    @State private var tabBeforeScreen: Tab = .files
 
     enum Tab: String, CaseIterable {
         case files, changes, browser, terminal, screen
@@ -43,8 +45,13 @@ struct WorkspaceSheet: View {
                 case .changes: ChangesListView(ws: ws)
                 case .browser: BrowserLiveView(ws: ws)
                 case .terminal: TerminalTabView(ws: ws)
-                case .screen: ScreenLiveView(live: ws.screen)
+                // The screen is only ever full: over the sheet (computerCover).
+                case .screen: Theme.Surface.grouped.ignoresSafeArea()
                 }
+            }
+            .computerCover(isPresented: Binding(get: { tab == .screen },
+                                                set: { if !$0, tab == .screen { tab = tabBeforeScreen } })) {
+                ScreenLiveView(live: ws.screen) { tab = tabBeforeScreen }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 Picker("Section", selection: $tab) {
@@ -96,7 +103,10 @@ struct WorkspaceSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
-        .onChange(of: tab) { _, _ in Haptics.selection() }
+        .onChange(of: tab) { old, new in
+            Haptics.selection()
+            if new == .screen, old != .screen { tabBeforeScreen = old }
+        }
         .onAppear { consumeOpenRequest() }
         .onChange(of: ws.openRequest) { _, _ in consumeOpenRequest() }
         .task(id: ws.workspaceId) {
