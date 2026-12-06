@@ -85,7 +85,7 @@ func g3DialogHeader(c *ui.Context, p *theme.Palette, title string) {
 	if p.Dark {
 		fg = ui.Hex("#e5e7eb")
 	}
-	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Children(func() {
+	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Shrink(0).Children(func() {
 		ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(fg)
 	})
 }
@@ -93,7 +93,7 @@ func g3DialogHeader(c *ui.Context, p *theme.Palette, title string) {
 // g3DialogFooter is DialogFooter: sm:flex-row sm:justify-end sm:space-x-2
 // px-5 pb-5 pt-3.
 func g3DialogFooter(c *ui.Context, fn func()) {
-	ui.Row(c).Padding(sgStep10, sgStep16, sgStep16, sgStep16).Justify(ui.End).Gap(sgStep6).Children(fn)
+	ui.Row(c).Padding(sgStep10, sgStep16, sgStep16, sgStep16).Justify(ui.End).Gap(sgStep6).Shrink(0).Children(fn)
 }
 
 // ---- Buttons ----

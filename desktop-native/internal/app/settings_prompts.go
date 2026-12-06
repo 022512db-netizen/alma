@@ -328,6 +328,11 @@ func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 	}
 }
 
+// promptsDialogChrome is the edit dialog's height besides the content
+// box: header, the Name field and its hint, the Content label, the error
+// line, the footer and the paddings between them.
+const promptsDialogChrome = 250
+
 func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) {
 	T := i18n.T
 	fg := g3DialogFg(p)
@@ -342,27 +347,35 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 			title = T("settings.prompts.edit", "Edit Prompt")
 		}
 		g3DialogHeader(c, p, title)
-		ui.Column(c).Padding(0, sgDialogPad).Gap(sgStackY).Children(func() {
-			ui.Column(c).Children(func() {
-				label(T("settings.prompts.name", "Name"))
-				before := st.name
-				g3Input(c.Key("prompt-name"), p, &st.name, T("settings.prompts.namePlaceholder", "")).TextColor(fg)
-				if st.name != before {
-					st.err = ""
+		// A long prompt must not push Cancel and Save out of the window:
+		// the content box stops growing at what the window leaves it and
+		// scrolls inside (the caret stays in view), and the body between
+		// the fixed header and footer scrolls when even that is too tall.
+		_, wh := c.Size()
+		lines := max(3, int((wh*0.9-promptsDialogChrome)/(textSm*lhSm)))
+		ui.Scroll(c.Key("prompt-body")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(0, sgDialogPad).Gap(sgStackY).Children(func() {
+				ui.Column(c).Children(func() {
+					label(T("settings.prompts.name", "Name"))
+					before := st.name
+					g3Input(c.Key("prompt-name"), p, &st.name, T("settings.prompts.namePlaceholder", "")).TextColor(fg)
+					if st.name != before {
+						st.err = ""
+					}
+					sDesc(c, p, T("settings.prompts.nameHint", ""), 0).Margin(sgHintY, 0, 0, 0)
+				})
+				ui.Column(c).Children(func() {
+					label(T("settings.prompts.content", "Content"))
+					before := st.content
+					g3Textarea(c.Key("prompt-content"), p, &st.content, T("settings.prompts.contentPlaceholder", ""), lines).TextColor(fg)
+					if st.content != before {
+						st.err = ""
+					}
+				})
+				if st.err != "" {
+					ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#b37c77"))
 				}
-				sDesc(c, p, T("settings.prompts.nameHint", ""), 0).Margin(sgHintY, 0, 0, 0)
 			})
-			ui.Column(c).Children(func() {
-				label(T("settings.prompts.content", "Content"))
-				before := st.content
-				g3Textarea(c.Key("prompt-content"), p, &st.content, T("settings.prompts.contentPlaceholder", ""), 1000).TextColor(fg)
-				if st.content != before {
-					st.err = ""
-				}
-			})
-			if st.err != "" {
-				ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#b37c77"))
-			}
 		})
 		g3DialogFooter(c, func() {
 			if g3Button(c, p, false, T("common.cancel", "Cancel"), false).Clicked() {
