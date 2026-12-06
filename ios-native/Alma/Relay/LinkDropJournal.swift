@@ -29,18 +29,26 @@ enum LinkDropCause: String, Sendable, Codable, CaseIterable {
     case dialFailed = "dial-failed"
     /// The app closed it (sign-out, unpairing, backgrounded for long).
     case client
+    /// The socket died while the app was in the background: iOS freezes a
+    /// backgrounded app and aborts its sockets ("Software caused connection
+    /// abort", POSIX 53), relay and direct alike, and the app finds it on
+    /// the way back. Not the network's doing, and no reason to leave the
+    /// direct road (yetone, 2026-12-06: "同一个局域网中，还会掉线").
+    case suspended
 
     /// Not an outage: nothing to look into.
     var expected: Bool { self == .routeSwitch || self == .client }
 
     /// A socket that ended on its own: told apart by whether the far end
     /// said goodbye and whether the phone's network changed under it.
-    static func ofClosedSocket(closeCode: Int?, closeReason: String?, networkMoved: Bool, error: String) -> (LinkDropCause, String) {
+    /// `backgrounded`: the app went to the background since the link came up.
+    static func ofClosedSocket(closeCode: Int?, closeReason: String?, networkMoved: Bool, backgrounded: Bool = false, error: String) -> (LinkDropCause, String) {
         if let code = closeCode, code != 0 {
             let reason = closeReason.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
             return (.serverClosed, reason.isEmpty ? "close \(code)" : "close \(code) \(reason)")
         }
-        return (networkMoved ? .networkChange : .socketError, error)
+        if networkMoved { return (.networkChange, error) }
+        return (backgrounded ? .suspended : .socketError, error)
     }
 }
 
@@ -112,5 +120,19 @@ struct LinkDropJournal: @unchecked Sendable {
 
     private func save() {
         store?.set(try? JSONEncoder().encode(drops), forKey: storeKey)
+    }
+}
+
+/// How many times the app has gone to the background, readable from the
+/// tunnel's actor: a link that dies after the count moved died while iOS
+/// had the app frozen (see `LinkDropCause.suspended`).
+enum AppPresence {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var count = 0
+
+    static var backgroundings: Int { lock.withLock { count } }
+
+    static func wentToBackground() {
+        lock.withLock { count += 1 }
     }
 }

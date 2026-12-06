@@ -757,7 +757,11 @@ actor RelayTunnel {
     /// `detail`: what the log and the Mac get beyond the user-facing reason.
     private func fail(_ reason: String, cause: LinkDropCause, detail: String? = nil, unresponsive: Bool = false) {
         Log.relay.error("tunnel failed [\(cause.rawValue)]: \(detail ?? reason)")
-        let flapped = Self.directLinkFlapped(route: route, installedAt: installedAt, now: .now)
+        // A link iOS aborted while the app was frozen says nothing about the
+        // road: counted as a flap, it put the phone on the relay for three
+        // minutes after every quick look away from the app.
+        let frozen = cause == .suspended || cause == .resumeCheck
+        let flapped = !frozen && Self.directLinkFlapped(route: route, installedAt: installedAt, now: .now)
         if let since = installedAt, flapped, let net = network.current {
             Log.relay.info("route: direct link died \(ContinuousClock.now - since) after its handshake; relay on this network for now")
             noteLanFailure(net)
@@ -1058,6 +1062,7 @@ actor RelayTunnel {
         }
         let task = link.task
         let closed = link.route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
+        let backgroundings = AppPresence.backgroundings
         receiveLoop = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -1075,6 +1080,7 @@ actor RelayTunnel {
                         closeCode: code,
                         closeReason: task.closeReason.flatMap { String(data: $0, encoding: .utf8) },
                         networkMoved: moved,
+                        backgrounded: AppPresence.backgroundings != backgroundings,
                         error: Self.describe(error)
                     )
                     await self.fail(closed, cause: cause, detail: detail)
@@ -1676,7 +1682,16 @@ actor RelayTunnel {
         let sealed = try stream.seal(plaintext)
         sendStream = stream
         if sealed.count >= Self.bulkFrameBytes { lastBulkSend = .now }
-        try await task.send(.data(sealed))
+        // Handed to the socket here, on the actor, in the order the frames
+        // were numbered. `try await task.send(…)` left the actor before the
+        // socket had the frame, so a second send sealed #n+1 and could reach
+        // the socket first; the Mac reads frames strictly in order and closed
+        // the tunnel ("E2E frame out of order (expected #8, got #9)").
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            task.send(.data(sealed)) { error in
+                if let error { c.resume(throwing: error) } else { c.resume() }
+            }
+        }
     }
 
     private static func json(_ obj: [String: Any]) -> String {

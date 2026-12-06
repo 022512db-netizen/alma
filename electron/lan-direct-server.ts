@@ -345,7 +345,12 @@ export class LanDirectServer {
                 return;
             }
             const from = req.socket.remoteAddress ?? '?';
-            wss.handleUpgrade(req, socket, head, ws => this.onConnection(ws, from));
+            // ws closes on a socket error without saying which: a bare 1006
+            // hid that the phone itself reset the link (iOS aborts a frozen
+            // app's sockets), not the LAN or the Mac.
+            const ended = { error: '' };
+            socket.once('error', (error: NodeJS.ErrnoException) => (ended.error = error.code ?? error.message));
+            wss.handleUpgrade(req, socket, head, ws => this.onConnection(ws, from, ended));
         });
         this.server = server;
         this.wss = wss;
@@ -447,7 +452,7 @@ export class LanDirectServer {
         });
     }
 
-    private onConnection(ws: WebSocket, from: string): void {
+    private onConnection(ws: WebSocket, from: string, ended: { error: string } = { error: '' }): void {
         // wss.clients already includes this socket.
         if ((this.wss?.clients.size ?? 0) > MAX_CONNECTIONS) {
             ws.close(CLOSE_TRY_AGAIN_LATER, 'Too many connections');
@@ -457,7 +462,10 @@ export class LanDirectServer {
         // phone's own log has its side, this one says whether it got here.
         const openedAt = Date.now();
         relayLog('log', `LAN direct: phone connected from ${from}`);
-        ws.on('close', (code: number) => relayLog('log', `LAN direct: phone ${from} left after ${Math.round((Date.now() - openedAt) / 1000)}s (code ${code})`));
+        ws.on('close', (code: number) => {
+            const why = ended.error ? `, ${ended.error === 'ECONNRESET' ? 'reset by the phone' : ended.error}` : '';
+            relayLog('log', `LAN direct: phone ${from} left after ${Math.round((Date.now() - openedAt) / 1000)}s (code ${code}${why})`);
+        });
         this.alive.add(ws);
         ws.on('pong', () => this.alive.add(ws));
 

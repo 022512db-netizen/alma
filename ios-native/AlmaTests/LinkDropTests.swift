@@ -14,6 +14,11 @@ final class LinkDropTests: XCTestCase {
         XCTAssertEqual(LinkDropCause.ofClosedSocket(closeCode: nil, closeReason: nil, networkMoved: true, error: "lost").0, .networkChange)
         let lost = LinkDropCause.ofClosedSocket(closeCode: nil, closeReason: nil, networkMoved: false, error: "The network connection was lost. (NSURLErrorDomain -1005)")
         XCTAssertEqual(lost.0, .socketError)
+        // iOS aborts a frozen app's sockets: found after a trip to the background, it is no outage of the road.
+        let frozen = LinkDropCause.ofClosedSocket(closeCode: nil, closeReason: nil, networkMoved: false, backgrounded: true, error: "Software caused connection abort (NSPOSIXErrorDomain 53)")
+        XCTAssertEqual(frozen.0, .suspended)
+        XCTAssertEqual(LinkDropCause.ofClosedSocket(closeCode: 1012, closeReason: "x", networkMoved: false, backgrounded: true, error: "x").0, .serverClosed)
+        XCTAssertEqual(LinkDropCause.ofClosedSocket(closeCode: nil, closeReason: nil, networkMoved: true, backgrounded: true, error: "x").0, .networkChange)
         XCTAssertTrue(lost.1.contains("-1005"))
     }
 

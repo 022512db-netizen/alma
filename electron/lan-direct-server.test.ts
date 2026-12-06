@@ -158,6 +158,21 @@ describe('LanDirectServer', () => {
         expect(client.errors.join(' ')).toMatch(/authentication failed/);
     });
 
+    it('says when the phone reset the link, which a bare 1006 hid', async () => {
+        const logged = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            const ws = new WebSocket(`ws://127.0.0.1:${server.port}/__alma_e2e__`);
+            ws.on('error', () => {});
+            await new Promise(resolve => ws.on('open', resolve));
+            (ws as unknown as { _socket: import('net').Socket })._socket.resetAndDestroy();
+            await waitFor(() => logged.mock.calls.some(call => String(call[1]).includes('(code 1006')));
+            const left = logged.mock.calls.map(call => String(call[1])).find(line => line.includes('(code 1006'));
+            expect(left).toMatch(/left after \d+s \(code 1006, reset by the phone\)/);
+        } finally {
+            logged.mockRestore();
+        }
+    });
+
     it('refuses other upgrade paths and answers plain HTTP with an empty 404', async () => {
         const refused = await new Promise<string>(resolve => {
             const ws = new WebSocket(`ws://127.0.0.1:${server.port}/other`);

@@ -88,7 +88,9 @@ struct AlmaApp: App {
             if phase == .active { app.resume(); app.takeShares() }
             switch phase {
             case .active: LaunchGuard.shared.sceneActive()
-            case .background: LaunchGuard.shared.sceneLeft(toBackground: true)
+            case .background:
+                AppPresence.wentToBackground()
+                LaunchGuard.shared.sceneLeft(toBackground: true)
             default: LaunchGuard.shared.sceneLeft(toBackground: false)
             }
         }
