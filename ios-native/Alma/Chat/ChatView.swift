@@ -24,6 +24,7 @@ struct ChatView: View {
     @State private var dragging = false
     /// A finger on the message rail (TurnRail).
     @State private var railHeld = false
+    @State private var railGrip = TurnRailGrip()
     /// The rail of the reader's own messages at the right edge: where each
     /// sits, and the one being read.
     @State private var railTracker = TurnRailTracker()
@@ -952,6 +953,7 @@ struct ChatView: View {
                             .scrollTargetLayout()
                         Color.clear.frame(height: 1).id("bottom")
                             .background { TouchRippleProbe() }
+                            .background { ScrollViewFinder { railGrip.attach($0) } }
                         }
                         // Where the conversation sits in the reading area —
                         // exact, on every scroll and every growth.
@@ -1032,7 +1034,7 @@ struct ChatView: View {
                     // ignores it, so padding by the rail again put the empty
                     // state a rail-width/2 left of the reading area's centre.
                 }
-                .turnRail(marks, current: railCurrent, hold: { railHeld = $0 }) { id in
+                .turnRail(marks, current: railCurrent, grip: railGrip, hold: { railHeld = $0 }) { id in
                     if model.isListed(id) {
                         model.jump(to: id, top: true)
                     } else {

@@ -797,6 +797,7 @@ private struct AgentChatView: View {
     @State private var ripple = SendRipple()
     /// The wake a finger leaves as it slides over the conversation.
     @State private var touchRipples = TouchRipples()
+    @State private var railGrip = TurnRailGrip()
     @State private var composerFrame: CGRect = .zero
     /// The reply chips over the composer, and the band they're in: the ↓
     /// sits on the chips' line when they leave room for it, rather than
@@ -1625,7 +1626,12 @@ private struct AgentChatView: View {
                 // padding, against the anchor holding the true end.
                 .padding(.bottom, 11)
                 .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id("bottom").background { TouchRippleProbe() } }
-                .background { ScrollViewFinder { prependHold.attach($0) } }
+                .background {
+                    ScrollViewFinder {
+                        prependHold.attach($0)
+                        railGrip.attach($0)
+                    }
+                }
                 // Where the end of the conversation sits in the reading area,
                 // on every scroll and every growth.
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("agentChat")).maxY } action: { maxY in
@@ -1729,7 +1735,7 @@ private struct AgentChatView: View {
             }
             .onChange(of: findReveal) { revealFind(proxy) }
             .onChange(of: atBottom) { railCurrent = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom) }
-            .turnRail(marks, current: railCurrent, hidden: finding) { railJump($0, proxy) }
+            .turnRail(marks, current: railCurrent, hidden: finding, grip: railGrip) { railJump($0, proxy) }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,
                 // wherever they were reading.

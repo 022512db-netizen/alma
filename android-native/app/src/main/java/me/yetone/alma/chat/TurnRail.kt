@@ -19,8 +19,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,7 +48,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -170,7 +177,7 @@ fun TurnRail(
     // Fading out (find opened, the chat emptied), it keeps the marks it had.
     val shown = remember { arrayOf(marks) }
     if (marks.size > 1) shown[0] = marks
-    AnimatedVisibility(marks.size > 1, modifier.fillMaxSize(), enter = fadeIn(tween(200, easing = Motion.enter)), exit = fadeOut(tween(150, easing = Motion.enter))) {
+    AnimatedVisibility(marks.size > 1, modifier.fillMaxSize().then(ShareTouches), enter = fadeIn(tween(200, easing = Motion.enter)), exit = fadeOut(tween(150, easing = Motion.enter))) {
         if (shown[0].size > 1) TurnRailBody(shown[0], current?.takeIf { it in shown[0].indices }, jump)
     }
 }
@@ -318,6 +325,11 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         val touchH = span + with(density) { 36.dp.toPx() }
         val touchTop = railTop - with(density) { 18.dp.toPx() }
         val now = current ?: (n - 1)
+        fun follow(at: Float) {
+            fingerY = at
+            val i = index(at)
+            if (i != pick) pick = i
+        }
         Box(
             Modifier
                 .offset { androidx.compose.ui.unit.IntOffset((w - touchW).roundToInt(), touchTop.roundToInt()) }
@@ -330,31 +342,132 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
                         CustomAccessibilityAction(L10n.tr("Later Message")) { if (now < n - 1) { currentJump(currentMarks[now + 1].id); true } else false },
                     )
                 }
-                .pointerInput(railTop, step, n) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        fun follow(y: Float) {
-                            val at = touchTop + y
-                            fingerY = at
-                            val i = index(at)
-                            if (i != pick) pick = i
-                        }
-                        follow(down.position.y)
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) { change.consume(); break }
-                            change.consume()
-                            follow(change.position.y)
-                        }
+                .railGrip(
+                    slop = with(density) { 10.dp.toPx() },
+                    onGrab = { y -> follow(touchTop + y) },
+                    onMove = { y -> follow(touchTop + y) },
+                    onRelease = { lifted ->
                         val at = pick
                         fingerY = null
                         pick = null
                         val ms = currentMarks
-                        if (at != null && at in ms.indices) currentJump(ms[at].id)
-                    }
-                },
+                        if (lifted && at != null && at in ms.indices) currentJump(ms[at].id)
+                    },
+                ),
         )
     }
+}
+
+/** How long a finger rests on the rail's strip before it holds the rail. */
+private const val HoldMillis = 220L
+
+/**
+ * How a finger takes hold of the rail: by resting a moment on the strip at
+ * its edge, as a scroll indicator is grabbed. The strip used to take every
+ * touch that landed on it, so a right thumb scrolling a long conversation
+ * near the edge picked a message and jumped there on lifting (Discord:
+ * Been). The strip shares the touch with the list under it: one that moves
+ * before the hold is up is the list's and scrolls it; once held, the strip
+ * consumes the moves, which the list's scrolling then leaves alone.
+ */
+private fun Modifier.railGrip(slop: Float, onGrab: (Float) -> Unit, onMove: (Float) -> Unit, onRelease: (Boolean) -> Unit): Modifier =
+    this then RailGripElement(slop, onGrab, onMove, onRelease)
+
+private data class RailGripElement(
+    val slop: Float,
+    val onGrab: (Float) -> Unit,
+    val onMove: (Float) -> Unit,
+    val onRelease: (Boolean) -> Unit,
+) : ModifierNodeElement<RailGripNode>() {
+    override fun create() = RailGripNode(slop, onGrab, onMove, onRelease)
+    override fun update(node: RailGripNode) {
+        node.slop = slop
+        node.onGrab = onGrab
+        node.onMove = onMove
+        node.onRelease = onRelease
+    }
+}
+
+private class RailGripNode(
+    var slop: Float,
+    var onGrab: (Float) -> Unit,
+    var onMove: (Float) -> Unit,
+    var onRelease: (Boolean) -> Unit,
+) : Modifier.Node(), PointerInputModifierNode {
+    private var finger: PointerId? = null
+    private var start = Offset.Zero
+    private var last = Offset.Zero
+    private var held = false
+    private var timer: Job? = null
+
+    override fun sharePointerInputWithSiblings() = true
+
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass != PointerEventPass.Initial) return
+        val id = finger
+        if (id == null) {
+            val down = pointerEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() } ?: return
+            finger = down.id
+            start = down.position
+            last = down.position
+            held = false
+            timer = coroutineScope.launch {
+                delay(HoldMillis)
+                if (finger != null && !held) {
+                    held = true
+                    onGrab(last.y)
+                }
+            }
+            return
+        }
+        val change = pointerEvent.changes.firstOrNull { it.id == id } ?: return
+        if (!change.pressed) {
+            if (held) change.consume()
+            end(lifted = held)
+            return
+        }
+        last = change.position
+        if (held) {
+            change.consume()
+            onMove(last.y)
+        } else if ((last - start).getDistance() > slop) {
+            // Moved before the hold was up: a scroll, the list's.
+            end(lifted = false)
+        }
+    }
+
+    override fun onCancelPointerInput() = end(lifted = false)
+
+    override fun onDetach() {
+        timer?.cancel()
+        timer = null
+        finger = null
+        held = false
+    }
+
+    private fun end(lifted: Boolean) {
+        timer?.cancel()
+        timer = null
+        val was = held
+        finger = null
+        held = false
+        if (was) onRelease(lifted)
+    }
+}
+
+/**
+ * The rail over the list lets the list have the touches the rail is under:
+ * Compose hands a touch to the siblings below only when the topmost child
+ * says so in its own modifiers, and the strip that does is a few layouts
+ * down.
+ */
+private data object ShareTouches : ModifierNodeElement<ShareTouchesNode>() {
+    override fun create() = ShareTouchesNode()
+    override fun update(node: ShareTouchesNode) {}
+}
+
+private class ShareTouchesNode : Modifier.Node(), PointerInputModifierNode {
+    override fun sharePointerInputWithSiblings() = true
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {}
+    override fun onCancelPointerInput() {}
 }

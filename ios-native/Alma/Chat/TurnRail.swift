@@ -4,6 +4,7 @@
 // conversation on that message. Alma's chats and herdr agents both have it.
 
 import SwiftUI
+import UIKit
 
 struct TurnRailMark: Identifiable, Equatable {
     let id: String
@@ -80,6 +81,59 @@ extension View {
     }
 }
 
+/// How a finger takes hold of the rail: by resting a moment on the strip at
+/// its edge, as a scroll indicator is grabbed. The strip used to take every
+/// touch that landed on it, so a right thumb scrolling a long conversation
+/// near the edge picked a message and jumped there on lifting (Discord:
+/// Been). The press is a recognizer on the conversation's own scroll view:
+/// a finger that moves before the hold is up scrolls, as anywhere else; a
+/// hold that is up first takes the touch from the scroll.
+@MainActor
+final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
+    static let hold: TimeInterval = 0.22
+    private weak var scroll: UIScrollView?
+    private var press: UILongPressGestureRecognizer?
+    /// The rail's box and the strip a finger takes it by, in the window.
+    var box: CGRect = .zero
+    var strip: CGRect = .null
+    /// The press, at a place in the rail's box.
+    var onPress: ((UIGestureRecognizer.State, CGPoint) -> Void)?
+
+    /// The scroll view the rail is over (a `ScrollViewFinder` in its content).
+    func attach(_ s: UIScrollView) {
+        guard s !== scroll else { return }
+        detach()
+        let p = UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
+        p.minimumPressDuration = Self.hold
+        p.allowableMovement = 10
+        p.delegate = self
+        s.addGestureRecognizer(p)
+        scroll = s
+        press = p
+    }
+
+    func detach() {
+        if let press { press.view?.removeGestureRecognizer(press) }
+        press = nil
+        scroll = nil
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        onPress != nil && !strip.isNull && strip.contains(touch.location(in: nil))
+    }
+
+    @objc private func pressed(_ g: UILongPressGestureRecognizer) {
+        switch g.state {
+        // Held: the scroll lets go of the finger until it lifts.
+        case .began: scroll?.panGestureRecognizer.isEnabled = false
+        case .ended, .cancelled, .failed: scroll?.panGestureRecognizer.isEnabled = true
+        default: break
+        }
+        let p = g.location(in: nil)
+        onPress?(g.state, CGPoint(x: p.x - box.minX, y: p.y - box.minY))
+    }
+}
+
 struct TurnRail: View {
     let marks: [TurnRailMark]
     /// The message being read.
@@ -87,6 +141,7 @@ struct TurnRail: View {
     /// The finger on the rail (true) and off it again: the conversation's
     /// own drag handling leaves a rail drag alone.
     var hold: (Bool) -> Void = { _ in }
+    let grip: TurnRailGrip
     let jump: (String) -> Void
 
     @State private var pick: Int?
@@ -97,6 +152,8 @@ struct TurnRail: View {
     /// A swipe that began on the rail went sideways: it was never meant
     /// for the rail, which lets go of it until the finger lifts.
     @State private var dropped = false
+    /// Where the hold took the rail.
+    @State private var grabbed: CGPoint = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let gap: CGFloat = 15
@@ -129,6 +186,16 @@ struct TurnRail: View {
                 touchArea(rail, box.size)
             }
             .animation(pick == nil ? Self.leave : Self.enter, value: pick == nil)
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            grip.box = $0
+            arm()
+        }
+        .onChange(of: marks) { arm() }
+        .onAppear { arm() }
+        .onDisappear {
+            grip.onPress = nil
+            grip.strip = .null
         }
         .sensoryFeedback(.selection, trigger: pick) { _, new in new != nil }
         #if DEBUG
@@ -314,55 +381,83 @@ struct TurnRail: View {
 
     // MARK: Touch
 
-    /// The rail takes a finger well past its first and last ticks (a touch
-    /// there picks the end one), clear of the scroll-to-end arrow below. It
-    /// used to reach 18pt past them, so a finger a little below the last
-    /// ticks landed on the conversation and scrolled it instead.
+    /// The strip a finger takes the rail by, in the rail's box: well past
+    /// its first and last ticks (a hold there picks the end one), clear of
+    /// the scroll-to-end arrow below. It used to reach 18pt past them, so a
+    /// finger a little below the last ticks scrolled the conversation instead.
+    private static func strip(_ size: CGSize, count: Int) -> CGRect {
+        guard size.height.isFinite, size.height > 0, count > 1 else { return .null }
+        let room = max(size.height - 160, 40)
+        let step = min(gap, room / CGFloat(count - 1))
+        let span = step * CGFloat(count - 1)
+        let railTop = (size.height - span) / 2
+        let top = max(railTop - 44, 0)
+        let bottom = max(min(railTop + span + 44, size.height - 64), top + span)
+        return CGRect(x: size.width - touchWidth, y: top, width: touchWidth, height: max(bottom - top, 0))
+    }
+
+    /// Hands the grip where the strip is and what a press on it does.
+    private func arm() {
+        let box = grip.box
+        let local = Self.strip(box.size, count: marks.count)
+        grip.strip = local.isNull ? .null : local.offsetBy(dx: box.minX, dy: box.minY)
+        grip.onPress = { state, at in press(state, at) }
+    }
+
+    private func press(_ state: UIGestureRecognizer.State, _ at: CGPoint) {
+        let rail = railFrame(grip.box.size)
+        switch state {
+        case .began:
+            dropped = false
+            grabbed = at
+            hold(true)
+            fingerY = at.y
+            pick = index(at: at.y, rail)
+        case .changed:
+            if dropped { return }
+            // Sideways, not along the rail: let go without a jump (Discord:
+            // Been: a swipe to the left by the rail jumped the conversation
+            // to whatever message the finger had landed on).
+            let dx = at.x - grabbed.x, dy = at.y - grabbed.y
+            if dx < -Self.sideways, abs(dx) > 2 * abs(dy) {
+                dropped = true
+                fingerY = nil
+                pick = nil
+                return
+            }
+            fingerY = at.y
+            let i = index(at: at.y, rail)
+            if i != pick {
+                if let pick { direction = i > pick ? 1 : -1 }
+                pick = i
+            }
+        case .ended, .cancelled, .failed:
+            let to = state == .ended && !dropped ? pick : nil
+            let wasHeld = pick != nil || dropped
+            dropped = false
+            fingerY = nil
+            pick = nil
+            if let to, marks.indices.contains(to) { jump(marks[to].id) }
+            guard wasHeld else { return }
+            // After the conversation's own drag has seen this touch end, so
+            // it cannot take the lift for its own.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                hold(false)
+            }
+        default:
+            break
+        }
+    }
+
+    /// What VoiceOver reads and adjusts; fingers go through the grip.
     private func touchArea(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
-        let span = rail.step * CGFloat(marks.count - 1)
-        let top = max(rail.top - 44, 0)
-        let bottom = max(min(rail.top + span + 44, size.height - 64), top + span)
+        let strip = Self.strip(size, count: marks.count)
+        let frame = strip.isNull ? CGRect(x: size.width - Self.touchWidth, y: 0, width: Self.touchWidth, height: 0) : strip
         return Color.clear
-            .frame(width: Self.touchWidth, height: max(bottom - top, 0))
-            .contentShape(Rectangle())
-            .position(x: size.width - Self.touchWidth / 2, y: (top + bottom) / 2)
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .named("turnRail"))
-                    .onChanged { g in
-                        if dropped { return }
-                        // Sideways, not along the rail (Discord: Been: a
-                        // swipe to the left by the rail opened its card and,
-                        // on lifting, jumped the conversation to whatever
-                        // message the finger had landed on).
-                        let dx = g.translation.width, dy = g.translation.height
-                        if dx < -Self.sideways, abs(dx) > 2 * abs(dy) {
-                            dropped = true
-                            fingerY = nil
-                            pick = nil
-                            return
-                        }
-                        if pick == nil { hold(true) }
-                        fingerY = g.location.y
-                        let at = index(at: g.location.y, rail)
-                        if at != pick {
-                            if let pick { direction = at > pick ? 1 : -1 }
-                            pick = at
-                        }
-                    }
-                    .onEnded { _ in
-                        let at = dropped ? nil : pick
-                        dropped = false
-                        fingerY = nil
-                        pick = nil
-                        if let at, marks.indices.contains(at) { jump(marks[at].id) }
-                        // After the conversation's own drag has seen this
-                        // touch end, so it cannot take the lift for its own.
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(120))
-                            hold(false)
-                        }
-                    }
-            )
+            .frame(width: frame.width, height: frame.height)
+            .position(x: frame.midX, y: frame.midY)
+            .allowsHitTesting(false)
             .accessibilityElement()
             .accessibilityLabel("Your Messages")
             .accessibilityIdentifier("turnRail")
@@ -379,12 +474,12 @@ extension View {
     /// The turn rail over a conversation, when it has two messages sent or
     /// more. The scroll view's own indicator gives way to it: both sat at the
     /// same edge, and a finger there could take the indicator for the rail.
-    func turnRail(_ marks: [TurnRailMark], current: Int?, hidden: Bool = false, hold: @escaping (Bool) -> Void = { _ in }, jump: @escaping (String) -> Void) -> some View {
+    func turnRail(_ marks: [TurnRailMark], current: Int?, hidden: Bool = false, grip: TurnRailGrip, hold: @escaping (Bool) -> Void = { _ in }, jump: @escaping (String) -> Void) -> some View {
         let shown = marks.count > 1 && !hidden
         return scrollIndicators(shown ? .hidden : .automatic, axes: .vertical)
             .overlay {
                 if shown {
-                    TurnRail(marks: marks, current: current, hold: hold, jump: jump)
+                    TurnRail(marks: marks, current: current, hold: hold, grip: grip, jump: jump)
                         .coordinateSpace(.named("turnRail"))
                         .transition(.opacity)
                 }
