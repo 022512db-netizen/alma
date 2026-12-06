@@ -114,6 +114,7 @@ type qwNtItem struct {
 	pollStop chan struct{}
 	hitMu    sync.Mutex
 	hit      ui.Rect // the card's box in window DIPs, for the poll
+	through  bool    // the window lets clicks through (under hitMu)
 	vbLast   mygo.VibrancyRegion
 }
 
@@ -401,6 +402,9 @@ func (a *App) qwNtEnsureWindow(it *qwNtItem) {
 			return // a test's window
 		}
 		vbNtInit(it)
+		it.hitMu.Lock()
+		it.through = true
+		it.hitMu.Unlock()
 		w.SetIgnoreMouseEvents(true)
 		stop := make(chan struct{})
 		it.pollStop = stop
@@ -458,11 +462,15 @@ func (a *App) qwNtTakeCard(x, y, pw, ph int) *qwNtCard {
 // qwNtPollPointer turns click-through off while the pointer is over the
 // card: Electron forwards mouse moves to the page on macOS, and polls the
 // cursor every 50ms against the card's rect on Windows; mygo has no
-// forwarding, so every platform polls.
+// forwarding, so every platform polls. It checks the window's real state
+// every tick, not only its own last move: the card's hover going off with
+// the pointer still on it (Windows sends a mouse leave around a click)
+// made the window click-through, a click-through window hears no mouse
+// to undo that, and the poll still thought it had clicks on, so Allow and
+// Deny stopped answering after a click or two (Discord: Freedom).
 func qwNtPollPointer(it *qwNtItem, w *mygo.Window, stop chan struct{}) {
 	t := time.NewTicker(szNtPollInterval) // sz_nt.go
 	defer t.Stop()
-	over := false
 	for {
 		select {
 		case <-stop:
@@ -477,24 +485,30 @@ func qwNtPollPointer(it *qwNtItem, w *mygo.Window, stop chan struct{}) {
 		x, y := float32(p.X-wx), float32(p.Y-wy)
 		it.hitMu.Lock()
 		r := it.hit
-		it.hitMu.Unlock()
 		in := r.W > 0 && x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
-		if in != over {
-			over = in
+		change := in == it.through
+		if change {
+			it.through = !in
+		}
+		it.hitMu.Unlock()
+		if change {
 			w.SetIgnoreMouseEvents(!in)
 			w.Invalidate()
 		}
 	}
 }
 
+// qwNtSetClickThrough: a card that is leaving lets clicks through, and
+// the poll no longer takes them back (its box is forgotten).
 func (a *App) qwNtSetClickThrough(it *qwNtItem, v bool) {
+	it.hitMu.Lock()
+	it.through = v
+	if v {
+		it.hit = ui.Rect{}
+	}
+	it.hitMu.Unlock()
 	if w := it.win; w != nil && !w.IsDestroyed() {
 		w.SetIgnoreMouseEvents(v)
-	}
-	if v {
-		it.hitMu.Lock()
-		it.hit = ui.Rect{}
-		it.hitMu.Unlock()
 	}
 }
 
@@ -626,10 +640,9 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 	a.qwNtDragFrom(frame, it)
 
 	hovered := !it.exiting && frame.Hovered()
-	if hovered != it.hovered {
-		it.hovered = hovered
-		a.qwNtSetClickThrough(it, !hovered)
-	}
+	// The hover is the card's look only: whether clicks land is the poll's
+	// (qwNtPollPointer), from where the pointer really is.
+	it.hovered = hovered
 	if b := frame.Bounds(); b.W > 0 && !it.exiting {
 		it.hitMu.Lock()
 		it.hit = b
