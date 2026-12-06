@@ -68,7 +68,7 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 			sCard(c, p, func() {
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.webSearch.selectEngine", "Select Search Engine"))
-					opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}}
+					opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}, {"deepseek", "DeepSeek"}}
 					if v, ok := s.sSelect(c, p, "webSearch-engine", engine, opts); ok {
 						s.set("webSearch.engine", v)
 					}
@@ -76,7 +76,12 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 						ui.Text(c, T("settings.webSearch.xiaohongshuWarning", "")).FontSize(textXs).LineHeight(lhXs).
 							TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
 					}
-					sDesc(c, p, T("settings.webSearch.engineDescription", ""), 0).Margin(sgFieldY, 0, 0, 0)
+					if engine == "deepseek" {
+						// Search and WebFetch go through DeepSeek's APIs with the DeepSeek provider's key (Discord: me9rez).
+						sDesc(c, p, T("settings.webSearch.deepseekNote", ""), 0).Margin(sgFieldY, 0, 0, 0)
+					} else {
+						sDesc(c, p, T("settings.webSearch.engineDescription", ""), 0).Margin(sgFieldY, 0, 0, 0)
+					}
 				})
 			})
 		})

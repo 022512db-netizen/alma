@@ -1840,6 +1840,7 @@
             "selectEngine": "検索エンジンを選択",
             "xiaohongshu": "小红书（RED）",
             "xiaohongshuWarning": "小红书検索を使用するとアカウントが停止される可能性があります。ご自身の責任でご利用ください",
+            "deepseekNote": "検索とページ取得は DeepSeek の Search・Fetch API を使い、追加済みの DeepSeek プロバイダーのキーとアドレスを使います（リクエストごとに課金）。DeepSeek プロバイダーがない場合は Google を使います。",
             "engineDescription": "Web検索に使用する検索エンジンを選択します。Googleは一般的な検索に推奨され、小红书は中国のライフスタイルやショッピングコンテンツに適しています。",
             "googleSettings": "Google検索設定",
             "googleSettingsDesc": "ブラウザウィンドウを開いてGoogle検索設定（言語、地域、セーフサーチなど）を構成します。これらの設定はWeb検索の結果取得時に使用されます。",

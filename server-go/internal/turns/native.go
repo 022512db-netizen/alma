@@ -267,9 +267,15 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 		run = func(c context.Context) (any, error) { return chromeRelayRun(c, h, kind, in) }
 	case "WebFetch":
+		if webViaDeepSeek(nt.Web) {
+			return nil, false, nil
+		}
 		run = func(c context.Context) (any, error) { return t.nativeWebFetch(c, in) }
 	case "WebSearch":
 		web := nt.Web
+		if webViaDeepSeek(web) {
+			return nil, false, nil
+		}
 		run = func(c context.Context) (any, error) { return t.nativeWebSearch(c, in, web, opts.Messages) }
 	default:
 		return nil, false, nil
@@ -1122,4 +1128,11 @@ func (k *keyedLocks) lock(key string) func() {
 			k.mu.Unlock()
 		})
 	}
+}
+
+// webViaDeepSeek: Settings → Web Search → DeepSeek sends WebSearch and
+// WebFetch to DeepSeek's Search and Fetch APIs, which only Node calls
+// (electron/tools/deepseekWeb.ts), so those calls go to Node.
+func webViaDeepSeek(web *nodebridge.TurnNativeWeb) bool {
+	return web != nil && web.Engine == "deepseek"
 }

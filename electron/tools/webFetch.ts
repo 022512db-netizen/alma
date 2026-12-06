@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { DEFAULT_MAX_BYTES } from './utils';
 import { toolCookieJar } from '../toolCookieJar';
 import { tagNativeTool } from './nativeTool';
+import { deepSeekFetch, deepSeekWebConfig, webEngineIsDeepSeek } from './deepseekWeb';
 import { networkFetch, applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 
 const _require = createRequire(import.meta.url);
@@ -421,16 +422,64 @@ export const webFetchTool = tool({
     description: 'Fetch a URL using hidden browser window to capture JS-rendered content, convert HTML to markdown, and return prompt-aligned highlights.',
     inputSchema: zodSchema(webFetchInputSchema),
     outputSchema: zodSchema(webFetchOutputSchema),
-    execute: async ({ url, prompt, max_bytes }) => {
-        let html: string;
-        let contentType: string | null;
+    execute: async ({ url, prompt, max_bytes }, options) => {
+        // Settings → Web Search → DeepSeek: the page comes from DeepSeek's Fetch API,
+        // unless Alma holds sign-in cookies for the site (only a local fetch sends them).
+        // When DeepSeek cannot fetch it, the page is fetched here as before.
+        let deepSeekError = '';
+        if (/^https?:\/\//i.test(url) && webEngineIsDeepSeek() && !toolCookieJar.headerFor(url)) {
+            const cfg = deepSeekWebConfig();
+            if (cfg) {
+                try {
+                    const page = await deepSeekFetch(cfg, url, (options as { abortSignal?: AbortSignal } | undefined)?.abortSignal);
+                    console.log(`[WebFetch] DeepSeek Fetch API returned ${page.content.length} chars`);
+                    const titled = page.title && !page.content.trimStart().startsWith('#') ? `# ${page.title}\n\n${page.content}` : page.content;
+                    return webFetchOutput(url, 'text/markdown', titled, prompt);
+                } catch (error) {
+                    if ((options as { abortSignal?: AbortSignal } | undefined)?.abortSignal?.aborted) throw error;
+                    deepSeekError = error instanceof Error ? error.message : String(error);
+                    console.warn(`[WebFetch] ${deepSeekError} Fetching it directly instead.`);
+                }
+            }
+        }
+        try {
+            return await fetchPage(url, prompt, max_bytes);
+        } catch (error) {
+            if (!deepSeekError) throw error;
+            throw new Error(`${deepSeekError} Fetching it directly failed too: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    },
+});
 
-        if (process.env.ALMA_HEADLESS === '1') {
-            // Headless mode: skip Electron BrowserWindow, use HTTP fetch directly.
-            // The tool cookie jar stands in for the persist:alma-browser
-            // partition (the native app pushes its sign-in cookies to it).
-            const cookie = toolCookieJar.headerFor(url);
-            const response = await networkFetch(url, cookie ? { headers: { Cookie: cookie } } : undefined);
+const fetchPage = async (url: string, prompt: string, max_bytes: number) => {
+    let html: string;
+    let contentType: string | null;
+
+    if (process.env.ALMA_HEADLESS === '1') {
+        // Headless mode: skip Electron BrowserWindow, use HTTP fetch directly.
+        // The tool cookie jar stands in for the persist:alma-browser
+        // partition (the native app pushes its sign-in cookies to it).
+        const cookie = toolCookieJar.headerFor(url);
+        const response = await networkFetch(url, cookie ? { headers: { Cookie: cookie } } : undefined);
+        if (!response.ok) {
+            throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+        }
+        const buffer = await response.arrayBuffer();
+        const truncatedBuffer = buffer.byteLength > max_bytes;
+        const limited = truncatedBuffer ? buffer.slice(0, max_bytes) : buffer;
+        html = new TextDecoder('utf8').decode(limited);
+        contentType = response.headers.get('content-type');
+    } else {
+        // Read-only: always a hidden window. Only the Browser* tools (pages
+        // the agent operates) go through the visible sidebar browser.
+        try {
+            const result = await fetchWithElectron(url);
+            html = result.html;
+            contentType = result.contentType;
+        } catch (electronError) {
+            console.error('[WebFetch] Electron fetch failed, falling back to network fetch:', electronError);
+            // Fallback to simple fetch if Electron fails
+            const response = await networkFetch(url);
             if (!response.ok) {
                 throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
             }
@@ -439,50 +488,35 @@ export const webFetchTool = tool({
             const limited = truncatedBuffer ? buffer.slice(0, max_bytes) : buffer;
             html = new TextDecoder('utf8').decode(limited);
             contentType = response.headers.get('content-type');
-        } else {
-            // Read-only: always a hidden window. Only the Browser* tools (pages
-            // the agent operates) go through the visible sidebar browser.
-            try {
-                const result = await fetchWithElectron(url);
-                html = result.html;
-                contentType = result.contentType;
-            } catch (electronError) {
-                console.error('[WebFetch] Electron fetch failed, falling back to network fetch:', electronError);
-                // Fallback to simple fetch if Electron fails
-                const response = await networkFetch(url);
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
-                }
-                const buffer = await response.arrayBuffer();
-                const truncatedBuffer = buffer.byteLength > max_bytes;
-                const limited = truncatedBuffer ? buffer.slice(0, max_bytes) : buffer;
-                html = new TextDecoder('utf8').decode(limited);
-                contentType = response.headers.get('content-type');
-            }
         }
+    }
 
-        let markdown = contentType?.toLowerCase().includes('html') ? htmlToMarkdown(html) : html;
+    const markdown = contentType?.toLowerCase().includes('html') ? htmlToMarkdown(html) : html;
+    return webFetchOutput(url, contentType, markdown, prompt);
+};
 
-        // Detect empty/useless content (e.g., SPA shell with only script tags)
-        const strippedContent = markdown.replace(/\s+/g, '').trim();
-        if (strippedContent.length < 50) {
-            console.warn(`[WebFetch] Extracted content is too short (${strippedContent.length} chars), page may require JavaScript rendering`);
-            markdown = `[Warning: This page appears to require JavaScript rendering. The extracted content may be incomplete.]\n\n${markdown}`;
-        }
+const webFetchOutput = (url: string, contentType: string | null, extracted: string, prompt: string) => {
+    let markdown = extracted;
 
-        const truncated = markdown.length > MAX_MARKDOWN_CHARS;
-        const slicedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
-        const highlights = extractHighlights(slicedMarkdown, prompt);
-        return {
-            url,
-            contentType,
-            markdown: slicedMarkdown,
-            truncated,
-            summary: buildSummary(slicedMarkdown),
-            highlights,
-            retrievedAt: new Date().toISOString(),
-        };
-    },
-});
+    // Detect empty/useless content (e.g., SPA shell with only script tags)
+    const strippedContent = markdown.replace(/\s+/g, '').trim();
+    if (strippedContent.length < 50) {
+        console.warn(`[WebFetch] Extracted content is too short (${strippedContent.length} chars), page may require JavaScript rendering`);
+        markdown = `[Warning: This page appears to require JavaScript rendering. The extracted content may be incomplete.]\n\n${markdown}`;
+    }
+
+    const truncated = markdown.length > MAX_MARKDOWN_CHARS;
+    const slicedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
+    const highlights = extractHighlights(slicedMarkdown, prompt);
+    return {
+        url,
+        contentType,
+        markdown: slicedMarkdown,
+        truncated,
+        summary: buildSummary(slicedMarkdown),
+        highlights,
+        retrievedAt: new Date().toISOString(),
+    };
+};
 
 tagNativeTool(webFetchTool, 'WebFetch'); // go-bridge(turns): native_webfetch.go (headless)

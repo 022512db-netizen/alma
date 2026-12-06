@@ -10,8 +10,9 @@ import { toolCookieJar } from '../toolCookieJar';
 import { toolHooksContext } from './toolHooks';
 import { iabNativeHost } from '../iab-native-host';
 import { usesNativeIabBrowser } from './nativeIabBrowser';
+import { deepSeekSearch, deepSeekWebConfig, type DeepSeekWebConfig } from './deepseekWeb';
 
-type SearchEngine = 'google' | 'xiaohongshu';
+type SearchEngine = 'google' | 'xiaohongshu' | 'deepseek';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -1737,6 +1738,35 @@ const collectSerpResults = async (
     }
 };
 
+/** WebSearch through DeepSeek's Search API: its results come with a summary (and the page when asked), so nothing is visited. */
+const searchWithDeepSeek = async (
+    cfg: DeepSeekWebConfig,
+    query: string,
+    allowed: Set<string>,
+    blocked: Set<string>,
+    maxResults: number,
+    includeMarkdown: boolean,
+    abortSignal?: AbortSignal
+): Promise<EnrichedResult[]> => {
+    // One allowed domain goes into the query (the API reads site:); more are filtered from a longer list.
+    const only = allowed.size === 1 ? [...allowed][0] : '';
+    const q = only ? `site:${only} ${query}` : query;
+    const count = allowed.size > 1 ? 50 : Math.min(50, Math.max(10, maxResults * 3));
+    const found = await deepSeekSearch(cfg, q, count, includeMarkdown, abortSignal);
+    const byUrl = new Map(found.map(r => [r.url, r]));
+    const kept = filterSerpResults(found, allowed, blocked).slice(0, maxResults);
+    console.log(`[WebSearch] DeepSeek returned ${found.length} results, ${kept.length} kept`);
+    const fetchedAt = new Date().toISOString();
+    return kept.map(r => {
+        const ds = byUrl.get(r.url);
+        if (includeMarkdown && ds?.content) {
+            const enriched = enrichFromMarkdown(r, query, ds.content, ds.title);
+            return { ...enriched, summary: ds.summary ?? enriched.summary };
+        }
+        return { title: r.title, url: r.url, snippet: r.snippet, summary: ds?.summary ?? r.snippet, fetchedAt };
+    });
+};
+
 const performSearch = async (
     { query, allowed_domains, blocked_domains, max_results, include_markdown }: z.infer<typeof webSearchInputSchema>,
     abortSignal?: AbortSignal,
@@ -1751,10 +1781,21 @@ const performSearch = async (
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
     const maxResults = max_results ?? 5;
 
+    if (getSearchEngineFromSettings() === 'deepseek') {
+        const cfg = deepSeekWebConfig();
+        if (cfg) {
+            console.log(`[WebSearch] Using search engine: DeepSeek Search API (${cfg.base})`);
+            return searchWithDeepSeek(cfg, query, normalizedAllowed, normalizedBlocked, maxResults, include_markdown === true, abortSignal);
+        }
+        // No DeepSeek provider with a key: search as before.
+        console.warn('[WebSearch] DeepSeek is the engine but no enabled DeepSeek provider has a key; using the default search');
+    }
+
     // Get search engine from settings
     const http = searchesOverHttp();
     // Xiaohongshu needs a browser engine (JS-rendered, signed-in); over HTTP the general web search runs instead.
-    const searchEngine: SearchEngine = http ? 'google' : getSearchEngineFromSettings();
+    const setting = getSearchEngineFromSettings();
+    const searchEngine: SearchEngine = http || setting === 'deepseek' ? 'google' : setting;
     console.log(`[WebSearch] Using search engine: ${http ? 'Google (app web view), then HTTP (DuckDuckGo, Bing)' : searchEngine}`);
 
     let serpResults: BaseResult[];
@@ -1762,7 +1803,9 @@ const performSearch = async (
     if (http) {
         // The native app reads Google in its own web view when Google is the engine (an app without that, or a captcha, falls through).
         serpResults =
-            usesNativeIabBrowser() && getSearchEngineFromSettings() === 'google' ? await collectGoogleViaNativeHost(query, iabNativeHost, abortSignal) : [];
+            usesNativeIabBrowser() && (setting === 'google' || setting === 'deepseek')
+                ? await collectGoogleViaNativeHost(query, iabNativeHost, abortSignal)
+                : [];
         if (serpResults.length === 0 && !abortSignal?.aborted) serpResults = await collectSerpResultsHttp(query, abortSignal);
     } else if (searchEngine === 'xiaohongshu') {
         const xiaohongshuUrl = buildXiaohongshuSearchUrl(query);

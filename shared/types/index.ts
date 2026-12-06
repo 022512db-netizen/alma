@@ -413,7 +413,7 @@ export interface AppSettings {
 
     // Web Search settings
     webSearch: {
-        engine: 'google' | 'xiaohongshu'; // Search engine to use
+        engine: 'google' | 'xiaohongshu' | 'deepseek'; // Search engine to use (deepseek: DeepSeek's Search and Fetch APIs)
     };
 
     /** Show the floating Picture-in-Picture panel while the agent drives the desktop. Unset = on. */

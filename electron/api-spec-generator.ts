@@ -453,7 +453,7 @@ interface AppSettings {
   };
 
   webSearch: {
-    engine: 'google' | 'xiaohongshu';
+    engine: 'google' | 'xiaohongshu' | 'deepseek';
   };
 
   terminal: {
