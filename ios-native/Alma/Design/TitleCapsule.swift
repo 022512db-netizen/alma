@@ -18,6 +18,9 @@ struct TitleCapsule<Meta: View>: View {
     /// whole. A capsule with a menu takes none: it is the label of a UIKit
     /// button (`CapsuleMenuButton`), pressed and lifted by the system.
     var action: (() -> Void)? = nil
+    /// The title alone, running right to left when it doesn't fit
+    /// (`MarqueeText`): a conversation's title bar (Discord: Alex).
+    var marquee = false
     @ViewBuilder var meta: Meta
     /// What the bar's slot lets the glass have (`BarSlotRoom`). A capsule
     /// not yet measured starts from the last slot any capsule measured: a
@@ -117,16 +120,20 @@ struct TitleCapsule<Meta: View>: View {
     private func lines(_ titleFont: Font, gap: CGFloat, meta showsMeta: Bool) -> some View {
         VStack(spacing: gap) {
             HStack(spacing: 3) {
-                Text(title)
-                    .font(titleFont.weight(.semibold))
-                    .lineLimit(1)
+                if marquee {
+                    MarqueeText(text: title, font: titleFont.weight(.semibold))
+                } else {
+                    Text(title)
+                        .font(titleFont.weight(.semibold))
+                        .lineLimit(1)
+                }
                 if chevron {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(Theme.Text.tertiary)
                 }
             }
-            if showsMeta {
+            if showsMeta && !marquee {
                 HStack(spacing: 8) { meta }
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Theme.Text.secondary)

@@ -7,7 +7,8 @@ import SwiftUI
 /// put off until tomorrow 9:00. ALMA_DEV_THREADS_TRASH=1|empty|old: a
 /// stand-in Mac behind the list that keeps Recently Deleted (three chats,
 /// none, or an Alma too old for it), opened on that page.
-/// ALMA_DEV_THREADS_OPEN=<id>: that chat open, with a conversation.
+/// ALMA_DEV_THREADS_OPEN=<id>: that chat open, with a conversation;
+/// ALMA_DEV_CONTEXT=<percent>: with models and its context that full.
 struct DevThreadsSurface: View {
     @AppEnvironment private var app
     @State private var ready = false
@@ -108,6 +109,18 @@ struct DevThreadsSurface: View {
                     ]]]
                 if env["ALMA_DEV_THREADS_SUBAGENT"] == "1", let task = ChatMessage(task) { rows.append(task) }
                 app.threadModel(for: id).devSeed(thread: thread, messages: rows, generating: false)
+                // ALMA_DEV_CONTEXT=<percent>: models to pick from (Opus,
+                // thinking high) and the context that full, for the tools row.
+                if let fill = env["ALMA_DEV_CONTEXT"].flatMap(Double.init) {
+                    let models: [JSONValue] = [
+                        ["providerId": "anthropic", "providerName": "Anthropic", "id": "claude-opus-5-5", "name": "Claude Opus 5.5",
+                         "capabilities": ["reasoning": true, "vision": true, "reasoningLevels": ["low", "medium", "high", "xhigh", "max"]]],
+                        ["providerId": "openai", "providerName": "OpenAI", "id": "gpt-5.5", "name": "GPT-5.5",
+                         "capabilities": ["reasoning": true, "vision": true]],
+                    ]
+                    app.devSeedModels(models.compactMap(ModelInfo.init), selected: "anthropic:claude-opus-5-5", effort: "high")
+                    app.threadModel(for: id).contextUsage = ContextUsage(percent: fill, totalTokens: Int(fill * 2000), contextWindow: 200_000)
+                }
                 // ALMA_DEV_THREADS_UNDER=<id>: that chat opened first, and
                 // this one pushed over it (a thread link followed).
                 let under = env["ALMA_DEV_THREADS_UNDER"].flatMap { u in Self.threads.compactMap(ChatThread.init).first { $0.id == u } }

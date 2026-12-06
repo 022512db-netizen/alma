@@ -1,0 +1,143 @@
+package me.yetone.alma.chat
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.design.medium
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.IosMenu
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.ModelMark
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.pressable
+import me.yetone.alma.support.L10n
+
+/** The tools row under a conversation's field, as on the desktop and iOS's
+ *  ComposerTools.swift: +, More, reasoning effort, the model, then the
+ *  context ring beside send (Discord: Alex). Each is a quiet glyph or a short
+ *  label; only send is filled. */
+object ComposerTools {
+    val size = 32.dp
+    val sendSize = 38.dp
+}
+
+private val toolInk @Composable get() = Theme.Personal.ink.copy(alpha = 0.75f)
+
+/** A tools-row button's face: a glyph or a short label, ink at rest. */
+@Composable
+private fun ToolFace(modifier: Modifier, label: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.defaultMinSize(ComposerTools.size, ComposerTools.size)
+            .pressable(scale = 0.97f, dim = 0.7f) { Haptics.selection(); onClick() }
+            .semantics { contentDescription = label }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) { content() }
+}
+
+// The row sits at the bottom of the screen: its menus open above it.
+private val above = DpOffset(0.dp, (-40).dp)
+
+/** More: what the conversation can do beyond a message, as the desktop's ⋯. */
+@Composable
+fun ComposerMoreButton(items: List<MenuItem>, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        ToolFace(Modifier, L10n.tr("More"), { open = true }) { Sym("ellipsis", 18.dp, toolInk) }
+        IosMenu(open, { open = false }, items, offset = above, alignment = Alignment.BottomStart, focusable = false)
+    }
+}
+
+/** How hard the model thinks: the level in use, a menu of the model's levels. */
+@Composable
+fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        ToolFace(Modifier, L10n.tr("Reasoning effort, ${effortLabel(selection)}"), { open = true }) {
+            Sym("brain", 14.dp, toolInk)
+            T(effortLabel(selection), IosFont.footnote.medium, toolInk, maxLines = 1)
+        }
+        IosMenu(
+            open, { open = false },
+            levels.reversed().map { level ->
+                MenuItem(effortLabel(level), checked = level == selection) { Haptics.selection(); onSelect(level) }
+            },
+            offset = above, alignment = Alignment.BottomStart, width = 200.dp, focusable = false,
+        )
+    }
+}
+
+/** The model in use; a tap opens the picker. */
+@Composable
+fun ComposerModelButton(modelId: String?, name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ToolFace(modifier, L10n.tr("Model, $name"), onClick) {
+        ModelMark(modelId)
+        T(name, IosFont.footnote.medium, toolInk, Modifier.weight(1f, fill = false), maxLines = 1)
+        Sym("chevron.down", 8.dp, Theme.Personal.ink.copy(alpha = 0.4f))
+    }
+}
+
+/** How full the context window is: a ring, and the figure beside it once the
+ *  window nears its end (as on the desktop). A tap says the numbers. */
+@Composable
+fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val tint = when {
+        usage.percent >= 90 -> Sys.red
+        usage.percent >= 70 -> Sys.orange
+        else -> Theme.Personal.ink.copy(alpha = 0.6f)
+    }
+    Box(modifier) {
+        Row(
+            Modifier.defaultMinSize(ComposerTools.size, ComposerTools.size)
+                .pressable(scale = 0.97f, dim = 0.7f) { open = true }
+                .semantics { contentDescription = L10n.tr("Context ${usage.shown}% full") }
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        ) {
+            Canvas(Modifier.size(14.dp)) {
+                val w = 2.dp.toPx()
+                val inset = w / 2
+                val box = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
+                drawArc(tint.copy(alpha = tint.alpha * 0.2f), 0f, 360f, false, Offset(inset, inset), box, style = Stroke(w))
+                val sweep = (usage.percent.coerceIn(0.0, 100.0) / 100 * 360).toFloat()
+                drawArc(tint, -90f, sweep, false, Offset(inset, inset), box, style = Stroke(w, cap = StrokeCap.Round))
+            }
+            if (usage.shown >= 70) T("${usage.shown}%", IosFont.caption.medium.copy(fontFeatureSettings = "tnum"), tint, maxLines = 1)
+        }
+        IosMenu(
+            open, { open = false },
+            listOf(
+                MenuItem.Header(
+                    "Context: ${ContextUsage.tokens(usage.totalTokens)} / ${ContextUsage.tokens(usage.contextWindow)} tokens (${usage.shown}%)",
+                ),
+            ),
+            offset = above, alignment = Alignment.BottomEnd, width = 240.dp, focusable = false,
+        )
+    }
+}

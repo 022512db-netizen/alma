@@ -141,6 +141,7 @@ import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.MenuItem
+import me.yetone.alma.support.L10n
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.personal.LocalPersonalChat
@@ -207,7 +208,7 @@ private enum class HoldPhase { Recording, Sending }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ComposerView(model: ThreadModel) {
+fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val app: AppModel = LocalApp.current ?: return
     val lightbox = LocalLightbox.current
     val context = LocalContext.current
@@ -265,6 +266,15 @@ fun ComposerView(model: ThreadModel) {
     // you send joins the turn she is on.
     val personalChat = LocalPersonalChat.current
     val showsStop = model.isGenerating && !canSend && !personalChat
+    // A conversation (not Alma's own): the field, and under it the tools
+    // row, as on the desktop (Discord: Alex): +, More, reasoning effort,
+    // the model, then the context ring and a larger send.
+    val tools = !personalChat
+    val modelId = model.thread?.model ?: app.selectedModel
+    val effort = model.thread?.reasoningEffort ?: app.reasoningEffort ?: "medium"
+    LaunchedEffect(tools && !model.isGenerating, model.threadId, modelId, model.messages.size) {
+        if (tools && !model.isGenerating && !modelId.isNullOrEmpty()) model.fetchContextUsage(modelId)
+    }
 
     // Hold to talk (HoldToTalk.kt), in Alma's conversation: the resting
     // field is the button; what is said goes as a voice message.
@@ -1126,9 +1136,9 @@ fun ComposerView(model: ThreadModel) {
         // width either way, so the wider card can't flip it back and forth.
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val card = hold == null && !tapDictating && ComposerBarLayout.wraps(text, barWidth) { s, w ->
+        val card = hold == null && !tapDictating && (tools || ComposerBarLayout.wraps(text, barWidth) { s, w ->
             measurer.measure(s, IosFont.message, constraints = Constraints(maxWidth = with(density) { w.dp.roundToPx() })).lineCount
-        }
+        })
         val barRadius by animateDpAsState(
             if (card) ComposerBarLayout.cardRadius else ComposerBarLayout.pillRadius,
             ComposerBarLayout.spec(LocalReduceMotion.current), label = "bar-radius",
@@ -1259,9 +1269,9 @@ fun ComposerView(model: ThreadModel) {
 
             if (hold == null && !tapDictating) Box(Modifier.layoutId(ComposerBarLayout.LEADING)) {
                 Box(
-                    Modifier.size(36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
+                    Modifier.size(if (tools) ComposerTools.size else 36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
-                ) { Sym("plus", sysFont(19), Theme.Personal.ink) }
+                ) { Sym("plus", sysFont(if (tools) 18 else 19), Theme.Personal.ink) }
                 // Read when the menu opens (not cached with the view), so a
                 // file copied while Alma sat in the background shows too.
                 val pasteable = showMenu && clipboardImages().isNotEmpty()
@@ -1298,6 +1308,28 @@ fun ComposerView(model: ThreadModel) {
                     ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort) { showModelPicker = false }
                 }
             }
+            if (tools && hold == null && !tapDictating) {
+                val lead = Modifier.layoutId(ComposerBarLayout.LEADING)
+                ComposerMoreButton(
+                    listOf(
+                        MenuItem("Skills", "sparkles") {
+                            if (text.isEmpty()) text = "/"
+                            refocus += 1
+                        },
+                    ) + if (more.isEmpty()) emptyList() else listOf(MenuItem.Divider) + more,
+                    lead,
+                )
+                if (currentModel?.reasoning == true) {
+                    ComposerEffortButton(modelLevels(currentModel), effort, { level ->
+                        app.updateReasoningEffort(level)
+                        val id = model.thread?.id
+                        if (id != null) app.scope.launch { app.setThreadEffort(id, level) } else model.applyEffort(level)
+                    }, lead)
+                }
+                ComposerModelButton(modelId, currentModel?.name ?: L10n.tr("Model"), { showModelPicker = true }, lead)
+                val usage = model.contextUsage
+                if (usage != null && model.messages.isNotEmpty()) ComposerContextRing(usage)
+            }
 
             // An empty field offers the microphone where Send would be, as
             // the Agents pane's composer does; Stop keeps the slot while a
@@ -1306,7 +1338,7 @@ fun ComposerView(model: ThreadModel) {
             // (each held its full width to the end of its exit before; iOS
             // gives send the same width-following slot).
             AnimatedVisibility(
-                hold == null && !tapDictating && !handsFree && dictation.state == me.yetone.alma.artifacts.Dictation.State.Idle &&
+                !tools && hold == null && !tapDictating && !handsFree && dictation.state == me.yetone.alma.artifacts.Dictation.State.Idle &&
                     !canSend && !(model.isGenerating && !personalChat),
                 enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()) + expandHorizontally(Motion.snappy(), clip = false),
                 exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()) + shrinkHorizontally(Motion.snappy(), clip = false),
@@ -1344,11 +1376,11 @@ fun ComposerView(model: ThreadModel) {
                         showsStop,
                         transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
                         label = "send-symbol",
-                    ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), if (live) Theme.Personal.onPrimary else Theme.Personal.ink.copy(alpha = 0.4f)) }
+                    ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), if (live || tools) Theme.Personal.onPrimary else Theme.Personal.ink.copy(alpha = 0.4f)) }
                 }
                 if (canQueue) {
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape).background(Theme.Personal.primary)
+                        Modifier.size(if (tools) ComposerTools.sendSize else 36.dp).clip(CircleShape).background(Theme.Personal.primary)
                             .pressable(onLongClick = { Haptics.impact(Haptics.Impact.Medium); showSendMenu = true }) { primaryAction() }
                             .semantics { contentDescription = sendLabel },
                         contentAlignment = Alignment.Center,
@@ -1358,8 +1390,10 @@ fun ComposerView(model: ThreadModel) {
                         phrases = if (canSend || model.editing != null) emptyList() else QuickPhrases.phrases,
                         onTap = { if (live) primaryAction() else runCatching { focusRequester.requestFocus() } },
                         onPhrase = ::sendPhrase,
-                        modifier = Modifier.size(36.dp).clip(CircleShape)
-                            .background(if (live) Theme.Personal.primary else Theme.Personal.ink.copy(alpha = 0.07f))
+                        // In the tools row send is always filled, the one
+                        // control in the page's opposite tone; dimmed at rest.
+                        modifier = Modifier.size(if (tools) ComposerTools.sendSize else 36.dp).clip(CircleShape)
+                            .background(if (live) Theme.Personal.primary else if (tools) Theme.Personal.primary.copy(alpha = 0.35f) else Theme.Personal.ink.copy(alpha = 0.07f))
                             .semantics { contentDescription = sendLabel },
                     ) { symbol() }
                 }

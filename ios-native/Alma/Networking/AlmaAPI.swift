@@ -233,6 +233,16 @@ final class AlmaAPI: Sendable {
         return ThreadPage(thread: t, messages: messages, offset: num("messagesOffset"), total: num("messagesTotal"))
     }
 
+    /// How full the model's context window is for this thread (GET
+    /// /api/threads/:id/context-usage), as the composer's ring shows it.
+    /// nil from a Mac too old to say.
+    func contextUsage(_ id: String, model: String) async throws -> ContextUsage? {
+        let m = model.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? model
+        let r = try await backend.get("/api/threads/\(id)/context-usage?model=\(m)")
+        if r.status == 404 { return nil }
+        return try check(r).json.flatMap(ContextUsage.init)
+    }
+
     /// Every message the reader sent on the thread's active path, oldest
     /// first (GET /api/threads/:id/turns): the thread is held a page at a
     /// time, and its message rail still marks them all. nil from a Mac too

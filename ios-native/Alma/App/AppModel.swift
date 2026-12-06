@@ -1628,6 +1628,8 @@ final class AppModel {
                 if Self.isHerdrFollowUp(e.data) { break }
                 upsert(t)
             }
+        case "context_usage_update":
+            if let id = e.data["threadId"]?.string, let u = ContextUsage(e.data) { threadModels[id]?.contextUsage = u }
         case "thread_workspace_set":
             if let id = e.data["id"]?.string, let ws = e.data["workspaceId"]?.string, !ws.isEmpty,
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].workspaceId = ws }

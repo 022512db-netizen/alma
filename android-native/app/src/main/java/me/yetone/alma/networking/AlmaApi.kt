@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import me.yetone.alma.chat.ChatMessage
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.CompactResult
+import me.yetone.alma.chat.ContextUsage
 import me.yetone.alma.chat.ModelInfo
 import me.yetone.alma.chat.PromptInfo
 import me.yetone.alma.chat.ReferenceCandidate
@@ -259,6 +260,15 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
             val tid = t["id"]?.string?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             TurnRailMark.of(tid, t["text"]?.string ?: "")
         }
+    }
+
+    /** How full the model's context window is for thread [id] (GET
+     *  /api/threads/:id/context-usage), as the composer's ring shows it.
+     *  null from a computer too old to say. */
+    suspend fun contextUsage(id: String, model: String): ContextUsage? {
+        val r = backend.get("/api/threads/$id/context-usage?model=${java.net.URLEncoder.encode(model, "UTF-8")}")
+        if (r.status == 404) return null
+        return check(r).json?.let(ContextUsage::of)
     }
 
     /** Waits its turn to fetch thread [id] (see [FetchPacer]). A cancelled caller stops waiting. */

@@ -52,9 +52,9 @@ object ComposerBarLayout {
 
 private fun lerp(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
 
-/** The bar's children: the field first, then the buttons in order; the one
- *  marked `Modifier.layoutId(ComposerBarLayout.LEADING)` goes bottom-left
- *  as a card. */
+/** The bar's children: the field first, then the buttons in order; those
+ *  marked `Modifier.layoutId(ComposerBarLayout.LEADING)` go on the left,
+ *  bottom-left as a card. */
 @Composable
 fun ComposerBar(
     card: Boolean,
@@ -69,8 +69,18 @@ fun ComposerBar(
         val spacing = 2.dp.roundToPx()
         val rowGap = 2.dp.roundToPx()
         val field = measurables.firstOrNull() ?: return@Layout layout(constraints.minWidth, constraints.minHeight) {}
-        val buttons = measurables.drop(1).map { it to it.measure(Constraints()) }
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 320.dp.roundToPx()
+        // The right side's at their own size; then the leading ones left to
+        // right (+, then a conversation's tools), each given what room is
+        // left, so a long model name ends in an ellipsis instead of running
+        // under send.
+        val rest = measurables.drop(1)
+        val trailing = rest.filter { it.layoutId != ComposerBarLayout.LEADING }.associateWith { it.measure(Constraints()) }
+        var room = (width - trailing.values.sumOf { it.width + spacing }).coerceAtLeast(0)
+        val leading = rest.filter { it.layoutId == ComposerBarLayout.LEADING }.associateWith { m ->
+            m.measure(Constraints(maxWidth = room)).also { room = (room - it.width - spacing).coerceAtLeast(0) }
+        }
+        val buttons = rest.map { it to (trailing[it] ?: leading.getValue(it)) }
         val buttonsHeight = buttons.maxOfOrNull { it.second.height } ?: 0
         val taken = buttons.sumOf { it.second.width + spacing }
         // The field's width moves with the rest, from the pill's to the card's.
@@ -82,10 +92,16 @@ fun ComposerBar(
         val lead = buttons.filter { it.first.layoutId == ComposerBarLayout.LEADING }.sumOf { it.second.width + spacing }
         layout(width, height) {
             f.place(lerp(lead, 0, t), lerp(pillHeight - f.height, 0, t))
-            // The leading one at the left either way; the rest right to left.
+            // The leading ones from the left either way; the rest right to left.
+            var left = 0
+            for ((m, b) in buttons) {
+                if (m.layoutId != ComposerBarLayout.LEADING) continue
+                b.place(left, height - b.height)
+                left += b.width + spacing
+            }
             var x = width
             for ((m, b) in buttons.reversed()) {
-                if (m.layoutId == ComposerBarLayout.LEADING) { b.place(0, height - b.height); continue }
+                if (m.layoutId == ComposerBarLayout.LEADING) continue
                 x -= b.width
                 b.place(x, height - b.height)
                 x -= spacing

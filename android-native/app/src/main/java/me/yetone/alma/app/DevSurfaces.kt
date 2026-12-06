@@ -29,7 +29,7 @@ import java.net.URI
 /** The dev surface ALMA_DEV_SCREEN asks for, or null for the normal app. */
 fun devSurface(): String? {
     val s = DevFlags.env("ALMA_DEV_SCREEN") ?: return null
-    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" || it == "computerfull" || it == "herdr" || it == "herdrdock" }
+    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" || it == "computerfull" || it == "herdr" || it == "herdrdock" || it == "chat" }
 }
 
 @Composable
@@ -41,6 +41,7 @@ fun DevSurface(screen: String, app: AppModel) {
         "herdr" -> me.yetone.alma.agents.DevHerdrSurface(app)
         "herdrdock" -> me.yetone.alma.agents.DevDockSurface(app)
         "videoexport" -> DevVideoExport()
+        "chat" -> DevChatSurface(app)
         else -> DevMessageSurfaces(screen)
     }
 }
@@ -175,4 +176,40 @@ private fun DevCodeUrlChat() {
     ) {
         items.forEach { me.yetone.alma.agents.AgentChatItemView(it) }
     }
+}
+
+/** A chat with no computer (ALMA_DEV_SCREEN=chat), for the title and the
+ *  composer's tools row: ALMA_DEV_CHAT_TITLE its title, ALMA_DEV_CONTEXT
+ *  how full its context is (percent). */
+@Composable
+private fun DevChatSurface(app: AppModel) {
+    val model = remember {
+        fun m(s: String) = me.yetone.alma.support.JsonValue.parse(s)
+        val models = listOfNotNull(
+            m("""{"providerId":"anthropic","providerName":"Anthropic","id":"claude-opus-5-5","name":"Claude Opus 5.5","capabilities":{"reasoning":true,"vision":true,"reasoningLevels":["low","medium","high","xhigh","max"]}}"""),
+            m("""{"providerId":"openai","providerName":"OpenAI","id":"gpt-5.5","name":"GPT-5.5","capabilities":{"reasoning":true,"vision":true}}"""),
+        ).mapNotNull { me.yetone.alma.chat.ModelInfo.from(it) }
+        app.devSeedModels(models, models.first().id, "high")
+        val title = DevFlags.env("ALMA_DEV_CHAT_TITLE") ?: "Why is Friday's TestFlight build missing from App Store Connect again"
+        val now = java.time.Instant.now()
+        val thread = me.yetone.alma.chat.ChatThread.from(me.yetone.alma.support.JsonValue.of(
+            "id" to "c2", "title" to title, "createdAt" to now.minusSeconds(1800).toString(), "updatedAt" to now.toString(),
+            "model" to models.first().id, "reasoningEffort" to "high",
+        ))!!
+        fun row(i: Int, role: String, text: String) = me.yetone.alma.chat.ChatMessage.from(me.yetone.alma.support.JsonValue.of(
+            "id" to "m$i", "threadId" to "c2", "createdAt" to now.minusSeconds(1800L - i * 60).toString(),
+            "message" to mapOf("role" to role, "parts" to listOf(mapOf("type" to "text", "text" to text))),
+        ))!!
+        val rows = (0 until 6).flatMap { i ->
+            listOf(
+                row(i * 2, "user", "Can you retry it with the cache cleared?"),
+                row(i * 2 + 1, "assistant", "The vendored SQLite framework had no slice for the new deployment target, so the linker skipped it and the archive step stopped there."),
+            )
+        }
+        val fill = DevFlags.env("ALMA_DEV_CONTEXT")?.toDoubleOrNull()
+        app.threadModel("c2").also {
+            it.devSeed(thread, rows, fill?.let { f -> me.yetone.alma.chat.ContextUsage(f, (f * 2000).toInt(), 200_000) })
+        }
+    }
+    me.yetone.alma.chat.ChatView(app, model)
 }

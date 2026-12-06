@@ -247,6 +247,31 @@ class ThreadModel private constructor(
     fun applyModel(id: String) { thread = thread?.copy(model = id) }
     fun applyEffort(effort: String) { thread = thread?.copy(reasoningEffort = effort) }
 
+    /** How full the model's context window is (the composer's ring): asked
+     *  for when the chat opens, the model changes or a reply ends, and kept
+     *  current by `context_usage_update`. */
+    var contextUsage by mutableStateOf<ContextUsage?>(null)
+
+    /** Screenshots (ALMA_DEV_SCREEN=chat): a loaded chat with no computer behind it. */
+    internal fun devSeed(t: ChatThread, rows: List<ChatMessage>, usage: ContextUsage?) {
+        thread = t
+        messages = rows
+        loaded = true
+        contextUsage = usage
+    }
+
+    suspend fun fetchContextUsage(model: String) {
+        if (thread == null || messages.isEmpty()) return
+        val api = liveApi ?: return
+        try {
+            contextUsage = api.contextUsage(threadId, model)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.chat.error("context usage $threadId failed: ${e.message}")
+        }
+    }
+
     val workspaceId: String? get() = thread?.workspaceId ?: draftWorkspaceId
 
     // Skills

@@ -214,6 +214,22 @@ final class ThreadModel {
     func applyModel(_ id: String) { thread?.model = id }
     func applyEffort(_ effort: String) { thread?.reasoningEffort = effort }
 
+    /// How full the model's context window is (the composer's ring): asked
+    /// for when the chat opens, the model changes or a reply ends, and kept
+    /// current by `context_usage_update`.
+    var contextUsage: ContextUsage?
+
+    func fetchContextUsage(model modelID: String) async {
+        guard thread != nil, !messages.isEmpty, let api else { return }
+        do {
+            let u = try await api.contextUsage(threadId, model: modelID)
+            guard !Task.isCancelled else { return }
+            contextUsage = u
+        } catch {
+            Log.chat.error("context usage \(self.threadId) failed: \(error.localizedDescription)")
+        }
+    }
+
     /// The project the thread lives in (a draft knows it before the row exists).
     var workspaceId: String? { thread?.workspaceId ?? draftWorkspaceId }
 

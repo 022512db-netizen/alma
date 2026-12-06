@@ -13,6 +13,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
@@ -32,6 +39,7 @@ fun TitleCapsule(
     maxWidth: Dp,
     modifier: Modifier = Modifier,
     chevron: Boolean = false,
+    marquee: Boolean = false,
     meta: @Composable RowScope.() -> Unit,
 ) {
     Column(
@@ -45,13 +53,50 @@ fun TitleCapsule(
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
+            // marquee: the title alone, running right to left when it
+            // doesn't fit (Discord: Alex); still under Reduce Motion.
+            val run = if (marquee && !LocalReduceMotion.current) {
+                Modifier.titleMarquee()
+            } else Modifier
+            T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false).then(run), maxLines = 1)
             if (chevron) Sym("chevron.down", 8.dp, Theme.Text.tertiary)
         }
-        CompositionLocalProvider(LocalContentColor provides Theme.Text.secondary, LocalTextStyle provides IosFont.caption2.medium) {
+        if (!marquee) CompositionLocalProvider(LocalContentColor provides Theme.Text.secondary, LocalTextStyle provides IosFont.caption2.medium) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = meta)
         }
     }
+}
+
+/** Constant linear motion (32dp/s, a 36dp gap, 1.6s rest before each lap),
+ *  as iOS's MarqueeText; soft 8dp edges so letters don't cut off sharp. */
+@Composable
+private fun Modifier.titleMarquee(): Modifier {
+    var over by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    return this
+    .layout { m, c ->
+        val p = m.measure(c)
+        over = c.hasBoundedWidth && m.maxIntrinsicWidth(c.maxHeight) > p.width
+        layout(p.width, p.height) { p.place(0, 0) }
+    }
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        if (!over) return@drawWithContent
+        val edge = 8.dp.toPx() / size.width
+        drawRect(
+            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
+    .basicMarquee(
+        iterations = Int.MAX_VALUE,
+        initialDelayMillis = 1600,
+        repeatDelayMillis = 1600,
+        spacing = androidx.compose.foundation.MarqueeSpacing(36.dp),
+        velocity = 32.dp,
+    )
 }
 
 /** One token under a capsule title: a small mark and, when there is one, a

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.agents.AgentsModel
 import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.ContextUsage
 import me.yetone.alma.chat.ModelInfo
 import me.yetone.alma.chat.ThreadModel
 import me.yetone.alma.chat.Workspace
@@ -1083,6 +1084,13 @@ class AppModel {
         runCatching { api.workspaces() }.getOrNull()?.let { workspaces = it }
     }
 
+    /** Screenshots: models to pick from, one picked. */
+    internal fun devSeedModels(m: List<ModelInfo>, selected: String, effort: String) {
+        models = m
+        selectedModel = selected
+        reasoningEffort = effort
+    }
+
     /** Tests and screenshots: a loaded chat list with no computer behind it
      *  (iOS devSeedThreads / devSeedUnseen). */
     fun devSeedThreads(threads: List<ChatThread>, workspaces: List<Workspace>, unseen: Map<String, java.time.Instant> = emptyMap()) {
@@ -1560,6 +1568,11 @@ class AppModel {
                 if (t != null && !(e.type == "thread_created" && e.data["metadata"]?.get("teamChannel") != null) && !isHerdrFollowUp(e.data)) upsert(t)
                 // Restored on another device: out of Recently Deleted.
                 if (t != null && e.type == "thread_created" && trash?.any { it.id == t.id } == true) trash = trash?.filter { it.id != t.id }
+            }
+            "context_usage_update" -> {
+                val id = e.data["threadId"]?.string
+                val u = ContextUsage.of(e.data)
+                if (id != null && u != null) threadModels[id]?.contextUsage = u
             }
             "thread_workspace_set" -> {
                 val id = e.data["id"]?.string

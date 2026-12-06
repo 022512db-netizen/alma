@@ -183,6 +183,27 @@ fun ChatView(
     if (lead != null) LeadPoll(lead, leadBackend)
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
+    // The chat's own actions: held on the title, and in the composer's More
+    // (which has the model beside it, so not Change Model).
+    fun chatMenu(showsModel: Boolean): List<MenuItem> = buildList {
+        add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
+            rename = RenameDraft.begin(model.threadId, model.title)
+        })
+        if (showsModel) add(MenuItem("Change Model", "cpu") { showModelPicker = true })
+        add(MenuItem.Divider)
+        // The chat directs threads instead of doing the work.
+        add(MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {
+            val l = lead ?: return@MenuItem
+            val b = leadBackend ?: return@MenuItem
+            val on = !model.leading
+            model.leading = on
+            scope.launch {
+                l.call { if (on) LeadApi(b).start(l.ref) else LeadApi(b).stop(l.ref) }
+                if (l.error != null) model.leading = !on
+            }
+        })
+        add(MenuItem(LeadL.handOff, "arrow.uturn.forward", enabled = app.status.isOnline && leadRef != null && leadBackend != null) { handOff = true })
+    }
     val openLead: (me.yetone.alma.networking.LeadOpen) -> Unit = { o ->
         if (!leadOpen(app, o, null)) Log.app.info("lead: ${o.threadId ?: o.pane} is on a computer this phone isn't paired with")
     }
@@ -914,7 +935,7 @@ fun ChatView(
                 Column {
                     // The threads this chat leads: a strip that opens the lead's panel.
                     if (lead != null) LeadBar(lead, leadBackend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
-                    ComposerView(model)
+                    ComposerView(model, if (personalChat) emptyList() else chatMenu(showsModel = false))
                 }
             }
 
@@ -946,20 +967,21 @@ fun ChatView(
             } else NavBar(
                 principal = true,
                 title = {
-                    // ChatGPT-style: the title is the model switch; hold for the chat itself.
+                    // The title alone, running when it doesn't fit (Discord:
+                    // Alex); the model is under the field. Hold for the chat.
                     Box {
                         // Amp's capsule: the name, and under it where the chat
                         // lives, what answers, and whether it is pinned.
                         val maxW = if (paneWidth > 0) max(140f, paneWidth - 176f).dp else 240.dp
                         TitleCapsule(
                             ChatThread.displayTitle(model.title), maxW,
-                            Modifier.pressableRow(onLongClick = {
-                                Haptics.impact(Haptics.Impact.Medium)
-                                titleMenu = true
-                            }) {
-                                Haptics.selection()
-                                showModelPicker = true
+                            Modifier.pointerInput(Unit) {
+                                detectTapGestures(onLongPress = {
+                                    Haptics.impact(Haptics.Impact.Medium)
+                                    titleMenu = true
+                                })
                             },
+                            marquee = true,
                         ) {
                             val thread = model.thread
                             val project = thread?.let { me.yetone.alma.threads.ThreadGrouping.project(it, app.workspaces) }
@@ -976,25 +998,7 @@ fun ChatView(
                         }
                         IosMenu(
                             titleMenu, { titleMenu = false },
-                            listOf(
-                                MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
-                                    rename = RenameDraft.begin(model.threadId, model.title)
-                                },
-                                MenuItem("Change Model", "cpu") { showModelPicker = true },
-                                MenuItem.Divider,
-                                // The chat directs threads instead of doing the work.
-                                MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {
-                                    val l = lead ?: return@MenuItem
-                                    val b = leadBackend ?: return@MenuItem
-                                    val on = !model.leading
-                                    model.leading = on
-                                    scope.launch {
-                                        l.call { if (on) LeadApi(b).start(l.ref) else LeadApi(b).stop(l.ref) }
-                                        if (l.error != null) model.leading = !on
-                                    }
-                                },
-                                MenuItem(LeadL.handOff, "arrow.uturn.forward", enabled = app.status.isOnline && leadRef != null && leadBackend != null) { handOff = true },
-                            ),
+                            chatMenu(showsModel = true),
                             // iOS hangs it under the lifted title, from the title's leading edge.
                             alignment = Alignment.TopStart,
                             offset = androidx.compose.ui.unit.DpOffset((-32).dp, 66.dp),

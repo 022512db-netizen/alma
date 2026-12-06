@@ -17,6 +17,8 @@ struct ComposerView: View {
     var bottomGap: CGFloat = 8
     /// The field's own placeholder (a lead chat's), over "Message Alma".
     var placeholder: String? = nil
+    /// The More menu's rows from the chat (rename, lead mode, hand off).
+    var more: AnyView? = nil
     @AppEnvironment private var app
     @State private var text = ""
     @State private var attachments: [ComposerAttachment] = []
@@ -175,6 +177,37 @@ struct ComposerView: View {
         }
         return items
     }
+    /// More, effort and the model on the left after +, the context ring
+    /// right before send.
+    @ViewBuilder private var toolsRow: some View {
+        ComposerMoreButton {
+            Button {
+                Haptics.selection()
+                if text.isEmpty { setText("/") }
+                focused = true
+            } label: { Label(String(localized: "Skills"), systemImage: "sparkles") }
+            if let more {
+                Divider()
+                more
+            }
+        }
+        .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+        if let info = currentModel, info.reasoning {
+            ComposerEffortButton(levels: ModelPickerView.levels(info), selection: effort) { level in
+                app.reasoningEffort = level
+                if let id = model.thread?.id { Task { await app.setThreadEffort(id, to: level) } } else { model.applyEffort(level) }
+            }
+            .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+        }
+        ComposerModelButton(modelID: modelID, name: currentModel?.name ?? String(localized: "Model")) {
+            showModelPicker = true
+        }
+        .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+        if let usage = model.contextUsage, !model.messages.isEmpty {
+            ComposerContextRing(usage: usage)
+        }
+    }
+
     /// Where this thread's unsent text is kept; a new chat has none until its row exists.
     private var draftKey: String? { model.draftId == nil || model.thread != nil ? model.threadId : nil }
 
@@ -189,10 +222,18 @@ struct ComposerView: View {
     /// the wider card can't flip it back and forth.
     private var card: Bool {
         guard hold == nil, !tapDictating else { return false }
+        if tools { return true }
         return ComposerBarLayout.wraps(text, barWidth: barWidth, pieces: ComposerGlass.available)
     }
 
     private var barRadius: CGFloat { card ? 22 : 26 }
+
+    /// A conversation (not Alma's own): the field, and under it the tools
+    /// row as on the desktop — +, More, effort, the model, the context
+    /// ring, then send (Discord: Alex). Always a card.
+    private var tools: Bool { !personalChat }
+    private var modelID: String { model.thread?.model ?? app.selectedModel ?? "" }
+    private var effort: String { model.thread?.reasoningEffort ?? app.reasoningEffort ?? "medium" }
 
     /// iOS 26.1+, a one-line bar: +, the field and send are three pieces of
     /// glass, as in WeChat. The field's glass is the system's interactive
@@ -204,7 +245,8 @@ struct ComposerView: View {
     /// Between pieces at rest, and how near they must come to join.
     private static let pieceGap: CGFloat = 6
     private static let blend: CGFloat = 4
-    private var sendSize: CGFloat { pieces ? Self.pieceSize : 36 }
+    private var sendSize: CGFloat { pieces ? Self.pieceSize : tools ? ComposerTools.sendSize : 36 }
+    private var plusSize: CGFloat { tools && !pieces ? ComposerTools.size : sendSize }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -397,7 +439,7 @@ struct ComposerView: View {
                     Image(systemName: "plus")
                         .font(.system(size: 19, weight: .regular))
                         .foregroundStyle(Theme.Personal.ink)
-                        .frame(width: sendSize, height: sendSize)
+                        .frame(width: plusSize, height: plusSize)
                         // The press of `.pressable`, told by the button over it.
                         .scaleEffect(plusPressed && !reduceMotion ? 0.96 : 1)
                         .opacity(plusPressed ? 0.85 : 1)
@@ -409,6 +451,10 @@ struct ComposerView: View {
                         }
                         .composerGlassPiece(Circle(), id: "plus", in: glassSpace, on: pieces)
                     .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                }
+
+                if tools && hold == nil && !tapDictating {
+                    toolsRow
                 }
 
                 // Send stays in the bar (Discord: Alex): dimmed while there is
@@ -443,9 +489,12 @@ struct ComposerView: View {
                                              size: sendSize) {
                                 Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                                     .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(live ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4))
+                                    .foregroundStyle(live || tools ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4))
                                     .frame(width: sendSize, height: sendSize)
-                                    .background(pieces ? Color.clear : live ? Theme.Personal.primary : Theme.Personal.ink.opacity(0.07), in: Circle())
+                                    // In the tools row send is always filled, the one
+                                    // solid piece there, dimmed while there is nothing to send.
+                                    .background(pieces ? Color.clear : live ? Theme.Personal.primary
+                                                : tools ? Theme.Personal.primary.opacity(0.35) : Theme.Personal.ink.opacity(0.07), in: Circle())
                                     .contentShape(Circle())
                                     .contentTransition(.symbolEffect(.replace))
                             }
@@ -574,6 +623,11 @@ struct ComposerView: View {
             Self.keptAttachments[MacScope.key(draftKey, model.mac)] = attachments.isEmpty ? nil : attachments
         }
         .onAppear { if text.isEmpty, attachments.isEmpty, model.editing == nil { restoreDraft() } }
+        // The ring: asked again as the chat opens, the model changes or a reply ends.
+        .task(id: tools && !model.isGenerating ? "\(model.threadId)|\(modelID)|\(model.messages.count)" : "") {
+            guard tools, !model.isGenerating, !modelID.isEmpty else { return }
+            await model.fetchContextUsage(model: modelID)
+        }
         .background { if #unavailable(iOS 26) { Rectangle().fill(Theme.Personal.page).ignoresSafeArea() } }
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
         .sheet(isPresented: $showModelPicker) {

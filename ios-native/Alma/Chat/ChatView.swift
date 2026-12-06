@@ -177,48 +177,37 @@ struct ChatView: View {
     }
 
     private var titleButton: some View {
-        // Amp's header: the name in a glass capsule, and under it the
-        // project, the model and the pin as marked tokens.
+        // The title alone in its glass capsule, running right to left when
+        // it doesn't fit; the model and its effort live in the composer's
+        // tools row, as on the desktop (Discord: Alex). Held, the chat's menu.
         TitleCapsule(title: ChatThread.displayTitle(model.title),
                      maxWidth: headerInPage ? inPageTitleRoom
                         : Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons)
                         - (titleOnLeading && otherUnseenReplies > 0 ? Self.repliesWidth : 0),
-                     action: {
-                         Haptics.selection()
-                         showModelPicker = true
-                     }) {
-            if let thread = model.thread, let project = ThreadGrouping.project(for: thread, in: app.workspaces) {
-                TitleToken(project.name, systemImage: "folder.fill")
-            }
-            let modelID = model.thread?.model ?? app.selectedModel
-            let info = app.models.first(where: { $0.id == modelID })
-            // A model that thinks shows its level beside its name, as the
-            // picker does (Discord: watsonldac).
-            let effort = info?.reasoning == true ? model.thread?.reasoningEffort ?? app.reasoningEffort ?? "medium" : nil
-            TitleToken(text: [info?.name ?? String(localized: "Model"), effort.map(ModelPickerView.label)].compactMap { $0 }.joined(separator: " · ")) {
-                ModelMark(modelID: modelID)
-            }
-            .layoutPriority(1)
-            if let thread = model.thread, thread.sidebarPinSlot != nil || thread.isFavoritePinned {
-                Image(systemName: "pin.fill").imageScale(.small).accessibilityLabel("Pinned")
-            }
+                     marquee: true) {
+            EmptyView()
         }
-        // Tap switches the model; hold for the chat itself.
-        .contextMenu {
-            Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
-                .disabled(!app.status.isOnline || model.thread == nil)
+        // Hold for the chat itself.
+        .contextMenu { chatMenu(model: true) }
+    }
+
+    /// The chat's own actions: held on the title, and in the composer's More.
+    @ViewBuilder private func chatMenu(model showsModel: Bool) -> some View {
+        Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }
+            .disabled(!app.status.isOnline || model.thread == nil)
+        if showsModel {
             Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
-            if !personalChat {
-                Divider()
-                Toggle(isOn: leadMode) {
-                    Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
-                }
-                .disabled(!app.status.isOnline)
-                Button { handOffShown = true } label: {
-                    Label(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right")
-                }
-                .disabled(!app.status.isOnline || leadContext == nil)
+        }
+        if !personalChat {
+            Divider()
+            Toggle(isOn: leadMode) {
+                Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
             }
+            .disabled(!app.status.isOnline)
+            Button { handOffShown = true } label: {
+                Label(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right")
+            }
+            .disabled(!app.status.isOnline || leadContext == nil)
         }
     }
 
@@ -1329,7 +1318,8 @@ struct ChatView: View {
                 }
                 // Sunk (a negative gap), the composer rests on a shallower safe
                 // area (below) with nothing under it.
-                ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil)
+                ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil,
+                             more: personalChat ? nil : AnyView(chatMenu(model: false)))
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
             }
             .animation(Lead.enter, value: lead.showsStrip)

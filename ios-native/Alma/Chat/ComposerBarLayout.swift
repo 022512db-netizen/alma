@@ -3,8 +3,8 @@ import UIKit
 
 /// The composer's bar. As a pill: the leading button (+) on the left, the
 /// field, then the other buttons on the right, bottoms aligned (Discord: Alex). As a card: the field across the whole width,
-/// and under it the leading button (+) on the left, the rest on the
-/// right. The same views either way, so the field keeps its focus and
+/// and under it the leading buttons (+, a conversation's tools) on the
+/// left, the rest on the right. The same views either way, so the field keeps its focus and
 /// the change animates as a move.
 struct ComposerBarLayout: Layout {
     var card: Bool
@@ -61,8 +61,17 @@ struct ComposerBarLayout: Layout {
                 b.place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
                 x -= size.width + (size.width > 0 ? spacing : 0)
             }
+            // The leading buttons left to right (+, then a conversation's
+            // tools); one that would run into the right side's gets what
+            // room is left, and a label in it ends in an ellipsis.
+            var left = bounds.minX
             for b in buttons where b[Leading.self] {
-                b.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: .unspecified)
+                let ideal = b.sizeThatFits(.unspecified)
+                let room = max(0, x - left)
+                let proposal = ideal.width > room ? ProposedViewSize(width: room, height: ideal.height) : .unspecified
+                let width = ideal.width > room ? b.sizeThatFits(proposal).width : ideal.width
+                b.place(at: CGPoint(x: left, y: bounds.maxY), anchor: .bottomLeading, proposal: proposal)
+                left += width + (width > 0 ? spacing : 0)
             }
             return
         }
