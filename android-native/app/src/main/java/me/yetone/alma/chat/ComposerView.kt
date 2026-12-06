@@ -329,6 +329,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     // Cleared field: what is typed next is typed.
     LaunchedEffect(text.isBlank()) { if (text.isBlank()) heldWords = false }
     val holdAvailable = personalChat && model.editing == null
+    // Words typed: the field's long press is the text's, and talking is
+    // the mic at the field's end (iOS's micShown).
+    val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
+        text.isNotEmpty() && !(model.isGenerating && !personalChat)
     LaunchedEffect(holdNote) {
         if (holdNote != null) {
             delay(3000)
@@ -1214,7 +1218,8 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                             else -> text = new
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester)
+                    modifier = Modifier.fillMaxWidth().padding(end = if (micInField) 30.dp else 0.dp)
+                        .alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester)
                         .onGloballyPositioned { wordsOrigin.rect = it.windowRect() }
                         .onFocusChanged {
                         // A tap in the conversation clears the focus; the
@@ -1264,6 +1269,16 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                             onInterrupted = ::interruptHold,
                         ),
                     )
+                }
+                // Words in the field: a mic at its end dictates into them,
+                // never sends, for words still being weighed (Discord: Been).
+                if (micInField) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(30.dp, 22.dp)
+                            .pressable { Haptics.impact(Haptics.Impact.Light); startTapDictation() }
+                            .semantics { contentDescription = "Dictate" },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym("mic", sysFont(16), Theme.Personal.ink.copy(alpha = 0.55f)) }
                 }
             }
 
