@@ -39,6 +39,7 @@ func (a *App) handleEvent(ev api.Event) {
 		}
 		_ = json.Unmarshal(ev.Data, &d)
 		a.generating = map[string]bool{}
+		a.genSnapSeen = true
 		for _, id := range d.IDs {
 			a.generating[id] = true
 		}

@@ -86,6 +86,11 @@ type App struct {
 	threads      []api.Thread
 	threadsReady bool
 	generating   map[string]bool
+	// genSnapSeen: a generating_snapshot came in on this connection, so the
+	// live socket owns a.generating and a list fetch's isGenerating (a
+	// database flag, behind the socket) may not put a finished chat back
+	// under Running (Discord: ndemonctur).
+	genSnapSeen bool
 	titleShown   string                   // the window's title as last set (ux22_title.go)
 	awakeRelease func()                   // the hold on idle sleep while replies run (ux22_awake.go)
 	ux1Stops     map[string]*ux1StopState // a Stop in flight per thread (ux1_stop.go)
@@ -324,7 +329,7 @@ func (a *App) Connect(base string) {
 		go a.loadModels(client)
 		go a.loadSettings(client)
 	}
-	sock.OnClose = func(error) { a.update(func() { a.connected = false }) }
+	sock.OnClose = func(error) { a.update(func() { a.connected = false; a.genSnapSeen = false }) }
 	gb1Bind(a, client, sock) // gb1_analytics.go: whose window an event is from
 	a.update(func() {
 		a.client = client
@@ -403,9 +408,11 @@ func (a *App) fetchThreads() {
 			a.threads = live
 			a.threadsReady = true
 			a.ux25SettleLoaded() // ux25_autosettle.go
-			for _, t := range ts {
-				if t.IsGenerating {
-					a.generating[t.ID] = true
+			if !a.genSnapSeen {
+				for _, t := range ts {
+					if t.IsGenerating {
+						a.generating[t.ID] = true
+					}
 				}
 			}
 		})

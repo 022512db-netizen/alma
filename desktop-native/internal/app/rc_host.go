@@ -337,7 +337,7 @@ func (a *App) rcConnect(base string) {
 		go a.loadModels(client)
 		go a.rcLoadChatSettings(client)
 	}
-	sock.OnClose = func(error) { a.update(func() { a.connected = false }) }
+	sock.OnClose = func(error) { a.update(func() { a.connected = false; a.genSnapSeen = false }) }
 	a.client = client
 	a.socket = sock
 	go sock.Run(a.ctx)
