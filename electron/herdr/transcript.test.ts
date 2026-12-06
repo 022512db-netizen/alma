@@ -723,6 +723,12 @@ describe('pi and Codex session info', () => {
         });
         // The header lies beyond a short tail: the folder still comes from it.
         expect(new HerdrTranscript(file, null, false, 'pi').agentSettings(200).cwd).toBe(repo);
+        // So does the thinking level the session started on: omp writes it
+        // once, at the top, and a long session's tail misses it (Discord:
+        // SayaGoodBye).
+        const reply = JSON.stringify(lines[3]);
+        fs.writeFileSync(file, [...lines.slice(0, 3).map(l => JSON.stringify(l)), ...Array(40).fill(reply)].join('\n') + '\n');
+        expect(new HerdrTranscript(file, null, false, 'pi').agentSettings(reply.length * 3).effort).toBe('xhigh');
         fs.rmSync(root, { recursive: true, force: true });
     });
 });

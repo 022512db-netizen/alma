@@ -263,7 +263,10 @@ export class HerdrTranscript {
             if (this.format !== 'claude' && this.format !== 'opencode') {
                 // pi and Codex name the folder in the file's first line, which the tail may not reach.
                 head = readAt(fd, 0, Math.min(HEAD_LINE_MAX, fs.fstatSync(fd).size));
-                const i = head.indexOf(NEWLINE);
+                // pi keeps its opening lines too: the thinking level it
+                // started on is written once, there, and a long session's
+                // tail no longer reaches it (Discord: SayaGoodBye).
+                const i = this.format === 'pi' ? head.lastIndexOf(NEWLINE) : head.indexOf(NEWLINE);
                 head = i < 0 ? Buffer.alloc(0) : head.subarray(0, i);
             }
             const size = fs.fstatSync(fd).size;
@@ -1437,10 +1440,19 @@ export function readPiSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): Her
             }
         }
     }
-    if (out.cwd === null) {
-        const e = parseLine(head.toString('utf8'));
-        if (e?.type === 'session') out.cwd = str(e.cwd);
+    if (out.cwd !== null && effortKnown) return out;
+    // The file's opening lines: the session header, and the thinking level
+    // the session started on, which pi writes once and only again on a
+    // change, so a long session's tail may hold neither.
+    let headEffort: string | null | undefined;
+    for (const line of head.toString('utf8').split('\n')) {
+        const e = parseLine(line);
+        if (e?.type === 'session' && out.cwd === null) out.cwd = str(e.cwd);
+        else if (e?.type === 'thinking_level_change' && str(e.thinkingLevel)) {
+            headEffort = e.thinkingLevel === 'off' ? null : String(e.thinkingLevel).toLowerCase();
+        }
     }
+    if (!effortKnown && headEffort !== undefined) out.effort = headEffort;
     return out;
 }
 
