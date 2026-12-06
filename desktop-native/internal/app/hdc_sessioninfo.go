@@ -50,8 +50,9 @@ func hdcThousands(n int) string {
 // hdcComposerInfo is the model · effort and, when it isn't the default,
 // the permission mode, after the attach button. With onModel, the model
 // takes a click, which sends the agent's own /model, so switching needs no
-// typing (Discord: -。-).
-func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, onModel func()) {
+// typing (Discord: -。-); with menu (Claude Code) the click opens it
+// instead, its models and efforts sent as /model <name> and /effort <level>.
+func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, onModel func(), menu func(m *ui.Menu)) {
 	if st == nil {
 		return
 	}
@@ -77,7 +78,9 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 				b.Background(p.Muted)
 				fg = p.Foreground
 			}
-			if b.Clicked() {
+			if menu != nil {
+				b.Menu(menu)
+			} else if b.Clicked() {
 				onModel()
 			}
 			item = z6Title(c, p, b, title)

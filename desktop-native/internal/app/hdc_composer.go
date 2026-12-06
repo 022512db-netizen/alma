@@ -598,7 +598,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				}
 				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
 				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
-				hdcComposerInfo(c, p, st.Settings, onModel) // hdc_sessioninfo.go: model · effort, the mode
+				var modelMenu func(m *ui.Menu)
+				if onModel != nil && st.Settings != nil && herdr.SlashAgent(pane.Agent, pane.SessionAgent) == "claude" {
+					modelMenu = a.hdcClaudeModelMenu(ps, d, st.Settings, onCompact, onSent)
+				}
+				hdcComposerInfo(c, p, st.Settings, onModel, modelMenu) // hdc_sessioninfo.go: model · effort, the mode
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings, onCompact)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() {
@@ -872,4 +876,50 @@ func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []he
 		}
 	}
 	return onModel, onCompact
+}
+
+// hdcClaudeModelMenu is Claude Code's /model and /effort a click away, as
+// the phone's brain menu has them: a bare /model opens Claude's own picker
+// in the terminal, which the chat doesn't show, so the model chip seemed to
+// do nothing (Discord: edc). Custom model… puts "/model " in the box for
+// an ID the provider takes.
+func (a *App) hdcClaudeModelMenu(ps *hdcPaneSt, d *hdcDraft, st *herdr.AgentSettings, onCompact func(), onSent func(string)) func(m *ui.Menu) {
+	send := func(cmd string) {
+		a.hdcPrompt(ps, cmd, false, func(err error) {
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			onSent(cmd)
+		})
+	}
+	return func(m *ui.Menu) {
+		m.Item(i18n.T("herdr.info.modelSection", "Model")).Disabled(true)
+		for _, ch := range st.ModelChoices() {
+			it := m.Item(ch.Name).Radio(ch.Checked)
+			if ch.Argument == "" {
+				it.Disabled(true)
+			}
+			if it.Chosen() && ch.Argument != "" && !ch.Checked {
+				send("/model " + ch.Argument)
+			}
+		}
+		if m.Item(i18n.T("herdr.info.customModel", "Custom model…")).Chosen() {
+			d.text = "/model "
+			d.caret, d.focus = utf8.RuneCountInString(d.text), true
+		}
+		m.Separator()
+		m.Item(i18n.T("herdr.info.effortSection", "Thinking effort")).Disabled(true)
+		for _, lv := range herdr.ClaudeEfforts {
+			if m.Item(i18n.T("herdr.info.effort."+lv, hdcEfforts[lv])).Radio(st.Effort == lv).Chosen() && st.Effort != lv {
+				send("/effort " + lv)
+			}
+		}
+		if onCompact != nil {
+			m.Separator()
+			if m.Item(i18n.T("herdr.info.compactLabel", "Compact context")).Chosen() {
+				onCompact()
+			}
+		}
+	}
 }

@@ -6397,7 +6397,10 @@
             "contextTitle": "Context in use: {{tokens}} tokens (as of the latest reply)",
             "switchModel": "Click to switch model",
             "compact": "Click to compact the context",
-            "compactLabel": "Compact context"
+            "compactLabel": "Compact context",
+            "modelSection": "Model",
+            "effortSection": "Thinking effort",
+            "customModel": "Custom model…"
         },
         "chat": {
             "loadEarlier": "Load earlier messages",

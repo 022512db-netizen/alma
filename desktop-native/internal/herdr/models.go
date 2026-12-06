@@ -87,6 +87,12 @@ type AgentSettings struct {
 	GitBranch      string
 	PermissionMode string
 	ContextTokens  int
+	// What the Claude Code session was configured with (claude-models.ts):
+	// the model each /model alias was pointed at, the other model IDs set
+	// up, and the one it starts on.
+	Aliases      map[string]string
+	Configured   []string
+	DefaultModel string
 }
 
 var chatKinds = map[string]bool{"user": true, "assistant": true, "thinking": true, "tool": true, "notice": true, "recap": true, "teammate": true}
@@ -198,6 +204,27 @@ func ParseAgentSettings(v any) *AgentSettings {
 	out := &AgentSettings{Model: s("model"), Effort: s("effort"), Cwd: s("cwd"), GitBranch: s("gitBranch"), PermissionMode: s("permissionMode")}
 	if n, ok := chatJnum(j["contextTokens"]); ok && n > 0 {
 		out.ContextTokens = int(n)
+	}
+	if m, ok := j["models"].(map[string]any); ok {
+		if al, ok := m["aliases"].(map[string]any); ok {
+			for k, v := range al {
+				if t, _ := chatJstr(v); strings.TrimSpace(t) != "" {
+					if out.Aliases == nil {
+						out.Aliases = map[string]string{}
+					}
+					out.Aliases[k] = strings.TrimSpace(t)
+				}
+			}
+		}
+		if list, ok := m["configured"].([]any); ok {
+			for _, v := range list {
+				if t, _ := chatJstr(v); strings.TrimSpace(t) != "" {
+					out.Configured = append(out.Configured, strings.TrimSpace(t))
+				}
+			}
+		}
+		out.DefaultModel, _ = chatJstr(m["default"])
+		out.DefaultModel = strings.TrimSpace(out.DefaultModel)
 	}
 	return out
 }
