@@ -918,6 +918,19 @@ final class ThreadModel {
         try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId))
     }
 
+    /// A new chat from this one up to `messageId`, opened over this one so
+    /// Back returns here, as desktop's Branch does (Discord: Taichi94).
+    func branch(at messageId: String) async {
+        guard let api else { return }
+        do {
+            let t = try await api.branchThread(threadId, at: messageId)
+            Haptics.impact(.light)
+            app.open(threadId: t.id, push: true)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
     /// Regenerate the reply to a user message: its next assistant turn on
     /// the visible path, or a fresh one if it has none yet.
     func retry(afterUserMessageId id: String) async {

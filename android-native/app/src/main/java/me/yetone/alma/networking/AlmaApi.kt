@@ -318,6 +318,12 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return ChatThread.from(r.json) ?: throw ApiError(r.status, "Bad thread payload")
     }
 
+    /** A new chat holding this one's messages up to and including [messageId], in its project, with its model. */
+    suspend fun branchThread(id: String, messageId: String): ChatThread {
+        val r = check(backend.post("/api/threads/$id/branch", JsonValue.Obj(mapOf("targetMessageId" to JsonValue.Str(messageId)))))
+        return ChatThread.from(r.json) ?: throw ApiError(r.status, "Bad thread payload")
+    }
+
     /** Moves the chat to Recently Deleted (a computer too old to keep one deletes it for good). */
     suspend fun deleteThread(id: String) {
         check(backend.delete("/api/threads/$id"))

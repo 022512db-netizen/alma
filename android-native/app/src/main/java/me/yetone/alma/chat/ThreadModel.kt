@@ -886,6 +886,15 @@ class ThreadModel private constructor(
         runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, retryOfMessageId = assistantMessageId)) }
     }
 
+    /** A new chat from this one up to [messageId], opened over this one so
+     *  Back returns here, as desktop's Branch does (Discord: Taichi94). */
+    suspend fun branch(messageId: String) {
+        val api = liveApi ?: return
+        runCatching { api.branchThread(threadId, messageId) }
+            .onSuccess { app.open(it.id, push = true) }
+            .onFailure { lastError = it.message }
+    }
+
     suspend fun retryAfterUser(id: String) {
         val i = messages.indexOfFirst { it.id == id }
         if (i < 0) return

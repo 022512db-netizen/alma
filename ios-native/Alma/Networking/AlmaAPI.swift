@@ -306,6 +306,14 @@ final class AlmaAPI: Sendable {
         return t
     }
 
+    /// A new chat holding this one's messages up to and including
+    /// `messageId`, in its project, with its model.
+    func branchThread(_ id: String, at messageId: String) async throws -> ChatThread {
+        let r = try check(await backend.post("/api/threads/\(id)/branch", json: ["targetMessageId": .string(messageId)]))
+        guard let t = r.json.flatMap(ChatThread.init) else { throw APIError(status: r.status, message: "Bad thread payload") }
+        return t
+    }
+
     func deleteThread(_ id: String) async throws {
         _ = try check(await backend.delete("/api/threads/\(id)"))
     }

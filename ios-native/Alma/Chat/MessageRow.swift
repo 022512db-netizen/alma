@@ -395,6 +395,7 @@ private struct UserRow: View {
                     Haptics.impact(.light)
                     Task { await thread.retry(afterUserMessageId: message.id) }
                 } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                BranchMenuItem(thread: thread, message: message)
                 Divider()
             }
             if let thread, thread.unsentId == message.id {
@@ -948,6 +949,7 @@ private struct AssistantRow: View {
                     Haptics.impact(.light)
                     Task { await thread.retry(assistantMessageId: message.id) }
                 } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                BranchMenuItem(thread: thread, message: message)
                 if !workOnly { Divider() }
             }
             if !workOnly {
@@ -1351,6 +1353,19 @@ private struct ReplyQuote: View {
         .disabled(!listed)
         .accessibilityLabel("Reply to \(reply.role == .user ? String(localized: "your message") : "Alma"): \(reply.excerpt)")
         .accessibilityHint(listed ? "Shows the original message" : "")
+    }
+}
+
+/// Branch: a new chat holding the conversation up to this message.
+struct BranchMenuItem: View {
+    let thread: ThreadModel
+    let message: ChatMessage
+    var body: some View {
+        if !message.isOptimistic {
+            Button {
+                Task { await thread.branch(at: message.id) }
+            } label: { Label("Branch", systemImage: "arrow.triangle.branch") }
+        }
     }
 }
 
