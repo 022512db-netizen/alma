@@ -2924,6 +2924,8 @@ private fun AgentComposer(
                                     agentChat.assume(effort = level)
                                 })
                             }
+                            add(MenuItem.Divider)
+                            add(MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") })
                             if (!settings.known) {
                                 add(MenuItem.Divider)
                                 add(MenuItem("Update Alma on the computer to see which is in use", enabled = false))
@@ -2943,6 +2945,28 @@ private fun AgentComposer(
                         ),
                         onDismiss = { typingModel = false },
                         field = AlertField("Model ID", typedModel, { typedModel = it }, autocap = false),
+                    )
+                }
+            }
+            val quick = AgentCommand.builtIn(pane.agent).map { it.name }.filter { it == "model" || it == "compact" }
+            if (pane.agent != "claude" && quick.isNotEmpty()) {
+                // Another agent's own /model (its picker shows as its
+                // question) and /compact, a tap away (Discord: -。-).
+                Box {
+                    Box(
+                        Modifier.size(40.dp).composerGlass(CircleShape)
+                            .pressable { settingsMenu = true }
+                            .semantics { contentDescription = "Model and context" },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym("brain", IosFont.body.medium, Theme.Text.primary) }
+                    IosMenu(
+                        settingsMenu,
+                        { settingsMenu = false },
+                        buildList {
+                            if ("model" in quick) add(MenuItem("Switch model…", "cpu") { pick("/model") })
+                            if ("compact" in quick) add(MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") })
+                        },
+                        alignment = Alignment.BottomStart,
                     )
                 }
             }

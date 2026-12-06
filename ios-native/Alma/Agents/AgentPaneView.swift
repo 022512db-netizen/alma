@@ -3274,6 +3274,8 @@ private struct AgentComposer: View {
                 .accessibilityLabel("Attach")
                 if pane.agent == "claude", let chat {
                     settingsMenu(chat.settings)
+                } else if !quickCommands.isEmpty {
+                    quickMenu
                 }
                 if dictation.state != .idle {
                     // Speaking: the words gather here, then go into the
@@ -3733,6 +3735,9 @@ private struct AgentComposer: View {
                     }))
                 }
             }
+            Section {
+                Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
+            }
             if !settings.known {
                 Section { Text("Update Alma on the computer to see which is in use") }
             }
@@ -3760,6 +3765,36 @@ private struct AgentComposer: View {
         }
         .accessibilityLabel("Model and effort")
         .accessibilityValue(settings.modelName ?? "")
+    }
+
+    /// The agent's own /model and /compact, when it has them: what the
+    /// brain menu holds for an agent other than Claude Code (Discord: -。-).
+    private var quickCommands: [String] {
+        let names = Set(AgentCommand.builtIn(pane.agent).map(\.name))
+        return ["model", "compact"].filter(names.contains)
+    }
+
+    /// Switch model (the agent's own picker, which shows as its question)
+    /// and Compact context, a tap away.
+    private var quickMenu: some View {
+        Menu {
+            if quickCommands.contains("model") {
+                Button("Switch model…", systemImage: "cpu") { pick("/model") }
+            }
+            if quickCommands.contains("compact") {
+                Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
+            }
+        } label: {
+            Image(systemName: "brain")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
+                .contentShape(Circle())
+        }
+        .menuOrder(.fixed)
+        .floatingChrome(Circle())
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Model and context")
     }
 
     /// Sends a command without touching what is being typed.
