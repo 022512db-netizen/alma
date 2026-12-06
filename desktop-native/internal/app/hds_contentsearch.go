@@ -70,6 +70,18 @@ func (a *App) hdsContentHits(sel hdsSel, q string) map[string]string {
 	return h.byPane
 }
 
+// hdsContentSearching reports whether a content search for q on sel's host is
+// still debouncing or in flight — preventing a vacuous "No matching chats"
+// empty state before the computer has answered.
+func (a *App) hdsContentSearching(sel hdsSel, q string) bool {
+	if sel.Store == nil || sel.Host == nil || len([]rune(q)) < 2 {
+		return false
+	}
+	key := sel.Host.ID + "\x00" + q
+	h := &a.hds.hits
+	return h.want == key && h.got != key
+}
+
 // hdsAskHits is GET /api/herdr/search: empty when the computer is too old
 // to search the chats, or doesn't answer.
 func hdsAskHits(ctx context.Context, be *herdr.Backend, q string) map[string]string {

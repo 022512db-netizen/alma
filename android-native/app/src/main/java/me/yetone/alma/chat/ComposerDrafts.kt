@@ -19,6 +19,12 @@ object ComposerDrafts {
     /** The draft in wire form (`@label` references materialized). */
     fun load(pairingId: String?, threadId: String): String? = all(pairingId)[threadId]
 
+    /** Whether [threadId] holds a non-empty unsent draft (information scent). */
+    fun hasDraft(pairingId: String?, threadId: String): Boolean = !load(pairingId, threadId).isNullOrBlank()
+
+    fun draftThreadIds(pairingId: String?): Set<String> =
+        all(pairingId).filterValues { it.isNotBlank() }.keys
+
     fun save(pairingId: String?, threadId: String, text: String) {
         val all = all(pairingId).toMutableMap()
         if (text.trim().isEmpty()) {

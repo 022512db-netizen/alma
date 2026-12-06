@@ -45,6 +45,12 @@ struct ChatView: View {
     private func setTail(_ index: Int) { tailMark = (model.threadId, index - model.prependedCount) }
     /// The row a reply's quote jumped to, lit up for a moment.
     @State private var flashedRow: String?
+    /// Impact-frame landing token per jumped-to row (quote, turn rail, search).
+    @State private var impactRow: String?
+    @State private var impactToken: Int = 0
+    /// Information scent: new non-user messages arrived while scrolled away
+    /// from the bottom.
+    @State private var unseenBelow: Int = 0
     /// The row a cite jumped to, and its passage marked in it for a moment.
     @State private var markedRow: String?
     @State private var citeMark: CiteMark?
@@ -760,21 +766,16 @@ struct ChatView: View {
     @ViewBuilder
     private func toEndButton(inBand: Bool) -> some View {
         if !follow, inBand != Self.composerInBar {
+            let showCount = !model.isGenerating && unseenBelow > 0
+            let labelText = model.isGenerating ? "Follow live reply" : showCount ? "Jump to \(unseenBelow) new" : "Scroll to bottom"
             Button {
                 Haptics.selection()
                 pinToBubble = false
+                unseenBelow = 0
                 withAnimation(Motion.snappy) { follow = true }
                 toEndTick &+= 1
             } label: {
-                // Glass that isn't interactive: interactive glass
-                // takes the touch for its own effect, and the
-                // button under it never heard the tap.
-                Image(systemName: "arrow.down")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.Text.primary)
-                    .frame(width: 36, height: 36)
-                    .floatingChrome(Circle(), interactive: false)
-                    .contentShape(Circle())
+                toEndButtonLabel(showCount: showCount)
             }
             .buttonStyle(.pressable)
             .padding(.trailing, 16)
@@ -782,8 +783,29 @@ struct ChatView: View {
             .padding(.bottom, inBand ? 0 : 8)
             .offset(y: inBand ? -(36 + 8) : 0)
             .transition(.scale(scale: 0.6).combined(with: .opacity))
-            .accessibilityLabel("Scroll to bottom")
+            .accessibilityLabel(labelText)
         }
+    }
+
+    @ViewBuilder
+    private func toEndButtonLabel(showCount: Bool) -> some View {
+        let widened = showCount || model.isGenerating
+        HStack(spacing: 5) {
+            if model.isGenerating {
+                BreathingDot(color: Theme.Text.primary.opacity(0.65), size: 6, breathing: !reduceMotion)
+            }
+            Image(systemName: "arrow.down")
+                .font(.footnote.weight(.semibold))
+            if showCount {
+                Text("\(unseenBelow)")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+            }
+        }
+        .foregroundStyle(Theme.Text.primary)
+        .padding(.horizontal, widened ? 12 : 0)
+        .frame(minWidth: 36, minHeight: 36)
+        .floatingChrome(Capsule(), interactive: false)
+        .contentShape(Capsule())
     }
 
     /// The running turn's capsules (how long it has worked, the subagents
@@ -800,6 +822,18 @@ struct ChatView: View {
     }
 
     var body: some View {
+        chatBody
+            .modifier(UnseenBelowModifier(
+                follow: follow,
+                count: model.messages.count,
+                loaded: model.loaded,
+                lastIsUser: model.messages.last?.role == .user,
+                unseenBelow: $unseenBelow
+            ))
+    }
+
+    @ViewBuilder
+    private var chatBody: some View {
         // Found once per render: both halves below need it, and each lookup
         // walks the whole conversation.
         let split = tailStart
@@ -901,7 +935,7 @@ struct ChatView: View {
                                         .equatable()
                                         .sendRippleRow()
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
-                                        .background { ReplyFlash(on: flashedRow == m.id) }
+                                        .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
                                         .id(r.id)
                                         .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
                                 }
@@ -927,7 +961,7 @@ struct ChatView: View {
                                                 .equatable()
                                                 .sendRippleRow()
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
-                                                .background { ReplyFlash(on: flashedRow == m.id) }
+                                                .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
                                                 .id(r.id)
                                                 .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
                                                 // Not targets of the lazy stack (they share
@@ -1242,8 +1276,10 @@ struct ChatView: View {
                         try? await Task.sleep(for: .milliseconds(350))
                         guard model.jumpRequest == request else { return }
                         if !dragging { withAnimation(glide) { proxy.scrollTo(rowKey(request.messageId), anchor: anchor) } }
-                        // The rail's jump lands without a light: the reader
-                        // picked the message from its card.
+                        // Impact frame: crisp 2-frame quiet monochrome hairline
+                        // lock-in on landing (for both Turn Rail & quote jumps).
+                        impactRow = request.messageId
+                        impactToken &+= 1
                         if request.top { return }
                         // A cite marks its passage in the source (as the
                         // desktop does); a reply, or a passage that can't be
@@ -1709,29 +1745,78 @@ struct ErrorRow: View {
     var delete: (() -> Void)? = nil
     let retry: () -> Void
     @State private var confirmingDelete = false
+    @State private var detailsOpen = false
+    @State private var copied = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
-            Spacer()
-            HStack(spacing: 18) {
-                if let edit {
-                    Button {
-                        Haptics.selection()
-                        edit()
-                    } label: { Image(systemName: "pencil") }
-                    .accessibilityLabel("Edit")
+        let split = ErrorDisclosure.split(text)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(split.headline).font(.subheadline).foregroundStyle(.secondary)
+                    if let detail = split.detail {
+                        HStack(spacing: 12) {
+                            Button {
+                                Haptics.selection()
+                                withAnimation(Motion.snappy) { detailsOpen.toggle() }
+                            } label: {
+                                Text(detailsOpen ? "Hide details" : "Details")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Theme.Text.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            if detailsOpen {
+                                Button {
+                                    UIPasteboard.general.string = detail
+                                    Haptics.selection()
+                                    copied = true
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .seconds(1.5))
+                                        copied = false
+                                    }
+                                } label: {
+                                    Text(copied ? "Copied" : "Copy")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(Theme.Text.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
-                if delete != nil {
-                    Button { confirmingDelete = true } label: { Image(systemName: "trash") }
-                        .foregroundStyle(Theme.Text.destructive)
-                        .accessibilityLabel("Delete")
+                Spacer()
+                HStack(spacing: 18) {
+                    if let edit {
+                        Button {
+                            Haptics.selection()
+                            edit()
+                        } label: { Image(systemName: "pencil") }
+                        .accessibilityLabel("Edit")
+                    }
+                    if delete != nil {
+                        Button { confirmingDelete = true } label: { Image(systemName: "trash") }
+                            .foregroundStyle(Theme.Text.destructive)
+                            .accessibilityLabel("Delete")
+                    }
+                    Button("Retry", action: retry)
                 }
-                Button("Retry", action: retry)
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
             }
-            .font(.subheadline.weight(.semibold))
-            .buttonStyle(.borderless)
+            if detailsOpen, let detail = split.detail {
+                Text(detail)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Theme.Text.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Theme.Text.primary.opacity(0.1), lineWidth: 0.5)
+                    )
+            }
         }
         .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -1846,14 +1931,38 @@ extension ChatView {
 /// fade only, so Reduce Motion keeps it.
 struct ReplyFlash: View {
     let on: Bool
+    var impactToken: Int = 0
     var body: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(Theme.accent.opacity(0.14))
-            .padding(.horizontal, 6)
-            .padding(.vertical, -4)
-            .opacity(on ? 1 : 0)
-            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.16 : 0.28), value: on)
-            .allowsHitTesting(false)
+        ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Theme.accent.opacity(0.14))
+                .padding(.horizontal, 6)
+                .padding(.vertical, -4)
+                .opacity(on ? 1 : 0)
+                .animation(.timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.16 : 0.28), value: on)
+            ImpactFrame(token: impactToken)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct UnseenBelowModifier: ViewModifier {
+    let follow: Bool
+    let count: Int
+    let loaded: Bool
+    let lastIsUser: Bool
+    @Binding var unseenBelow: Int
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: follow) { _, now in
+                if now { unseenBelow = 0 }
+            }
+            .onChange(of: count) { oldCount, newCount in
+                if newCount > oldCount, !follow, loaded, !lastIsUser {
+                    unseenBelow += (newCount - oldCount)
+                }
+            }
     }
 }
 

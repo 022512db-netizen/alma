@@ -129,7 +129,7 @@ class Dictation {
             if (!authorized()) return
             val engine = DictationEngine.current
             if (engine !in setOf(DictationEngine.SenseVoice, DictationEngine.FireRed, DictationEngine.Streaming)) return
-            if (!engine.models.all { it.isInstalled }) return
+            if (engine.models.isEmpty() || !engine.models.all { it.isInstalled }) return
             Thread({
                 runCatching {
                     when (engine) {

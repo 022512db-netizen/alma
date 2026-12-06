@@ -45,19 +45,23 @@ type threadState struct {
 	rowKeys   []any                   // the list's row keys (rowKey) ...
 	rowKeysOf *api.ThreadWithMessages // ... worked out for this data
 
-	entryFence  int64
-	lastApplied *int64
-	loading     bool
-	fetching    int  // thread fetches in flight
-	stale       bool // refetchLive: changed while off screen; read again when drawn
-	slow        bool // the loading watchdog has fired: say it is still loading
-	gaveUp      bool // the watchdog stopped: say so, with Retry
-	err         string
-	lastError   string
-	lastErrKey  string // the provider whose key the last error refused (a1_main.go)
-	list        ui.ListState
-	usedAt      int64
-	lt          ltWindow // lt_window.go: how much of a long thread is held
+	entryFence        int64
+	lastApplied       *int64
+	loading           bool
+	fetching          int  // thread fetches in flight
+	stale             bool // refetchLive: changed while off screen; read again when drawn
+	slow              bool // the loading watchdog has fired: say it is still loading
+	gaveUp            bool // the watchdog stopped: say so, with Retry
+	err               string
+	lastError         string
+	lastErrKey        string // the provider whose key the last error refused (a1_main.go)
+	errDetailOpen     bool   // progressive disclosure for raw error payloads (a1_main.go)
+	unseenBelow       int    // information scent: new messages arrived while scrolled away from bottom
+	lastStreamAt      time.Time
+	lastLivenessProbe time.Time
+	list              ui.ListState
+	usedAt            int64
+	lt                ltWindow // lt_window.go: how much of a long thread is held
 }
 
 // App is the whole UI state.
@@ -83,18 +87,23 @@ type App struct {
 	bkOverdue  atomic.Bool // the backend's deadline passed (bk_wait.go)
 	connected  bool
 
-	threads      []api.Thread
-	threadsReady bool
-	generating   map[string]bool
+	threads          []api.Thread
+	threadsReady     bool
+	threadsFetchSeq  atomic.Uint64
+	modelsFetchSeq   atomic.Uint64
+	settingsFetchSeq atomic.Uint64
+	generating       map[string]bool
 	// genSnapSeen: a generating_snapshot came in on this connection, so the
 	// live socket owns a.generating and a list fetch's isGenerating (a
 	// database flag, behind the socket) may not put a finished chat back
 	// under Running (Discord: ndemonctur).
-	genSnapSeen bool
+	genSnapSeen  bool
 	titleShown   string                   // the window's title as last set (ux22_title.go)
 	awakeRelease func()                   // the hold on idle sleep while replies run (ux22_awake.go)
 	ux1Stops     map[string]*ux1StopState // a Stop in flight per thread (ux1_stop.go)
+	ux1TurnEnd   map[string]time.Time     // natural turn-end coyote guard per thread (ux1_stop.go)
 	ux1TypedAt   time.Time                // the composer's last edit (ux1_keys.go)
+	sbSubCoyote  subCoyoteState           // context submenu safe-triangle coyote state (ux_principles.go)
 	unread       map[string]bool
 	states       map[string]*threadState
 
@@ -392,9 +401,15 @@ func (a *App) fetchThreads() {
 	if c == nil {
 		return
 	}
+	seq := a.threadsFetchSeq.Add(1)
 	go func() {
 		ts, err := c.Threads(a.ctx, false)
 		a.update(func() {
+			// Linearizability: drop stale responses from an earlier fetch or a
+			// replaced client (e.g. switched computer / reconnected sidecar).
+			if a.client != c || a.threadsFetchSeq.Load() != seq {
+				return
+			}
 			if err != nil {
 				a.showError("Couldn't load chats: " + err.Error())
 				return
@@ -420,19 +435,32 @@ func (a *App) fetchThreads() {
 }
 
 func (a *App) loadModels(c *api.Client) {
+	seq := a.modelsFetchSeq.Add(1)
 	ms, err := c.Models(a.ctx)
 	if err != nil {
 		log.Printf("models: %v", err)
 		return
 	}
-	a.update(func() { a.models = ms; a.modelsGen++ })
+	a.update(func() {
+		if a.client != nil && a.client != c || a.modelsFetchSeq.Load() != seq {
+			return
+		}
+		a.models = ms
+		a.modelsGen++
+	})
 }
 
 func (a *App) loadSettings(c *api.Client) {
+	seq := a.settingsFetchSeq.Add(1)
 	s, err := c.Settings(a.ctx)
 	if err != nil {
 		log.Printf("settings: %v", err)
-		a.update(a.frRevealSettingsFailed) // fr_reveal.go: loadOnboardingState catch
+		a.update(func() {
+			if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
+				return
+			}
+			a.frRevealSettingsFailed() // fr_reveal.go: loadOnboardingState catch
+		})
 		return
 	}
 	var chat struct {
@@ -464,6 +492,9 @@ func (a *App) loadSettings(c *api.Client) {
 	tm, tmErr := c.ToolModel(a.ctx)
 	w7NormalizeTree(tree) // w7_misc.go: applyDefaultsAndNormalize's fixes
 	a.update(func() {
+		if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
+			return
+		}
 		a.settingsTree = tree
 		herdrApplySkipPerms(tree) // herdr_skipperms.go
 		// gb1_analytics.go: analyticsEnabled opt-in/out

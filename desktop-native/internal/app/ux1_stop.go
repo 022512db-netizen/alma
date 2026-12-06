@@ -14,8 +14,40 @@ type ux1StopState struct{ at, ended time.Time }
 var (
 	ux1StopPatience = 10 * time.Second
 	ux1StopGuard    = 500 * time.Millisecond
+	ux1NaturalGuard = 350 * time.Millisecond
 	ux1Now          = time.Now
 )
+
+// ux1TurnEnded records a natural turn completion so a pointer click already
+// moving toward the Stop button doesn't fire the newly-morphed Send button
+// (coyote time on morphing controls; keyboard Enter is unaffected).
+func (a *App) ux1TurnEnded(threadID string) {
+	if threadID == "" {
+		return
+	}
+	if a.ux1TurnEnd == nil {
+		a.ux1TurnEnd = map[string]time.Time{}
+	}
+	a.ux1TurnEnd[threadID] = ux1Now()
+	time.AfterFunc(ux1NaturalGuard+10*time.Millisecond, func() { a.update(func() {}) })
+}
+
+// ux1PointerGuard reports whether threadID's morphing Stop→Send button is
+// within the post-turn-end coyote window.
+func (a *App) ux1PointerGuard(threadID string) bool {
+	if threadID == "" || a.generating[threadID] {
+		return false
+	}
+	at, ok := a.ux1TurnEnd[threadID]
+	if !ok {
+		return false
+	}
+	if ux1Now().Sub(at) < ux1NaturalGuard {
+		return true
+	}
+	delete(a.ux1TurnEnd, threadID)
+	return false
+}
 
 func (a *App) ux1Stop(threadID string) {
 	if threadID == "" || a.ux1Stopping(threadID) {

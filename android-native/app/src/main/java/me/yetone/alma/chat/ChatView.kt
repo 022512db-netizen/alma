@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
@@ -36,11 +37,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -71,6 +75,7 @@ import me.yetone.alma.lead.LeadPoll
 import me.yetone.alma.lead.leadBannersRoom
 import me.yetone.alma.lead.leadOpen
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.ErrorDisclosure
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
@@ -388,8 +393,21 @@ fun ChatView(
         }
     }
 
-    // A reply quote's tap: bring the quoted message into view, then light it up.
+    // A reply quote's or Turn Rail's jump: bring the target message into view
+    // and lock the eye onto it with a quiet monochrome impact frame.
     var flash by remember { mutableStateOf<ThreadModel.JumpRequest?>(null) }
+    var impact by remember { mutableStateOf<ThreadModel.JumpRequest?>(null) }
+    // Information scent: new non-user messages arrived while scrolled away from bottom.
+    var unseenBelow by remember(model.threadId) { mutableStateOf(0) }
+    var seenMsgCount by remember(model.threadId) { mutableStateOf(messages.size) }
+    LaunchedEffect(follow) { if (follow) unseenBelow = 0 }
+    LaunchedEffect(messages.size) {
+        val n = messages.size
+        if (n > seenMsgCount && !follow && model.loaded && messages.lastOrNull()?.role != MessageRole.User) {
+            unseenBelow += (n - seenMsgCount)
+        }
+        seenMsgCount = n
+    }
     val jumpTopPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp) + 24.dp).roundToPx() }
     LaunchedEffect(model.jumpRequest) {
         val req = model.jumpRequest ?: return@LaunchedEffect
@@ -399,6 +417,7 @@ fun ChatView(
         else if (tail.any { it.id == req.messageId }) listState.animateScrollToItem(tailIndex, (memo.tailOffsets[req.messageId] ?: 0) - topPx)
         else return@LaunchedEffect
         follow = false
+        impact = req
         if (req.flash) flash = req
     }
 
@@ -759,7 +778,11 @@ fun ChatView(
                 ) {
                     items(head.size, key = { rowKeys[it] }) { i ->
                         val m = head[i]
-                        Box(Modifier.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
+                        Box(
+                            Modifier
+                                .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
+                                .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
+                        ) {
                             MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
                         }
                     }
@@ -787,9 +810,13 @@ fun ChatView(
                                 val lastId = messages.lastOrNull()?.id
                                 tail.forEachIndexed { i, m ->
                                     key(rowKeys[tailIndex + i]) {
-                                        Box(Modifier.onGloballyPositioned { c ->
-                                            memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
-                                        }.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
+                                        Box(
+                                            Modifier.onGloballyPositioned { c ->
+                                                memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
+                                            }
+                                                .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
+                                                .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
+                                        ) {
                                             MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
                                         }
                                     }
@@ -885,18 +912,29 @@ fun ChatView(
                 else scope.launch { model.reveal(id, pages = 40, flash = false) }
             }
 
-            // The jump-to-bottom arrow, while the reader is away from the end.
+            // The jump-to-bottom pill, while the reader is away from the end.
+            val reduceMotion = LocalReduceMotion.current || plainEffects
             AnimatedVisibility(
                 !follow,
                 Modifier.align(Alignment.BottomEnd).padding(bottom = bottomPad).padding(end = 16.dp, bottom = 8.dp),
                 enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
                 exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
             ) {
-                Box(
-                    Modifier.size(36.dp).floatingChrome(CircleShape)
+                val showCount = !model.isGenerating && unseenBelow > 0
+                val widened = showCount || model.isGenerating
+                val desc = when {
+                    model.isGenerating -> "Follow live reply"
+                    showCount -> "Jump to $unseenBelow new"
+                    else -> "Scroll to bottom"
+                }
+                Row(
+                    Modifier
+                        .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                        .floatingChrome(CircleShape)
                         .pressable {
                             Haptics.selection()
                             pinToBubble = false
+                            unseenBelow = 0
                             follow = true
                             scope.launch {
                                 listState.animateScrollToItem(bottomIndex)
@@ -907,9 +945,19 @@ fun ChatView(
                                 if (follow && !dragging) listState.scrollToItem(bottomIndex)
                             }
                         }
-                        .semantics { contentDescription = "Scroll to bottom" },
-                    contentAlignment = Alignment.Center,
-                ) { Sym("arrow.down", IosFont.footnote.semibold, Theme.Text.primary) }
+                        .padding(horizontal = if (widened) 12.dp else 0.dp)
+                        .semantics { contentDescription = desc },
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (model.isGenerating) {
+                        BreathingDot(Theme.Text.primary.copy(alpha = 0.65f), 6.dp, breathing = !reduceMotion)
+                    }
+                    Sym("arrow.down", IosFont.footnote.semibold, Theme.Text.primary)
+                    if (showCount) {
+                        T("$unseenBelow", IosFont.caption.semibold.monospaced, Theme.Text.primary, maxLines = 1)
+                    }
+                }
             }
 
             // The live pictures, over the reading area.
@@ -1154,25 +1202,79 @@ fun ThinkingIndicator(modifier: Modifier = Modifier) {
 @Composable
 fun ErrorRow(text: String, edit: (() -> Unit)? = null, delete: (() -> Unit)? = null, retry: () -> Unit) {
     var confirmingDelete by remember { mutableStateOf(false) }
-    Row(
+    var detailsOpen by remember(text) { mutableStateOf(false) }
+    var copied by remember(text) { mutableStateOf(false) }
+    val split = remember(text) { ErrorDisclosure.split(text) }
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    Column(
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
             .clip(RoundedCornerShape(12.dp)).background(Theme.Surface.code).padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Top,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Sym("exclamationmark.circle", tint = Theme.Text.destructive)
-        T(text, IosFont.subheadline, Sys.secondaryLabel, Modifier.weight(1f))
-        // An unsent message: back into the composer, or dropped.
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (edit != null) {
-                Sym("pencil", tint = Theme.accent, contentDescription = "Edit",
-                    modifier = Modifier.pressable { Haptics.selection(); edit() })
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Sym("exclamationmark.circle", tint = Theme.Text.destructive)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                T(split.headline, IosFont.subheadline, Sys.secondaryLabel)
+                split.detail?.let { detail ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        T(
+                            if (detailsOpen) "Hide details" else "Details",
+                            IosFont.caption.medium,
+                            Theme.Text.secondary,
+                            Modifier.pressable {
+                                Haptics.selection()
+                                detailsOpen = !detailsOpen
+                            },
+                        )
+                        if (detailsOpen) {
+                            T(
+                                if (copied) "Copied" else "Copy",
+                                IosFont.caption.medium,
+                                Theme.Text.secondary,
+                                Modifier.pressable {
+                                    clipboard.setText(AnnotatedString(detail))
+                                    Haptics.selection()
+                                    copied = true
+                                    scope.launch {
+                                        delay(1500)
+                                        copied = false
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
             }
-            if (delete != null) {
-                Sym("trash", tint = Theme.Text.destructive, contentDescription = "Delete",
-                    modifier = Modifier.pressable { confirmingDelete = true })
+            // An unsent message: back into the composer, or dropped.
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (edit != null) {
+                    Sym("pencil", tint = Theme.accent, contentDescription = "Edit",
+                        modifier = Modifier.pressable { Haptics.selection(); edit() })
+                }
+                if (delete != null) {
+                    Sym("trash", tint = Theme.Text.destructive, contentDescription = "Delete",
+                        modifier = Modifier.pressable { confirmingDelete = true })
+                }
+                T("Retry", IosFont.subheadline.semibold, Theme.accent, Modifier.pressable { retry() })
             }
-            T("Retry", IosFont.subheadline.semibold, Theme.accent, Modifier.pressable { retry() })
+        }
+        if (detailsOpen && split.detail != null) {
+            val detailShape = RoundedCornerShape(8.dp)
+            T(
+                split.detail,
+                IosFont.caption.copy(fontFamily = FontFamily.Monospace),
+                Theme.Text.secondary,
+                Modifier.fillMaxWidth()
+                    .clip(detailShape)
+                    .background(Theme.Text.primary.copy(alpha = 0.04f))
+                    .border(0.5.dp, Theme.Text.primary.copy(alpha = 0.1f), detailShape)
+                    .padding(8.dp),
+            )
         }
     }
     if (confirmingDelete && delete != null) {

@@ -46,9 +46,24 @@ final class ThreadModel {
         didSet {
             guard isGenerating != oldValue else { return }
             generatingChangedAt = Date()
-            if isGenerating { generatingSince = generatingChangedAt }
+            if isGenerating {
+                generatingSince = generatingChangedAt
+                armStreamLivenessWatchdog()
+            } else {
+                streamLivenessTask?.cancel()
+                streamLivenessTask = nil
+                stopReconcileTask?.cancel()
+                stopReconcileTask = nil
+            }
         }
     }
+    /// Liveness: if a generating turn sees no WS activity for 25s (e.g. missed
+    /// `thread_generating:false`), trigger one quiet reconciliation fetch.
+    @ObservationIgnored private var lastStreamActivityAt = Date.distantPast
+    @ObservationIgnored private var streamLivenessTask: Task<Void, Never>?
+    @ObservationIgnored private var stopReconcileTask: Task<Void, Never>?
+    static let streamStallSeconds: TimeInterval = 25
+    static let stopReconcileSeconds: TimeInterval = 4
     /// When the flag last changed: a fetch requested before that is older
     /// news than what the page already knows.
     private var generatingChangedAt: Date?
@@ -1164,6 +1179,34 @@ final class ThreadModel {
         // waits behind it stays until you send it.
         if !queued.isEmpty { holdQueue = true }
         try? await socket.stopGeneration(threadId: threadId)
+        // Liveness: if the stop frame was lost or the server was already idle,
+        // reconcile after 4s so the Stop spinner can never wedge permanently.
+        stopReconcileTask?.cancel()
+        stopReconcileTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.stopReconcileSeconds))
+            guard !Task.isCancelled, let self, self.isGenerating else { return }
+            self.load()
+        }
+    }
+
+    private func noteStreamActivity() {
+        lastStreamActivityAt = Date()
+    }
+
+    private func armStreamLivenessWatchdog() {
+        lastStreamActivityAt = Date()
+        streamLivenessTask?.cancel()
+        streamLivenessTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.streamStallSeconds))
+                guard !Task.isCancelled, let self, self.isGenerating else { return }
+                let silent = Date().timeIntervalSince(self.lastStreamActivityAt)
+                if silent >= Self.streamStallSeconds {
+                    self.lastStreamActivityAt = Date()
+                    self.load()
+                }
+            }
+        }
     }
 
     // MARK: Queue
@@ -1256,6 +1299,7 @@ final class ThreadModel {
             let on = e.data["isGenerating"]?.bool ?? false
             let reason = e.data["reason"]?.string
             isGenerating = on
+            if on { noteStreamActivity() }
             if !on && reason != "reset" {
                 for id in accumulators.keys { finalizeStreaming(id) }
                 turnEndTick &+= 1
@@ -1263,6 +1307,7 @@ final class ThreadModel {
                 drainQueue()
             }
         case "message_added":
+            noteStreamActivity()
             guard let m = ChatMessage(e.data) else {
                 Log.chat.error("message_added without a usable payload: \((e.data.object?.keys.sorted() ?? []).joined(separator: ","))")
                 break
@@ -1278,6 +1323,7 @@ final class ThreadModel {
                 replace(acc.message)
             }
         case "message_delta":
+            noteStreamActivity()
             guard let id = e.data["messageId"]?.string else { break }
             let deltas = (e.data["deltas"]?.array ?? []).compactMap(MessageDelta.init)
             guard !deltas.isEmpty else { break }

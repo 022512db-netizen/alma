@@ -19,7 +19,9 @@ struct ApprovalCards: View {
 struct ApprovalCard: View {
     let request: PendingApproval
     @AppEnvironment private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sending = false
+    @State private var chosenAction: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -50,10 +52,13 @@ struct ApprovalCard: View {
             Button {
                 guard !sending else { return }
                 sending = true
-                Haptics.impact(.light)
+                chosenAction = "allow_all"
+                Haptics.impact(.rigid)
                 Task {
+                    await Hitstop.commit(reduceMotion: reduceMotion)
                     await app.approveAllTools(request)
                     sending = false
+                    chosenAction = nil
                 }
             } label: {
                 Text("Run every tool without asking from now on")
@@ -67,17 +72,24 @@ struct ApprovalCard: View {
         }
         .padding(14)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.orange.opacity(0.35), lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(chosenAction != nil ? Theme.Text.primary.opacity(0.28) : Color.orange.opacity(0.35), lineWidth: 1)
+        )
     }
 
     private func button(_ title: LocalizedStringKey, action: String, filled: Bool) -> some View {
-        Button {
+        let picked = chosenAction == action
+        return Button {
             guard !sending else { return }
             sending = true
-            Haptics.impact(.light)
+            chosenAction = action
+            Haptics.impact(filled ? .rigid : .light)
             Task {
+                await Hitstop.commit(reduceMotion: reduceMotion)
                 await app.answerApproval(request, action: action)
                 sending = false
+                chosenAction = nil
             }
         } label: {
             Text(title)
@@ -87,7 +99,8 @@ struct ApprovalCard: View {
                 .foregroundStyle(filled ? Theme.Surface.background : Theme.Text.primary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 38)
-                .background(filled ? AnyShapeStyle(Theme.Text.primary) : AnyShapeStyle(Theme.Text.primary.opacity(0.08)), in: Capsule())
+                .background(filled ? AnyShapeStyle(Theme.Text.primary) : AnyShapeStyle(Theme.Text.primary.opacity(picked ? 0.18 : 0.08)), in: Capsule())
+                .scaleEffect(picked && !reduceMotion ? 0.96 : 1)
                 .contentShape(Capsule())
         }
         .buttonStyle(.pressable)

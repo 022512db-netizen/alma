@@ -14,6 +14,20 @@ enum ComposerDrafts {
         (defaults.dictionary(forKey: MacScope.key(base, mac)) as? [String: String])?[threadId]
     }
 
+    /// Whether `threadId` currently holds a non-empty unsent draft (information
+    /// scent on thread list rows, matching Desktop's `sbDraftPen`).
+    static func hasDraft(_ threadId: String, mac: String?, defaults: UserDefaults = .standard) -> Bool {
+        guard let raw = load(threadId, mac: mac, defaults: defaults) else { return false }
+        return !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func draftThreadIds(mac: String?, defaults: UserDefaults = .standard) -> Set<String> {
+        guard let dict = defaults.dictionary(forKey: MacScope.key(base, mac)) as? [String: String] else { return [] }
+        return Set(dict.compactMap { k, v in
+            v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : k
+        })
+    }
+
     static func save(_ threadId: String, _ text: String, mac: String?, defaults d: UserDefaults = .standard) {
         let key = MacScope.key(base, mac)
         var all = (d.dictionary(forKey: key) as? [String: String]) ?? [:]

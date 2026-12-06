@@ -828,7 +828,7 @@ final class BubbleFilmView: UIView {
         onPop?()
         report()
         save()
-        if !refilling, bubbles.allSatisfy(\.popped) {
+        if !refilling, !bubbles.isEmpty, bubbles.allSatisfy(\.popped) {
             refilling = true
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(650))

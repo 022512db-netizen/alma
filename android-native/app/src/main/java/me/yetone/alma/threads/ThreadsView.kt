@@ -603,10 +603,25 @@ fun ThreadsView(app: AppModel) {
                             when {
                                 !app.threadsLoaded && app.threads.isEmpty() -> items(6) { ThreadRowSkeleton() }
                                 filtered.isEmpty() -> item {
+                                    // Vacuously true guard: distinguish truly empty workspace
+                                    // ("No chats yet") from an active filter hiding chats.
+                                    val filteredEmpty = query.isEmpty() && app.threads.isNotEmpty()
                                     ContentUnavailable(
-                                        if (query.isEmpty()) "No chats yet" else "No results",
-                                        if (query.isEmpty()) "bubble.left.and.text.bubble.right" else "magnifyingglass",
-                                        if (query.isEmpty()) "Start one below." else "Try another search.",
+                                        when {
+                                            query.isNotEmpty() -> "No results"
+                                            filteredEmpty -> "No chats here"
+                                            else -> "No chats yet"
+                                        },
+                                        when {
+                                            query.isNotEmpty() -> "magnifyingglass"
+                                            filteredEmpty -> "line.3.horizontal.decrease.circle"
+                                            else -> "bubble.left.and.text.bubble.right"
+                                        },
+                                        when {
+                                            query.isNotEmpty() -> "Try another search."
+                                            filteredEmpty -> "Clear or switch the filter to see other chats."
+                                            else -> "Start one below."
+                                        },
                                         Modifier.padding(top = 120.dp),
                                     )
                                 }
@@ -1228,7 +1243,9 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
                     separator = false,
                     contentPadding = PaddingValues(start = start, end = gutter, top = 9.dp, bottom = 9.dp),
                 ) {
-                    Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id], unread) }
+                    Box(Modifier.weight(1f)) {
+                        ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id))
+                    }
                     if (!sidebar) {
                         Spacer(Modifier.width(12.dp))
                         DisclosureChevron()
@@ -1246,7 +1263,9 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
         ), anchor, previewBackground = if (inCard) Theme.Surface.card else Theme.Surface.background) {
             // The row itself, drawn again on its own background.
             Row(Modifier.fillMaxSize().padding(start = start, end = gutter), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { ThreadRow(t, project, app.pendingFavorites[t.id], unread) }
+                Box(Modifier.weight(1f)) {
+                    ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id))
+                }
                 Spacer(Modifier.width(12.dp))
                 DisclosureChevron()
             }
@@ -1279,10 +1298,10 @@ private val RowTitleUnread = IosFont.body.semibold.pitch((17 * 1.193f).sp)
 private val RowSubtitle = IosFont.subheadline.pitch((15 * 1.193f).sp)
 
 @Composable
-fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null, unread: Boolean = false) {
+fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null, unread: Boolean = false, hasDraft: Boolean = false) {
     // A reply waiting under New Replies: its title bolder, a dot at the end.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { ThreadRowText(thread, project, favoritePending, unread) }
+        Box(Modifier.weight(1f)) { ThreadRowText(thread, project, favoritePending, unread, hasDraft) }
         if (unread) {
             Spacer(Modifier.width(12.dp))
             val label = me.yetone.alma.support.L10n.tr("Unread")
@@ -1292,7 +1311,7 @@ fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Bool
 }
 
 @Composable
-private fun ThreadRowText(thread: ChatThread, project: String?, favoritePending: Boolean?, unread: Boolean) {
+private fun ThreadRowText(thread: ChatThread, project: String?, favoritePending: Boolean?, unread: Boolean, hasDraft: Boolean) {
     // iOS (equal-size shots): a 63.3pt row whatever the script, the subtitle's ink 24pt
     // under the title's. The lines are pitched, not trimmed: a trimmed line takes the
     // fallback font's height, so a Chinese title made its row 1.7pt taller than "New chat".
@@ -1316,6 +1335,13 @@ private fun ThreadRowText(thread: ChatThread, project: String?, favoritePending:
                 T("Working…", RowSubtitle, Theme.accent, maxLines = 1)
             } else {
                 T(relative(thread.updatedAt.toEpochMilli()), RowSubtitle, secondary, maxLines = 1)
+            }
+            if (hasDraft) {
+                T("·", RowSubtitle, secondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Sym("pencil", IosFont.caption2, Theme.Text.secondary)
+                    T("Draft", RowSubtitle, Theme.Text.secondary, maxLines = 1)
+                }
             }
         }
     }

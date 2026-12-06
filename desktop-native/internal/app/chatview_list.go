@@ -35,11 +35,24 @@ const (
 type cvScaleKey struct{}
 
 // cvScrollButtonInner is the floating "Follow bottom" button, shown while the
-// list does not follow its end: a 40px frosted circle, hover:scale-110
-// over 200ms, ArrowDown (or the loading orb while generating).
+// list does not follow its end: a 40px frosted circle (widening into a quiet
+// monochrome pill when unseen messages arrived below), hover:scale-110 over
+// 200ms, ArrowDown (or the loading orb while generating).
 func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadState) {
 	label := i18n.T("chat.followBottom", "Follow bottom")
-	b := ui.ButtonBase(c.Key("cv-scroll-bottom")).Size(cvBtnSize, cvBtnSize).Radius(cvBtnSize / 2).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
+	gen := a.generating[ts.id]
+	unseen := ts.unseenBelow
+	if gen {
+		label = i18n.T("chat.followLiveReply", "Follow live reply")
+	} else if unseen > 0 {
+		label = i18n.T("chat.followNewMessages", "Jump to {{count}} new", "count", unseen)
+	}
+	b := ui.ButtonBase(c.Key("cv-scroll-bottom")).Height(cvBtnSize).MinWidth(cvBtnSize).Radius(cvBtnSize / 2).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
+	if !gen && unseen > 0 {
+		b.Padding(0, 12).Gap(5)
+	} else {
+		b.Width(cvBtnSize)
+	}
 	hovered := b.Hovered()
 	fg := p.Foreground.Alpha(0.8)
 	border := p.Border.Alpha(0.6)
@@ -62,14 +75,18 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 		b.TransformOrigin(0.5, 0.5).Scale(sc, sc)
 	}
 	b.Children(func() {
-		if a.generating[ts.id] {
+		if gen {
 			// LoadingOrb: the native spinner stands in for the orb.
 			ui.Spinner(c).FontSize(textBody).TextColor(fg)
 		} else {
 			ui.Icon(c, cviArrowDown).Size(iconSize, iconSize).TextColor(fg)
+			if unseen > 0 {
+				ui.Text(c, itoa(unseen)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(fg)
+			}
 		}
 	})
 	if b.Clicked() {
+		ts.unseenBelow = 0
 		ts.list.FollowEnd = true
 		ts.list.ScrollToEnd()
 	}
@@ -503,6 +520,9 @@ func (a *App) cvScrollToTurn(ts *threadState, i int) {
 	if turns[i].msg >= 0 {
 		tl.jump = nil
 		a.czScrollToRow(ts, turns[i].msg) // behavior 'smooth' (cz_jump.go)
+		if ts.data != nil && turns[i].msg < len(ts.data.Messages) {
+			a.n3aFlashImpact(ts.id, ts.data.Messages[turns[i].msg].ID)
+		}
 		return
 	}
 	if i < len(tl.ids) {
@@ -528,6 +548,7 @@ func (a *App) cvTlJumpTick(c *ui.Context, ts *threadState) {
 	if k := indexOf(msgs, j.id); k >= 0 {
 		tl.jump = nil
 		a.czScrollToRow(ts, k) // cz_jump.go
+		a.n3aFlashImpact(ts.id, j.id)
 		return
 	}
 	switch {

@@ -85,6 +85,43 @@ enum HoldToTalk {
         return inCancelZone(translation) ? .slideCancel : .none
     }
 
+    /// Coyote time for button aims on lift-off: if the holding thumb drifted
+    /// off Cancel or Edit within the last 120ms before touch-up, honor that
+    /// intentional button aim so lift-off jitter cannot accidentally send a
+    /// recording the user meant to cancel or edit.
+    static let aimCoyoteWindow: TimeInterval = 0.12
+
+    struct AimCoyote: Sendable, Equatable {
+        private(set) var latched: Aim = .none
+        private(set) var latchedAt: Date?
+
+        mutating func record(_ aim: Aim, now: Date = Date()) {
+            if aim.onButton {
+                latched = aim
+                latchedAt = now
+            } else if aim == .slideCancel {
+                // Deliberately moved into slide-cancel: clear any edit latch.
+                latched = .none
+                latchedAt = nil
+            }
+        }
+
+        /// Resolve the final aim on release, applying coyote forgiveness when
+        /// touch-up slipped from Cancel/Edit back to `.none` within 120ms.
+        func resolve(_ current: Aim, now: Date = Date()) -> Aim {
+            if current != .none { return current }
+            guard latched.onButton, let at = latchedAt, now.timeIntervalSince(at) <= HoldToTalk.aimCoyoteWindow else {
+                return .none
+            }
+            return latched
+        }
+
+        mutating func reset() {
+            latched = .none
+            latchedAt = nil
+        }
+    }
+
     static func outcome(holding: Bool, heldFor: TimeInterval, aim: Aim) -> Outcome {
         guard holding else { return .tap }
         if aim.cancels { return .cancel }
@@ -128,6 +165,7 @@ struct HoldToTalkZone: View {
     @State private var holdTimer: Task<Void, Never>?
     @State private var began = false
     @State private var lastAim = HoldToTalk.Aim.none
+    @State private var aimCoyote = HoldToTalk.AimCoyote()
 
     var body: some View {
         Color.clear
@@ -162,6 +200,7 @@ struct HoldToTalkZone: View {
                 }
                 guard began else { return }
                 let aim = HoldToTalkTargets.aim(at: value.location, translation: value.translation)
+                aimCoyote.record(aim)
                 if aim != lastAim {
                     lastAim = aim
                     onMove(aim)
@@ -174,7 +213,8 @@ struct HoldToTalkZone: View {
                     reset()
                     return
                 }
-                let aim = began ? HoldToTalkTargets.aim(at: value.location, translation: value.translation) : .none
+                let rawAim = began ? HoldToTalkTargets.aim(at: value.location, translation: value.translation) : .none
+                let aim = began ? aimCoyote.resolve(rawAim) : .none
                 let outcome = HoldToTalk.outcome(holding: began, heldFor: held, aim: aim)
                 reset()
                 onRelease(outcome)
@@ -187,6 +227,7 @@ struct HoldToTalkZone: View {
         pressedAt = nil
         began = false
         lastAim = .none
+        aimCoyote.reset()
     }
 }
 
@@ -236,6 +277,7 @@ struct FocusedFieldHold: UIViewRepresentable {
         private var start = CGPoint.zero
         private var touchedAt = Date()
         private var aim = HoldToTalk.Aim.none
+        private var aimCoyote = HoldToTalk.AimCoyote()
 
         lazy var recognizer: UILongPressGestureRecognizer = {
             let r = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
@@ -272,16 +314,21 @@ struct FocusedFieldHold: UIViewRepresentable {
                 start = r.location(in: nil)
                 touchedAt = Date().addingTimeInterval(-HoldToTalk.focusedHoldAfter)
                 aim = .none
+                aimCoyote.reset()
                 parent?.onBegan()
             case .changed:
                 let now = aimNow(r)
+                aimCoyote.record(now)
                 if now != aim {
                     aim = now
                     parent?.onMove(now)
                 }
             case .ended:
-                parent?.onEnded(HoldToTalk.outcome(holding: true, heldFor: Date().timeIntervalSince(touchedAt), aim: aimNow(r)))
+                let finalAim = aimCoyote.resolve(aimNow(r))
+                aimCoyote.reset()
+                parent?.onEnded(HoldToTalk.outcome(holding: true, heldFor: Date().timeIntervalSince(touchedAt), aim: finalAim))
             case .cancelled:
+                aimCoyote.reset()
                 parent?.onCancelled()
             default:
                 break

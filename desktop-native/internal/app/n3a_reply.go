@@ -43,6 +43,7 @@ type n3aFlash struct {
 	haveY      bool
 	start      time.Time
 	cite       *msgCite // a cite's jump (ct_cite.go): a short pulse, the passage marked
+	impactOnly bool     // turn-rail / turn-nav landing: crisp 2-frame monochrome impact rim only
 }
 
 type n3aMenuKey struct{}
@@ -198,8 +199,21 @@ func (a *App) n3aJump(c *ui.Context, ts *threadState, msgs []api.Message, id str
 	a.n3aS().flash = &n3aFlash{thread: ts.id, id: id, deadline: c.Now().Add(2 * time.Second)}
 }
 
-// n3aFlashRow plays reply-target-flash on the row: primary at 14% held
-// to 35% of 1.6s, then ease-out to transparent, rounded-xl.
+// n3aFlashImpact arms a quiet monochrome 2-frame impact rim when a turn-rail
+// or keyboard turn-nav jump settles on row id.
+func (a *App) n3aFlashImpact(threadID, id string) {
+	if threadID == "" || id == "" {
+		return
+	}
+	a.n3aS().flash = &n3aFlash{
+		thread:     threadID,
+		id:         id,
+		deadline:   time.Now().Add(2500 * time.Millisecond),
+		impactOnly: true,
+	}
+}
+
+// n3aFlashRow plays an impact frame followed by reply-target-flash on the row.
 func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row ui.Element, id string) {
 	s := a.n3aS()
 	f := s.flash
@@ -217,6 +231,7 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 		on := b.H > 0 && b.Y+b.H > 0 && b.Y < wh
 		if on && f.haveY && math.Abs(float64(b.Y-f.lastY)) < 1 {
 			f.start = now
+			a.uxCommitHaptic()
 			if f.cite != nil {
 				ctFocusSource(c, row) // ct_cite.go: screen readers follow the focus there
 			}
@@ -227,6 +242,12 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 		}
 	}
 	t := now.Sub(f.start)
+	if f.impactOnly {
+		if !uxApplyImpactRim(c, p, row, t, 9.75) {
+			s.flash = nil
+		}
+		return
+	}
 	if f.cite != nil {
 		k, done := ctMarkLevel(t)
 		if done {
@@ -235,6 +256,9 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 		}
 		if k > 0 {
 			row.Background(p.Primary.Alpha(.08 * k)).Radius(9.75)
+			if rim, _, ok := uxImpactCurve(t); ok {
+				row.Border(1, p.Foreground.Alpha(rim))
+			}
 		}
 		c.AnimationFrame()
 		return
@@ -251,6 +275,10 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 	}
 	if alpha > 0 {
 		row.Background(p.Primary.Alpha(alpha)).Radius(9.75)
+	}
+	// Impact frame: crisp 2-frame monochrome hairline border at landing.
+	if rim, _, ok := uxImpactCurve(t); ok {
+		row.Border(1, p.Foreground.Alpha(rim))
 	}
 	c.AnimationFrame()
 }

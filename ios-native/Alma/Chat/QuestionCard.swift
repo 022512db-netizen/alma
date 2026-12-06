@@ -31,6 +31,7 @@ struct QuestionCard: View {
 struct PendingQuestionCard: View {
     let request: PendingQuestion
     @AppEnvironment private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var answers: [QuestionAnswer] = []
     @State private var sending = false
     @FocusState private var focused: Int?
@@ -105,8 +106,9 @@ struct PendingQuestionCard: View {
     private func submit(_ a: [QuestionAnswer]?) {
         guard !sending else { return }
         sending = true
-        Haptics.impact(.light)
+        Haptics.impact(a == nil ? .light : .rigid)
         Task {
+            await Hitstop.commit(reduceMotion: reduceMotion)
             await app.answerQuestion(request, answers: a)
             sending = false
         }

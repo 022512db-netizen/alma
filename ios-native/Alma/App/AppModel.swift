@@ -988,25 +988,43 @@ final class AppModel {
         await listFetches.run(.refresh) { [weak self] k in await self?.fetchList(k) }
     }
 
+    // Linearizability: monotonic sequences + API-instance identity fences so
+    // an older/slower fetch (or one from a previous paired computer) can never
+    // clobber newer settings, models, workspaces, or thread lists.
+    private var settingsFetchSeq: UInt64 = 0
+    private var modelsFetchSeq: UInt64 = 0
+    private var workspacesFetchSeq: UInt64 = 0
+    private var threadsFetchSeq: UInt64 = 0
+
     private func refreshThreadsNow() async {
         guard let api else { return }
+        threadsFetchSeq &+= 1
+        let tSeq = threadsFetchSeq
+        settingsFetchSeq &+= 1
+        let sSeq = settingsFetchSeq
+        workspacesFetchSeq &+= 1
+        let wSeq = workspacesFetchSeq
         async let w = api.workspaces()
         async let s = api.settings()
         async let l = api.threadLabels()
         let t = try? await api.threads()
-        if let t { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
-        if let w = try? await w { workspaces = w }
-        if let l = try? await l { threadLabels = l }
-        if t != nil {
+        guard self.api === api else { return }
+        if let t, threadsFetchSeq == tSeq { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
+        if let w = try? await w, self.api === api, workspacesFetchSeq == wSeq { workspaces = w }
+        if let l = try? await l, self.api === api, threadsFetchSeq == tSeq { threadLabels = l }
+        if t != nil, self.api === api, threadsFetchSeq == tSeq {
             threadCache?.save(threads: threads, workspaces: workspaces)
             loadUnseenReplies()
         }
-        if let s = try? await s { adoptSettings(s) }
+        if let s = try? await s, self.api === api, settingsFetchSeq == sSeq { adoptSettings(s) }
     }
 
     /// Re-read settings alone (e.g. a star added on the Mac since launch).
     func refreshSettings() async {
-        guard let api, let s = try? await api.settings() else { return }
+        guard let api else { return }
+        settingsFetchSeq &+= 1
+        let seq = settingsFetchSeq
+        guard let s = try? await api.settings(), self.api === api, settingsFetchSeq == seq else { return }
         adoptSettings(s)
     }
 
@@ -1014,7 +1032,10 @@ final class AppModel {
     /// provider added or enabled there since (or a list that came back
     /// empty while the Mac was still starting) left nothing to pick.
     func refreshModels() async {
-        guard let api, let m = try? await api.models(), !m.isEmpty else { return }
+        guard let api else { return }
+        modelsFetchSeq &+= 1
+        let seq = modelsFetchSeq
+        guard let m = try? await api.models(), !m.isEmpty, self.api === api, modelsFetchSeq == seq else { return }
         models = m
         if selectedModel == nil || !m.contains(where: { $0.id == selectedModel }) {
             selectedModel = settings.defaultModel ?? m.first?.id
@@ -1022,7 +1043,10 @@ final class AppModel {
     }
 
     func refreshWorkspaces() async {
-        guard let api, let w = try? await api.workspaces() else { return }
+        guard let api else { return }
+        workspacesFetchSeq &+= 1
+        let seq = workspacesFetchSeq
+        guard let w = try? await api.workspaces(), self.api === api, workspacesFetchSeq == seq else { return }
         workspaces = w
     }
 
@@ -1207,10 +1231,23 @@ final class AppModel {
 
     func deleteThread(_ id: String) async {
         guard let api else { return }
+        let previous = threads.first { $0.id == id }
+        let previousModel = threadModels[id]
+        threadsFetchSeq &+= 1
         threads.removeAll { $0.id == id }
         threadModels[id] = nil
-        try? await api.deleteThread(id)
-        deletedTick &+= 1
+        do {
+            try await api.deleteThread(id)
+            deletedTick &+= 1
+        } catch {
+            // Optimistic rollback: if deletion didn't reach the Mac, restore
+            // the row rather than pretending it's gone until next refresh.
+            if self.api === api, let previous, !threads.contains(where: { $0.id == id }) {
+                upsert(previous)
+                if let previousModel { threadModels[id] = previousModel }
+            }
+            Log.app.error("deleteThread failed: \(error.localizedDescription)")
+        }
     }
 
     /// Out of Recently Deleted and back on the list. The Mac broadcasts
@@ -1227,9 +1264,19 @@ final class AppModel {
     func renameThread(_ id: String, to title: String) async {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let api, !name.isEmpty else { return }
+        let oldTitle = threads.first { $0.id == id }?.title
+        threadsFetchSeq &+= 1
         if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = name }
         threadModels[id]?.applyTitle(name)
-        try? await api.updateThread(id, fields: ["title": .string(name), "skipUpdatedAt": .bool(true)])
+        do {
+            try await api.updateThread(id, fields: ["title": .string(name), "skipUpdatedAt": .bool(true)])
+        } catch {
+            if self.api === api, let oldTitle, let i = threads.firstIndex(where: { $0.id == id }), threads[i].title == name {
+                threads[i].title = oldTitle
+                threadModels[id]?.applyTitle(oldTitle)
+            }
+            Log.app.error("renameThread failed: \(error.localizedDescription)")
+        }
     }
 
     /// Switch an existing chat's model. The chat's own model wins over the
@@ -1493,11 +1540,19 @@ final class AppModel {
 
     /// Answer (or skip) a pending question. The row leaves the list at once;
     /// the socket's `resolved` frame is the authoritative confirmation.
+    /// On a transport error (not a 404 / already-answered response), the card
+    /// rolls back into `pendingQuestions` so the agent is never deadlocked.
     func answerQuestion(_ q: PendingQuestion, answers: [QuestionAnswer]?) async {
         guard let api else { return }
         let action = answers == nil ? "decline" : "accept"
         pendingQuestions.removeAll { $0.requestId == q.requestId }
-        if (try? await api.respond(to: q.requestId, action: action, answers: answers)) != true {
+        do {
+            let ok = try await api.respond(to: q.requestId, action: action, answers: answers)
+            if !ok { await refreshPendingQuestions() }
+        } catch {
+            if self.api === api, !pendingQuestions.contains(where: { $0.requestId == q.requestId }) {
+                pendingQuestions.append(q)
+            }
             await refreshPendingQuestions()
         }
     }
@@ -1523,24 +1578,42 @@ final class AppModel {
 
     private func refreshPendingApprovals() async {
         guard let api else { return }
-        if let list = try? await api.pendingApprovals() { pendingApprovals = list }
+        if let list = try? await api.pendingApprovals(), self.api === api { pendingApprovals = list }
     }
 
     /// Allow or deny. The card leaves at once; the socket's `resolved` frame
     /// confirms it, and a request already gone brings the list back in line.
-    /// "Run every tool without asking from now on": turns on the Mac's
-    /// auto-approve, then allows this request. People asked at every step
-    /// of a new chat never found the switch on the Mac (Discord: emmm).
+    /// "Run every tool without asking from now on": commits optimistically at
+    /// once and runs auto-approve + allow concurrently (perceived latency).
     func approveAllTools(_ a: PendingApproval) async {
         guard let api else { return }
-        _ = try? await api.setAutoApproveToolRequests(true)
-        await answerApproval(a, action: "allow_once")
+        pendingApprovals.removeAll { $0.requestId == a.requestId }
+        async let autoTask: Void = { _ = try? await api.setAutoApproveToolRequests(true) }()
+        async let allowTask = { try await api.respond(toApproval: a.requestId, action: "allow_once") }()
+        _ = await autoTask
+        do {
+            let ok = try await allowTask
+            if !ok { await refreshPendingApprovals() }
+        } catch {
+            if self.api === api, !pendingApprovals.contains(where: { $0.requestId == a.requestId }) {
+                pendingApprovals.append(a)
+            }
+            await refreshPendingApprovals()
+        }
     }
 
     func answerApproval(_ a: PendingApproval, action: String) async {
         guard let api else { return }
         pendingApprovals.removeAll { $0.requestId == a.requestId }
-        if (try? await api.respond(toApproval: a.requestId, action: action)) != true {
+        do {
+            let ok = try await api.respond(toApproval: a.requestId, action: action)
+            if !ok { await refreshPendingApprovals() }
+        } catch {
+            // Optimistic rollback: keep the card reachable if the Mac never
+            // heard the decision, preventing a deadlocked tool call.
+            if self.api === api, !pendingApprovals.contains(where: { $0.requestId == a.requestId }) {
+                pendingApprovals.append(a)
+            }
             await refreshPendingApprovals()
         }
     }

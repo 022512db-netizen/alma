@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/ledger"
 )
 
@@ -56,12 +59,14 @@ func (a *App) handleEvent(ev api.Event) {
 		was := a.generating[d.ID]
 		if d.IsGenerating {
 			a.generating[d.ID] = true
+			a.uxNoteStreamActivity(d.ID)
 			if !was {
 				ux50Since[d.ID] = time.Now() // ux50: the hover card's Working for
 			}
 			a.ux26Clear(d.ID) // ux26_failbadge.go
 			if ts := a.states[d.ID]; ts != nil {
 				ts.lastError = ""
+				ts.errDetailOpen = false
 				if ts.data != nil && d.Model != "" && !d.EphemeralModel {
 					next := *ts.data // metadata only: the message array is untouched
 					next.Model = d.Model
@@ -73,6 +78,7 @@ func (a *App) handleEvent(ev api.Event) {
 			delete(ux50Since, d.ID)
 			// A real turn transition (postmortem/012): never on a reset sync.
 			if was && d.Reason != "reset" {
+				a.ux1TurnEnded(d.ID)
 				a.onTurnFinished(d.ID)
 			}
 		}
@@ -270,12 +276,17 @@ func (a *App) onMessage(m api.Message, added bool) {
 		}
 	}
 	a.writeLive(ts, acc.Msg)
+	a.uxNoteStreamActivity(m.ThreadID)
 	if added {
 		a.mpNoteArrival(&acc.Msg) // mp_messages.go: another device's message floats in
+		if acc.Msg.Role() != "user" && !ts.list.AtEnd() {
+			ts.unseenBelow++
+		}
 	}
 }
 
 func (a *App) onDeltas(threadID, messageID string, ds []api.Delta) {
+	a.uxNoteStreamActivity(threadID)
 	ts := a.states[threadID]
 	if ts == nil || ts.ledger.IsTombstoned(messageID) {
 		return
@@ -387,7 +398,9 @@ func (a *App) createAndSend(text string) {
 		if model != "" {
 			body["model"] = model
 		}
-		t, err := c.CreateThread(a.ctx, body)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		t, err := c.CreateThread(ctx, body)
 		a.update(func() {
 			if err != nil {
 				a.showError("Couldn't create chat: " + err.Error())
@@ -473,6 +486,7 @@ func (a *App) sendTo(threadID, text string) {
 	}
 	a.writeLive(ts, opt)
 	ts.lastError = ""
+	ts.errDetailOpen = false
 
 	a.ux30Redirect(threadID) // ux30_redirect.go: a waiting call is declined, the message steers
 	generating := a.generating[threadID]
@@ -496,6 +510,15 @@ func (a *App) sendTo(threadID, text string) {
 	if sock == nil {
 		return
 	}
+	// Perceived latency: enter generating immediately on send (rather than
+	// waiting 200-1500ms for the WS echo), rolling back if the write fails.
+	if !generating {
+		if a.generating == nil {
+			a.generating = map[string]bool{}
+		}
+		a.generating[threadID] = true
+		ts.lastStreamAt = time.Now()
+	}
 	go func() {
 		err := sock.Send(a.ctx, typ, payload)
 		if err != nil {
@@ -503,7 +526,24 @@ func (a *App) sendTo(threadID, text string) {
 				// The bubble never reached the server: removal with proof,
 				// as cmpSend (T3Code #35102).
 				a.removeMessages(ts, []string{oid}, "rollback")
-				a.showToast("Couldn't send: " + err.Error())
+				if !generating {
+					delete(a.generating, threadID)
+				}
+				// Graceful degradation: never drop the user's words on a blip.
+				if threadID != "" && strings.TrimSpace(a.draft[threadID]) == "" {
+					if a.draft == nil {
+						a.draft = map[string]string{}
+					}
+					a.draft[threadID] = text
+				}
+				it := a.pushToast(toastError, i18n.T("chat.sendFailed", "Couldn't send message"), err.Error())
+				it.action = i18n.T("chat.loadRetry", "Retry")
+				it.onAction = func() {
+					if a.draft[threadID] == text {
+						delete(a.draft, threadID)
+					}
+					a.sendTo(threadID, text)
+				}
 			})
 			return
 		}

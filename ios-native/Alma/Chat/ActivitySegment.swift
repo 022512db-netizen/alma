@@ -63,7 +63,7 @@ struct ActivityPhase: Identifiable {
     }
 
     var settled: Bool {
-        parts.allSatisfy { p in
+        !parts.isEmpty && parts.allSatisfy { p in
             if p.kind == .reasoning { return p.state != "streaming" }
             return ["output-available", "output-error", "output-denied"].contains(p.state ?? "")
         }
@@ -146,7 +146,7 @@ struct ActivitySegment: View {
         if let userOpen { return userOpen }
         // Settings → Chat "Auto-collapse reasoning" keeps live thinking
         // folded until it is opened, as on desktop (messages_activity.go).
-        if live, app?.settings.autoCollapseReasoning == true, phases.allSatisfy({ $0.kind == .thinking }) { return false }
+        if live, app?.settings.autoCollapseReasoning == true, !phases.isEmpty, phases.allSatisfy({ $0.kind == .thinking }) { return false }
         return live || (holdOpen && holdSettled) || DevFlags.expandAll
     }
 
@@ -179,7 +179,7 @@ struct ActivitySegment: View {
 
     @ViewBuilder
     private func header(_ phases: [ActivityPhase]) -> some View {
-        let allThinking = phases.allSatisfy { $0.kind == .thinking }
+        let allThinking = !phases.isEmpty && phases.allSatisfy { $0.kind == .thinking }
         HStack(spacing: 0) {
             Button {
                 Haptics.selection()
@@ -269,7 +269,7 @@ struct ActivitySegment: View {
     /// Every phase in execution order on one line down from the avatars.
     /// Tool rows speak for themselves; only thinking keeps a caption.
     private func rail(_ phases: [ActivityPhase]) -> some View {
-        let allThinking = phases.allSatisfy { $0.kind == .thinking }
+        let allThinking = !phases.isEmpty && phases.allSatisfy { $0.kind == .thinking }
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(phases.enumerated()), id: \.element.id) { i, phase in
                 if phase.kind == .thinking {

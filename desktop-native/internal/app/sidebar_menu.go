@@ -96,6 +96,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 	}
 	if !s.menuPres.shown(open) {
 		m1SubReset("sb") // m1_submenu.go
+		a.sbSubCoyote.reset()
 		return true
 	}
 	m := &s.menuShown
@@ -126,13 +127,27 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		var subAt ui.Rect
 		panel.FocusGroup(ui.Vertical) // ↑↓ Home End among the items (ux20_menukeys.go)
 		panel.Children(func() {
-			close := func() { a.ux20MenuClosed(); s.menu = nil; s.subOpen = "" }
+			close := func() { a.ux20MenuClosed(); s.menu = nil; s.subOpen = ""; a.sbSubCoyote.reset() }
 			first := true
+			px, py, ptrOK := panel.PointerPosition()
+			if ptrOK {
+				pb := panel.Bounds()
+				px += pb.X
+				py += pb.Y
+			}
+			now := c.Now()
 			item := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
 				b := sbMenuItem(c, p, key, icon, iconFg, label, fg, nil)
 				a.ux20MenuItemFocus(b, key, &first)
 				if b.Hovered() && s.subOpen != "" {
-					s.subOpen = ""
+					// Coyote time: hold the open submenu while the pointer
+					// glides diagonally through the safe triangle toward it.
+					if a.sbSubCoyote.shouldHold(now, px, py, ptrOK) {
+						c.After(subCoyoteGrace)
+					} else {
+						s.subOpen = ""
+						a.sbSubCoyote.reset()
+					}
 				}
 				return b.Clicked() && open
 			}
@@ -145,8 +160,16 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					b.Background(p.Muted)
 					subAt = b.Bounds()
 				}
-				if (b.Hovered() || b.Clicked()) && open {
+				if b.Clicked() && open {
 					s.subOpen = key
+					a.sbSubCoyote.noteTrigger(key, px, py, ptrOK)
+				} else if b.Hovered() && open {
+					if s.subOpen == "" || s.subOpen == key || !a.sbSubCoyote.shouldHold(now, px, py, ptrOK) {
+						s.subOpen = key
+						a.sbSubCoyote.noteTrigger(key, px, py, ptrOK)
+					} else {
+						c.After(subCoyoteGrace)
+					}
 				}
 				a.ux20SubKeys(b, key, open)
 			}
@@ -294,6 +317,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			key := s.subOpen // a pick closes it as it builds; it is placed by the key it was built under
 			subPanel = a.sbSubMenu(c, p, t, x+w-4, subAt.Y)
 			m1SubPlace(c, "sb", key, subPanel, subAt, x+w-4, subAt.Y) // m1_submenu.go: flip, shift, enter; top on the trigger's (Radix align start)
+			if sb := subPanel.Bounds(); sb.W > 0 {
+				a.sbSubCoyote.subRect = sb
+			}
+			if subPanel.Hovered() {
+				a.sbSubCoyote.pendingDrop = false
+			}
 		} else {
 			m1SubGone("sb")
 		}

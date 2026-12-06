@@ -14,7 +14,10 @@ import (
 // that silently never start. A blip shorter than ux4ConnGrace shows
 // nothing.
 
-var ux4ConnGrace = 1500 * time.Millisecond
+var (
+	ux4ConnGrace    = 1500 * time.Millisecond
+	ux4ConnEscalate = 10 * time.Second
+)
 
 type ux4State struct {
 	was    bool      // connected at the last frame
@@ -37,8 +40,19 @@ func (a *App) ux4Lost(now time.Time) bool {
 }
 
 func (a *App) ux4ConnBanner(c *ui.Context, p *theme.Palette) {
-	if !a.ux4Lost(time.Now()) {
+	now := time.Now()
+	if !a.ux4Lost(now) {
 		return
+	}
+	downFor := now.Sub(a.ux4.lostAt)
+	escalated := downFor >= ux4ConnEscalate
+	// Graceful degradation + liveness: once disconnected past ux4ConnEscalate,
+	// show honest elapsed time and a clickable Retry control that kicks the
+	// socket out of backoff immediately.
+	if escalated {
+		c.After(time.Second - downFor%time.Second + 10*time.Millisecond)
+	} else {
+		c.After(ux4ConnEscalate - downFor + 10*time.Millisecond)
 	}
 	ui.Row(c.Key("ux4Conn")).Absolute().Top(52).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() {
 		pill := ui.Row(c).Gap(6.5).AlignItems(ui.Center).Padding(4.875, 11.375).Radius(999).
@@ -47,7 +61,25 @@ func (a *App) ux4ConnBanner(c *ui.Context, p *theme.Palette) {
 			Enter: &ui.Motion{Y: -4, Scale: .95}, Exit: &ui.Motion{Scale: .95}})
 		pill.Children(func() {
 			ui.Spinner(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			ui.Text(c, i18n.T("chat.reconnecting", "Reconnecting…")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+			label := i18n.T("chat.reconnecting", "Reconnecting…")
+			if escalated {
+				secs := int(downFor / time.Second)
+				label = i18n.T("chat.reconnectingElapsed", "Reconnecting · {{n}}s", "n", secs)
+			}
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(p.MutedForeground)
+			if escalated && a.socket != nil {
+				retryLbl := i18n.T("chat.loadRetry", "Retry")
+				btn := ui.ButtonBase(c.Key("ux4-retry")).Padding(1, 6).Radius(999).Border(1, p.Border).Label(retryLbl)
+				if btn.Hovered() {
+					btn.Background(p.Muted)
+				}
+				btn.Children(func() {
+					ui.Text(c, retryLbl).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
+				})
+				if btn.Clicked() {
+					a.socket.Kick()
+				}
+			}
 		})
 	})
 }

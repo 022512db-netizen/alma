@@ -1048,26 +1048,40 @@ class AppModel {
 
     suspend fun refreshThreads() = listFetches.run(ListFetch.Refresh) { fetchList(it) }
 
+    // Linearizability: monotonic fetch sequences + API-instance identity checks
+    // so slower/earlier responses (or responses from a previous computer after
+    // switching) can never clobber newer state.
+    private var threadsFetchSeq = 0L
+    private var settingsFetchSeq = 0L
+    private var modelsFetchSeq = 0L
+    private var workspacesFetchSeq = 0L
+
     private suspend fun refreshThreadsNow() {
         val api = api ?: return
+        val tSeq = ++threadsFetchSeq
+        val sSeq = ++settingsFetchSeq
+        val wSeq = ++workspacesFetchSeq
         val w = scope.async { runCatching { api.workspaces() }.getOrNull() }
         val s = scope.async { runCatching { api.settings() }.getOrNull() }
         val l = scope.async { runCatching { api.threadLabels() }.getOrNull() }
         val t = runCatching { api.threads() }.getOrNull()
-        t?.let {
-            threads = it.sortedByDescending { t -> t.updatedAt }
+        if (this.api !== api) return
+        if (t != null && threadsFetchSeq == tSeq) {
+            threads = t.sortedByDescending { it.updatedAt }
             newReplies.load()
         }
-        w.await()?.let { workspaces = it }
-        if (t != null) threadCache?.save(threads, workspaces)
-        s.await()?.let { adoptSettings(it) }
-        l.await()?.let { threadLabels = it }
+        w.await()?.let { if (this.api === api && workspacesFetchSeq == wSeq) workspaces = it }
+        if (t != null && this.api === api && threadsFetchSeq == tSeq) threadCache?.save(threads, workspaces)
+        s.await()?.let { if (this.api === api && settingsFetchSeq == sSeq) adoptSettings(it) }
+        l.await()?.let { if (this.api === api && threadsFetchSeq == tSeq) threadLabels = it }
     }
 
     /** The computer's models as they are now (a provider added or removed since bootstrap). */
     suspend fun refreshModels() {
         val api = api ?: return
+        val seq = ++modelsFetchSeq
         val m = runCatching { api.models() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+        if (this.api !== api || modelsFetchSeq != seq) return
         models = m
         if (selectedModel == null || m.none { it.id == selectedModel }) {
             updateSelectedModel(settings.defaultModel ?: m.firstOrNull()?.id)
@@ -1076,7 +1090,10 @@ class AppModel {
 
     suspend fun refreshSettings() {
         val api = api ?: return
-        runCatching { api.settings() }.getOrNull()?.let { adoptSettings(it) }
+        val seq = ++settingsFetchSeq
+        val s = runCatching { api.settings() }.getOrNull() ?: return
+        if (this.api !== api || settingsFetchSeq != seq) return
+        adoptSettings(s)
     }
 
     suspend fun refreshWorkspaces() {
@@ -1237,11 +1254,21 @@ class AppModel {
 
     suspend fun deleteThread(id: String) {
         val api = api ?: return
+        val previous = threads.firstOrNull { it.id == id }
+        val previousModel = threadModels[id]
+        threadsFetchSeq++
         threads = threads.filter { it.id != id }
         threadModels.remove(id)
         warm.removeIf { it.threadId == id }
         runCatching { api.deleteThread(id) }
-        deletedTick++
+            .onSuccess { deletedTick++ }
+            .onFailure { err ->
+                if (this.api === api && previous != null && threads.none { it.id == id }) {
+                    upsert(previous)
+                    if (previousModel != null) threadModels[id] = previousModel
+                }
+                Log.app.error("deleteThread failed: ${err.message}")
+            }
     }
 
     // Recently Deleted: a deleted chat waits 30 days on the computer.
@@ -1303,9 +1330,18 @@ class AppModel {
         val name = title.trim()
         val api = api ?: return
         if (name.isEmpty()) return
+        val oldTitle = threads.firstOrNull { it.id == id }?.title
+        threadsFetchSeq++
         patchThread(id) { it.copy(title = name) }
         threadModels[id]?.applyTitle(name)
         runCatching { api.updateThread(id, JsonValue.of("title" to name, "skipUpdatedAt" to true)) }
+            .onFailure { err ->
+                if (this.api === api && oldTitle != null && threads.firstOrNull { it.id == id }?.title == name) {
+                    patchThread(id) { it.copy(title = oldTitle) }
+                    threadModels[id]?.applyTitle(oldTitle)
+                }
+                Log.app.error("renameThread failed: ${err.message}")
+            }
     }
 
     suspend fun setThreadModel(id: String, model: String) {
@@ -1434,14 +1470,24 @@ class AppModel {
 
     private suspend fun refreshPendingQuestions() {
         val api = api ?: return
-        runCatching { api.pendingQuestions() }.getOrNull()?.let { pendingQuestions = it }
+        runCatching { api.pendingQuestions() }.getOrNull()?.let { if (this.api === api) pendingQuestions = it }
     }
 
     suspend fun answerQuestion(q: PendingQuestion, answers: List<QuestionAnswer>?) {
         val api = api ?: return
         val action = if (answers == null) "decline" else "accept"
         pendingQuestions = pendingQuestions.filter { it.requestId != q.requestId }
-        if (runCatching { api.respond(q.requestId, action, answers) }.getOrNull() != true) refreshPendingQuestions()
+        val res = runCatching { api.respond(q.requestId, action, answers) }
+        if (res.isFailure) {
+            // Optimistic rollback: keep the question reachable when the send
+            // fails offline so the agent never deadlocks waiting for an answer.
+            if (this.api === api && pendingQuestions.none { it.requestId == q.requestId }) {
+                pendingQuestions = pendingQuestions + q
+            }
+            refreshPendingQuestions()
+        } else if (res.getOrNull() != true) {
+            refreshPendingQuestions()
+        }
     }
 
     // Tool approvals
@@ -1466,23 +1512,41 @@ class AppModel {
 
     private suspend fun refreshPendingApprovals() {
         val api = api ?: return
-        runCatching { api.pendingApprovals() }.getOrNull()?.let { pendingApprovals = it }
+        runCatching { api.pendingApprovals() }.getOrNull()?.let { if (this.api === api) pendingApprovals = it }
     }
 
-    /** Allow or deny. The card leaves at once; the socket's `resolved` frame confirms it. */
-    /** "Run every tool without asking from now on": turns on the computer's
-     *  auto-approve, then allows this request. People asked at every step
-     *  of a new chat never found the switch there (Discord: emmm). */
+    /** "Run every tool without asking from now on": commits optimistically at
+     *  once and fires auto-approve + allow concurrently (perceived latency). */
     suspend fun approveAllTools(a: PendingApproval) {
         val api = api ?: return
-        runCatching { api.setAutoApproveToolRequests(true) }
-        answerApproval(a, "allow_once")
+        pendingApprovals = pendingApprovals.filter { it.requestId != a.requestId }
+        val autoJob = scope.async { runCatching { api.setAutoApproveToolRequests(true) } }
+        val allowRes = runCatching { api.respondApproval(a.requestId, "allow_once") }
+        autoJob.await()
+        if (allowRes.isFailure) {
+            if (this.api === api && pendingApprovals.none { it.requestId == a.requestId }) {
+                pendingApprovals = pendingApprovals + a
+            }
+            refreshPendingApprovals()
+        } else if (allowRes.getOrNull() != true) {
+            refreshPendingApprovals()
+        }
     }
 
     suspend fun answerApproval(a: PendingApproval, action: String) {
         val api = api ?: return
         pendingApprovals = pendingApprovals.filter { it.requestId != a.requestId }
-        if (runCatching { api.respondApproval(a.requestId, action) }.getOrNull() != true) refreshPendingApprovals()
+        val res = runCatching { api.respondApproval(a.requestId, action) }
+        if (res.isFailure) {
+            // Optimistic rollback: keep the approval reachable when offline so
+            // the blocked tool call never deadlocks permanently.
+            if (this.api === api && pendingApprovals.none { it.requestId == a.requestId }) {
+                pendingApprovals = pendingApprovals + a
+            }
+            refreshPendingApprovals()
+        } else if (res.getOrNull() != true) {
+            refreshPendingApprovals()
+        }
     }
 
     /** A drop we expect (a route or network switch, a return to the

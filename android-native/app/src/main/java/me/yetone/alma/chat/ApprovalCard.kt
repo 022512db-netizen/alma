@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,20 +36,28 @@ fun ApprovalCards(parts: List<Part>) {
 fun ApprovalCard(request: PendingApproval) {
     val app = LocalApp.current ?: return
     val scope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current || plainEffects
     var sending by remember(request.requestId) { mutableStateOf(false) }
-    fun answer(action: String) {
+    var chosenAction by remember(request.requestId) { mutableStateOf<String?>(null) }
+    fun answer(action: String, filled: Boolean) {
         if (sending) return
         sending = true
-        Haptics.impact(Haptics.Impact.Light)
+        chosenAction = action
+        Haptics.impact(if (filled) Haptics.Impact.Rigid else Haptics.Impact.Light)
         scope.launch {
-            app.answerApproval(request, action)
-            sending = false
+            try {
+                Hitstop.commit(reduceMotion)
+                app.answerApproval(request, action)
+            } finally {
+                sending = false
+                chosenAction = null
+            }
         }
     }
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(Theme.Surface.code)
-            .border(1.dp, Sys.orange.copy(alpha = 0.35f), shape)
+            .border(1.dp, if (chosenAction != null) Theme.Text.primary.copy(alpha = 0.28f) else Sys.orange.copy(alpha = 0.35f), shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -67,18 +76,24 @@ fun ApprovalCard(request: PendingApproval) {
         }
         request.description?.takeIf { it.isNotEmpty() }?.let { T(it, IosFont.footnote, Sys.secondaryLabel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ApprovalButton("Deny", filled = false, enabled = !sending) { answer("deny") }
-            ApprovalButton("Always Allow", filled = false, enabled = !sending) { answer("allow_always") }
-            ApprovalButton("Allow", filled = true, enabled = !sending) { answer("allow_once") }
+            ApprovalButton("Deny", filled = false, picked = chosenAction == "deny", reduceMotion = reduceMotion, enabled = !sending) { answer("deny", false) }
+            ApprovalButton("Always Allow", filled = false, picked = chosenAction == "allow_always", reduceMotion = reduceMotion, enabled = !sending) { answer("allow_always", false) }
+            ApprovalButton("Allow", filled = true, picked = chosenAction == "allow_once", reduceMotion = reduceMotion, enabled = !sending) { answer("allow_once", true) }
         }
         T(
             "Run every tool without asking from now on", IosFont.footnote, Sys.secondaryLabel,
             Modifier.fillMaxWidth().pressable(enabled = !sending) {
                 sending = true
-                Haptics.impact(Haptics.Impact.Light)
+                chosenAction = "allow_all"
+                Haptics.impact(Haptics.Impact.Rigid)
                 scope.launch {
-                    app.approveAllTools(request)
-                    sending = false
+                    try {
+                        Hitstop.commit(reduceMotion)
+                        app.approveAllTools(request)
+                    } finally {
+                        sending = false
+                        chosenAction = null
+                    }
                 }
             },
             align = TextAlign.End,
@@ -87,10 +102,13 @@ fun ApprovalCard(request: PendingApproval) {
 }
 
 @Composable
-private fun RowScope.ApprovalButton(title: String, filled: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun RowScope.ApprovalButton(title: String, filled: Boolean, picked: Boolean, reduceMotion: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val scale = if (picked && !reduceMotion) 0.96f else 1f
     Box(
-        Modifier.weight(1f).height(38.dp).clip(CircleShape)
-            .background(if (filled) Theme.Text.primary else Theme.Text.primary.copy(alpha = 0.08f))
+        Modifier.weight(1f).height(38.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(if (filled) Theme.Text.primary else Theme.Text.primary.copy(alpha = if (picked) 0.18f else 0.08f))
             .pressable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

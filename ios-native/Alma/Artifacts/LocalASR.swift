@@ -42,7 +42,7 @@ struct ASRModel: Sendable, Hashable, Identifiable {
     var downloadSize: Int64 { files.reduce(0) { $0 + $1.size } }
     var directory: URL { URL.applicationSupportDirectory.appendingPathComponent(folder, isDirectory: true) }
     func path(_ name: String) -> String { directory.appendingPathComponent(name).path }
-    var isInstalled: Bool { files.allSatisfy { FileManager.default.fileExists(atPath: path($0.name)) } }
+    var isInstalled: Bool { !files.isEmpty && files.allSatisfy { FileManager.default.fileExists(atPath: path($0.name)) } }
 
     /// The July 2024 export: the September 2025 one drops punctuation and
     /// number formatting, and clips the first syllable.

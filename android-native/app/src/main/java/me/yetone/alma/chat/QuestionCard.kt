@@ -71,13 +71,18 @@ fun PendingQuestionCard(request: PendingQuestion) {
         }
     }
 
+    val reduceMotion = LocalReduceMotion.current || plainEffects
     fun submit(a: List<QuestionAnswer>?) {
         if (sending) return
         sending = true
-        Haptics.impact(Haptics.Impact.Light)
+        Haptics.impact(if (a == null) Haptics.Impact.Light else Haptics.Impact.Rigid)
         scope.launch {
-            app.answerQuestion(request, a)
-            sending = false
+            try {
+                Hitstop.commit(reduceMotion)
+                app.answerQuestion(request, a)
+            } finally {
+                sending = false
+            }
         }
     }
 

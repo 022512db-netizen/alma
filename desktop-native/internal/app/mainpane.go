@@ -146,6 +146,10 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 		a.chatLoading(c, p, ts)
 		return
 	}
+	if ts.list.AtEnd() && ts.unseenBelow > 0 {
+		ts.unseenBelow = 0
+	}
+	a.uxCheckStreamLiveness(ts, time.Now())
 	a.tdJumpTick(c, ts)                           // td_today.go: a Today row's message
 	a.cvTlJumpTick(c, ts)                         // chatview_list.go: a rail click further back
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId

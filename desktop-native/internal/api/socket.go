@@ -43,8 +43,34 @@ type Socket struct {
 	mu     sync.Mutex
 	conn   *websocket.Conn
 	cancel context.CancelFunc
+	kick   chan struct{}
 	// sessions counts the connections made; Session reports the live one.
 	sessions uint64
+}
+
+func (s *Socket) kickCh() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.kick == nil {
+		s.kick = make(chan struct{}, 1)
+	}
+	return s.kick
+}
+
+// Kick wakes a disconnected socket out of its reconnect backoff immediately
+// (and closes a wedged connection so the next dial runs at once).
+func (s *Socket) Kick() {
+	ch := s.kickCh()
+	s.mu.Lock()
+	c := s.conn
+	s.mu.Unlock()
+	if c != nil {
+		c.CloseNow()
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
 
 // Session is the live connection's number (0 while down). A frame written
@@ -65,6 +91,7 @@ func (s *Socket) Run(ctx context.Context) {
 	s.mu.Lock()
 	s.cancel = cancel
 	s.mu.Unlock()
+	kick := s.kickCh()
 	backoff := time.Second
 	for ctx.Err() == nil {
 		err := s.session(ctx)
@@ -77,6 +104,9 @@ func (s *Socket) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-kick:
+			backoff = time.Second
+			continue
 		case <-time.After(backoff):
 		}
 		if backoff < 8*time.Second {

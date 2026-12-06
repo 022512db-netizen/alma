@@ -1274,10 +1274,13 @@ struct ThreadsView: View {
             }
             .listRowBackground(Color.clear)
         } else if shown.isEmpty {
+            // Vacuously true guard: distinguish truly empty workspace ("No chats
+            // yet") from an active scope/project filter hiding existing chats.
+            let filteredEmpty = query.isEmpty && !app.threads.isEmpty
             ContentUnavailableView(
-                query.isEmpty ? "No chats yet" : "No results",
-                systemImage: query.isEmpty ? "bubble.left.and.text.bubble.right" : "magnifyingglass",
-                description: Text(query.isEmpty ? "Start one below." : "Try another search.")
+                !query.isEmpty ? "No results" : filteredEmpty ? "No chats here" : "No chats yet",
+                systemImage: !query.isEmpty ? "magnifyingglass" : filteredEmpty ? "line.3.horizontal.decrease.circle" : "bubble.left.and.text.bubble.right",
+                description: Text(!query.isEmpty ? "Try another search." : filteredEmpty ? "Clear or switch the filter to see other chats." : "Start one below.")
             )
             .pullProbe(!personalOnTop) { pulled(to: $0) }
             .listRowSeparator(.hidden)
@@ -1724,7 +1727,7 @@ extension ThreadsView {
     @ViewBuilder
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false) -> some View {
         rowLink(t.id) {
-            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread)
+            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id))
                 .pullProbe(probe && !personalOnTop) { pulled(to: $0) }
         }
         .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
@@ -2094,6 +2097,8 @@ struct ThreadRow: View {
     var laterUntil: Date? = nil
     /// Under New Replies: the title set bold, a dot on the right.
     var unread = false
+    /// Unsent composer text saved for this chat (information scent).
+    var hasDraft = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -2119,6 +2124,14 @@ struct ThreadRow: View {
                         Text("Working…").foregroundStyle(Theme.accent)
                     } else {
                         Text(thread.updatedAt, format: .relative(presentation: .named))
+                    }
+                    if hasDraft {
+                        Text("·")
+                        HStack(spacing: 3) {
+                            Image(systemName: "pencil").font(.caption2)
+                            Text("Draft")
+                        }
+                        .foregroundStyle(Theme.Text.secondary)
                     }
                 }
                 .font(.subheadline)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -1001,14 +1002,29 @@ func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func(error)) 
 	a.n3aReplyAttach(key, meta, &opt) // n3a_state.go
 	a.writeLive(ts, opt)
 	ts.lastError = ""
+	ts.errDetailOpen = false
 	payload := a.cmpPayload(key, parts, meta)
 	a.hbPayload(typ, payload) // hb_chip.go
 	sock := a.socket
+	if sock == nil {
+		return
+	}
+	wasGenerating := a.generating[key]
+	if !wasGenerating && typ == "generate_response" {
+		if a.generating == nil {
+			a.generating = map[string]bool{}
+		}
+		a.generating[key] = true
+		ts.lastStreamAt = time.Now()
+	}
 	go func() {
 		if err := sock.Send(a.ctx, typ, payload); err != nil {
 			a.update(func() {
 				// The bubble never reached the server: removal with proof.
 				a.removeMessages(ts, []string{oid}, "rollback")
+				if !wasGenerating && typ == "generate_response" {
+					delete(a.generating, key)
+				}
 				if onErr != nil {
 					onErr(err)
 					return
@@ -1077,9 +1093,13 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 	bg := a.cmp.bgOnce
 	from := a.current
 	go func() {
-		t, err := c.CreateThread(a.ctx, body)
+		// Liveness: bound thread creation so a.cmp.submitting can never wedge
+		// the composer disabled forever on a hung backend or relay.
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		t, err := c.CreateThread(ctx, body)
 		if err == nil {
-			if u, err2 := c.UpdateThread(a.ctx, t.ID, patch); err2 == nil && u != nil {
+			if u, err2 := c.UpdateThread(ctx, t.ID, patch); err2 == nil && u != nil {
 				t = u
 			}
 			if pg != nil {

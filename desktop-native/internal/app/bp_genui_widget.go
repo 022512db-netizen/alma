@@ -476,10 +476,19 @@ func (a *App) bpgStartSweep() {
 	st.sweep = true
 	go func() {
 		for {
-			time.Sleep(5 * time.Second)
+			select {
+			case <-time.After(5 * time.Second):
+			case <-a.ctxDone():
+				return
+			}
 			done := make(chan bool, 1)
 			a.update(func() { done <- a.bpgSweep() })
-			if <-done {
+			select {
+			case stop := <-done:
+				if stop {
+					return
+				}
+			case <-a.ctxDone():
 				return
 			}
 		}

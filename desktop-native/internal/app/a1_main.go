@@ -516,7 +516,47 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 			if line := a.ux33Line(ts); line != "" { // ux33_usage_limit.go
 				ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
 			}
-			ui.Text(c, ts.lastError).Selectable().FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive.Alpha(.9))
+			headline, detail := uxSplitError(ts.lastError)
+			ui.Text(c, headline).Selectable().FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive.Alpha(.9))
+			if detail != "" {
+				ui.Row(c.Key("err-disc")).Gap(10).Margin(4, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+					lbl := i18n.T("chat.errorDetails.show", "Details ▸")
+					if ts.errDetailOpen {
+						lbl = i18n.T("chat.errorDetails.hide", "Hide details ▾")
+					}
+					tog := ui.ButtonBase(c.Key("toggle")).Label(lbl)
+					tog.Children(func() {
+						t := ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive.Alpha(.75))
+						if tog.Hovered() {
+							t.Underline()
+						}
+					})
+					if tog.Clicked() {
+						ts.errDetailOpen = !ts.errDetailOpen
+					}
+					if ts.errDetailOpen {
+						cpLbl := i18n.T("common.copy", "Copy")
+						cp := ui.ButtonBase(c.Key("copy")).Label(cpLbl)
+						cp.Children(func() {
+							t := ui.Text(c, cpLbl).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+							if cp.Hovered() {
+								t.Underline()
+							}
+						})
+						if cp.Clicked() {
+							c.WriteClipboard(detail)
+							a.uxCommitHaptic()
+							a.showToast(i18n.T("common.copied", "Copied"))
+						}
+					}
+				})
+				if ts.errDetailOpen {
+					ui.Box(c.Key("err-raw")).Margin(4, 0, 0, 0).Padding(6, 8).Radius(radiusSm).
+						Background(p.Foreground.Alpha(.04)).Border(1, p.Border.Alpha(.6)).Children(func() {
+						ui.Text(c, detail).Selectable().Font(theme.FontMono).FontSize(11).LineHeight(1.45).TextColor(p.MutedForeground)
+					})
+				}
+			}
 		})
 		// A turn that failed partway (a timeout, a dropped stream) leaves its
 		// work in place; Continue picks it up without typing "continue".
@@ -548,7 +588,7 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 		}
 		x.Children(func() { ui.Icon(c, luX).Size(11.375, 11.375).TextColor(p.Destructive) })
 		if x.Clicked() {
-			ts.lastError, ts.lastErrKey = "", ""
+			ts.lastError, ts.lastErrKey, ts.errDetailOpen = "", "", false
 		}
 	})
 }

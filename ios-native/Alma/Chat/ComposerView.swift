@@ -56,6 +56,10 @@ struct ComposerView: View {
     private var quickPhrases: [String] { QuickPhrases.decode(quickPhrasesRaw) }
     /// What was just sent, for a keyboard that puts it back (see `primaryAction`).
     @State private var justSent: SentEcho?
+    /// Coyote-time guard & stopping patience for the morphing Stop ↔ Send button.
+    @State private var stopGuard = StopSendGuard()
+    @State private var stopGuardTick = 0
+    @State private var stopGuardTimer: Task<Void, Never>?
     /// Where the field's words are, for the send's flight (SendFlight).
     @State private var wordsOrigin = SendFlightOrigin()
 
@@ -519,23 +523,36 @@ struct ComposerView: View {
                             .accessibilityIdentifier("composerSend")
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
                         } else {
-                            let live = canSend || showsStop
+                            let _ = stopGuardTick
+                            let stopping = stopGuard.isStopping(isGenerating: model.isGenerating)
+                            let guarded = !showsStop && stopGuard.isTapGuarded(isGenerating: model.isGenerating)
+                            let live = (canSend && !guarded) || (showsStop && !stopping)
                             PhraseSendButton(phrases: canSend || model.editing != nil ? [] : quickPhrases,
-                                             onTap: { if live { primaryAction() } else { focused = true } },
+                                             onTap: {
+                                                 if stopping || guarded { return }
+                                                 if live { primaryAction() } else { focused = true }
+                                             },
                                              onPhrase: sendPhrase,
                                              size: sendSize) {
-                                Image(systemName: showsStop ? "stop.fill" : "arrow.up")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(live || tools ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4))
-                                    .frame(width: sendSize, height: sendSize)
-                                    // In the tools row send is always filled, the one
-                                    // solid piece there, dimmed while there is nothing to send.
-                                    .background(pieces ? Color.clear : live ? Theme.Personal.primary
-                                                : tools ? Theme.Personal.primary.opacity(0.35) : Theme.Personal.ink.opacity(0.07), in: Circle())
-                                    .contentShape(Circle())
-                                    .contentTransition(.symbolEffect(.replace))
+                                Group {
+                                    if stopping {
+                                        ProgressView().controlSize(.mini)
+                                            .tint(Theme.Personal.onPrimary)
+                                    } else {
+                                        Image(systemName: showsStop ? "stop.fill" : "arrow.up")
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundStyle(live || tools ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4))
+                                            .contentTransition(.symbolEffect(.replace))
+                                    }
+                                }
+                                .frame(width: sendSize, height: sendSize)
+                                // In the tools row send is always filled, the one
+                                // solid piece there, dimmed while there is nothing to send.
+                                .background(pieces ? Color.clear : (live || stopping) ? Theme.Personal.primary.opacity(stopping ? 0.65 : 1)
+                                            : tools ? Theme.Personal.primary.opacity(0.35) : Theme.Personal.ink.opacity(0.07), in: Circle())
+                                .contentShape(Circle())
                             }
-                            .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
+                            .accessibilityLabel(stopping ? "Stopping…" : showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
                             .accessibilityIdentifier("composerSend")
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
@@ -724,6 +741,17 @@ struct ComposerView: View {
             if !now, Date() < holdFocusUntil { focused = true }
         }
         .onChange(of: editing) { _, now in model.composerFocused = now }
+        .onChange(of: model.isGenerating) { was, now in
+            stopGuard.generationChanged(wasGenerating: was, isGenerating: now)
+            stopGuardTimer?.cancel()
+            if let rem = stopGuard.remainingGuard(isGenerating: now) {
+                stopGuardTimer = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(rem + 0.02))
+                    guard !Task.isCancelled else { return }
+                    stopGuardTick &+= 1
+                }
+            }
+        }
         #if DEBUG
         .onChange(of: editing) { _, now in NotificationCenter.default.post(name: .almaDevComposerFocus, object: now) }
         .onChange(of: model.isGenerating) { _, generating in
@@ -1019,10 +1047,18 @@ struct ComposerView: View {
     /// `byKey`: Return on a hardware keyboard, which keeps typing in the field.
     private func primaryAction(spoken: Bool = false, voice: VoiceNote? = nil, byKey: Bool = false) {
         if showsStop {
+            guard stopGuard.beginStop(isGenerating: model.isGenerating) else { return }
             Haptics.impact(.rigid)
+            stopGuardTimer?.cancel()
+            stopGuardTimer = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(StopSendGuard.stopPatience + 0.05))
+                guard !Task.isCancelled else { return }
+                stopGuardTick &+= 1
+            }
             Task { await model.stop() }
             return
         }
+        if !byKey && !spoken && stopGuard.isTapGuarded(isGenerating: model.isGenerating) { return }
         guard canSend else { return }
         let t = ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens)
         let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }

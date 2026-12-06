@@ -61,6 +61,8 @@ object HoldToTalk {
     const val HOLD_AFTER_MS = 250L
     const val MINIMUM_HOLD_MS = 500L
     const val CANCEL_DISTANCE_DP = 60
+    /** Coyote time for button aims on lift-off (120ms, matching iOS). */
+    const val AIM_COYOTE_MS = 120L
 
     enum class Aim {
         /** Anywhere else: send. */
@@ -72,6 +74,36 @@ object HoldToTalk {
 
         val cancels: Boolean get() = this == SlideCancel || this == CancelButton
         val onButton: Boolean get() = this == CancelButton || this == EditButton
+    }
+
+    /** Preserves intentional Cancel/Edit aim across brief lift-off thumb drift. */
+    class AimCoyote {
+        var latched: Aim = Aim.None; private set
+        var latchedAtMs: Long? = null; private set
+
+        fun record(aim: Aim, nowMs: Long = System.currentTimeMillis()) {
+            when {
+                aim.onButton -> {
+                    latched = aim
+                    latchedAtMs = nowMs
+                }
+                aim == Aim.SlideCancel -> {
+                    latched = Aim.None
+                    latchedAtMs = null
+                }
+            }
+        }
+
+        fun resolve(current: Aim, nowMs: Long = System.currentTimeMillis()): Aim {
+            if (current != Aim.None) return current
+            val at = latchedAtMs ?: return Aim.None
+            return if (latched.onButton && nowMs - at <= AIM_COYOTE_MS) latched else Aim.None
+        }
+
+        fun reset() {
+            latched = Aim.None
+            latchedAtMs = null
+        }
     }
 
     enum class Outcome { Tap, TooShort, Cancel, Edit, Send }

@@ -350,7 +350,7 @@ final class Dictation {
             // 2.4 GB kept idle would leave the dictation no room.
             break
         case .senseVoice, .streaming:
-            guard engine.models.allSatisfy(\.isInstalled) else { return }
+            guard !engine.models.isEmpty, engine.models.allSatisfy(\.isInstalled) else { return }
             DispatchQueue.global(qos: .utility).async {
                 switch engine {
                 case .senseVoice: _ = try? OfflineASR.senseVoice()
@@ -995,13 +995,26 @@ private final class AudioPipe: DictationPipe, AudioSharing, @unchecked Sendable 
     }
 
     /// Ends the audio and waits for the recognizer's final words.
+    /// Deadlock-free: resumes nil on task cancellation or if already stopped.
     func finish() async -> String? {
         guard !stopped, task != nil else { return nil }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        return await withCheckedContinuation { c in
-            lock.withLock { settled = c }
-            request.endAudio()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                let alreadyStopped: Bool = lock.withLock {
+                    if stopped { return true }
+                    settled = c
+                    return false
+                }
+                if alreadyStopped {
+                    c.resume(returning: nil)
+                } else {
+                    request.endAudio()
+                }
+            }
+        } onCancel: { [weak self] in
+            self?.resumeSettled(nil)
         }
     }
 

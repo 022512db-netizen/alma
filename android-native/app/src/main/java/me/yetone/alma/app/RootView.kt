@@ -192,6 +192,7 @@ private val noteExit = slideOutVertically(iosSpring(0.45, 0.8)) { -it } +
 private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
     var shown by remember { mutableStateOf(false) }
     var downSince by remember { mutableStateOf<Long?>(null) }
+    var elapsedSec by remember { mutableStateOf(0) }
     val agents = app.agents
     val down = app.pairing != null && (
         app.status is ConnectionStatus.Offline || app.status == ConnectionStatus.Connecting ||
@@ -205,9 +206,14 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
             val wait = if (app.desktopRestarting != null) 0 else 3000 - (System.currentTimeMillis() - since)
             if (wait > 0) delay(wait)
             shown = true
+            while (true) {
+                elapsedSec = maxOf(0, ((System.currentTimeMillis() - since) / 1000L).toInt())
+                delay(1000)
+            }
         } else {
             delay(1500)
             downSince = null
+            elapsedSec = 0
             shown = false
         }
     }
@@ -227,6 +233,15 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
             val secondary = Sys.secondaryLabel
             // A restart this phone asked for: expected, not lost.
             if (app.desktopRestarting != null) T("Computer restarting to update", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+            else if (elapsedSec >= 10) androidx.compose.material3.Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) {
+                        append(me.yetone.alma.support.L10n.tr("Reconnecting · ${elapsedSec}s"))
+                    }
+                    withStyle(SpanStyle(color = secondary)) { append(me.yetone.alma.support.L10n.tr(" · Tap to retry")) }
+                },
+                style = IosFont.footnote, color = Theme.Text.primary, maxLines = 1,
+            )
             else androidx.compose.material3.Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) {

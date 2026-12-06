@@ -253,7 +253,7 @@ internal fun BubbleFilm(
         popCb()
         frame++
         report(); save(s)
-        if (!refilling && s.popped.all { it }) {
+        if (!refilling && s.popped.isNotEmpty() && s.popped.all { it }) {
             refilling = true
             scope.launch {
                 delay(650)

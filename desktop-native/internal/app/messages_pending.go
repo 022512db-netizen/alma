@@ -261,7 +261,11 @@ func (a *App) msgDecisionRow(c *ui.Context, p *theme.Palette, d *api.ApprovalRes
 		}
 	}
 	denied := d.Action == "deny" || d.Action == "deny_with_reason"
-	ui.Row(c.Key("decision")).Gap(6).Padding(5, 0).AlignItems(ui.Center).Children(func() {
+	row := ui.Row(c.Key("decision")).Gap(6).Padding(5, 6).AlignItems(ui.Center)
+	if !at.IsZero() {
+		uxApplyImpactRim(c, p, row, time.Since(at), radiusSm)
+	}
+	row.Children(func() {
 		ic, col := msgIcCircleCheck, msgOK(p)
 		if denied {
 			ic, col = msgIcCircleX, p.Destructive
@@ -320,23 +324,77 @@ func (a *App) msgRespondApproval(r *api.ApprovalRequest, resp api.ApprovalRespon
 		return
 	}
 	s.responding[r.RequestID] = true
+	reqCopy := *r
 	rid, tcid, cl := r.RequestID, r.ToolCallID(), s.client
+	a.uxCommitHaptic()
+
+	commitOptimistic := func() {
+		if s.client != cl {
+			return
+		}
+		if tcid != "" {
+			s.optimistic[tcid] = resp
+			s.decidedAt[tcid] = time.Now()
+		}
+		delete(s.reasonOpen, rid)
+		delete(s.reason, rid)
+		delete(s.firstSeen, rid)
+		s.approvals = msgDropReq(s.approvals, rid, func(r api.ApprovalRequest) string { return r.RequestID })
+		a.ux31Settle(s)
+	}
+
+	// Hitstop (45ms tactile beat) before collapsing the card into its
+	// optimistic decision row (0ms headless/tests).
+	if a.win != nil {
+		time.AfterFunc(uxHitstopDur, func() {
+			a.update(func() {
+				if s.responding[rid] {
+					commitOptimistic()
+				}
+			})
+		})
+	} else {
+		commitOptimistic()
+	}
+
 	go func() {
-		err := cl.RespondApproval(a.ctx, rid, resp)
+		// Liveness: bounded timeout so s.responding[rid] can never stick.
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+		defer cancel()
+		err := cl.RespondApproval(ctx, rid, resp)
 		a.update(func() {
 			delete(s.responding, rid)
+			if s.client != cl {
+				return
+			}
 			if err != nil {
-				// The card stays to try again; say why nothing happened.
+				// Optimistic rollback (prevents agent approval deadlock):
+				// put the card back if the server rejected or timed out.
+				if tcid != "" {
+					delete(s.optimistic, tcid)
+					delete(s.decidedAt, tcid)
+				}
+				found := false
+				for _, cur := range s.approvals {
+					if cur.RequestID == rid {
+						found = true
+						break
+					}
+				}
+				if !found {
+					s.approvals = append(s.approvals, reqCopy)
+				}
+				a.ux31Settle(s)
 				a.pushToast(toastError, i18n.T("chat.toolPermission.respondFailed", "Couldn't send your decision"), err.Error())
 				return
 			}
+			// Ensure settled if RPC finished faster than the hitstop window.
 			if tcid != "" {
-				s.optimistic[tcid] = resp
-				s.decidedAt[tcid] = time.Now()
+				if _, ok := s.optimistic[tcid]; !ok {
+					s.optimistic[tcid] = resp
+					s.decidedAt[tcid] = time.Now()
+				}
 			}
-			delete(s.reasonOpen, rid)
-			delete(s.reason, rid)
-			delete(s.firstSeen, rid)
 			s.approvals = msgDropReq(s.approvals, rid, func(r api.ApprovalRequest) string { return r.RequestID })
 			a.ux31Settle(s)
 		})
@@ -776,16 +834,67 @@ func (a *App) msgRespondQuestion(q *api.QuestionRequest, action string, d *msgQD
 	if d != nil {
 		resp.Answers = answers
 	}
+	qCopy := *q
+	var draftCopy *msgQDraft
+	if d != nil {
+		cp := *d
+		draftCopy = &cp
+	}
 	rid, tcid, cl, qs := q.RequestID, q.ToolCallID(), s.client, q.Questions
+	a.uxCommitHaptic()
+	commitOptimistic := func() {
+		if s.client != cl {
+			return
+		}
+		if tcid != "" {
+			s.resolved[tcid] = &msgQResolved{action: action, questions: qs, answers: answers}
+		}
+		delete(s.drafts, rid)
+		s.questions = msgDropReq(s.questions, rid, func(r api.QuestionRequest) string { return r.RequestID })
+		a.ux31Settle(s)
+	}
+	if a.win != nil {
+		time.AfterFunc(uxHitstopDur, func() {
+			a.update(func() {
+				if s.responding[rid] {
+					commitOptimistic()
+				}
+			})
+		})
+	} else {
+		commitOptimistic()
+	}
 	go func() {
-		err := cl.RespondQuestion(a.ctx, rid, resp)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+		defer cancel()
+		err := cl.RespondQuestion(ctx, rid, resp)
 		a.update(func() {
 			delete(s.responding, rid)
-			if err != nil {
-				s.qErr[rid] = i18n.T("askUserQuestion.responseFailed", "Could not submit your answer. Please reconnect and try again.")
+			if s.client != cl {
 				return
 			}
-			if tcid != "" {
+			if err != nil {
+				if tcid != "" {
+					delete(s.resolved, tcid)
+				}
+				if draftCopy != nil {
+					s.drafts[rid] = draftCopy
+				}
+				found := false
+				for _, cur := range s.questions {
+					if cur.RequestID == rid {
+						found = true
+						break
+					}
+				}
+				if !found {
+					s.questions = append(s.questions, qCopy)
+				}
+				s.qErr[rid] = i18n.T("askUserQuestion.responseFailed", "Could not submit your answer. Please reconnect and try again.")
+				a.ux31Settle(s)
+				return
+			}
+			if tcid != "" && s.resolved[tcid] == nil {
 				s.resolved[tcid] = &msgQResolved{action: action, questions: qs, answers: answers}
 			}
 			delete(s.drafts, rid)

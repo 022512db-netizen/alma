@@ -373,6 +373,7 @@ private struct ReconnectingNote: View {
     /// below don't end it: a socket that opens and closes again each
     /// redial would otherwise restart the wait forever.
     @State private var downSince: Date?
+    @State private var elapsedSeconds: Int = 0
 
     /// Down: the app's own link, or the agents' socket after it was up.
     private var down: Bool {
@@ -401,6 +402,14 @@ private struct ReconnectingNote: View {
                         // A restart this phone asked for: expected, not lost.
                         Text("Computer restarting to update")
                             .font(.footnote.weight(.semibold))
+                    } else if elapsedSeconds >= 10 {
+                        // Graceful degradation: past 10s, surface honest
+                        // elapsed duration + clear tap-to-retry affordance.
+                        Text("Reconnecting · \(elapsedSeconds)s")
+                            .font(.footnote.weight(.semibold).monospacedDigit())
+                        + Text(" · Tap to retry")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     } else {
                         Text(app.status == .connecting ? "Connecting…" : "Connection lost")
                             .font(.footnote.weight(.semibold))
@@ -442,11 +451,17 @@ private struct ReconnectingNote: View {
                 // A restart the phone asked for is announced at once.
                 let wait = app.desktopRestarting != nil ? 0 : 3 - Date().timeIntervalSince(since)
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                if !Task.isCancelled { shown = true }
+                guard !Task.isCancelled else { return }
+                shown = true
+                while !Task.isCancelled {
+                    elapsedSeconds = max(0, Int(Date().timeIntervalSince(since)))
+                    try? await Task.sleep(for: .seconds(1))
+                }
             } else {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard !Task.isCancelled else { return }
                 downSince = nil
+                elapsedSeconds = 0
                 shown = false
             }
         }

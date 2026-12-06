@@ -74,7 +74,7 @@ data class ActivityPhase(val kind: Kind, val parts: List<Part>) {
     val id: Int get() = parts.firstOrNull()?.index ?: 0
 
     val settled: Boolean
-        get() = parts.all { p ->
+        get() = parts.isNotEmpty() && parts.all { p ->
             if (p.kind == PartKind.Reasoning) p.state != "streaming"
             else p.state in setOf("output-available", "output-error", "output-denied")
         }
@@ -191,7 +191,7 @@ fun ActivitySegment(
     val thread = LocalThread.current
     val workspace = thread?.workspace
     val waitsOnApproval = parts.any { it.state == "approval-requested" }
-    val allThinking = phases.all { it.kind == ActivityPhase.Kind.Thinking }
+    val allThinking = phases.isNotEmpty() && phases.all { it.kind == ActivityPhase.Kind.Thinking }
     // Settings → Chat "Auto-collapse reasoning" keeps live thinking folded
     // until it is opened, as on desktop (messages_activity.go).
     val collapseThinking = live && allThinking && LocalApp.current?.settings?.autoCollapseReasoning == true

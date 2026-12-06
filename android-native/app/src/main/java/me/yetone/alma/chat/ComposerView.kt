@@ -233,6 +233,11 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     // What was just sent, for an input method that commits its composing
     // words back once the field was cleared (see `primaryAction`).
     var justSent by remember { mutableStateOf<SentEcho?>(null) }
+    // Coyote-time guard & stopping patience for the morphing Stop ↔ Send button.
+    val stopGuard = remember(model.threadId) { StopSendGuard() }
+    var stopGuardTick by remember { mutableStateOf(0) }
+    var stopGuardJob by remember { mutableStateOf<Job?>(null) }
+    var wasGenerating by remember(model.threadId) { mutableStateOf(model.isGenerating) }
     // Where the field's words are, for a send's flight to leave from.
     val wordsOrigin = remember { me.yetone.alma.design.SendFlightOrigin() }
     val reduceMotion = me.yetone.alma.design.LocalReduceMotion.current
@@ -295,6 +300,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     }
     var holdStartedAt by remember { mutableStateOf(0L) }
     var holdAim by remember { mutableStateOf(HoldToTalk.Aim.None) }
+    val holdAimCoyote = remember { HoldToTalk.AimCoyote() }
     var holdButtons by remember { mutableStateOf<Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.geometry.Rect>?>(null) }
     var holdNote by remember { mutableStateOf<String?>(null) }
     // The hold is owned by the zone over the resting field (the focused
@@ -537,12 +543,34 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         model.cancelReply()
     }
 
-    fun primaryAction(voice: VoiceSend? = null, spoken: Boolean = false) {
+    LaunchedEffect(model.isGenerating) {
+        val now = model.isGenerating
+        stopGuard.generationChanged(wasGenerating, now)
+        wasGenerating = now
+        stopGuardTick += 1
+        stopGuardJob?.cancel()
+        stopGuard.remainingGuardMs(now)?.let { rem ->
+            stopGuardJob = scope.launch {
+                delay(rem + 20L)
+                stopGuardTick += 1
+            }
+        }
+    }
+
+    fun primaryAction(voice: VoiceSend? = null, spoken: Boolean = false, byKey: Boolean = false) {
         if (model.isGenerating && !(text.trim().isNotEmpty() || attachments.isNotEmpty())) {
+            if (!stopGuard.beginStop(model.isGenerating)) return
+            stopGuardTick += 1
             Haptics.impact(Haptics.Impact.Rigid)
+            stopGuardJob?.cancel()
+            stopGuardJob = scope.launch {
+                delay(StopSendGuard.STOP_PATIENCE_MS + 50L)
+                stopGuardTick += 1
+            }
             scope.launch { model.stop() }
             return
         }
+        if (!byKey && !spoken && stopGuard.isTapGuarded(model.isGenerating)) return
         if (!(text.trim().isNotEmpty() || attachments.isNotEmpty())) return
         val t = ComposerReferences.materialize(text.trim(), tokens)
         val files = attachments.map { FileAttachment(it.mediaType, it.dataURL, it.filename) }
@@ -624,6 +652,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         focusManager.clearFocus()
         holdNote = null
         holdAim = HoldToTalk.Aim.None
+        holdAimCoyote.reset()
         holdButtons = null
         holdStartedAt = android.os.SystemClock.uptimeMillis()
         holdByZone = byZone
@@ -637,6 +666,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         val aim = with(density) {
             HoldToTalk.aim(finger, dy, HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx(), holdButtons?.first, holdButtons?.second, 8.dp.toPx())
         }
+        holdAimCoyote.record(aim)
         if (aim == holdAim) return
         holdAim = aim
         if (aim.onButton) Haptics.impact(Haptics.Impact.Rigid) else Haptics.selection()
@@ -698,7 +728,9 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
 
     fun endHold() {
         if (hold != HoldPhase.Recording) return
-        val outcome = HoldToTalk.outcome(holdAim, android.os.SystemClock.uptimeMillis() - holdStartedAt)
+        val finalAim = holdAimCoyote.resolve(holdAim)
+        holdAimCoyote.reset()
+        val outcome = HoldToTalk.outcome(finalAim, android.os.SystemClock.uptimeMillis() - holdStartedAt)
         holdAim = HoldToTalk.Aim.None
         // Couldn't listen (no model, no recognizer): say why, briefly.
         (dictation.state as? me.yetone.alma.artifacts.Dictation.State.Failed)?.let { f ->
@@ -757,6 +789,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     fun interruptHold() {
         if (hold != HoldPhase.Recording) return
         holdAim = HoldToTalk.Aim.None
+        holdAimCoyote.reset()
         dictation.cancel()
         hold = null
     }
@@ -1246,7 +1279,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                             if (!e.isFromHardwareKeyboard) return@onPreviewKeyEvent false
                             if (e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || e.isShiftPressed) return@onPreviewKeyEvent false
                             // Never Stop: an empty field's Return does nothing.
-                            if (e.type == KeyEventType.KeyDown && canSend) primaryAction()
+                            if (e.type == KeyEventType.KeyDown && canSend) primaryAction(byKey = true)
                             true
                         },
                     textStyle = IosFont.message.copy(color = Theme.Personal.ink),
@@ -1384,14 +1417,21 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                     ),
                     alignment = Alignment.BottomEnd,
                 )
-                val live = canSend || (model.isGenerating && !personalChat)
-                val sendLabel = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send"
+                @Suppress("UNUSED_VARIABLE") val tick = stopGuardTick
+                val stopping = stopGuard.isStopping(model.isGenerating)
+                val guarded = !showsStop && stopGuard.isTapGuarded(model.isGenerating)
+                val live = (canSend && !guarded) || (showsStop && !stopping)
+                val sendLabel = if (stopping) "Stopping…" else if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send"
                 val symbol: @Composable () -> Unit = {
-                    AnimatedContent(
-                        showsStop,
-                        transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
-                        label = "send-symbol",
-                    ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), if (live || tools) Theme.Personal.onPrimary else Theme.Personal.ink.copy(alpha = 0.4f)) }
+                    if (stopping) {
+                        me.yetone.alma.design.Spinner(me.yetone.alma.design.SpinnerSize.mini, Theme.Personal.onPrimary)
+                    } else {
+                        AnimatedContent(
+                            showsStop,
+                            transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
+                            label = "send-symbol",
+                        ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), if (live || tools) Theme.Personal.onPrimary else Theme.Personal.ink.copy(alpha = 0.4f)) }
+                    }
                 }
                 if (canQueue) {
                     Box(
@@ -1403,12 +1443,15 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 } else {
                     PhraseSendButton(
                         phrases = if (canSend || model.editing != null) emptyList() else QuickPhrases.phrases,
-                        onTap = { if (live) primaryAction() else runCatching { focusRequester.requestFocus() } },
+                        onTap = {
+                            if (stopping || guarded) return@PhraseSendButton
+                            if (live) primaryAction() else runCatching { focusRequester.requestFocus() }
+                        },
                         onPhrase = ::sendPhrase,
                         // In the tools row send is always filled, the one
                         // control in the page's opposite tone; dimmed at rest.
                         modifier = Modifier.size(if (tools) ComposerTools.sendSize else 36.dp).clip(CircleShape)
-                            .background(if (live) Theme.Personal.primary else if (tools) Theme.Personal.primary.copy(alpha = 0.35f) else Theme.Personal.ink.copy(alpha = 0.07f))
+                            .background(if (live || stopping) Theme.Personal.primary.copy(alpha = if (stopping) 0.65f else 1f) else if (tools) Theme.Personal.primary.copy(alpha = 0.35f) else Theme.Personal.ink.copy(alpha = 0.07f))
                             .semantics { contentDescription = sendLabel },
                     ) { symbol() }
                 }

@@ -144,9 +144,14 @@ func (a *App) artBrowserPoll(s *artState) {
 	ws, seq := s.wsID, st.seq
 	go func() {
 		deadline := time.Now().Add(3 * time.Minute)
+	pollLoop:
 		for time.Now().Before(deadline) {
-			time.Sleep(time.Second)
-			info, err := c.ArtPreviewStatus(a.ctx, ws)
+			select {
+			case <-time.After(time.Second):
+			case <-a.ctxDone():
+				return
+			}
+			info, err := c.ArtPreviewStatus(a.ctxOrBg(), ws)
 			done := make(chan bool, 1)
 			a.update(func() {
 				if st.seq != seq {
@@ -160,8 +165,13 @@ func (a *App) artBrowserPoll(s *artState) {
 				stat := artPreviewStatus(s)
 				done <- stat != "starting" && stat != "installing"
 			})
-			if <-done {
-				break
+			select {
+			case stop := <-done:
+				if stop {
+					break pollLoop
+				}
+			case <-a.ctxDone():
+				return
 			}
 		}
 		a.update(func() {

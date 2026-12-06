@@ -85,6 +85,10 @@ class ThreadModel private constructor(
     /** What [allTurns] answers: the last message sent that is held. */
     private var turnsKey: String? = null
     var isGenerating by mutableStateOf(false); private set
+    /** Liveness: last wire activity during generation + stall watchdog. */
+    private var lastStreamActivityMs: Long = 0L
+    private var streamLivenessJob: Job? = null
+    private var stopReconcileJob: Job? = null
     var loaded by mutableStateOf(false); private set
     var loadError by mutableStateOf<String?>(null); private set
     var lastError by mutableStateOf<String?>(null); private set
@@ -158,6 +162,8 @@ class ThreadModel private constructor(
          *  latest reply showed). Scrolling up pages the rest in. */
         const val TAIL_PAGE = 40
         const val EARLIER_PAGE = 100
+        const val STREAM_STALL_MS = 25_000L
+        const val STOP_RECONCILE_MS = 4_000L
         /** A refetch of a loaded chat: the rows before it are held. */
         const val RESYNC_TAIL = 40
         /** A refetch for a delta gap: only the streamed reply is needed. */
@@ -655,14 +661,14 @@ class ThreadModel private constructor(
             // the server's copy replaces it (postmortem/364).
             flight.claim(optimisticId, text)
         } else flight.land()
-        isGenerating = true
+        setGeneratingLive(true)
         lastError = null
         pendingSend = null
         sendTick += 1
         Log.chat.info("send: optimistic ${optimisticId ?: "none (edit)"} messages=${messages.size}")
         fun fail(reason: String) {
             pendingSend = optimisticId?.let { PendingSend(it, text, files, attempt, replyTo, voice) }
-            if (!steer) isGenerating = false
+            if (!steer) setGeneratingLive(false)
             lastError = reason
         }
         if (!ensureCreated()) {
@@ -1069,12 +1075,48 @@ class ThreadModel private constructor(
     val subagentCalls: List<Part>
         get() = messages.flatMap { m -> m.parts.filter { SubagentCall.isSubagent(it) }.map { it.withThread(m.threadId) } }
 
+    private fun noteStreamActivity() {
+        lastStreamActivityMs = System.currentTimeMillis()
+    }
+
+    private fun setGeneratingLive(on: Boolean) {
+        val was = isGenerating
+        isGenerating = on
+        if (on && !was) {
+            lastStreamActivityMs = System.currentTimeMillis()
+            streamLivenessJob?.cancel()
+            streamLivenessJob = app.scope.launch {
+                while (isGenerating) {
+                    delay(STREAM_STALL_MS)
+                    if (!isGenerating) break
+                    val silent = System.currentTimeMillis() - lastStreamActivityMs
+                    if (silent >= STREAM_STALL_MS) {
+                        lastStreamActivityMs = System.currentTimeMillis()
+                        load()
+                    }
+                }
+            }
+        } else if (!on) {
+            streamLivenessJob?.cancel()
+            streamLivenessJob = null
+            stopReconcileJob?.cancel()
+            stopReconcileJob = null
+        }
+    }
+
     suspend fun stop() {
         val socket = liveSocket ?: return
         // A reply you stopped is not one to follow up on by itself: what
         // waits behind it stays until you send it.
         if (queued.isNotEmpty()) holdQueue = true
         runCatching { socket.stopGeneration(threadId) }
+        // Liveness: if the stop frame was lost or the server was already idle,
+        // reconcile after 4s so the Stop spinner can never wedge permanently.
+        stopReconcileJob?.cancel()
+        stopReconcileJob = app.scope.launch {
+            delay(STOP_RECONCILE_MS)
+            if (isGenerating) load()
+        }
     }
 
     // Queue
@@ -1157,7 +1199,8 @@ class ThreadModel private constructor(
             "thread_generating" -> {
                 val on = e.data["isGenerating"]?.bool ?: false
                 val reason = e.data["reason"]?.string
-                isGenerating = on
+                setGeneratingLive(on)
+                if (on) noteStreamActivity()
                 if (!on && reason != "reset") {
                     for (id in accumulators.keys.toList()) finalizeStreaming(id)
                     turnEndTick += 1
@@ -1166,6 +1209,7 @@ class ThreadModel private constructor(
                 }
             }
             "message_added" -> {
+                noteStreamActivity()
                 val m = ChatMessage.from(e.data)
                 if (m == null) {
                     Log.chat.error("message_added without a usable payload: ${e.data.obj?.keys?.sorted()?.joinToString(",") ?: ""}")
@@ -1183,6 +1227,7 @@ class ThreadModel private constructor(
                 }
             }
             "message_delta" -> {
+                noteStreamActivity()
                 val id = e.data["messageId"]?.string ?: return
                 val deltas = (e.data["deltas"]?.array ?: emptyList()).mapNotNull { MessageDelta.from(it) }
                 if (deltas.isEmpty()) return

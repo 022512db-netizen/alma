@@ -75,7 +75,7 @@ data class ASRModel(
     /** Kept out of backups (`isExcludedFromBackup` on iOS). */
     val directory: java.io.File get() = java.io.File(Platform.context.noBackupFilesDir, folder)
     fun path(name: String): String = java.io.File(directory, name).path
-    val isInstalled: Boolean get() = files.all { java.io.File(directory, it.name).exists() }
+    val isInstalled: Boolean get() = files.isNotEmpty() && files.all { java.io.File(directory, it.name).exists() }
 
     companion object {
         /** The July 2024 export: the September 2025 one drops punctuation and

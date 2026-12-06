@@ -378,7 +378,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				// A failed reply no longer turns Send into an ×: Send still
 				// sends, and the error card above offers Retry (a1_main.go).
 				status = a.fa5QcSubmitStatus(status) // fa5_qc.go: Quick Chat's 'error'
-				a.cmpSubmitButton(c, p, status, !a.cmpCanSubmit(key, text) || a.ux1Guard(key), i18n.T("chat.sendMessage", "Send message"), func() {
+				a.cmpSubmitButton(c, p, status, !a.cmpCanSubmit(key, text) || a.ux1Guard(key) || a.ux1PointerGuard(key), i18n.T("chat.sendMessage", "Send message"), func() {
 					if submit(text) {
 						text = ""
 					}
