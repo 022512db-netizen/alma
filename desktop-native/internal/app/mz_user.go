@@ -423,6 +423,7 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 		th.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: 400, Color: fg, Top: none, Bottom: none}
 	}
 	th.InsideMarkers = true
+	th.WrittenNumbers = true // 1. 3. 5. stays 1, 3, 5 in your own bubble (Discord: humorce)
 	th.ListPadding, th.ListItemPadding, th.NestedListIndent, th.NestedListSpacing = none, none, none, none
 	th.QuoteBar, th.QuoteText, th.QuoteBarWidth, th.QuoteItalic = ui.Transparent, fg, none, false
 	o.Theme = &th

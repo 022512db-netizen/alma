@@ -61,6 +61,10 @@ type Theme struct {
 	// NestedListIndent ems more at its start and NestedListSpacing ems
 	// above and below. ListIndent and ItemSpacing do not apply to them.
 	InsideMarkers                                                     bool
+	// WrittenNumbers (alma patch) numbers an ordered list's items as they
+	// were written, 1. 3. 5. staying 1, 3, 5, rather than counting up from
+	// the first: a user's own message shows what they typed.
+	WrittenNumbers bool
 	Marker                                                            Color
 	ListPadding, ListItemPadding, NestedListIndent, NestedListSpacing float32
 

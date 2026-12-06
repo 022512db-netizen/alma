@@ -995,6 +995,11 @@ func (st *viewState) list(c *ui.Context, i int, base spanStyle) ui.Element {
 	width := th.em(th.ListIndent)
 	if b.Ordered {
 		last := b.Number + max(0, st.countChildren(i)-1)
+		if th.WrittenNumbers {
+			for j := i + 1; j < b.Next; j = d.Block(j).Next {
+				last = max(last, d.Block(j).Number)
+			}
+		}
 		w, _ := c.MeasureText(0, ui.Span{Text: itoa(last) + string(b.Marker), Font: th.Font, Size: th.FontSize})
 		width = max(width, w+th.em(0.5))
 	}
@@ -1013,6 +1018,9 @@ func (st *viewState) list(c *ui.Context, i int, base spanStyle) ui.Element {
 				row.Margin(th.em(gap), 0, 0, 0)
 			}
 			num := n
+			if th.WrittenNumbers {
+				num = item.Number
+			}
 			row.Children(func() {
 				st.marker(c, b, item, num, depth, width)
 				body := ui.Column(c).Grow(1).Shrink(1).MinWidth(0)
@@ -1054,6 +1062,9 @@ func (st *viewState) insideList(c *ui.Context, i, depth int, base spanStyle) ui.
 			item := d.Block(j)
 			num := n
 			n++
+			if th.WrittenNumbers {
+				num = item.Number
+			}
 			if item.Task != parser.NoTask {
 				// A task's check box stands before its text, as before.
 				li := ui.Row(c).AlignItems(ui.Start).Role(ui.RoleListItem).PaddingY(th.em(th.ListItemPadding))
