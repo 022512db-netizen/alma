@@ -84,6 +84,19 @@ internal object BubbleFilmState {
     /** A finger rolling across the film bursts every bubble whose middle it passes this close to (dp), however fast it goes. */
     const val CORE = RADIUS * 0.6f
     const val LEVELS = 8
+    const val SOFT_REST = 0.3f
+    /** ALMA_DEV_BUBBLES=soft: every bubble under-filled, for a test. */
+    val allSoft by lazy { DevFlags.env("ALMA_DEV_BUBBLES")?.contains("soft") == true }
+
+    /** Whether the bubble with this seed is an under-filled one: about one in nine. */
+    fun isSoft(seed: Long): Boolean {
+        val g = SeededRandom(seed or 1L)
+        g.next(); g.next()
+        return g.next() < 0.11
+    }
+
+    /** How long a soft bubble must be held before it gives (ms), after `tries` presses that didn't burst it. */
+    fun softNeed(tries: Int, r: Float): Long = ((550f + 250f * r) * 0.6f.pow(min(tries, 4))).toLong()
     const val SAVED_KEY = "agentGames.bubbles.sheet"
     const val TOTAL_KEY = "bubbleWrap.total"
     const val MAX_TWIST = 2.4f
@@ -113,6 +126,14 @@ private class Sheet(val cols: Int, val rows: Int, val seed: Long, w: Float, h: F
     /** How much wringing each one takes before it gives: those in the
      *  middle of the tube, where it's squeezed most, give first. */
     val limits = FloatArray(n)
+    /** Under-filled, as a few are on a real sheet (about one in nine, the
+     *  same ones on a sheet brought back): it sits a little flat, a quick
+     *  press only pushes its air aside, and it takes a firm hold (shorter
+     *  with every try) before it gives, quietly. */
+    val soft = BooleanArray(n)
+    /** Presses a soft one has had without bursting. */
+    val tries = IntArray(n)
+    fun rest(i: Int) = if (soft[i]) BubbleFilmState.SOFT_REST else 0f
     var left = 0f
     var span = 1f
 
@@ -131,6 +152,8 @@ private class Sheet(val cols: Int, val rows: Int, val seed: Long, w: Float, h: F
             g.next()
             val u = (cx[k] - left + r) / max(used, 1f)
             limits[k] = (0.3f + 12.7f * g.next().toFloat()) * (0.7f + 1.2f * abs(u - 0.5f))
+            soft[k] = BubbleFilmState.allSoft || BubbleFilmState.isSoft(seeds[k])
+            if (soft[k]) { limits[k] *= 1.5f; squeeze[k] = BubbleFilmState.SOFT_REST }
         }
         this.left = left
         span = max((cols - 1) * pitch + pitch / 2, 1f)
@@ -248,8 +271,9 @@ internal fun BubbleFilm(
         s.popped[i] = true
         s.pressedAt[i] = -1
         held.entries.removeAll { it.value == i }
-        Haptics.impact(if (wrung) Haptics.Impact.Light else Haptics.Impact.Rigid)
-        sound.pop(if (wrung) Random.nextDouble(0.45, 0.85).toFloat() else 1f)
+        val dull = s.soft[i]
+        Haptics.impact(if (wrung || dull) Haptics.Impact.Light else Haptics.Impact.Rigid)
+        sound.pop(if (wrung) Random.nextDouble(0.45, 0.85).toFloat() else if (dull) Random.nextDouble(0.5, 0.65).toFloat() else 1f)
         popCb()
         frame++
         report(); save(s)
@@ -323,11 +347,12 @@ internal fun BubbleFilm(
                     val at = s.pressedAt[i]
                     if (at >= 0) {
                         val t = min(1f, (now - at).toFloat() / s.need[i])
-                        s.squeeze[i] = 1 - (1 - t).pow(4)
+                        val rest = s.rest(i)
+                        s.squeeze[i] = rest + (1 - rest) * (1 - (1 - t).pow(4))
                         busy = true
                         if (t >= 1) pop(s, i)
-                    } else if (s.squeeze[i] > 0) {
-                        s.squeeze[i] = max(0f, s.squeeze[i] - 0.2f)
+                    } else if (s.squeeze[i] > s.rest(i)) {
+                        s.squeeze[i] = max(s.rest(i), s.squeeze[i] - 0.2f)
                         busy = true
                     }
                 }
@@ -367,7 +392,7 @@ internal fun BubbleFilm(
         held[id] = i
         nearest[id] = hypot(s.cx[i] - p.x / density, s.cy[i] - p.y / density)
         s.pressedAt[i] = now
-        s.need[i] = Random.nextLong(80, 261)
+        s.need[i] = if (s.soft[i]) BubbleFilmState.softNeed(s.tries[i], Random.nextFloat()) else Random.nextLong(80, 261)
         Haptics.impact(Haptics.Impact.Soft)
         animate()
     }
@@ -380,7 +405,11 @@ internal fun BubbleFilm(
         val at = s.pressedAt[i]
         if (at < 0) return
         s.pressedAt[i] = -1
-        if (burst && now - at >= BubbleFilmState.GRAZE) pop(s, i) else animate()
+        if (s.soft[i]) {
+            // Let go too soon: the air slides back, a little less of it.
+            if (now - at >= BubbleFilmState.GRAZE) { s.tries[i]++; Haptics.impact(Haptics.Impact.Soft) }
+            animate()
+        } else if (burst && now - at >= BubbleFilmState.GRAZE) pop(s, i) else animate()
     }
 
     // A finger moving from `from` to `to` (px).
@@ -397,7 +426,7 @@ internal fun BubbleFilm(
         // each one it rolled over bursts, in the order it crossed them.
         val rolled = ArrayList<Pair<Int, Float>>()
         for (i in 0 until s.n) {
-            if (s.popped[i] || held[id] == i) continue
+            if (s.popped[i] || s.soft[i] || held[id] == i) continue
             if (hypot(s.cx[i] - bx, s.cy[i] - by) <= BubbleFilmState.RADIUS + 3) continue
             val (d, along) = distance(s.cx[i], s.cy[i])
             if (d <= BubbleFilmState.CORE) rolled += i to along
@@ -410,7 +439,7 @@ internal fun BubbleFilm(
             val near = min(nearest[id] ?: Float.MAX_VALUE, distance(s.cx[cur], s.cy[cur]).first)
             nearest[id] = near
             if (under == cur) return
-            if (near <= BubbleFilmState.CORE) {
+            if (near <= BubbleFilmState.CORE && !s.soft[cur]) {
                 // Rolled over its middle: it gives as the finger leaves.
                 held.remove(id); nearest.remove(id)
                 pop(s, cur)

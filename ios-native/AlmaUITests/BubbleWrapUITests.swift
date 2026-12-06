@@ -41,9 +41,10 @@ final class BubbleWrapUITests: XCTestCase {
         }
         XCTAssertEqual(popped(app), 0)
 
-        // A press held a moment: one bubble.
+        // A press held a moment: one bubble (held long enough for an
+        // under-filled one too).
         let first = film.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        first.press(forDuration: 0.4)
+        first.press(forDuration: 1.0)
         sleep(1)
         XCTAssertEqual(popped(app), 1, "a held press didn't pop a bubble")
 
@@ -73,6 +74,41 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertTrue(film.waitForNonExistence(timeout: 5), "Close didn't put it away")
         // The hint is used for this turn.
         XCTAssertFalse(tip.exists, "the hint came back after the bubble wrap was opened")
+    }
+
+    /// An under-filled bubble (X: @Gyteng) only squashes under a quick
+    /// press, doesn't burst under a rolling finger, and gives to a firm hold.
+    func testUnderFilledBubbles() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip,soft"]
+        app.launchArguments = ["-agentGames.game", "bubbles"]
+        app.launch()
+        let tip = app.buttons["bubbleWrapTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
+        tip.tap()
+        let film = app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 10), "no film in the bubble wrap")
+        sleep(1)
+        if popped(app) != 0 {
+            app.buttons["bubbleWrapFresh"].tap()
+            sleep(2)
+        }
+        XCTAssertEqual(popped(app), 0)
+        let mid = film.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        mid.press(forDuration: 0.2)
+        sleep(1)
+        XCTAssertEqual(popped(app), 0, "a quick press burst an under-filled bubble")
+        let top = film.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.1))
+        let bottom = film.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+        top.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: 1500, thenHoldForDuration: 0)
+        sleep(1)
+        XCTAssertEqual(popped(app), 0, "a rolling finger burst under-filled bubbles")
+        shot("soft-pressed")
+        mid.press(forDuration: 1.0)
+        sleep(1)
+        XCTAssertEqual(popped(app), 1, "a firm hold didn't burst an under-filled bubble")
+        shot("soft-popped")
     }
 
     /// Roll Up curls the film into a tube; two fingers turned on it wring

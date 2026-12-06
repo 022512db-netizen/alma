@@ -387,7 +387,28 @@ final class BubbleFilmView: UIView {
         var need: CFTimeInterval = 0.15
         /// How flat it is, 0...1.
         var squeeze: CGFloat = 0
+        /// Under-filled, as a few are on a real sheet: it sits a little
+        /// flat, a quick press only pushes its air aside, and it takes a
+        /// firm hold (shorter with every try) before it gives, quietly.
+        var soft = false
+        var tries = 0
+        var rest: CGFloat { soft ? Self.softRest : 0 }
+        static let softRest: CGFloat = 0.3
         let layer = CALayer()
+
+        /// Whether the bubble with this seed is an under-filled one —
+        /// about one in nine, the same ones on a sheet brought back.
+        nonisolated static func isSoft(seed: UInt64) -> Bool {
+            var g = SeededRandom(seed: seed | 1)
+            _ = g.next(); _ = g.next()
+            return g.next() < 0.11
+        }
+
+        /// How long a soft bubble must be held before it gives, after
+        /// `tries` presses that didn't burst it.
+        nonisolated static func softNeed(tries: Int, _ r: CGFloat) -> CFTimeInterval {
+            CFTimeInterval((0.55 + 0.25 * r) * pow(0.6, CGFloat(min(tries, 4))))
+        }
     }
 
     nonisolated static let radius: CGFloat = 18
@@ -398,6 +419,8 @@ final class BubbleFilmView: UIView {
     /// it passes this close to, however fast it goes.
     static let core: CGFloat = radius * 0.6
     nonisolated static let levels = 8
+    /// ALMA_DEV_BUBBLES=soft: every bubble under-filled, for a test.
+    private static let allSoft = (ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"] ?? "").contains("soft")
 
     var sound: PopSound?
     var fresh = 0
@@ -588,6 +611,8 @@ final class BubbleFilmView: UIView {
                 var b = Bubble(center: CGPoint(x: left + CGFloat(i) * pitch + (j % 2 == 1 ? pitch / 2 : 0), y: top + CGFloat(j) * rowH),
                                seed: (sheetSeed ^ (n &* 0x9E37_79B9_7F4A_7C15)) >> 7)
                 b.popped = gone.contains(Int(n))
+                b.soft = Self.allSoft || Bubble.isSoft(seed: b.seed)
+                b.squeeze = b.rest
                 b.layer.bounds = CGRect(x: 0, y: 0, width: BubbleArt.box, height: BubbleArt.box)
                 b.layer.position = b.center
                 b.layer.contentsScale = traitCollection.displayScale
@@ -603,7 +628,7 @@ final class BubbleFilmView: UIView {
             var g = SeededRandom(seed: b.seed | 1)
             _ = g.next()
             let u = (b.center.x - left + r) / max(used, 1)
-            return (0.3 + 12.7 * g.next()) * (0.7 + 1.2 * abs(u - 0.5))
+            return (0.3 + 12.7 * g.next()) * (0.7 + 1.2 * abs(u - 0.5)) * (b.soft ? 1.5 : 1)
         }
         strain = 0
         cracking = []
@@ -720,7 +745,7 @@ final class BubbleFilmView: UIView {
             // A quick finger skips past whole bubbles between two samples:
             // each one it rolled over bursts, in the order it crossed them.
             var rolled: [(i: Int, along: CGFloat)] = []
-            for i in bubbles.indices where !bubbles[i].popped && held[key] != i {
+            for i in bubbles.indices where !bubbles[i].popped && !bubbles[i].soft && held[key] != i {
                 let c = bubbles[i].center
                 guard hypot(c.x - p.x, c.y - p.y) > Self.radius + 3 else { continue }
                 let (d, along) = Self.distance(c, from, p)
@@ -733,7 +758,7 @@ final class BubbleFilmView: UIView {
                 let near = min(nearest[key] ?? .infinity, Self.distance(bubbles[cur].center, from, p).d)
                 nearest[key] = near
                 if under == cur { continue }
-                if near <= Self.core {
+                if near <= Self.core && !bubbles[cur].soft {
                     // Rolled over its middle: it gives as the finger leaves.
                     held.removeValue(forKey: key)
                     nearest.removeValue(forKey: key)
@@ -791,7 +816,7 @@ final class BubbleFilmView: UIView {
         held[ObjectIdentifier(t)] = i
         nearest[ObjectIdentifier(t)] = hypot(bubbles[i].center.x - p.x, bubbles[i].center.y - p.y)
         bubbles[i].pressedAt = CACurrentMediaTime()
-        bubbles[i].need = .random(in: 0.08...0.26)
+        bubbles[i].need = bubbles[i].soft ? Bubble.softNeed(tries: bubbles[i].tries, .random(in: 0...1)) : .random(in: 0.08...0.26)
         press.impactOccurred(intensity: 0.35)
         burst.prepare()
         sound?.prime()
@@ -803,7 +828,13 @@ final class BubbleFilmView: UIView {
         nearest.removeValue(forKey: key)
         guard let i = held.removeValue(forKey: key), i < bubbles.count, let at = bubbles[i].pressedAt else { return false }
         bubbles[i].pressedAt = nil
-        if popIt && CACurrentMediaTime() - at >= Self.graze {
+        if bubbles[i].soft {
+            // Let go too soon: the air slides back, a little less of it.
+            if CACurrentMediaTime() - at >= Self.graze {
+                bubbles[i].tries += 1
+                press.impactOccurred(intensity: 0.2)
+            }
+        } else if popIt && CACurrentMediaTime() - at >= Self.graze {
             pop(i)
             return true
         }
@@ -816,8 +847,9 @@ final class BubbleFilmView: UIView {
         bubbles[i].popped = true
         bubbles[i].pressedAt = nil
         held = held.filter { $0.value != i }
-        burst.impactOccurred(intensity: wrung ? .random(in: 0.45...0.8) : .random(in: 0.75...1))
-        sound?.pop(volume: wrung ? .random(in: 0.45...0.85) : 1)
+        let dull = bubbles[i].soft
+        burst.impactOccurred(intensity: wrung || dull ? .random(in: 0.45...0.7) : .random(in: 0.75...1))
+        sound?.pop(volume: wrung ? .random(in: 0.45...0.85) : dull ? .random(in: 0.5...0.65) : 1)
         if let art {
             let fade = CATransition()
             fade.type = .fade
@@ -864,12 +896,13 @@ final class BubbleFilmView: UIView {
             let before = bubbles[i].squeeze
             if let at = bubbles[i].pressedAt {
                 let t = min(1, (now - at) / bubbles[i].need)
-                bubbles[i].squeeze = 1 - pow(1 - CGFloat(t), 4)
+                let rest = bubbles[i].rest
+                bubbles[i].squeeze = rest + (1 - rest) * (1 - pow(1 - CGFloat(t), 4))
                 busy = true
                 if t >= 1 { pop(i); continue }
-            } else if bubbles[i].squeeze > 0 {
+            } else if bubbles[i].squeeze > bubbles[i].rest {
                 // Springs back.
-                bubbles[i].squeeze = max(0, bubbles[i].squeeze - 0.2)
+                bubbles[i].squeeze = max(bubbles[i].rest, bubbles[i].squeeze - 0.2)
                 busy = true
             }
             if bubbles[i].squeeze != before, let art { paint(bubbles[i], art) }
