@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { codexGoalStatus, codexHomeOf, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_ENDED_SHOWN_MS, GOAL_STALE_MS, OngoingScan } from './keep-going';
+import { codexGoalStatus, codexHomeOf, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_ENDED_SHOWN_MS, GOAL_STALE_MS, OngoingScan, recentStart } from './keep-going';
 
 let dir: string;
 beforeEach(() => {
@@ -277,5 +277,47 @@ describe('detail, for the Goal chip', () => {
         expect(scan.detail('codex', file, 't1', T0 + 60_000)!.goal!.status).toBe('complete');
         expect(scan.detail('codex', file, 't1', T0 + 3_600_000)).toBeNull();
         db.close();
+    });
+});
+
+describe('a long transcript', () => {
+    // Filler shaped like an agent's long tool output: nothing the scan keeps.
+    const filler = (at: number) => ({ type: 'assistant', timestamp: iso(at), message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(4000) }] } });
+
+    it('is read in the background, never all on the request: the chip waits, the sleep sweep waits for it', async () => {
+        const file = path.join(dir, 's.jsonl');
+        const lines: unknown[] = [goal(T0, { met: false, sentinel: true, condition: 'ship it' })];
+        for (let i = 0; i < 2600; i++) lines.push(filler(T0 + i)); // ~10 MB, over what is read at once
+        write(file, lines);
+        const scan = new OngoingScan();
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBeNull(); // still reading
+        expect(await scan.ofWhole('claude', file, 's')).not.toBeNull();
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBe('goal');
+        // What is written next is read at once again.
+        write(file, [goal(T0 + 5000, { met: true, condition: 'ship it' })], true);
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBeNull();
+    });
+
+    it('is begun about a lookback before its last line, at a line start', () => {
+        const file = path.join(dir, 's.jsonl');
+        const hour = 3_600_000;
+        // 48 hours of lines, ~100 KB an hour.
+        const lines: unknown[] = [];
+        for (let i = 0; i < 48 * 25; i++) lines.push(filler(T0 + (i * hour) / 25));
+        write(file, lines);
+        const text = fs.readFileSync(file);
+        const fd = fs.openSync(file, 'r');
+        try {
+            const from = recentStart(fd, text.length, 12 * hour);
+            // The first line of the last 12 hours lies after `from`, and not much more than the search's 1 MB step after it.
+            const since = T0 + 47.96 * hour - 12 * hour;
+            const firstNew = lines.findIndex(l => Date.parse((l as { timestamp: string }).timestamp) >= since);
+            const firstNewAt = Buffer.byteLength(lines.slice(0, firstNew).map(l => JSON.stringify(l) + '\n').join(''));
+            expect(from).toBeLessThanOrEqual(firstNewAt);
+            expect(firstNewAt - from).toBeLessThan(1024 * 1024 + 8192);
+            expect(from).toBeGreaterThan(0);
+        } finally {
+            fs.closeSync(fd);
+        }
     });
 });

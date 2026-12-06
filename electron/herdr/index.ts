@@ -1216,7 +1216,7 @@ export class HerdrService {
         const found = this.transcriptFor(paneId);
         if ('error' in found || found.transcript.format !== agent) return false;
         try {
-            return this.ongoing.of(agent, found.transcript.path, found.sessionId) !== null;
+            return (await this.ongoing.ofWhole(agent, found.transcript.path, found.sessionId)) !== null;
         } catch {
             return false;
         }
