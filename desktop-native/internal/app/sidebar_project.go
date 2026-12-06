@@ -396,6 +396,7 @@ func (a *App) sbProjBuild() {
 		th := groups[gi].threads
 		if groups[gi].ws != nil { // n1: starred threads lead their project
 			a.n1SortProjectThreads(th, updated)
+			a.z9Apply(groups[gi].id, th) // z9_threadorder.go: the order dragged to
 			continue
 		}
 		sort.SliceStable(th, func(i, j int) bool { return updated[th[i]] > updated[th[j]] })
@@ -1381,6 +1382,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	a.sbFleeting(c, row, id)
 	if !renaming {
 		a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
+		a.z9RowDrag(row, it.g, id)     // z9_threadorder.go: dragged within its project
 	}
 	hovered := row.Hovered()
 	glide, under := a.sbGlideRow(row, active)
