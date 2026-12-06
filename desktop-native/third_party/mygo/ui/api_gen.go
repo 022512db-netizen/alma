@@ -5780,6 +5780,19 @@ func (_handle Element) ScrollbarInsets(v ...float32) Element {
 	return wrapElement(_node.ScrollbarInsets(v...))
 }
 
+// ScrollbarStart puts a scroll container's vertical scroll bar at its
+// start edge, the left left to right, where a list at the window's left
+// edge keeps the bar off the buttons at its rows' ends. (alma patch)
+func (_handle Element) ScrollbarStart() Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.ScrollbarStart())
+}
+
 // Scrollbars controls the overlay indicators and their pointer hit targets on
 // this scroll container. They show on hover by default. With false, scrolling
 // by wheel, TrackScroll, keyboard focus and accessibility remains available.

@@ -681,6 +681,8 @@ type state struct {
 	// of its scroll bars, its theme's ScrollbarWidth.
 	barInset [4]float32
 	barWidth float32
+	// barStart is the element's ScrollbarStart (alma patch).
+	barStart bool
 	// barGutter is the strip its classic bars take (barGutter; alma patch).
 	barGutter float32
 	// barsShown reports whether the last frame painted the element's

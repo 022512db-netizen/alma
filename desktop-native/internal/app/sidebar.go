@@ -168,7 +168,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				}
 				a.threadRow(c, p, t, collapsed)
 			})
-		}).Grow(1).TrackScroll(&mo.simpleScroll)
+		}).Grow(1).TrackScroll(&mo.simpleScroll).ScrollbarStart() // sbBarAtLeft
 		a.sb.glideIn = nil
 		if !collapsed {
 			g.end(list)
@@ -557,3 +557,7 @@ func sbCardShadow(card ui.Element, p *theme.Palette) {
 	}
 	card.Shadow(0, 1, 2, 0, ui.RGBA(15, 23, 42, 0.04)).Shadow(0, 6, 16, -8, ui.RGBA(15, 23, 42, 0.07))
 }
+
+// sbBarAtLeft: the sidebar's thread lists keep their scroll bar at their
+// left, the window's edge, so it no longer sits over the time, the badges
+// and the × at the rows' ends (Discord: Been).

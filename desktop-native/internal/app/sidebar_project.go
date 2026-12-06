@@ -687,7 +687,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 					if i < len(s.projItems) {
 						a.sbProjItemView(c, p, &s.projItems[i])
 					}
-				}).Grow(1).TrackScroll(&s.mo.projScroll). // pr-1 -mr-0.5: the scrollbar's gutter (1.625 at the end)
+				}).Grow(1).TrackScroll(&s.mo.projScroll).ScrollbarStart(). // sbBarAtLeft; pr-1 -mr-0.5: the scrollbar's gutter (1.625 at the end)
 					// pt-1 -mt-1 pb-1 -mb-1: the scroller reaches 3.25 above the
 					// rows (the header's mb takes it back) and pads its content
 					// by 3.25 at both ends.

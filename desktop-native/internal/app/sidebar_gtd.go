@@ -315,7 +315,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 						a.sbGtdItemView(c, p, it)
 					})
 				}
-			}).Grow(1).TrackScroll(&s.mo.gtdScroll)
+			}).Grow(1).TrackScroll(&s.mo.gtdScroll).ScrollbarStart() // sbBarAtLeft
 			s.glideIn = nil
 			g.end(list)
 			a.sbGtdSticky(c, p)

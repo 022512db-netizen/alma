@@ -1192,7 +1192,7 @@ func (p *Painter) scrollbars(e *node) {
 		x = rescale(x, e.contentW-float64(e.w), w-float64(e.w))
 		y = rescale(y, e.contentH-float64(e.h), h-float64(e.h))
 	}
-	g := scrollBars(Rect{e.x, e.y, e.w, e.h}, e.barInset, float32(w), float32(h), float32(x), float32(y), e.flags, theme.scrollbarWidth(), e.rtl(), gutter)
+	g := scrollBars(Rect{e.x, e.y, e.w, e.h}, e.barInset, float32(w), float32(h), float32(x), float32(y), e.flags, theme.scrollbarWidth(), e.rtl(), e.barStart, gutter)
 	if bp := theme.ScrollbarPainter; bp != nil {
 		// alma patch: the app paints the bar from its parts.
 		px, py := st.local(rt.pointerX, rt.pointerY)
@@ -1303,9 +1303,11 @@ type scrollGeometry struct {
 // and x, which counts from the right, puts the horizontal thumb at the
 // right at 0.
 //
+// start (ScrollbarStart) puts the vertical bar on the left too.
+//
 // With a gutter (Theme.ScrollbarGutter), the bars are classic ones
 // (classicBars). (alma patch)
-func scrollBars(box Rect, inset [4]float32, w, h, x, y float32, flags uint32, width float32, rtl bool, gutter float32) scrollGeometry {
+func scrollBars(box Rect, inset [4]float32, w, h, x, y float32, flags uint32, width float32, rtl, start bool, gutter float32) scrollGeometry {
 	var g scrollGeometry
 	g.vertical = flags&flagScrollY != 0 && h > box.H+0.5
 	g.horizontal = flags&flagScrollX != 0 && w > box.W+0.5
@@ -1324,7 +1326,7 @@ func scrollBars(box Rect, inset [4]float32, w, h, x, y float32, flags uint32, wi
 		t := scrollThumb(box.Y+top, track, box.H, h, y)
 		g.v = Rect{box.X + box.W - right - width - 3, t.Y, width, t.H}
 		g.vTravel = track - 4 - t.H
-		if rtl {
+		if rtl || start {
 			g.vTrack.X = box.X + left
 			g.v.X = box.X + left + 3
 		}

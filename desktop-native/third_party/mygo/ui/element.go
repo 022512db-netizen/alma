@@ -434,6 +434,9 @@ type node struct {
 	// barInset moves a scroll container's scroll bars in from its edges
 	// (ScrollbarInsets): top, right, bottom, left.
 	barInset [4]float32
+	// barStart puts the vertical scroll bar at the start edge, the left
+	// left to right (ScrollbarStart; alma patch).
+	barStart bool
 	// scrollBase is the offset of a List's content that its rows were
 	// placed at: placing moves them by how far the offset moved since.
 	scrollBase float64
@@ -853,6 +856,11 @@ func (e *node) MarginY(v float32) *node { e.margin[0], e.margin[2] = v, v; retur
 //
 //	ui.Scroll(c).Fill().Padding(64, 16, 16).ScrollbarInsets(64, 0, 0)
 func (e *node) ScrollbarInsets(v ...float32) *node { e.barInset = edges(v); return e }
+
+// ScrollbarStart puts a scroll container's vertical scroll bar at its
+// start edge, the left left to right, where a list at the window's left
+// edge keeps the bar off the buttons at its rows' ends. (alma patch)
+func (e *node) ScrollbarStart() *node { e.barStart = true; return e }
 
 // Scrollbars controls the overlay indicators and their pointer hit targets on
 // this scroll container. They show on hover by default. With false, scrolling
