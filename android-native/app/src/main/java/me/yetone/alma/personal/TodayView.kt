@@ -144,7 +144,7 @@ private fun PageBody(span: TodaySpan, page: TodayPage, open: (TodayRow) -> Unit)
         Section(if (L10n.chinese) L10n.tr("Needs you (Today)") else "Needs you", count = page.attention.size) { Rows(page.attention, open) }
     }
     if (page.isEmpty) {
-        Empty("sun.max", span.emptyText)
+        Empty("tray", span.emptyText)
     } else if (span == TodaySpan.Earlier) {
         for ((day, rows) in TodayModel.byDay(page.items)) {
             key(day?.toString() ?: "-") { Section(dayTitle(day)) { Rows(rows, open) } }

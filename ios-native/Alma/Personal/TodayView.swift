@@ -269,7 +269,7 @@ struct TodayView: View {
                 section(TodaySectionHeader(title: Text("Needs you"), count: page.attention.count), rows: page.attention)
             }
             if page.isEmpty {
-                TodayEmpty(symbol: "sun.max", title: Text(model.span.empty))
+                TodayEmpty(symbol: "tray", title: Text(model.span.empty))
             } else if model.span == .earlier {
                 ForEach(Self.byDay(page.items), id: \.day) { group in
                     section(TodaySectionHeader(title: Text(group.day.formatted(.dateTime.month().day().weekday()))), rows: group.rows)
