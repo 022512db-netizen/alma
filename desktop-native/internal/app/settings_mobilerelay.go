@@ -597,7 +597,7 @@ func (a *App) mobileRelayPairPanel(c *ui.Context, p *theme.Palette, st *mobileRe
 			ui.Box(c).Size(20, 20).Radius(10).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Text(c, fmt.Sprint(n)).FontSize(textXs).FontWeight(600).LineHeight(1).TextColor(p.Foreground)
 			})
-			ui.Column(c).Gap(sgFieldY).Grow(1).Shrink(1).MinWidth(0).Margin(1, 0, 0, 0).Children(func() {
+			ui.Column(c).Gap(sgFieldY).Grow(1).Shrink(1).MinWidth(0).Margin(sgStepTitleY, 0, 0, 0).Children(func() {
 				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				body()
 			})

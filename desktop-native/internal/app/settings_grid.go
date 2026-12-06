@@ -186,6 +186,7 @@ const (
 	sgAreaPadY     = 6                                   // its top and bottom (its sides are sgInputPadX)
 	sgIndentX      = 24                                  // an option nested under a checkbox: the box and its gap
 	sgNudgeY       = 2                                   // an icon dropped to sit on its text's first line
+	sgStepTitleY   = 1                                   // a numbered step's title dropped to centre on its 20pt number
 	sgDialogTextY  = 6                                   // a dialog's title → its description
 
 	// An indented sub-form under the option that opens it (a proxy's
