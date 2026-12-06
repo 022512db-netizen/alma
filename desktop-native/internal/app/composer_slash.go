@@ -108,7 +108,10 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	}
 	prompts := len(a.cmp.prompts)
 	acpN, plugN := a.tkSlashCounts(key)
-	fast := a.cmpFastOffered(key) // composer_fast_cmd.go
+	// composer_fast_cmd.go; typed out in full it is offered for any model
+	// (it then says the model has none), or Enter took a skill whose
+	// description says "faster" (Discord: Sloan)
+	fast := a.cmpFastOffered(key) || lower == "fast" && !a.cmpFastOwned(key)
 	hasCmds, hasPrompts, hasSkills := builtIn || fast || acpN > 0 || plugN > 0, prompts > 0, skills > 0
 	switch {
 	case hasCmds && hasPrompts && hasSkills:

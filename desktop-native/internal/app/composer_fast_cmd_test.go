@@ -65,4 +65,11 @@ func TestCmpFastCommand(t *testing.T) {
 	if v := a.cmp.fast["t1"]; v == nil || *v {
 		t.Fatalf("a model without Fast changed the switch: %v", v)
 	}
+	// Typed out in full it is still the first row, ahead of a skill whose
+	// description says "faster": Enter picked that skill (Discord: Sloan).
+	a.cmp.skillList = []api.SKSkill{{ID: "enliven", Name: "enliven", Description: "Make an app measurably faster", Enabled: true}}
+	s = a.cmpSlashRefresh("t1", "/fast")
+	if len(s.items) == 0 || s.items[s.sel].label != "/fast" {
+		t.Fatalf("Enter on a typed /fast picks %+v", s.items)
+	}
 }
