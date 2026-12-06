@@ -84,8 +84,9 @@ enum Appshot {
             // a window of its own, in front of the page (GitHub
             // alma-releases#899).
             let sameApp = arr[(i + 1)...].filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid }
-            let info = mainWindowIndex(front: firstBounds, behind: sameApp.map { boundsOf($0) ?? .zero })
-                .map { sameApp[$0] } ?? first
+            let info = mainWindowIndex(
+                front: firstBounds, behind: sameApp.map { boundsOf($0) ?? .zero }, screen: displayBounds(at: firstBounds)
+            ).map { sameApp[$0] } ?? first
             let bounds = boundsOf(info) ?? firstBounds
 
             let windowId = info[kCGWindowNumber as String] as? CGWindowID
@@ -119,14 +120,39 @@ enum Appshot {
     }
 
     /// When the app's front window is a strip (a toolbar or bar under
-    /// 120pt across) lying on a window of the same app at least four
-    /// times its size, the index in `behind` of that window, which is the
-    /// one the user is looking at; nil keeps the front window.
-    static func mainWindowIndex(front: CGRect, behind: [CGRect]) -> Int? {
+    /// 120pt across) and the same app has a window at least four times its
+    /// size under it or on the same screen, the index in `behind` of the
+    /// largest such window, which is the one the user is looking at; nil
+    /// keeps the front window. Chrome in native full screen stacks its
+    /// windows without overlap — a 41pt strip at y 33, the 81pt toolbar at
+    /// y 74, the page at y 155 — so the page never covers the strip's
+    /// centre (GitHub alma-releases#899, bounds from flydream42).
+    static func mainWindowIndex(front: CGRect, behind: [CGRect], screen: CGRect? = nil) -> Int? {
         guard min(front.width, front.height) < 120 else { return nil }
         let center = CGPoint(x: front.midX, y: front.midY)
         let area = front.width * front.height
-        return behind.firstIndex { $0.contains(center) && $0.width * $0.height >= area * 4 }
+        var best: Int?
+        var bestArea: CGFloat = 0
+        for (i, r) in behind.enumerated() {
+            let a = r.width * r.height
+            guard a >= area * 4, a > bestArea else { continue }
+            let onScreen = screen.map { $0.contains(CGPoint(x: r.midX, y: r.midY)) } ?? false
+            guard r.contains(center) || onScreen else { continue }
+            best = i
+            bestArea = a
+        }
+        return best
+    }
+
+    /// The bounds, in window-list coordinates, of the display under the
+    /// centre of `rect`.
+    static func displayBounds(at rect: CGRect) -> CGRect? {
+        var id: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(CGPoint(x: rect.midX, y: rect.midY), 1, &id, &count) == .success, count > 0 else {
+            return nil
+        }
+        return CGDisplayBounds(id)
     }
 
     // MARK: - Capture
