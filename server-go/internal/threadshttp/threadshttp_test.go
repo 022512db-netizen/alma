@@ -144,6 +144,15 @@ func TestCreate(t *testing.T) {
 	if row.Val("workspaceId") != "w" || row.Val("model") != "p:m" || row.Val("reasoningEffort") != "low" {
 		t.Fatalf("project row = %s", jsonx.Marshal(row))
 	}
+	if row.Val("fastMode") != nil {
+		t.Fatalf("fastMode without a project default = %v", row.Val("fastMode"))
+	}
+	// A project whose chats start in Fast mode (Discord: Lifesign).
+	exec(t, db, `UPDATE workspaces SET project_config = '{"defaultFastMode":true}' WHERE id = 'w'`)
+	row = routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"F"}`, 201)
+	if row.Val("fastMode") != true || row.Val("reasoningEffort") != "medium" {
+		t.Fatalf("fast project row = %s", jsonx.Marshal(row))
+	}
 	row = routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"N","noProject":true,"model":"x:y","reasoningEffort":"bogus"}`, 201)
 	if row.Val("workspaceId") != nil || row.Val("model") != "x:y" || row.Val("reasoningEffort") != "medium" {
 		t.Fatalf("noProject row = %s", jsonx.Marshal(row))

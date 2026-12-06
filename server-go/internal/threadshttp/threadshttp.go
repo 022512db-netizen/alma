@@ -984,47 +984,54 @@ var efforts = map[string]bool{"off": true, "low": true, "medium": true, "high": 
 // projectRunDefaults is getProjectRunDefaults(workspaceId): model and
 // reasoningEffort from the project's config (nil/"" when unset).
 func projectRunDefaults(tx dbtx, wsID string) (model, effort string, err error) {
+	model, effort, _, err = projectRunDefaultsFast(tx, wsID)
+	return model, effort, err
+}
+
+// projectRunDefaultsFast is projectRunDefaults with the project's Fast
+// default (defaultFastMode: true) as well.
+func projectRunDefaultsFast(tx dbtx, wsID string) (model, effort string, fast bool, err error) {
 	if wsID == "" {
-		return "", "", nil
+		return "", "", false, nil
 	}
 	var temp any
 	var cfg sql.NullString
 	err = tx.QueryRow(`SELECT "is_temporary", "project_config" FROM "workspaces" WHERE "id" = ?`, wsID).Scan(&temp, &cfg)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
+		return "", "", false, nil
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	if t, ok := temp.(int64); !ok || t == 1 {
 		if ok {
-			return "", "", nil // isTemporary
+			return "", "", false, nil // isTemporary
 		}
-		return "", "", errDefer // Drizzle's Number(v) === 1 on another type
+		return "", "", false, errDefer // Drizzle's Number(v) === 1 on another type
 	}
 	if !cfg.Valid || cfg.String == "" {
-		return "", "", nil
+		return "", "", false, nil
 	}
 	if loneSurrogate.MatchString(cfg.String) {
-		return "", "", errDefer
+		return "", "", false, errDefer
 	}
 	v, perr := jsonx.Parse([]byte(cfg.String))
 	if perr != nil {
-		return "", "", errDefer // JSON.parse may disagree on what is invalid
+		return "", "", false, errDefer // JSON.parse may disagree on what is invalid
 	}
 	p, ok := jsonx.AsObject(v)
 	if !ok {
 		// null throws (caught: no defaults); other primitives and arrays
 		// have no defaultModel/defaultReasoningEffort.
-		return "", "", nil
+		return "", "", false, nil
 	}
 	if model, err = cleanText(p.Val("defaultModel"), 200); err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	if effort, err = cleanText(p.Val("defaultReasoningEffort"), 20); err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return model, effort, nil
+	return model, effort, p.Val("defaultFastMode") == true, nil
 }
 
 // cleanText is projectCard.ts cleanText: a string's trim, cut to max UTF-16
@@ -1132,7 +1139,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 				return err
 			}
 		}
-		pModel, pEffort, err := projectRunDefaults(tx, wsID)
+		pModel, pEffort, pFast, err := projectRunDefaultsFast(tx, wsID)
 		if err != nil {
 			return err
 		}
@@ -1159,9 +1166,15 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if initial == "" && efforts[effortIn] {
 			initial = effortIn
 		}
-		if initial != "" && initial != "medium" {
+		if (initial != "" && initial != "medium") || pFast {
+			// The project's Fast default rides the same write.
 			u := jsonx.NewObject()
-			u.Set("reasoningEffort", initial)
+			if initial != "" && initial != "medium" {
+				u.Set("reasoningEffort", initial)
+			}
+			if pFast {
+				u.Set("fastMode", true)
+			}
 			if row, err = updateRow(tx, id, u, false); err != nil {
 				return err
 			}

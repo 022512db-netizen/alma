@@ -94,7 +94,7 @@ func TestCtWorkspacesB48(t *testing.T) {
 	mark = ws.mark()
 	step("config", c.put(p+"/project-config", map[string]any{
 		"preferredAgents": []any{" ct-a ", "", 3, "ct-b"}, "preferredSkills": "s",
-		"defaultModel": " ct-p:ct-m ", "defaultReasoningEffort": "an effort far too long to keep",
+		"defaultModel": " ct-p:ct-m ", "defaultReasoningEffort": "an effort far too long to keep", "defaultFastMode": true,
 		"restricted": map[string]any{"tools": []any{"Bash"}, "models": nil, "skills": []any{}},
 		"completionTemplates": []any{
 			map[string]any{"name": " done ", "condition": " tests pass "},
@@ -104,7 +104,7 @@ func TestCtWorkspacesB48(t *testing.T) {
 	}))
 	updated("config", mark)
 	stored("config")
-	step("config null restricted", c.put(p+"/project-config", map[string]any{"restricted": nil, "completionTemplates": "x"}))
+	step("config null restricted", c.put(p+"/project-config", map[string]any{"restricted": nil, "completionTemplates": "x", "defaultFastMode": "yes"}))
 	step("config no body", c.put(p+"/project-config", nil))
 	step("config missing", c.put("/api/workspaces/ct-b48-none/project-config", map[string]any{}))
 	step("get all", c.get(p+"/project-card"))

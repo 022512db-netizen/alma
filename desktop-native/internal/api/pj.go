@@ -115,6 +115,7 @@ type PjConfig struct {
 	PreferredSkills        []string      `json:"preferredSkills,omitempty"`
 	DefaultModel           string        `json:"defaultModel,omitempty"`
 	DefaultReasoningEffort string        `json:"defaultReasoningEffort,omitempty"`
+	DefaultFastMode        bool          `json:"defaultFastMode,omitempty"`
 	Restricted             *PjRestricted `json:"restricted,omitempty"`
 	CompletionTemplates    []PjTemplate  `json:"completionTemplates,omitempty"`
 	UpdatedAt              string        `json:"updatedAt,omitempty"`

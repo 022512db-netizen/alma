@@ -236,7 +236,8 @@ func (a *App) cmpWsPatch(key string, patch map[string]any) {
 }
 
 // cmpWsHomeDefaults is Main.tsx's project run defaults: a project picked
-// on the home composer brings its default model and reasoning effort.
+// on the home composer brings its default model, reasoning effort and
+// Fast mode.
 func (a *App) cmpWsHomeDefaults(id string) {
 	w := a.cmpWs()
 	if id == "" || id == w.defaultsFor || a.client == nil {
@@ -245,7 +246,7 @@ func (a *App) cmpWsHomeDefaults(id string) {
 	w.defaultsFor = id
 	cl := a.client
 	go func() {
-		model, effort, err := cl.CmpProjectDefaults(a.ctx, id)
+		model, effort, fast, err := cl.CmpProjectDefaults(a.ctx, id)
 		if err != nil {
 			return
 		}
@@ -258,6 +259,10 @@ func (a *App) cmpWsHomeDefaults(id string) {
 			}
 			if effort != "" {
 				a.cmp.effort[""] = effort
+			}
+			if fast {
+				on := true
+				a.cmp.fast[""] = &on
 			}
 		})
 	}()

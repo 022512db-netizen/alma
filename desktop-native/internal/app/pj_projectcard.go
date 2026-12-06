@@ -38,6 +38,7 @@ type pjCardState struct {
 
 	cfgEditing, cfgSaving bool
 	cfgModel, cfgEffort   string
+	cfgFast               bool
 	cfgAgents, cfgSkills  []string
 	rTools, rMcp, rModels []string
 	rAgents, rSkills      []string
@@ -250,7 +251,7 @@ func (a *App) pjBeginCfgEdit() {
 		r = *cf.Restricted
 	}
 	cp := func(v []string) []string { return append([]string{}, v...) }
-	st.cfgModel, st.cfgEffort = cf.DefaultModel, cf.DefaultReasoningEffort
+	st.cfgModel, st.cfgEffort, st.cfgFast = cf.DefaultModel, cf.DefaultReasoningEffort, cf.DefaultFastMode
 	st.cfgAgents, st.cfgSkills = cp(cf.PreferredAgents), cp(cf.PreferredSkills)
 	st.rTools, st.rMcp, st.rModels, st.rAgents, st.rSkills = cp(r.Tools), cp(r.MCPServers), cp(r.Models), cp(r.Agents), cp(r.Skills)
 	st.cfgTemplates = append([]api.PjTemplate{}, cf.CompletionTemplates...)
@@ -284,7 +285,7 @@ func (st *pjCardState) pjCfgDraft() api.PjConfig {
 	}
 	return api.PjConfig{
 		PreferredAgents: pjDedupe(st.cfgAgents), PreferredSkills: pjDedupe(st.cfgSkills),
-		DefaultModel: st.cfgModel, DefaultReasoningEffort: st.cfgEffort,
+		DefaultModel: st.cfgModel, DefaultReasoningEffort: st.cfgEffort, DefaultFastMode: st.cfgFast,
 		Restricted: &api.PjRestricted{Tools: pjDedupe(st.rTools), MCPServers: pjDedupe(st.rMcp), Models: pjDedupe(st.rModels),
 			Agents: pjDedupe(st.rAgents), Skills: pjDedupe(st.rSkills)},
 		CompletionTemplates: tps,
@@ -748,13 +749,20 @@ func (a *App) pjConfigView(c *ui.Context, p *theme.Palette) {
 	if len(cf.PreferredSkills) > 0 {
 		rows = append(rows, kv{T("projectCard.preferredSkills", "Preferred skills"), strings.Join(cf.PreferredSkills, ", ")})
 	}
-	if cf.DefaultModel != "" || cf.DefaultReasoningEffort != "" {
+	if cf.DefaultModel != "" || cf.DefaultReasoningEffort != "" || cf.DefaultFastMode {
 		v := modelLabel(cf.DefaultModel)
-		if cf.DefaultReasoningEffort != "" {
+		bits := []string{cf.DefaultReasoningEffort}
+		if cf.DefaultFastMode {
+			bits = append(bits, T("reasoning.fast", "Fast"))
+		}
+		for _, bit := range bits {
+			if bit == "" {
+				continue
+			}
 			if v != "" {
 				v += " · "
 			}
-			v += cf.DefaultReasoningEffort
+			v += bit
 		}
 		rows = append(rows, kv{T("projectCard.defaults", "Defaults"), v})
 	}
@@ -821,6 +829,14 @@ func (a *App) pjConfigEditor(c *ui.Context, p *theme.Palette) {
 				}
 				a.pjSelect(c, p, st.picker("effort"), st.cfgEffort, eff, func(v string) { st.cfgEffort = v })
 			})
+		})
+		// New chats in the project start in Fast mode (Discord: Lifesign).
+		ui.Row(c.Key("fast")).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			label := T("reasoning.fast", "Fast")
+			if cmpSwitch(c, p, label, st.cfgFast, false) {
+				st.cfgFast = !st.cfgFast
+			}
+			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 		})
 		ui.Column(c.Key("agents")).Children(func() {
 			pjFieldLabel(c, p, T("projectCard.residents", "Resident collaborators"))

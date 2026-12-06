@@ -15773,8 +15773,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const initialEffort =
                 projectDefaults?.reasoningEffort ??
                 (['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(reasoningEffort) ? reasoningEffort : undefined);
-            if (initialEffort && initialEffort !== thread.reasoningEffort) {
-                thread = databaseService.updateThread(thread.id, { reasoningEffort: initialEffort as ReasoningEffort }) ?? thread;
+            // The project's Fast default rides the same write.
+            const initialUpdates: { reasoningEffort?: ReasoningEffort; fastMode?: boolean } = {};
+            if (initialEffort && initialEffort !== thread.reasoningEffort) initialUpdates.reasoningEffort = initialEffort as ReasoningEffort;
+            if (projectDefaults?.fastMode === true) initialUpdates.fastMode = true;
+            if (Object.keys(initialUpdates).length > 0) {
+                thread = databaseService.updateThread(thread.id, initialUpdates) ?? thread;
             }
             // `alma run` asks for a headless thread: its turns are a task run, not a
             // chat (turn-prompt.ts HEADLESS_RUN_PROMPT, activeToolSet.ts).

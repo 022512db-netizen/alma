@@ -312,6 +312,12 @@ func parseConfig(p any) (*jsonx.Object, error) {
 		}
 		cfg.Set(f.k, orUndef(s))
 	}
+	// defaultFastMode: true, or undefined (Discord: Lifesign).
+	if prop(p, "defaultFastMode") == true {
+		cfg.Set("defaultFastMode", true)
+	} else {
+		cfg.Set("defaultFastMode", nil)
+	}
 	rs := jsonx.NewObject()
 	for _, k := range []string{"tools", "mcpServers", "models", "agents", "skills"} {
 		rs.Set(k, cleanStringList(prop(restricted, k)))

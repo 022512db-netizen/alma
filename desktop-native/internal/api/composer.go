@@ -359,18 +359,20 @@ func (c *Client) CmpTestRemoteHost(ctx context.Context, id string) (bool, string
 }
 
 // CmpProjectDefaults is getProjectCard's config: the project's default
-// model and reasoning effort, empty when unset.
-func (c *Client) CmpProjectDefaults(ctx context.Context, id string) (model, effort string, err error) {
+// model and reasoning effort, empty when unset, and whether its chats
+// start in Fast mode.
+func (c *Client) CmpProjectDefaults(ctx context.Context, id string) (model, effort string, fast bool, err error) {
 	var out struct {
 		Config *struct {
 			DefaultModel           string `json:"defaultModel"`
 			DefaultReasoningEffort string `json:"defaultReasoningEffort"`
+			DefaultFastMode        bool   `json:"defaultFastMode"`
 		} `json:"config"`
 	}
 	if err = c.do(ctx, http.MethodGet, "/api/workspaces/"+url.PathEscape(id)+"/project-card", nil, &out); err != nil || out.Config == nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return out.Config.DefaultModel, out.Config.DefaultReasoningEffort, nil
+	return out.Config.DefaultModel, out.Config.DefaultReasoningEffort, out.Config.DefaultFastMode, nil
 }
 
 // CmpRefKind is ReferenceKindInfo: one kind the @ picker can search.

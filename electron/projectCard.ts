@@ -78,6 +78,8 @@ export interface ProjectConfig {
     preferredSkills?: string[];
     defaultModel?: string;
     defaultReasoningEffort?: string;
+    /** New chats in the project start in Fast mode (the priority service tier) (Discord: Lifesign). */
+    defaultFastMode?: boolean;
     restricted?: ProjectRestrictions;
     completionTemplates?: ProjectCompletionTemplate[];
     updatedAt?: string;
@@ -192,6 +194,7 @@ export function parseProjectConfig(raw: string | null | undefined): ProjectConfi
             preferredSkills: cleanStringList(p.preferredSkills),
             defaultModel: cleanText(p.defaultModel, 200) || undefined,
             defaultReasoningEffort: cleanText(p.defaultReasoningEffort, 20) || undefined,
+            defaultFastMode: p.defaultFastMode === true ? true : undefined,
             restricted: {
                 tools: cleanStringList(restricted.tools),
                 mcpServers: cleanStringList(restricted.mcpServers),
@@ -242,6 +245,7 @@ function workspaceForThread(threadId: string | undefined | null): { id: string; 
 export interface ProjectRunDefaults {
     model?: string;
     reasoningEffort?: string;
+    fastMode?: boolean;
 }
 
 export function getProjectRunDefaults(workspaceId: string | null | undefined): ProjectRunDefaults | null {
@@ -254,7 +258,8 @@ export function getProjectRunDefaults(workspaceId: string | null | undefined): P
         const out: ProjectRunDefaults = {};
         if (cfg.defaultModel) out.model = cfg.defaultModel;
         if (cfg.defaultReasoningEffort) out.reasoningEffort = cfg.defaultReasoningEffort;
-        return out.model || out.reasoningEffort ? out : null;
+        if (cfg.defaultFastMode === true) out.fastMode = true;
+        return out.model || out.reasoningEffort || out.fastMode ? out : null;
     } catch {
         return null;
     }

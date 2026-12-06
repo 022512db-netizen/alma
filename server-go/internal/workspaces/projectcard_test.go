@@ -153,12 +153,12 @@ func TestB48Named(t *testing.T) {
 }
 
 func TestB48ParseConfig(t *testing.T) {
-	p, _ := jsonx.Parse([]byte(`{"preferredAgents":[" a ","",3],"preferredSkills":"s","defaultModel":" m ","defaultReasoningEffort":"` + strings.Repeat("e", 25) + `","restricted":null,"completionTemplates":[{"name":" n ","condition":" c "},{"name":"","condition":"c"},"x",null],"updatedAt":"u"}`))
+	p, _ := jsonx.Parse([]byte(`{"preferredAgents":[" a ","",3],"preferredSkills":"s","defaultModel":" m ","defaultReasoningEffort":"` + strings.Repeat("e", 25) + `","defaultFastMode":true,"restricted":null,"completionTemplates":[{"name":" n ","condition":" c "},{"name":"","condition":"c"},"x",null],"updatedAt":"u"}`))
 	cfg, err := parseConfig(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"preferredAgents":["a"],"defaultModel":"m","defaultReasoningEffort":"` + strings.Repeat("e", 20) + `","restricted":{},"completionTemplates":[{"name":"n","condition":"c"}],"updatedAt":"u"}`
+	want := `{"preferredAgents":["a"],"defaultModel":"m","defaultReasoningEffort":"` + strings.Repeat("e", 20) + `","defaultFastMode":true,"restricted":{},"completionTemplates":[{"name":"n","condition":"c"}],"updatedAt":"u"}`
 	if got := string(jsonx.Marshal(dropUndef(cfg))); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
