@@ -119,8 +119,33 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        onPress != nil && !strip.isNull && strip.contains(touch.location(in: nil))
+        let mine = onPress != nil && !strip.isNull && strip.contains(touch.location(in: nil))
+        if mine { self.touch = touch }
+        return mine
     }
+
+    /// A button under the strip — the "Collapse all" at the end of a turn's
+    /// "N tools used" bar, a tool's row — took the touch on landing, and its
+    /// SwiftUI recognizers kept the hold waiting for them, so it never began
+    /// there: the rail's last ticks, over the latest turn's bar, would hardly
+    /// take a finger, and the lift tapped the button (Discord: Been). The
+    /// hold runs beside them, and when it is up it cancels them first. The
+    /// scroll still goes first: a finger that moves before the hold is up
+    /// scrolls.
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        for other in touch?.gestureRecognizers ?? [] where other !== g && other.isEnabled && other !== scroll?.panGestureRecognizer && other !== scroll?.pinchGestureRecognizer {
+            other.isEnabled = false
+            other.isEnabled = true
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        other !== scroll?.panGestureRecognizer && other !== scroll?.pinchGestureRecognizer
+    }
+
+    /// The finger the press is following.
+    private weak var touch: UITouch?
 
     @objc private func pressed(_ g: UILongPressGestureRecognizer) {
         switch g.state {

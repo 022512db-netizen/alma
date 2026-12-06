@@ -86,4 +86,45 @@ final class TurnRailSwipeUITests: XCTestCase {
             XCTAssertTrue(ok, "a drag down to \(Int(end)) of \(Int(h)) left the rail at \(rail.value as? String ?? "?"), not \(last)")
         }
     }
+
+    /// A hold on the rail where a turn's "Collapse all" button lies under
+    /// it takes the rail (Discord:
+    /// Been: the last ticks, over the latest turn's "N tools used" bar,
+    /// would hardly take a finger).
+    /// A "Collapse all" under the rail's strip (the end of the latest turn's
+    /// tool bar) kept the hold from ever beginning there, and the lift
+    /// tapped it instead (Discord: Been).
+    func testHoldOverAFoldButtonTakesTheRail() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "design", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_DESIGN_IDLE": "1", "ALMA_DEV_DESIGN_LONG": "12"]
+        app.launch()
+        let rail = app.descendants(matching: .any).matching(identifier: "turnRail").firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 30), "no rail")
+        sleep(2)
+        let strip = rail.frame
+        var target: XCUIElement?
+        for _ in 0..<8 {
+            target = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Collapse all' OR label CONTAINS 'Expand all' OR label CONTAINS '收起全部' OR label CONTAINS '展开全部'")).allElementsBoundByIndex.first { b in
+                let f = b.frame
+                return b.isHittable && f.maxX > strip.minX + 4 && f.midY > strip.minY + 8 && f.midY < strip.maxY - 8
+            }
+            if target != nil { break }
+            app.swipeDown(velocity: .slow)
+            sleep(1)
+        }
+        guard let button = target else { return XCTFail("no fold button under the rail's strip") }
+        sleep(1)
+        let label = button.label
+        let at = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: max(strip.minX + 6, button.frame.maxX - 6), dy: button.frame.midY))
+        // Held, then off to the left: the rail lets go without a jump, and
+        // the lift (still over the button) must not tap it.
+        at.press(forDuration: 0.6, thenDragTo: at.withOffset(CGVector(dx: -40, dy: 0)), withVelocity: 200, thenHoldForDuration: 0.2)
+        sleep(1)
+        XCTAssertEqual(button.label, label, "the lift tapped the fold button under the rail")
+        // Held, then up along the rail: it scrubs back to an earlier turn.
+        let before = rail.value as? String
+        at.press(forDuration: 0.6, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: 200, thenHoldForDuration: 0.3)
+        sleep(2)
+        XCTAssertNotEqual(rail.value as? String, before, "a hold over the fold button did not take the rail")
+    }
 }
