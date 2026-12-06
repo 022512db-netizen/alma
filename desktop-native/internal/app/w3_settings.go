@@ -146,9 +146,15 @@ var w3XPPressed = w3Stops("#cdcac3", 0.0, "#e3e3db", 0.08, "#e5e5de", 0.94, "#f2
 // w3SettingsChrome is the Settings window's band, titled "Settings", with
 // the retro window controls, and the frame over it all.
 func (a *App) w3SettingsChrome(c *ui.Context) {
-	gwmSyncTrafficLights(a.sw.win, w3On(), true) // its own system controls on every OS
-	a.n1SyncCorners()                            // n1_wincorners.go: a change shows at once
+	gwmSyncTrafficLights(a.sw.win, w3On(), gwmGOOS == "darwin") // the traffic lights; elsewhere its own, below
+	a.n1SyncCorners()                                           // n1_wincorners.go: a change shows at once
 	if !w3On() {
+		if a.swControlsRoom() > 0 {
+			p := a.palette(c)
+			ui.Row(c.Key("sw-ctl")).Absolute().Top(4.875).Right(6.5).AlignItems(ui.Center).Children(func() {
+				gwmWindowControls(c, p, a.sw.win) // the main window's, in the theme's colors (Discord: Xylo)
+			})
+		}
 		return
 	}
 	w3Band(c, i18n.T("settings.title", "Settings"))
@@ -156,4 +162,13 @@ func (a *App) w3SettingsChrome(c *ui.Context) {
 		gwmWin98Controls(c, w3Cur.name, a.sw.win)
 	})
 	w3Frame(c)
+}
+
+// swControlsRoom is the room the Settings window's own controls take at its
+// top right: those of the main window, off macOS and the browser.
+func (a *App) swControlsRoom() float32 {
+	if gwmGOOS == "darwin" || webBuild || gwmHideWindowControls() {
+		return 0
+	}
+	return 84.5
 }

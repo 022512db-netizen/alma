@@ -267,3 +267,32 @@ func (w *Window) closeState() {
 	w.captureState()
 	saveWindowStates()
 }
+
+// fitNewWindow fits a new window's options to the displays (fitInWorkArea).
+func fitNewWindow(p *platform.WindowOptions) {
+	fitInWorkArea(p, backend().Screen().Displays())
+}
+
+// fitInWorkArea keeps a new window inside the work area of the display it
+// opens on. Options larger than a small screen (Settings' 980 by 740 on a
+// 1366 by 768 laptop at 125%) ran off its bottom with the window's edge and
+// buttons out of reach, and a window opened 30 points from a maximized one
+// ran off two edges; a minimum size larger than the work area kept it there.
+func fitInWorkArea(p *platform.WindowOptions, displays []platform.Display) {
+	if len(displays) == 0 || p.Maximized || p.FullScreen || p.Width <= 0 || p.Height <= 0 {
+		return
+	}
+	wa := platform.PrimaryWorkArea(displays)
+	if !p.Center {
+		wa = platform.WorkAreaFor(platform.Rect{X: p.X, Y: p.Y, Width: p.Width, Height: p.Height}, displays)
+	}
+	if wa.Width <= 0 || wa.Height <= 0 {
+		return
+	}
+	p.Width, p.Height = min(p.Width, wa.Width), min(p.Height, wa.Height)
+	p.MinSize.Width, p.MinSize.Height = min(p.MinSize.Width, p.Width), min(p.MinSize.Height, p.Height)
+	if !p.Center {
+		p.X = min(max(p.X, wa.X), wa.X+wa.Width-p.Width)
+		p.Y = min(max(p.Y, wa.Y), wa.Y+wa.Height-p.Height)
+	}
+}

@@ -552,6 +552,9 @@ func newWindow(opts WindowOptions, bg *background, native uintptr, flyout *flyou
 	if w.stateKey != "" {
 		restoreWindowState(w.stateKey, popts)
 	}
+	if flyout == nil && !opts.FitContent {
+		fitNewWindow(popts)
+	}
 	w.title = popts.Title
 	w.skipTaskbar.Store(popts.SkipTaskbar)
 	if s := opts.Page.Session; s != nil && opts.Content == nil {

@@ -243,6 +243,11 @@ func (a *App) openSettingsWindow() {
 			BackgroundColor: "light-dark(#ffffff, #282c34)",
 			CornerRadius:    VbWindowCornerRadius(), // SettingsWindow.tsx rounded-[26px] on macOS
 			Content:         ui.View(a.SettingsView),
+			// Its size and place are kept, as the main window's are; and off
+			// macOS it draws the main window's controls, in the theme's
+			// colors, not the system's black or white ones (Discord: Xylo).
+			StateKey:          "settings",
+			HideWindowButtons: !mac,
 		}
 		a.gb1Pageview("/settings") // gb1_analytics.go
 		if mac {
@@ -691,11 +696,11 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		// Header: the section's icon and name. The system's window
-		// buttons sit over its right end on Windows and Linux, so it keeps
+		// Header: the section's icon and name. The window's buttons
+		// sit over its right end on Windows and Linux, so it keeps
 		// clear of them and holds nothing there: Restore defaults is the
 		// active nav row's ↺ (Discord: Malpl3naInk, Been).
-		ui.Row(c).Shrink(0).Padding(sgHeaderPadY, sgPagePadX+c.TitleBar().Right, sgHeaderPadY, sgPagePadX).
+		ui.Row(c).Shrink(0).Padding(sgHeaderPadY, sgPagePadX+max(c.TitleBar().Right, a.swControlsRoom()), sgHeaderPadY, sgPagePadX).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
 			// Magpie's .crumb: "Settings / General", the place in --muted,
 			// the slash --faint, the page at 600; no rule under it.

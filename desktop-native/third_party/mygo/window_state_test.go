@@ -138,3 +138,22 @@ func TestNextWindowStateFullScreenFrameIsNotNormalBounds(t *testing.T) {
 		t.Errorf("a first state of the display's frame: %+v, want none", got)
 	}
 }
+
+func TestFitInWorkAreaKeepsNewWindowOnScreen(t *testing.T) {
+	displays := []platform.Display{{Primary: true, Bounds: platform.Rect{Width: 1093, Height: 614}, WorkArea: platform.Rect{Width: 1093, Height: 590}}}
+	p := &platform.WindowOptions{Center: true, Width: 980, Height: 740, MinSize: platform.Size{Width: 600, Height: 640}}
+	fitInWorkArea(p, displays)
+	if p.Width != 980 || p.Height != 590 || p.MinSize.Height != 590 || p.MinSize.Width != 600 {
+		t.Fatalf("centered: %+v", p)
+	}
+	p = &platform.WindowOptions{X: 30, Y: 30, Width: 1093, Height: 590}
+	fitInWorkArea(p, displays)
+	if p.X != 0 || p.Y != 0 || p.Width != 1093 || p.Height != 590 {
+		t.Fatalf("offset from a maximized window: %+v", p)
+	}
+	p = &platform.WindowOptions{X: 100, Y: 50, Width: 400, Height: 300}
+	fitInWorkArea(p, displays)
+	if p.X != 100 || p.Y != 50 || p.Width != 400 || p.Height != 300 {
+		t.Fatalf("a window that fits moved: %+v", p)
+	}
+}
