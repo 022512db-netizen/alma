@@ -242,6 +242,11 @@ fun ChatView(
     // Off until the reader sends in this view, so an old thread opens
     // without a gap.
     var holdTail by remember { mutableStateOf(false) }
+    // The reply the hold was kept for has finished: the room under a short
+    // one is let go as soon as the reader is at the end, so a finished
+    // conversation never ends in a screen of blank under its last line
+    // (Discord: Been).
+    var holdSpent by remember { mutableStateOf(false) }
     /** The wave a send sets off from the composer's top (SendRipple). */
     val ripple = remember { SendRipple() }
     // Whether a follow lands on the sent bubble rather than the end. Only
@@ -570,10 +575,29 @@ fun ChatView(
         // message stays on the composer, no hold (iOS 98bdc9f4: the hold
         // sized above the keyboard left a keyboard-high blank once it went down).
         holdTail = !personalChat
+        holdSpent = false
         pinToBubble = holdTail
         follow = true
         pin(animated = true)
     }
+
+    // Lets the hold go once its reply has finished and the reader is at the
+    // end: the list closes up under the last line, which comes to rest on
+    // the composer.
+    fun releaseHold() {
+        if (!holdSpent || !holdTail || !follow || dragging || model.isGenerating) return
+        holdSpent = false
+        pinToBubble = false
+        holdTail = false
+        scope.launch {
+            withFrameNanos { }
+            listState.animateScrollToItem(bottomIndex)
+        }
+    }
+
+    // A reader who scrolled away during the reply and comes back to the end
+    // finds it closed up, not a screen of blank under the last line.
+    OnChange(follow) { _, now -> if (now && holdSpent) releaseHold() }
 
     OnChange(holdHeight) { _, _ ->
         // The hold is sized after the new message lays out; keep the pin
@@ -584,12 +608,14 @@ fun ChatView(
     OnChange(model.turnEndTick) { _, _ ->
         // The finished reply is laid out differently from the streamed one.
         // If the reader was at the bottom, keep them there.
+        holdSpent = holdTail
         if (!follow) return@OnChange
         scope.launch {
             for (d in listOf(0L, 250L)) {
                 delay(d)
                 pin(animated = true)
             }
+            releaseHold()
         }
     }
 

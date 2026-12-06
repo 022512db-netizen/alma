@@ -81,6 +81,11 @@ struct ChatView: View {
     /// screen. Off until the reader sends in this view, so an old thread
     /// opens without a gap.
     @State private var holdTail = false
+    /// The reply the hold was kept for has finished: the room under a short
+    /// one is let go as soon as the reader is at the end, so a finished
+    /// conversation never ends in a screen of blank under its last line
+    /// (Discord: Been, "對話的最後…必然帶一大截空白屏").
+    @State private var holdSpent = false
     /// Whether a follow lands on the sent bubble rather than the end. Only
     /// until the reader moves the page themselves: if the hold leaves room
     /// under the bubble (a keyboard inset the reading area does not count),
@@ -541,6 +546,22 @@ struct ChatView: View {
     /// is the one that keeps following.
     /// A reader who has moved the page since the send has picked a place;
     /// from then on a follow keeps the end they scrolled to.
+    /// Lets the hold go once its reply has finished and the reader is at
+    /// the end: the page closes up under the last line, which comes to
+    /// rest on the composer. On the next main-actor turn, never from
+    /// inside the update that asked (see `pinSoon`).
+    private func releaseHoldSoon(_ proxy: ScrollViewProxy) {
+        Task { @MainActor in
+            guard holdSpent, holdTail, follow, !dragging, !model.isGenerating else { return }
+            holdSpent = false
+            pinToBubble = false
+            withAnimation(Motion.settle) {
+                holdTail = false
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        }
+    }
+
     private func pin(_ proxy: ScrollViewProxy) {
         if holdTail, pinToBubble, holdHeight > 0, let id = model.messages.last(where: { $0.role == .user })?.id {
             proxy.scrollTo(rowKey(id), anchor: .top)
@@ -1228,6 +1249,7 @@ struct ChatView: View {
                 .onChange(of: model.sendTick) { _, _ in
                     ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
                     holdTail = Self.holdsSentExchange(personal: personalChat)
+                    holdSpent = false
                     pinToBubble = holdTail
                     follow = true
                     scrollMemo.glideUntil = Date().addingTimeInterval(1.2)
@@ -1252,16 +1274,24 @@ struct ChatView: View {
                     // streamed one (highlighting, pagers, the server's final
                     // snapshot). If the reader was at the bottom, keep them
                     // there once that final layout has landed.
+                    holdSpent = holdTail
                     guard follow else { return }
                     Task { @MainActor in
                         for delay in [0, 250] {
                             try? await Task.sleep(for: .milliseconds(delay))
                             withAnimation(Motion.settle) { pin(proxy) }
                         }
+                        releaseHoldSoon(proxy)
                         // Once the finished reply has settled at the end.
                         try? await Task.sleep(for: .milliseconds(600))
                         rewindHistory(proxy)
                     }
+                }
+                .onChange(of: follow) { _, now in
+                    // A reader who scrolled away during the reply and comes
+                    // back to the end finds it closed up, not a screen of
+                    // blank under the last line.
+                    if now, holdSpent { releaseHoldSoon(proxy) }
                 }
                 .onChange(of: toEndTick) { _, _ in
                     withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
