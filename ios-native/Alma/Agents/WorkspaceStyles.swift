@@ -68,19 +68,21 @@ struct WorkspaceFace: Identifiable, Equatable {
     }
 }
 
-/// The cards' quiet ink: the text colour at low opacity, so the cards are
-/// flat and monochrome in both themes; only an agent waiting on you is in
-/// colour.
+/// The cards' shared ink: flat and monochrome in both themes; only an agent
+/// waiting on you is in colour.
 private enum Ink {
-    static func fill(_ on: Bool) -> Color { Theme.Text.primary.opacity(on ? 0.07 : 0.03) }
-    static func edge(_ on: Bool) -> Color { Theme.Text.primary.opacity(on ? 0.30 : 0.07) }
+    /// A card at rest and the chosen one lifted off it: --pill and --card in
+    /// light; dark raises by lightening, so --card and --pill-hover there.
+    static let rest = Theme.dyn(0xf1f1f4, 0x232327)
+    static let lifted = Theme.dyn(0xffffff, 0x36363d)
     static let hairline: CGFloat = 0.75
     static let waiting = AgentStatus.blocked.color
     /// Strong ease-out (UI motion rule), for the deck's card coming in.
     static let swap = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
 }
 
-/// Two columns of flat cards: a serif letter, the name, its tabs and how
+/// Two columns of cards, as the sidebar shows the open page: --pill until
+/// chosen, then --card on a hairline. A letter, the name, its tabs and how
 /// many agents work there. Six show until asked for the rest; the chosen
 /// one is always among them.
 struct WorkspaceCards<Menu: View>: View {
@@ -140,17 +142,19 @@ struct WorkspaceCards<Menu: View>: View {
             withAnimation(Motion.snappy) { selected = f.id }
         } label: {
             HStack(spacing: 9) {
+                // The letter's tile swaps with the card: --card on the
+                // pill, --pill on the chosen card.
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Theme.Text.primary.opacity(on ? 0.25 : 0.10), lineWidth: Ink.hairline)
+                    .fill(on ? Ink.rest : Ink.lifted)
                     .frame(width: 24, height: 24)
                     .overlay {
                         if f.ws == nil {
                             Image(systemName: "square.stack").font(.system(size: 11, weight: .medium))
                         } else {
-                            Text(f.mono).font(.system(size: 14, design: .serif))
+                            Text(f.mono).font(.system(size: 12, weight: .semibold))
                         }
                     }
-                    .foregroundStyle(on ? Theme.Text.primary : Theme.Text.secondary)
+                    .foregroundStyle(on ? Theme.Text.primary : Theme.Palette.control)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
                         Text(f.label)
@@ -179,14 +183,18 @@ struct WorkspaceCards<Menu: View>: View {
             .padding(.trailing, 10)
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Ink.fill(on)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Ink.edge(on), lineWidth: Ink.hairline))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Ink.lifted : Ink.rest))
+            .overlay {
+                if on {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.border, lineWidth: Ink.hairline)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if f.waiting {
                     Circle().fill(Ink.waiting).frame(width: 5, height: 5).padding(9)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .animation(.easeOut(duration: 0.18), value: on)
         }
         .buttonStyle(PressableStyle(scale: 0.97, dim: 1))

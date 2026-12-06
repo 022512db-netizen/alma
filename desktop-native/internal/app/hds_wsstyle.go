@@ -18,7 +18,7 @@ import (
 // from the sidebar's More menu and kept in alma.herdr.workspaceStyle (iOS
 // and Android keep agents.workspaceStyle): the wrapped chips, a two-column
 // grid of cards, or a deck showing one card at a time. All three are
-// quiet: flat foreground tints, hairline borders, a serif letter; colour
+// quiet: flat fills from the palette, no gradients; colour
 // only in the waiting dot.
 const (
 	hdsWsChips = "chips"
@@ -275,31 +275,42 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	st := stats[id]
 	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
 
-	b := ui.ButtonBase(c.Key("wscard:"+id)).Grow(1).Shrink(1).Basis(0).MinWidth(0).Height(46).Radius(9).
+	// The sidebar's own way of showing the open one: a --pill card until
+	// chosen, then the open page's look (--card and its hairline ring). The
+	// letter's tile swaps the other way: --card on the pill, --pill on the card.
+	b := ui.ButtonBase(c.Key("wscard:"+id)).Grow(1).Shrink(1).Basis(0).MinWidth(0).Height(46).Radius(10).
 		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(label)
+	// Dark raises by lightening, so there the steps run --card, --pill,
+	// --pill-hover: the chosen card is still the one lifted off the rest.
 	hov := b.Hovered()
-	bg, edge := p.Foreground.Alpha(0.03), p.Foreground.Alpha(0.07)
+	base, hover, lifted := p.Muted, p.Accent, p.Card
+	if p.Dark {
+		base, hover, lifted = p.Card, p.Muted, p.Accent
+	}
 	switch {
 	case on:
-		bg, edge = p.Foreground.Alpha(0.07), p.Foreground.Alpha(0.3)
+		sbOnLook(b, p)
+		b.Background(lifted)
 	case hov:
-		edge = p.Foreground.Alpha(0.14)
+		b.Background(hover)
+	default:
+		b.Background(base)
 	}
-	b.Background(bg).Border(1, edge).Transition(colorFade(200 * time.Millisecond))
+	b.Transition(colorFade(200 * time.Millisecond))
 	hdsWsPress(b)
-	name, mark := p.Foreground.Alpha(0.78), p.Foreground.Alpha(0.6)
-	markEdge := p.Foreground.Alpha(0.1)
+	name, mark, tile := p.Foreground.Alpha(0.78), mgCtlFg(p), lifted
 	if on {
-		name, mark, markEdge = p.Foreground, p.Foreground.Alpha(0.95), p.Foreground.Alpha(0.25)
+		name, mark, tile = p.Foreground, p.Foreground, base
 	}
 	name = fadeColor(b, fgKey{}, name, 200*time.Millisecond)
 	b.Children(func() {
-		ui.Box(c).Size(24, 24).Shrink(0).Radius(6).Border(1, markEdge).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Box(c.Key("wsmark:"+id)).Size(22, 22).Shrink(0).Radius(6).Background(tile).Transition(colorFade(200 * time.Millisecond)).
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			if ws == nil {
-				ui.Icon(c, hdsILayers).Size(12, 12).TextColor(mark)
+				ui.Icon(c, hdsILayers).Size(11, 11).TextColor(mark)
 				return
 			}
-			ui.Text(c, hdsWsLetter(label)).Font(theme.FontSerif).FontSize(14).LineHeight(1).TextColor(mark).NoWrap()
+			ui.Text(c, hdsWsLetter(label)).FontSize(11).FontWeight(600).LineHeight(1).TextColor(mark).NoWrap()
 		})
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Row(c).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {

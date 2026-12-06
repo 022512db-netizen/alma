@@ -1608,6 +1608,10 @@ private fun spaceFaces(snapshot: HerdrSnapshot, sort: AgentSort, muted: Set<Stri
 }
 
 private val SpaceSerif = FontFamily.Serif
+/** A workspace card at rest and the chosen one lifted off it: --pill and
+ *  --card in light; dark raises by lightening, so --card and --pill-hover. */
+private val SpaceRest = dyn(0xf1f1f4, 0x232327)
+private val SpaceLifted = dyn(0xffffff, 0x36363d)
 private val SpaceEase = androidx.compose.animation.core.CubicBezierEasing(.23f, 1f, .32f, 1f)
 
 private fun tabsText(n: Int) = if (n == 1) "1 tab" else "$n tabs"
@@ -1615,17 +1619,19 @@ private fun tabsText(n: Int) = if (n == 1) "1 tab" else "$n tabs"
 /** The serif first letter, in a hairline square; All has the stack mark. */
 @Composable
 private fun SpaceMonogram(face: SpaceFace, on: Boolean) {
-    val fg = Theme.Text.primary
+    // The letter's tile swaps with the card: --card on the pill, --pill on
+    // the chosen card; a plain semibold letter, as the sidebar's.
     val shape = RoundedCornerShape(6.dp)
+    val tile by androidx.compose.animation.animateColorAsState(if (on) SpaceRest.value else SpaceLifted.value, tween(200), label = "mark")
     Box(
-        Modifier.size(24.dp).clip(shape).border(1.dp, fg.copy(alpha = if (on) .25f else .10f), shape),
+        Modifier.size(24.dp).clip(shape).background(tile),
         contentAlignment = Alignment.Center,
     ) {
-        val tint = fg.copy(alpha = if (on) .95f else .6f)
-        if (face.ws == null) Sym("square.stack", 12.dp, tint)
+        val tint = if (on) Theme.Text.primary else Theme.P.ctlFg.value
+        if (face.ws == null) Sym("square.stack", 11.dp, tint)
         else androidx.compose.material3.Text(
             if (face.title.startsWith("~")) "~" else face.title.take(1).uppercase(),
-            style = IosFont.footnote.copy(fontFamily = SpaceSerif, fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Normal),
+            style = IosFont.footnote.copy(fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold),
             color = tint,
         )
     }
@@ -1651,8 +1657,8 @@ private fun SpaceMenuHost(
     ) { face(Modifier.fillMaxSize()) }
 }
 
-/** The workspaces as a two-column grid of quiet cards: flat, hairline-edged,
- *  the chosen one a shade brighter. Six show until "more" is tapped; the
+/** The workspaces as a two-column grid of cards, as the sidebar shows the
+ *  open page: --pill until chosen, then --card on a hairline. Six show until "more" is tapped; the
  *  chosen one is always among them. */
 @Composable
 private fun WorkspaceCards(
@@ -1678,8 +1684,9 @@ private fun WorkspaceCards(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (f in pair) key(f.id) {
                     val on = f.id == selected
-                    val bg by androidx.compose.animation.animateColorAsState(fg.copy(alpha = if (on) .07f else .03f), tween(200), label = "tile")
-                    val edge by androidx.compose.animation.animateColorAsState(fg.copy(alpha = if (on) .30f else .07f), tween(200), label = "edge")
+                    // --pill until chosen, then the open page's look: --card on a hairline.
+                    val bg by androidx.compose.animation.animateColorAsState(if (on) SpaceLifted.value else SpaceRest.value, tween(200), label = "tile")
+                    val edge by androidx.compose.animation.animateColorAsState(if (on) Theme.Palette.border else Color.Transparent, tween(200), label = "edge")
                     SpaceMenuHost(f.ws?.let(menu), shape, { Haptics.selection(); select(f.id) }) { m ->
                         Box(
                             Modifier.weight(1f).then(m).clip(shape).background(bg).border(1.dp, edge, shape)
