@@ -1284,7 +1284,7 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 		}
 	}
 	trig := ui.ButtonBase(c).Height(swControlH).Padding(sgIconX, sgListItemPad).Radius(swCardRadius).AlignSelf(ui.Start).
-		Border(1, p.Input).AlignItems(ui.Center).Gap(sgIconX).Label(cur)
+		Border(1, p.Input).AlignItems(ui.Center).Gap(sgIconX).MaxWidthPercent(100).Label(cur)
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)
 		if trig.Hovered() {
@@ -1297,7 +1297,7 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 		if !has {
 			fg = p.MutedForeground
 		}
-		ui.Text(c, cur).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		ui.Text(c, cur).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Icon(c, siChevronDown).Size(13, 13).TextColor(p.MutedForeground).Opacity(0.5)
 	})
 	if trig.Clicked() {
@@ -1382,14 +1382,15 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 		cur = labelOf(b.input)
 	}
 	trig := ui.ButtonBase(c.Key("chan-trigger")).Height(swControlH).Padding(0, sgListItemPad).Radius(swCardRadius).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(cur)
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).MinWidth(0).Label(cur)
 	outlineSurface(trig, p)
 	trig.Children(func() {
 		fg := p.Foreground
 		if b.input == "" {
 			fg = p.MutedForeground
 		}
-		ui.Text(c, cur).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1)
+		ui.Text(c, cur).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").
+			Grow(1).Basis(0).MinWidth(0).TextAlign(ui.Start)
 		ui.Icon(c, siChChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
 	})
 	if trig.Clicked() {
