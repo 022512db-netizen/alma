@@ -1372,6 +1372,49 @@ describe('HerdrCoreSource', () => {
         expect(core.calls.filter(c => c.method === 'terminal.label')).toHaveLength(2);
     });
 
+    it("keeps a pi in its session when another pi in its folder closes, not taking the closed one's talk as its /new", async () => {
+        const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(sessions, { recursive: true });
+        const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');
+        fs.writeFileSync(path.join(sessions, `${stamp(Date.now() - 3_600_000)}_first.jsonl`), '');
+        const pi = (address: string, session: string) =>
+            term(address, { labels: { 'herdr.space': 'sp1', 'alma.session': `pi:id:${session}` }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } });
+        core.terminals.set('t1', pi('t1', 'first'));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        await source.snapshot();
+        // A second pi comes up in the folder, in another pane, and talks.
+        fs.writeFileSync(path.join(sessions, `${stamp(Date.now())}_second.jsonl`), '');
+        core.terminals.set('t2', pi('t2', 'second'));
+        let snap = await source.snapshot();
+        expect(snap.panes).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'first' } }),
+                expect.objectContaining({ pane_id: 'hc:t2', agent_session: { agent: 'pi', kind: 'id', value: 'second' } }),
+            ])
+        );
+        // Its pane closes: the pi left alone in the folder stays in its own session.
+        core.terminals.delete('t2');
+        snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'first' } })]);
+        expect(core.calls.filter(c => c.method === 'terminal.label')).toEqual([]);
+    });
+
+    it('keeps a pi in its session when Alma starts, not moving it to a later one nobody has written to since', async () => {
+        const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
+        fs.mkdirSync(sessions, { recursive: true });
+        const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');
+        fs.writeFileSync(path.join(sessions, `${stamp(Date.now() - 3_600_000)}_first.jsonl`), '');
+        // An earlier pi's, begun and last written to before Alma started.
+        const orphan = path.join(sessions, `${stamp(Date.now() - 30_000)}_orphan.jsonl`);
+        fs.writeFileSync(orphan, '');
+        fs.utimesSync(orphan, (Date.now() - 20_000) / 1000, (Date.now() - 20_000) / 1000);
+        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:first' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } }));
+        core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+        const snap = await source.snapshot();
+        expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'first' } })]);
+        expect(core.calls.filter(c => c.method === 'terminal.label')).toEqual([]);
+    });
+
     it("doesn't guess a pi that came up while Alma watched, its start unknown, into an older session (GitHub: alma-releases#568)", async () => {
         const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
         fs.mkdirSync(sessions, { recursive: true });

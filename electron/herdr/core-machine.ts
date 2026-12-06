@@ -354,6 +354,8 @@ export class RemoteMachine {
 
     /** When Alma first saw each pi pane, on the machine's clock: when its process's start is unknown. */
     private piSeen = new Map<string, number>();
+    /** When Alma first looked at the machine's pi panes, on its clock. */
+    private piWatchFrom: number | null = null;
 
     /**
      * The session each pi/omp pane on the machine is in, from that machine's
@@ -364,12 +366,14 @@ export class RemoteMachine {
      * in a folder, each in one begun as it started, or later and not as the
      * other did.
      */
-    piFind(panes: RemotePiPane[]): { paneId: string; value: string }[] {
+    piFind(panes: RemotePiPane[], heldBy: (kind: string, id: string) => string | undefined = () => undefined): { paneId: string; value: string }[] {
         const look = this.look;
         const mine = panes.filter(p => isPiAgent(p.agent) && p.cwd);
         for (const id of this.piSeen.keys()) if (!mine.some(p => p.pane_id === id)) this.piSeen.delete(id);
         if (!look || !mine.length) return [];
         const now = this.now() + look.skew;
+        if (this.piWatchFrom === null) this.piWatchFrom = now;
+        const watched = this.piWatchFrom - PI_START_SLACK_MS;
         const kindOf = (p: RemotePiPane) => (p.agent === 'omp' ? 'omp' : 'pi');
         const dirOf = (p: RemotePiPane) =>
             kindOf(p) === 'omp'
@@ -405,7 +409,18 @@ export class RemoteMachine {
                 }
                 return owner?.pane ?? null;
             };
-            const free = files.filter(f => f.id === had || !claimed.has(f.id));
+            // A pi that has a session moves on only to one of its own: not one
+            // another pane was in, though that pane has closed or its pi quit
+            // (alone in the folder then, it took that talk as its `/new`), nor,
+            // unless it began as this pi started, one not written to since
+            // Alma has been watching (an earlier pi's, after a restart).
+            const foreign = (f: { id: string; at: number; mtime: number }) => {
+                if (!had || f.id === had) return false;
+                const holder = heldBy(kindOf(p), f.id);
+                if (holder !== undefined) return holder !== p.pane_id;
+                return ownerOf(f.at) !== p && f.at < watched && f.mtime < watched;
+            };
+            const free = files.filter(f => f.id === had || (!claimed.has(f.id) && !foreign(f)));
             // Started here on a session, it is in that one, written since or
             // not, until it begins a later one (`/new`).
             if (p.launched && (!had || had === p.launched)) {

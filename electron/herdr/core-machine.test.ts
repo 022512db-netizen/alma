@@ -217,6 +217,34 @@ describe('herdr-core machines', () => {
         ]);
     });
 
+    it("keeps a remote pi in its session when another pi in its folder closes, not taking that one's talk", async () => {
+        const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
+        const t = 1_800_000_000_000;
+        const dir2 = '/home/u/.pi/agent/sessions/--w--';
+        const a = '01a1dd56-0000-7000-8000-00000000000a';
+        const b = '01a1dd56-0000-7000-8000-00000000000b';
+        const look = () =>
+            [
+                'now ' + t / 1000,
+                'home /home/u',
+                'real /home/u',
+                'tmp /tmp',
+                'E 51 05:00',
+                `S ${(t - 120_000) / 1000} 10 ${dir2}/${at(t - 299_000)}_${a}.jsonl`,
+                `S ${(t - 1000) / 1000} 10 ${dir2}/${at(t - 59_000)}_${b}.jsonl`,
+            ].join('\n');
+        const { exec } = fakeMachine(new Map(), look);
+        const machine = new RemoteMachine('box', exec, dir, () => t);
+        await machine.refresh([], [51]);
+        const p1 = { pane_id: 'box/t1', agent: 'pi', cwd: '/w', pid: 51, argv: ['pi'], agent_session: { value: a } };
+        // b was the session of box/t2, closed since: written to last, it is still not p1's.
+        const held = new Map([
+            [a, 'box/t1'],
+            [b, 'box/t2'],
+        ]);
+        expect(machine.piFind([p1], (kind, id) => (kind === 'pi' ? held.get(id) : undefined))).toEqual([]);
+    });
+
     it('keeps a woken remote pi in the session Alma started it on, written since or not, until it begins a later one', async () => {
         const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
         let t = 1_800_000_000_000;

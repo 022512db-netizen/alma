@@ -409,6 +409,13 @@ export class HerdrCoreSource {
     private piLaunched = new Map<string, { id: string; at: number; shell: number | null; pid: number | null; held: boolean }>();
     /** When Alma first looked at the pi panes: one seen after that came up since. */
     private piWatchFrom: number | null = null;
+    /**
+     * The pane each pi or omp session was last seen in, by
+     * `machine|kind:id` (no machine: this one's), kept
+     * after that pane closes or its pi exits: a session another pane had is
+     * never a labelled pi's `/new`.
+     */
+    private piHolders = new Map<string, string>();
     /** Claude session files read, by path. */
     private claudeFiles = new Map<string, { mtime: number; session: ClaudeFileSession | null }>();
     /** The job name on each Claude's composer border, read off its screen while the Claude has parked its talk (see claudeShownSession). */
@@ -1125,6 +1132,11 @@ export class HerdrCoreSource {
                     .map(t => /^codex:id:(.+)$/.exec(t.labels?.[SESSION_LABEL] ?? '')?.[1])
                     .filter((id): id is string => !!id)
             );
+        for (const t of all) {
+            const m = /^(pi|omp):id:(.+)$/.exec(t.labels?.[SESSION_LABEL] ?? '');
+            if (m) this.piHolders.set(`${machineOf(t.address) ?? ''}|${m[1]}:${m[2]}`, t.address);
+        }
+        const heldBy = (machine: string, kind: string, id: string) => this.piHolders.get(`${machine}|${kind}:${id}`);
         const found: { address: string; value: string; codex?: true }[] = this.codex
             .find(panes, undefined, undefined, held(live))
             .map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true }));
@@ -1134,7 +1146,7 @@ export class HerdrCoreSource {
             const theirs = mine.map(paneOf);
             for (const f of machine.codex.find(theirs, undefined, undefined, held(mine))) found.push({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true });
             // A pi's or omp's, from that machine's session files.
-            for (const f of machine.piFind(theirs)) found.push({ address: f.paneId, value: f.value });
+            for (const f of machine.piFind(theirs, (kind, id) => heldBy(name, kind, id))) found.push({ address: f.paneId, value: f.value });
         }
 
         const now = Date.now();
@@ -1257,6 +1269,21 @@ export class HerdrCoreSource {
                 for (const f of piSessionsIn(this.home, p.cwd!, kind)) {
                     const owner = ownerOf(p.cwd!, kind, f.at);
                     if ((owner !== null && owner !== p.pane_id) || (had && owner !== p.pane_id)) notOwn.add(f.id);
+                }
+            }
+            // A pi that has a session, or left one, moves on only to a session
+            // of its own. Not one another pane was in, though that pane has
+            // closed or its pi quit: alone in the folder then, a pi that ran
+            // all along took the closed one's talk as its `/new`, and its chat
+            // showed another pi's. Nor, unless it began as this pi started,
+            // one not written to since Alma has been watching: after a restart
+            // that is an earlier pi's, not a `/new` of this one.
+            if (had || left) {
+                const watched = this.piWatchFrom! - PI_START_SLACK_MS;
+                for (const f of piSessionsIn(this.home, p.cwd!, kind)) {
+                    const holder = heldBy('', kind, f.id);
+                    if (holder !== undefined && holder !== p.pane_id) notOwn.add(f.id);
+                    else if (ownerOf(p.cwd!, kind, f.at) !== p.pane_id && !piSessionTouchedSince(this.home, p.cwd!, f.id, watched, kind)) notOwn.add(f.id);
                 }
             }
             const id =
