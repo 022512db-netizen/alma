@@ -196,7 +196,19 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool
 		if _, err := tx.ExecContext(ctx, `DELETE FROM "chat_messages" WHERE "thread_id" = ?`, id); err != nil {
 			return err
 		}
-		tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE thread_id = ?`, id) //nolint:errcheck // Node logs and goes on
+		// Use persistent messages_fts_map (when backfilled) for O(log N) rowid
+		// deletion (~0.05 ms vs ~90 ms full UNINDEXED messages_fts scan).
+		usedFtsMap := false
+		var ftsMapReady string
+		if err := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&ftsMapReady); err == nil && ftsMapReady == "1" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?)`, id); err == nil {
+				_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE thread_id = ?`, id)
+				usedFtsMap = true
+			}
+		}
+		if !usedFtsMap {
+			tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE thread_id = ?`, id) //nolint:errcheck // Node logs and goes on
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM reference_links WHERE thread_id = ?`, id); err == nil {
 			tx.ExecContext(ctx, `DELETE FROM reference_snippets WHERE thread_id = ?`, id) //nolint:errcheck // Node's try/catch
 		}

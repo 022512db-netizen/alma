@@ -1,5 +1,7 @@
 import AppKit
 import CoreGraphics
+import CoreMedia
+import CoreVideo
 import Foundation
 import ScreenCaptureKit
 
@@ -309,6 +311,18 @@ enum Capture {
             targetW = cap
             targetH = max(1, Int(Double(targetH) * ratio))
         }
+        // Fast path: reuse a persistent SCStream frame buffer for live screen
+        // polling (~1-3 ms vs 100-250 ms per-frame SCScreenshotManager stream
+        // setup/teardown). Auto-tears down after 6s idle; disable with
+        // ALMA_CU_NO_LIVE_STREAM=1.
+        if ProcessInfo.processInfo.environment["ALMA_CU_NO_LIVE_STREAM"] != "1" {
+            if let liveImg = await LiveDisplayStream.shared.grab(
+                display: display, width: targetW, height: targetH, showsCursor: showsCursor
+            ) {
+                try writeJPEG(liveImg, to: outputPath, quality: quality)
+                return Result(path: outputPath, width: liveImg.width, height: liveImg.height, showsCursor: showsCursor)
+            }
+        }
         config.width = targetW
         config.height = targetH
         config.showsCursor = showsCursor
@@ -332,6 +346,220 @@ enum Capture {
         try writeJPEG(image, to: outputPath, quality: quality)
         return Result(path: outputPath, width: image.width, height: image.height, showsCursor: showsCursor)
     }
+
+/// Persistent single-display `SCStream` frame grabber for continuous remote
+/// screen streaming (`shot_display`). Avoids creating and tearing down a full
+/// `SCStream` inside `SCScreenshotManager` on every frame (100-250 ms WindowServer
+/// CPU per frame -> ~1-3 ms grab from the live ring buffer). Stops itself after
+/// 6 seconds without a grab so idle Macs pay zero WindowServer overhead.
+private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    static let shared = LiveDisplayStream()
+
+    private struct Key: Equatable {
+        let displayID: CGDirectDisplayID
+        let width: Int
+        let height: Int
+        let showsCursor: Bool
+    }
+
+    private let lock = NSLock()
+    private let sampleQueue = DispatchQueue(label: "com.yetone.alma.cu.livedisplay", qos: .userInitiated)
+    private var activeKey: Key?
+    private var stream: SCStream?
+    private var latestImage: CGImage?
+    private var lastGrabAt: Date = .distantPast
+    private var idleWork: DispatchWorkItem?
+    private var starting = false
+    private var waiters: [CheckedContinuation<CGImage?, Never>] = []
+
+    private static let idleTimeout: TimeInterval = 6.0
+
+    private enum GrabAction {
+        case hit(CGImage)
+        case wait
+        case start(SCStream?)
+    }
+
+    private func beginGrab(_ key: Key) -> GrabAction {
+        lock.withLock {
+            lastGrabAt = Date()
+            scheduleIdleLocked()
+            if activeKey == key, stream != nil {
+                if let img = latestImage { return .hit(img) }
+                if starting { return .wait }
+            }
+            let old = stream
+            stream = nil
+            latestImage = nil
+            activeKey = key
+            starting = true
+            return .start(old)
+        }
+    }
+
+    private func finishStart(_ key: Key, stream s: SCStream) -> (accepted: Bool, already: CGImage?) {
+        lock.withLock {
+            guard activeKey == key else { return (false, nil) }
+            stream = s
+            starting = false
+            return (true, latestImage)
+        }
+    }
+
+    private func failStart(_ key: Key) -> [CheckedContinuation<CGImage?, Never>] {
+        lock.withLock {
+            if activeKey == key {
+                activeKey = nil
+                stream = nil
+                starting = false
+            }
+            let pending = waiters
+            waiters.removeAll()
+            return pending
+        }
+    }
+
+    func grab(display: SCDisplay, width: Int, height: Int, showsCursor: Bool) async -> CGImage? {
+        let key = Key(displayID: display.displayID, width: width, height: height, showsCursor: showsCursor)
+        switch beginGrab(key) {
+        case .hit(let img):
+            return img
+        case .wait:
+            return await waitForFirstFrame(timeoutNs: 220_000_000)
+        case .start(let old):
+            if let old {
+                try? await old.stopCapture()
+            }
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let cfg = SCStreamConfiguration()
+            cfg.width = width
+            cfg.height = height
+            cfg.showsCursor = showsCursor
+            cfg.capturesAudio = false
+            cfg.pixelFormat = kCVPixelFormatType_32BGRA
+            cfg.queueDepth = 2
+            cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+            let s = SCStream(filter: filter, configuration: cfg, delegate: self)
+            do {
+                try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+                try await s.startCapture()
+                let res = finishStart(key, stream: s)
+                if !res.accepted {
+                    try? await s.stopCapture()
+                    return nil
+                }
+                if let already = res.already { return already }
+                return await waitForFirstFrame(timeoutNs: 220_000_000)
+            } catch {
+                for w in failStart(key) { w.resume(returning: nil) }
+                return nil
+            }
+        }
+    }
+
+    private func waitForFirstFrame(timeoutNs: UInt64) async -> CGImage? {
+        await withCheckedContinuation { cont in
+            let immediate: CGImage? = lock.withLock {
+                if let img = latestImage { return img }
+                waiters.append(cont)
+                return nil
+            }
+            if let immediate {
+                cont.resume(returning: immediate)
+                return
+            }
+            sampleQueue.asyncAfter(deadline: .now() + .nanoseconds(Int(timeoutNs))) { [weak self] in
+                guard let self else { return }
+                let (pending, img) = self.lock.withLock { () -> ([CheckedContinuation<CGImage?, Never>], CGImage?) in
+                    let p = self.waiters
+                    self.waiters.removeAll()
+                    return (p, self.latestImage)
+                }
+                for w in pending { w.resume(returning: img) }
+            }
+        }
+    }
+
+    private func scheduleIdleLocked() {
+        idleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.stopIfIdle()
+        }
+        idleWork = work
+        sampleQueue.asyncAfter(deadline: .now() + Self.idleTimeout, execute: work)
+    }
+
+    private func stopIfIdle() {
+        lock.lock()
+        guard let s = stream, Date().timeIntervalSince(lastGrabAt) >= Self.idleTimeout - 0.1 else {
+            lock.unlock()
+            return
+        }
+        stream = nil
+        activeKey = nil
+        latestImage = nil
+        starting = false
+        lock.unlock()
+        Task { try? await s.stopCapture() }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, CMSampleBufferIsValid(sampleBuffer) else { return }
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+           let statusRaw = attachments.first?[.status] as? Int,
+           let status = SCFrameStatus(rawValue: statusRaw),
+           status != .complete {
+            return
+        }
+        guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let img = Self.cgImage(from: pb) else { return }
+        lock.lock()
+        guard self.stream === stream || self.starting else {
+            lock.unlock()
+            return
+        }
+        latestImage = img
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for w in pending { w.resume(returning: img) }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        lock.lock()
+        if self.stream === stream {
+            self.stream = nil
+            self.activeKey = nil
+            self.latestImage = nil
+            self.starting = false
+        }
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for w in pending { w.resume(returning: nil) }
+    }
+
+    private static func cgImage(from pixelBuffer: CVPixelBuffer) -> CGImage? {
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+        let w = CVPixelBufferGetWidth(pixelBuffer)
+        let h = CVPixelBufferGetHeight(pixelBuffer)
+        let bpr = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        guard w > 0, h > 0 else { return nil }
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let ctx = CGContext(
+            data: base,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: bpr,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        return ctx.makeImage()
+    }
+}
 
     @available(macOS, deprecated: 14.0, message: "Use SCScreenshotManager.captureImage")
     private static func captureImageFallback(filter: SCContentFilter, config: SCStreamConfiguration) async throws -> CGImage {

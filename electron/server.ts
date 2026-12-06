@@ -34394,6 +34394,19 @@ ${memoryList}`;
                         () => {
                             databaseService.ensureActivitySnapshotTierTimeIndex();
                             databaseService.ensureActivityOcrEmbeddedTimeIndex();
+                            try {
+                                const res = databaseService.ensureMessagesFtsMap();
+                                if (res.orphansReaped > 0) {
+                                    console.log(`[DB] messages_fts_map ready (${res.mapped} mapped, ${res.orphansReaped} dead FTS orphans reaped)`);
+                                }
+                            } catch (e) {
+                                console.warn('[DB] messages_fts_map setup failed:', e);
+                            }
+                            try {
+                                databaseService.ensureActivityOcrFts();
+                            } catch (e) {
+                                console.warn('[DB] activity_ocr_fts setup failed:', e);
+                            }
                         },
                     ],
                     [

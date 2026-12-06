@@ -76,7 +76,7 @@ export function toScratchReference(row: ScratchReferenceRow): ScratchReference {
 
 /** Sent in a message: the content outlives the tray. */
 function isCited(row: ScratchReferenceRow): boolean {
-    return !!row.cited_at || databaseService.isScratchReferenceCited(formatReferenceUri('scratch', row.id));
+    return !!row.cited_at || databaseService.isScratchReferenceCited(formatReferenceUri('scratch', row.id), row.created_at);
 }
 
 /**

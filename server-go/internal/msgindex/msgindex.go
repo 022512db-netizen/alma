@@ -151,12 +151,20 @@ func storeFTSRowid(db Execer, id string, rowid int64) {
 
 // WriteFTS is updateFtsForMessage's FTS half for the message's text (Text
 // or TextFromJSON): the old row is deleted and, for non-empty text, the
-// tokenized text inserted. Node logs a failure and goes on to the
-// reference links; callers do the same with a non-ErrNode error.
+// tokenized text inserted. Uses the in-memory rowid cache AND the persistent
+// `messages_fts_map` table (when backfilled) to avoid O(N) UNINDEXED FTS5 scans
+// even cold after process restarts.
 func WriteFTS(ctx context.Context, db Execer, messageID, threadID, text string) error {
 	tok, ok := Tokenize(text)
 	if !ok {
 		return ErrNode
+	}
+	mapReady := false
+	{
+		var v string
+		if err := db.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&v); err == nil && v == "1" {
+			mapReady = true
+		}
 	}
 	deleted := false
 	if rowid, hit := lookupFTSRowid(db, messageID); hit {
@@ -165,6 +173,27 @@ func WriteFTS(ctx context.Context, db Execer, messageID, threadID, text string) 
 			if _, err := db.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = ?`, rowid); err != nil {
 				return err
 			}
+			if mapReady {
+				_, _ = db.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, messageID)
+			}
+			deleted = true
+		}
+	}
+	if !deleted && mapReady {
+		var mapped int64
+		err := db.QueryRowContext(ctx, `SELECT fts_rowid FROM messages_fts_map WHERE message_id = ?`, messageID).Scan(&mapped)
+		if err == nil {
+			var got string
+			if err2 := db.QueryRowContext(ctx, `SELECT message_id FROM messages_fts WHERE rowid = ?`, mapped).Scan(&got); err2 == nil && got == messageID {
+				if _, err := db.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = ?`, mapped); err != nil {
+					return err
+				}
+				_, _ = db.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, messageID)
+				deleted = true
+			} else {
+				_, _ = db.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, messageID)
+			}
+		} else if errors.Is(err, sql.ErrNoRows) {
 			deleted = true
 		}
 	}
@@ -182,6 +211,9 @@ func WriteFTS(ctx context.Context, db Execer, messageID, threadID, text string) 
 	}
 	if rowid, err := res.LastInsertId(); err == nil {
 		storeFTSRowid(db, messageID, rowid)
+		if mapReady {
+			_, _ = db.ExecContext(ctx, `INSERT OR REPLACE INTO messages_fts_map (message_id, thread_id, fts_rowid) VALUES (?, ?, ?)`, messageID, threadID, rowid)
+		}
 	}
 	return nil
 }

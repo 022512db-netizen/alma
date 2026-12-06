@@ -1110,7 +1110,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	a.hds.folding = false
 	now := c.Now()
-	a.hds.accW = hdsAccWidth(c, append(append([]herdr.Conversation{}, pinned...), list...), now.UnixMilli())
+	a.hds.accW = hdsAccWidthGroups(c, now.UnixMilli(), pinned, list)
 	if q := a.hdsSearching(); q != "" {
 		all := a.hdsConversations(sel, &act, pid)
 		var pins []herdr.Conversation
@@ -1795,29 +1795,58 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	return b
 }
 
-// hdsAccWidth is the trailing column's width for rows: the widest of what
-// each shows there, a "Needs input" aside.
-func hdsAccWidth(c *ui.Context, rows []herdr.Conversation, now int64) float32 {
+type hdsShortTimeWKey struct {
+	s  string
+	fs float32
+}
+
+var hdsShortTimeWCache = map[hdsShortTimeWKey]float32{}
+
+func hdsMeasureShortTime(c *ui.Context, s string, fs float32) float32 {
+	k := hdsShortTimeWKey{s: s, fs: fs}
+	if w, ok := hdsShortTimeWCache[k]; ok {
+		return w
+	}
+	if len(hdsShortTimeWCache) > 256 {
+		clear(hdsShortTimeWCache)
+	}
+	w, _ := c.MeasureText(0, ui.Span{Text: s, Size: fs})
+	hdsShortTimeWCache[k] = w
+	return w
+}
+
+// hdsAccWidthGroups is hdsAccWidth over one or more conversation slices without
+// allocating a combined slice on every frame.
+func hdsAccWidthGroups(c *ui.Context, now int64, groups ...[]herdr.Conversation) float32 {
 	w := float32(0)
-	for _, cv := range rows {
-		switch hdsRowStatus(cv) {
-		case herdr.StatusBlocked:
-		case herdr.StatusWorking, herdr.StatusDone:
-			w = max(w, 12)
-		default:
-			tw := float32(0)
-			if cv.Time != 0 {
-				tw, _ = c.MeasureText(0, ui.Span{Text: hdsShortTime(cv.Time, now), Size: hdsSubFs()})
-				// Tabular digits run a little wider than the measured ones.
-				tw++
+	fs := hdsSubFs()
+	for _, rows := range groups {
+		for _, cv := range rows {
+			switch hdsRowStatus(cv) {
+			case herdr.StatusBlocked:
+			case herdr.StatusWorking, herdr.StatusDone:
+				w = max(w, 12)
+			default:
+				tw := float32(0)
+				if cv.Time != 0 {
+					tw = hdsMeasureShortTime(c, hdsShortTime(cv.Time, now), fs)
+					// Tabular digits run a little wider than the measured ones.
+					tw++
+				}
+				if cv.Pane.Sleeping {
+					tw += hdsLeafW
+				}
+				w = max(w, tw)
 			}
-			if cv.Pane.Sleeping {
-				tw += hdsLeafW
-			}
-			w = max(w, tw)
 		}
 	}
 	return float32(int(w + .999))
+}
+
+// hdsAccWidth is the trailing column's width for rows: the widest of what
+// each shows there, a "Needs input" aside.
+func hdsAccWidth(c *ui.Context, rows []herdr.Conversation, now int64) float32 {
+	return hdsAccWidthGroups(c, now, rows)
 }
 
 // The leaf before an asleep chat's time, as a browser tab's (bp_sleep.go):

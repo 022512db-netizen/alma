@@ -16,7 +16,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
-import { ChatTextIndex, findInMessages, type ChatContentHit } from './content-search';
+import { ChatTextIndex, type ChatContentHit } from './content-search';
 import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from './core-client';
 import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
@@ -1762,8 +1762,7 @@ export class HerdrService {
                 continue;
             }
             paths.add(found.transcript.path);
-            const messages = this.chatText.messages(found.transcript.path, stat.mtimeMs, stat.size, () => found.transcript.readBefore(-1, 300).items);
-            const snippet = findInMessages(messages, query);
+            const snippet = this.chatText.find(found.transcript.path, stat.mtimeMs, stat.size, () => found.transcript.readBefore(-1, 300).items, query);
             if (snippet) hits.push({ pane: p.pane_id, snippet });
             if (hits.length >= limit) break;
             await new Promise(resolve => setImmediate(resolve));

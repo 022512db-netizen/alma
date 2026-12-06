@@ -18,6 +18,7 @@ import { performance } from 'perf_hooks';
 import type { UIMessage } from 'ai';
 import { DatabaseService } from './database-sqlite';
 import { ActivityStore } from './services/activityStore';
+import { ChatTextIndex, findInMessages } from './herdr/content-search';
 
 const RUN_BASELINE = process.env.ALMA_PERF_BASELINE === '1';
 
@@ -497,6 +498,103 @@ describe.skipIf(!RUN_BASELINE)('Backend Node.js Performance Baseline (PR-0)', ()
             expect(optHits).toBe(naiveHits);
         });
         results.push(rN8, rN8b);
+
+        // N9: isScratchReferenceCited (Before: 250 MB chat_messages LIKE scan vs After: reference_links index)
+        const scratchUri = 'alma://scratch/scr_nonexistent_w3_bench';
+        const rN9a = measure('N9a', 'isScratchReferenceCited BEFORE (chat_messages LIKE full scan)', 1, 5, () => {
+            const like = `%${scratchUri}%`;
+            const hit = !!sqlite.prepare("SELECT 1 FROM chat_messages WHERE message LIKE ? ESCAPE '\\' LIMIT 1").get(like);
+            expect(hit).toBe(false);
+        });
+        sqlite.prepare("INSERT OR REPLACE INTO migrations (name, executed_at) VALUES ('reference_links_backfill_v1', ?)").run(new Date().toISOString());
+        const rN9b = measure('N9b', 'isScratchReferenceCited AFTER (reference_links covering idx)', 5, 50, () => {
+            expect(db.isScratchReferenceCited(scratchUri)).toBe(false);
+        });
+        results.push(rN9a, rN9b);
+
+        // N10: deleteFtsForThread (Before: UNINDEXED FTS5 full scan vs After: messages_fts_map rowid lookup)
+        const rN10a = measure('N10a', 'deleteFtsForThread BEFORE (UNINDEXED messages_fts scan, 25k rows)', 1, 8, () => {
+            sqlite.prepare('DELETE FROM messages_fts WHERE thread_id = ?').run('thr-nonexistent-fts-bench');
+        });
+        const mapStats = db.ensureMessagesFtsMap();
+        expect(mapStats.mapped).toBeGreaterThan(20_000);
+        const rN10b = measure('N10b', 'deleteFtsForThread AFTER (messages_fts_map indexed rowid lookup)', 5, 50, () => {
+            const rows = sqlite.prepare('SELECT message_id, fts_rowid FROM messages_fts_map WHERE thread_id = ?').all('thr-nonexistent-fts-bench');
+            expect(rows.length).toBe(0);
+        });
+        results.push(rN10a, rN10b);
+
+        // N11: aux_usage_records model filter (40,000 rows: Before LIKE '%:'||? vs After recursive CTE + IN)
+        const insAux = sqlite.prepare(
+            `INSERT INTO aux_usage_records (id, purpose, model, provider_id, thread_id, date, input_tokens, output_tokens, total_tokens, timestamp, created_at)
+             VALUES (?, 'title', ?, 'prov-1', NULL, '2026-04-15', 100, 50, 150, '2026-04-15T12:00:00.000Z', '2026-04-15T12:00:00.000Z')`
+        );
+        const auxModels = ['prov-1:auto/claude-haiku', 'prov-1:auto/deepseek-flash', 'prov-1:auto/gpt-mini', 'prov-1:auto/gemini-flash'];
+        sqlite.transaction(() => {
+            for (let i = 0; i < 40_000; i++) {
+                insAux.run(`aux-b-${i}`, auxModels[i & 3]);
+            }
+        })();
+        const rN11a = measure('N11a', 'aux_usage_records 40k rows BEFORE (model LIKE "%:"||? full scan)', 2, 15, () => {
+            const r = sqlite
+                .prepare("SELECT COUNT(*) as c FROM aux_usage_records WHERE (model LIKE '%:' || ? OR model = ?)")
+                .get('claude-sonnet-4-5', 'claude-sonnet-4-5') as { c: number };
+            expect(r.c).toBe(0);
+        });
+        const rN11b = measure('N11b', 'aux_usage_records 40k rows AFTER (recursive CTE loose index scan)', 5, 50, () => {
+            const distinct = sqlite
+                .prepare(
+                    `WITH RECURSIVE dm(m) AS (
+                        SELECT MIN(model) FROM aux_usage_records WHERE model IS NOT NULL
+                        UNION ALL
+                        SELECT (SELECT MIN(model) FROM aux_usage_records WHERE model > dm.m) FROM dm WHERE dm.m IS NOT NULL
+                    ) SELECT m FROM dm WHERE m IS NOT NULL`
+                )
+                .all() as Array<{ m: string }>;
+            const matched = distinct.filter(r => r.m === 'claude-sonnet-4-5' || r.m.endsWith(':claude-sonnet-4-5'));
+            expect(matched.length).toBe(0);
+        });
+        results.push(rN11a, rN11b);
+
+        // N12: ActivityStore.searchOcrText (10k OCR frames: Before LIKE + TEMP B-TREE vs After trigram FTS5)
+        const rN12a = measure('N12a', 'ActivityStore.searchOcrText BEFORE (10k rows LIKE + TEMP B-TREE)', 2, 10, () => {
+            const rows = activityStore.searchOcrText('kubernetes cluster unique', 50);
+            expect(Array.isArray(rows)).toBe(true);
+        });
+        const ocrIndexed = db.ensureActivityOcrFts();
+        expect(ocrIndexed).toBeGreaterThan(5_000);
+        const rN12b = measure('N12b', 'ActivityStore.searchOcrText AFTER (10k rows trigram FTS5 MATCH)', 5, 40, () => {
+            const rows = activityStore.searchOcrText('kubernetes cluster unique', 50);
+            expect(Array.isArray(rows)).toBe(true);
+        });
+        results.push(rN12a, rN12b);
+
+        // N13: Herdr ChatTextIndex search (40 panes x 200 messages w/ accents & CJK, per keystroke)
+        const herdrPanes = Array.from({ length: 40 }, (_, p) => ({
+            path: `/tmp/herdr-pane-${p}.jsonl`,
+            items: Array.from({ length: 200 }, (__, m) => ({
+                id: `${p}-${m}`,
+                kind: (m % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+                text: `Café résumé 性能优化日志 pane=${p} msg=${m} — checking deployment latency and reconciliation metrics across nodes.`,
+            })),
+        }));
+        const chatIdx = new ChatTextIndex();
+        const rawByPane = herdrPanes.map(p => chatIdx.messages(p.path, 1, 1000, () => p.items));
+        const rN13a = measure('N13a', 'Herdr findInMessages BEFORE (40 panes x 200 msgs NFD per keystroke)', 2, 10, () => {
+            let hits = 0;
+            for (const msgs of rawByPane) {
+                if (findInMessages(msgs, 'nonexistent_needle_xyz')) hits++;
+            }
+            expect(hits).toBe(0);
+        });
+        const rN13b = measure('N13b', 'Herdr ChatTextIndex.find AFTER (40 panes x 200 msgs pre-folded)', 5, 40, () => {
+            let hits = 0;
+            for (const p of herdrPanes) {
+                if (chatIdx.find(p.path, 1, 1000, () => p.items, 'nonexistent_needle_xyz')) hits++;
+            }
+            expect(hits).toBe(0);
+        });
+        results.push(rN13a, rN13b);
 
         expect(results.length).toBeGreaterThan(0);
     }, 120_000);

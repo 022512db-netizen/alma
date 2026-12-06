@@ -429,7 +429,30 @@ export class ActivityStore {
         this.db.prepare('UPDATE activity_sessions SET storage_tier = ?, updated_at = ? WHERE id = ?').run(tier, now(), id);
     }
 
+    private ocrFtsReadyCache: boolean | null = null;
+
+    private isOcrFtsReady(): boolean {
+        if (this.ocrFtsReadyCache === true) return true;
+        try {
+            const row = this.db.prepare("SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'").get() as { value?: string } | undefined;
+            if (row?.value === '1') {
+                this.ocrFtsReadyCache = true;
+                return true;
+            }
+        } catch {}
+        return false;
+    }
+
     deleteSession(id: string): void {
+        if (this.isOcrFtsReady()) {
+            try {
+                const frameIds = this.db.prepare('SELECT id FROM activity_ocr_frames WHERE session_id = ?').all(id) as Array<{ id: string }>;
+                if (frameIds.length > 0) {
+                    const del = this.db.prepare('DELETE FROM activity_ocr_fts WHERE frame_id = ?');
+                    for (const f of frameIds) del.run(f.id);
+                }
+            } catch {}
+        }
         this.db.prepare('DELETE FROM activity_sessions WHERE id = ?').run(id);
     }
 
@@ -721,6 +744,11 @@ export class ActivityStore {
                  VALUES (?, ?, ?, ?, ?, ?, ?)`
             )
             .run(id, params.snapshotId, params.sessionId, params.text, charCount, tokenCount, t);
+        if (params.text && this.isOcrFtsReady()) {
+            try {
+                this.db.prepare('INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)').run(id, params.text);
+            } catch {}
+        }
         return {
             id,
             snapshotId: params.snapshotId,
@@ -812,10 +840,28 @@ export class ActivityStore {
     }
 
     searchOcrText(keyword: string, limit: number): ActivityOcrFrameRow[] {
+        const clamped = Math.min(Math.max(limit, 1), 500);
+        // Fast path: trigram FTS5 index (INDEX 0:M2, ~0.3 ms vs ~105 ms full scan + temp B-tree).
+        // SQLite trigram requires >= 3 codepoints and matches literal `_` (whereas LIKE treats `_` as wildcard).
+        if (!keyword.includes('_') && Array.from(keyword).length >= 3 && this.isOcrFtsReady()) {
+            try {
+                const ftsQuery = `"${keyword.replace(/"/g, '""')}"`;
+                const rows = this.db
+                    .prepare(
+                        `SELECT f.* FROM activity_ocr_fts idx
+                         JOIN activity_ocr_frames f ON f.id = idx.frame_id
+                         WHERE activity_ocr_fts MATCH ?
+                         ORDER BY f.created_at DESC
+                         LIMIT ?`
+                    )
+                    .all(ftsQuery, clamped);
+                return (rows as any[]).map(rowToOcrFrame);
+            } catch {}
+        }
         const like = `%${keyword.replace(/%/g, '\\%')}%`;
         const rows = this.db
             .prepare('SELECT * FROM activity_ocr_frames WHERE text LIKE ? ESCAPE ' + `'\\'` + ' ORDER BY created_at DESC LIMIT ?')
-            .all(like, Math.min(Math.max(limit, 1), 500));
+            .all(like, clamped);
         return (rows as any[]).map(rowToOcrFrame);
     }
 

@@ -487,10 +487,28 @@ func (s *Service) keyword(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	if err != nil {
 		return err
 	}
-	like := "%" + strings.ReplaceAll(text, "%", `\%`) + "%"
-	rows, err := queryRows(db, `SELECT * FROM activity_ocr_frames WHERE text LIKE ? ESCAPE '\' ORDER BY created_at DESC LIMIT ?`, like, sqlNum(clamp(limit, 1, 500)))
-	if err != nil {
-		return err
+	clamped := sqlNum(clamp(limit, 1, 500))
+	var rows []row
+	usedFts := false
+	if !strings.Contains(text, "_") && len([]rune(text)) >= 3 {
+		var ready string
+		if db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
+			ftsQuery := `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
+			if r, err := queryRows(db, `SELECT f.* FROM activity_ocr_fts idx
+				JOIN activity_ocr_frames f ON f.id = idx.frame_id
+				WHERE activity_ocr_fts MATCH ?
+				ORDER BY f.created_at DESC LIMIT ?`, ftsQuery, clamped); err == nil {
+				rows = r
+				usedFts = true
+			}
+		}
+	}
+	if !usedFts {
+		like := "%" + strings.ReplaceAll(text, "%", `\%`) + "%"
+		rows, err = queryRows(db, `SELECT * FROM activity_ocr_frames WHERE text LIKE ? ESCAPE '\' ORDER BY created_at DESC LIMIT ?`, like, clamped)
+		if err != nil {
+			return err
+		}
 	}
 	results := make([]any, 0, len(rows))
 	for _, rw := range rows {

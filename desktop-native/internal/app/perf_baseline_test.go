@@ -283,3 +283,48 @@ func BenchmarkD5_SbProjBuild(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkD9_HdcSwarmSpans measures building 300 swarm board post span lists
+// per frame: uncached regex (Before) vs memoized hdcSwarmSpans (After).
+func BenchmarkD9a_HdcSwarmSpansUncached(b *testing.B) {
+	p := paletteDark
+	posts := make([]string, 300)
+	for i := range posts {
+		posts[i] = fmt.Sprintf("@you finished task #%d [done] checking @worker-%d and ref #%d", i+1, i%5, i+10)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		clear(hdcSwarmSpanCache)
+		total := 0
+		for _, s := range posts {
+			total += len(hdcSwarmSpans(p, s, hdcSwarmYou))
+		}
+		if total == 0 {
+			b.Fatal("empty spans")
+		}
+	}
+}
+
+func BenchmarkD9b_HdcSwarmSpansCached(b *testing.B) {
+	p := paletteDark
+	posts := make([]string, 300)
+	for i := range posts {
+		posts[i] = fmt.Sprintf("@you finished task #%d [done] checking @worker-%d and ref #%d", i+1, i%5, i+10)
+	}
+	clear(hdcSwarmSpanCache)
+	for _, s := range posts {
+		hdcSwarmSpans(p, s, hdcSwarmYou)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		total := 0
+		for _, s := range posts {
+			total += len(hdcSwarmSpans(p, s, hdcSwarmYou))
+		}
+		if total == 0 {
+			b.Fatal("empty spans")
+		}
+	}
+}

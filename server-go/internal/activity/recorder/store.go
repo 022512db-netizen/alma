@@ -313,8 +313,15 @@ func (s *store) insertOcrFrame(snapshotID, sessionID, text string) error {
 	if text != "" {
 		tokens = int64(math.Ceil(float64(n) / 4))
 	}
+	id := "ocr_" + randomUUID()
 	_, err = db.Exec(`INSERT INTO activity_ocr_frames (id, snapshot_id, session_id, text, char_count, token_count, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)`, "ocr_"+randomUUID(), snapshotID, sessionID, text, n, tokens, s.ms())
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`, id, snapshotID, sessionID, text, n, tokens, s.ms())
+	if err == nil && text != "" {
+		var ready string
+		if db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
+			_, _ = db.Exec(`INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)`, id, text)
+		}
+	}
 	return err
 }
 

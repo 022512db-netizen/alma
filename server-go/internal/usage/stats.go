@@ -144,50 +144,120 @@ func sqlNum(v any) (float64, bool) {
 // timestamp doesn't parse. SQLite's localtime here is Go's time.Local.
 const localDay = "COALESCE(date(timestamp, 'localtime'), date)"
 
+// resolveMatchingModels uses a SQLite recursive CTE loose index scan over
+// idx_*_model_date to expand `model LIKE '%:' || ? OR model = ?` into an exact
+// `model IN (?, ...)` predicate that hits the index (~100x-500x faster).
+func resolveMatchingModels(ctx context.Context, db *sql.DB, table, modelID string) ([]string, bool) {
+	q := `WITH RECURSIVE dm(m) AS (
+		SELECT MIN(model) FROM ` + table + ` WHERE model IS NOT NULL
+		UNION ALL
+		SELECT (SELECT MIN(model) FROM ` + table + ` WHERE model > dm.m) FROM dm WHERE dm.m IS NOT NULL
+	) SELECT m FROM dm WHERE m IS NOT NULL`
+	rs, err := db.QueryContext(ctx, q)
+	if err != nil {
+		return nil, false
+	}
+	defer rs.Close()
+	suffix := ":" + modelID
+	var matched []string
+	for rs.Next() {
+		var m string
+		if err := rs.Scan(&m); err != nil {
+			return nil, false
+		}
+		if m == modelID || strings.HasSuffix(m, suffix) {
+			matched = append(matched, m)
+		}
+	}
+	if rs.Err() != nil {
+		return nil, false
+	}
+	return matched, true
+}
+
+func (f filters) whereFor(ctx context.Context, db *sql.DB, table string) (string, []any, bool) {
+	var conds []string
+	var args []any
+	if f.from != "" {
+		conds = append(conds, "timestamp >= ?")
+		args = append(args, f.from)
+	}
+	if f.to != "" {
+		conds = append(conds, "timestamp <= ?")
+		args = append(args, f.to)
+	}
+	if f.provider != "" {
+		conds = append(conds, "provider_id = ?")
+		args = append(args, f.provider)
+	}
+	if f.model != "" {
+		if matched, ok := resolveMatchingModels(ctx, db, table, f.model); ok {
+			if len(matched) == 0 {
+				return "", nil, true
+			}
+			marks := make([]string, len(matched))
+			for i, m := range matched {
+				marks[i] = "?"
+				args = append(args, m)
+			}
+			conds = append(conds, "model IN ("+strings.Join(marks, ", ")+")")
+		} else {
+			conds = append(conds, "(model LIKE '%:' || ? OR model = ?)")
+			args = append(args, f.model, f.model)
+		}
+	}
+	if len(conds) == 0 {
+		return "", nil, false
+	}
+	return "WHERE " + strings.Join(conds, " AND "), args, false
+}
+
 // aggregate is getUsageStatsFromTable's (or getAuxUsageStats') two queries
 // over table: rows by model and date, and the past year's activity.
 func aggregate(ctx context.Context, db *sql.DB, table string, f filters, oneYearAgo string, ordered bool) ([]*row, map[string]float64, []string, error) {
-	where, args := f.where()
+	where, args, empty := f.whereFor(ctx, db, table)
 	order := ""
 	if ordered {
 		order = " ORDER BY day ASC, model ASC"
 	}
-	// Days are the user's local days, the ones "Today" starts at (the
-	// period's from is local midnight). The stored date column is the UTC
-	// date, so east of UTC the morning's usage fell on "yesterday" and Today
-	// showed two days.
-	rs, err := db.QueryContext(ctx, `SELECT COALESCE(model, 'unknown') as model, `+localDay+` as day,
+	var rows []*row
+	if !empty {
+		// Days are the user's local days, the ones "Today" starts at (the
+		// period's from is local midnight). The stored date column is the UTC
+		// date, so east of UTC the morning's usage fell on "yesterday" and Today
+		// showed two days.
+		rs, err := db.QueryContext(ctx, `SELECT COALESCE(model, 'unknown') as model, `+localDay+` as day,
                 SUM(COALESCE(input_tokens, 0)), SUM(COALESCE(output_tokens, 0)), SUM(COALESCE(cached_input_tokens, 0)),
                 SUM(COALESCE(cache_write_input_tokens, 0)), SUM(COALESCE(reasoning_tokens, 0)), SUM(COALESCE(total_tokens, 0)), COUNT(*)
             FROM `+table+` `+where+` GROUP BY model, day`+order, args...)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	defer rs.Close()
-	var rows []*row
-	for rs.Next() {
-		var model, date any
-		var n [7]any
-		if err := rs.Scan(&model, &date, &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6]); err != nil {
+		if err != nil {
 			return nil, nil, nil, err
 		}
-		m, ok1 := model.(string)
-		d, ok2 := date.(string)
-		if !ok1 || !ok2 || !dateRe.MatchString(d) {
-			return nil, nil, nil, httpx.ErrDefer
-		}
-		var f [7]float64
-		for i, v := range n {
-			x, ok := sqlNum(v)
-			if !ok {
+		defer rs.Close()
+		for rs.Next() {
+			var model, date any
+			var n [7]any
+			if err := rs.Scan(&model, &date, &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6]); err != nil {
+				return nil, nil, nil, err
+			}
+			m, ok1 := model.(string)
+			d, ok2 := date.(string)
+			if !ok1 || !ok2 || !dateRe.MatchString(d) {
 				return nil, nil, nil, httpx.ErrDefer
 			}
-			f[i] = x
+			var vals [7]float64
+			for i, v := range n {
+				x, ok := sqlNum(v)
+				if !ok {
+					return nil, nil, nil, httpx.ErrDefer
+				}
+				vals[i] = x
+			}
+			rows = append(rows, &row{model: m, date: d, input: vals[0], output: vals[1], cached: vals[2], cacheWrite: vals[3], reasoning: vals[4], total: vals[5], messages: vals[6]})
 		}
-		rows = append(rows, &row{model: m, date: d, input: f[0], output: f[1], cached: f[2], cacheWrite: f[3], reasoning: f[4], total: f[5], messages: f[6]})
-	}
-	if err := rs.Err(); err != nil {
-		return nil, nil, nil, err
+		if err := rs.Err(); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	act, err := db.QueryContext(ctx, `SELECT `+localDay+` as day, SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) FROM `+table+` WHERE timestamp >= ? GROUP BY day`, oneYearAgo)
 	if err != nil {

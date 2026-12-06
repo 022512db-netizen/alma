@@ -277,8 +277,25 @@ struct TerminalText: View {
     var fontSize: CGFloat = 12
     @State private var width: CGFloat = 0
 
+    @MainActor
+    private final class ParseCache {
+        var lastRaw = ""
+        var lastCols = -1
+        var parsed = AttributedString()
+        func resolve(raw: String, cols: Int) -> AttributedString {
+            if raw == lastRaw && cols == lastCols { return parsed }
+            let out = ANSIText.parse(cols > 0 ? raw.fittingRules(to: cols) : raw)
+            lastRaw = raw
+            lastCols = cols
+            parsed = out
+            return out
+        }
+    }
+    @State private var parseCache = ParseCache()
+
     var body: some View {
-        Text(ANSIText.parse(width > 0 ? raw.fittingRules(to: columns) : raw))
+        let cols = width > 0 ? columns : 0
+        Text(parseCache.resolve(raw: raw, cols: cols))
             .font(.terminalFace(size: fontSize))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1250,7 +1267,27 @@ struct TerminalGrid: View {
     /// A line's cell backgrounds, painted the full height of the row. Text
     /// fills a run's background only behind its glyphs, so a TUI that paints
     /// the whole screen (Grok Build, opencode) showed a seam between rows.
+    /// Fast path: skip building a Canvas entirely on lines with no background runs.
+    @ViewBuilder
     static func cellBackgrounds(_ line: AttributedString, cell: CGFloat) -> some View {
+        let spans = backgroundSpans(line, cell: cell)
+        if !spans.isEmpty {
+            Canvas { context, size in
+                for s in spans {
+                    context.fill(Path(CGRect(x: s.x, y: 0, width: s.width, height: size.height)), with: .color(s.color))
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private static func backgroundSpans(_ line: AttributedString, cell: CGFloat) -> [(x: CGFloat, width: CGFloat, color: Color)] {
+        var hasBg = false
+        for run in line.runs where run.backgroundColor != nil {
+            hasBg = true
+            break
+        }
+        guard hasBg else { return [] }
         var spans: [(x: CGFloat, width: CGFloat, color: Color)] = []
         var col = 0
         for run in line.runs {
@@ -1260,12 +1297,7 @@ struct TerminalGrid: View {
             }
             col += cells
         }
-        return Canvas { context, size in
-            for s in spans {
-                context.fill(Path(CGRect(x: s.x, y: 0, width: s.width, height: size.height)), with: .color(s.color))
-            }
-        }
-        .allowsHitTesting(false)
+        return spans
     }
 
     /// Splits styled text at its line breaks; an empty line keeps a space so

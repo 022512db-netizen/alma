@@ -153,6 +153,8 @@ type hdcSwarmSt struct {
 	follow   bool
 	jump     bool // to the end of the board, at once, when it opens
 	expanded map[int]bool
+	postH    map[int]float32 // viewport-culling cached row heights by post seq
+	postW    float32
 	armed    string // the member (or "end") a first click on kill readied
 	armedAt  time.Time
 	replay   time.Time // the graph replaying the board since then
@@ -962,9 +964,23 @@ func chatJSONError(v any) (string, bool) {
 
 var hdcSwarmToken = regexp.MustCompile(`@#?[a-z0-9][a-z0-9_-]*|#\d+\b|\[done\]|\[stall\]`)
 
+type hdcSwarmSpanKey struct {
+	text       string
+	fg, pri, m ui.Color
+}
+
+var hdcSwarmSpanCache = map[hdcSwarmSpanKey][]ui.Span{}
+
 // hdcSwarmSpans is a post's text with its mentions and refs set apart:
-// one naming the person in the primary color.
+// one naming the person in the primary color (memoized across frames).
 func hdcSwarmSpans(p *theme.Palette, text, me string) []ui.Span {
+	key := hdcSwarmSpanKey{text: text, fg: p.Foreground, pri: p.Primary, m: p.MutedForeground}
+	if cached, ok := hdcSwarmSpanCache[key]; ok {
+		return cached
+	}
+	if len(hdcSwarmSpanCache) > 512 {
+		clear(hdcSwarmSpanCache)
+	}
 	var out []ui.Span
 	at := 0
 	for _, loc := range hdcSwarmToken.FindAllStringIndex(strings.ToLower(text), -1) {
@@ -993,6 +1009,7 @@ func hdcSwarmSpans(p *theme.Palette, text, me string) []ui.Span {
 	if at < len(text) {
 		out = append(out, ui.Span{Text: text[at:]})
 	}
+	hdcSwarmSpanCache[key] = out
 	return out
 }
 
@@ -1059,8 +1076,19 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 	} else if _, fresh := st.arrived[newest]; fresh && st.follow {
 		sc.ScrollTo(0, math.MaxFloat32, ui.Animation{Duration: 240 * time.Millisecond, Ease: hdcEaseOut})
 	}
-	ui.Scroll(c.Key("sc")).TrackScroll(sc).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c.Key("posts")).FillWidth().Gap(1.625).Padding(9.75, 13, 13, 13).Children(func() {
+	scEl := ui.Scroll(c.Key("sc")).TrackScroll(sc).FillWidth().Grow(1).MinHeight(0)
+	sb := scEl.Bounds()
+	viewH := sb.H
+	scrollTop := sc.Y
+	cullOn := viewH > 0 && len(posts) > 24
+	if st.postH == nil || (sb.W > 0 && math.Abs(float64(sb.W-st.postW)) > 1) {
+		st.postH = map[int]float32{}
+		st.postW = sb.W
+	}
+	const swarmOverscan = float32(420)
+	const swarmGap = float32(1.625)
+	scEl.Children(func() {
+		ui.Column(c.Key("posts")).FillWidth().Gap(swarmGap).Padding(9.75, 13, 13, 13).Children(func() {
 			if len(posts) == 0 {
 				ui.Text(c.Key("empty"), i18n.T("herdr.swarm.noPosts", "Nothing on the board yet")).FontSize(13).TextColor(p.MutedForeground).
 					FillWidth().TextAlign(ui.Center).Padding(52, 0)
@@ -1070,14 +1098,35 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 					FontSize(12).TextColor(p.MutedForeground.Alpha(.7)).FillWidth().TextAlign(ui.Center).Padding(6.5, 0)
 			}
 			var prev *hdcSwarmPost
-			for _, pp := range posts {
+			y := float32(9.75)
+			for i, pp := range posts {
 				at, fresh := st.arrived[pp.Seq]
+				animating := fresh && time.Since(at) < hdcEnterD
 				grouped := prev != nil && prev.Agent == pp.Agent && pp.Kind == "" && prev.Kind == "" &&
 					hdcSwarmTime(pp.Time).Sub(hdcSwarmTime(prev.Time)) < 2*time.Minute
 				post := pp
-				hdcRise(c, "p-"+strconv.Itoa(pp.Seq), 8, hdcEnterD, fresh && time.Since(at) < hdcEnterD, func() {
-					a.hdcSwarmPostRow(c, p, ps, s, post, grouped)
+				h, known := st.postH[pp.Seq]
+				// Keep the last 8 posts and animating posts unculled so tail scroll stays crisp.
+				if cullOn && known && !animating && i < len(posts)-8 && (y+h < scrollTop-swarmOverscan || y > scrollTop+viewH+swarmOverscan) {
+					ui.Box(c.Key("p-"+strconv.Itoa(pp.Seq))).FillWidth().Height(h)
+					y += h + swarmGap
+					prev = pp
+					continue
+				}
+				wrap := ui.Column(c.Key("pw-" + strconv.Itoa(pp.Seq))).FillWidth()
+				wrap.Children(func() {
+					hdcRise(c, "p-"+strconv.Itoa(pp.Seq), 8, hdcEnterD, animating, func() {
+						a.hdcSwarmPostRow(c, p, ps, s, post, grouped)
+					})
 				})
+				if bh := wrap.Bounds().H; bh > 0 {
+					st.postH[pp.Seq] = bh
+					y += bh + swarmGap
+				} else if known {
+					y += h + swarmGap
+				} else {
+					y += 56 + swarmGap
+				}
 				prev = pp
 			}
 		})
