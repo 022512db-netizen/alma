@@ -395,3 +395,46 @@ func TestSidebarPersonalGrows(t *testing.T) {
 		t.Fatalf("closed, her card is %v tall, want %v again", back, rest)
 	}
 }
+
+// Under a retro chrome (POI here) she keeps her size while her
+// conversation is open, so Pinned is not pushed down (Discord: pseudoyu).
+func TestSidebarPersonalStaysUnderRetro(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, _ := liveApp()
+	a.themeSetting = "dark"
+	a.settingsTree = map[string]any{"general": map[string]any{"theme": "dark"},
+		"themeConfig": map[string]any{"lightTheme": "poi-light", "darkTheme": "poi-machine"}}
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "main", Title: "Morning plans", UpdatedAt: now}, api.Thread{ID: "other", Title: "Trip to Kyoto", UpdatedAt: now})
+	a.sidebarShown = true
+	a.sb.pers = sbPersonal{id: "main", asked: true}
+	a.current = "other"
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1100, 720)
+	settle := func() float32 {
+		for el := time.Duration(0); el < 400*time.Millisecond; el += 8 * time.Millisecond {
+			tt.Advance(8 * time.Millisecond)
+			tt.Frame()
+		}
+		r, ok := tt.Find("Alma")
+		if !ok {
+			t.Fatal("no Alma card")
+		}
+		return r.H
+	}
+	rest := settle()
+	if !w3On() {
+		t.Fatal("POI's chrome is not on")
+	}
+	a.current = "main"
+	if open := settle(); open != rest {
+		t.Fatalf("under POI her card went from %v to %v tall as her conversation opened", rest, open)
+	}
+	if dir := os.Getenv("SB_PERS_SHOTS"); dir != "" {
+		f, _ := os.Create(filepath.Join(dir, "poi-open.png"))
+		_ = png.Encode(f, tt.Image())
+		f.Close()
+	}
+}

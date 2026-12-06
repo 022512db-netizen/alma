@@ -196,10 +196,15 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ring := sbMascotRing(p, active, menuOpen || card.Hovered())
 	working := a.generating[id]
 	// The layout itself grows, frame by frame, so the rows under her make
-	// room as she grows rather than jumping.
-	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active), sbMascotGrowDur, sbMascotGrowEase))
+	// room as she grows rather than jumping. Under a retro chrome (Win98,
+	// XP, POI) she keeps her size, as everything there does: the ring alone
+	// says her conversation is open, and Pinned stays where it was
+	// (Discord: pseudoyu).
+	size := sbMascotSize * (1 + card.AnimateWith(sbMascotGrowKey{}, boolf(active && !w3On()), sbMascotGrowDur, sbMascotGrowEase))
 	card.Children(func() {
-		ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).Radius(size/2+sbMascotRingGap+sbMascotRingWidth).
+		// ForceRadius: her ring is round under a square theme too, not a
+		// frame around her picture.
+		ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).ForceRadius(size/2+sbMascotRingGap+sbMascotRingWidth).
 			Border(sbMascotRingWidth, ring).Transition(colorFade(rowDuration)).PassThrough().Children(func() {
 			a.sbMascot(c, p, working, size)
 		})
@@ -262,7 +267,7 @@ func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool, size float
 	if !mascotLoad() {
 		hdsBitmaps()
 		if icon := hdsAlmaIcon(); icon != nil {
-			ui.Image(c, icon).Size(size, size).Radius(size / 2).Shrink(0)
+			ui.Image(c, icon).Size(size, size).ForceRadius(size / 2).Shrink(0)
 		}
 		return
 	}
