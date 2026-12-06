@@ -12029,7 +12029,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         // Gateways (e.g. Bedrock access gateways, LiteLLM) mount the API surface
                         // under varying prefixes, so `${baseURL}/models` alone is a bad assumption:
                         // normalize trailing slashes and also try the conventional /v1/models.
-                        const customBase = provider.baseURL.replace(/\/+$/, '');
+                        const customBase = provider.baseURL.trim().replace(/\/+$/, '');
+                        // An API key pasted into Base URL made fetch say "Failed to parse URL from sk-…",
+                        // putting the key on screen (Discord: Kevin): say what is wrong without echoing it.
+                        if (!/^https?:\/\//i.test(customBase)) {
+                            throw new Error('the Base URL must start with http:// or https:// — check that the API key was not pasted into it');
+                        }
                         const candidateUrls = [`${customBase}/models`];
                         if (!/\/v\d+[a-z]*$/i.test(customBase)) {
                             candidateUrls.push(`${customBase}/v1/models`);
