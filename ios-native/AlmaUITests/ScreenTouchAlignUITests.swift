@@ -118,6 +118,21 @@ final class ScreenTouchAlignUITests: XCTestCase {
         return nil
     }
 
+    /// The phone's screen has round corners: a picture running to the
+    /// edges (flat, as Yosei's) reaches into them, where there is no glass
+    /// to touch and a tap goes nowhere. A corner point there moves along
+    /// the picture's side edge until it is on the glass.
+    static func onGlass(_ p: CGPoint, _ w: CGRect) -> CGPoint {
+        let r: CGFloat = 60
+        let nearX = p.x - w.minX < r || w.maxX - p.x < r, nearY = p.y - w.minY < r || w.maxY - p.y < r
+        guard nearX, nearY else { return p }
+        // Along the edge the point is closest to.
+        if min(p.x - w.minX, w.maxX - p.x) <= min(p.y - w.minY, w.maxY - p.y) {
+            return CGPoint(x: p.x, y: p.y - w.minY < r ? w.minY + r : w.maxY - r)
+        }
+        return CGPoint(x: p.x - w.minX < r ? w.minX + r : w.maxX - r, y: p.y)
+    }
+
     private func point(_ app: XCUIApplication, _ p: CGPoint) -> XCUICoordinate {
         let w = app.windows.firstMatch.frame
         return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x - w.minX, dy: p.y - w.minY))
@@ -129,9 +144,10 @@ final class ScreenTouchAlignUITests: XCTestCase {
         guard let (mac, pic, _) = settle(tag, app) else { return }
         save(tag)
         let i: CGFloat = 2
+        let w = app.windows.firstMatch.frame
         let spots = [("top-left", CGPoint(x: pic.minX + i, y: pic.minY + i)), ("top-right", CGPoint(x: pic.maxX - i, y: pic.minY + i)),
                      ("bottom-left", CGPoint(x: pic.minX + i, y: pic.maxY - i)), ("bottom-right", CGPoint(x: pic.maxX - i, y: pic.maxY - i)),
-                     ("middle", CGPoint(x: pic.midX, y: pic.midY))]
+                     ("middle", CGPoint(x: pic.midX, y: pic.midY))].map { ($0.0, Self.onGlass($0.1, w)) }
         var worst: CGFloat = 0
         for (name, p) in spots {
             let before = lastClick(app)?.n ?? 0

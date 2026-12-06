@@ -306,11 +306,13 @@ struct ScreenFullView: View {
         .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
         .overlay { ScreenWindowWallPanel(live: live) }
         // Flat, nothing of the phone's own over the picture: no status bar,
-        // the home indicator fading, and a pull from the top edge (the
-        // Mac's menu bar is there) first only shows the system's tab.
+        // the home indicator fading, and every edge the picture reaches
+        // answers the picture first: a pull from the top (the Mac's menu
+        // bar) only shows the system's tab, a swipe up from the bottom
+        // (its Dock) only the home indicator, and a tap there clicks.
         .statusBarHidden(landscape || flat)
         .persistentSystemOverlays(flat ? .hidden : .automatic)
-        .defersSystemGestures(on: flat ? .top : [])
+        .defersSystemGestures(on: flat ? .all : [])
         .modifier(DarkPage(inPlace: inPlace))
         .onAppear {
             arrive()

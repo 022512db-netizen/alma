@@ -103,8 +103,11 @@ final class ScreenTopBandUITests: XCTestCase {
         XCTAssertLessThanOrEqual(room.minY - window.minY, 70, "\(tag): the room \(room) starts below the top of \(window)")
         if fit, trackpad(app) == nil {
             // Down to the bottom edge, home indicator and all; the keys bar
-            // (and the keyboard) float over it.
-            XCTAssertEqual(room.maxY, window.maxY, accuracy: 1, "\(tag): the room \(room) stops short of the bottom of \(window)")
+            // (and the keyboard) float over it. With the keys up the room's
+            // marker is what shows above them; the stage still runs under
+            // them to the edge.
+            let bottom = keysOver && keysBar(app) != nil ? box : room
+            XCTAssertEqual(bottom.maxY, window.maxY, accuracy: 1, "\(tag): the picture's room \(bottom) stops short of the bottom of \(window)")
         } else if !keysOver, let keys = keysBar(app) {
             XCTAssertLessThanOrEqual(room.maxY, keys.minY + 0.5, "\(tag): the room \(room) under the keys bar \(keys)")
         }
@@ -179,7 +182,8 @@ final class ScreenTopBandUITests: XCTestCase {
             XCTAssertTrue(ScreenFill.handle(app).waitForExistence(timeout: 30))
             if keysBar(app) != nil { _ = ScreenFill.tapBar(app, "Hide keys"); sleep(1) }
             if sideways { turnSideways(app) }
-            let bare = check(app, "\(name)-nokeys", fit: fit)
+            check(app, "\(name)-nokeys", fit: fit)
+            let bare = picture(app)
             XCTAssertNil(keysBar(app), "\(name): keys up at the start")
             // The corner keyboard button: the keys come up over the picture.
             let corner = app.buttons["screen.keyboardButton"].firstMatch
@@ -198,10 +202,12 @@ final class ScreenTopBandUITests: XCTestCase {
             XCTAssertTrue(corner.waitForExistence(timeout: 5), "\(name): no corner button after hiding the keys")
             // The bar's button.
             XCTAssertTrue(ScreenFill.tapBar(app, "Show keys"), "\(name): no Show keys in the bar")
-            let keyed = check(app, "\(name)-keys", fit: fit, keysOver: fit)
+            check(app, "\(name)-keys", fit: fit, keysOver: fit)
+            let keyed = picture(app)
             XCTAssertNotNil(keysBar(app), "\(name): no keys bar")
             if fit, let bare, let keyed {
-                XCTAssertEqual(keyed.height, bare.height, accuracy: 1, "\(name): the picture's room shrank for the keys \(bare) → \(keyed)")
+                XCTAssertEqual(keyed.height, bare.height, accuracy: 1, "\(name): the picture shrank for the keys \(bare) → \(keyed)")
+                XCTAssertEqual(keyed.minY, bare.minY, accuracy: 1, "\(name): the picture moved for the keys \(bare) → \(keyed)")
             }
             XCTAssertTrue(ScreenFill.tapBar(app, "Hide keys"), "\(name): no Hide keys")
             check(app, "\(name)-nokeys-again", fit: fit)
