@@ -200,6 +200,7 @@ internal fun BubbleFilm(
     onPop: () -> Unit,
     onRolled: (Boolean) -> Unit,
     modifier: Modifier,
+    onKept: () -> Unit = {},
 ) {
     val density = LocalDensity.current.density
     val dark = LocalDark.current
@@ -208,6 +209,7 @@ internal fun BubbleFilm(
     val count by rememberUpdatedState(onCount)
     val popCb by rememberUpdatedState(onPop)
     val rolledCb by rememberUpdatedState(onRolled)
+    val keptCb by rememberUpdatedState(onKept)
     val tube = remember { Tube() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -279,6 +281,8 @@ internal fun BubbleFilm(
         report(); save(s)
         if (!refilling && s.popped.isNotEmpty() && s.popped.all { it }) {
             refilling = true
+            // Popped to the last bubble: this sheet goes with the others.
+            if (BubbleKeepsakes.keep(KeptSheet(s.cols, s.rows, s.seed, System.currentTimeMillis()))) keptCb()
             scope.launch {
                 delay(650)
                 if (refilling && sheet === s && tube.on) {

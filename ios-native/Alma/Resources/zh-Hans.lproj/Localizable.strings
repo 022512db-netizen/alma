@@ -1689,6 +1689,10 @@
 "Unroll" = "展开";
 "Turn the phone to wring it" = "转动手机来拧";
 "Wring" = "拧一下";
+"Keepsakes" = "珍藏";
+"Sheets kept: %lld" = "珍藏了 %lld 张";
+"Sheet %lld" = "第 %lld 张";
+"Sheet kept" = "收进珍藏了";
 "%@ is done" = "%@ 完成了";
 "%@ needs you" = "%@ 在等你回答";
 "Back to Chat" = "回到对话";

@@ -8,6 +8,8 @@ final class BubbleWrapUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     private func shot(_ name: String) {
+        let still = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        still.name = "bubbles-\(name)"; still.lifetime = .keepAlways; add(still)
         guard let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("bubbles-\(name).png"))
@@ -271,6 +273,41 @@ final class BubbleWrapUITests: XCTestCase {
                       "switching back didn't bring the bubbles")
     }
 
+    /// A sheet popped to the last bubble is kept: Keepsakes shows it with
+    /// the others, newest first, and one tapped opens large.
+    func testKeepsakes() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_BUBBLES": "tip,kept,all"]
+        app.launchArguments = ["-agentGames.game", "bubbles"]
+        app.launch()
+        openGame(app)
+        let footer = app.staticTexts["bubbleWrapFooter"].firstMatch
+        let keptButton = app.buttons["bubbleWrapKept"]
+        XCTAssertTrue(keptButton.waitForExistence(timeout: 10), "no Keepsakes with sheets kept")
+        XCTAssertTrue(footer.waitFor(["Sheet kept", "收进珍藏了"], timeout: 12), "a sheet popped clean wasn't kept: \(footer.label)")
+        sleep(2)
+        shot("kept-new-sheet")
+        keptButton.tap()
+        let cells = app.buttons.matching(identifier: "bubbleKeepsake")
+        XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 5), "Keepsakes shows no sheets")
+        sleep(1)
+        shot("keepsakes")
+        XCTAssertEqual(cells.count, 6, "five kept before and the one just popped")
+        XCTAssertTrue(["Sheets kept: 6", "珍藏了 6 张"].contains(footer.label), footer.label)
+        // Newest first.
+        XCTAssertTrue(cells.firstMatch.label.contains("6"), cells.firstMatch.label)
+        cells.firstMatch.tap()
+        XCTAssertTrue(footer.waitFor(prefix: ["Sheet 6 · ", "第 6 张 · "], timeout: 5), "the footer doesn't name the sheet open: \(footer.label)")
+        XCTAssertTrue(app.descendants(matching: .any)["bubbleKeepsakeLarge"].firstMatch.waitForExistence(timeout: 5), "a kept sheet didn't open large")
+        sleep(1)
+        shot("keepsake-large")
+        app.buttons["bubbleWrapKeptBack"].tap()
+        XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 3), "Back didn't go back to the keepsakes")
+        app.buttons["bubbleWrapKeptBack"].tap()
+        XCTAssertTrue(app.buttons["bubbleWrapFresh"].waitForExistence(timeout: 3), "Back didn't go back to the film")
+    }
+
     /// Picks a game from the header's menu. A tap while the sheet or the
     /// menu is still moving can miss, so it opens the menu again until the
     /// item can be hit.
@@ -294,5 +331,18 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertTrue(tip.waitForExistence(timeout: 30), "no hint over the working bar")
         tip.tap()
         XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForExistence(timeout: 10), "the hint didn't open the game")
+    }
+}
+
+private extension XCUIElement {
+    func waitFor(_ labels: [String], timeout: TimeInterval) -> Bool {
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label IN %@", labels), object: self)
+        return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
+    }
+
+    func waitFor(prefix: [String], timeout: TimeInterval) -> Bool {
+        let any = NSCompoundPredicate(orPredicateWithSubpredicates: prefix.map { NSPredicate(format: "label BEGINSWITH %@", $0) })
+        let done = XCTNSPredicateExpectation(predicate: any, object: self)
+        return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
     }
 }

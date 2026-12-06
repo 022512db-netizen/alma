@@ -8,6 +8,9 @@ package me.yetone.alma.agents
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.SoundPool
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -97,6 +101,8 @@ internal object AgentGameAssets {
  * agent, the strip on top keeps it in view and says when it's done; opened
  * from Games there is no agent and no strip.
  */
+private val KeepEase = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+
 @Composable
 fun BubbleWrapSheet(
     agentName: String? = null, status: AgentStatus = AgentStatus.Idle, working: Boolean = false,
@@ -119,7 +125,15 @@ fun BubbleWrapSheet(
     var rolled by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var cookieScore by remember { mutableStateOf("") }
+    // Every sheet popped to the last bubble, kept to look back on.
+    var kept by remember { BubbleKeepsakes.devFill(); mutableStateOf(BubbleKeepsakes.load()) }
+    var showKept by remember { mutableStateOf(false) }
+    // The kept sheet open large, by its place in `kept`.
+    var viewing by remember { mutableStateOf<Int?>(null) }
+    // A sheet was just popped clean and put with the others.
+    var justKept by remember { mutableStateOf(false) }
     val game = AgentGame.current
+    LaunchedEffect(game) { showKept = false; viewing = null }
     var was by remember { mutableStateOf(working) }
     LaunchedEffect(working) {
         if (was && !working && !needsYou) Haptics.notify(if (status == AgentStatus.Blocked) Haptics.Notify.Warning else Haptics.Notify.Success)
@@ -175,22 +189,52 @@ fun BubbleWrapSheet(
             if (agentName != null) GameStrip(agentName, status, working, needsYou, activity, start, onDismiss, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
             when (game) {
                 AgentGame.Bubbles -> {
-                    BubbleFilm(
-                        fresh, rolled, sound,
-                        onCount = { p, c -> popped = p; count = c },
-                        onPop = { total += 1; Defaults.set(BubbleFilmState.TOTAL_KEY, total.toDouble()) },
-                        onRolled = { rolled = it },
-                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).testTag("bubbleWrapFilm"),
-                    )
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
+                        BubbleFilm(
+                            fresh, rolled, sound,
+                            onCount = { p, c -> popped = p; count = c },
+                            onPop = { total += 1; justKept = false; Defaults.set(BubbleFilmState.TOTAL_KEY, total.toDouble()) },
+                            onRolled = { rolled = it },
+                            modifier = Modifier.fillMaxSize().testTag("bubbleWrapFilm"),
+                            onKept = { kept = BubbleKeepsakes.load(); justKept = true },
+                        )
+                        // The keepsakes lie over the film, which stays as it was under them.
+                        // null: the film; -1: the kept sheets; else the one open large.
+                        Crossfade(if (showKept) viewing ?: -1 else null, animationSpec = tween(200, easing = KeepEase), label = "keepsake") { v ->
+                            if (v != null) BubbleKeepsakesView(kept, v.takeIf { it >= 0 }, { viewing = it })
+                        }
+                    }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val v = viewing
                         T(
-                            if (rolled) "Turn the phone to wring it" else "$total popped in all",
+                            when {
+                                v != null && v in kept.indices -> BubbleKeepsakes.caption(v, kept[v])
+                                showKept -> "Sheets kept: ${kept.size}"
+                                rolled -> "Turn the phone to wring it"
+                                justKept -> "Sheet kept"
+                                else -> "$total popped in all"
+                            },
                             IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary,
                             Modifier.weight(1f).padding(end = 8.dp).testTag("bubbleWrapFooter"), maxLines = 2,
                         )
+                        if (showKept) {
+                            Box(
+                                Modifier.clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.07f))
+                                    .pressable { Haptics.selection(); if (viewing != null) viewing = null else showKept = false }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp).testTag("bubbleWrapKeptBack"),
+                            ) { T("Back", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1) }
+                        } else {
+                        if (kept.isNotEmpty()) {
+                            Box(
+                                Modifier.clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.07f))
+                                    .pressable { Haptics.selection(); showKept = true }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp).testTag("bubbleWrapKept"),
+                            ) { T("Keepsakes", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1) }
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Box(
                             Modifier.clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.07f))
                                 .pressable { Haptics.selection(); rolled = !rolled }
@@ -202,6 +246,7 @@ fun BubbleWrapSheet(
                                 .pressable { Haptics.selection(); fresh += 1 }
                                 .padding(horizontal = 14.dp, vertical = 7.dp).testTag("bubbleWrapFresh"),
                         ) { T("New Sheet", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1) }
+                        }
                     }
                 }
                 AgentGame.Firewood -> FirewoodWeb(

@@ -63,6 +63,13 @@ struct BubbleWrapSheet: View {
     @State private var rolled = false
     @State private var sound = PopSound()
     @State private var cookieScore = ""
+    /// Every sheet popped to the last bubble, kept to look back on.
+    @State private var kept = BubbleKeepsakes.load()
+    @State private var showKept = false
+    /// The kept sheet open large, by its place in `kept`.
+    @State private var viewing: Int?
+    /// A sheet was just popped clean and put with the others.
+    @State private var justKept = false
     #if DEBUG
     /// ALMA_DEV_BUBBLES=…,ask: the agent stops to ask a moment after the sheet opens.
     @State private var devAsk = false
@@ -112,15 +119,33 @@ struct BubbleWrapSheet: View {
                     self.count = count
                 } onPop: {
                     total += 1
+                    justKept = false
+                } onKept: {
+                    kept = BubbleKeepsakes.load()
+                    justKept = true
+                }
+                .accessibilityIdentifier("bubbleWrapFilm")
+                // The keepsakes lie over the film, which stays as it was
+                // under them.
+                .overlay {
+                    if showKept {
+                        BubbleKeepsakesView(kept: kept, viewing: $viewing)
+                            .transition(.opacity)
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(.horizontal, 12)
-                .accessibilityIdentifier("bubbleWrapFilm")
 
                 HStack(spacing: 8) {
                     Group {
-                        if rolled {
+                        if let viewing, kept.indices.contains(viewing) {
+                            Text(verbatim: BubbleKeepsakes.caption(viewing, kept[viewing]))
+                        } else if showKept {
+                            Text("Sheets kept: \(kept.count)")
+                        } else if rolled {
                             Text("Turn the phone to wring it")
+                        } else if justKept {
+                            Text("Sheet kept")
                         } else {
                             Text("\(total) popped in all")
                         }
@@ -130,11 +155,24 @@ struct BubbleWrapSheet: View {
                     .lineLimit(2)
                     .accessibilityIdentifier("bubbleWrapFooter")
                     Spacer(minLength: 4)
-                    footerButton(rolled ? "Unroll" : "Roll Up", id: "bubbleWrapRoll") {
-                        rolled.toggle()
-                    }
-                    footerButton("New Sheet", id: "bubbleWrapFresh") {
-                        fresh += 1
+                    if showKept {
+                        footerButton("Back", id: "bubbleWrapKeptBack") {
+                            withAnimation(Self.fade) {
+                                if viewing != nil { viewing = nil } else { showKept = false }
+                            }
+                        }
+                    } else {
+                        if !kept.isEmpty {
+                            footerButton("Keepsakes", id: "bubbleWrapKept") {
+                                withAnimation(Self.fade) { showKept = true }
+                            }
+                        }
+                        footerButton(rolled ? "Unroll" : "Roll Up", id: "bubbleWrapRoll") {
+                            rolled.toggle()
+                        }
+                        footerButton("New Sheet", id: "bubbleWrapFresh") {
+                            fresh += 1
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -164,6 +202,15 @@ struct BubbleWrapSheet: View {
         }
         #endif
         .onDisappear { sound.stop() }
+        .onChange(of: game) { showKept = false; viewing = nil }
+        #if DEBUG
+        .onAppear {
+            // ALMA_DEV_BUBBLES=kept: a few sheets kept already, for a still.
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_BUBBLES"]?.contains("kept") == true else { return }
+            BubbleKeepsakes.devFill()
+            kept = BubbleKeepsakes.load()
+        }
+        #endif
         .onChange(of: working) { was, now in
             if was && !now && !needsYou { Haptics.notify(status == .blocked ? .warning : .success) }
         }
@@ -171,6 +218,8 @@ struct BubbleWrapSheet: View {
             if !was && now { Haptics.notify(.warning) }
         }
     }
+
+    static let fade = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
 
     private func footerButton(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
         Button {
@@ -358,6 +407,7 @@ private struct BubbleFilm: UIViewRepresentable {
     let sound: PopSound
     let onCount: (_ popped: Int, _ count: Int) -> Void
     let onPop: () -> Void
+    let onKept: () -> Void
 
     func makeUIView(context: Context) -> BubbleFilmView {
         let v = BubbleFilmView()
@@ -369,6 +419,7 @@ private struct BubbleFilm: UIViewRepresentable {
     func updateUIView(_ v: BubbleFilmView, context: Context) {
         v.onCount = onCount
         v.onPop = onPop
+        v.onKept = onKept
         let rolled = $rolled
         v.onRolled = { rolled.wrappedValue = $0 }
         if v.rolledUp != rolled.wrappedValue { v.setRolled(rolled.wrappedValue, notify: false) }
@@ -431,6 +482,7 @@ final class BubbleFilmView: UIView {
     var fresh = 0
     var onCount: ((Int, Int) -> Void)?
     var onPop: (() -> Void)?
+    var onKept: (() -> Void)?
 
     private var bubbles: [Bubble] = []
     private var sheet = CALayer()
@@ -867,6 +919,8 @@ final class BubbleFilmView: UIView {
         save()
         if !refilling, !bubbles.isEmpty, bubbles.allSatisfy(\.popped) {
             refilling = true
+            // Popped to the last bubble: this sheet goes with the others.
+            if BubbleKeepsakes.keep(BubbleKeepsakes.Sheet(cols: grid.cols, rows: grid.rows, seed: sheetSeed, at: .now)) { onKept?() }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(650))
                 guard let self, self.refilling else { return }
@@ -1098,6 +1152,159 @@ final class BubbleFilmView: UIView {
         path.closeSubpath()
         bodyShape.path = path
         body.isHidden = false
+    }
+}
+
+// MARK: - Keepsakes
+
+/// Sheets popped to the last bubble, kept: the grid, the seed every
+/// bubble's crinkles come from and the day, which is all it takes to draw
+/// one again just as it was left.
+enum BubbleKeepsakes {
+    struct Sheet: Codable, Equatable {
+        var cols: Int
+        var rows: Int
+        var seed: UInt64
+        var at: Date
+    }
+
+    static let key = "agentGames.bubbles.kept"
+
+    static func load() -> [Sheet] {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([Sheet].self, from: data)) ?? []
+    }
+
+    /// Adds a sheet, once: false when it's already kept.
+    @discardableResult static func keep(_ s: Sheet) -> Bool {
+        var all = load()
+        guard !all.contains(where: { $0.seed == s.seed }) else { return false }
+        all.append(s)
+        if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
+        return true
+    }
+
+    static func caption(_ i: Int, _ s: Sheet) -> String {
+        String(localized: "Sheet \(i + 1)") + " · " + s.at.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    #if DEBUG
+    static func devFill() {
+        var g = SeededRandom(seed: 7)
+        let day: TimeInterval = 86400
+        let all = (0..<5).map { k in
+            Sheet(cols: 8, rows: 13, seed: UInt64(g.next() * 1e15) + 1, at: Date(timeIntervalSinceNow: -day * Double(5 - k) * 3))
+        }
+        if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: key) }
+    }
+    #endif
+
+    @MainActor private static var pictures: [String: UIImage] = [:]
+
+    /// The sheet as it was left: every bubble burst, over its backing.
+    @MainActor static func picture(_ s: Sheet, art: BubbleArt, scale: CGFloat) -> UIImage {
+        let k = "\(s.seed)-\(s.cols)x\(s.rows)-\(art.dark)-\(scale)"
+        if let hit = pictures[k] { return hit }
+        if pictures.count > 64 { pictures.removeAll() }
+        let img = draw(s, art: art, scale: scale)
+        pictures[k] = img
+        return img
+    }
+
+    @MainActor private static func draw(_ s: Sheet, art: BubbleArt, scale: CGFloat) -> UIImage {
+        let r = BubbleFilmView.radius, pitch = 2 * r + BubbleFilmView.gap, rowH = pitch * 0.866
+        let used = CGFloat(s.cols - 1) * pitch + pitch / 2 + 2 * r
+        let size = CGSize(width: used + 12, height: CGFloat(s.rows - 1) * rowH + 2 * r + 12)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            art.film.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let box = BubbleArt.box
+            for j in 0..<s.rows {
+                for i in 0..<s.cols {
+                    let n = UInt64(j * s.cols + i)
+                    guard let img = art.popped(seed: (s.seed ^ (n &* 0x9E37_79B9_7F4A_7C15)) >> 7) else { continue }
+                    let c = CGPoint(x: 6 + r + CGFloat(i) * pitch + (j % 2 == 1 ? pitch / 2 : 0), y: 6 + r + CGFloat(j) * rowH)
+                    UIImage(cgImage: img).draw(in: CGRect(x: c.x - box / 2, y: c.y - box / 2, width: box, height: box))
+                }
+            }
+        }
+    }
+}
+
+/// The kept sheets, newest first; one tapped opens large.
+private struct BubbleKeepsakesView: View {
+    let kept: [BubbleKeepsakes.Sheet]
+    @Binding var viewing: Int?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var art: BubbleArt?
+    @State private var shown = false
+
+    var body: some View {
+        ZStack {
+            Theme.Surface.background
+            if let art {
+                if let i = viewing, kept.indices.contains(i) {
+                    Image(uiImage: BubbleKeepsakes.picture(kept[i], art: art, scale: displayScale))
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(12)
+                        .transition(.opacity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(BubbleKeepsakes.caption(i, kept[i]))
+                        .accessibilityIdentifier("bubbleKeepsakeLarge")
+                } else {
+                    grid(art)
+                }
+            }
+        }
+        .task(id: scheme) {
+            art = await BubbleArt.make(dark: scheme == .dark, scale: displayScale)
+        }
+    }
+
+    private func grid(_ art: BubbleArt) -> some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 14, alignment: .top)], spacing: 20) {
+                ForEach(Array(kept.indices.reversed().enumerated()), id: \.element) { pair in
+                    let k = pair.offset, i = pair.element
+                    Button {
+                        Haptics.selection()
+                        withAnimation(BubbleWrapSheet.fade) { viewing = i }
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(uiImage: BubbleKeepsakes.picture(kept[i], art: art, scale: displayScale / 2))
+                                .resizable()
+                                .scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(spacing: 1) {
+                                Text("Sheet \(i + 1)")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Theme.Text.primary)
+                                Text(kept[i].at.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(Theme.Text.tertiary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityIdentifier("bubbleKeepsake")
+                    // They come onto the shelf one after another.
+                    .opacity(shown ? 1 : 0)
+                    .offset(y: shown || reduce ? 0 : 6)
+                    .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22).delay(Double(min(k, 12)) * 0.025), value: shown)
+                }
+            }
+            .padding(14)
+        }
+        .scrollIndicators(.hidden)
+        .onAppear { DispatchQueue.main.async { shown = true } }
+        .onDisappear { shown = false }
     }
 }
 
