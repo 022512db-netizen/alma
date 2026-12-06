@@ -289,6 +289,12 @@
             "command": "Command (e.g. pnpm dev)",
             "saveRun": "Save and Run"
         },
+        "fastCommand": {
+            "description": "Turn Fast on or off for this model",
+            "on": "Fast is on",
+            "off": "Fast is off",
+            "unsupported": "{{model}} has no Fast mode"
+        },
         "branchFailed": "Couldn't create the branch",
         "sideChat": {
             "failed": "Couldn't open the side chat",

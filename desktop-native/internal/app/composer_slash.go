@@ -108,7 +108,8 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	}
 	prompts := len(a.cmp.prompts)
 	acpN, plugN := a.tkSlashCounts(key)
-	hasCmds, hasPrompts, hasSkills := builtIn || acpN > 0 || plugN > 0, prompts > 0, skills > 0
+	fast := a.cmpFastOffered(key) // composer_fast_cmd.go
+	hasCmds, hasPrompts, hasSkills := builtIn || fast || acpN > 0 || plugN > 0, prompts > 0, skills > 0
 	switch {
 	case hasCmds && hasPrompts && hasSkills:
 		s.header = i18n.T("chat.commandsPromptsAndSkills", "Commands, Prompts & Skills")
@@ -142,6 +143,10 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 			(search == "" || strings.Contains("side", lower) || strings.Contains(strings.ToLower(sd), lower)) {
 			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "side", name: "side", label: "/side", desc: sd})
 		}
+	}
+	if fd := i18n.T("chat.fastCommand.description", "Turn Fast on or off for this model"); fast &&
+		(search == "" || strings.Contains("fast", lower) || strings.Contains(strings.ToLower(fd), lower)) {
+		s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "fast", name: "fast", label: "/fast", desc: fd})
 	}
 	s.items = a.tkSlashItems(s.items, key, search, lower)
 	skStart := len(s.items)

@@ -826,6 +826,10 @@ func (a *App) cmpSubmit(key, text string) bool {
 		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
 		return false
 	}
+	if on, ok := cmpFastCommand(text); ok && !a.cmpFastOwned(key) {
+		a.cmpRunFastCommand(key, on) // composer_fast_cmd.go
+		return true
+	}
 	if q, ok := ux34SideCommand(text); ok && key != "" {
 		a.ux34Open(key, q) // ux34_side_chat.go
 		return true

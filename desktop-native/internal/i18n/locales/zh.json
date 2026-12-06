@@ -289,6 +289,12 @@
             "command": "命令（如 pnpm dev）",
             "saveRun": "保存并运行"
         },
+        "fastCommand": {
+            "description": "打开或关闭当前模型的 Fast",
+            "on": "Fast 已打开",
+            "off": "Fast 已关闭",
+            "unsupported": "{{model}} 没有 Fast 模式"
+        },
         "branchFailed": "无法创建分支",
         "sideChat": {
             "failed": "无法打开侧边对话",

@@ -289,6 +289,12 @@
             "command": "コマンド（例：pnpm dev）",
             "saveRun": "保存して実行"
         },
+        "fastCommand": {
+            "description": "このモデルの Fast をオン／オフします",
+            "on": "Fast をオンにしました",
+            "off": "Fast をオフにしました",
+            "unsupported": "{{model}} には Fast モードがありません"
+        },
         "branchFailed": "ブランチを作成できませんでした",
         "sideChat": {
             "failed": "サイドチャットを開けませんでした",
