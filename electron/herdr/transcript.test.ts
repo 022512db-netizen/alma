@@ -539,6 +539,37 @@ describe('task notifications', () => {
         expect(transcript.readBefore(-1, 100).items.find(i => i.id === 'u2')?.tool?.result).toBe('All done.');
     });
 
+    // Claude Code names a background Agent's job only as `agentId: …` in its
+    // launch result, and a Bash moved to the background on its timeout as
+    // `(ID: …)`: neither notice carries a tool-use-id.
+    it.each([
+        ['a background Agent', 'a25d145a046cd5bba', 'Agent', { description: 'Port it', prompt: 'Do the port' }, 'Async agent launched successfully.\nagentId: a25d145a046cd5bba (internal ID)'],
+        ['a Bash moved to the background', 'bekaavpwu', 'Bash', { command: 'make test' }, 'Command did not complete within its 120s timeout and was moved to the background (ID: bekaavpwu). Output is being written to: x'],
+    ])('finds the call that started %s', (_, id, name, input, launched) => {
+        const note = `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<summary>done</summary>\n<result>ok</result>\n</task-notification>`;
+        const { transcript } = writeTranscript(
+            JSON.stringify({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu5', name, input }] } }),
+            JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu5', content: launched }] } }),
+            JSON.stringify({ type: 'user', uuid: 'u2', message: { role: 'user', content: note } })
+        );
+        const item = transcript.readBefore(-1, 100).items.find(i => i.id === 'u2');
+        expect(item?.tool?.name).toBe(name);
+        expect(item?.tool?.input).toEqual(input);
+    });
+
+    it('looks for a job back from its notice, not from the end of the file', () => {
+        const note = `<task-notification>\n<task-id>b7</task-id>\n<summary>done</summary>\n<result>ok</result>\n</task-notification>`;
+        // A launch written after the notice never started the job it names.
+        const { transcript } = writeTranscript(
+            JSON.stringify({ type: 'user', uuid: 'n1', message: { role: 'user', content: note } }),
+            JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'later' } }] } }),
+            JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'Command running in background with ID: b7.' }] } })
+        );
+        const item = transcript.readBefore(-1, 100).items.find(i => i.id === 'n1');
+        expect(item?.tool?.result).toBe('ok');
+        expect(item?.tool?.input).toBeUndefined();
+    });
+
     it('shows the summary unescaped', () => {
         const raw =
             '<task-notification>\n<task-id>b1</task-id>\n<summary>Background command "a 2&gt;&amp;1 &amp;&amp; echo &lt;ok&gt;" completed (exit code 0)</summary>\n</task-notification>';

@@ -449,6 +449,8 @@ export class HerdrTranscript {
             let nl = buf.indexOf(NEWLINE, pos);
             if (nl < 0) nl = buf.length;
             const line = buf.subarray(pos, nl);
+            // Where this line starts in the file, when known.
+            const lineOffset = base >= 0 ? base + pos : -1;
             pos = nl + 1;
             const queued = line.indexOf('"queued_command"') >= 0;
             const recap = line.indexOf('"away_summary"') >= 0;
@@ -575,7 +577,7 @@ export class HerdrTranscript {
                 const items = userItems(uuid, time, raw, userImages);
                 // A background job's end: what it ran and what it printed, for the card to open to.
                 if (items.length === 1 && items[0].kind === 'notice' && raw.includes('<task-notification>')) {
-                    const job = this.backgroundJob(raw);
+                    const job = this.backgroundJob(raw, lineOffset);
                     if (job) items[0].tool = job;
                 }
                 out.push(...items);
@@ -1066,12 +1068,12 @@ export class HerdrTranscript {
      * it (found in this file by the ID its result named) and the tail of its
      * output file, as a Bash call the phone can show.
      */
-    private backgroundJob(raw: string): HerdrChatTool | null {
+    private backgroundJob(raw: string, at = -1): HerdrChatTool | null {
         const taskId = /<task-id>\s*([A-Za-z0-9_-]{1,64})\s*<\/task-id>/.exec(raw)?.[1];
         const outputFile = /<output-file>\s*([^<\n]+?)\s*<\/output-file>/.exec(raw)?.[1];
         const inline = /<result>([\s\S]*?)<\/result>/.exec(raw)?.[1];
         const knownUse = /<tool-use-id>\s*([A-Za-z0-9_-]{1,128})\s*<\/tool-use-id>/.exec(raw)?.[1];
-        const call = taskId ? this.backgroundCall(taskId, knownUse) : null;
+        const call = taskId ? this.backgroundCall(taskId, knownUse, at) : null;
         // A subagent's notification carries its final report inline, and
         // its output file is its own JSONL transcript, never shown raw.
         let result = inline ? unescapeXml(inline).trim() : '';
@@ -1094,36 +1096,48 @@ export class HerdrTranscript {
         };
     }
 
-    /** The tool call whose result said it started background job `taskId`. */
-    private backgroundCall(taskId: string, knownUse?: string): { name: string; input: Record<string, unknown>; time?: string } | null {
+    /**
+     * The tool call whose result said it started background job `taskId`,
+     * looked for back from `at`, where its notification is (the file's end
+     * when not known).
+     */
+    private backgroundCall(taskId: string, knownUse?: string, at = -1): { name: string; input: Record<string, unknown>; time?: string } | null {
         const key = `${this.path}\0${taskId}`;
         if (backgroundCalls.has(key)) return backgroundCalls.get(key) ?? null;
         let found: { name: string; input: Record<string, unknown>; time?: string } | null = null;
-        // A long session's file runs to gigabytes: search back from its end,
-        // a chunk at a time, never reading the whole of it (a 3.5 GB file
-        // took 13 s per job, and a phone gave up on the page).
+        // A long session's file runs to gigabytes, and this runs on the
+        // server's only thread: search back from the notification, a chunk
+        // at a time, and no further than JOB_LOOKBACK. A job whose start
+        // was not found used to read the whole file, once per needle: in a
+        // 4.5 GB session every background Agent's notice read 9 GB, and
+        // the server stopped answering at all.
         let fd: number | undefined;
         try {
             fd = fs.openSync(this.path, 'r');
             const size = fs.fstatSync(fd).size;
+            const from = at >= 0 && at <= size ? at : size;
+            const floor = Math.max(0, from - JOB_LOOKBACK);
             // Newer notifications name the call that started the job; older
             // ones only its id, found in that call's result.
             let useId = knownUse;
-            let start = size;
+            let start = from;
             if (!useId) {
-                for (const needle of [`with ID: ${taskId}`, `(task ${taskId}`]) {
-                    const hit = resultNaming(fd, Buffer.from(needle), size);
-                    if (hit) {
-                        useId = hit.useId;
-                        start = hit.start;
-                        break;
-                    }
+                const needles = [
+                    `with ID: ${taskId}`, // a background Bash
+                    `(ID: ${taskId})`, // a Bash moved to the background on its timeout
+                    `(task ${taskId}`,
+                    `agentId: ${taskId}`, // a background Agent
+                ].map(n => Buffer.from(n));
+                const hit = resultNaming(fd, needles, from, floor);
+                if (hit) {
+                    useId = hit.useId;
+                    start = hit.start;
                 }
             }
             if (useId) {
                 const needle = Buffer.from(`"id":"${useId}"`);
                 // An occurrence that begins at or before start.
-                const callAt = lastIndexBefore(fd, needle, Math.min(size, start + needle.length));
+                const callAt = lastIndexBefore(fd, [needle], Math.min(size, start + needle.length), floor);
                 if (callAt >= 0) {
                     const callLine = JSON.parse(lineAt(fd, callAt, size).line.toString('utf8'));
                     const use = (Array.isArray(callLine?.message?.content) ? (callLine.message.content as ContentBlock[]) : []).find(
@@ -1553,9 +1567,13 @@ function unescapeXml(text: string): string {
         .replace(/&amp;/g, '&');
 }
 
-/** Background jobs' starting calls, by session file and job ID: looking one up reads the whole file. */
 /** How much of a transcript a backward search reads at a time. */
 const SCAN_CHUNK = 4 << 20;
+/**
+ * How far back from its notification a background job's start is looked
+ * for. In a 4.5 GB session, 99% of jobs started within 110 MB of their end.
+ */
+const JOB_LOOKBACK = 256 << 20;
 
 function readRange(fd: number, pos: number, n: number): Buffer {
     const buf = Buffer.alloc(n);
@@ -1568,15 +1586,20 @@ function readRange(fd: number, pos: number, n: number): Buffer {
     return buf.subarray(0, read);
 }
 
-/** The offset of the last `needle` lying wholly before `limit`, or -1. */
-function lastIndexBefore(fd: number, needle: Buffer, limit: number): number {
-    const n = needle.length;
+/**
+ * The offset of the last of `needles` lying wholly in [floor, limit), or -1:
+ * one pass back however many needles there are.
+ */
+function lastIndexBefore(fd: number, needles: Buffer[], limit: number, floor = 0): number {
+    const n = Math.max(...needles.map(b => b.length));
     let hi = limit;
-    while (hi >= n) {
-        const lo = Math.max(0, hi - SCAN_CHUNK);
-        const i = readRange(fd, lo, hi - lo).lastIndexOf(needle);
+    while (hi - floor >= Math.min(...needles.map(b => b.length))) {
+        const lo = Math.max(floor, hi - SCAN_CHUNK);
+        const buf = readRange(fd, lo, hi - lo);
+        let i = -1;
+        for (const needle of needles) i = Math.max(i, buf.lastIndexOf(needle));
         if (i >= 0) return lo + i;
-        if (lo === 0) break;
+        if (lo === floor) break;
         hi = lo + n - 1; // a needle across lo is found by the next chunk
     }
     return -1;
@@ -1584,7 +1607,7 @@ function lastIndexBefore(fd: number, needle: Buffer, limit: number): number {
 
 /** The line around offset `at`, without its newline, and where it starts; it ends at `limit` at the latest. */
 function lineAt(fd: number, at: number, limit: number): { start: number; line: Buffer } {
-    const start = lastIndexBefore(fd, Buffer.from([NEWLINE]), at) + 1;
+    const start = lastIndexBefore(fd, [Buffer.from([NEWLINE])], at) + 1;
     let end = limit;
     for (let pos = at; pos < limit; pos += SCAN_CHUNK) {
         const buf = readRange(fd, pos, Math.min(SCAN_CHUNK, limit - pos));
@@ -1599,13 +1622,13 @@ function lineAt(fd: number, at: number, limit: number): { start: number; line: B
 }
 
 /**
- * From the end back, the line holding `needle` whose tool_result names a
- * call: that call's id and the line's start; null when no line does. Throws
- * when a line holding `needle` is not JSON.
+ * From `end` back to `floor`, the line holding one of `needles` whose
+ * tool_result names a call: that call's id and the line's start; null when
+ * no line does. Throws when a line holding a needle is not JSON.
  */
-function resultNaming(fd: number, needle: Buffer, end: number): { useId: string; start: number } | null {
-    while (end > 0) {
-        const hit = lastIndexBefore(fd, needle, end);
+function resultNaming(fd: number, needles: Buffer[], end: number, floor: number): { useId: string; start: number } | null {
+    while (end > floor) {
+        const hit = lastIndexBefore(fd, needles, end, floor);
         if (hit < 0) return null;
         const { start, line } = lineAt(fd, hit, end);
         const j = JSON.parse(line.toString('utf8'));
