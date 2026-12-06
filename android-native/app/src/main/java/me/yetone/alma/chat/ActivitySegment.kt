@@ -192,9 +192,11 @@ fun ActivitySegment(
     val workspace = thread?.workspace
     val waitsOnApproval = parts.any { it.state == "approval-requested" }
     val allThinking = phases.isNotEmpty() && phases.all { it.kind == ActivityPhase.Kind.Thinking }
-    // Settings → Chat "Auto-collapse reasoning" keeps live thinking folded
-    // until it is opened, as on desktop (messages_activity.go).
-    val collapseThinking = live && allThinking && LocalApp.current?.settings?.autoCollapseReasoning == true
+    // Settings → Chat "Auto-collapse reasoning" keeps the running turn's
+    // activity folded until it is opened, tools and all, as on desktop
+    // (messages_activity.go): gated on thinking alone, the first tool call
+    // laid the whole thinking out until the turn ended (Discord: Freedom, #869).
+    val collapseThinking = (live || holdOpen) && LocalApp.current?.settings?.autoCollapseReasoning == true
     // A tap folds it even live: a long run's thinking must not fill the
     // screen with no way to close it (X feedback).
     val railOpen = waitsOnApproval || (userOpen ?: (!collapseThinking && (live || (holdOpen && LocalHoldSettledActivity.current) || DevFlags.expandAll)))

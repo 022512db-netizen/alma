@@ -613,10 +613,14 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	if allThinking && !live {
 		held = false
 	}
-	// Auto-collapse reasoning keeps live thinking closed until it is opened.
+	// Auto-collapse reasoning keeps the running turn's activity closed until
+	// it is opened, tools and all: gated on thinking alone, the first tool
+	// call laid out the whole thinking and every tool until the turn ended,
+	// which in a tool-heavy turn is the whole turn (Discord: Freedom, #869).
+	// A tool waiting for approval still opens it (below).
 	if seg := a.w5ActSeg(key); !turnStreaming {
 		seg.opened = false
-	} else if live && allThinking && !seg.opened && truthy(a.settingAt("chat.autoCollapseReasoning")) {
+	} else if !seg.opened && truthy(a.settingAt("chat.autoCollapseReasoning")) {
 		held = false
 	}
 	liveActive := live && !msgPhaseSettled(m, &phases[last])

@@ -163,6 +163,38 @@ func TestReasoningAutoCollapseSetting(t *testing.T) {
 	}
 }
 
+// With auto-collapse on, a turn that calls tools stays one line too: the
+// first tool call used to lay out the whole thinking and every tool until
+// the turn ended (Discord: Freedom, #869).
+func TestReasoningAutoCollapseWithTools(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	a, ts := liveApp()
+	a.settingsTree = map[string]any{"chat": map[string]any{"autoCollapseReasoning": true}}
+	a.generating["t1"] = true
+	asst := mustMsg("a1", "assistant", "", 1)
+	asst.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"step-start"}`),
+		rfPart(t, `{"type":"reasoning","text":"`+rfThought+`","state":"done","reasoningDurationMs":3000}`),
+		rfPart(t, `{"type":"tool-Grep","toolCallId":"g1","state":"input-available","input":{"pattern":"needle-pattern"}}`),
+	}
+	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Find it", 0), asst}
+	tt := ui.NewTester(a.View, 900, 640)
+	rfFrames(tt, 30)
+	if tt.HasText(rfThought) {
+		t.Fatalf("auto-collapse: a tool call laid the thinking out: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand activity"); err != nil {
+		t.Fatalf("auto-collapse with tools: no header to open it: %v (%q)", err, tt.Texts())
+	}
+	rfFrames(tt, 30)
+	if !tt.HasText(rfThought) && !tt.HasText("needle-pattern") {
+		t.Fatalf("auto-collapse with tools: the header did not open the activity: %q", tt.Texts())
+	}
+}
+
 // An agent's thinking in a herdr chat: open while it is what the agent is
 // on, "Thought for Ns" once anything follows, and its line toggles it.
 const (

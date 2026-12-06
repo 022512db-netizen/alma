@@ -144,9 +144,12 @@ struct ActivitySegment: View {
         // A tap folds it even live: a long run's thinking must not fill
         // the screen with no way to close it (X feedback).
         if let userOpen { return userOpen }
-        // Settings → Chat "Auto-collapse reasoning" keeps live thinking
-        // folded until it is opened, as on desktop (messages_activity.go).
-        if live, app?.settings.autoCollapseReasoning == true, !phases.isEmpty, phases.allSatisfy({ $0.kind == .thinking }) { return false }
+        // Settings → Chat "Auto-collapse reasoning" keeps the running turn's
+        // activity folded until it is opened, tools and all, as on desktop
+        // (messages_activity.go): gated on thinking alone, the first tool
+        // call laid the whole thinking out until the turn ended (Discord:
+        // Freedom, #869).
+        if live || holdOpen, app?.settings.autoCollapseReasoning == true { return false }
         return live || (holdOpen && holdSettled) || DevFlags.expandAll
     }
 
