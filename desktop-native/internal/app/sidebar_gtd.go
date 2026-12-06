@@ -291,7 +291,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		if a.selectMode {
 			a.sbGtdSelectHeader(c, p)
 		}
-		if !a.selectMode && a.sb.pers.ti >= 0 {
+		if !a.selectMode && a.persCardShown() {
 			ui.Box(c).Shrink(0).Padding(6.5, 6.5, 0, 6.5).Children(func() { a.sbPersonalCard(c, p) }) // sidebar_personal.go
 		}
 		menuBefore := s.menu

@@ -291,3 +291,39 @@ func TestD6NewMainConversation(t *testing.T) {
 		t.Fatalf("past %+v, want new1 first", a.sb.pers.past)
 	}
 }
+
+// With no main conversation, Alma's card is still in each sidebar, and a
+// click on it starts one and opens it, as iOS's entry does; before, the
+// only way was Settings → Personal agent (Discord: humorce).
+func TestD6CardStartsMainWhenNone(t *testing.T) {
+	for _, mode := range []string{"", "project", "gtd"} {
+		f := &d6FakePersonal{titles: map[string]string{}}
+		a, frames := d6PersonaApp(t, f)
+		a.sb.pers = sbPersonal{asked: true, none: true, ti: -1}
+		a.sidebarMode = mode
+		a.sidebarShown = true
+		a.sbTouch()
+		tt := ui.NewTester(a.View, 1200, 800)
+		frames(tt, 10)
+		card, ok := tt.Find("Alma")
+		if !ok {
+			t.Fatalf("mode %q: no Alma card without a main conversation: %q", mode, tt.Texts())
+		}
+		tt.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+		frames(tt, 20)
+		if got := f.log(); len(got) != 2 || got[0] != "create new1" || got[1] != "main new1" {
+			t.Fatalf("mode %q: calls %q, want create then main", mode, got)
+		}
+		if a.sb.pers.id != "new1" || a.current != "new1" {
+			t.Fatalf("mode %q: main %q current %q, want new1", mode, a.sb.pers.id, a.current)
+		}
+		if _, ok := tt.Find("Alma"); !ok {
+			t.Fatalf("mode %q: the card went away once the conversation began", mode)
+		}
+		for _, i := range a.sbVisible() {
+			if a.threads[i].ID == "new1" {
+				t.Fatalf("mode %q: the new main conversation is a row as well", mode)
+			}
+		}
+	}
+}

@@ -168,6 +168,9 @@ func (a *App) persMainSet(id string, err error) {
 	if st, ok := a.sw.pages["personal"].(*d6State); ok {
 		st.ovStale = true
 	}
+	if id != "" {
+		s.none = false
+	}
 	if s.id != id {
 		s.id = id
 		a.sbTouch()

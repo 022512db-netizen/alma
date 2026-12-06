@@ -94,7 +94,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 
 func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	vis := a.sbVisible()
-	pers := !collapsed && a.sb.pers.ti >= 0
+	pers := !collapsed && a.persCardShown()
 	switch {
 	case !a.threadsReady:
 		ui.Column(c).Grow(1).Padding(26, 0, 0, 0).AlignItems(ui.Center).Children(func() {

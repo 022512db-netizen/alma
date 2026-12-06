@@ -37,6 +37,16 @@ type sbPersonal struct {
 	pastAt    time.Time
 	pastStale bool
 	busy      bool // a new main conversation or Make main is on its way
+
+	none bool // the server answered with no main thread
+}
+
+// persCardShown is whether her card is in the sidebar: over her main
+// conversation, or, when the server says there is none, as the way to
+// start one, as iOS's entry is (Discord: humorce).
+func (a *App) persCardShown() bool {
+	s := &a.sb.pers
+	return s.ti >= 0 || s.none && s.id == ""
 }
 
 // persName is the personal agent's name: the card's, and the main
@@ -107,6 +117,7 @@ func (a *App) sbPersonalFetch() {
 		go persMainCachePut(base, id)
 		a.update(func() {
 			a.sb.pers.retry = 0
+			a.sb.pers.none = id == ""
 			if a.sb.pers.id != id {
 				a.sb.pers.id = id
 				a.sbTouch()
@@ -184,15 +195,20 @@ func persMainCachePut(base, id string) {
 // end.
 func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ti := a.sb.pers.ti
-	if ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != a.sb.pers.id {
+	id := a.sb.pers.id
+	// With no main conversation she is still here, and a click starts one.
+	empty := id == "" && a.sb.pers.none
+	if !empty && (ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != id) {
 		return
 	}
-	id := a.sb.pers.id
-	active := a.current == id
+	active := !empty && a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
-	name := persName()
+	name, tip := persName(), persName()
+	if empty {
+		tip = i18n.T("settings.personal.newMain", "New conversation")
+	}
 	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(4, 8.125).AlignItems(ui.Center).Justify(ui.Center).
-		Margin(0, 0, 6.5, 0).Label(name).Tooltip(name)
+		Margin(0, 0, 6.5, 0).Label(name).Tooltip(tip)
 	ring := sbMascotRing(p, active, menuOpen || card.Hovered())
 	working := a.generating[id]
 	// The layout itself grows, frame by frame, so the rows under her make
@@ -219,6 +235,12 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 			})
 		}
 	})
+	if empty {
+		if card.Clicked() {
+			a.persNewMain(false) // d6_persona.go
+		}
+		return
+	}
 	if card.RightClicked() {
 		b := card.Bounds()
 		x, y, _ := card.PointerPosition()
