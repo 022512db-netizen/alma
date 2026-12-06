@@ -1,8 +1,12 @@
 package herdr
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 )
 
 // The New Tab menus list the agents installed on the host, and every kind
@@ -34,4 +38,47 @@ func TestInstalledKinds(t *testing.T) {
 	if s.State().Installed != nil {
 		t.Fatal("null must be unknown")
 	}
+}
+
+// A new tab in a workspace inside WSL lists the distro's agents: the store
+// asks with ?workspace=, and an answer overtaken by a later ask is dropped
+// (Discord: jym).
+func TestInstalledAgentsInWorkspace(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("workspace") {
+		case "wsl":
+			_, _ = w.Write([]byte(`{"installed":["codex"],"wsl":"Ubuntu"}`))
+		case "slow":
+			<-release
+			_, _ = w.Write([]byte(`{"installed":["pi"]}`))
+		default:
+			_, _ = w.Write([]byte(`{"installed":["claude","codex"]}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := NewStore(BackendFor(LocalHostID, srv.URL, ""))
+	ctx := context.Background()
+
+	s.loadAgentsIn(ctx, "wsl")
+	if got := s.State().Installed; !slices.Equal(got, []AgentKind{"codex"}) {
+		t.Fatalf("in WSL = %v", got)
+	}
+	done := make(chan struct{})
+	go func() { s.loadAgentsIn(ctx, "slow"); close(done) }()
+	for s.askCount() < 2 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.loadAgentsIn(ctx, "")
+	close(release)
+	<-done
+	if got := s.State().Installed; !slices.Equal(got, []AgentKind{"claude", "codex"}) {
+		t.Fatalf("a stale answer must not win, got %v", got)
+	}
+}
+
+func (s *Store) askCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.agentsAsk
 }

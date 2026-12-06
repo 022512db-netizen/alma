@@ -270,6 +270,8 @@ type Store struct {
 	nsub   int
 	cancel context.CancelFunc
 	conn   *websocket.Conn
+	// agentsAsk counts asks for the installed agents (loadAgentsIn).
+	agentsAsk int
 }
 
 // NewStore returns a stopped store for b.
@@ -996,12 +998,30 @@ func (s *Store) setMuted(ctx context.Context, body map[string]any) error {
 
 // ---- pins (pinned chats, the same on every client of the host) ----
 
-func (s *Store) loadAgents(ctx context.Context) {
-	r, err := s.Backend.Get(ctx, "/api/herdr/agents")
+func (s *Store) loadAgents(ctx context.Context) { s.loadAgentsIn(ctx, "") }
+
+// loadAgentsIn reads the agents a new tab in workspace ws can start ("" for
+// the host's own): on Windows, a workspace inside WSL has the distro's
+// (Discord: jym). An answer overtaken by a later ask is dropped.
+func (s *Store) loadAgentsIn(ctx context.Context, ws string) {
+	s.mu.Lock()
+	s.agentsAsk++
+	ask := s.agentsAsk
+	s.mu.Unlock()
+	path := "/api/herdr/agents"
+	if ws != "" {
+		path += "?workspace=" + url.QueryEscape(ws)
+	}
+	r, err := s.Backend.Get(ctx, path)
 	if err != nil || !r.OK {
 		return
 	}
-	s.takeAgents(r.JSON)
+	s.mu.Lock()
+	stale := ask != s.agentsAsk
+	s.mu.Unlock()
+	if !stale {
+		s.takeAgents(r.JSON)
+	}
 }
 
 // takeAgents reads /api/herdr/agents: {installed: [kind…] | null}.
@@ -1024,14 +1044,17 @@ func (s *Store) takeAgents(v any) {
 
 // RefreshAgents reads the installed agents again, for a New Tab menu just
 // opened: an agent installed since shows without restarting Alma.
-func (s *Store) RefreshAgents() {
+func (s *Store) RefreshAgents() { s.RefreshAgentsIn("") }
+
+// RefreshAgentsIn is RefreshAgents for a new tab in workspace ws.
+func (s *Store) RefreshAgentsIn(ws string) {
 	if s.State().Available != AvailYes {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		s.loadAgents(ctx)
+		s.loadAgentsIn(ctx, ws)
 	}()
 }
 

@@ -36,7 +36,7 @@ import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTrans
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands, wslCommandRoots } from './commands';
-import { installedAgentKinds } from './installed-agents';
+import { installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
@@ -3747,7 +3747,14 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
 
     // The agents a new tab can start on this computer (installed-agents.ts),
     // for the New Tab menus; null when it can't tell, and they list all.
-    app.get('/api/herdr/agents', async (_req: Request, res: Response) => {
+    // With ?workspace=, a workspace inside WSL lists the distro's agents.
+    app.get('/api/herdr/agents', async (req: Request, res: Response) => {
+        const ws = String(req.query.workspace ?? '');
+        const distro = ws && process.platform === 'win32' ? wslDistroOfWorkspace(svc.hub.currentSnapshot(), ws, wslFolderHere) : null;
+        if (distro) {
+            const inWsl = await installedAgentKindsInWsl(distro);
+            if (inWsl) return res.json({ installed: inWsl, wsl: distro });
+        }
         res.json({ installed: await installedAgentKinds() });
     });
 

@@ -23,6 +23,9 @@ type hdncState struct {
 	was  bool
 	ws   string // the workspace the chat starts in
 	sel  int    // the highlighted row
+	// asked is the workspace whose agents were last asked for: one inside
+	// WSL lists the distro's (Discord: jym).
+	asked string
 	// The pointer selects a row only once it moves: a still pointer under
 	// the panel as it opens is not a choice.
 	ptrX, ptrY float32
@@ -72,7 +75,6 @@ func (a *App) hdncNewChat() bool {
 			s.nc.sel = i
 		}
 	}
-	sel.Store.RefreshAgents()
 	return true
 }
 
@@ -161,6 +163,10 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 	if ws == nil && len(snap.Workspaces) > 0 {
 		ws = &snap.Workspaces[0]
 		s.nc.ws = ws.ID
+	}
+	if open && s.nc.asked != s.nc.ws {
+		s.nc.asked = s.nc.ws
+		sel.Store.RefreshAgentsIn(s.nc.ws)
 	}
 
 	ww, wh := c.Size()
