@@ -164,7 +164,7 @@ func (a *App) cmpUploadParts(cl *api.Client, key string, php **cmpAtt, name, mt 
 	// one paste attached twice): the parts go out in its place on send.
 	at := &cmpAtt{name: name, mediaType: mt, size: size}
 	for i, part := range parts {
-		up, err := cl.CmpUploadImage(a.ctx, part.JPEG, "image/jpeg")
+		up, err := cl.CmpUploadImage(a.ctx, part.Data, part.MediaType)
 		if err != nil {
 			a.update(func() {
 				ph := *php
@@ -174,13 +174,17 @@ func (a *App) cmpUploadParts(cl *api.Client, key string, php **cmpAtt, name, mt 
 		}
 		if i == 0 {
 			at.dataURL = up.URL
+			if len(parts) == 1 {
+				// What was uploaded: JPEG, or PNG for a transparent image.
+				at.mediaType = part.MediaType
+			}
 			if part.Thumb != nil {
 				at.thumb = ui.NewBitmap(part.Thumb)
 			}
 		}
 		if len(parts) > 1 {
-			at.mediaType = "image/jpeg"
-			at.slices = append(at.slices, cmpSlice{name: d1SliceName(name, i, len(parts)), url: up.URL})
+			at.mediaType = parts[0].MediaType
+			at.slices = append(at.slices, cmpSlice{name: d1SliceName(name, i, len(parts), part.MediaType), url: up.URL, mediaType: part.MediaType})
 		}
 	}
 	atts := []*cmpAtt{at}

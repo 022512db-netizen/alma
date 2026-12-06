@@ -57,7 +57,7 @@ func (a *App) w4EditAtts(m *api.Message) []*cmpAtt {
 }
 
 // w4SliceRe reads d1SliceName's "<base> (i of n).jpg".
-var w4SliceRe = regexp.MustCompile(`^(.*) \((\d+) of (\d+)\)\.jpg$`)
+var w4SliceRe = regexp.MustCompile(`^(.*) \((\d+) of (\d+)\)\.(jpg|png)$`)
 
 // w4GroupSlices folds a long image's parts back into the one chip the
 // composer showed when it was pasted (cmpUploadParts): editing the message
@@ -75,7 +75,7 @@ func w4GroupSlices(atts []*cmpAtt) []*cmpAtt {
 		}
 		whole := true
 		for k := 1; k < n; k++ {
-			if atts[i+k].name != d1SliceName(m[1]+".jpg", k, n) {
+			if nm := atts[i+k].name; nm != d1SliceName(m[1]+".x", k, n, "image/jpeg") && nm != d1SliceName(m[1]+".x", k, n, "image/png") {
 				whole = false
 				break
 			}
@@ -87,10 +87,13 @@ func w4GroupSlices(atts []*cmpAtt) []*cmpAtt {
 		}
 		at := *atts[i]
 		at.name = m[1]
-		at.mediaType = "image/jpeg"
+		at.mediaType = atts[i].mediaType
+		if at.mediaType == "" {
+			at.mediaType = "image/jpeg"
+		}
 		at.slices = nil
 		for k := 0; k < n; k++ {
-			at.slices = append(at.slices, cmpSlice{name: atts[i+k].name, url: atts[i+k].dataURL})
+			at.slices = append(at.slices, cmpSlice{name: atts[i+k].name, url: atts[i+k].dataURL, mediaType: atts[i+k].mediaType})
 		}
 		out = append(out, &at)
 		i += n

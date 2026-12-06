@@ -58,7 +58,7 @@ func TestD1PlanImageSlices(t *testing.T) {
 		t.Fatal("moderately tall image sliced")
 	}
 	eq(d1PlanImageSlices(600, 1400), d1ImageSlice{SW: 600, SH: 1400, Width: 439, Height: 1024})
-	if d1SliceName("shot.png", 1, 3) != "shot (2 of 3).jpg" || d1SliceName(".png", 0, 2) != "image (1 of 2).jpg" {
+	if d1SliceName("shot.png", 1, 3, "image/jpeg") != "shot (2 of 3).jpg" || d1SliceName(".png", 0, 2, "") != "image (1 of 2).jpg" || d1SliceName("logo.png", 0, 2, "image/png") != "logo (1 of 2).png" {
 		t.Fatal("slice names")
 	}
 }
@@ -83,7 +83,7 @@ func TestD1CompressSlices(t *testing.T) {
 		t.Fatalf("%d parts, plan %d", len(parts), len(want))
 	}
 	for i, p := range parts {
-		got, _, err := image.Decode(bytes.NewReader(p.JPEG))
+		got, _, err := image.Decode(bytes.NewReader(p.Data))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,5 +93,53 @@ func TestD1CompressSlices(t *testing.T) {
 		if p.Thumb == nil {
 			t.Fatalf("part %d has no thumb", i)
 		}
+	}
+}
+
+// A transparent PNG keeps its alpha (Discord: Percy: it came back a JPEG,
+// black where it was clear); an opaque one is still a JPEG.
+func TestD1CompressSlicesKeepsTransparency(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1995, 849))
+	for y := 300; y < 500; y++ {
+		for x := 800; x < 1200; x++ {
+			img.Set(x, y, color.NRGBA{200, 30, 30, 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	parts, err := d1CompressSlices(buf.Bytes())
+	if err != nil || len(parts) != 1 {
+		t.Fatalf("%d parts, %v", len(parts), err)
+	}
+	if parts[0].MediaType != "image/png" {
+		t.Fatalf("transparent image sent as %s", parts[0].MediaType)
+	}
+	got, format, err := image.Decode(bytes.NewReader(parts[0].Data))
+	if err != nil || format != "png" {
+		t.Fatalf("decoded %q, %v", format, err)
+	}
+	if b := got.Bounds(); b.Dx() != 1024 {
+		t.Fatalf("size %v, want 1024 wide", b)
+	}
+	if _, _, _, a := got.At(5, 5).RGBA(); a != 0 {
+		t.Fatalf("corner alpha %d, want clear", a)
+	}
+	if r, _, _, a := got.At(512, 205).RGBA(); a != 0xffff || r>>8 < 190 {
+		t.Fatalf("middle r=%d a=%d, want opaque red", r>>8, a)
+	}
+
+	opaque := image.NewRGBA(image.Rect(0, 0, 400, 300))
+	for i := 3; i < len(opaque.Pix); i += 4 {
+		opaque.Pix[i] = 0xff
+	}
+	buf.Reset()
+	if err := png.Encode(&buf, opaque); err != nil {
+		t.Fatal(err)
+	}
+	parts, err = d1CompressSlices(buf.Bytes())
+	if err != nil || parts[0].MediaType != "image/jpeg" {
+		t.Fatalf("opaque image: %v %v", parts, err)
 	}
 }

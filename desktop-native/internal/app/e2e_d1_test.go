@@ -397,7 +397,7 @@ func TestE2ED1LongImage(t *testing.T) {
 		t.Fatalf("sent %d parts, want %d", len(parts), want)
 	}
 	for i, pt := range parts {
-		if name := d1SliceName("chat log.png", i, want); pt.Filename != name || pt.MediaType != "image/jpeg" || pt.URL == "" {
+		if name := d1SliceName("chat log.png", i, want, "image/jpeg"); pt.Filename != name || pt.MediaType != "image/jpeg" || pt.URL == "" {
 			t.Errorf("slice %d: %q %q %q, want %q image/jpeg", i, pt.Filename, pt.MediaType, pt.URL, name)
 		}
 	}

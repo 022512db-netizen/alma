@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"math"
 	"path/filepath"
 	"strings"
@@ -74,10 +75,12 @@ func d1PlanImageSlices(width, height int) []d1ImageSlice {
 	return out
 }
 
-// d1ImagePart is one compressed slice, ready to upload.
+// d1ImagePart is one compressed slice, ready to upload: JPEG, or PNG when
+// it has transparent pixels.
 type d1ImagePart struct {
-	JPEG  []byte
-	Thumb image.Image
+	Data      []byte
+	MediaType string
+	Thumb     image.Image
 }
 
 // d1CompressSlices is compressAndUploadImage's canvas half: the image cut
@@ -108,22 +111,45 @@ func d1CompressSlices(data []byte) ([]d1ImagePart, error) {
 		nw, nh := max(1, s.Width), max(1, s.Height)
 		scaled := cmpScale(part, nw, nh)
 		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: 80}); err != nil {
+		mt := "image/jpeg"
+		if d1HasAlpha(scaled) {
+			// JPEG has no alpha: a transparent PNG (a logo, a stamp, a sticker)
+			// came out black where it was clear (Discord: Percy).
+			mt = "image/png"
+			if err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&buf, scaled); err != nil {
+				return nil, err
+			}
+		} else if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: 80}); err != nil {
 			return nil, err
 		}
 		side := min(nw, nh)
 		tx, ty := (nw-side)/2, (nh-side)/2
 		thumb := cmpScale(scaled.SubImage(image.Rect(tx, ty, tx+side, ty+side)), min(80, side), min(80, side))
-		out = append(out, d1ImagePart{JPEG: buf.Bytes(), Thumb: thumb})
+		out = append(out, d1ImagePart{Data: buf.Bytes(), MediaType: mt, Thumb: thumb})
 	}
 	return out, nil
 }
 
-// d1SliceName is a long image's part name: "<base> (i of n).jpg".
-func d1SliceName(name string, i, n int) string {
+// d1SliceName is a long image's part name: "<base> (i of n).jpg", .png
+// for a PNG part.
+func d1SliceName(name string, i, n int, mediaType string) string {
 	base := strings.TrimSuffix(name, filepath.Ext(name))
 	if base == "" {
 		base = "image"
 	}
-	return fmt.Sprintf("%s (%d of %d).jpg", base, i+1, n)
+	ext := "jpg"
+	if mediaType == "image/png" {
+		ext = "png"
+	}
+	return fmt.Sprintf("%s (%d of %d).%s", base, i+1, n, ext)
+}
+
+// d1HasAlpha: some pixel is not fully opaque.
+func d1HasAlpha(img *image.RGBA) bool {
+	for i := 3; i < len(img.Pix); i += 4 {
+		if img.Pix[i] != 0xff {
+			return true
+		}
+	}
+	return false
 }

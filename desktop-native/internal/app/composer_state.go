@@ -171,7 +171,7 @@ type cmpAtt struct {
 }
 
 // cmpSlice is one uploaded part of a long image: one chip, several images.
-type cmpSlice struct{ name, url string }
+type cmpSlice struct{ name, url, mediaType string } // mediaType "" is image/jpeg
 
 func (a *App) cmpInit() {
 	s := &a.cmp
@@ -781,7 +781,11 @@ func cmpParts(text string, atts []*cmpAtt) []api.Part {
 		img := strings.HasPrefix(mt, "image/")
 		if len(at.slices) > 0 {
 			for _, sl := range at.slices {
-				parts = append(parts, api.Part{Type: "file", MediaType: "image/jpeg", URL: sl.url, Filename: sl.name})
+				smt := sl.mediaType
+				if smt == "" {
+					smt = "image/jpeg"
+				}
+				parts = append(parts, api.Part{Type: "file", MediaType: smt, URL: sl.url, Filename: sl.name})
 			}
 			continue
 		}
