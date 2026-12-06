@@ -16,6 +16,11 @@ var (
 	// The key hints under a dialog, in Claude Code's words and pi's.
 	rePromptHint = regexp.MustCompile(`(?i)(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b`)
 	reBareCursor = regexp.MustCompile(`^(\s*)([❯›→▶]|>)\s+(\S.*)$`)
+	// The mark on the choice in use, between the cursor and its name.
+	reBareMark = regexp.MustCompile(`^[✓✔]\s+`)
+	// A search box's row: its prompt alone, or what was typed after it.
+	reBareSearch  = regexp.MustCompile(`^[>❯›](\s.*)?$`)
+	reSentenceEnd = regexp.MustCompile(`[.?!:;。？！：；…)）]$`)
 	// A field's value after its name: "How you use Claude here   ‹ Mixed ›".
 	reBareValue = regexp.MustCompile(`^(.*?\S)\s{2,}(‹\s*(.+?)\s*›|\S.*)$`)
 	reLeadSpace = regexp.MustCompile(`^\s*`)
@@ -101,9 +106,27 @@ func hintRow(lines []string) int {
 // the rows level with it, up to the key hints. lines are the screen's last
 // rows, frames not trimmed.
 func parseBarePrompt(raw []string) *PendingPrompt {
+	p, _ := parseBareAt(raw)
+	return p
+}
+
+// parseBareAt is parseBarePrompt and the row its list starts on.
+//
+// pi's /model list marks the model in use with a ✓ between the cursor and
+// the name, and wraps a row too long for the pane at the left edge:
+//
+//	→ ✓ qoder/qmodel_38max (Qwen3.8-Max · Qoder) [magpie]
+//	    auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] ·
+//	default
+//	  ✓ claude-fable-5 [anthropic]
+//
+// The names line up past the mark, so a marked row counts as level with
+// the rest, and a row at the edge right under one is the rest of it; the
+// list read as one row and the chat showed no picker at all.
+func parseBareAt(raw []string) (*PendingPrompt, int) {
 	h := hintRow(raw)
 	if h < 0 {
-		return nil
+		return nil, -1
 	}
 	// The row the cursor is on, the nearest one above the hints.
 	cur, col := -1, 0
@@ -111,50 +134,104 @@ func parseBarePrompt(raw []string) *PendingPrompt {
 		line := stripFrameLeft(raw[i])
 		if m := reBareCursor.FindStringSubmatch(line); m != nil {
 			cur = i
-			col = len([]rune(line)) - len([]rune(m[3]))
+			text := m[3]
+			if k := reBareMark.FindString(text); k != "" {
+				text = text[len(k):]
+			}
+			col = len([]rune(line)) - len([]rune(text))
 			break
 		}
 	}
 	if cur < 0 {
-		return nil
+		return nil, -1
 	}
-	rowAt := func(i int) (string, bool) {
+	blank := func(i int) bool { return strings.TrimSpace(trimFrame(raw[i])) == "" }
+	// rowAt is the choice on row i and whether it is marked in use.
+	rowAt := func(i int) (string, bool, bool) {
 		line := strings.TrimRight(stripFrameLeft(raw[i]), " │┃║")
+		text := ""
 		if i == cur {
-			m := reBareCursor.FindStringSubmatch(line)
-			return strings.TrimSpace(m[3]), true
+			text = reBareCursor.FindStringSubmatch(line)[3]
+		} else {
+			lead := len([]rune(reLeadSpace.FindString(line)))
+			text = strings.TrimSpace(line)
+			if text == "" {
+				return "", false, false
+			}
+			if k := reBareMark.FindString(text); k != "" && lead+len([]rune(k)) == col {
+				return strings.TrimSpace(text[len(k):]), true, true
+			}
+			if lead != col {
+				return "", false, false
+			}
 		}
-		lead := len([]rune(reLeadSpace.FindString(line)))
-		if lead != col || strings.TrimSpace(line) == "" {
-			return "", false
+		if k := reBareMark.FindString(text); k != "" {
+			return strings.TrimSpace(text[len(k):]), true, true
 		}
-		return strings.TrimSpace(line), true
+		return strings.TrimSpace(text), false, true
+	}
+	isRow := func(i int) bool {
+		_, _, ok := rowAt(i)
+		return ok
+	}
+	// wrapped: row i is the rest of the row above it, wrapped to the
+	// pane's left edge.
+	wrapped := func(i int) bool {
+		if col < 2 || i == 0 || blank(i) || blank(i-1) {
+			return false
+		}
+		return len([]rune(reLeadSpace.FindString(stripFrameLeft(raw[i])))) == 0 && !isRow(i)
 	}
 	// The rows level with the cursor's, blank lines between them allowed.
 	first, last := cur, cur
 	for i := cur - 1; i >= 0; i-- {
-		if strings.TrimSpace(trimFrame(raw[i])) == "" {
+		if blank(i) {
 			continue
 		}
-		if _, ok := rowAt(i); !ok {
+		if wrapped(i) {
+			j := i - 1
+			for j > 0 && wrapped(j) {
+				j--
+			}
+			if !isRow(j) {
+				break
+			}
+			i = j
+		} else if !isRow(i) {
 			break
 		}
 		first = i
 	}
 	for i := cur + 1; i < h; i++ {
-		if strings.TrimSpace(trimFrame(raw[i])) == "" {
+		if blank(i) {
 			continue
 		}
-		if _, ok := rowAt(i); !ok {
+		if !isRow(i) && !wrapped(i) {
 			break
 		}
 		last = i
 	}
-	p := &PendingPrompt{Cursor: -1, Bare: true}
+	type bareRow struct {
+		i      int
+		label  string
+		marked bool
+	}
+	var rows []bareRow
 	for i := first; i <= last; i++ {
-		label, ok := rowAt(i)
-		if !ok || label == "" {
+		if label, marked, ok := rowAt(i); ok {
+			rows = append(rows, bareRow{i, label, marked})
+		} else if wrapped(i) && len(rows) > 0 {
+			rows[len(rows)-1].label += " " + strings.TrimSpace(trimFrame(raw[i]))
+		}
+	}
+	p := &PendingPrompt{Cursor: -1, Bare: true}
+	for _, r := range rows {
+		i, label := r.i, r.label
+		if label == "" {
 			continue
+		}
+		if r.marked {
+			label += " ✓"
 		}
 		o := PromptOption{Number: chatItoa(len(p.Options) + 1), Label: label, Selected: i == cur}
 		if m := reBareValue.FindStringSubmatch(label); m != nil {
@@ -180,10 +257,10 @@ func parseBarePrompt(raw []string) *PendingPrompt {
 		p.Options = append(p.Options, o)
 	}
 	if len(p.Options) < 2 {
-		return nil
+		return nil, -1
 	}
-	// The question: the first line of the dialog, under its rule, else the
-	// line just above the list; the lines between say what it is about.
+	// The question: the first sentence of the dialog, under its rule, else
+	// the line just above the list; the lines between say what it is about.
 	var above []string
 	for i := first - 1; i >= 0 && first-i <= 14; i-- {
 		t := trimFrame(raw[i])
@@ -198,12 +275,27 @@ func parseBarePrompt(raw []string) *PendingPrompt {
 	for len(above) > 0 && above[len(above)-1] == "" {
 		above = above[:len(above)-1]
 	}
+	// A search box over the list (pi's /model: "> " and what was typed)
+	// is no part of the question.
+	if n := len(above); n > 0 && reBareSearch.MatchString(above[n-1]) {
+		above = above[:n-1]
+		for len(above) > 0 && above[len(above)-1] == "" {
+			above = above[:len(above)-1]
+		}
+	}
 	if len(above) > 0 {
-		q := above[0]
+		// A question too long for the pane goes on on the next row: rows
+		// join up to one that ends a sentence (pi's "… Use /login to add" /
+		// "providers.").
+		q, k := above[0], 1
+		for k < len(above) && above[k] != "" && !reSentenceEnd.MatchString(q) {
+			q += " " + above[k]
+			k++
+		}
 		p.Question = &q
 		var detail []string
 		para := ""
-		for _, l := range above[1:] {
+		for _, l := range above[k:] {
 			if l == "" {
 				if para != "" {
 					detail = append(detail, para)
@@ -224,7 +316,7 @@ func parseBarePrompt(raw []string) *PendingPrompt {
 		}
 	}
 	p.Cancel = reEsc.MatchString(trimFrame(raw[h]))
-	return p
+	return p, first
 }
 
 // sliderLevel reads a slider's setting: the stop marked ◉ among ●/◉/○,

@@ -219,6 +219,7 @@ func ParsePrompt(screen string) *PendingPrompt {
 	}
 	type bestT struct {
 		start   int
+		end     int
 		options []PromptOption
 		submit  *submitT
 	}
@@ -238,7 +239,7 @@ func ParsePrompt(screen string) *PendingPrompt {
 		if c := rePromptClosing.FindStringSubmatch(line); c != nil && len(current) > 0 && anyChecked() {
 			submit = &submitT{label: c[2], after: len(current), selected: c[1] != ""}
 			if len(current) >= 2 {
-				best = &bestT{start, current, submit}
+				best = &bestT{start, i, current, submit}
 			}
 			continue
 		}
@@ -267,11 +268,17 @@ func ParsePrompt(screen string) *PendingPrompt {
 		copy(next, current)
 		current = append(next, PromptOption{Number: n, Label: label, Selected: m[1] != "", Checked: checked})
 		if len(current) >= 2 {
-			best = &bestT{start, current, submit}
+			best = &bestT{start, i, current, submit}
 		}
 	}
 	if best == nil {
 		return parseBarePrompt(raw)
+	}
+	// A list without numbers under the numbered one is the question; the
+	// numbered one is the reply above it (pi's /model under a numbered
+	// summary).
+	if bare, first := parseBareAt(raw); bare != nil && first > best.end {
+		return bare
 	}
 	above := lines[:best.start]
 	p := &PendingPrompt{Options: best.options, Cursor: -1}

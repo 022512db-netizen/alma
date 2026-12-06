@@ -67,6 +67,50 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertTrue(p.context?.detail.first?.hasSuffix("in this folder first.") ?? false)
     }
 
+    /// pi's /model list: the model in use marked ✓ between the cursor and
+    /// its name, a row wrapped at the pane's edge, and a numbered summary
+    /// above it that is not the question.
+    func testPiModelPicker() throws {
+        let screen = """
+          1. 桌面 v0.4.1707 已发布
+          2. iOS 1.69 已上传
+         Model: qoder/qmodel_38max
+        ────────────────────────────────────────────────────────────────────
+
+        Only showing models from configured providers. Use /login to add
+        providers.
+
+        >
+
+        → ✓ qoder/qmodel_38max (Qwen3.8-Max · Qoder) [magpie]
+            auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] ·
+        default
+            claude-fable-5 [anthropic]
+          ✓ claude-haiku-4-5 [anthropic]
+          (1/762)
+
+          Model Name: Qwen3.8-Max · Qoder
+
+          Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to
+        cancel
+        ────────────────────────────────────────────────────────────────────
+        ~/workspace/projects/alma (desktop-native-mygo)
+        """
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertTrue(p.bare)
+        XCTAssertTrue(p.cancel)
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertEqual(p.question, "Only showing models from configured providers. Use /login to add providers.")
+        XCTAssertNil(p.context)
+        XCTAssertEqual(p.options.map(\.label), [
+            "qoder/qmodel_38max (Qwen3.8-Max · Qoder) [magpie] ✓",
+            "auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] · default",
+            "claude-fable-5 [anthropic]",
+            "claude-haiku-4-5 [anthropic] ✓",
+        ])
+        XCTAssertEqual(p.steps(to: p.row(ofOption: 2)), 2)
+    }
+
     /// A cursor marker with no key hints under it is not a dialog.
     func testBareListNeedsKeyHints() {
         XCTAssertNil(PendingPrompt.parse("> hello there\n  and more\n"))

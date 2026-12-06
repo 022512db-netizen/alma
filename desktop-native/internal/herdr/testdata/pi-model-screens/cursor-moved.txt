@@ -1,0 +1,40 @@
+
+
+ Warning: tmux extended-keys is off. Modified Enter keys may not
+ work. Add `set -g extended-keys on` to ~/.tmux.conf and restart
+ tmux.
+
+──────────────────────────────────────────────────────────────────────
+ Update Available
+ New version 1.8.0 is available. Run pi update
+ Changelog: https://pi.dev/changelog
+──────────────────────────────────────────────────────────────────────
+
+──────────────────────────────────────────────────────────────────────
+
+Only showing models from configured providers. Use /login to add
+providers.
+
+>
+
+  ✓ auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] ·
+default
+    claude-fable-5 [anthropic]
+→   claude-fable-5-1 [anthropic]
+    claude-fable-5-2 [anthropic]
+    claude-haiku-4-5 (Claude Haiku 4.5 (latest)) [anthropic]
+    claude-haiku-4-5-20251001 [anthropic]
+    claude-haiku-5-5 [anthropic]
+    claude-opus-4-5 (Claude Opus 4.5 (latest)) [anthropic]
+    claude-opus-4-5-20251101 [anthropic]
+    claude-opus-4-6 [anthropic]
+  (3/762)
+
+  Model Name: Claude Fable 5.1
+
+  Model catalogs refreshed.
+
+  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel
+──────────────────────────────────────────────────────────────────────
+~/workspace/projects/alma (main)
+0.0%/1.0M (auto)                   (magpie) auto/gemini-4-neon • xhigh

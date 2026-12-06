@@ -495,14 +495,14 @@ struct PendingPrompt: Equatable, Sendable {
         let lines = raw.map { $0.trimmingCharacters(in: frame) }
         let pattern = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/
         let closing = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/
-        var best: (start: Int, options: [Option], submit: Submit?)?
+        var best: (start: Int, end: Int, options: [Option], submit: Submit?)?
         var current: [Option] = []
         var submit: Submit?
         var start = 0
         for (i, line) in lines.enumerated() {
             if let m = line.wholeMatch(of: closing), !current.isEmpty, current.contains(where: { $0.checked != nil }) {
                 submit = Submit(label: String(m.output.2), after: current.count, selected: m.output.1 != nil)
-                if current.count >= 2 { best = (start, current, submit) }
+                if current.count >= 2 { best = (start, i, current, submit) }
                 continue
             }
             guard let m = line.wholeMatch(of: pattern) else { continue }
@@ -523,9 +523,12 @@ struct PendingPrompt: Equatable, Sendable {
                 label = String(label[box.range.upperBound...])
             }
             current.append(Option(number: n, label: label, selected: m.output.1 != nil, checked: checked))
-            if current.count >= 2 { best = (start, current, submit) }
+            if current.count >= 2 { best = (start, i, current, submit) }
         }
         guard let best else { return parseBare(raw) }
+        // A list without numbers under the numbered one is the question; the
+        // numbered one is the reply above it (pi's /model under a summary).
+        if let bare = parseBareAt(raw), bare.first > best.end { return bare.prompt }
         let question = lines[..<best.start].reversed().first { line in
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
@@ -578,36 +581,81 @@ struct PendingPrompt: Equatable, Sendable {
     /// select lists mark the row under the cursor (`❯ No, exit`) and say
     /// under the list which keys answer (`Enter to confirm · Esc to cancel`).
     static func parseBare(_ raw: [String]) -> PendingPrompt? {
+        parseBareAt(raw)?.prompt
+    }
+
+    /// parseBare and the row its list starts on.
+    ///
+    /// pi's /model list marks the model in use with a ✓ between the cursor
+    /// and the name, and wraps a row too long for the pane at the left edge:
+    ///
+    ///     → ✓ qoder/qmodel_38max (Qwen3.8-Max · Qoder) [magpie]
+    ///         auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] ·
+    ///     default
+    ///       ✓ claude-fable-5 [anthropic]
+    ///
+    /// The names line up past the mark, so a marked row counts as level
+    /// with the rest, and a row at the edge right under one is the rest of
+    /// it. Mirrors desktop-native's parseBareAt (internal/herdr/prompt_bare.go).
+    static func parseBareAt(_ raw: [String]) -> (prompt: PendingPrompt, first: Int)? {
         guard let h = hintRow(raw) else { return nil }
         let bareCursor = /^(\s*)([❯›→▶]|>)\s+(\S.*)$/
+        let mark = /^[✓✔]\s+/
         var cur = -1, col = 0
         var i = h - 1
         while i >= 0, h - i <= 24 {
             let line = stripFrameLeft(raw[i])
             if let m = line.wholeMatch(of: bareCursor) {
                 cur = i
-                col = line.count - m.output.3.count
+                var text = Substring(m.output.3)
+                if let k = text.prefixMatch(of: mark) { text = text[k.range.upperBound...] }
+                col = line.count - text.count
                 break
             }
             i -= 1
         }
         guard cur >= 0 else { return nil }
-        func row(_ i: Int) -> String? {
+        func lead(_ line: String) -> Int { line.prefix { $0 == " " || $0 == "\t" }.count }
+        /// The choice on row i, and whether it is marked in use.
+        func row(_ i: Int) -> (label: String, marked: Bool)? {
             var line = stripFrameLeft(raw[i])
             while let l = line.last, " │┃║".contains(l) { line.removeLast() }
+            var text: Substring
             if i == cur {
-                return line.wholeMatch(of: bareCursor).map { String($0.output.3).trimmingCharacters(in: .whitespaces) }
+                guard let m = line.wholeMatch(of: bareCursor) else { return nil }
+                text = m.output.3
+            } else {
+                let n = lead(line)
+                text = Substring(line.trimmingCharacters(in: .whitespaces))
+                if text.isEmpty { return nil }
+                if let k = text.prefixMatch(of: mark), n + text[k.range].count == col {
+                    return (String(text[k.range.upperBound...]).trimmingCharacters(in: .whitespaces), true)
+                }
+                if n != col { return nil }
             }
-            let lead = line.prefix { $0 == " " || $0 == "\t" }.count
-            let text = line.trimmingCharacters(in: .whitespaces)
-            return lead == col && !text.isEmpty ? text : nil
+            if let k = text.prefixMatch(of: mark) {
+                return (String(text[k.range.upperBound...]).trimmingCharacters(in: .whitespaces), true)
+            }
+            return (String(text).trimmingCharacters(in: .whitespaces), false)
         }
         func blank(_ i: Int) -> Bool { raw[i].trimmingCharacters(in: frame).isEmpty }
+        /// Row i is the rest of the row above it, wrapped to the pane's edge.
+        func wrapped(_ i: Int) -> Bool {
+            guard col >= 2, i > 0, !blank(i), !blank(i - 1) else { return false }
+            return lead(stripFrameLeft(raw[i])) == 0 && row(i) == nil
+        }
         var first = cur, last = cur
         i = cur - 1
         while i >= 0 {
             if !blank(i) {
-                guard row(i) != nil else { break }
+                if wrapped(i) {
+                    var j = i - 1
+                    while j > 0, wrapped(j) { j -= 1 }
+                    guard row(j) != nil else { break }
+                    i = j
+                } else if row(i) == nil {
+                    break
+                }
                 first = i
             }
             i -= 1
@@ -615,21 +663,28 @@ struct PendingPrompt: Equatable, Sendable {
         i = cur + 1
         while i < h {
             if !blank(i) {
-                guard row(i) != nil else { break }
+                guard row(i) != nil || wrapped(i) else { break }
                 last = i
             }
             i += 1
         }
+        var rows: [(i: Int, label: String, marked: Bool)] = []
+        for i in first...last {
+            if let r = row(i) {
+                rows.append((i, r.label, r.marked))
+            } else if wrapped(i), !rows.isEmpty {
+                rows[rows.count - 1].label += " " + raw[i].trimmingCharacters(in: frame)
+            }
+        }
         var options: [Option] = []
         var cursor: Int?
-        for i in first...last {
-            guard let label = row(i), !label.isEmpty else { continue }
-            if i == cur { cursor = options.count }
-            options.append(Option(number: String(options.count + 1), label: label, selected: i == cur))
+        for r in rows where !r.label.isEmpty {
+            if r.i == cur { cursor = options.count }
+            options.append(Option(number: String(options.count + 1), label: r.marked ? r.label + " ✓" : r.label, selected: r.i == cur))
         }
         guard options.count >= 2 else { return nil }
-        // The question: the dialog's first line under its rule, else the line
-        // just above the list; the lines between say what it is about.
+        // The question: the dialog's first sentence under its rule, else the
+        // line just above the list; the lines between say what it is about.
         var above: [String] = []
         i = first - 1
         while i >= 0, first - i <= 14 {
@@ -640,11 +695,25 @@ struct PendingPrompt: Equatable, Sendable {
         }
         while above.first == "" { above.removeFirst() }
         while above.last == "" { above.removeLast() }
-        var prompt = PendingPrompt(question: above.first, options: options)
+        // A search box over the list (pi's /model: "> " and what was typed)
+        // is no part of the question.
+        if let l = above.last, l.wholeMatch(of: /[>❯›](\s.*)?/) != nil {
+            above.removeLast()
+            while above.last == "" { above.removeLast() }
+        }
+        // A question too long for the pane goes on on the next row: rows
+        // join up to one that ends a sentence.
+        var question = above.first
+        var k = above.isEmpty ? 0 : 1
+        while k < above.count, !above[k].isEmpty, let q = question, q.wholeMatch(of: /.*[.?!:;。？！：；…)）]/) == nil {
+            question = q + " " + above[k]
+            k += 1
+        }
+        var prompt = PendingPrompt(question: question, options: options)
         prompt.bare = true
         prompt.cursor = cursor
         var detail: [String] = [], para = ""
-        for l in above.dropFirst() {
+        for l in above.dropFirst(k) {
             if l.isEmpty {
                 if !para.isEmpty { detail.append(para) }
                 para = ""
@@ -655,7 +724,7 @@ struct PendingPrompt: Equatable, Sendable {
         if !para.isEmpty { detail.append(para) }
         if let title = detail.first { prompt.context = Context(title: title, detail: Array(detail.dropFirst())) }
         prompt.cancel = raw[h].trimmingCharacters(in: frame).range(of: #"\besc(ape)?\b"#, options: [.regularExpression, .caseInsensitive]) != nil
-        return prompt
+        return (prompt, first)
     }
 
     /// What the question at row `q` is about, from the rows above it, read
