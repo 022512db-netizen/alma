@@ -11,6 +11,7 @@ import {
     findClaudeTranscript,
     findCodexTranscript,
     gitBranchOf,
+    jobIndexSettled,
     settleBackgroundSubagents,
     toolSummary,
     validSessionId,
@@ -22,13 +23,13 @@ const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QD
 
 const dirs: string[] = [];
 
-function writeTranscript(...lines: string[]): { transcript: HerdrTranscript; imageDir: string } {
+function writeTranscript(...lines: string[]): { transcript: HerdrTranscript; imageDir: string; file: string } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-transcript-'));
     dirs.push(dir);
     const file = path.join(dir, 's.jsonl');
     fs.writeFileSync(file, lines.join('\n') + '\n');
     const imageDir = path.join(dir, 'img');
-    return { transcript: new HerdrTranscript(file, new HerdrImageStore(imageDir)), imageDir };
+    return { transcript: new HerdrTranscript(file, new HerdrImageStore(imageDir)), imageDir, file };
 }
 
 afterEach(() => {
@@ -568,6 +569,24 @@ describe('task notifications', () => {
         const item = transcript.readBefore(-1, 100).items.find(i => i.id === 'n1');
         expect(item?.tool?.result).toBe('ok');
         expect(item?.tool?.input).toBeUndefined();
+    });
+
+    it("finds a job's call in a long session once the session has been read, never blocking on it", async () => {
+        const note = `<task-notification>\n<task-id>b9</task-id>\n<summary>done</summary>\n<result>ok</result>\n</task-notification>`;
+        const filler = Array.from({ length: 2400 }, (_, i) =>
+            JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `${i}`.padEnd(4000, '.') }] } })
+        );
+        const { transcript, file } = writeTranscript(
+            JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu9', name: 'Bash', input: { command: 'make all' } }] } }),
+            JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu9', content: 'Command running in background with ID: b9.' }] } }),
+            ...filler,
+            JSON.stringify({ type: 'user', uuid: 'n9', message: { role: 'user', content: note } })
+        );
+        const first = transcript.readBefore(-1, 20).items.find(i => i.id === 'n9');
+        expect(first?.tool?.result).toBe('ok');
+        expect(first?.tool?.input).toBeUndefined();
+        await jobIndexSettled(file);
+        expect(transcript.readBefore(-1, 20).items.find(i => i.id === 'n9')?.tool?.input).toEqual({ command: 'make all' });
     });
 
     it('shows the summary unescaped', () => {

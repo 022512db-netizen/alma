@@ -6,6 +6,7 @@ import path from 'path';
 import { agyDbOf, agyHistoryLines } from './agy-history';
 import { codexCellOutput, parseCodexCell } from './codex-cell';
 import { codexHomes } from './codex-session';
+import { type LineScan, scanLines, scanSettled } from './line-scan';
 
 /** One row of the chat the phone draws for an agent pane. */
 export interface HerdrChatItem {
@@ -1102,54 +1103,44 @@ export class HerdrTranscript {
      * when not known).
      */
     private backgroundCall(taskId: string, knownUse?: string, at = -1): { name: string; input: Record<string, unknown>; time?: string } | null {
-        const key = `${this.path}\0${taskId}`;
+        const index = scanLines(jobIndexes, this.path, freshJobIndex, indexJobLine);
+        if (jobIndexes.size > 32) jobIndexes.delete(jobIndexes.keys().next().value as string);
+        // Still being read: the call shows once it is (a 7 GB session takes seconds).
+        if (!index) return null;
+        const entries = index.state.jobs.get(taskId) ?? [];
+        let job: JobEntry | undefined;
+        for (let i = entries.length - 1; i >= 0 && !job; i--) {
+            const e = entries[i];
+            if ((at < 0 || e.at < at) && (!knownUse || e.use === knownUse)) job = e;
+        }
+        const useId = job?.use ?? knownUse;
+        if (!useId) return null;
+        const key = `${this.path}\0${useId}`;
         if (backgroundCalls.has(key)) return backgroundCalls.get(key) ?? null;
         let found: { name: string; input: Record<string, unknown>; time?: string } | null = null;
-        // A long session's file runs to gigabytes, and this runs on the
-        // server's only thread: search back from the notification, a chunk
-        // at a time, and no further than JOB_LOOKBACK. A job whose start
-        // was not found used to read the whole file, once per needle: in a
-        // 4.5 GB session every background Agent's notice read 9 GB, and
-        // the server stopped answering at all.
         let fd: number | undefined;
         try {
             fd = fs.openSync(this.path, 'r');
             const size = fs.fstatSync(fd).size;
-            const from = at >= 0 && at <= size ? at : size;
-            const floor = Math.max(0, from - JOB_LOOKBACK);
-            // Newer notifications name the call that started the job; older
-            // ones only its id, found in that call's result.
-            let useId = knownUse;
-            let start = from;
-            if (!useId) {
-                const needles = [
-                    `with ID: ${taskId}`, // a background Bash
-                    `(ID: ${taskId})`, // a Bash moved to the background on its timeout
-                    `(task ${taskId}`,
-                    `agentId: ${taskId}`, // a background Agent
-                ].map(n => Buffer.from(n));
-                const hit = resultNaming(fd, needles, from, floor);
-                if (hit) {
-                    useId = hit.useId;
-                    start = hit.start;
-                }
-            }
-            if (useId) {
+            let callAt = job?.callAt ?? -1;
+            if (callAt < 0) {
+                // Not seen by the index (its start was cut off): look back
+                // for it a little, a chunk at a time.
+                const from = job ? job.at : at >= 0 && at <= size ? at : size;
                 const needle = Buffer.from(`"id":"${useId}"`);
-                // An occurrence that begins at or before start.
-                const callAt = lastIndexBefore(fd, [needle], Math.min(size, start + needle.length), floor);
-                if (callAt >= 0) {
-                    const callLine = JSON.parse(lineAt(fd, callAt, size).line.toString('utf8'));
-                    const use = (Array.isArray(callLine?.message?.content) ? (callLine.message.content as ContentBlock[]) : []).find(
-                        b => b?.type === 'tool_use' && b.id === useId
-                    );
-                    if (use)
-                        found = {
-                            name: use.name ?? '',
-                            input: use.input ?? {},
-                            time: typeof callLine?.timestamp === 'string' ? callLine.timestamp : undefined,
-                        };
-                }
+                callAt = lastIndexBefore(fd, [needle], Math.min(size, from + needle.length), Math.max(0, from - JOB_LOOKBACK));
+            }
+            if (callAt >= 0) {
+                const callLine = JSON.parse(lineAt(fd, callAt, size).line.toString('utf8'));
+                const use = (Array.isArray(callLine?.message?.content) ? (callLine.message.content as ContentBlock[]) : []).find(
+                    b => b?.type === 'tool_use' && b.id === useId
+                );
+                if (use)
+                    found = {
+                        name: use.name ?? '',
+                        input: use.input ?? {},
+                        time: typeof callLine?.timestamp === 'string' ? callLine.timestamp : undefined,
+                    };
             }
         } catch {
             found = null;
@@ -1157,7 +1148,7 @@ export class HerdrTranscript {
             if (fd !== undefined) fs.closeSync(fd);
         }
         backgroundCalls.set(key, found);
-        if (backgroundCalls.size > 500) backgroundCalls.delete(backgroundCalls.keys().next().value as string);
+        if (backgroundCalls.size > 5000) backgroundCalls.delete(backgroundCalls.keys().next().value as string);
         return found;
     }
 
@@ -1570,10 +1561,11 @@ function unescapeXml(text: string): string {
 /** How much of a transcript a backward search reads at a time. */
 const SCAN_CHUNK = 4 << 20;
 /**
- * How far back from its notification a background job's start is looked
- * for. In a 4.5 GB session, 99% of jobs started within 110 MB of their end.
+ * How far back a call the job index did not see is looked for, from the
+ * result that named its job: the launch call is answered at once, so it is
+ * just before.
  */
-const JOB_LOOKBACK = 256 << 20;
+const JOB_LOOKBACK = 16 << 20;
 
 function readRange(fd: number, pos: number, n: number): Buffer {
     const buf = Buffer.alloc(n);
@@ -1626,18 +1618,72 @@ function lineAt(fd: number, at: number, limit: number): { start: number; line: B
  * tool_result names a call: that call's id and the line's start; null when
  * no line does. Throws when a line holding a needle is not JSON.
  */
-function resultNaming(fd: number, needles: Buffer[], end: number, floor: number): { useId: string; start: number } | null {
-    while (end > floor) {
-        const hit = lastIndexBefore(fd, needles, end, floor);
-        if (hit < 0) return null;
-        const { start, line } = lineAt(fd, hit, end);
-        const j = JSON.parse(line.toString('utf8'));
-        const blocks: ContentBlock[] = Array.isArray(j?.message?.content) ? j.message.content : [];
-        const useId = blocks.find(b => b?.type === 'tool_result')?.tool_use_id;
-        if (useId) return { useId: `${useId}`, start };
-        end = start;
+/** A result that named background job(s): where it is, the call it answered, and where that call is (-1 if unseen). */
+interface JobEntry {
+    at: number;
+    use: string;
+    callAt: number;
+}
+
+interface JobIndex {
+    /** Calls whose result has not come yet: where each is. */
+    calls: Map<string, number>;
+    /** Every result naming a background job, by the job's id, in file order. */
+    jobs: Map<string, JobEntry[]>;
+}
+
+const freshJobIndex = (): JobIndex => ({ calls: new Map(), jobs: new Map() });
+/**
+ * Each transcript's background jobs, read once, forward, as the file grows.
+ * A notification is matched to the call that started its job with no search
+ * at all: looking back through the file for each one, a 7 GB session with
+ * more notices than a cache holds kept the server busy for good.
+ */
+const jobIndexes = new Map<string, LineScan<JobIndex>>();
+/** Resolves once a transcript's job index has read what it was reading. */
+export const jobIndexSettled = (file: string) => scanSettled(jobIndexes, file);
+
+const TOOL_USE_ID = Buffer.from('"type":"tool_use","id":"');
+const RESULT_FOR = Buffer.from('"tool_use_id":"');
+const JOB_NAMED = ['with ID: ', '(ID: ', '(task ', 'agentId: '].map(n => Buffer.from(n));
+const RE_JOB_NAMED = /(?:with ID: |\(ID: |\(task |agentId: )([A-Za-z0-9_-]{1,64})/g;
+/** A result naming a job is the short reply its launch got. */
+const JOB_RESULT_MAX = 1 << 20;
+
+function idAfter(line: Buffer, i: number): string {
+    const end = line.indexOf(0x22, i);
+    return end > i && end - i <= 256 ? line.toString('latin1', i, end) : '';
+}
+
+function indexJobLine(s: JobIndex, line: Buffer, at: number): void {
+    for (let i = line.indexOf(TOOL_USE_ID); i >= 0; i = line.indexOf(TOOL_USE_ID, i + 1)) {
+        const id = idAfter(line, i + TOOL_USE_ID.length);
+        if (id) s.calls.set(id, at);
     }
-    return null;
+    let first = line.indexOf(RESULT_FOR);
+    if (first < 0) return;
+    if (line.length <= JOB_RESULT_MAX && JOB_NAMED.some(n => line.includes(n))) {
+        try {
+            const j = JSON.parse(line.toString('utf8'));
+            const blocks: ContentBlock[] = Array.isArray(j?.message?.content) ? j.message.content : [];
+            const use = blocks.find(b => b?.type === 'tool_result')?.tool_use_id;
+            if (use) {
+                const callAt = s.calls.get(`${use}`) ?? -1;
+                const text = line.toString('utf8');
+                const seen = new Set<string>();
+                for (const m of text.matchAll(RE_JOB_NAMED)) {
+                    if (seen.has(m[1])) continue;
+                    seen.add(m[1]);
+                    const list = s.jobs.get(m[1]) ?? [];
+                    list.push({ at, use: `${use}`, callAt });
+                    s.jobs.set(m[1], list);
+                }
+            }
+        } catch {
+            /* not a line we can read */
+        }
+    }
+    for (; first >= 0; first = line.indexOf(RESULT_FOR, first + 1)) s.calls.delete(idAfter(line, first + RESULT_FOR.length));
 }
 
 const backgroundCalls = new Map<string, { name: string; input: Record<string, unknown>; time?: string } | null>();

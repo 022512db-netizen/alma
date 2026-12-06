@@ -19,6 +19,7 @@ import Database from 'better-sqlite3';
 import { Cron } from 'croner';
 import fs from 'fs';
 import path from 'path';
+import { type LineScan, scanLines } from './line-scan';
 
 /** Why a chat stays awake, or null when nothing of its own is coming. */
 export type OngoingWork = 'goal' | 'loop' | null;
@@ -128,27 +129,8 @@ interface CodexState {
     objective?: string;
 }
 
-interface Scan<S> {
-    offset: number;
-    /** The line still being read: its parts so far. */
-    rest: Buffer[];
-    /** The scan began mid-line: what comes before the first newline is not a line. */
-    midLine: boolean;
-    state: S;
-    /** Read up to the end once: the state is whole. */
-    ready: boolean;
-    /** A read in the background, while there is too much to read at once. */
-    reading: Promise<void> | null;
-}
+type Scan<S> = LineScan<S>;
 
-const CHUNK = 4 * 1024 * 1024;
-/**
- * At most this much is read on the request's own turn. The server has one
- * thread: more is read in the background, a chunk at a time, while the
- * chat's chip waits (a 7 GB session read at once froze the server for
- * minutes after every start, screens and chats included).
- */
-const READ_AT_ONCE = 8 * 1024 * 1024;
 /** A transcript longer than this is first read from LOOKBACK_MS before its last line, not from its start. */
 const SKIP_OLD_OVER = 64 * 1024 * 1024;
 /**
@@ -200,25 +182,6 @@ export function recentStart(fd: number, size: number, lookback = LOOKBACK_MS): n
         else hi = mid; // newer, or unknown: begin earlier rather than miss it
     }
     return lo;
-}
-
-/** Folds the whole lines in `chunk` (read at the scan's offset) into the scan's state. */
-function foldChunk<S>(scan: Scan<S>, chunk: Buffer, fold: (s: S, line: string) => void, wants?: (s: S, line: Buffer) => boolean): void {
-    let start = 0;
-    for (let nl = chunk.indexOf(0x0a); nl >= 0; nl = chunk.indexOf(0x0a, start)) {
-        const part = chunk.subarray(start, nl);
-        const line = scan.rest.length ? Buffer.concat([...scan.rest, part]) : part;
-        scan.rest = [];
-        start = nl + 1;
-        if (scan.midLine) {
-            scan.midLine = false;
-            continue;
-        }
-        // Lines are cut at newline bytes, which never fall inside a UTF-8
-        // character; only a line the fold wants is made a string.
-        if (line.length && (!wants || wants(scan.state, line))) fold(scan.state, line.toString('utf8'));
-    }
-    if (start < chunk.length) scan.rest.push(Buffer.from(chunk.subarray(start)));
 }
 
 const USER = Buffer.from('"type":"user"');
@@ -601,76 +564,11 @@ export class OngoingScan {
         return this.read(this.claude, file, () => ({ goal: null, goalAt: 0, wakeupDue: null, wakeupCall: null, crons: new Map(), pending: new Map() }), foldClaudeLine, claudeWants);
     }
 
-    /**
-     * The file's scan, read up to its end; null while a long one is still
-     * being read in the background (or the file can't be read).
-     */
     private read<S>(cache: Map<string, Scan<S>>, file: string, fresh: () => S, fold: (s: S, line: string) => void, wants?: (s: S, line: Buffer) => boolean): Scan<S> | null {
-        let scan = cache.get(file);
-        if (scan?.reading) return scan.ready ? scan : null;
-        let fd: number;
-        try {
-            fd = fs.openSync(file, 'r');
-        } catch {
-            return null;
-        }
-        try {
-            const size = fs.fstatSync(fd).size;
-            // A file that shrank was written anew: read it from the start.
-            // A long one only from where its lines could still matter.
-            if (!scan || size < scan.offset) {
-                const from = size > SKIP_OLD_OVER ? recentStart(fd, size) : 0;
-                scan = { offset: from, rest: [], midLine: from > 0, state: fresh(), ready: false, reading: null };
-                cache.set(file, scan);
-            }
-            if (size - scan.offset > READ_AT_ONCE) {
-                this.readInBackground(cache, file, scan, fold, wants);
-                return scan.ready ? scan : null;
-            }
-            const buf = Buffer.alloc(Math.min(CHUNK, Math.max(size - scan.offset, 0)));
-            while (scan.offset < size) {
-                const n = fs.readSync(fd, buf, 0, Math.min(buf.length, size - scan.offset), scan.offset);
-                if (n <= 0) break;
-                scan.offset += n;
-                foldChunk(scan, buf.subarray(0, n), fold, wants);
-            }
-            scan.ready = true;
-            return scan;
-        } catch {
-            const kept = cache.get(file);
-            return kept?.ready ? kept : null;
-        } finally {
-            fs.closeSync(fd);
-        }
-    }
-
-    /** Reads the rest of the file into `scan` a chunk at a time, letting the server answer between chunks. */
-    private readInBackground<S>(cache: Map<string, Scan<S>>, file: string, scan: Scan<S>, fold: (s: S, line: string) => void, wants?: (s: S, line: Buffer) => boolean): void {
-        scan.reading = (async () => {
-            let fh: fs.promises.FileHandle | undefined;
-            try {
-                fh = await fs.promises.open(file, 'r');
-                const buf = Buffer.alloc(CHUNK);
-                for (;;) {
-                    if (cache.get(file) !== scan) return;
-                    const { size } = await fh.stat();
-                    if (size < scan.offset) {
-                        cache.delete(file); // written anew: the next read starts over
-                        return;
-                    }
-                    if (scan.offset >= size) break;
-                    const { bytesRead } = await fh.read(buf, 0, Math.min(CHUNK, size - scan.offset), scan.offset);
-                    if (bytesRead <= 0) break;
-                    scan.offset += bytesRead;
-                    foldChunk(scan, buf.subarray(0, bytesRead), fold, wants);
-                }
-                scan.ready = true;
-            } catch {
-                /* the next read tries again from where this one stopped */
-            } finally {
-                scan.reading = null;
-                await fh?.close().catch(() => {});
-            }
-        })();
+        // Lines are cut at newline bytes, which never fall inside a UTF-8
+        // character; only a line the fold wants is made a string.
+        return scanLines(cache, file, fresh, (st, line) => {
+            if (!wants || wants(st, line)) fold(st, line.toString('utf8'));
+        }, { startAt: (fd, size) => (size > SKIP_OLD_OVER ? recentStart(fd, size) : 0) });
     }
 }
