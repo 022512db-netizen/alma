@@ -258,6 +258,29 @@ struct ComposerView: View {
     private static let blend: CGFloat = 4
     /// The mic at the end of a field with words in it.
     private static let micWidth: CGFloat = 30
+
+    /// The mic at the field's end once there is text (Discord: Been): a tap
+    /// dictates into the field, a hold talks and leaves the words unsent.
+    private var fieldMic: some View {
+        Image(systemName: "mic")
+            .font(.system(size: 16, weight: .regular))
+            .foregroundStyle(Theme.Personal.ink.opacity(0.55))
+            .frame(width: Self.micWidth, height: 36)
+            .padding(.trailing, pieces ? 6 : 0)
+            .opacity(hold == nil ? 1 : 0)
+            .overlay {
+                HoldToTalkZone(onTap: startTapDictation,
+                               onHoldBegan: { beginHold(byZone: true, byMic: true) },
+                               onMove: aimHold,
+                               onRelease: micReleased,
+                               onInterrupted: interruptHold)
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Dictate")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(startTapDictation)
+            .accessibilityIdentifier("composerMic")
+    }
     private var sendSize: CGFloat { pieces ? Self.pieceSize : tools ? ComposerTools.sendSize : 36 }
     private var plusSize: CGFloat { tools && !pieces ? ComposerTools.size : sendSize }
 
@@ -419,29 +442,7 @@ struct ComposerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: pieces ? Self.pieceSize : nil)
-                .overlay(alignment: .bottomTrailing) {
-                    if micShown {
-                        Image(systemName: "mic")
-                            .font(.system(size: 16, weight: .regular))
-                            .foregroundStyle(Theme.Personal.ink.opacity(0.55))
-                            .frame(width: Self.micWidth, height: 36)
-                            .padding(.trailing, pieces ? 6 : 0)
-                            .opacity(hold == nil ? 1 : 0)
-                            .overlay {
-                                HoldToTalkZone(onTap: startTapDictation,
-                                               onHoldBegan: { beginHold(byZone: true, byMic: true) },
-                                               onMove: aimHold,
-                                               // A tap dictates into the field.
-                                               onRelease: { $0 == .tap ? startTapDictation() : endHold($0) },
-                                               onInterrupted: interruptHold)
-                            }
-                            .accessibilityElement()
-                            .accessibilityLabel("Dictate")
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction(startTapDictation)
-                            .accessibilityIdentifier("composerMic")
-                    }
-                }
+                .overlay(alignment: .bottomTrailing) { if micShown { fieldMic } }
                 .overlay {
                     if holdZone {
                         HoldToTalkZone(onTap: { focused = true },
@@ -1147,6 +1148,11 @@ struct ComposerView: View {
         guard hold == .recording, aim != holdAim else { return }
         holdAim = aim
         if aim.onButton { Haptics.impact(.rigid) } else { Haptics.selection() }
+    }
+
+    /// The field mic let go: a tap dictates into the field; a hold ends as usual.
+    private func micReleased(_ outcome: HoldToTalk.Outcome) {
+        if outcome == .tap { startTapDictation() } else { endHold(outcome) }
     }
 
     private func endHold(_ outcome: HoldToTalk.Outcome) {
