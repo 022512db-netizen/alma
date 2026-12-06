@@ -232,6 +232,50 @@ func TestPmwOpensInItsWindow(t *testing.T) {
 	}
 }
 
+// TestPmwStrayButtonLeaveKeepsIt: moving fast over the popup, the main
+// window saw the pointer pass over the ··· button under it (a mouse-moved
+// event read in the wrong window), and that leave closed the menu 300ms
+// later with the pointer still on it: the popup's hover never changed, so
+// nothing cancelled the close.
+func TestPmwStrayButtonLeaveKeepsIt(t *testing.T) {
+	a, main, f := pmwSetup(t)
+	pmwOpen(t, a, main, f)
+	b, ok := main.Find("More")
+	if !ok {
+		t.Fatal("no More button")
+	}
+	g, ok := f.tt.Find("Gallery")
+	if !ok {
+		t.Fatal("no Gallery item")
+	}
+	main.Move(700, 400)
+	main.Frame()
+	f.tt.Move(g.X+g.W/2, g.Y+g.H/2)
+	f.tt.Frame()
+	pmwAdvance(main, f, time.Second)
+	if !a.menus.open || !a.menus.bubHover {
+		t.Fatalf("open %v, bubble hovered %v", a.menus.open, a.menus.bubHover)
+	}
+	// The stray pass over the button, while the popup is still hovered.
+	main.Move(b.X+b.W/2, b.Y+b.H/2)
+	main.Frame()
+	main.Move(700, 400)
+	main.Frame()
+	pmwAdvance(main, f, time.Second)
+	main.Frame()
+	if !a.menus.open {
+		t.Fatal("a leave of the button closed the menu with the pointer on it")
+	}
+	// Leaving the popup still closes it.
+	f.tt.Move(1, 1)
+	f.tt.Frame()
+	pmwAdvance(main, f, 400*time.Millisecond)
+	f.tt.Frame()
+	if a.menus.open {
+		t.Fatal("leaving the popup no longer closes it")
+	}
+}
+
 func TestPmwItemClosesIt(t *testing.T) {
 	a, main, f := pmwSetup(t)
 	ran := false

@@ -654,7 +654,21 @@ func eventMods(ev id) platform.Modifiers {
 // location returns where a mouse event happened, in the view's flipped
 // coordinates.
 func (s *surface) location(ev id) (float64, float64) {
-	p := msgPointFromView(s.view, sel("convertPoint:fromView:"), msgPoint(ev, sel("locationInWindow")), 0)
+	p := msgPoint(ev, sel("locationInWindow"))
+	// alma patch: locationInWindow is in the event's window, which need
+	// not be this view's: a mouse-moved event AppKit hands the tracking
+	// areas of every window under or near the pointer keeps the window
+	// the window server gave it (the key window, a popup over it), and
+	// one with no window is in screen coordinates. Read as this window's,
+	// a move over the More menu's popup put the main window's pointer on
+	// the ··· button below it, whose leave then closed the menu.
+	if ew := send(ev, "window"); ew != s.w.win {
+		if ew != 0 {
+			p = msgRectToRect(ew, sel("convertRectToScreen:"), NSRect{Origin: p}).Origin
+		}
+		p = msgRectToRect(s.w.win, sel("convertRectFromScreen:"), NSRect{Origin: p}).Origin
+	}
+	p = msgPointFromView(s.view, sel("convertPoint:fromView:"), p, 0)
 	return p.X, p.Y
 }
 

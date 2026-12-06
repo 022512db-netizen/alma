@@ -105,6 +105,14 @@ func (a *App) pmwTick(c *ui.Context) {
 		return
 	}
 	if now := c.Now(); !now.Before(m.closeAt) {
+		if m.open && (m.bubHover || m.btnHover) {
+			// The pointer is on the bubble or the button as the close
+			// falls due: a leave of one window was never matched by the
+			// enter that cancels it (each window sees only its own
+			// edges), so the menu stays, as hovering it means.
+			m.closeAt = time.Time{}
+			return
+		}
 		a.pmClose()
 	} else {
 		c.After(m.closeAt.Sub(now))
