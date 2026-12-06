@@ -26,7 +26,11 @@ class AgentCommandTest {
         assertEquals(listOf("model", "new", "clear", "compact", "handoff"), omp.take(5))
         assertEquals("quit", omp.last())
         assertEquals(false, "tree" in omp)
-        assertEquals(emptyList<AgentCommand>(), AgentCommand.builtIn("pi"))
+        val pi = AgentCommand.builtIn("pi").map { it.name }
+        assertEquals(listOf("model", "thinking", "new"), pi.take(3))
+        assertEquals("quit", pi.last())
+        assertEquals(false, "tree" in pi)
+        assertEquals(emptyList<AgentCommand>(), AgentCommand.builtIn("agy"))
     }
 
     @Test fun inChineseWhenThePhoneIs() {

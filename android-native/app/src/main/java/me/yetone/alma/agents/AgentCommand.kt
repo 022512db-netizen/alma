@@ -43,6 +43,15 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
             "Export session to HTML file" to "把会话导出为 HTML 文件",
             "Restart omp with the same launch flags, resuming this session" to "用相同参数重启 omp 并继续本会话",
             "Quit omp" to "退出 omp",
+            "Select model" to "选择模型",
+            "Set thinking level" to "设置思考强度",
+            "Create a new fork from a previous user message" to "从之前的一条消息分叉出新会话",
+            "Duplicate the current session at the current position" to "在当前位置复制本会话",
+            "Show session info and stats" to "查看会话信息和统计",
+            "Set session display name" to "设置会话名称",
+            "Export the session" to "导出会话",
+            "Reload extensions, skills, prompts and themes" to "重新加载扩展、技能、提示词和主题",
+            "Quit pi" to "退出 pi",
         )
 
         private fun w(en: String): String = if (zh) zhWords[en] ?: en else en
@@ -62,6 +71,21 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
                 AgentCommand("new", w("Start a new conversation")),
                 AgentCommand("model", w("Choose the model")),
                 AgentCommand("review", w("Review the current changes")),
+            )
+            // pi's own (Discord: -。-); those that open a full-screen view in its TUI are left out.
+            "pi" -> listOf(
+                AgentCommand("model", w("Select model"), "<provider/model>"),
+                AgentCommand("thinking", w("Set thinking level"), "<level>"),
+                AgentCommand("new", w("Start a new session")),
+                AgentCommand("resume", w("Resume a different session")),
+                AgentCommand("compact", w("Manually compact the session context")),
+                AgentCommand("fork", w("Create a new fork from a previous user message")),
+                AgentCommand("clone", w("Duplicate the current session at the current position")),
+                AgentCommand("session", w("Show session info and stats")),
+                AgentCommand("name", w("Set session display name"), "<name>"),
+                AgentCommand("export", w("Export the session"), "[path]"),
+                AgentCommand("reload", w("Reload extensions, skills, prompts and themes")),
+                AgentCommand("quit", w("Quit pi")),
             )
             // omp's own; those that open a full-screen view in its TUI are left out.
             "omp" -> listOf(

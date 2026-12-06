@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { describeCommand, listAgentCommands } from './commands';
+import { describeCommand, listAgentCommands, wslCommandRoots } from './commands';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-commands-')));
 const home = path.join(base, 'home');
@@ -61,7 +61,7 @@ describe('listAgentCommands', () => {
             listAgentCommands('pi', { home, cwd: project })
                 .map(c => c.name)
                 .sort()
-        ).toEqual(['fix', 'skill:brave-search']);
+        ).toEqual(['fix', 'skill:brave-search', 'skill:shared']);
     });
 
     it("lists omp's own commands, prompts and skills, then .agents' and Claude Code's, as omp names them", () => {
@@ -86,5 +86,39 @@ describe('listAgentCommands', () => {
     it('has nothing for a shell, or a home with no agent folders', () => {
         expect(listAgentCommands('bash', { home, cwd: project })).toEqual([]);
         expect(listAgentCommands('claude', { home: path.join(base, 'empty'), cwd: null })).toEqual([]);
+    });
+});
+
+describe("pi's shared .agents skills", () => {
+    it('lists the user\'s .agents skills and the project\'s up to the repository top', () => {
+        const repo = path.join(base, 'repo');
+        const sub = path.join(repo, 'pkg', 'app');
+        fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+        write(path.join(repo, '.agents', 'skills', 'repo-wide', 'SKILL.md'), '---\ndescription: Repo\n---\n');
+        write(path.join(sub, '.agents', 'skills', 'local', 'SKILL.md'), '---\ndescription: Local\n---\n');
+        // Above the repository: not pi's.
+        write(path.join(base, '.agents', 'skills', 'outside', 'SKILL.md'), '---\ndescription: Outside\n---\n');
+        const names = listAgentCommands('pi', { home, cwd: sub }).map(c => c.name);
+        expect(names).toEqual(['fix', 'skill:brave-search', 'skill:local', 'skill:repo-wide', 'skill:shared']);
+    });
+});
+
+describe('wslCommandRoots', () => {
+    const toHost = (posix: string) => `\\\\wsl.localhost\\Ubuntu${posix.replace(/\//g, '\\')}`;
+
+    it("reads a WSL pane's commands from the distro's home", () => {
+        expect(wslCommandRoots('/home/u/app', toHost)).toEqual({ home: '\\\\wsl.localhost\\Ubuntu\\home\\u', cwd: '\\\\wsl.localhost\\Ubuntu\\home\\u\\app' });
+        expect(wslCommandRoots('\\\\wsl$\\Debian\\root\\x', toHost)).toEqual({ home: '\\\\wsl$\\Debian\\root', cwd: '\\\\wsl$\\Debian\\root\\x' });
+    });
+
+    it('asks the distro for its home when the folder is not under it', () => {
+        expect(wslCommandRoots('/mnt/c/src', toHost, d => (d === 'Ubuntu' ? '/home/me' : null))?.home).toBe('\\\\wsl.localhost\\Ubuntu\\home\\me');
+        expect(wslCommandRoots('/mnt/c/src', toHost)).toBeNull();
+    });
+
+    it('leaves a Windows folder, or one no distro has, alone', () => {
+        expect(wslCommandRoots('C:\\Users\\u\\app', toHost)).toBeNull();
+        expect(wslCommandRoots('/home/u/app', () => null)).toBeNull();
+        expect(wslCommandRoots(null, toHost)).toBeNull();
     });
 });

@@ -1057,6 +1057,15 @@
 "Export session to HTML file" = "把会话导出为 HTML 文件";
 "Restart omp with the same launch flags, resuming this session" = "用相同参数重启 omp 并继续本会话";
 "Quit omp" = "退出 omp";
+"Select model" = "选择模型";
+"Set thinking level" = "设置思考强度";
+"Create a new fork from a previous user message" = "从之前的一条消息分叉出新会话";
+"Duplicate the current session at the current position" = "在当前位置复制本会话";
+"Show session info and stats" = "查看会话信息和统计";
+"Set session display name" = "设置会话名称";
+"Export the session" = "导出会话";
+"Reload extensions, skills, prompts and themes" = "重新加载扩展、技能、提示词和主题";
+"Quit pi" = "退出 pi";
 
 /* Batch 3: New Replies, ⌘K, the menu bar */
 "New Replies" = "新回复";

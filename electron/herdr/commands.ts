@@ -6,6 +6,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { wslGuestFolder } from './files';
 
 export interface AgentCommand {
     /** Typed after the slash: `review`, `frontend:lint`, `skill:brave-search`. */
@@ -96,6 +97,44 @@ function skills(dir: string): { name: string; file: string }[] {
         .filter(s => fs.existsSync(s.file));
 }
 
+/** A folder and its parents, up to the git repository's top (the disk's top outside one). */
+function ancestorsToRepoTop(start: string): string[] {
+    const chain: string[] = [];
+    for (let dir = path.resolve(start); ; ) {
+        chain.push(dir);
+        if (chain.length >= 64) return chain;
+        const parent = path.dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+    }
+    const top = chain.findIndex(d => fs.existsSync(path.join(d, '.git')));
+    return top >= 0 ? chain.slice(0, top + 1) : chain;
+}
+
+/**
+ * Windows: the folders to read for an agent running inside WSL. Its pane
+ * reports the Linux folder (/home/u/app), and its own commands and skills
+ * are in the distro's home, not the Windows one, so the "/" list showed
+ * none of them (Discord: -。-). `toHost` names a Linux folder the Windows
+ * way (files.ts wslFolderHere); `guestHome` asks a distro for its user's
+ * home when the folder isn't under it. null for a pane not in WSL.
+ */
+export function wslCommandRoots(
+    cwd: string | null,
+    toHost: (posix: string) => string | null,
+    guestHome: (distro: string) => string | null = () => null
+): { home: string; cwd: string } | null {
+    if (!cwd) return null;
+    const host = /^\/(?![\\/])/.test(cwd) ? toHost(cwd) : cwd;
+    const guest = host ? wslGuestFolder(host) : null;
+    if (!host || !guest) return null;
+    const share = /^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)/i.exec(host)?.[1];
+    if (!share) return null;
+    const home = /^\/(root|home\/[^/]+)(?:\/|$)/.exec(guest.posix)?.[0]?.replace(/\/$/, '') ?? guestHome(guest.distro);
+    if (!home || !home.startsWith('/')) return null;
+    return { home: share + home.replace(/\//g, '\\'), cwd: host };
+}
+
 export interface CommandRoots {
     home: string;
     /** The pane's folder, when herdr knows it. */
@@ -134,12 +173,24 @@ export function listAgentCommands(agent: string, roots: CommandRoots): AgentComm
     } else if (agent === 'codex') {
         add(markdownCommands(path.join(roots.codexHome || path.join(roots.home, '.codex'), 'prompts'), false), 'prompt', n => `prompts:${n}`);
     } else if (agent === 'pi') {
+        // pi's own folders, then the shared .agents ones: the project's and
+        // its parents' up to the repository's top, and the user's
+        // (Discord: -。-).
+        const skill = (n: string) => `skill:${n}`;
         if (project) {
             add(markdownCommands(path.join(project, '.pi', 'prompts'), false), 'prompt');
-            add(skills(path.join(project, '.pi', 'skills')), 'skill', n => `skill:${n}`);
+            add(skills(path.join(project, '.pi', 'skills')), 'skill', skill);
         }
         add(markdownCommands(path.join(roots.home, '.pi', 'agent', 'prompts'), false), 'prompt');
-        add(skills(path.join(roots.home, '.pi', 'agent', 'skills')), 'skill', n => `skill:${n}`);
+        add(skills(path.join(roots.home, '.pi', 'agent', 'skills')), 'skill', skill);
+        const userAgents = path.join(roots.home, '.agents', 'skills');
+        if (project) {
+            for (const dir of ancestorsToRepoTop(project)) {
+                const shared = path.join(dir, '.agents', 'skills');
+                if (shared !== userAgents) add(skills(shared), 'skill', skill);
+            }
+        }
+        add(skills(userAgents), 'skill', skill);
     } else if (agent === 'omp') {
         // oh-my-pi reads its own .omp folders first, then the shared .agents
         // (and .agent) ones, then Claude Code's: commands and prompts are

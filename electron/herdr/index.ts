@@ -7,7 +7,7 @@
 // /ws/herdr/screen, and a push when an agent needs you.
 
 import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
-import { execFile } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import crypto from 'crypto';
 import express, { type Application, type Request, type Response } from 'express';
 import fs from 'fs';
@@ -35,7 +35,7 @@ import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './op
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere } from './files';
 import { macDisplayName } from '../mobile-identity';
-import { listAgentCommands } from './commands';
+import { listAgentCommands, wslCommandRoots } from './commands';
 import { installedAgentKinds } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
@@ -2800,6 +2800,21 @@ export function followedHerdrChats(): FollowedHerdrChat[] {
     }
 }
 
+const wslHomes = new Map<string, string | null>();
+
+/** A WSL distro's user's home, asked once (Windows only); null when it won't say. */
+function wslHomeOf(distro: string): string | null {
+    if (!wslHomes.has(distro)) {
+        let home: string | null = null;
+        try {
+            const out = execFileSync('wsl.exe', ['-d', distro, '-e', 'sh', '-c', 'printf %s "$HOME"'], { timeout: 5000, windowsHide: true, encoding: 'utf8' });
+            home = out.trim().startsWith('/') ? out.trim() : null;
+        } catch {}
+        wslHomes.set(distro, home);
+    }
+    return wslHomes.get(distro) ?? null;
+}
+
 function clampInt(raw: unknown, fallback: number, lo: number, hi: number): number {
     const n = Number.parseInt(String(raw ?? ''), 10);
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
@@ -3741,12 +3756,18 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/commands', (req: Request, res: Response) => {
         const agent = String(req.query.agent ?? '');
         if (!['claude', 'codex', 'pi', 'omp'].includes(agent)) return res.json({ commands: [] });
-        const commands = listAgentCommands(agent, {
-            home: os.homedir(),
-            cwd: svc.cwdOf(String(req.query.pane ?? '')),
-            claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
-            codexHome: process.env.CODEX_HOME,
-        });
+        const cwd = svc.cwdOf(String(req.query.pane ?? ''));
+        // An agent inside WSL keeps its commands in the distro's home.
+        const wsl = process.platform === 'win32' ? wslCommandRoots(cwd, wslFolderHere, wslHomeOf) : null;
+        const commands = listAgentCommands(
+            agent,
+            wsl ?? {
+                home: os.homedir(),
+                cwd,
+                claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
+                codexHome: process.env.CODEX_HOME,
+            }
+        );
         res.json({ commands });
     });
 

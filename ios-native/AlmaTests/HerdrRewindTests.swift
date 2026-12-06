@@ -104,8 +104,12 @@ final class HerdrRewindTests: XCTestCase {
         XCTAssertEqual(list.map(\.name), ["compact", "rewind"])
         XCTAssertEqual(list.last, AgentCommand.rewind)
         XCTAssertEqual(AgentCommand.withRewind(own, false), own)
-        // pi and agy have no list of their own on the phone: /rewind still shows.
-        XCTAssertEqual(AgentCommand.withRewind(AgentCommand.builtIn("pi"), true).map(\.name), ["rewind"])
+        // agy has no list of its own on the phone: /rewind still shows.
+        XCTAssertEqual(AgentCommand.withRewind(AgentCommand.builtIn("agy"), true).map(\.name), ["rewind"])
+        // pi has its own (Discord: -。-), with /rewind after them.
+        let pi = AgentCommand.withRewind(AgentCommand.builtIn("pi"), true).map(\.name)
+        XCTAssertEqual(Array(pi.prefix(2)), ["model", "thinking"])
+        XCTAssertEqual(pi.last, "rewind")
     }
 
     /// Answers the rewind's POST: the first one times out (the agent still

@@ -3969,6 +3969,21 @@ struct AgentCommand: Identifiable, Equatable {
             AgentCommand("model", String(localized: "Choose the model")),
             AgentCommand("review", String(localized: "Review the current changes")),
         ]
+        // pi's own (Discord: -。-); those that open a full-screen view in its TUI are left out.
+        case "pi": [
+            AgentCommand("model", String(localized: "Select model"), hint: "<provider/model>"),
+            AgentCommand("thinking", String(localized: "Set thinking level"), hint: "<level>"),
+            AgentCommand("new", String(localized: "Start a new session")),
+            AgentCommand("resume", String(localized: "Resume a different session")),
+            AgentCommand("compact", String(localized: "Manually compact the session context")),
+            AgentCommand("fork", String(localized: "Create a new fork from a previous user message")),
+            AgentCommand("clone", String(localized: "Duplicate the current session at the current position")),
+            AgentCommand("session", String(localized: "Show session info and stats")),
+            AgentCommand("name", String(localized: "Set session display name"), hint: "<name>"),
+            AgentCommand("export", String(localized: "Export the session"), hint: "[path]"),
+            AgentCommand("reload", String(localized: "Reload extensions, skills, prompts and themes")),
+            AgentCommand("quit", String(localized: "Quit pi")),
+        ]
         // omp's own; those that open a full-screen view in its TUI are left out.
         case "omp": [
             AgentCommand("model", String(localized: "Switch model for this session")),
