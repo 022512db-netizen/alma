@@ -1602,6 +1602,7 @@
             "infographicEnabled": "インフォグラフィック可視化を有効にする",
             "infographicEnabledDesc": "有効にすると、システムプロンプトにインフォグラフィックのガイダンスを注入し、AIに可視化を生成させます。無効にしてもガイダンスが削除されるだけで、既存のインフォグラフィックブロックは正常にレンダリングされます。",
             "companionEnabled": "コンパニオン人格",
+            "sidebarAlmaCard": "サイドバー上部の Alma カード",
             "historyRetentionDays": "履歴保持日数",
             "historyRetentionDaysDesc": "指定された日数より古いチャット記録は自動的に削除されます (1-365日)",
             "autoSettle": {

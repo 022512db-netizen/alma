@@ -1640,6 +1640,7 @@
             "infographicEnabled": "启用信息图可视化",
             "infographicEnabledDesc": "开启时会在 system prompt 中注入信息图相关提示，引导 AI 生成可视化内容。关闭仅移除该提示，不影响已有信息图块的渲染。",
             "companionEnabled": "拟人陪伴",
+            "sidebarAlmaCard": "侧边栏顶部的 Alma 卡片",
             "autoCollapseReasoning": "默认折叠思考过程",
             "autoCollapseReasoningDesc": "启用后，在生成回复时将默认折叠 AI 的思考过程（如 DeepSeek-R1 的 <think> 标签内容），让聊天界面更整洁。",
             "historyRetentionDays": "历史记录保留天数",

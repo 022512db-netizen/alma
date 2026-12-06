@@ -475,4 +475,20 @@ func TestSidebarPersonalCardOffWithoutCompanion(t *testing.T) {
 	if n := len(a.sbVisible()); n != 2 {
 		t.Fatalf("%d chats under the card, want 2", n)
 	}
+
+	// The card has a switch of its own: off hides it with Companion
+	// persona on, on keeps it with Companion persona off (Discord:
+	// flydreamu2).
+	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": true, "sidebarAlmaCard": false}}
+	tt.Frame()
+	tt.Frame()
+	if a.persCardShown() || len(a.sbVisible()) != 3 {
+		t.Fatal("the card stays with its switch off")
+	}
+	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": false, "sidebarAlmaCard": true}}
+	tt.Frame()
+	tt.Frame()
+	if !a.persCardShown() || len(a.sbVisible()) != 2 {
+		t.Fatal("no card with its switch on and Companion persona off")
+	}
 }

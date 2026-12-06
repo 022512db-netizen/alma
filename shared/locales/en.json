@@ -1641,6 +1641,7 @@
             "infographicEnabled": "Enable Infographic Visualization",
             "infographicEnabledDesc": "When enabled, injects infographic guidance into the system prompt to encourage AI to generate visualizations. Disabling only removes the guidance; existing infographic blocks will still render normally.",
             "companionEnabled": "Companion persona",
+            "sidebarAlmaCard": "Alma card at the top of the sidebar",
             "autoCollapseReasoning": "Auto-collapse reasoning process",
             "autoCollapseReasoningDesc": "When enabled, AI thinking process (e.g., DeepSeek-R1 <think> blocks) will be collapsed by default to keep the chat interface clean.",
             "historyRetentionDays": "History Retention Days",

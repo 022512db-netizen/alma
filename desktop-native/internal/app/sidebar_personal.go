@@ -45,15 +45,28 @@ type sbPersonal struct {
 // conversation, or, when the server says there is none, as the way to
 // start one, as iOS's entry is (Discord: humorce).
 //
-// With Settings → Chat → Companion persona off there is no card: her main
-// conversation is a row like any other (Discord: flydreamu2).
+// With Settings → Chat → "Alma card at the top of the sidebar" off there is
+// no card: her main conversation is a row like any other (Discord:
+// flydreamu2).
 func (a *App) persCardShown() bool {
 	s := &a.sb.pers
 	return !a.persCardOff() && (s.ti >= 0 || s.none && s.id == "")
 }
 
-// persCardOff is Companion persona turned off: no card for Alma.
-func (a *App) persCardOff() bool { return a.settingAt("chat.companionEnabled") == false }
+// persCardOff is Settings → Chat's sidebar card switch turned off: no card
+// for Alma.
+func (a *App) persCardOff() bool {
+	return !sidebarAlmaCardOn(a.settingAt("chat.sidebarAlmaCard"), a.settingAt("chat.companionEnabled"))
+}
+
+// sidebarAlmaCardOn is the card switch's value: as set, else, never set,
+// Companion persona's (off hid the card before it had a switch of its own).
+func sidebarAlmaCardOn(card, companion any) bool {
+	if v, ok := card.(bool); ok {
+		return v
+	}
+	return companion != false
+}
 
 // persName is the personal agent's name: the card's, and the main
 // conversation's wherever a chat is named (title bar, window title,

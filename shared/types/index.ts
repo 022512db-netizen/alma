@@ -64,6 +64,7 @@ export interface AppSettings {
         singleDollarTextMath: boolean; // Enable single dollar sign LaTeX rendering (e.g., $x = y$)
         infographicEnabled: boolean; // Enable infographic visualization feature
         companionEnabled?: boolean; // false: plain assistant, no emotion/fatigue/selfie/personality-evolution prompts
+        sidebarAlmaCard?: boolean; // desktop: Alma's card at the sidebar's top; unset follows companionEnabled
         imageOffloadAt?: number; // images in a request that start sending the oldest half as paths (default 16); 0: never
         autoCollapseReasoning: boolean; // Keep reasoning process collapsed by default (even during streaming)
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
