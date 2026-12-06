@@ -171,6 +171,12 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		if resumed, ok = taskRecord(m, resume); !ok {
 			return nil, errNativeFallback
 		}
+		// A resume of a run still going: Node knows whether it really is,
+		// and says so instead of starting a second run over it (Discord:
+		// SongRenShuo).
+		if st := resumed.GetString("status"); st == "running" || st == "resumed" || st == "created" {
+			return nil, errNativeFallback
+		}
 	}
 	runInBackground, hasBG := in.Get("run_in_background")
 	if !hasBG {

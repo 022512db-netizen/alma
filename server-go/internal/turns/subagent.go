@@ -469,6 +469,8 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		maxSteps = 1
 	}
 	lastCompaction := -1 << 30
+	live, endLive := beginSubagentLive(in.RunID, cancel) // alma subagent send/stop
+	defer endLive()
 
 	var streamErrMu sync.Mutex
 	var streamErr any
@@ -484,7 +486,8 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		StopWhen:        []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= maxSteps }},
 		RepairToolCall:  repairToolCall,
 		PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
-			base := o.Messages
+			base, steered := live.apply(o.Messages)
+			o.Messages = base
 			compacted := false
 			if in.Compaction && o.StepNumber > 0 && o.StepNumber-lastCompaction >= minStepsBetweenCompactions &&
 				subagentCompactDue(in.RunID, in.CompactGate, o) && !subagentNothingToCompact(in.RunID, in.CompactGate, o) {
@@ -505,7 +508,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 			if note := budgetNote(o.StepNumber, maxSteps); note != "" {
 				return &ai.PrepareStepResult{Messages: append(append([]ai.ModelMessage{}, stepMessages...), ai.UserMessage(note))}, nil
 			}
-			if len(statelessKeys) > 0 || compacted || stripped {
+			if len(statelessKeys) > 0 || compacted || stripped || steered {
 				return &ai.PrepareStepResult{Messages: stepMessages}, nil
 			}
 			return nil, nil

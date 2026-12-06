@@ -1,8 +1,9 @@
 import { tool, zodSchema } from 'ai';
 import { toolHooksContext } from './toolHooks';
 import { taskInputSchema, taskOutputSchema } from './taskSchema';
+import { isSubagentLive } from './subagentControl';
 import { createTask, resumeTask, getTask, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
-import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, promoteForegroundRun } from './agentExecutor';
+import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, isAgentRunning, promoteForegroundRun } from './agentExecutor';
 import { runPromotable, PROMOTED_TASK_MESSAGE } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveTaskInputs } from './taskResolve';
@@ -56,6 +57,7 @@ Usage notes:
 - Use run_in_background ONLY when (a) the user explicitly asked for background work, or (b) you have independent work of your own to do while the agent runs. A background agent keeps running after your reply ends, and the conversation is resumed automatically when it finishes — but the user sees your turn end with the work still unfinished. If you would just be waiting for the agent, do not end your turn: run it in the foreground instead, or call TaskOutput in blocking mode (block: true) to wait for its result. Never dispatch background agents and then reply "they are running" when you have nothing else to do.
 - When an agent runs in the background, you will need to use TaskOutput to retrieve its results once it's done. You can continue to work while background agents run - When you need their results to continue you can use TaskOutput in blocking mode to pause and wait for their results.
 - Agents can be resumed using the \`resume\` parameter by passing the agent ID from a previous invocation. When resumed, the agent continues with its full previous context preserved. When NOT resuming, each invocation starts fresh and you should provide a detailed task description with all necessary context.
+- A background agent that is still running cannot be resumed. To tell it something mid-run (a change of plan, a missing fact), run \`alma subagent send <id> "<message>"\` with Bash: it reads the message before its next step, without stopping. \`alma subagent stop <id>\` stops one; \`alma subagent list\` shows each agent's real state.
 - When the agent is done, it will return a single message back to you along with its agent ID. You can use this ID to resume the agent later if needed for follow-up work.
 - Provide clear, detailed prompts so the agent can work autonomously and return exactly the information you need.
 - Agents with "access to current context" can see the full conversation history before the tool call. When using these agents, you can write concise prompts that reference earlier context (e.g., "investigate the error discussed above") instead of repeating information. The agent will receive all prior messages and understand the context.
@@ -167,6 +169,19 @@ export const taskTool = tool({
         let task;
 
         if (resume) {
+            // A resume of a run still going would start a second run over it
+            // and cut the first (Discord: SongRenShuo): say so instead.
+            const running = getTask(resume);
+            if (running && (isAgentRunning(resume) || (await isSubagentLive(resume)))) {
+                return {
+                    taskId: running.id,
+                    status: 'running' as const,
+                    error: 'Agent is still running',
+                    createdAt: running.createdAt,
+                    updatedAt: running.updatedAt,
+                    message: runningResumeMessage(running.id),
+                };
+            }
             const resumed = resumeTask(resume, prompt, run_in_background);
             if (resumed) {
                 task = resumed;
@@ -445,6 +460,15 @@ export const taskTool = tool({
         };
     },
 });
+
+/** The answer to a resume of a run still going. */
+export function runningResumeMessage(taskId: string): string {
+    return (
+        `Agent ${taskId} is still running, so it was not resumed (resume continues an agent that has stopped). ` +
+        `To tell it something now, run \`alma subagent send ${taskId} "<message>"\` with Bash: it reads the message before its next step, without stopping. ` +
+        `To stop it: \`alma subagent stop ${taskId}\`. To wait for its result: TaskOutput.`
+    );
+}
 
 /**
  * The failure message. A stopped run keeps its record and transcript, and

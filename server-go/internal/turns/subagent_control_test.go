@@ -1,0 +1,63 @@
+package turns
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/yetone/alma/server-go/ai"
+)
+
+func steerTexts(msgs []ai.ModelMessage) []string {
+	var out []string
+	for _, m := range msgs {
+		b, _ := m.MarshalJSON()
+		out = append(out, string(b))
+	}
+	return out
+}
+
+// A message sent to a running subagent goes in before its next step and
+// stays where it arrived at every step after (Discord: SongRenShuo).
+func TestSubagentControlSteerAndStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	live, end := beginSubagentLive("task-1", cancel)
+	defer end()
+
+	step0 := []ai.ModelMessage{ai.UserMessage("do the release notes")}
+	if out, steered := live.apply(step0); steered || len(out) != 1 {
+		t.Fatalf("nothing sent: steered=%v len=%d", steered, len(out))
+	}
+	if !ControlSubagent("send", "task-1", "the user says: no release this time") {
+		t.Fatal("send: run not held")
+	}
+	step1 := append(append([]ai.ModelMessage{}, step0...), ai.UserMessage("a"), ai.UserMessage("b"))
+	out, steered := live.apply(step1)
+	if !steered || len(out) != 4 {
+		t.Fatalf("step 1: steered=%v len=%d", steered, len(out))
+	}
+	got := steerTexts(out)
+	if !strings.Contains(got[3], "no release this time") || !strings.Contains(got[3], "sent while you were working") {
+		t.Fatalf("step 1: the message is not last: %v", got)
+	}
+	step2 := append(append([]ai.ModelMessage{}, step1...), ai.UserMessage("c"))
+	out, _ = live.apply(step2)
+	got = steerTexts(out)
+	if len(out) != 5 || !strings.Contains(got[3], "no release this time") || !strings.Contains(got[4], `"c"`) {
+		t.Fatalf("step 2: the message moved: %v", got)
+	}
+
+	if ids := LiveSubagents(); len(ids) != 1 || ids[0] != "task-1" {
+		t.Fatalf("live: %v", ids)
+	}
+	if ControlSubagent("send", "nope", "x") {
+		t.Fatal("an unknown run was held")
+	}
+	if !ControlSubagent("stop", "task-1", "") || ctx.Err() == nil {
+		t.Fatal("stop did not cancel the run")
+	}
+	end()
+	if len(LiveSubagents()) != 0 {
+		t.Fatal("ended run still live")
+	}
+}

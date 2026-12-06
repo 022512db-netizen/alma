@@ -2262,6 +2262,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == turns.SubagentControlPath && s.fromNode(r) {
+		turns.ServeSubagentControl(w, r)
+		return
+	}
 	if s.taskMirror != nil && r.Method == http.MethodPost && r.URL.Path == tasks.MirrorPath && s.fromNode(r) {
 		s.taskMirror.ServeHTTP(w, r)
 		return

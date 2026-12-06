@@ -736,6 +736,7 @@ import {
     type BackgroundCompletion,
 } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord, listTasks as listTaskRecords } from './tools/taskManager';
+import { liveSubagentIds, sendToSubagent, stopSubagent, subagentState, useGoSubagentControl } from './tools/subagentControl';
 import { promoteForegroundTasks, setPendingSteerProbe } from './tools/foregroundTaskPromotion';
 import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../shared/lib/managedAgents';
@@ -3678,6 +3679,8 @@ const GO_TASKS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TASKS_URL) || '';
 const GO_TASKS_STORE = process.env.ALMA_GO_TASKS_STORE === '1';
 delete process.env.ALMA_GO_TASKS_URL;
 delete process.env.ALMA_GO_TASKS_STORE;
+// `alma subagent send/stop` reach the loops Go drives (subagent_control.go).
+if (GO_SUBAGENT_URL || GO_TASKS_URL) useGoSubagentControl(GO_SUBAGENT_URL || GO_TASKS_URL, GO_BRIDGE_SECRET);
 if (GO_TASKS_URL) startGoTasksMirror(body => goBridgePost(GO_TASKS_URL, '/__alma_go/tasks/mirror', body), { store: GO_TASKS_STORE });
 // go-bridge(tool-analysis): the turns' auto tool selection runs in Go.
 const GO_TOOL_ANALYSIS_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_TOOL_ANALYSIS_URL) || '';
@@ -8731,6 +8734,10 @@ export class APIServer {
         this.app.get('/api/agents', this.getAgents.bind(this));
         this.app.get('/api/agents/tasks/:taskId', this.getAgentTaskDetail.bind(this));
         this.app.post('/api/agents/tasks/:taskId/resume', this.resumeAgentTask.bind(this));
+        // `alma subagent <list|send|stop>` (subagentControl.ts)
+        this.app.get('/api/subagents', this.listSubagents.bind(this));
+        this.app.post('/api/subagents/:taskId/send', express.json(), this.sendSubagent.bind(this));
+        this.app.post('/api/subagents/:taskId/stop', this.stopSubagentRoute.bind(this));
 
         // Prompt Apps routes
         this.app.get('/api/prompt-apps', this.getPromptApps.bind(this));
@@ -35511,6 +35518,50 @@ ${memoryList}`;
             return res.json({ task: outcome.task });
         }
         return res.status(outcome.status).json({ error: outcome.error });
+    }
+
+    /** Every subagent task with its real state, newest first (Discord: SongRenShuo). */
+    private async listSubagents(_req: express.Request, res: express.Response) {
+        const live = await liveSubagentIds();
+        const { isAgentRunning } = await import('./tools/agentExecutor');
+        for (const t of listTaskRecords()) if (isAgentRunning(t.id)) live.add(t.id);
+        const rows = listTaskRecords()
+            .map(t => ({
+                id: t.id,
+                description: t.description,
+                subagentType: t.subagentType,
+                agentName: t.agentProfileName,
+                state: subagentState(t, live),
+                runInBackground: !!t.runInBackground,
+                parentThreadId: t.parentThreadId,
+                createdAt: t.createdAt,
+                updatedAt: t.updatedAt,
+                error: t.result && !t.result.success ? t.result.error : undefined,
+            }))
+            .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+        res.json({ subagents: rows });
+    }
+
+    private async sendSubagent(req: express.Request, res: express.Response) {
+        const id = String(req.params.taskId);
+        const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+        if (!text) return res.status(400).json({ error: 'text is required' });
+        if (!getTaskRecord(id)) return res.status(404).json({ error: `No subagent ${id}` });
+        const out = await sendToSubagent(id, text);
+        if (out.ok) return res.json({ ok: true, delivered: 'before its next step' });
+        if (out.reason === 'acp')
+            return res.status(409).json({
+                error: `Subagent ${id} runs in a coding-agent CLI (Claude Code / ACP), which takes no messages mid-run. Stop it (alma subagent stop ${id}) and resume it with the new instructions (Task with resume).`,
+            });
+        return res.status(409).json({ error: `Subagent ${id} is not running. Continue it with the Task tool's resume and the new instructions.` });
+    }
+
+    private async stopSubagentRoute(req: express.Request, res: express.Response) {
+        const id = String(req.params.taskId);
+        if (!getTaskRecord(id)) return res.status(404).json({ error: `No subagent ${id}` });
+        const out = await stopSubagent(id);
+        if (out.ok) return res.json({ ok: true });
+        return res.status(409).json({ error: `Subagent ${id} is not running.` });
     }
 
     /** The thread's subagents the restart cut off (stamped with taskManager's restart marker), not yet continued. */

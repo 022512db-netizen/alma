@@ -961,6 +961,9 @@ Usage:
   alma video analyze <path> [prompt]   Describe a video with a vision model
   alma tts [auto|provider|voice|setup] Read-aloud settings (see: alma tts)
   alma tasks <list|add|update|show|done|delete>   This thread's task list
+  alma subagent list [--all] [--json]  Subagents (Task tool runs) and whether each is really running
+  alma subagent send <id> "<message>"  Tell a running subagent something; it reads it before its next step
+  alma subagent stop <id>              Stop a running subagent (resume continues it later)
   alma rearview <list|show|last|stats|filter|diff|freeze> [--json]   Turn waypoints (alias: rv)
   alma iab <subcommand>                Drive Alma's in-app browser (see: alma iab help)
   alma terminal <exec|read|write|list|create|kill>   The terminal panel's sessions (alias: term)
@@ -3886,6 +3889,68 @@ Environment:
 
     // ── Workspace ───────────────────────────────────────────
     // ── Plan Weave (file-backed task-graph plans) ────────────
+    // ── subagent ── the Task tool's runs: tell one something mid-run, stop one,
+    // and see which are really running (Discord: SongRenShuo).
+    if (cmd === 'subagent' || cmd === 'subagents') {
+        const sub = args[1] || 'list';
+        const post = async (path, body) => {
+            let resp;
+            try {
+                resp = await fetch(`${BASE_URL}${path}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body || {}),
+                });
+            } catch (err) {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            }
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                console.error(`Error: ${data.error || `HTTP ${resp.status}`}`);
+                process.exit(1);
+            }
+            return data;
+        };
+        if (sub === 'list' || sub === 'ls') {
+            const { subagents = [] } = await api('GET', '/api/subagents');
+            const all = args.includes('--all');
+            const thread = process.env.ALMA_THREAD_ID;
+            let rows = subagents;
+            if (!all && thread) rows = rows.filter(r => r.parentThreadId === thread || r.state === 'running');
+            if (!all) rows = rows.filter((r, i) => r.state === 'running' || i < 20);
+            if (args.includes('--json')) return prettyPrint(rows);
+            if (!rows.length) return console.log('No subagents');
+            for (const r of rows) {
+                const who = r.agentName || r.subagentType || '';
+                console.log(`${r.id}  ${r.state.padEnd(10)}  ${who ? `[${who}] ` : ''}${r.description || ''}${r.error && r.state !== 'running' ? `  (${r.error})` : ''}`);
+            }
+            const n = subagents.filter(r => r.state === 'running').length;
+            console.log(`\n${n} running. terminated = cut off (app restart or crash); continue one with the Task tool's resume.`);
+            return;
+        }
+        const id = args[2];
+        if (sub === 'send') {
+            const text = args.slice(3).join(' ').trim();
+            if (!id || !text) {
+                console.error('Usage: alma subagent send <id> "<message>"');
+                process.exit(1);
+            }
+            await post(`/api/subagents/${encodeURIComponent(id)}/send`, { text });
+            return console.log(`Sent to ${id}: it reads it before its next step.`);
+        }
+        if (sub === 'stop') {
+            if (!id) {
+                console.error('Usage: alma subagent stop <id>');
+                process.exit(1);
+            }
+            await post(`/api/subagents/${encodeURIComponent(id)}/stop`);
+            return console.log(`Stopped ${id}. Resume it with the Task tool's resume.`);
+        }
+        console.error('Usage: alma subagent <list|send|stop> (see: alma subagent --help)');
+        process.exit(1);
+    }
+
     if (cmd === 'loop') {
         const flag = name => {
             const i = args.indexOf(name);

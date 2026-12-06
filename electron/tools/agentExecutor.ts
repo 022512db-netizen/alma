@@ -1,3 +1,4 @@
+import { applySubagentSteers, beginSubagentRun, setSubagentRunMode } from './subagentControl';
 import {
     streamText,
     stepCountIs,
@@ -1681,6 +1682,24 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
+    // Held while it runs, so `alma subagent send/stop` reach it (subagentControl.ts).
+    const live = beginSubagentRun(task.id, options?.abortSignal);
+    try {
+        return await executeAgentRun(task, model, { ...options, abortSignal: live.signal });
+    } finally {
+        live.end();
+    }
+}
+
+async function executeAgentRun(
+    task: TaskRecord,
+    model: LanguageModel,
+    options: SubagentExecutionOptions
+): Promise<{
+    success: boolean;
+    result: string;
+    error?: string;
+}> {
     const { onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
     const maxSteps = options?.maxSteps ?? resolveSubagentMaxSteps(task);
     // 倒后镜: every subagent execution is its own trail line.
@@ -1691,6 +1710,7 @@ export async function executeAgent(
     // model in settings but still execute through Claude Code/ACP and ignore it.
     const runACP = async (provider: Provider, modelId: string) => {
         console.log(`[Agent] Using ACP provider for ${task.subagentType} task: ${task.id} -> ${provider.name} (${modelId})`);
+        setSubagentRunMode(task.id, 'acp'); // its CLI takes no messages mid-run
 
         const savedContext = toolHooksContext.getContext();
         toolHooksContext.setContext({
@@ -1979,6 +1999,7 @@ export async function executeAgent(
             const hooksCtx = toolHooksContext.getContext();
             const native = goSubagentNativeTools({ threadId: hooksCtx?.threadId ?? '', source: hooksCtx?.source });
             console.info(`[Subagent ${task.id}] runs in Go`);
+            setSubagentRunMode(task.id, 'go');
             const run = await runSubagentInGo(
                 {
                     runId: task.id,
@@ -2048,6 +2069,7 @@ export async function executeAgent(
             );
             if ('fallback' in run) {
                 console.info(`[Subagent ${task.id}] runs in Node: ${run.fallback}`);
+                setSubagentRunMode(task.id, 'node');
                 return null;
             }
             const end = run.end;
@@ -2083,7 +2105,11 @@ export async function executeAgent(
                 // numbers) instead of bouncing the validation error back to the model.
                 repairToolCall,
                 stopWhen: stepCountIs(maxSteps),
-                prepareStep: async (stepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
+                prepareStep: async (rawStepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
+                    // What `alma subagent send` sent, in place before this step.
+                    const steeredMessages = applySubagentSteers(task.id, rawStepArgs.messages);
+                    const steered = steeredMessages !== rawStepArgs.messages;
+                    const stepArgs = steered ? { ...rawStepArgs, messages: steeredMessages } : rawStepArgs;
                     const compacted = compactionStep ? await compactionStep(stepArgs) : undefined;
                     const baseMessages = compacted ?? stepArgs.messages;
                     // MCP / ChromeRelay tool images bypass the per-tool vision gates.
@@ -2092,7 +2118,7 @@ export async function executeAgent(
                         statelessResponseProviderKeys.length > 0 ? stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) : messages;
                     const reportStep = budgetStep(stepArgs.stepNumber, maxSteps, stepMessages);
                     if (reportStep) return reportStep;
-                    return statelessResponseProviderKeys.length > 0 || compacted || messages !== baseMessages ? { messages: stepMessages } : {};
+                    return statelessResponseProviderKeys.length > 0 || compacted || steered || messages !== baseMessages ? { messages: stepMessages } : {};
                 },
                 abortSignal,
                 onStepEnd: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
