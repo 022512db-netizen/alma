@@ -320,10 +320,16 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
             }
         }
 
-        // Where the finger takes hold: a strip at the edge over the rail.
+        // Where the finger takes hold: a strip at the edge over the rail,
+        // well past its first and last ticks (a hold there picks the end
+        // one), as on iOS. It used to reach 18dp past them, so a thumb a
+        // little below the last tick scrolled the conversation instead
+        // (Discord: Been). The scroll-to-end arrow is over it, and keeps
+        // its own taps.
         val touchW = with(density) { TouchWidth.toPx() }
-        val touchH = span + with(density) { 36.dp.toPx() }
-        val touchTop = railTop - with(density) { 18.dp.toPx() }
+        val touchTop = max(railTop - with(density) { 44.dp.toPx() }, 0f)
+        val touchBottom = max(min(railTop + span + with(density) { 44.dp.toPx() }, h), touchTop + span)
+        val touchH = max(touchBottom - touchTop, 0f)
         val now = current ?: (n - 1)
         fun follow(at: Float) {
             fingerY = at
