@@ -855,7 +855,14 @@ func (a *App) chLoadModels(st *chState) {
 
 // chFetchModels loads the ready providers' models off the UI thread and
 // hands them to done on it.
-func (a *App) chFetchModels(done func([]chModelOpt)) {
+func (a *App) chFetchModels(done func([]chModelOpt)) { a.chFetchModelsFor(false, done) }
+
+// chFetchAgentModels is chFetchModels with the enabled ACP providers' models
+// too: an agent whose preferred model is one runs as that ACP agent
+// (agentExecutor's resolveExplicitACPModel; Discord: tangcuyu).
+func (a *App) chFetchAgentModels(done func([]chModelOpt)) { a.chFetchModelsFor(true, done) }
+
+func (a *App) chFetchModelsFor(withACP bool, done func([]chModelOpt)) {
 	client := a.client
 	go func() {
 		provs, err := client.CHProviders(a.ctx)
@@ -865,7 +872,7 @@ func (a *App) chFetchModels(done func([]chModelOpt)) {
 		}
 		var opts []chModelOpt
 		for _, pr := range provs {
-			if !pr.Enabled || !pr.Ready() {
+			if !pr.Enabled || !(pr.Ready() || withACP && pr.Type == "acp") {
 				continue
 			}
 			models, err := client.CHProviderModels(a.ctx, pr.ID)

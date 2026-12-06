@@ -477,7 +477,7 @@ func (a *App) agLoadModels(st *agState) {
 		return
 	}
 	st.modelsAsked, st.loading = true, true
-	a.chFetchModels(func(opts []chModelOpt) { st.models, st.loading = opts, false })
+	a.chFetchAgentModels(func(opts []chModelOpt) { st.models, st.loading = opts, false })
 }
 
 // agModelSelector is AgentModelSelector: the composer's model combobox

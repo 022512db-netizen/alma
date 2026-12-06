@@ -32,6 +32,7 @@ import {
     getSystemPromptForSubagent,
     getToolsForSubagent,
     resolveCoderExecutionStrategy,
+    resolveExplicitACPModel,
     resolvePreferredBuiltinModel,
     resolveSubagentServiceTierHeader,
     SUBAGENT_TOOL_SETS,
@@ -140,6 +141,8 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     // runs the built-in strategy (its fallback warning the first note);
     // Claude Code and an ACP provider stay executeAgent's.
     const notes: string[] = [];
+    // A preferred model on an ACP provider runs as that agent: executeAgent's.
+    if (resolveExplicitACPModel(task)) return { fallback: true };
     if (task.subagentType === 'coder' && !task.model?.trim()) {
         const strategy = await resolveCoderExecutionStrategy(task);
         if (strategy.kind !== 'builtin') return { fallback: true };

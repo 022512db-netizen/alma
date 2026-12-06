@@ -10,5 +10,5 @@ func (a *App) fxAgentsModelsRefetch() {
 	if st == nil || !st.modelsAsked || st.loading || a.client == nil {
 		return
 	}
-	a.chFetchModels(func(opts []chModelOpt) { st.models = opts })
+	a.chFetchAgentModels(func(opts []chModelOpt) { st.models = opts })
 }

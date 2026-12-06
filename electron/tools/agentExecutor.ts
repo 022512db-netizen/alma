@@ -73,6 +73,7 @@ function resolveLocalAgentCwd(workspacePath: string | undefined): string {
 }
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings, resolveSubagentMaxSteps } from './managedAgents';
 import { parseModelString } from '../model-utils';
+import { explicitACPModel } from './explicit-acp-model';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
 import { currentLlmSession, subagentSessionId, withSessionHeader } from '../llm-session';
@@ -178,6 +179,11 @@ function extractPreferredModelId(task: TaskRecord): string | undefined {
 
 function getPreferredACPModelId(provider: Provider, task: TaskRecord): string {
     return extractPreferredModelId(task) || provider.models?.[0] || provider.availableModels?.[0]?.id || 'default';
+}
+
+/** The task's explicit model when it is on an enabled ACP provider: that agent takes the whole task. */
+export function resolveExplicitACPModel(task: Pick<TaskRecord, 'model'>): { provider: Provider; modelId: string } | null {
+    return explicitACPModel(task.model, id => databaseService.getProviderByIdFromDatabaseOnly(id));
 }
 
 /** `note` takes the task-log lines (go-task-run.ts defers them until the run starts). */
@@ -1683,6 +1689,36 @@ export async function executeAgent(
     // An explicit Task/managed-agent model must win over the global coder backend
     // selection. Otherwise Developer-style managed agents can save a preferred
     // model in settings but still execute through Claude Code/ACP and ignore it.
+    const runACP = async (provider: Provider, modelId: string) => {
+        console.log(`[Agent] Using ACP provider for ${task.subagentType} task: ${task.id} -> ${provider.name} (${modelId})`);
+
+        const savedContext = toolHooksContext.getContext();
+        toolHooksContext.setContext({
+            threadId: threadId ?? savedContext?.threadId ?? '',
+            messageId: parentMessageId ?? savedContext?.messageId ?? '',
+            sessionId: `subagent:${task.id}`,
+            source: savedContext?.source,
+            visionInput: await resolveSubagentVisionInput(`${provider.id}:${modelId}`, savedContext?.visionInput),
+        });
+
+        try {
+            return await executeWithACPProvider(task, provider, modelId, options);
+        } finally {
+            if (savedContext) {
+                toolHooksContext.setContext(savedContext);
+            } else {
+                toolHooksContext.clearContext();
+            }
+        }
+    };
+
+    // A preferred model on an ACP provider is that agent doing the whole
+    // task, whatever the subagent type (Discord: tangcuyu).
+    const explicitACP = resolveExplicitACPModel(task);
+    if (explicitACP) {
+        return runACP(explicitACP.provider, explicitACP.modelId);
+    }
+
     if (task.subagentType === 'coder' && !task.model?.trim()) {
         const strategy = await resolveCoderExecutionStrategy(task);
         if (strategy.warning) {
@@ -1690,26 +1726,7 @@ export async function executeAgent(
         }
 
         if (strategy.kind === 'acp') {
-            console.log(`[Agent] Using ACP provider for coder task: ${task.id} -> ${strategy.provider.name} (${strategy.modelId})`);
-
-            const savedContext = toolHooksContext.getContext();
-            toolHooksContext.setContext({
-                threadId: threadId ?? savedContext?.threadId ?? '',
-                messageId: parentMessageId ?? savedContext?.messageId ?? '',
-                sessionId: `subagent:${task.id}`,
-                source: savedContext?.source,
-                visionInput: await resolveSubagentVisionInput(`${strategy.provider.id}:${strategy.modelId}`, savedContext?.visionInput),
-            });
-
-            try {
-                return await executeWithACPProvider(task, strategy.provider, strategy.modelId, options);
-            } finally {
-                if (savedContext) {
-                    toolHooksContext.setContext(savedContext);
-                } else {
-                    toolHooksContext.clearContext();
-                }
-            }
+            return runACP(strategy.provider, strategy.modelId);
         }
 
         if (strategy.kind === 'claude-code') {

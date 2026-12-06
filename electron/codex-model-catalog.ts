@@ -9,7 +9,7 @@ import path from 'node:path';
  * not run yet had no recorded Fast and /fast refused it (Discord: Sloan). The
  * catalog lists every model's speed tiers up front.
  */
-export function codexCatalogPath(env: NodeJS.ProcessEnv = process.env): string {
+export function codexCatalogPath(env: { CODEX_HOME?: string } = process.env): string {
     const home = env.CODEX_HOME?.trim();
     return path.join(home || path.join(os.homedir(), '.codex'), 'models_cache.json');
 }
