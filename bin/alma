@@ -6186,7 +6186,13 @@ Environment:
             const ws = (o.workspaces ?? []).find(w => w.chats.some(c => c.pane_id === pane));
             const chat = ws?.chats.find(c => c.pane_id === pane);
             if (!ws || !chat) {
-                console.error(`Error: no herdr chat ${pane}; run \`alma herdr chats\`${computer ? ` --computer ${computer.id}` : ''} (not_found)`);
+                // Closed, or an id from another computer: say so plainly, so the
+                // caller tells the user the chat is gone instead of handing them a bare id.
+                const where = computer ? ` on "${computer.label}"` : ' on this computer';
+                const other = computer ? '' : ' (or the id is from another computer: add --computer <name>)';
+                console.error(
+                    `Error: no herdr chat ${pane}${where}: it was closed${other}, so it has no card to show. Tell the user in words that this chat is closed, not its pane id; \`alma herdr chats\`${computer ? ` --computer ${computer.id}` : ''} lists the chats that are open (not_found)`
+                );
                 process.exit(1);
             }
             if (!chat.agent) {

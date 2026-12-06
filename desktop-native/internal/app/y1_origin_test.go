@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 // Cases from origin src/lib/toolOutputMarkers.test.ts.
@@ -102,5 +103,43 @@ func TestY1HerdrChatShown(t *testing.T) {
 	m.Message.Parts = []api.Part{{Type: "tool-Bash", Output: out}}
 	if got = n3aHerdrChats(m); len(got) != 1 || got[0].shown || got[0].reused {
 		t.Errorf("started %+v", got)
+	}
+}
+
+// A followed chat's follow-up posts its report into the main conversation as
+// text, the chat named only in its metadata: the report still carries that
+// chat's card, once, after the cards its own tool calls printed (2026-12-06:
+// every reply about a herdr chat carries the chat's card).
+func TestY1HerdrReportCarriesItsChatCard(t *testing.T) {
+	mk := func(meta string, parts ...api.Part) *api.Message {
+		m := &api.Message{}
+		if err := json.Unmarshal([]byte(meta), &m.Metadata); err != nil {
+			t.Fatal(err)
+		}
+		m.Message.Parts = parts
+		return m
+	}
+	got := n3aMessageChats(mk(`{"personal":{"type":"message","status":"done","runId":"r1","kind":"dispatch","herdrPaneId":"w2:p9","herdrWorkspaceId":"w2"}}`))
+	if len(got) != 1 || got[0].paneID != "w2:p9" || got[0].workspaceID != "w2" || !got[0].shown || got[0].workspace != "" {
+		t.Fatalf("report %+v", got)
+	}
+	out, _ := json.Marshal("✅ Herdr chat: w2:p9 [claude] in \"alma\"\n✅ Herdr chat: w3:p1 [codex] in \"blog\"")
+	got = n3aMessageChats(mk(`{"personal":{"type":"message","herdrPaneId":"w2:p9"}}`, api.Part{Type: "tool-Bash", Output: out}))
+	if len(got) != 2 || got[0].workspace != "alma" || got[1].paneID != "w3:p1" {
+		t.Fatalf("printed and reported once each %+v", got)
+	}
+	if got = n3aMessageChats(mk(`{"personal":{"type":"approval","herdrPaneId":"w2:p9"}}`)); len(got) != 0 {
+		t.Fatalf("approval %+v", got)
+	}
+	if got = n3aMessageChats(mk(`{"personal":{"type":"message","runId":"r1"}}`)); len(got) != 0 {
+		t.Fatalf("no chat %+v", got)
+	}
+	// Matched to the live pane by workspace id, labelled from herdr.
+	snap := herdr.Snapshot{Workspaces: []herdr.Workspace{{ID: "w2", Label: "alma"}}, Panes: []herdr.Pane{{ID: "w2:p9", WorkspaceID: "w2"}}}
+	if !n3aHoldsChat(snap, n3aHerdrChat{paneID: "w2:p9", workspaceID: "w2"}) || n3aHoldsChat(snap, n3aHerdrChat{paneID: "w2:p9", workspaceID: "w7"}) {
+		t.Fatal("holds by workspace id")
+	}
+	if n3aWorkspaceOf(snap, "w2").Label != "alma" {
+		t.Fatal("label")
 	}
 }

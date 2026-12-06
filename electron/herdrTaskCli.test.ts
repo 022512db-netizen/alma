@@ -144,7 +144,7 @@ describe('alma herdr card prints the card line of a busy chat', () => {
         const { stdout } = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', 'w2:p7J'], { env: env() });
         expect(stdout.split('\n')[0]).toBe('✅ Herdr chat: w2:p7J [claude] in "alma" — Fix login timeout');
         await expect(run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', '--pane', 'w5:p1'], { env: env() })).rejects.toMatchObject({
-            stderr: expect.stringContaining('no herdr chat w5:p1'),
+            stderr: expect.stringMatching(/no herdr chat w5:p1 on this computer: it was closed.*Tell the user in words that this chat is closed.*\(not_found\)/),
         });
         await expect(run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', '--pane', 'w2:p9'], { env: env() })).rejects.toMatchObject({
             stderr: expect.stringContaining('no_agent'),

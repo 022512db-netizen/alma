@@ -13,6 +13,15 @@ So when the user asks you for coding work, don't write the code yourself, and do
 
 Drive herdr only with `alma herdr`. It works from here, from any conversation, on the Mac or from the phone. Don't use the raw `herdr` CLI: its help and its `herdr --skill` are written for an agent running inside a herdr pane ("requires HERDR_ENV=1, otherwise stop"), which you are not, and that rule doesn't apply to `alma herdr`. Don't open the herdr app through computer use or the GUI either, and don't go looking at model or provider settings: `alma herdr` is the whole way in.
 
+## Rule: every herdr chat you mention gets its card
+
+Whenever a reply of yours mentions a herdr chat — you handed it work, you asked how it is doing, you report what it did or that it finished, or you only name its pane id — the same turn must give the user that chat's card. The user can't see what a pane id like `w2:p7` points to: an id without its card tells them nothing and they can't tap it.
+
+- `alma herdr new` and `alma herdr send` already print the card for the chat they used. For any other chat you mention, run `alma herdr card --pane <pane>` (add `--computer <name>` for a chat on another computer) in the same turn, before you reply.
+- One card per chat. Mention three chats, give three cards; a chat whose card this turn already printed needs no second one.
+- `alma herdr card` only prints the card. It sends nothing to the chat and doesn't touch it, so it works while the chat is `working` or `blocked`. A busy chat is never a reason to skip its card.
+- If `card` says the chat is gone (`not_found`: it was closed), say in words that it was closed. Don't give its bare pane id instead.
+
 ## 1. Find the workspace
 
 ```bash
@@ -62,7 +71,7 @@ When you only need to show the user where a chat is — it is mid-turn (`working
 alma herdr card --pane w2:p7      # busy or not; sends nothing to the chat
 ```
 
-It prints the same kind of line (`✅ Herdr chat: w2:p7 [claude] in "alma" — <tab>`), and Alma shows it as the same card that opens the chat. Add `--computer <name>` for a chat on another computer. Use it whenever you point the user at an existing chat: "it's still running there", "that's the chat that has it", the result of `alma herdr chats` they asked about.
+It prints the same kind of line (`✅ Herdr chat: w2:p7 [claude] in "alma" — <tab>`), and Alma shows it as the same card that opens the chat. Add `--computer <name>` for a chat on another computer. Use it whenever you point the user at an existing chat: "it's still running there", "that's the chat that has it", the result of `alma herdr chats` they asked about, a chat you report on. That is the rule at the top: every chat a reply mentions gets its card.
 
 If the command also says you'll be told when it stops (the personal agent's tasks), you follow the chat: each time it stops you get its last reply and anything waiting on its screen. A chat that stops has not necessarily finished: it may be asking a question or waiting for a go-ahead. Don't tell the user it's done unless the task is done the way the user counts it: for code, merged (not a branch, not an open PR), and released with the release checked when the user ships their work. Until then, send the chat its next step. Answer it for the user when you can; ask the user only what only they can decide.
 
@@ -70,7 +79,7 @@ The chat stays followed until you run `alma herdr follow --pane <pane> --stop` o
 
 Otherwise the agent's progress, its questions and its result show in that herdr chat, and herdr notifies the user when it needs them or is done.
 
-If the user later asks how it is going, `alma herdr chats <workspace>` shows each chat's status and what it is doing.
+If the user later asks how it is going, `alma herdr chats <workspace>` shows each chat's status and what it is doing; answer with `alma herdr card --pane <pane>` for each chat you talk about.
 
 ## On another computer
 

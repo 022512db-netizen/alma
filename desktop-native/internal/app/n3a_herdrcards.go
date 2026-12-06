@@ -26,6 +26,10 @@ type n3aHerdrChat struct {
 	// computer is the remembered computer the chat was opened on
 	// (`alma herdr --computer`): its host id, "" for the turn's own.
 	computer string
+	// workspaceID: the chat's workspace by id, when it comes from a
+	// report's metadata (n3aNoticeChat) rather than a printed line, which
+	// names the workspace by label.
+	workspaceID string
 }
 
 // n3aHerdrLine is the fixed line `alma herdr new|send` prints, and
@@ -86,6 +90,35 @@ func n3aHerdrChats(m *api.Message) []n3aHerdrChat {
 	return out
 }
 
+// n3aNoticeChat is the herdr chat a personal-agent report is about: the
+// follow-up on a chat Alma follows posts its report into the main
+// conversation as text, with no tool call of its own there, so no card line
+// to read; its metadata names the chat (herdrPaneId). Every report about a
+// chat carries that chat's card, as every reply that mentions one does
+// (the herdr skill's rule); the phone's session chip opens the same chat.
+func n3aNoticeChat(m *api.Message) (n3aHerdrChat, bool) {
+	var meta api.D6NoticeMeta
+	if !m.Metadata.Get("personal", &meta) || meta.HerdrPaneID == "" || meta.Type == "approval" {
+		return n3aHerdrChat{}, false
+	}
+	return n3aHerdrChat{paneID: meta.HerdrPaneID, workspaceID: meta.HerdrWorkspaceID, reused: true, shown: true}, true
+}
+
+// n3aMessageChats: the chats the turn's tool calls printed, then the one a
+// report is about, each once.
+func n3aMessageChats(m *api.Message) []n3aHerdrChat {
+	chats := n3aHerdrChats(m)
+	if nc, ok := n3aNoticeChat(m); ok {
+		for _, ch := range chats {
+			if ch.paneID == nc.paneID && ch.computer == "" {
+				return chats
+			}
+		}
+		chats = append(chats, nc)
+	}
+	return chats
+}
+
 // n3aHerdrDot is STATUS_DOT: amber-500, blue-500, emerald-500.
 // z6: Tailwind v4 amber/blue/emerald-500 (the v3 hexes were here).
 var n3aHerdrDot = map[herdr.AgentStatus]string{"blocked": "#fe9a00", "working": "#2b7fff", "done": "#00bc7d"}
@@ -98,7 +131,7 @@ func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 	if m.Role() != "assistant" {
 		return
 	}
-	chats := n3aHerdrChats(m)
+	chats := n3aMessageChats(m)
 	if len(chats) == 0 {
 		return
 	}
@@ -202,14 +235,25 @@ func n3aHoldsChat(snap herdr.Snapshot, ch n3aHerdrChat) bool {
 		if pn.ID != ch.paneID {
 			continue
 		}
-		for _, ws := range snap.Workspaces {
-			if ws.Has(pn.WorkspaceID) {
-				return ch.workspace == "" || ws.Label == ch.workspace
-			}
+		if ch.workspaceID != "" {
+			return pn.WorkspaceID == ch.workspaceID || n3aWorkspaceOf(snap, pn.WorkspaceID).Has(ch.workspaceID)
+		}
+		if ws := n3aWorkspaceOf(snap, pn.WorkspaceID); ws.ID != "" {
+			return ch.workspace == "" || ws.Label == ch.workspace
 		}
 		return true
 	}
 	return false
+}
+
+// n3aWorkspaceOf is the workspace a pane's tab shows under (zero when none).
+func n3aWorkspaceOf(snap herdr.Snapshot, id string) herdr.Workspace {
+	for _, ws := range snap.Workspaces {
+		if ws.Has(id) {
+			return ws
+		}
+	}
+	return herdr.Workspace{}
 }
 
 // n3aChatGone: the computer's herdr is up and its live snapshot doesn't
@@ -241,6 +285,9 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 		if pane.Agent != "" {
 			agent = pane.Agent
 		}
+	}
+	if ch.workspace == "" && pane != nil && st != nil { // a report's chat: named by id, labelled from herdr
+		ch.workspace = n3aWorkspaceOf(st.Snapshot, pane.WorkspaceID).Label
 	}
 	title := n3aHerdrTitle(pane, ch.agent, status, gone)
 	kind := i18n.T("chat.herdrChat.started", "Started")
@@ -278,7 +325,11 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 			tt := ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).TextAlign(ui.Start)
 			szTitleTip(c, p, tt, title) // z6: title=, the system tooltip
 			ui.Row(c).Margin(1.625, 0, 0, 0).Gap(4.875).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c, kind+" · "+ch.workspace).FontSize(11).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Shrink(1).MinWidth(0)
+				sub := kind
+				if ch.workspace != "" {
+					sub += " · " + ch.workspace
+				}
+				ui.Text(c, sub).FontSize(11).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Shrink(1).MinWidth(0)
 				if statusText != "" {
 					ui.Row(c).Shrink(0).Gap(3.25).AlignItems(ui.Center).Children(func() {
 						if hex, ok := n3aHerdrDot[status]; ok {

@@ -493,6 +493,20 @@ func TestMainThreadTextSendsToRuns(t *testing.T) {
 	}
 }
 
+// Every herdr chat a main-conversation reply mentions gets its card, busy or
+// not (TS: personalAgent.test.ts 'gives every herdr chat it mentions a card').
+func TestMainThreadTextCardsEveryHerdrChat(t *testing.T) {
+	got := MainThreadContextText(nil, true)
+	for _, want := range []string{"gets its card in that same turn, one per chat", "run `alma herdr card --pane <pane>`", "run it even while the chat is busy"} {
+		if !strings.Contains(got, want) {
+			t.Fatal(want)
+		}
+	}
+	if strings.Contains(MainThreadContextText(nil, false), "alma herdr card") {
+		t.Fatal("no herdr, no card rule")
+	}
+}
+
 // Every stop of one herdr follow is looked at in one thread, in the project the
 // follow named; another pane, or a later follow, gets its own (Discord: lioders).
 func TestHerdrStoppedKeepsOneThreadPerFollow(t *testing.T) {

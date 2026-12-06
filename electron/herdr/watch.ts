@@ -493,6 +493,8 @@ export function stopBrief(stop: HerdrTaskStop): string {
         `3. It stopped to ask something or wait for a go-ahead ("should I…?", "which one?", a permission prompt, a plan to approve). Answer it yourself, the way the user would, from the task, the conversation and sensible defaults: pick the option that keeps the task moving toward done. Answer a choice on screen with \`alma herdr answer --pane ${pane} --option <n>\` (add \`--text "<words>"\` for a "Type something" row); answer a question in its reply with \`alma herdr send --pane ${pane} "<answer>"\`. Then reply exactly "(no output)".`,
         '4. It asks something only the user can decide: their taste or a real choice between outcomes, credentials or accounts, money, anything destructive or hard to undo (deleting data, force-pushing), or the task is ambiguous enough that guessing would waste the work. Merging, releasing and checking a release are not such questions when the user counts them as part of done. Then reply with the question to the user, short, in their language, with the options if there are any. That reply is texted to them.',
         '',
+        `A reply you text the user (1 or 4) is posted with this chat's card under it, which opens ${pane}: name the chat in words (what it worked on, its workspace), not by its pane id.`,
+        '',
         'Check before you act: `alma herdr chats` shows its status now; if it is already working again, someone moved it on, so reply "(no output)".'
     );
     if (idle)

@@ -95,6 +95,9 @@ describe('herdr task watches', () => {
         expect(brief).toContain('alma herdr send --pane w2:p9 "<the next step');
         expect(brief).toContain('alma herdr follow --pane w2:p9 --stop');
         expect(brief).toContain('Merging, releasing and checking a release are not such questions');
+        // The report reaches the user with the chat's card (notice metadata herdrPaneId), not a bare pane id.
+        expect(brief).toContain("is posted with this chat's card under it, which opens w2:p9");
+        expect(brief).toContain('not by its pane id');
     });
 
     it('knows a chat still waits on an answer to its question (AskUserQuestion, pi/omp ask)', () => {

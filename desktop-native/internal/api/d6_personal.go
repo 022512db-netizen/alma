@@ -109,6 +109,10 @@ type D6NoticeMeta struct {
 	ApprovalID string `json:"approvalId,omitempty"`
 	Category   string `json:"category,omitempty"`
 	Action     string `json:"action,omitempty"` // an approval's whole held call (y2, origin 6e14bf08)
+	// The herdr chat a report is about (a followed chat's follow-up): its card
+	// goes under the report (n3a_herdrcards.go), as the phone's session chip opens it.
+	HerdrPaneID      string `json:"herdrPaneId,omitempty"`
+	HerdrWorkspaceID string `json:"herdrWorkspaceId,omitempty"`
 }
 
 // PersonalOverview is overview().

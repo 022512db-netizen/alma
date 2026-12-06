@@ -105,6 +105,15 @@ describe('main conversation prompt', () => {
         }
     });
 
+    // 2026-12-06: a pane id alone told the user nothing; every chat a reply mentions gets its card.
+    it('gives every herdr chat it mentions a card, busy or not', () => {
+        const text = mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, [], { herdr: true });
+        expect(text).toContain('gets its card in that same turn, one per chat');
+        expect(text).toContain('run `alma herdr card --pane <pane>`');
+        expect(text).toContain('run it even while the chat is busy');
+        expect(mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, [], { herdr: false })).not.toContain('alma herdr card');
+    });
+
     it('does not route coding to herdr when herdr is not on this Mac', () => {
         const text = mainThreadContextText(DEFAULT_PERSONAL_SETTINGS, [], { herdr: false });
         expect(text).not.toMatch(/Coding work always goes to herdr/);
