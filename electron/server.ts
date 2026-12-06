@@ -600,7 +600,7 @@ import {
     messagesContainImages,
     stripImagesForNonVisionModel,
 } from './visionImagePolicy';
-import { offloadOldImages } from './imageOffload';
+import { imageOffloadAt, offloadOldImages } from './imageOffload';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager, captureNextAuthorizationUrl, setOAuthServerPort } from './mcp-oauth-service';
 
@@ -27911,9 +27911,12 @@ ${memoryList}`;
             modelMessages = await this.processFilePartsToText(modelMessages, {
                 pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
             });
-            // A long thread's oldest images go out as paths, 8 at a time (imageOffload.ts).
-            modelMessages = await offloadOldImages(modelMessages, (bytes, mediaType, filename) =>
-                materializeAttachment(this.attachmentsDir, bytes, filename, mediaType)
+            // A long thread's oldest images go out as paths, half the threshold at
+            // a time; Settings → Chat → Advanced sets the threshold (imageOffload.ts).
+            modelMessages = await offloadOldImages(
+                modelMessages,
+                (bytes, mediaType, filename) => materializeAttachment(this.attachmentsDir, bytes, filename, mediaType),
+                imageOffloadAt(parsedSettings?.chat?.imageOffloadAt)
             );
 
             // Vision fallback: if the main model can't see images but the user

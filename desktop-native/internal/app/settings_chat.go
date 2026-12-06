@@ -109,6 +109,7 @@ var chatAdvancedAnchors = map[string]bool{
 	"settings-chat-max-turn-cost":    true,
 	"settings-chat-acp-idle-timeout": true,
 	"settings-chat-acp-max-idle":     true,
+	"settings-chat-image-offload":    true,
 	"settings-chat-single-dollar":    true,
 	"settings-chat-infographic":      true,
 	"settings-chat-companion":        true,
@@ -279,6 +280,17 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 			ui.Box(c).Width(104).Children(func() {
 				if v, ok := g2NumberField(s, c, p, "acpMaxIdleSessions", int(chatNum(s, "chat.acpMaxIdleSessions", 4)), 1, 32); ok {
 					s.set("chat.acpMaxIdleSessions", float64(v))
+				}
+			})
+		}}))
+	// imageOffload.ts: at this many images the oldest half go as paths; 0 never (Discord: flydreamu2).
+	a2Mark(c, p, "settings-chat-image-offload", sRowOf(c.Key("image-offload"), p, sRowSpec{
+		title: T("settings.chat.imageOffloadAt", "Images kept in a request"), desc: T("settings.chat.imageOffloadDesc", ""),
+		reset: s.resetFor("chat.imageOffloadAt"),
+		control: func() {
+			ui.Box(c).Width(104).Children(func() {
+				if v, ok := g2NumberField(s, c, p, "imageOffloadAt", int(chatNum(s, "chat.imageOffloadAt", 16)), 0, 500); ok {
+					s.set("chat.imageOffloadAt", float64(v))
 				}
 			})
 		}}))

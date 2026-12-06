@@ -1575,6 +1575,8 @@
             "acpIdleTimeoutMinutes": "ACPエージェントのアイドル終了時間（分）",
             "acpIdleTimeoutDesc": "この時間アイドルのエージェントは終了します。次のメッセージでは、対応していれば元のセッションを再開します。",
             "acpMaxIdleSessions": "保持するアイドルACPエージェント数",
+            "imageOffloadAt": "リクエストに残す画像数",
+            "imageOffloadDesc": "リクエスト内の画像がこの数に達すると、古い半分をファイルパスとして送ります。0 = しない",
             "showTokenUsage": "トークン使用量を表示",
             "showTokenUsageDesc": "チャットインターフェースで各会話のトークン消費統計を表示",
             "streamingResponseDesc": "有効にすると、AIの応答がリアルタイムで表示されます。無効の場合は完全な応答を待ってから一度に表示します",

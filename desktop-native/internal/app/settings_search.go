@@ -256,6 +256,7 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-acp-idle-timeout", "settings.chat.acpIdleTimeoutMinutes", "ACP agent idle timeout (minutes)", "acp agent idle timeout reap reclaim session resume prompt cache claude codex 空闲 回收 超时 会话 缓存", ""},
 	{"chat", "settings-chat-companion", "settings.chat.companionEnabled", "Companion persona", "companion persona emotion fatigue selfie personality evolution soul plain assistant 拟人 陪伴 情绪 疲劳 自拍 性格 纯助手", ""},
 	{"chat", "settings-chat-acp-max-idle", "settings.chat.acpMaxIdleSessions", "Idle ACP agents kept", "acp agent idle processes cap limit kept warm 空闲 进程 上限 数量", ""},
+	{"chat", "settings-chat-image-offload", "settings.chat.imageOffloadAt", "Images kept in a request", "image images offload screenshots context cache relay limit threshold path 图片 截图 上下文 缓存 卸载 阈值 数量", ""},
 	{"chat", "settings-chat-compact-threshold", "settings.chat.autoCompact.threshold", "Compaction Threshold", "compact threshold context", ""},
 	{"chat", "settings-chat-compact-keep", "settings.chat.autoCompact.keepRecentMessages", "Keep Recent Turns", "compact keep recent turns", ""},
 	{"chat", "settings-chat-compact-model", "settings.chat.autoCompact.summaryModel", "Compaction model", "compact summary model", ""},

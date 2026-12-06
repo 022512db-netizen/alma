@@ -1613,6 +1613,8 @@
             "acpIdleTimeoutMinutes": "ACP 智能体空闲回收时间（分钟）",
             "acpIdleTimeoutDesc": "空闲超过这个时间的智能体进程会被结束；再发消息时，智能体支持的话会接回原会话。",
             "acpMaxIdleSessions": "保留的空闲 ACP 智能体数",
+            "imageOffloadAt": "请求中保留的图片数",
+            "imageOffloadDesc": "一次请求里的图片达到这个数，最早的一半改为以文件路径发送。0 = 从不",
             "showTokenUsage": "显示令牌使用情况",
             "showTokenUsageDesc": "在聊天界面中显示每次对话的令牌消耗统计",
             "streamingResponseDesc": "启用后，AI 回复将实时显示，否则等待完整回复后一次性显示",

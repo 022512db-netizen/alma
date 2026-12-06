@@ -13,10 +13,22 @@ import type { ModelMessage } from 'ai';
 export const IMAGE_OFFLOAD_AT = 16;
 export const IMAGE_OFFLOAD_BATCH = 8;
 
-/** How many of `total` images, oldest first, go out as a path instead. */
-export function offloadedImageCount(total: number): number {
-    if (total < IMAGE_OFFLOAD_AT) return 0;
-    return Math.floor((total - (IMAGE_OFFLOAD_AT - IMAGE_OFFLOAD_BATCH)) / IMAGE_OFFLOAD_BATCH) * IMAGE_OFFLOAD_BATCH;
+/**
+ * Settings → Chat → Advanced `chat.imageOffloadAt` (Discord: flydreamu2): the
+ * image count that starts offloading, half of it going each time; 0 keeps every
+ * image in the request. Unset or not a number: 16. Below 2: 2.
+ */
+export function imageOffloadAt(setting: unknown): number {
+    if (typeof setting !== 'number' || !Number.isFinite(setting)) return IMAGE_OFFLOAD_AT;
+    if (setting <= 0) return 0;
+    return Math.max(2, Math.floor(setting));
+}
+
+/** How many of `total` images, oldest first, go out as a path instead; `at` 0: none. */
+export function offloadedImageCount(total: number, at: number = IMAGE_OFFLOAD_AT): number {
+    if (at <= 0 || total < at) return 0;
+    const batch = Math.ceil(at / 2);
+    return Math.floor((total - (at - batch)) / batch) * batch;
 }
 
 type Block = Record<string, unknown> & { type?: unknown };
@@ -106,9 +118,14 @@ function imageArrays(messages: ModelMessage[]): Array<{ blocks: unknown[]; set: 
  * The request with its oldest images, `offloadedImageCount` of them, put back
  * as a text note naming where each one is. Returns the same array when none go.
  */
-export async function offloadOldImages(messages: ModelMessage[], save: SaveOffloadedImage): Promise<ModelMessage[]> {
+export async function offloadOldImages(
+    messages: ModelMessage[],
+    save: SaveOffloadedImage,
+    at: number = IMAGE_OFFLOAD_AT
+): Promise<ModelMessage[]> {
+    if (at <= 0) return messages;
     const total = imageArrays(messages).reduce((sum, a) => sum + a.blocks.filter(isImageBlock).length, 0);
-    let remaining = offloadedImageCount(total);
+    let remaining = offloadedImageCount(total, at);
     if (remaining === 0) return messages;
     const next = [...messages];
     for (const array of imageArrays(next)) {
@@ -126,6 +143,6 @@ export async function offloadOldImages(messages: ModelMessage[], save: SaveOfflo
         }
         if (changed) array.set(blocks);
     }
-    console.log(`[imageOffload] ${offloadedImageCount(total)} of ${total} images sent as paths`);
+    console.log(`[imageOffload] ${offloadedImageCount(total, at)} of ${total} images sent as paths`);
     return next;
 }

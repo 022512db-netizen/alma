@@ -1,6 +1,6 @@
 import type { ModelMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { offloadedImageCount, offloadOldImages } from './imageOffload';
+import { imageOffloadAt, offloadedImageCount, offloadOldImages } from './imageOffload';
 
 const png = (n: number) => Buffer.from(`image-${n}`).toString('base64');
 
@@ -44,11 +44,18 @@ function images(messages: ModelMessage[]): string[] {
 
 describe('offloadedImageCount', () => {
     it('keeps everything below 16, then drops 8 at a time', () => {
-        expect([0, 1, 15].map(offloadedImageCount)).toEqual([0, 0, 0]);
-        expect([16, 20, 23].map(offloadedImageCount)).toEqual([8, 8, 8]);
-        expect([24, 31, 32].map(offloadedImageCount)).toEqual([16, 16, 24]);
+        expect([0, 1, 15].map(n => offloadedImageCount(n))).toEqual([0, 0, 0]);
+        expect([16, 20, 23].map(n => offloadedImageCount(n))).toEqual([8, 8, 8]);
+        expect([24, 31, 32].map(n => offloadedImageCount(n))).toEqual([16, 16, 24]);
         // Never more than 15 live images, so a 20-image relay limit holds.
         for (let n = 0; n < 200; n++) expect(n - offloadedImageCount(n)).toBeLessThan(16);
+    });
+
+    it('takes the threshold from Settings: half of it goes at a time, 0 never', () => {
+        expect([0, 9, 10, 15, 20].map(n => offloadedImageCount(n, 10))).toEqual([0, 0, 5, 10, 15]);
+        expect([0, 16, 500].map(n => offloadedImageCount(n, 0))).toEqual([0, 0, 0]);
+        for (let n = 0; n < 200; n++) expect(n - offloadedImageCount(n, 40)).toBeLessThan(40);
+        expect([undefined, 'x', NaN, -3, 0, 1, 7.9, 40].map(imageOffloadAt)).toEqual([16, 16, 16, 0, 0, 2, 7, 40]);
     });
 });
 
@@ -56,6 +63,11 @@ describe('offloadOldImages', () => {
     it('leaves a request with fewer than 16 images as it is', async () => {
         const messages = Array.from({ length: 15 }, (_, i) => userImage(i));
         expect(await offloadOldImages(messages, save)).toBe(messages);
+    });
+
+    it('sends every image when the threshold is 0', async () => {
+        const messages = Array.from({ length: 40 }, (_, i) => userImage(i));
+        expect(await offloadOldImages(messages, save, 0)).toBe(messages);
     });
 
     it('puts the oldest 8 back as saved paths, user and tool images alike', async () => {
