@@ -22,10 +22,11 @@ final class ScreenLandscapeKeyboardUITests: XCTestCase {
         sleep(2)
         // Sideways, the full page hides its keys: the top bar's keyboard
         // button brings them back.
-        let keys = app.buttons["Show keys"].firstMatch
-        if keys.waitForExistence(timeout: 3) {
+        let keys = ScreenFill.barButton(app, "Show keys", timeout: 3)
+        if keys.exists {
             keys.tap()
             sleep(2)
+            ScreenFill.hideBar(app)
             XCTAssertEqual(app.state, .runningForeground, "the app went down showing the keys sideways")
             add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
         }
@@ -50,11 +51,12 @@ final class ScreenLandscapeKeyboardUITests: XCTestCase {
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
     }
 
-    /// Sideways with the keys shown, the full page's picture fills what the
-    /// bars leave, from the top bar's bottom edge to the keys bar's top:
-    /// edge to edge one way, the black even the other (an iPhone Duo showed
-    /// 70pt of black on top and the picture's bottom under opaque keys, and
-    /// later a picture that "only moved up", 2026-11-29 21:46).
+    /// Sideways with the keys shown, the full page's picture fills the
+    /// screen from its top edge (the bar waits behind its handle, as
+    /// Yosei's, 2026-12-06) to the keys bar's top: edge to edge one way,
+    /// the black even the other (an iPhone Duo showed 70pt of black on top
+    /// and the picture's bottom under opaque keys, and later a picture that
+    /// "only moved up", 2026-11-29 21:46).
     func testFullPageFillsSideways() {
         let app = XCUIApplication()
         app.launchEnvironment = [
@@ -71,24 +73,19 @@ final class ScreenLandscapeKeyboardUITests: XCTestCase {
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        let keys = app.buttons["Show keys"].firstMatch
-        XCTAssertTrue(keys.waitForExistence(timeout: 5), "no keys button sideways")
-        keys.tap()
-        sleep(2)
+        XCTAssertTrue(ScreenFill.tapBar(app, "Show keys", timeout: 5), "no keys button sideways")
+        sleep(1)
         let side = app.windows.firstMatch.frame
         let f = stage.frame
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.lifetime = .keepAlways
         add(shot)
-        // The top bar has the band at the top, the picture everything
-        // below it: right under the bar, never under it (the bar over the
-        // Mac's menu bar, 2026-11-29 21:45).
-        let bar = app.otherElements["screen.topBar"].firstMatch.frame
-        XCTAssertGreaterThanOrEqual(f.minY, bar.maxY - 0.5, "the picture \(f) under the top bar \(bar) in \(side)")
+        // No band of buttons at the top: the bar is put away, the room
+        // starts at the screen's top edge.
+        XCTAssertFalse(app.otherElements["screen.topBar"].firstMatch.exists, "the bar stayed down over the picture")
         guard let room = ScreenFill.room(app, around: f) else { XCTFail("no room around \(f)"); return }
-        print("landscape keys: window \(ScreenFill.text(side)) top bar \(ScreenFill.text(bar)) \(ScreenFill.describe(f, in: room))")
-        // Under the capsule and its band's 6-point bottom margin.
-        XCTAssertEqual(room.minY, bar.maxY + 6, accuracy: 1, "the room \(room) not right under the top bar \(bar)")
+        print("landscape keys: window \(ScreenFill.text(side)) \(ScreenFill.describe(f, in: room))")
+        XCTAssertEqual(room.minY, side.minY, accuracy: 1, "the room \(room) not from the top of \(side)")
         let keysBar = app.otherElements["screen.keysBar"].firstMatch.frame
         XCTAssertEqual(room.maxY, keysBar.minY, accuracy: 1, "the room \(room) not down to the keys bar \(keysBar)")
         ScreenFill.check(f, in: room, "sideways")

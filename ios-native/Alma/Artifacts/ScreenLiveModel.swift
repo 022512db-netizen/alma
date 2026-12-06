@@ -562,6 +562,12 @@ final class ScreenLiveModel: Identifiable {
     // no input box to find and tap first. The keyboard button still opens
     // and closes it by hand.
 
+    /// The full-screen page's bar is down over the picture (its handle
+    /// tapped). Kept here, not in the page: the page is taken down and put
+    /// back under a sheet it opened (jym's phone), and the bar must not
+    /// go with it.
+    var fullBarShown = DevFlags.screenChrome
+
     /// The phone's keyboard is up, typing on the computer.
     var keyboardShown = false {
         didSet { if !keyboardShown { keyboardAuto = false } }

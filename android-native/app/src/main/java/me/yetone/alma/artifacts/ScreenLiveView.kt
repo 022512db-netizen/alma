@@ -493,7 +493,7 @@ private val screenKeys = listOf(
  *  on the Mac lands in a text field, and goes away when the focus leaves.
  *  Shared by the Screen tab and the full-screen page. */
 @Composable
-fun ScreenKeyboardBar(live: ScreenLiveModel) {
+fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null) {
     val dictating = live.dictation.state != Dictation.State.Idle
     var moreShown by rememberSaveable { mutableStateOf(false) }
     // This bar's claim on the keyboard: the frontmost bar holds it.
@@ -605,6 +605,20 @@ fun ScreenKeyboardBar(live: ScreenLiveModel) {
                 }
                 ScreenMicButton(live)
                 ScreenKeyGlyph(live, "return", "Enter", "Return")
+                if (onHide != null) {
+                    // Full screen: the keys put away by their own bar, back
+                    // to the corner keyboard button (as on iOS).
+                    Box(
+                        Modifier.size(36.dp)
+                            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
+                                Haptics.selection()
+                                onHide()
+                            }
+                            .semanticsLabel("Hide keys")
+                            .testTag("screen.keysHide"),
+                        contentAlignment = Alignment.Center,
+                    ) { Sym("chevron.down", IosFont.body.medium, Theme.Text.primary) }
+                }
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = dictating,

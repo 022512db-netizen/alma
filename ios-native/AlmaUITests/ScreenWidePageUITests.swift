@@ -25,8 +25,8 @@ final class ScreenWidePageUITests: XCTestCase {
             XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "\(tag): no stage")
             // The page's own rotate button: the page pins the phone upright
             // otherwise, and a turned simulator stays as it was.
-            let turn = app.buttons["Turn sideways"]
-            if turn.waitForExistence(timeout: 5) { turn.tap() } else { XCUIDevice.shared.orientation = .landscapeLeft }
+            _ = ScreenFill.handle(app).waitForExistence(timeout: 5)
+            if !ScreenFill.tapBar(app, "Turn sideways", timeout: 5) { XCUIDevice.shared.orientation = .landscapeLeft }
             sleep(4)
             let window = app.windows.firstMatch.frame
             // A simulator that can't turn (the iPhone Duo's) proves nothing.
@@ -46,7 +46,7 @@ final class ScreenWidePageUITests: XCTestCase {
             let tallest = stages.map(\.frame.height).max() ?? 0
             print("wide-page: \(tag) window \(window) stages \(stages.map(\.frame))")
             XCTAssertGreaterThan(tallest, window.height * 0.6, "\(tag): the picture is a strip (\(tallest) of \(window.height))")
-            if app.buttons["Turn upright"].exists { app.buttons["Turn upright"].tap() }
+            _ = ScreenFill.tapBar(app, "Turn upright", timeout: 2)
             app.terminate()
         }
     }

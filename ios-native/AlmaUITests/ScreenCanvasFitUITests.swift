@@ -27,6 +27,9 @@ final class ScreenCanvasFitUITests: XCTestCase {
         app.launchEnvironment = env
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-screen.fitPhone", "YES",
+                                // The display at the room's own points: the
+                                // other sizes tell the Mac 1.3× or 1.6× it.
+                                "-screen.fitPhoneSize", "larger",
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
         if let keys { app.launchArguments += ["-screen.keysShown", keys ? "YES" : "NO"] }
         app.launch()
@@ -159,6 +162,8 @@ final class ScreenCanvasFitUITests: XCTestCase {
         // Its button still reads as hittable, so tap each until the
         // keys button turns over.
         let label = show ? "Show keys" : "Hide keys", other = show ? "Hide keys" : "Show keys"
+        // Flat, the bar waits behind its handle: down for its button.
+        ScreenFill.showBar(app)
         let all = app.buttons.matching(identifier: label)
         XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 10), "no \(label) button")
         let shown = { app.buttons.matching(identifier: other).allElementsBoundByIndex.filter(\.isHittable).count }
@@ -166,13 +171,15 @@ final class ScreenCanvasFitUITests: XCTestCase {
         for b in all.allElementsBoundByIndex where b.isHittable {
             b.tap()
             for _ in 0..<10 where shown() <= before { usleep(300_000) }
-            if shown() > before { return }
+            if shown() > before { ScreenFill.hideBar(app); return }
         }
         XCTFail("no \(label) button in sight turned the keys")
     }
 
     /// The keys bar up by its own button, if a run before left it down.
     private func keysUp(_ app: XCUIApplication) {
+        ScreenFill.showBar(app)
+        defer { ScreenFill.hideBar(app) }
         let show = app.buttons.matching(identifier: "Show keys")
         if show.firstMatch.waitForExistence(timeout: 3), show.allElementsBoundByIndex.contains(where: \.isHittable) {
             toggleKeys(app, show: true)

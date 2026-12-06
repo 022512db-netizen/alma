@@ -43,7 +43,7 @@ final class ScreenPadCloseUITests: XCTestCase {
     }
 
     private func setPad(_ app: XCUIApplication, on: Bool) {
-        let mode = app.buttons["Mouse mode"].firstMatch
+        let mode = ScreenFill.barButton(app, "Mouse mode")
         XCTAssertTrue(mode.waitForExistence(timeout: 10), "no mouse mode button")
         mode.press(forDuration: 1.0)
         let item = app.buttons["Trackpad"].firstMatch
@@ -51,6 +51,7 @@ final class ScreenPadCloseUITests: XCTestCase {
         save("menu-\(on)")
         item.tap()
         sleep(2)
+        ScreenFill.hideBar(app)
         save("after-menu-\(on)")
         print("pad-close: probe \(app.otherElements["screen.padProbe"].firstMatch.label)")
         XCTAssertEqual(pad(app) != nil, on, "the pad is not \(on ? "back" : "gone") after the menu")

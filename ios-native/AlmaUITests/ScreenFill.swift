@@ -6,6 +6,64 @@ import XCTest
 /// even. A Duo's picture "only moved up" instead (2026-11-29 21:46).
 @MainActor
 enum ScreenFill {
+    // MARK: The full page's bar
+
+    // Flat, the full page is the picture edge to edge and its bar (Close,
+    // Turn, Mouse mode, keys...) waits behind a handle at the top (as
+    // Yosei's, 2026-12-06). A tap on the handle brings the bar down; the
+    // same tap, or one beside it, puts it away.
+
+    static func handle(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(identifier: "screen.controlsHandle").firstMatch
+    }
+
+    /// Whatever shows the full page is up: its bar, or the handle it
+    /// waits behind (flat with a picture).
+    static func fullPage(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier IN %@", ["screen.topBar", "screen.controlsHandle"])).firstMatch
+    }
+
+    /// The full page is up: its handle, or its bar (no picture yet, folded).
+    static func isFull(_ app: XCUIApplication) -> Bool {
+        handle(app).exists || app.buttons["Turn sideways"].firstMatch.exists || app.buttons["Turn upright"].firstMatch.exists
+    }
+
+    /// Brings the bar down when it is put away.
+    static func showBar(_ app: XCUIApplication) {
+        let h = handle(app)
+        guard h.exists, h.label == "Show Controls" else { return }
+        h.tap()
+        _ = app.otherElements["screen.topBar"].firstMatch.waitForExistence(timeout: 3)
+    }
+
+    /// Puts the bar away again, so a touch on the picture reaches the Mac.
+    static func hideBar(_ app: XCUIApplication) {
+        let h = handle(app)
+        guard h.exists, h.isHittable, h.label == "Hide Controls" else { return }
+        h.tap()
+        sleep(1)
+    }
+
+    /// The bar's button `label`, the bar brought down for it when it is
+    /// not there already (the keys bar has a Hide keys of its own).
+    static func barButton(_ app: XCUIApplication, _ label: String, timeout: TimeInterval = 10) -> XCUIElement {
+        let b = app.buttons[label].firstMatch
+        if !(b.exists && b.isHittable) { showBar(app) }
+        _ = b.waitForExistence(timeout: timeout)
+        return b
+    }
+
+    /// Taps the bar's button `label` and puts the bar away after.
+    static func tapBar(_ app: XCUIApplication, _ label: String, timeout: TimeInterval = 10) -> Bool {
+        let b = barButton(app, label, timeout: timeout)
+        guard b.exists else { hideBar(app); return false }
+        b.tap()
+        sleep(1)
+        hideBar(app)
+        return true
+    }
+
     /// The room around the picture `p` (the smallest, the page's stage
     /// under the cover has its own).
     static func room(_ app: XCUIApplication, around p: CGRect) -> CGRect? {

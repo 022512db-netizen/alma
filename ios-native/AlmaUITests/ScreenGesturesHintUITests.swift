@@ -31,8 +31,8 @@ final class ScreenGesturesHintUITests: XCTestCase {
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "the card did not go")
 
         let full = app.buttons["Full screen"].firstMatch
-        if !app.buttons["Turn sideways"].firstMatch.exists, full.exists { full.tap(); sleep(2) }
-        app.buttons["Mouse mode"].firstMatch.press(forDuration: 1.2)
+        if !ScreenFill.isFull(app), full.exists { full.tap(); sleep(2) }
+        ScreenFill.barButton(app, "Mouse mode").press(forDuration: 1.2)
         let gestures = app.buttons["Gestures"].firstMatch
         XCTAssertTrue(gestures.waitForExistence(timeout: 5), "no Gestures in the mode button's menu")
         gestures.tap()

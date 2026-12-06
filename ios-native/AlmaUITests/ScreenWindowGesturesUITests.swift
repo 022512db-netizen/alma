@@ -36,7 +36,7 @@ final class ScreenWindowGesturesUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
         sleep(2)
         let full = app.buttons["Full screen"].firstMatch
-        if !app.buttons["Turn sideways"].firstMatch.exists, full.exists { full.tap(); sleep(2) }
+        if !ScreenFill.isFull(app), full.exists { full.tap(); sleep(2) }
         sleep(1)
         return app
     }

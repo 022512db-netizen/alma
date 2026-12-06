@@ -52,7 +52,12 @@ fun DevSurface(screen: String, app: AppModel) {
 private fun DevComputerSurface(app: AppModel, full: Boolean = false) {
     val live = remember { me.yetone.alma.artifacts.ScreenLiveModel(app) }
     LaunchedEffect(live) {
-        live.debugReceive(me.yetone.alma.support.JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982, "windows" to true, "mediaKeys" to true))
+        // ALMA_DEV_SCREEN_PHONE_DISPLAY: a computer that makes a display at the phone's shape.
+        if (DevFlags.env("ALMA_DEV_SCREEN_PHONE_DISPLAY") == "1") {
+            live.debugReceive(me.yetone.alma.support.JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982, "windows" to true, "mediaKeys" to true, "phoneDisplay" to false))
+        } else {
+            live.debugReceive(me.yetone.alma.support.JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982, "windows" to true, "mediaKeys" to true))
+        }
     }
     // computerfull: the full-screen page (its tabletop layout with ALMA_DEV_FOLD=tabletop).
     if (full) { me.yetone.alma.artifacts.ScreenFullView(live) {}; return }

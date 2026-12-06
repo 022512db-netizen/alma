@@ -34,14 +34,15 @@ final class ScreenControlFingerUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
         sleep(2)
         let full = app.buttons["Full screen"].firstMatch
-        if !app.buttons["Turn sideways"].firstMatch.exists, full.exists { finger(app, "Full screen", "opening full screen"); sleep(1) }
-        XCTAssertTrue(app.buttons["Turn sideways"].firstMatch.waitForExistence(timeout: 10), "not full screen")
+        if !ScreenFill.isFull(app), full.exists { finger(app, "Full screen", "opening full screen"); sleep(1) }
+        XCTAssertTrue(ScreenFill.handle(app).waitForExistence(timeout: 10) || ScreenFill.isFull(app), "not full screen")
         return app
     }
 
     /// Down, held a moment, a couple of points of drift, up: as a thumb does.
     private func finger(_ app: XCUIApplication, _ label: String, _ what: String) {
-        let b = app.buttons[label].firstMatch
+        // The full page's bar waits behind its handle: down for its buttons.
+        let b = ScreenFill.barButton(app, label)
         XCTAssertTrue(b.waitForExistence(timeout: 10), "no \(label) button (\(what))")
         let start = b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = start.withOffset(CGVector(dx: 3, dy: 2))
@@ -78,7 +79,7 @@ final class ScreenControlFingerUITests: XCTestCase {
 
     func testKeysRememberedAcrossVisits() {
         let app = launch()
-        XCTAssertTrue(app.buttons["Show keys"].firstMatch.waitForExistence(timeout: 5), "the keys did not start shut")
+        XCTAssertTrue(ScreenFill.barButton(app, "Show keys", timeout: 5).exists, "the keys did not start shut")
         finger(app, "Show keys", "opening the keys")
         XCTAssertTrue(app.buttons["Hide keys"].firstMatch.waitForExistence(timeout: 5), "Show keys did not open them")
         finger(app, "Close", "leaving the full-screen page")

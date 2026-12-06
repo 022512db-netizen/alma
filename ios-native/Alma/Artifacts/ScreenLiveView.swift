@@ -870,6 +870,9 @@ struct ScreenKeyboardBar: View {
     /// Over the picture (the full-screen page): a dark glass panel, the
     /// keyboard's own look, so it reads as one with the keyboard under it.
     var floating = false
+    /// Puts the bar away, keyboard and all (the full-screen page: back to
+    /// its corner button). Nil: the bar has no way out of its own.
+    var onHide: (() -> Void)? = nil
 
     @Environment(\.screenKeyFill) private var fillOverride
     /// Every key on the bar, modifiers and Paste included, wears this one
@@ -1002,6 +1005,18 @@ struct ScreenKeyboardBar: View {
                         Image(systemName: "return")
                     }
                     .accessibilityLabel("Return")
+
+                    if let onHide {
+                        Button {
+                            Haptics.selection()
+                            onHide()
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .buttonStyle(ScreenGlyphStyle())
+                        .accessibilityLabel("Hide keys")
+                        .accessibilityIdentifier("screen.keysHide")
+                    }
                 }
                 .opacity(dictating ? 0 : 1)
                 .allowsHitTesting(!dictating)

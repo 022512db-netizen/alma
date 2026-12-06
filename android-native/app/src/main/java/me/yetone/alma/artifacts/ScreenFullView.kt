@@ -1,9 +1,12 @@
 // The computer's screen filling the phone: the one page that turns with it. A
 // desktop is wider than it is tall, so the phone on its side shows it at
-// about twice the size the portrait tab can. Black all round, the picture
-// in the middle, a thin bar on top (close, status, pointer mode, rotate,
-// mic, keyboard toggle) and the keyboard bar below when wanted: on by default upright,
-// off on the side, where it would take a third of the height.
+// about twice the size the portrait tab can. Flat, it is a real full screen,
+// as Yosei's (2026-12-06), the same as on iOS: no status bar or navigation
+// bar, no band of buttons, the picture edge to edge but for the camera's
+// cutout. The bar (close, status, pointer mode, rotate, mic, keys) waits
+// behind a small handle at the top and comes down over the picture when it
+// is tapped or pulled; a tap anywhere else puts it away. A keyboard button
+// sits in the bottom-left corner. Held half-open, the bar keeps its band.
 
 package me.yetone.alma.artifacts
 
@@ -63,6 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.combinedClickable
 import me.yetone.alma.design.IosFont
@@ -118,6 +126,16 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     /** Held half-open with the deck out: the deck has the pointer mode
      *  (its trackpad) and the mic, so the top bar leaves them out. */
     val lidBar = tabletop != null && showsKeys && live.bound
+    /** Flat, not held half-open: the picture has the whole screen and the
+     *  bar hides behind its handle. */
+    val flat = tabletop == null
+    /** The bar is over the picture: put down by hand, or while there is no
+     *  picture to cover (connecting, an error: the status and Close matter). */
+    val chromeUp = live.fullBarShown || !live.hasPicture
+    /** Fitting the phone: the Mac's display is made at the whole screen's
+     *  shape, and the keys float over its bottom. */
+    val fits = ScreenFitPhone.on && live.phoneDisplayOffered
+    LaunchedEffect(flat) { if (!flat) live.fullBarShown = false }
 
     DisposableEffect(live) {
         live.retain()
@@ -152,7 +170,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             live.debugReceive(JsonValue.of("type" to "clipboard", "text" to "Copied on the Mac, now on the phone"))
         }
     }
-    StatusBarHidden(landscape)
+    // Flat, nothing of the phone's own over the picture; a swipe from an
+    // edge shows the system's bars for a moment.
+    SystemBarsHidden(status = landscape || flat, navigation = flat)
 
     /** The rotate button, for a phone with its rotation lock on (it never
      *  turns by itself then). Sideways pins landscape until it is pressed
@@ -172,14 +192,25 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
      *  follows the phone. */
     fun close() {
         Haptics.selection()
+        live.fullBarShown = false
         OrientationLock.allow(OrientationLock.base)
         onClose()
     }
 
+    fun setKeys(shown: Boolean) {
+        if (tabletop != null) tabletopKeys = shown
+        else { keysRemembered = shown; me.yetone.alma.support.Defaults.set("screen.keysShown", shown) }
+    }
+
     /** Where the top bar's band ends (dp from the screen's top edge). */
     var barBottom by remember { mutableStateOf(0f) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-    Column(Modifier.fillMaxSize()) {
+    /** Keys and keyboard go together, back to the corner button. */
+    fun hideKeys() {
+        live.setKeyboard(false)
+        setKeys(false)
+    }
+
+    val topBar: @Composable (Modifier) -> Unit = { barModifier ->
         // MARK: Top bar
         // A band of its own across the top, just under the status bar; the
         // picture (the lid, the keys) has everything below its bottom edge,
@@ -192,8 +223,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         val lidBar = tabletop != null && showsKeys
         Row(
             Modifier.fillMaxWidth().testTag("screen.topBar")
-                .onSizeChanged { barBottom = with(density) { it.height.toDp().value } }
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .then(barModifier)
                 .then(if (lidBar) Modifier.heightIn(min = 44.dp) else Modifier)
                 .padding(horizontal = Theme.Spacing.gutter, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -290,15 +320,35 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 enabled = live.bound,
             ) {
                 Haptics.selection()
-                if (tabletop != null) tabletopKeys = !showsKeys
-                else { keysRemembered = !showsKeys; me.yetone.alma.support.Defaults.set("screen.keysShown", keysRemembered) }
+                setKeys(!showsKeys)
+                if (flat) live.fullBarShown = false
             }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Column(Modifier.fillMaxSize()) {
+        // Held half-open, the bar has a band of its own across the top, just
+        // under the status bar; the lid has everything below its bottom edge.
+        // Floating over the picture, the bar sat right over the Mac's menu
+        // bar and Chrome's tabs (iOS photo, a Duo half folded, 2026-11-29
+        // 21:45). Flat, it floats over the picture, put away (below).
+        if (!flat) {
+            topBar(
+                Modifier.onSizeChanged { barBottom = with(density) { it.height.toDp().value } }
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            )
         }
 
         // MARK: Picture
-        // From the top bar's bottom edge, edge to edge: the picture area
-        // (ScreenPictureArea) has what the bar leaves.
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("screen.pictureArea")) {
+        // Flat, the whole screen but for the camera's cutout; held half-open,
+        // from the top bar's bottom edge: the picture area (ScreenPictureArea)
+        // has what the bar leaves.
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (flat) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)
+                .testTag("screen.pictureArea"),
+        ) {
             // Upright in mouse mode: the picture on top and a trackpad
             // between it and the keys (Discord: 羡鱼). Zoomed, the picture
             // takes the room back; the stage itself stays a trackpad too.
@@ -314,13 +364,14 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // was before the keyboard came up (same width, the tallest), and
             // a zoom stays in the split: the whole room would make the Mac's
             // display again at its shape.
-            val fits = ScreenFitPhone.on && live.phoneDisplayOffered
             // The keys bar rides on the keyboard (imePadding below): the room
             // as it is with the keyboard down. Showing or hiding the bar
             // moves the picture, the keyboard doesn't. (The tallest room yet
             // kept the bar-less one, and left the pad 140 less the bar: a
             // sliver.)
-            val imeLift = if (live.bound && showsKeys && tabletop == null)
+            // (Fitting the phone, flat, the keys float over the picture:
+            // the room never changes for them.)
+            val imeLift = if (live.bound && showsKeys && tabletop == null && !fits)
                 with(density) { WindowInsets.ime.getBottom(density).toDp().value } else 0f
             val steadyHeight = maxHeight.value + imeLift
             val split = if (ScreenPointerMode.mouse && ScreenPointerMode.pad && live.hasPicture &&
@@ -444,12 +495,73 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                     )
                 }
             }
-        } else if (live.bound && showsKeys) {
-            Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
-            Box(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea())
-        } else {
-            Box(Modifier.iosBottomSafeArea())
+        } else if (live.bound && showsKeys && !fits) {
+            Box(Modifier.imePadding()) { ScreenKeyboardBar(live, onHide = { hideKeys() }) }
         }
+    }
+    if (flat && live.bound && showsKeys && fits) {
+        // Fitting the phone, the keys (and the keyboard under them) float
+        // over the picture, which keeps its size.
+        Box(Modifier.align(Alignment.BottomCenter).imePadding()) { ScreenKeyboardBar(live, onHide = { hideKeys() }) }
+    }
+    if (flat && live.fullBarShown && live.hasPicture) {
+        // A tap beside the bar puts it away, as any menu's would.
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { live.fullBarShown = false })
+    }
+    if (flat) {
+        Column(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // The handle stays over the bar while it is down: the same tap
+            // puts it back. With no picture yet the bar is simply there.
+            if (live.hasPicture) {
+                ControlsHandle(
+                    live.fullBarShown,
+                    onShow = { if (!live.fullBarShown) { Haptics.selection(); live.fullBarShown = true } },
+                    onHide = { live.fullBarShown = false },
+                )
+            }
+            AnimatedVisibility(
+                chromeUp,
+                enter = slideInVertically(androidx.compose.animation.core.tween(260, easing = Motion.enter)) { -it } +
+                    fadeIn(androidx.compose.animation.core.tween(260, easing = Motion.enter)),
+                exit = slideOutVertically(androidx.compose.animation.core.tween(200, easing = Motion.enter)) { -it } +
+                    fadeOut(androidx.compose.animation.core.tween(200, easing = Motion.enter)),
+            ) {
+                topBar(
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .then(if (live.hasPicture) Modifier else Modifier.padding(top = 6.dp))
+                        .swipeUp { live.fullBarShown = false },
+                )
+            }
+        }
+    }
+    // The keyboard button in the bottom-left corner, flat with the keys put
+    // away: the keys and the phone's keyboard come up together.
+    AnimatedVisibility(
+        flat && live.bound && live.hasPicture && !showsKeys && !live.fullBarShown && !dictating &&
+            !live.locked && !live.unlockAtComputer,
+        modifier = Modifier.align(Alignment.BottomStart)
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+            .padding(start = 14.dp, bottom = 8.dp),
+        enter = fadeIn(androidx.compose.animation.core.tween(200, easing = Motion.enter)) +
+            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(200, easing = Motion.enter), initialScale = 0.92f,
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)),
+        exit = fadeOut(androidx.compose.animation.core.tween(150, easing = Motion.enter)),
+    ) {
+        Box(
+            Modifier.size(36.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    Haptics.selection()
+                    setKeys(true)
+                    live.setKeyboard(true)
+                }
+                .semanticsLabel("Keyboard")
+                .testTag("screen.keyboardButton"),
+            contentAlignment = Alignment.Center,
+        ) { Sym("keyboard", IosFont.footnote.semibold, Theme.Text.primary) }
     }
     }
     if (picking) ScreenTargetSheet(live) { picking = false }
@@ -497,16 +609,63 @@ private fun ChromeCircle(
     }
 }
 
-/** `.statusBarHidden(_:)` for the cover's own window. */
+/** `.statusBarHidden(_:)` and `.persistentSystemOverlays(.hidden)` for the
+ *  cover's own window: hidden bars come back for a moment on a swipe from
+ *  their edge. */
 @Composable
-private fun StatusBarHidden(hidden: Boolean) {
+private fun SystemBarsHidden(status: Boolean, navigation: Boolean) {
     val view = LocalView.current
-    DisposableEffect(hidden, view) {
+    DisposableEffect(status, navigation, view) {
         val window = (view.parent as? DialogWindowProvider)?.window
             ?: (generateSequence(view as View?) { it.parent as? View }.mapNotNull { (it.parent as? DialogWindowProvider)?.window }.firstOrNull())
+            // Not in a dialog of its own (a dev surface): the activity's.
+            ?: generateSequence(view.context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (hidden) controller?.hide(WindowInsetsCompat.Type.statusBars())
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (status) controller?.hide(WindowInsetsCompat.Type.statusBars())
         else controller?.show(WindowInsetsCompat.Type.statusBars())
-        onDispose { controller?.show(WindowInsetsCompat.Type.statusBars()) }
+        if (navigation) controller?.hide(WindowInsetsCompat.Type.navigationBars())
+        else controller?.show(WindowInsetsCompat.Type.navigationBars())
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
+}
+
+/** Where the bar waits, put away: a small grabber at the top's middle, over
+ *  the picture. A tap toggles the bar; a pull down shows it, up hides it. */
+@Composable
+private fun ControlsHandle(shown: Boolean, onShow: () -> Unit, onHide: () -> Unit) {
+    Box(
+        Modifier.size(120.dp, 26.dp)
+            .pointerInput(Unit) {
+                var total = 0f
+                val slop = 6.dp.toPx()
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (total > slop) onShow() else if (total < -slop) onHide() },
+                ) { _, dy -> total += dy }
+            }
+            .clickable(remember { MutableInteractionSource() }, null) { if (shown) onHide() else onShow() }
+            .semanticsLabel(if (shown) "Hide Controls" else "Show Controls")
+            .testTag("screen.controlsHandle"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(38.dp, 5.dp)
+                .shadow(1.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.55f))
+                .border(0.5.dp, Color.Black.copy(alpha = 0.18f), CircleShape),
+        )
+    }
+}
+
+/** A swipe up on the bar puts it away. */
+private fun Modifier.swipeUp(onSwipe: () -> Unit): Modifier = pointerInput(Unit) {
+    var total = 0f
+    val slop = 10.dp.toPx()
+    detectVerticalDragGestures(
+        onDragStart = { total = 0f },
+        onDragEnd = { if (total < -slop) onSwipe() },
+    ) { _, dy -> total += dy }
 }

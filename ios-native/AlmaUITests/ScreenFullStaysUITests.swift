@@ -49,7 +49,7 @@ final class ScreenFullStaysUITests: XCTestCase {
         sleep(2)
         save("\(sideways ? "side" : "up")-\(mouse ? "mouse" : "touch")-page")
         full.tap()
-        let bar = app.otherElements["screen.topBar"]
+        let bar = ScreenFill.fullPage(app)
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
         save("\(sideways ? "side" : "up")-\(mouse ? "mouse" : "touch")-opened")
         // Where the Computer page fills the screen (a cover), the full page is
@@ -77,7 +77,7 @@ final class ScreenFullStaysUITests: XCTestCase {
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["Full screen"].waitForExistence(timeout: 15), "no Full screen button")
-        let bar = app.otherElements["screen.topBar"]
+        let bar = ScreenFill.fullPage(app)
         // The jitter runs from 4s after the page watches the hinge, for 10s.
         for i in 0..<28 {
             usleep(500_000)
@@ -101,7 +101,7 @@ final class ScreenFullStaysUITests: XCTestCase {
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["Full screen"].waitForExistence(timeout: 15), "no Full screen button")
-        let bar = app.otherElements["screen.topBar"]
+        let bar = ScreenFill.fullPage(app)
         // The wobble runs from 4s after the page watches the hinge, for 12s.
         var was = false
         var ups = 0
@@ -136,7 +136,7 @@ final class ScreenFullStaysUITests: XCTestCase {
         sleep(2)
         save("outer-page")
         full.tap()
-        let bar = app.otherElements["screen.topBar"]
+        let bar = ScreenFill.fullPage(app)
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
         save("outer-opened")
         var gone = 0
@@ -173,7 +173,7 @@ final class ScreenFullStaysUITests: XCTestCase {
         XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
         sleep(1)
         full.tap()
-        let bar = app.otherElements["screen.topBar"]
+        let bar = ScreenFill.fullPage(app)
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
         var ups = 1
         var was = true
@@ -218,7 +218,7 @@ final class ScreenFullStaysUITests: XCTestCase {
         XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
         sleep(1)
         full.tap()
-        let bar = app.otherElements["screen.topBar"]
+        let bar = ScreenFill.fullPage(app)
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
         sleep(2)
         save("under-held")
@@ -241,7 +241,7 @@ final class ScreenFullStaysUITests: XCTestCase {
         XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
         sleep(1)
         full.tap()
-        let bar = app.otherElements["screen.topBar"]
+        let bar = ScreenFill.fullPage(app)
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
         var ups = 1
         var was = true
@@ -280,8 +280,7 @@ final class ScreenFullStaysUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
         sleep(2)
-        let keys = app.buttons["Show keys"].firstMatch
-        if keys.waitForExistence(timeout: 3) { keys.tap(); sleep(1) }
+        _ = ScreenFill.tapBar(app, "Show keys", timeout: 3)
         let show = app.buttons["Show Keyboard"].firstMatch
         XCTAssertTrue(show.waitForExistence(timeout: 10), "no keyboard button")
         save("keys-panel-down")

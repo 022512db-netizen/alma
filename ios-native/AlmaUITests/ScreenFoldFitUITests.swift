@@ -87,10 +87,13 @@ final class ScreenFoldFitUITests: XCTestCase {
         let picture = drawn ?? stage.frame
         // Folded with room beside the trackpad, the bar is on the deck
         // (Close beside the pad) and the lid has no band over it.
+        // Flat, the bar waits behind its handle and the picture has the
+        // screen from its top (Yosei's full screen, 2026-12-06).
         let topBar = app.otherElements["screen.topBar"].firstMatch
         let onDeck = folded && !topBar.waitForExistence(timeout: 5)
-        if !onDeck { XCTAssertTrue(topBar.waitForExistence(timeout: 10), "\(tag): no top bar") }
-        let bar = onDeck ? CGRect(x: window.minX, y: window.minY, width: window.width, height: 0) : topBar.frame
+        if folded, !onDeck { XCTAssertTrue(topBar.waitForExistence(timeout: 10), "\(tag): no top bar") }
+        if !folded { XCTAssertFalse(topBar.exists, "\(tag): the bar is down over the picture at rest") }
+        let bar = onDeck || !folded ? CGRect(x: window.minX, y: window.minY, width: window.width, height: 0) : topBar.frame
         if onDeck {
             let close = app.buttons.matching(NSPredicate(format: "label == 'Close'"))
                 .allElementsBoundByIndex.first { $0.isHittable }
@@ -119,7 +122,7 @@ final class ScreenFoldFitUITests: XCTestCase {
         // The picture starts right at the bar's band (the capsule and the
         // band's 6-point bottom margin) and reaches both sides of its room
         // (folded, the Duo's status column keeps the lid off the right edge).
-        if let room, onDeck {
+        if let room, onDeck || !folded {
             XCTAssertEqual(picture.minY, room.minY, accuracy: 1, "\(tag): black above the picture \(picture) in \(room)")
         } else {
             XCTAssertLessThanOrEqual(picture.minY - bar.maxY, 7, "\(tag): a band of black between the bar \(bar) and the picture \(picture)")

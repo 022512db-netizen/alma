@@ -1575,6 +1575,11 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     // no input box to find and tap first. The keyboard button still opens
     // and closes it by hand.
 
+    /** The full-screen page's bar is down over the picture (its handle
+     *  tapped). Kept here, not in the page: a page rebuilt (turning, a
+     *  fold) keeps the bar where it was. */
+    var fullBarShown by mutableStateOf(me.yetone.alma.support.DevFlags.screenChrome)
+
     /** The phone's keyboard is up, typing on the computer. */
     var keyboardShown by mutableStateOf(false)
         private set

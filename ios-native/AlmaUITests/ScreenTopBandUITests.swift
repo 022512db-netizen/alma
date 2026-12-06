@@ -1,11 +1,12 @@
 import XCTest
 
-/// The full-screen Computer page, every shape it comes in (a phone upright
-/// and sideways, an iPad, an iPhone Duo open or folded): the top bar has
-/// a band of its own at the top and the picture starts at its bottom edge,
-/// never under it. Floating over the picture, the bar sat under a Duo's
-/// tall status bar, right over the Mac's menu bar and Chrome's tabs (photo,
-/// 2026-11-29 21:45). Shots and rects go to DESIGN_SHOTS_DIR when set.
+/// The full-screen Computer page flat, every shape it comes in (a phone
+/// upright and sideways, an iPad, an open iPhone Duo): a real full screen,
+/// as Yosei's (2026-12-06). The picture has the screen but for the camera's
+/// housing, no band of buttons over it; the bar waits behind a handle at the
+/// top and comes down over the picture when it is tapped; the keys come up
+/// from a corner button and float over the picture. (Folded, the bar keeps
+/// its band: ScreenFoldFitUITests.) Shots and rects go to DESIGN_SHOTS_DIR.
 @MainActor
 final class ScreenTopBandUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
@@ -68,58 +69,82 @@ final class ScreenTopBandUITests: XCTestCase {
         return (hittable.isEmpty ? all : hittable).min { $0.frame.minY < $1.frame.minY }?.frame
     }
 
-    private func check(_ app: XCUIApplication, _ tag: String, fit: Bool) {
-        let topBar = app.otherElements["screen.topBar"].firstMatch
-        guard topBar.waitForExistence(timeout: 30) else { XCTFail("\(tag): no top bar"); return }
+    private func trackpad(_ app: XCUIApplication) -> CGRect? {
+        app.otherElements.matching(identifier: "screen.trackpad").allElementsBoundByIndex
+            .filter { $0.exists && $0.frame.height > 0 && $0.frame.width > 0 }.last?.frame
+    }
+
+    /// At rest: no bar, the handle at the top, the picture the screen's
+    /// from the camera's housing down to the bottom edge (fitting the
+    /// phone, with no trackpad under it). Then the handle brings the bar
+    /// down over the picture and puts it back. Returns the picture's room.
+    @discardableResult
+    private func check(_ app: XCUIApplication, _ tag: String, fit: Bool, keysOver: Bool = false) -> CGRect? {
+        let handle = ScreenFill.handle(app)
+        guard handle.waitForExistence(timeout: 30) else { XCTFail("\(tag): no handle"); return nil }
         // The stand-in Mac makes its display at the asked shape a beat later.
         sleep(4)
-        guard let box = picture(app) else { XCTFail("\(tag): no picture"); return }
+        guard let box = picture(app) else { XCTFail("\(tag): no picture"); return nil }
         // What is drawn, when the shot shows it; the stage's box otherwise.
         let drawn = ScreenFill.room(app, of: box).flatMap { ScreenFill.drawn(app, in: $0) }
         let picture = drawn ?? box
-        let bar = topBar.frame
+        let bar = app.otherElements["screen.topBar"].firstMatch
         let window = app.windows.firstMatch.frame
-        note("\(tag): window \(Self.text(window)) top bar \(Self.text(bar)) picture \(Self.text(picture))\(drawn == nil ? " (stage box)" : " (drawn; stage box \(Self.text(box)))")")
+        note("\(tag): window \(Self.text(window)) handle \(Self.text(handle.frame)) picture \(Self.text(picture))\(drawn == nil ? " (stage box)" : " (drawn; stage box \(Self.text(box)))")")
         save(tag)
-        XCTAssertLessThanOrEqual(bar.maxY, picture.minY + 0.5, "\(tag): the top bar \(bar) over the picture \(picture)")
-        XCTAssertLessThanOrEqual(bar.minY - window.minY, 70, "\(tag): the top bar \(bar) not at the top of \(window)")
+        XCTAssertFalse(bar.exists, "\(tag): the bar is down over the picture at rest")
+        XCTAssertLessThanOrEqual(handle.frame.minY - window.minY, 70, "\(tag): the handle \(handle.frame) not at the top of \(window)")
         XCTAssertLessThanOrEqual(picture.maxY, window.maxY + 0.5, "\(tag): the picture \(picture) runs off \(window)")
-        // Every button stays in the bar, a full tap target.
+        guard let room = ScreenFill.room(app, around: picture) else {
+            XCTFail("\(tag): no room around \(picture) among \(ScreenFill.all(app)); stages \(ScreenFill.stages(app))"); return nil
+        }
+        note("\(tag): \(ScreenFill.describe(picture, in: room))")
+        // Only the camera's housing above it: no band of buttons.
+        XCTAssertLessThanOrEqual(room.minY - window.minY, 70, "\(tag): the room \(room) starts below the top of \(window)")
+        if fit, trackpad(app) == nil {
+            // Down to the bottom edge, home indicator and all; the keys bar
+            // (and the keyboard) float over it.
+            XCTAssertEqual(room.maxY, window.maxY, accuracy: 1, "\(tag): the room \(room) stops short of the bottom of \(window)")
+        } else if !keysOver, let keys = keysBar(app) {
+            XCTAssertLessThanOrEqual(room.maxY, keys.minY + 0.5, "\(tag): the room \(room) under the keys bar \(keys)")
+        }
+        ScreenFill.check(picture, in: room, tag, both: fit)
+
+        // The handle brings the bar down, over the picture's top.
+        handle.tap()
+        guard bar.waitForExistence(timeout: 3) else { XCTFail("\(tag): the handle brought no bar"); return room }
+        save("\(tag)-bar")
+        XCTAssertLessThanOrEqual(bar.frame.minY - window.minY, 100, "\(tag): the bar \(bar.frame) not at the top of \(window)")
         for label in ["Close", "Dictate"] {
             let b = app.buttons[label].firstMatch
             guard b.exists else { continue }
             XCTAssertGreaterThanOrEqual(b.frame.height, 29, "\(tag): \(label) squeezed \(b.frame)")
-            XCTAssertLessThanOrEqual(b.frame.maxY, bar.maxY + 0.5, "\(tag): \(label) \(b.frame) out of the bar \(bar)")
+            XCTAssertLessThanOrEqual(b.frame.maxY, bar.frame.maxY + 0.5, "\(tag): \(label) \(b.frame) out of the bar \(bar.frame)")
         }
-        if fit {
-            // The capsule, then its band's 6-point bottom margin, then the picture.
-            XCTAssertLessThanOrEqual(picture.minY - bar.maxY, 7, "\(tag): black between the bar \(bar) and the picture \(picture)")
+        // The picture stays where it was under it.
+        if let again = self.picture(app) {
+            XCTAssertEqual(again.minY, box.minY, accuracy: 1, "\(tag): the picture moved for the bar \(box) → \(again)")
         }
-        // The picture fills the room the bars leave.
-        guard let room = ScreenFill.room(app, around: picture) else { XCTFail("\(tag): no room around \(picture) among \(ScreenFill.all(app)); stages \(ScreenFill.stages(app))"); return }
-        note("\(tag): \(ScreenFill.describe(picture, in: room))")
-        XCTAssertGreaterThanOrEqual(room.minY, bar.maxY - 0.5, "\(tag): the room \(room) under the top bar \(bar)")
-        XCTAssertLessThanOrEqual(room.maxY, window.maxY + 0.5, "\(tag): the room \(room) off \(window)")
-        if let keys = keysBar(app) {
-            XCTAssertLessThanOrEqual(room.maxY, keys.minY + 0.5, "\(tag): the room \(room) under the keys bar \(keys)")
-            XCTAssertLessThanOrEqual(picture.maxY, keys.minY + 0.5, "\(tag): the picture \(picture) under the keys bar \(keys)")
-        }
-        ScreenFill.check(picture, in: room, tag, both: fit)
-    }
-
-    /// The full page's button: the Screen tab's, under it, has the same name.
-    private func tap(_ app: XCUIApplication, _ label: String) {
-        let all = app.buttons.matching(identifier: label).allElementsBoundByIndex
-        guard let b = all.first(where: \.isHittable) else {
-            XCTFail("no \(label) to tap among \(all.count)"); return
-        }
-        b.tap()
+        // The same handle puts it away.
+        handle.tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 3), "\(tag): the handle left the bar down")
+        return room
     }
 
     /// The floating keys bar's frame, when it is up.
     private func keysBar(_ app: XCUIApplication) -> CGRect? {
         let bar = app.otherElements["screen.keysBar"].firstMatch
         return bar.exists && bar.frame.height > 0 ? bar.frame : nil
+    }
+
+    private func turnSideways(_ app: XCUIApplication) {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        if app.windows.firstMatch.frame.width < app.windows.firstMatch.frame.height {
+            // Under a rotation lock the page turns by its own button.
+            _ = ScreenFill.tapBar(app, "Turn sideways", timeout: 3)
+            sleep(1)
+        }
     }
 
     func testUpright() {
@@ -129,53 +154,58 @@ final class ScreenTopBandUITests: XCTestCase {
 
     func testUprightFit() {
         let app = launch(fit: true, keys: true)
-        check(app, "upright-fit", fit: true)
+        check(app, "upright-fit", fit: true, keysOver: true)
     }
 
     func testSideways() {
         let app = launch(fit: false, keys: false)
-        XCTAssertTrue(app.otherElements["screen.topBar"].firstMatch.waitForExistence(timeout: 30))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        sleep(2)
-        if app.windows.firstMatch.frame.width < app.windows.firstMatch.frame.height {
-            // Under a rotation lock the page turns by its own button.
-            let turn = app.buttons["Turn sideways"].firstMatch
-            if turn.exists { turn.tap(); sleep(2) }
-        }
+        XCTAssertTrue(ScreenFill.handle(app).waitForExistence(timeout: 30))
+        turnSideways(app)
         let w = app.windows.firstMatch.frame
         XCTAssertGreaterThan(w.width, w.height, "never turned sideways")
         check(app, "sideways", fit: false)
     }
 
-    /// The keys bar up, down and up again, upright and sideways: each time
-    /// the picture fills what is left, never the room it had before.
+    /// The keys bar up, down and up again, upright and sideways: by the
+    /// bar's button, and by the corner keyboard button that waits in its
+    /// place. Fitting the phone, the keys float over the picture, which
+    /// keeps its room; otherwise the picture fills what the keys leave.
     func testKeysShownAndHidden() {
-        for (fit, sideways) in [(false, false), (true, false), (false, true)] {
+        for (fit, sideways) in [(false, false), (true, false), (false, true), (true, true)] {
+            // Left to the app (a launch argument outranks what it sets),
+            // so the keys start as a run before left them: put them away.
             let app = launch(fit: fit, keys: nil, touch: true)
             let name = "\(sideways ? "sideways" : "upright")-touch\(fit ? "-fit" : "")"
-            XCTAssertTrue(app.otherElements["screen.topBar"].firstMatch.waitForExistence(timeout: 30))
-            if sideways {
-                XCUIDevice.shared.orientation = .landscapeLeft
-                sleep(2)
-                if app.windows.firstMatch.frame.width < app.windows.firstMatch.frame.height {
-                    let turn = app.buttons["Turn sideways"].firstMatch
-                    if turn.exists { turn.tap(); sleep(2) }
-                }
-            }
-            // Keys up first, by the bar's own button.
-            if keysBar(app) == nil {
-                tap(app, "Show keys")
-                sleep(1)
-            }
-            check(app, "\(name)-keys", fit: fit)
+            XCTAssertTrue(ScreenFill.handle(app).waitForExistence(timeout: 30))
+            if keysBar(app) != nil { _ = ScreenFill.tapBar(app, "Hide keys"); sleep(1) }
+            if sideways { turnSideways(app) }
+            let bare = check(app, "\(name)-nokeys", fit: fit)
+            XCTAssertNil(keysBar(app), "\(name): keys up at the start")
+            // The corner keyboard button: the keys come up over the picture.
+            let corner = app.buttons["screen.keyboardButton"].firstMatch
+            XCTAssertTrue(corner.waitForExistence(timeout: 5), "\(name): no corner keyboard button")
+            corner.tap()
+            sleep(2)
+            XCTAssertNotNil(keysBar(app), "\(name): the corner button brought no keys")
+            XCTAssertFalse(corner.exists, "\(name): the corner button stayed beside the keys")
+            save("\(name)-corner-keys")
+            // Their own hide button: back to the corner button.
+            let hide = app.buttons["screen.keysHide"].firstMatch
+            XCTAssertTrue(hide.waitForExistence(timeout: 5), "\(name): no hide button on the keys")
+            hide.tap()
+            sleep(2)
+            XCTAssertNil(keysBar(app), "\(name): the keys stayed")
+            XCTAssertTrue(corner.waitForExistence(timeout: 5), "\(name): no corner button after hiding the keys")
+            // The bar's button.
+            XCTAssertTrue(ScreenFill.tapBar(app, "Show keys"), "\(name): no Show keys in the bar")
+            let keyed = check(app, "\(name)-keys", fit: fit, keysOver: fit)
             XCTAssertNotNil(keysBar(app), "\(name): no keys bar")
-            tap(app, "Hide keys")
-            sleep(1)
-            check(app, "\(name)-nokeys", fit: fit)
+            if fit, let bare, let keyed {
+                XCTAssertEqual(keyed.height, bare.height, accuracy: 1, "\(name): the picture's room shrank for the keys \(bare) → \(keyed)")
+            }
+            XCTAssertTrue(ScreenFill.tapBar(app, "Hide keys"), "\(name): no Hide keys")
+            check(app, "\(name)-nokeys-again", fit: fit)
             XCTAssertNil(keysBar(app), "\(name): the keys bar stayed")
-            tap(app, "Show keys")
-            sleep(1)
-            check(app, "\(name)-keys-again", fit: fit)
             XCUIDevice.shared.orientation = .portrait
             app.terminate()
         }

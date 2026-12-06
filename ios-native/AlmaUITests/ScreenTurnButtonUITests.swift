@@ -20,12 +20,12 @@ final class ScreenTurnButtonUITests: XCTestCase {
         sleep(2)
         // The stand-in Mac with window targets opens on the tab: go full.
         let full = app.buttons["Full screen"].firstMatch
-        if !app.buttons["Turn sideways"].firstMatch.exists, full.exists { full.tap(); sleep(2) }
+        if !ScreenFill.isFull(app), full.exists { full.tap(); sleep(2) }
         return app
     }
 
     private func tap(_ app: XCUIApplication, _ label: String, _ what: String) {
-        let b = app.buttons[label].firstMatch
+        let b = ScreenFill.barButton(app, label)
         if !b.waitForExistence(timeout: 10) {
             let labels = app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
             XCTFail("no \(label) button (\(what)); buttons: \(labels)")
@@ -33,6 +33,7 @@ final class ScreenTurnButtonUITests: XCTestCase {
         }
         b.tap()
         sleep(2)
+        ScreenFill.hideBar(app)
         XCTAssertEqual(app.state, .runningForeground, "the app went down: \(what)")
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
     }
@@ -48,7 +49,7 @@ final class ScreenTurnButtonUITests: XCTestCase {
         let app = launch()
         tap(app, "Turn sideways", "turning sideways")
         XCTAssertTrue(isSideways(app))
-        let close = app.buttons["Close"].firstMatch
+        let close = ScreenFill.barButton(app, "Close")
         XCTAssertTrue(close.waitForExistence(timeout: 10))
         let f = close.frame, w = app.windows.firstMatch.frame
         if let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] {

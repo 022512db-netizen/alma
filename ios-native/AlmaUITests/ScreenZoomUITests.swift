@@ -20,7 +20,7 @@ final class ScreenZoomUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
         sleep(2)
         let full = app.buttons["Full screen"].firstMatch
-        if !app.buttons["Turn sideways"].firstMatch.exists, full.exists { full.tap(); sleep(2) }
+        if !ScreenFill.isFull(app), full.exists { full.tap(); sleep(2) }
         return app
     }
 
@@ -30,7 +30,7 @@ final class ScreenZoomUITests: XCTestCase {
     }
 
     private func tap(_ app: XCUIApplication, _ label: String, _ what: String) {
-        let b = app.buttons[label].firstMatch
+        let b = ScreenFill.barButton(app, label)
         if !b.waitForExistence(timeout: 10) {
             let labels = app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
             XCTFail("no \(label) button (\(what)); buttons: \(labels)")
@@ -38,6 +38,7 @@ final class ScreenZoomUITests: XCTestCase {
         }
         b.tap()
         sleep(2)
+        ScreenFill.hideBar(app)
         alive(app, what)
     }
 

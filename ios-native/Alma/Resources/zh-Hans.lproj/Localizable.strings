@@ -251,6 +251,7 @@
 "Hide Sidebar" = "隐藏侧边栏";
 "Hide browser" = "隐藏浏览器";
 "Hide keyboard" = "隐藏键盘";
+"Hide Controls" = "收起控制栏";
 "Hide keys" = "隐藏按键";
 "Hide trackpad" = "收起触控板";
 "Hide screen" = "隐藏屏幕";
@@ -519,6 +520,7 @@
 "Show chat" = "显示对话";
 "Show keyboard" = "显示键盘";
 "Sends the next key or typed letter with Control held; double-tap to keep it held" = "按住 Control 发送下一个按键或字母；连按两下保持按住";
+"Show Controls" = "显示控制栏";
 "Show keys" = "显示按键";
 "Show recent only" = "只显示最近的";
 "Show rendered" = "显示渲染效果";

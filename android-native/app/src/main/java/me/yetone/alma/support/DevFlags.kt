@@ -92,6 +92,8 @@ object DevFlags {
     val browserPIP: Boolean get() = on("ALMA_DEV_BROWSER_PIP")
     /** Open the full-screen Mac screen as soon as the chat is up. */
     val screenFull: Boolean get() = on("ALMA_DEV_SCREEN_FULL")
+    /** The full-screen page with its bar already down. */
+    val screenChrome: Boolean get() = on("ALMA_DEV_SCREEN_CHROME")
     /** Turn the full-screen Mac screen on its side ("landscape") once it is up. */
     val screenLandscape: Boolean get() = env("ALMA_DEV_ORIENTATION") == "landscape"
     /** Open the thread's first image in the lightbox, already annotating. */

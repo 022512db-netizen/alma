@@ -1,10 +1,14 @@
 // The Mac's screen filling the phone: the one page that turns with it. A
 // desktop is wider than it is tall, so the phone on its side shows it at
-// about twice the size the portrait tab can. A thin bar on top (close,
-// status, rotate, mouse mode, mic, keyboard toggle) has a band of its own
-// across the top, just under the status bar; the picture has everything
-// below it, edge to edge, and the keyboard bar (when wanted) floats over
-// its bottom as glass.
+// about twice the size the portrait tab can. Flat, it is a real full
+// screen (as Yosei's, which the user held up as the one to follow,
+// 2026-12-06): no status bar, no band of buttons, the picture edge to
+// edge, kept only from the camera's housing. The bar (close, status,
+// rotate, mouse mode, mic, keys) waits behind a small handle at the top
+// and comes down over the picture when it is tapped or pulled; a tap
+// anywhere else puts it away. A keyboard button sits in the bottom-left
+// corner; the keys and the phone's keyboard it brings up float over the
+// picture, which keeps its size (drag to see what they cover).
 
 import SwiftUI
 
@@ -76,6 +80,21 @@ struct ScreenFullView: View {
     @State private var progress: Double = 0
     @State private var shownLaptop = false
     @State private var deckShown = false
+    /// The bar is down over the picture (the handle tapped or pulled).
+    private var chromeShown: Bool {
+        get { live.fullBarShown }
+        nonmutating set { live.fullBarShown = newValue }
+    }
+    /// The camera's housing (global insets of the window): the one part of
+    /// the screen the picture keeps clear of, flat.
+    @State private var housing = ScreenHousing()
+
+    /// Flat, neither folded nor folding: the picture has the whole screen
+    /// and the bar hides behind its handle.
+    private var flat: Bool { !shownLaptop && !deckShown }
+    /// The bar is over the picture: put down by hand, or while there is no
+    /// picture to cover (connecting, an error: the status and Close matter).
+    private var chromeUp: Bool { chromeShown || !live.hasPicture }
 
     /// The window orb is up: on the whole desktop of a Mac that takes its
     /// asks, the picture flat and unlocked.
@@ -167,20 +186,20 @@ struct ScreenFullView: View {
             // leaves there; the deck keeps only the keys and the trackpad
             // (photo, a Duo half folded, 2026-11-30 15:25).
             VStack(spacing: 0) {
-                if !barOnLid {
+                // Folding, folded: the bar keeps a band of its own above the
+                // lid (a Duo's tall status bar put a floating bar right over
+                // the Mac's menu bar, 2026-11-29 21:45), or the lid's band.
+                if !barOnLid, !flat {
                     topBar
                         .modifier(ScreenLaptopReach(progress: progress, reach: reach))
                         .opacity(veil)
                         .transition(.opacity)
-                        // Still above the picture's band, as when it floated
-                        // over it: whatever the stage draws past its frame
-                        // stays under the bar.
                         .zIndex(1)
                 }
                 ScreenLaptopLayout(live: live, folded: shownLaptop, progress: progress, origin: origin,
                                    deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: $zoom,
                                    fills: !(shownLaptop || deckShown), underTop: barTop,
-                                   restBottom: padWanted ? nil : restBottom,
+                                   restBottom: nil,
                                    barInLid: barOnLid,
                                    onRooms: { rooms = $0 },
                                    onLeave: { Haptics.selection(); laptopChoice = false },
@@ -190,7 +209,52 @@ struct ScreenFullView: View {
             }
             .animation(M.enter.animation(barOnLid ? M.darkOut : M.lightIn), value: barOnLid)
         }
+        // The bar floats over the picture's top (the handle while it is
+        // put away). Folded with the keys lit, it is the lid's band instead.
+        .overlay {
+            if flat, chromeShown, live.hasPicture {
+                // A tap beside the bar puts it away, as any menu's would.
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { hideChrome() }
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .top) {
+            VStack(spacing: 0) {
+                // The handle stays over the bar while it is down: the same
+                // tap puts it back. With no picture yet the bar is simply
+                // there (the status and Close matter), no handle to it.
+                if flat, live.hasPicture { handle }
+                if flat, chromeUp {
+                    topBar
+                        .modifier(ScreenLaptopReach(progress: progress, reach: reach))
+                        .opacity(veil)
+                        .gesture(DragGesture(minimumDistance: 10).onEnded { v in
+                            if v.translation.height < -10 { hideChrome() }
+                        })
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: chromeUp ? 0.26 : 0.2), value: chromeUp)
+        }
+        .overlay(alignment: .bottomLeading) {
+            if keyboardButtonShown {
+                floatingKeyboardButton
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading)))
+            }
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: keyboardButtonShown)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { wide = $0 }
+        .background {
+            // The window's insets change with the status bar going and the
+            // phone turning; the housing is read from the window each time.
+            Color.clear.ignoresSafeArea()
+                .onGeometryChange(for: [CGFloat].self) { g in
+                    [g.size.width, g.size.height, g.safeAreaInsets.top, g.safeAreaInsets.leading, g.safeAreaInsets.trailing]
+                } action: { _ in housing = ScreenHousing.read(Self.keyWindow) }
+        }
+        .onChange(of: flat) { _, now in if !now { chromeShown = false } }
         .onScreenLaptopPosture { now in
             guard hostFolded == nil else { return }
             laptopPosture = now
@@ -241,7 +305,12 @@ struct ScreenFullView: View {
         // above both bars.
         .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
         .overlay { ScreenWindowWallPanel(live: live) }
-        .statusBarHidden(landscape)
+        // Flat, nothing of the phone's own over the picture: no status bar,
+        // the home indicator fading, and a pull from the top edge (the
+        // Mac's menu bar is there) first only shows the system's tab.
+        .statusBarHidden(landscape || flat)
+        .persistentSystemOverlays(flat ? .hidden : .automatic)
+        .defersSystemGestures(on: flat ? .top : [])
         .modifier(DarkPage(inPlace: inPlace))
         .onAppear {
             arrive()
@@ -608,6 +677,7 @@ struct ScreenFullView: View {
         OrientationLock.allow(OrientationLock.base)
         if pinned { OrientationLock.request(.portrait) }
         if live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
+        live.fullBarShown = false
         onClose()
     }
 
@@ -635,11 +705,70 @@ struct ScreenFullView: View {
         // met the screen's top edge 6 points down and the end buttons sat in
         // its rounded corners: inset them as the corner curves away.
         .padding(.horizontal, barTopInset == 0 ? 24 : Theme.Spacing.gutter)
-        .padding(.top, barTopInset == 0 ? 12 : 6)
+        .padding(.top, flat && live.hasPicture ? 0 : barTopInset == 0 ? 12 : 6)
         .padding(.bottom, 6)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barTopInset = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.topBar")
+    }
+
+    private func showChrome() {
+        guard !chromeShown else { return }
+        Haptics.selection()
+        chromeShown = true
+    }
+
+    private func hideChrome() {
+        guard chromeShown else { return }
+        chromeShown = false
+    }
+
+    /// Where the bar waits, put away: a small grabber at the top's middle,
+    /// over the picture. A tap, or a pull down, brings the bar down.
+    private var handle: some View {
+        Button { chromeShown ? hideChrome() : showChrome() } label: {
+            Capsule()
+                .fill(Color.white.opacity(0.55))
+                .overlay(Capsule().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
+                .frame(width: 38, height: 5)
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 0.5)
+                .frame(width: 120, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .simultaneousGesture(DragGesture(minimumDistance: 6).onEnded { v in
+            if v.translation.height > 6 { showChrome() } else if v.translation.height < -6 { hideChrome() }
+        })
+        .padding(.top, housing.top > 0 ? 0 : 2)
+        .accessibilityLabel(chromeShown ? "Hide Controls" : "Show Controls")
+        .accessibilityIdentifier("screen.controlsHandle")
+    }
+
+    /// The keyboard button in the bottom-left corner, flat with the keys
+    /// put away: the keys and the phone's keyboard come up together.
+    private var keyboardButtonShown: Bool {
+        flat && live.bound && live.hasPicture && !showsKeys && !chromeShown
+            && live.dictation.state == .idle && !live.locked && !live.unlockAtComputer && !live.mouseHintShown
+    }
+
+    private var floatingKeyboardButton: some View {
+        Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { keysShown = true }
+            live.keyboardShown = true
+        } label: {
+            Image(systemName: "keyboard")
+                .font(.footnote.weight(.semibold))
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .foregroundStyle(Theme.Text.primary)
+        .floatingChrome(Circle(), interactive: false)
+        .padding(.leading, housing.left > 0 ? 8 : 14)
+        .padding(.bottom, 8)
+        .accessibilityLabel("Keyboard")
+        .accessibilityIdentifier("screen.keyboardButton")
     }
 
     /// The bar in the lid's top band, folded: close and the status at the
@@ -848,7 +977,11 @@ struct ScreenFullView: View {
         if shownLaptop || deckShown {
             EmptyView()
         } else if live.bound, showsKeys {
-            ScreenKeyboardBar(live: live, floating: true)
+            ScreenKeyboardBar(live: live, floating: true) {
+                // Keys and keyboard go together, back to the corner button.
+                live.keyboardShown = false
+                withAnimation(Motion.snappy) { keysShown = false }
+            }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barTop = $0.minY; barHeight = $0.height }
@@ -947,9 +1080,9 @@ struct ScreenFullView: View {
                 let rest = Self.restFloor
                 let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
                 let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
-                // The page starts at the top bar's bottom edge (the bar has a
-                // band of its own above it): nothing of it is under the bar.
-                let top: CGFloat = 0
+                // Flat, the picture starts below the camera's housing (an
+                // iPhone upright); the bar floats over it, put away.
+                let top: CGFloat = flat ? max(0, housing.top - frame.minY) : 0
                 let split = !padWanted ? nil : fitsPhone
                     ? ScreenPictureArea.fitted(page: g.size, top: top, floor: bottom, steadyFloor: steadyBottom)
                     : ScreenPictureArea.shaped(page: g.size, aspect: aspect, floor: bottom)
@@ -958,13 +1091,16 @@ struct ScreenFullView: View {
                 // keys bar (where it rests), clear of the screen's sides.
                 // The bars floated over a picture at the page's shape and
                 // covered the Mac's menu bar (a Duo half folded, 2026-11-30).
+                // Flat, that is the whole screen less the camera's housing:
+                // the keys bar and the keyboard float over its bottom and the
+                // Mac's display keeps its shape under them.
                 let window = Self.keyWindow
-                let sides = window.map { w in
-                    (max(0, w.safeAreaInsets.left - frame.minX), max(0, frame.maxX - (w.bounds.width - w.safeAreaInsets.right)))
-                } ?? (0, 0)
+                let sides = (max(0, housing.left - frame.minX),
+                             max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - housing.right)))
+                let floor = window.map { $0.bounds.height - frame.minY } ?? steadyBottom
                 let fitted: ScreenPictureArea? = !fitsPhone || split != nil ? nil
                     : shownLaptop || deckShown ? .underBar(page: g.size, top: top)
-                    : .clear(page: g.size, top: top, floor: steadyBottom, left: sides.0, right: sides.1)
+                    : .clear(page: g.size, top: top, floor: floor, left: sides.0, right: sides.1)
                 // Every way the page is laid out, the picture's room is the
                 // area's: the page itself when nothing is under it.
                 let area = split ?? fitted ?? .page(g.size)
@@ -1143,6 +1279,27 @@ private struct DarkPage: ViewModifier {
             content.environment(\.colorScheme, .dark)
         } else {
             content.preferredColorScheme(.dark)
+        }
+    }
+}
+
+/// The camera's housing on the window's edges (points): the part of the
+/// screen a full-screen picture keeps clear of. The home indicator's band
+/// is not one of them: the picture runs under it, to the bottom edge.
+struct ScreenHousing: Equatable {
+    var top: CGFloat = 0
+    var left: CGFloat = 0
+    var right: CGFloat = 0
+
+    @MainActor static func read(_ window: UIWindow?) -> ScreenHousing {
+        guard let window else { return ScreenHousing() }
+        let i = window.safeAreaInsets
+        // Sideways, an iPhone says both sides are unsafe while its camera
+        // is on one only: the other side's band would go to waste.
+        switch window.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait {
+        case .landscapeRight: return ScreenHousing(top: i.top, left: i.left, right: 0)
+        case .landscapeLeft: return ScreenHousing(top: i.top, left: 0, right: i.right)
+        default: return ScreenHousing(top: i.top, left: i.left, right: i.right)
         }
     }
 }
