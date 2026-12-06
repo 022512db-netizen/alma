@@ -248,6 +248,7 @@ export class ThreadArchiver {
         const filepath = path.join(this.archiveDir, filename);
 
         await fs.promises.writeFile(filepath, lines.join('\n'), 'utf-8');
+        await dropStaleArchives(this.archiveDir, filename, thread.id, date);
         return true;
     }
 
@@ -318,4 +319,38 @@ export function buildThreadMarkdown(
         lines.push('');
     }
     return lines;
+}
+
+/**
+ * Removes a thread's archives under an earlier title: the file is named by
+ * the title, so a renamed thread left its old file beside the new one, a
+ * second archive of the same thread (Discord: Freedom). Only the same
+ * created day's files can be the thread's; each is the thread's when its
+ * front matter names its id.
+ */
+export async function dropStaleArchives(dir: string, keep: string, threadId: string, date: string): Promise<void> {
+    let names: string[];
+    try {
+        names = await fs.promises.readdir(dir);
+    } catch {
+        return;
+    }
+    const want = Buffer.from(`---\nthreadId: ${threadId}\n`, 'utf-8');
+    for (const name of names) {
+        if (name === keep || !name.startsWith(`${date}_`) || !name.endsWith('.md')) continue;
+        const file = path.join(dir, name);
+        try {
+            const fh = await fs.promises.open(file, 'r');
+            const head = Buffer.alloc(want.length);
+            let n = 0;
+            try {
+                n = (await fh.read(head, 0, want.length, 0)).bytesRead;
+            } finally {
+                await fh.close();
+            }
+            if (n === want.length && head.equals(want)) await fs.promises.unlink(file);
+        } catch {
+            // gone already, or not ours to read
+        }
+    }
 }

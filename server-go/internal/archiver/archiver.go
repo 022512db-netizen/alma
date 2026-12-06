@@ -415,7 +415,42 @@ func (s *Service) write(t *threadRow) (bool, error) {
 	s.mu.Lock()
 	dir := s.dir
 	s.mu.Unlock()
-	return true, os.WriteFile(filepath.Join(dir, FileName(th)), []byte(md), 0o644)
+	name := FileName(th)
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(md), 0o644); err != nil {
+		return true, err
+	}
+	DropStale(dir, name, th)
+	return true, nil
+}
+
+// DropStale removes the thread's archives under an earlier title: the file
+// is named by the title, so a renamed thread left its old file beside the
+// new one, a second archive of the same thread (Discord: Freedom). Only the
+// same created day's files can be the thread's; each is the thread's when
+// its front matter names its id.
+func DropStale(dir, keep string, t Thread) {
+	day := utf16Prefix(t.CreatedAt, 10) + "_"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	want := "---\nthreadId: " + t.ID + "\n"
+	for _, e := range entries {
+		n := e.Name()
+		if n == keep || e.IsDir() || !strings.HasPrefix(n, day) || !strings.HasSuffix(n, ".md") {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, n))
+		if err != nil {
+			continue
+		}
+		head := make([]byte, len(want))
+		_, err = io.ReadFull(f, head)
+		f.Close()
+		if err == nil && string(head) == want {
+			_ = os.Remove(filepath.Join(dir, n))
+		}
+	}
 }
 
 func sqlValue(v any) any {

@@ -200,3 +200,26 @@ func TestB54Service(t *testing.T) {
 		t.Fatalf("last %v", last)
 	}
 }
+
+// A renamed thread's archive under its old title goes; another thread's
+// file of the same day stays (Discord: Freedom).
+func TestDropStaleRenamed(t *testing.T) {
+	dir := t.TempDir()
+	th := Thread{ID: "t1", CreatedAt: "2026-12-03T10:00:00.000Z"}
+	put := func(name, id string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("---\nthreadId: "+id+"\ntitle: \"x\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("2026-12-03_WeChat__old.md", "t1")
+	put("2026-12-03_WeChat__new.md", "t1")
+	put("2026-12-03_Other.md", "t2")
+	put("2026-12-03_Prefix.md", "t10")
+	DropStale(dir, "2026-12-03_WeChat__new.md", th)
+	for name, want := range map[string]bool{"2026-12-03_WeChat__old.md": false, "2026-12-03_WeChat__new.md": true, "2026-12-03_Other.md": true, "2026-12-03_Prefix.md": true} {
+		_, err := os.Stat(filepath.Join(dir, name))
+		if (err == nil) != want {
+			t.Errorf("%s exists=%v, want %v", name, err == nil, want)
+		}
+	}
+}
