@@ -165,16 +165,6 @@ struct CookiePage: UIViewRepresentable {
             let s = action.request.url?.scheme
             decisionHandler(s == CookiePage.scheme || s == "about" ? .allow : .cancel)
         }
-
-        /// A crashed page comes back by itself, from the last save.
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            let saved = UserDefaults.standard.string(forKey: CookiePage.saveKey) ?? "null"
-            let content = webView.configuration.userContentController
-            content.removeAllUserScripts()
-            content.addUserScript(WKUserScript(source: "window.__almaSave = \(CookiePage.jsonOrNull(saved));",
-                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            webView.load(URLRequest(url: CookiePage.url(dark: dark)))
-        }
     }
 
     /// The content controller keeps its handler; this keeps it from keeping
