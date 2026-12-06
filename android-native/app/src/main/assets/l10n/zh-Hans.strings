@@ -1407,3 +1407,7 @@
 "Standard" = "标准";
 "Large" = "大";
 "Extra Large" = "特大";
+
+/* A message's menu: a new chat that starts from it (desktop: chat.createBranch). */
+"Branch" = "创建分支";
+"Branching…" = "正在创建分支…";

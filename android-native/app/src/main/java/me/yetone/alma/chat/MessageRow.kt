@@ -1664,7 +1664,9 @@ fun MessagePreview(text: String, user: Boolean) {
     ) {
         if (user) {
             // A short message keeps its bubble width; a long one wraps.
-            T(text, IosFont.message, Theme.Bubble.userText, Modifier.widthIn(max = width).padding(horizontal = 14.dp, vertical = 9.dp))
+            // What the user typed, never looked up as a UI string: through `T`,
+            // "Message 18 …" came out as 「给 18 … 发消息」 in Chinese.
+            androidx.compose.material3.Text(text, Modifier.widthIn(max = width).padding(horizontal = 14.dp, vertical = 9.dp), color = Theme.Bubble.userText, style = IosFont.message)
         } else {
             Box(Modifier.width(width).padding(16.dp)) {
                 CompositionLocalProvider(LocalMarkdownSelectable provides false) {

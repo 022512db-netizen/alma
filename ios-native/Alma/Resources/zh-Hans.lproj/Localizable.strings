@@ -1753,3 +1753,7 @@
 "Model, %@" = "模型，%@";
 "Context %lld%% full" = "上下文已用 %lld%%";
 "Context: %@ / %@ tokens (%lld%%)" = "上下文：%1$@ / %2$@ tokens（%3$lld%%）";
+
+/* A message's menu: a new chat that starts from it (desktop: chat.createBranch). */
+"Branch" = "创建分支";
+"Branching…" = "正在创建分支…";
