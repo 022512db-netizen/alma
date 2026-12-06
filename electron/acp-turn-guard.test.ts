@@ -216,3 +216,88 @@ describe('guardAcpModel', () => {
         expect(guardAcpModel({}, {})).toBe(false);
     });
 });
+
+/** A model whose stream ends the way acp-ai-provider's does: a finish with every count undefined, after prompt() resolves. */
+function streamingModel(response: unknown) {
+    const emptyUsage = {
+        inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: undefined, text: undefined, reasoning: undefined },
+    };
+    const model = {
+        connection: null as { prompt: (p: unknown) => Promise<unknown> } | null,
+        async connectClient() {
+            this.connection ??= { prompt: async () => response };
+        },
+        async doStream(_options: { abortSignal?: AbortSignal }) {
+            await this.connectClient();
+            const connection = this.connection!;
+            const stream = new ReadableStream({
+                start: async controller => {
+                    controller.enqueue({ type: 'stream-start', warnings: [] });
+                    const r = (await connection.prompt({ sessionId: 's' })) as { stopReason?: string };
+                    controller.enqueue({ type: 'text-delta', id: 't', delta: 'hi' });
+                    controller.enqueue({ type: 'finish', finishReason: { unified: r?.stopReason === 'end_turn' ? 'stop' : 'other' }, usage: emptyUsage });
+                    controller.close();
+                },
+            });
+            return { stream };
+        },
+    };
+    return model;
+}
+
+async function finishOf(model: { doStream: (o: object) => Promise<unknown> }) {
+    const { stream } = (await model.doStream({})) as { stream: ReadableStream<{ type: string; usage?: unknown }> };
+    const parts: Array<{ type: string; usage?: unknown }> = [];
+    const reader = stream.getReader();
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+    }
+    return parts.find(p => p.type === 'finish');
+}
+
+describe('ACP turn usage (Discord: Xmegz — Claude Code at 0 tokens)', () => {
+    it('fills the finish with the usage of the agent’s PromptResponse (claude-agent-acp: caches outside inputTokens)', async () => {
+        const model = streamingModel({
+            stopReason: 'end_turn',
+            usage: { inputTokens: 12, outputTokens: 340, cachedReadTokens: 20_000, cachedWriteTokens: 1_500, totalTokens: 21_852 },
+        });
+        guardAcpModel(model, {});
+        const finish = await finishOf(model);
+        expect(finish?.usage).toEqual({
+            inputTokens: { total: 21_512, noCache: 12, cacheRead: 20_000, cacheWrite: 1_500 },
+            outputTokens: { total: 340, text: undefined, reasoning: undefined },
+        });
+    });
+
+    it('an agent whose inputTokens already holds the cache is not counted twice', async () => {
+        const model = streamingModel({
+            stopReason: 'end_turn',
+            usage: { inputTokens: 1_000, outputTokens: 50, cachedReadTokens: 800, totalTokens: 1_050, thoughtTokens: 20 },
+        });
+        guardAcpModel(model, {});
+        const finish = await finishOf(model);
+        expect(finish?.usage).toEqual({
+            inputTokens: { total: 1_000, noCache: 200, cacheRead: 800, cacheWrite: 0 },
+            outputTokens: { total: 50, text: 30, reasoning: 20 },
+        });
+    });
+
+    it('leaves the finish alone when the agent reports no usage', async () => {
+        const model = streamingModel({ stopReason: 'end_turn' });
+        guardAcpModel(model, {});
+        const finish = await finishOf(model);
+        expect((finish?.usage as { inputTokens: { total?: number } }).inputTokens.total).toBeUndefined();
+    });
+
+    it('each turn gets its own usage', async () => {
+        let n = 0;
+        const model = streamingModel(null);
+        model.connection = { prompt: async () => ({ stopReason: 'end_turn', usage: { inputTokens: ++n, outputTokens: n, totalTokens: 2 * n } }) };
+        guardAcpModel(model, {});
+        expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 1 }, outputTokens: { total: 1 } });
+        expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 2 }, outputTokens: { total: 2 } });
+    });
+});

@@ -1,8 +1,10 @@
 package acp
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +66,74 @@ func emptyUsage() *provider.Usage { return &provider.Usage{} }
 
 func finishPart(unified string) provider.StreamPart {
 	return provider.StreamPart{Type: provider.StreamFinish, FinishReason: &provider.FinishReason{Unified: unified}, Usage: emptyUsage()}
+}
+
+// usageCount reads a non-negative token count; ok is false when absent.
+func usageCount(o *jsjson.Object, k string) (int, bool) {
+	v, _ := o.Get(k)
+	var f float64
+	switch n := v.(type) {
+	case json.Number:
+		x, err := n.Float64()
+		if err != nil {
+			return 0, false
+		}
+		f = x
+	case float64:
+		f = n
+	case int:
+		f = float64(n)
+	case int64:
+		f = float64(n)
+	default:
+		return 0, false
+	}
+	if f < 0 || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	return int(f), true
+}
+
+// promptUsage is the turn's usage from a PromptResponse's `usage` (ACP Usage,
+// unstable; claude-agent-acp fills it per turn), or emptyUsage when it has
+// none. The provider left every count undefined, so Claude Code showed 0
+// tokens (Discord: Xmegz). electron/acp-usage.ts is the Node twin.
+func promptUsage(response *jsjson.Object) *provider.Usage {
+	if response == nil {
+		return emptyUsage()
+	}
+	raw, _ := response.Get("usage")
+	u, _ := raw.(*jsjson.Object)
+	if u == nil {
+		return emptyUsage()
+	}
+	in, okIn := usageCount(u, "inputTokens")
+	out, okOut := usageCount(u, "outputTokens")
+	if !okIn && !okOut {
+		return emptyUsage()
+	}
+	read, _ := usageCount(u, "cachedReadTokens")
+	write, _ := usageCount(u, "cachedWriteTokens")
+	total, okTotal := usageCount(u, "totalTokens")
+	// ACP leaves open whether inputTokens counts the cached tokens. A total
+	// that covers input, output and both caches says it does not
+	// (claude-agent-acp sums all four); otherwise they are inside it.
+	cacheOutside := read+write > 0 && okTotal && total >= in+out+read+write
+	noCache := in
+	if !cacheOutside {
+		noCache = max(0, in-read-write)
+	}
+	inTotal := noCache + read + write
+	usage := &provider.Usage{
+		InputTokens:  provider.InputTokens{Total: &inTotal, NoCache: &noCache, CacheRead: &read, CacheWrite: &write},
+		OutputTokens: provider.OutputTokens{Total: &out},
+	}
+	if thought, ok := usageCount(u, "thoughtTokens"); ok {
+		text := max(0, out-thought)
+		usage.OutputTokens.Reasoning = &thought
+		usage.OutputTokens.Text = &text
+	}
+	return usage
 }
 
 // stopReasonToFinish maps a PromptResponse's stopReason.

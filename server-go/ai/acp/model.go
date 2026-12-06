@@ -993,7 +993,9 @@ func (m *Model) runStream(ctx context.Context, q *partQueue, conn *ClientSideCon
 			q.close()
 			return
 		}
-		q.enqueue(finishPart(stopReasonToFinish(a.resp)))
+		finish := finishPart(stopReasonToFinish(a.resp))
+		finish.Usage = promptUsage(a.resp)
+		q.enqueue(finish)
 		q.close()
 		m.Cleanup()
 	}
@@ -1069,6 +1071,7 @@ func (m *Model) DoGenerate(ctx context.Context, opts provider.CallOptions) (*pro
 	return &provider.GenerateResult{
 		Content:      out,
 		FinishReason: provider.FinishReason{Unified: stopReasonToFinish(resp)},
+		Usage:        *promptUsage(resp),
 		Warnings:     []provider.Warning{},
 	}, nil
 }

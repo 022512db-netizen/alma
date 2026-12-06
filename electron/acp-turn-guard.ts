@@ -19,6 +19,8 @@
  * library's own doStream does the same, and `connectClient` is idempotent).
  */
 
+import { type AcpModelUsage, acpPromptUsage, acpUsageIsEmpty } from './acp-usage';
+
 export interface AcpTurnHooks {
     onPromptStart?: () => void;
     onPromptSettled?: () => void;
@@ -63,6 +65,12 @@ interface GuardState {
     inflight: InflightPrompt | null;
     /** Abort wiring of the doStream that is about to call prompt(). */
     pending: { signal: AbortSignal } | null;
+    /** Where the doStream that is about to call prompt() wants its usage. */
+    pendingUsage: UsageSlot | null;
+}
+
+interface UsageSlot {
+    usage?: AcpModelUsage;
 }
 
 const GUARD = Symbol.for('alma.acpTurnGuard');
@@ -130,6 +138,18 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
         const pending = state.pending;
         state.pending = null;
         state.inflight = entry;
+        const usageSlot = state.pendingUsage;
+        state.pendingUsage = null;
+        // Registered before the provider awaits this promise, so the usage is
+        // in the slot when the provider enqueues its (countless) finish.
+        if (usageSlot) {
+            promise.then(
+                response => {
+                    usageSlot.usage = acpPromptUsage(response);
+                },
+                () => {}
+            );
+        }
         if (pending) {
             const onAbort = () => cancelAcpPrompt(model);
             pending.signal.addEventListener('abort', onAbort, { once: true });
@@ -158,6 +178,28 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
 }
 
 /**
+ * The provider ends a turn with every token count undefined; fill its finish
+ * with the usage the agent's PromptResponse reported (Discord: Xmegz).
+ */
+function withPromptUsage(result: unknown, slot: UsageSlot): unknown {
+    const r = result as { stream?: unknown } | null;
+    if (!r || typeof ReadableStream === 'undefined' || !(r.stream instanceof ReadableStream)) return result;
+    const stream = (r.stream as ReadableStream<unknown>).pipeThrough(
+        new TransformStream<unknown, unknown>({
+            transform(part, controller) {
+                const p = part as { type?: string; usage?: unknown } | null;
+                if (p?.type === 'finish' && slot.usage && acpUsageIsEmpty(p.usage)) {
+                    controller.enqueue({ ...p, usage: slot.usage });
+                    return;
+                }
+                controller.enqueue(part);
+            },
+        })
+    );
+    return { ...r, stream };
+}
+
+/**
  * Wrap an ACP language model so aborts reach the agent. Idempotent: a model
  * is wrapped once; a later call only replaces the hooks.
  */
@@ -171,7 +213,7 @@ export function guardAcpModel(model: unknown, hooks: AcpTurnHooks, options: AcpT
         existing.graceMs = graceMs;
         return true;
     }
-    const state: GuardState = { hooks, graceMs, inflight: null, pending: null };
+    const state: GuardState = { hooks, graceMs, inflight: null, pending: null, pendingUsage: null };
     m[GUARD] = state;
     const originalDoStream = m.doStream.bind(m);
     m.doStream = async callOptions => {
@@ -181,12 +223,17 @@ export function guardAcpModel(model: unknown, hooks: AcpTurnHooks, options: AcpT
         patchConnection(m, state);
         const signal = callOptions?.abortSignal;
         state.pending = signal ? { signal } : null;
+        const usageSlot: UsageSlot = {};
+        state.pendingUsage = usageSlot;
+        let result: unknown;
         try {
-            return await originalDoStream(callOptions);
+            result = await originalDoStream(callOptions);
         } finally {
             // Only the prompt() of this doStream may claim it.
             state.pending = null;
+            state.pendingUsage = null;
         }
+        return withPromptUsage(result, usageSlot);
     };
     return true;
 }
