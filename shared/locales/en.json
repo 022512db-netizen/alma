@@ -1379,6 +1379,7 @@
             "useDefault": "Use Default Tool Model",
             "searchModels": "Search models...",
             "noResults": "No models found",
+            "acpOnly": "ACP agents can't run background tasks. Add an API provider to pick a tool model.",
             "noModels": "No models available",
             "test": "Test Model",
             "testSuccess": "Test Passed",

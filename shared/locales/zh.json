@@ -1378,6 +1378,7 @@
             "useDefault": "使用默认工具模型",
             "searchModels": "搜索模型...",
             "noResults": "未找到模型",
+            "acpOnly": "ACP 智能体不能执行后台任务，请添加一个 API 提供商来选择工具模型。",
             "noModels": "暂无可用模型",
             "test": "测试模型",
             "testSuccess": "测试通过",

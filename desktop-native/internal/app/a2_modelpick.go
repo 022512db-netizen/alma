@@ -20,6 +20,7 @@ import (
 type a2Pick struct {
 	asked, loaded bool
 	ready         bool // providers.some(isProviderReady)
+	acpOnly       bool // every ready provider is an ACP agent, which never runs a tool model
 	models        []api.Model
 	noVision      map[string]bool // capabilities.vision === false
 }
@@ -96,6 +97,7 @@ func (a *App) a2PickLoad() {
 		}
 		a.update(func() {
 			st.loaded, st.ready, st.models, st.noVision = true, ready, models, noVision
+			st.acpOnly = ready && len(use) == 0
 		})
 	}()
 }
@@ -123,12 +125,24 @@ func a2AvailableModels(raw []map[string]any) []api.A2PickModel {
 func (a *App) a2PickModels(vision bool) []api.Model {
 	st := a.a2PickSt()
 	a.a2PickLoad()
-	if !vision {
-		return st.models
-	}
 	var out []api.Model
+	have := map[string]bool{}
 	for _, m := range st.models {
-		if !st.noVision[m.Key()] {
+		have[m.Key()] = true
+		if !vision || !st.noVision[m.Key()] {
+			out = append(out, m)
+		}
+	}
+	// A model enabled in the chat picker (GET /api/models) is offered too:
+	// a provider whose own list came back empty (a local server, models
+	// typed in by hand) left the tool picker with "No models found" while
+	// its chats ran fine (Discord: Moon). ACP agents never run a tool model.
+	if st.loaded {
+		for _, m := range a.models {
+			if m.ProviderType == "acp" || have[m.Key()] || (vision && !m.Capabilities.Vision) {
+				continue
+			}
+			have[m.Key()] = true
 			out = append(out, m)
 		}
 	}

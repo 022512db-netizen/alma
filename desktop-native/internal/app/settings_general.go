@@ -677,7 +677,11 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 			})
 			ui.Scroll(c.Key("pick-list")).MaxHeight(300).Padding(sgTight).Children(func() {
 				if len(rows) == 0 {
-					ui.Text(c, T("settings.toolModel.noResults", "No models found")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).
+					msg := T("settings.toolModel.noResults", "No models found")
+					if q == "" && a.a2PickSt().acpOnly { // tool-model.ts skips ACP agents
+						msg = T("settings.toolModel.acpOnly", "ACP agents can't run background tasks. Add an API provider to pick a tool model.")
+					}
+					ui.Text(c, msg).Padding(sgEmptyPadY, sgListItemPad).TextAlign(ui.Center).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					return
 				}
