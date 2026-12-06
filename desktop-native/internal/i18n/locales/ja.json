@@ -6317,7 +6317,10 @@
             },
             "branch": "Git ブランチ: {{branch}}",
             "context": "コンテキスト {{tokens}}",
-            "contextTitle": "使用中のコンテキスト: {{tokens}} トークン（最新の返信時点）"
+            "contextTitle": "使用中のコンテキスト: {{tokens}} トークン（最新の返信時点）",
+            "switchModel": "クリックでモデルを切り替え",
+            "compact": "クリックでコンテキストを圧縮",
+            "compactLabel": "コンテキストを圧縮"
         },
         "chat": {
             "loadEarlier": "以前のメッセージを読み込む",

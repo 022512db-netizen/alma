@@ -6367,7 +6367,10 @@
             },
             "branch": "Git 分支：{{branch}}",
             "context": "上下文 {{tokens}}",
-            "contextTitle": "已用上下文：{{tokens}} tokens（截至最新回复）"
+            "contextTitle": "已用上下文：{{tokens}} tokens（截至最新回复）",
+            "switchModel": "点击切换模型",
+            "compact": "点击压缩上下文",
+            "compactLabel": "压缩上下文"
         },
         "chat": {
             "loadEarlier": "加载更早的消息",

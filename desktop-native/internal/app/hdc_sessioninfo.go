@@ -48,8 +48,10 @@ func hdcThousands(n int) string {
 // the title (hdcBranch), so the composer reads as one quiet box.
 
 // hdcComposerInfo is the model · effort and, when it isn't the default,
-// the permission mode, after the attach button.
-func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
+// the permission mode, after the attach button. With onModel, the model
+// takes a click, which sends the agent's own /model, so switching needs no
+// typing (Discord: -。-).
+func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, onModel func()) {
 	if st == nil {
 		return
 	}
@@ -65,8 +67,23 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
 		if level != "" {
 			title += "\n" + level
 		}
-		item := z6Title(c, p, ui.Row(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1), title) // z6: title=, the system tooltip
 		fg := p.MutedForeground
+		var item ui.Element
+		if onModel != nil {
+			title += "\n" + i18n.T("herdr.info.switchModel", "Click to switch model")
+			b := ui.ButtonBase(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1).
+				Radius(radiusMd).Label(herdr.ModelDisplayName(st.Model))
+			if b.Hovered() {
+				b.Background(p.Muted)
+				fg = p.Foreground
+			}
+			if b.Clicked() {
+				onModel()
+			}
+			item = z6Title(c, p, b, title)
+		} else {
+			item = z6Title(c, p, ui.Row(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1), title) // z6: title=, the system tooltip
+		}
 		item.Children(func() {
 			spans := []ui.Span{{Text: herdr.ModelDisplayName(st.Model), Color: fg}}
 			if level != "" {
@@ -91,16 +108,46 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
 }
 
 // hdcContextMeter is how full the context is, "48k", by the send button;
-// the exact count is its tooltip.
-func hdcContextMeter(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
-	if st == nil || st.ContextTokens == 0 {
+// the exact count is its tooltip. With onCompact it is a button that sends
+// the agent's own /compact, shown as just the icon before a count is known
+// (Discord: -。-).
+func hdcContextMeter(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, onCompact func()) {
+	tokens := 0
+	if st != nil {
+		tokens = st.ContextTokens
+	}
+	if tokens == 0 && onCompact == nil {
 		return
 	}
-	title := i18n.T("herdr.info.contextTitle", "Context in use: {{tokens}} tokens (as of the latest reply)", "tokens", hdcThousands(st.ContextTokens))
-	item := z6Title(c, p, ui.Row(c.Key("hdc-info-context")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 4.875).Shrink(0), title)
+	title := ""
+	if tokens > 0 {
+		title = i18n.T("herdr.info.contextTitle", "Context in use: {{tokens}} tokens (as of the latest reply)", "tokens", hdcThousands(tokens))
+	}
+	fg := p.MutedForeground
+	var item ui.Element
+	if onCompact != nil {
+		if title != "" {
+			title += "\n"
+		}
+		title += i18n.T("herdr.info.compact", "Click to compact the context")
+		b := ui.ButtonBase(c.Key("hdc-info-context")).AlignItems(ui.Center).Justify(ui.Center).Gap(3.25).Height(22.75).MinWidth(22.75).Padding(0, 4.875).Shrink(0).
+			Radius(radiusMd).Label(i18n.T("herdr.info.compactLabel", "Compact context"))
+		if b.Hovered() {
+			b.Background(p.Muted)
+			fg = p.Foreground
+		}
+		if b.Clicked() {
+			onCompact()
+		}
+		item = z6Title(c, p, b, title)
+	} else {
+		item = z6Title(c, p, ui.Row(c.Key("hdc-info-context")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 4.875).Shrink(0), title)
+	}
 	item.Children(func() {
-		ui.Icon(c, hdciLayers).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
-		ui.Text(c, herdr.CompactTokens(st.ContextTokens)).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
+		ui.Icon(c, hdciLayers).Size(9.75, 9.75).TextColor(fg).Shrink(0)
+		if tokens > 0 {
+			ui.Text(c, herdr.CompactTokens(tokens)).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(fg).NoWrap()
+		}
 	})
 }
 

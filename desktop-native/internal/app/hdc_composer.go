@@ -597,9 +597,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					}()
 				}
 				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
-				hdcComposerInfo(c, p, st.Settings) // hdc_sessioninfo.go: model · effort, the mode
+				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
+				hdcComposerInfo(c, p, st.Settings, onModel) // hdc_sessioninfo.go: model · effort, the mode
 				ui.Box(c.Key("spacer")).Grow(1)
-				hdcContextMeter(c, p, st.Settings)
+				hdcContextMeter(c, p, st.Settings, onCompact)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() {
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
 					a.hdcSubmit(ps, d, onSent)
@@ -841,4 +842,34 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 		// Escape or a press outside closed it.
 		d.closed, d.closedAt = true, d.text
 	}
+}
+
+// hdcQuickCommands are the tool row's shortcuts to the agent's own /model
+// and /compact, when its "/" list has them and it isn't busy with a turn
+// or a question; nil for one it hasn't. They send the command as typing
+// it would (Discord: -。-).
+func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []herdr.SlashCommand, onSent func(string)) (onModel, onCompact func()) {
+	if ps.sel == nil || ps.sel.Backend == nil || pane.AgentStatus == "working" || pane.AgentStatus == "blocked" {
+		return nil, nil
+	}
+	send := func(cmd string) func() {
+		return func() {
+			a.hdcPrompt(ps, cmd, false, func(err error) {
+				if err != nil {
+					a.showError(err.Error())
+					return
+				}
+				onSent(cmd)
+			})
+		}
+	}
+	for _, b := range builtins {
+		switch b.Name {
+		case "model":
+			onModel = send("/model")
+		case "compact":
+			onCompact = send("/compact")
+		}
+	}
+	return onModel, onCompact
 }
