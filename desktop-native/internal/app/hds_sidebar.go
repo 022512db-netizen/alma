@@ -173,7 +173,9 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsSearchField(c, p) // hds_search.go
 			a.hdsNav(c, p, sel)
 		}
-		if !collapsed {
+		if !collapsed && !a.hdsAlmaOn() {
+			a.hdsSettingsFooter(c, p, sel.Reg == nil)
+		} else if !collapsed {
 			a.hdsUpdateFooter(c, p, sel.Reg == nil)
 		}
 		a.sbResizeHandle(c, p)
@@ -201,6 +203,34 @@ func (a *App) hdsUpdateFooter(c *ui.Context, p *theme.Palette, spacer bool) {
 		Transition(ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut,
 			Enter: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Opacity: 0, Animation: &hdsLeaveAnim}}).
 		Children(func() { a.cvUpdateBadgeButton(c, p) })
+}
+
+// hdsSettingsFooter is the herdr side's foot with Use set to Herdr only:
+// Alma's sidebar, whose ··· menu holds Settings, never shows then, so
+// Settings had no way in from the window but ⌘, and the menu bar, and
+// no way back to Alma (Discord: edc). A Settings button, with the Update
+// Badge after it while there is one.
+func (a *App) hdsSettingsFooter(c *ui.Context, p *theme.Palette, spacer bool) {
+	if spacer {
+		ui.Box(c).Grow(1)
+	}
+	ui.Row(c.Key("hds-foot")).Shrink(0).Padding(6.5, 9.7, 6.5, 6.5).Gap(3.25).AlignItems(ui.Center).Children(func() {
+		label := i18n.T("settings.title", "Settings")
+		b := ui.ButtonBase(c.Key("hds-settings")).Shrink(0).Size(iconBtn, iconBtn).Radius(8.125).Label(label).Tooltip(label).Justify(ui.Center).AlignItems(ui.Center)
+		if a.settingsOpen {
+			b.Background(p.Primary.Alpha(0.15))
+		} else if b.Hovered() {
+			b.Background(p.Muted.Alpha(0.5))
+		}
+		b.Transition(colorFade(hoverDuration))
+		if b.Clicked() {
+			a.showSettings("", a.settingsAnchor)
+		}
+		b.Children(func() { ui.Icon(c, siSettings).Size(iconSize, iconSize).TextColor(p.Foreground) })
+		if show, _ := a.cvUpdateBadge(); show {
+			a.cvUpdateBadgeButton(c, p)
+		}
+	})
 }
 
 // hdsActivePane is the pane the route shows on the selected host.

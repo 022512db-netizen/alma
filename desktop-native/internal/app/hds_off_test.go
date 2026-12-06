@@ -252,3 +252,42 @@ func TestHdsSwitchKeysFromAField(t *testing.T) {
 		t.Errorf("the field's text became %q", draft)
 	}
 }
+
+// Herdr only: Alma's sidebar, whose ··· menu holds Settings, never shows,
+// so the herdr side's foot has a Settings button (Discord: edc: "选成 only
+// herdr 之后，首页设置入口消失了"). With Alma on, its own footer has it.
+func TestHdsHerdrOnlySettingsButton(t *testing.T) {
+	hdsNoOtherComputer(t)
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	a := New()
+	defer a.Close()
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	a.sidebarShown = true
+	a.sb.width = 260
+	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": false}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		pl := a.palette(c)
+		ui.Box(c).Fill().Background(pl.Background).Children(func() { a.hdsSidebar(c, pl, 1) })
+	}, 900, 640)
+	a.navigate("/agents")
+	for range 4 {
+		tt.Frame()
+	}
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatalf("no Settings button with Herdr only: %v; texts %v", err, tt.Texts())
+	}
+	for range 2 {
+		tt.Frame()
+	}
+	if !a.settingsOpen {
+		t.Error("the Settings button did not open Settings")
+	}
+	a.settingsOpen = false
+	a.settingsTree = map[string]any{"general": map[string]any{"almaEnabled": true}}
+	for range 4 {
+		tt.Frame()
+	}
+	if _, ok := tt.Find("Settings"); ok {
+		t.Error("a Settings button on herdr's side with Alma on")
+	}
+}
