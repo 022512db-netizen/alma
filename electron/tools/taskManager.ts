@@ -266,7 +266,8 @@ loadTasks();
 // (process died on restart, these agents are gone)
 let cleanedCount = 0;
 for (const [, task] of tasks) {
-    if (task.status === 'running' || task.status === 'created') {
+    // resumed too: a resumed run is a running one (Discord: SongRenShuo)
+    if (task.status === 'running' || task.status === 'created' || task.status === 'resumed') {
         task.status = 'completed';
         task.result = {
             success: false,

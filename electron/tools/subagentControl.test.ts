@@ -127,3 +127,24 @@ describe('subagent control', () => {
         expect(getTask(t.id)?.status).toBe('running');
     });
 });
+
+describe('crew runs a restart cut off', () => {
+    it('stop counting as active once the database is open; a live one stays', async () => {
+        const updates: [string, unknown][] = [];
+        const sqlite = {
+            prepare: () => ({ all: () => [{ taskId: 'dead' }, { taskId: 'alive' }] }),
+        };
+        const db = await import('../database-sqlite');
+        Object.assign(db.databaseService, {
+            getSqlite: () => sqlite,
+            updateAgentRunByTaskId: (id: string, u: unknown) => updates.push([id, u]),
+        });
+        try {
+            const { settleCutOffCrewRuns } = await import('./agentCrewService');
+            expect(settleCutOffCrewRuns(id => id === 'alive')).toBe(1);
+            expect(updates).toEqual([['dead', { status: 'failed', outputSummary: 'Process terminated on app restart' }]]);
+        } finally {
+            Object.assign(db.databaseService, { getSqlite: () => null });
+        }
+    });
+});

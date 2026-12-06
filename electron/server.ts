@@ -33969,6 +33969,13 @@ ${memoryList}`;
         logServer('Initializing database...');
         await databaseService.initialize();
         logServer('Database initialized');
+        // Crew runs the restart cut off stop counting as active (agentCrewService.ts).
+        void Promise.all([liveSubagentIds(), import('./tools/agentCrewService')])
+            .then(([live, { settleCutOffCrewRuns }]) => {
+                const n = settleCutOffCrewRuns(id => live.has(id));
+                if (n) console.log(`[AgentCrew] Settled ${n} crew runs cut off by the restart`);
+            })
+            .catch(() => {});
         this.backfillCodexAcpFast();
         // Seal secrets stored before OS encryption was available (the native
         // app's server got its keychain key later than its first secrets).

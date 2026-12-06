@@ -150,6 +150,30 @@ export function syncTaskResultToCrew(taskId: string, result: { success: boolean;
     }
 }
 
+/**
+ * Crew runs a restart cut off. taskManager settles their task records as it
+ * loads, before the database is open, so their crew rows stayed queued or
+ * running and the Crew panel kept counting them active (Discord:
+ * SongRenShuo: "13 个活跃" with 9 really running). Called once the database
+ * is open; a run still going (one Go drives through a Node restart) is kept.
+ */
+export function settleCutOffCrewRuns(isLive: (taskId: string) => boolean): number {
+    const sqlite = databaseService.getSqlite();
+    if (!sqlite) return 0;
+    let n = 0;
+    try {
+        const rows = sqlite.prepare("SELECT task_id AS taskId FROM agent_runs WHERE status IN ('queued', 'running')").all() as { taskId: string }[];
+        for (const { taskId } of rows) {
+            if (isLive(taskId)) continue;
+            syncTaskResultToCrew(taskId, { success: false, result: '', error: 'Process terminated on app restart' });
+            n++;
+        }
+    } catch (error) {
+        console.warn('[AgentCrew] Failed to settle cut-off runs:', error);
+    }
+    return n;
+}
+
 export function syncHarnessPhase(missionId: string, phase: HarnessPhase, sprintId?: string): void {
     if (!databaseService.getSqlite()) {
         return;
