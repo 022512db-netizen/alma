@@ -31,6 +31,11 @@ const (
 	d1SliceLong   = 1536 // a slice's drawn long side
 	d1SliceOver   = 64   // drawn pixels each slice repeats from the one before
 	d1SliceMax    = 8
+	// d1SliceWhole: an image that fits the box at this scale or more goes
+	// whole. Its long side is at most 2048, so its slices would be two
+	// 1536s overlapping by most of their length: the same picture twice
+	// (Discord: humorce, a screenshot of the composer sent as two).
+	d1SliceWhole = 0.5
 )
 
 // jsRound is Math.round.
@@ -47,8 +52,8 @@ func d1PlanImageSlices(width, height int) []d1ImageSlice {
 	whole := func(scale float64) []d1ImageSlice {
 		return []d1ImageSlice{{SW: w, SH: h, Width: d1JSRound(w * scale), Height: d1JSRound(h * scale)}}
 	}
-	if long/short <= d1SliceAspect {
-		return whole(math.Min(1, d1SliceBox/long))
+	if fit := math.Min(1, d1SliceBox/long); long/short <= d1SliceAspect || fit >= d1SliceWhole {
+		return whole(fit)
 	}
 	step := float64(d1SliceLong - d1SliceOver)
 	scale := math.Min(1, d1SliceBox/short)

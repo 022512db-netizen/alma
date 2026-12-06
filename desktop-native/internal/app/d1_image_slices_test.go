@@ -58,6 +58,13 @@ func TestD1PlanImageSlices(t *testing.T) {
 		t.Fatal("moderately tall image sliced")
 	}
 	eq(d1PlanImageSlices(600, 1400), d1ImageSlice{SW: 600, SH: 1400, Width: 439, Height: 1024})
+	// A wide strip no longer than 2048 (a screenshot of the composer) goes
+	// whole: its two slices were nearly the same picture (Discord: humorce).
+	eq(d1PlanImageSlices(1600, 200), d1ImageSlice{SW: 1600, SH: 200, Width: 1024, Height: 128})
+	eq(d1PlanImageSlices(400, 2000), d1ImageSlice{SW: 400, SH: 2000, Width: 205, Height: 1024})
+	if s := d1PlanImageSlices(2880, 300); len(s) != 2 {
+		t.Fatalf("a full-width strip on a 2x screen: %+v", s)
+	}
 	if d1SliceName("shot.png", 1, 3, "image/jpeg") != "shot (2 of 3).jpg" || d1SliceName(".png", 0, 2, "") != "image (1 of 2).jpg" || d1SliceName("logo.png", 0, 2, "image/png") != "logo (1 of 2).png" {
 		t.Fatal("slice names")
 	}
