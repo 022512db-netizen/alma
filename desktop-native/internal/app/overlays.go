@@ -97,8 +97,11 @@ func (a *App) goForward() {
 // looks: bg-popover, 1px border, rounded-md, p-1, shadow-md.
 func menuPanel(panel ui.Element, p *theme.Palette, w float32) ui.Element {
 	// Magpie's .pop.row-menu: 11 round, 4 in, a 1px --line edge over
-	// --pop-bg's frosted white, and --shadow under it.
-	return w3Menu(panel.Width(w).Padding(4).Gap(1).Radius(mgPopRadius).Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border).
+	// --pop-bg's frosted white, and --shadow under it. It clips what it
+	// holds to its rounded inside (.pop's overflow: hidden), so a row
+	// that runs edge to edge never paints over the corners; its own
+	// shadow, blur and edge are drawn outside the clip.
+	return w3Menu(panel.Width(w).Padding(4).Gap(1).Radius(mgPopRadius).Clip().Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border).
 		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))) // w3_retro.go
 }
 
@@ -245,7 +248,7 @@ func (a *App) modelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, cur 
 	}
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		panel.Margin(4.3, 0, 0, 0)
-		menuPanel(panel, p, 260).Padding(0).Clip()
+		menuPanel(panel, p, 260).Padding(0)
 		// align=start; PopoverBase flips it above the anchor where there is
 		// no room below, Radix's data-side=top: it then slides in from the
 		// bottom, scaled about its bottom-left corner.

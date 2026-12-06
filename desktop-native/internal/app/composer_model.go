@@ -156,7 +156,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 	const off = 4.0 // sideOffset 4
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		panel.Margin(off, 0, 0, 0)
-		menuPanel(panel, p, 300).Padding(0).Clip()
+		menuPanel(panel, p, 300).Padding(0)
 		_, wh := c.Size()
 		ab := anchor.Bounds()
 		if h := panel.Bounds().H; h > 0 {
