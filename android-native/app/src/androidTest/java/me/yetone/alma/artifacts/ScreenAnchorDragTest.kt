@@ -29,7 +29,7 @@ import kotlin.math.abs
  * landed, the trackpad from the pointer. Two fingers landing together still
  * pinch, and nothing here clicks. Real multi-pointer input through Compose's
  * test injection, into the same surfaces the Computer page uses (iOS:
- * ScreenAnchorDragUITests).
+ * AnchorDragSurfaceTests).
  */
 @RunWith(AndroidJUnit4::class)
 class ScreenAnchorDragTest {
