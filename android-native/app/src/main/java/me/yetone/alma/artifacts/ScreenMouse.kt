@@ -302,6 +302,11 @@ private const val TWO_TAP_MS = 300L
  * The picture as a trackpad. `size` is the picture at 1× and `viewport` the
  * box it shows through (dp); the zoom is the same one touch mode uses.
  * Every touch is consumed, so the sheet never moves with the pointer.
+ *
+ * One finger held and a second dragging hold the button down at the
+ * pointer and move it with the second finger (AnchorDrag); the second may
+ * lift and come back to drag on, and the button lets go when the first
+ * lifts.
  */
 @Composable
 internal fun ScreenTrackpad(
@@ -396,6 +401,10 @@ internal fun ScreenTrackpad(
                 var lastMid = Offset.Zero
                 var pinchScale = 1f
                 var pinchAnchor = Offset.Zero
+                val anchor = AnchorDrag().also { it.began(primary.value, start, down.uptimeMillis) }
+                // The button is down for it, and where the dragging finger was.
+                var anchorPressed = false
+                var moverLast = Offset.Zero
 
                 while (true) {
                     val event = if (phase == Phase.Pending) {
@@ -411,8 +420,36 @@ internal fun ScreenTrackpad(
                         continue
                     }
                     val pressed = event.changes.filter { it.pressed }
+                    val steps = anchor.feed(event) { it / density - originS.value }
                     event.changes.forEach { it.consume() }
                     val now = event.changes.firstOrNull()?.uptimeMillis ?: SystemClock.uptimeMillis()
+
+                    if (anchor.verdict == AnchorDrag.Verdict.Dragging) {
+                        var over = false
+                        for (step in steps) when (step) {
+                            is AnchorDrag.Step.Start -> {
+                                // A hold that crept may have pressed already.
+                                anchorPressed = phase == Phase.Dragging
+                                if (!anchorPressed) { anchorPressed = true; live.pointer("down") }
+                                phase = Phase.Done
+                                Haptics.selection()
+                                moverLast = step.at
+                                lastAt = now
+                                speed = 0f
+                            }
+                            is AnchorDrag.Step.MoverBack -> { moverLast = step.at; lastAt = now; speed = 0f }
+                            is AnchorDrag.Step.Move -> { moveBy(step.at - moverLast, now); moverLast = step.at }
+                            // Lifted with the first still held: the button
+                            // stays down, to drag on with a finger back.
+                            is AnchorDrag.Step.MoverUp -> {}
+                            AnchorDrag.Step.AnchorUp, AnchorDrag.Step.Done -> {
+                                if (anchorPressed) { anchorPressed = false; live.pointer("up") }
+                                if (step == AnchorDrag.Step.Done) over = true
+                            }
+                        }
+                        if (over || pressed.isEmpty()) break
+                        continue
+                    }
 
                     if (pressed.isEmpty()) {
                         // The lift can carry the last bit of travel.

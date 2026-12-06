@@ -866,7 +866,7 @@ struct ScreenLaptopTrackpad: View {
             .overlay {
                 GeometryReader { g in
                     PageTouchSurface(size: picture, pageSize: live.displaySize, zoom: zoom,
-                                     viewport: g.size, longPress: true, pointer: { live.cursor }) { event in
+                                     viewport: g.size, longPress: true, pointer: { live.cursor }, anchorDrag: true) { event in
                         if case .scroll(_, let by) = event, let onScroll {
                             onScroll(by)
                         } else {

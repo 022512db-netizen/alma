@@ -1344,8 +1344,12 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     // MARK: - Input (display points → fractions)
 
+    /** Every input as it goes out, for a test to read. */
+    var debugSent: ((JsonValue) -> Unit)? = null
+
     private fun send(msg: JsonValue) {
         val m = numbered(msg)
+        debugSent?.invoke(m)
         val rtc = rtc
         if (rtc != null && rtcState == "connected" && rtc.send(m)) return
         sendOnSocket(m)
@@ -1355,6 +1359,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  dropped, never waited for), else like any other input. */
     private fun sendMoveMsg(msg: JsonValue) {
         val m = numbered(msg)
+        debugSent?.invoke(m)
         val rtc = rtc
         if (rtc != null && rtcState == "connected" && ((!buttonHeld && rtc.sendMotion(m)) || rtc.send(m))) return
         sendOnSocket(m)

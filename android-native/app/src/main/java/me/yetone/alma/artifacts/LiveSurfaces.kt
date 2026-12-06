@@ -259,6 +259,9 @@ fun PageTouchSurface(
     /** The page is drawn stretched to the box, each way on its own
      *  (PageTouchSurface.pagePoint): the Mac's screen. */
     perAxis: Boolean = false,
+    /** One finger held, another dragging: a drag from where the second
+     *  landed (AnchorDrag). Off, the pair pinches as any two fingers do. */
+    anchorDrag: Boolean = false,
     onEvent: (PageTouchSurface.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -280,7 +283,7 @@ fun PageTouchSurface(
     val glide = remember { arrayOfNulls<Job>(1) }
 
     Box(
-        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, originS, zoomS, onEventS, perAxisS) else Modifier).pointerInput(longPress, tapDrag, mouse, momentum) {
+        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, originS, zoomS, onEventS, perAxisS) else Modifier).pointerInput(longPress, tapDrag, mouse, momentum, anchorDrag) {
             val density = this.density
             awaitEachGesture {
                 // The zoom as this gesture last set it: the parent's state
@@ -345,6 +348,10 @@ fun PageTouchSurface(
                 var pinchLeftover = Offset.Zero
                 val velocity = VelocityTracker()
                 velocity.addPosition(down.uptimeMillis, down.position)
+                val anchor = if (anchorDrag) AnchorDrag().also { it.began(down.id.value, start, down.uptimeMillis) } else null
+                // The button is down on the Mac for it.
+                var anchorPressed = false
+                var anchorLast = start
 
                 while (true) {
                     val waitHold = longPress && !selectArmed && !moved && !pinched && !holding && !outside
@@ -364,7 +371,52 @@ fun PageTouchSurface(
                         continue
                     }
                     val pressed = event.changes.filter { it.pressed }
+                    val steps = anchor?.feed(event) { it / density - origin }.orEmpty()
                     event.changes.forEach { it.consume() }
+
+                    if (anchor?.verdict == AnchorDrag.Verdict.Dragging) {
+                        // One finger held, another dragging: the button
+                        // follows the second finger, letting go where it
+                        // lifts; back down while the first is still held,
+                        // it presses again there.
+                        var over = false
+                        for (step in steps) when (step) {
+                            is AnchorDrag.Step.Start, is AnchorDrag.Step.MoverBack -> {
+                                val p = if (step is AnchorDrag.Step.Start) step.at else (step as AnchorDrag.Step.MoverBack).at
+                                if (step is AnchorDrag.Step.Start) Haptics.selection()
+                                anchorLast = p
+                                if (!anchorPressed && pageTouchInBox(p, viewport)) {
+                                    anchorPressed = true
+                                    onEventS.value(PageTouchSurface.Event.MouseDown(pagePoint(p)))
+                                }
+                            }
+                            is AnchorDrag.Step.Move -> {
+                                anchorLast = step.at
+                                if (anchorPressed) onEventS.value(PageTouchSurface.Event.MouseMove(pagePoint(step.at)))
+                            }
+                            is AnchorDrag.Step.MoverUp -> if (anchorPressed) {
+                                anchorPressed = false
+                                onEventS.value(PageTouchSurface.Event.MouseUp(pagePoint(step.at)))
+                            }
+                            AnchorDrag.Step.AnchorUp, AnchorDrag.Step.Done -> {
+                                if (anchorPressed) {
+                                    anchorPressed = false
+                                    onEventS.value(PageTouchSurface.Event.MouseUp(pagePoint(anchorLast)))
+                                }
+                                if (step == AnchorDrag.Step.Done) over = true
+                            }
+                        }
+                        if (over || pressed.isEmpty()) break
+                        continue
+                    }
+
+                    if (pressed.size >= 2 && anchor?.verdict == AnchorDrag.Verdict.Pending) {
+                        // A held finger and a second one down: a drag if the
+                        // second moves first, else a pinch once the first
+                        // moves too. Either way, no tap for the first.
+                        pinched = true
+                        continue
+                    }
 
                     if (pressed.size >= 2) {
                         val a = at(pressed[0])

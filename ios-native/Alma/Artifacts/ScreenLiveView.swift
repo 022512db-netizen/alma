@@ -1471,7 +1471,7 @@ struct ScreenStage: View {
                         #endif
                         PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, origin: origin,
                                          covered: g.covered, longPress: true, pointer: live.mouseMode ? { live.cursor } : nil,
-                                         tapDrag: true, mouse: true, perAxis: true, onEvent: handle)
+                                         tapDrag: true, mouse: true, anchorDrag: true, perAxis: true, onEvent: handle)
                         if live.mouseMode, live.bound, fit.width > 0 {
                             // Along the screen's right edge, where the thumb
                             // looks for it, beside the box above the

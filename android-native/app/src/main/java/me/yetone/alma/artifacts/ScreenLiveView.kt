@@ -1052,6 +1052,7 @@ fun ScreenStage(
                 tapDrag = true,
                 mouse = true,
                 perAxis = true,
+                anchorDrag = true,
                 onEvent = { event ->
                     when (event) {
                         is PageTouchSurface.Event.Tap -> {

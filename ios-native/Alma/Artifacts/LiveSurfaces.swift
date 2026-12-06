@@ -282,6 +282,10 @@ struct PageZoom: Equatable {
 /// Given a `pointer`, the surface is a trackpad instead (the Mac screen's
 /// mouse mode): fingers move that pointer rather than touching the page,
 /// and every click, drag and scroll happens where it is.
+///
+/// With `anchorDrag`, one finger held still and a second one dragging hold
+/// the left button down (`AnchorDrag`): touch drags from where the second
+/// finger landed, the trackpad from the pointer.
 struct PageTouchSurface: UIViewRepresentable {
     enum Event {
         /// A click: where the finger landed, or at the pointer.
@@ -356,6 +360,9 @@ struct PageTouchSurface: UIViewRepresentable {
     /// Touch: a flick keeps scrolling after the finger lifts (a web page;
     /// off for the Mac's screen, whose apps scroll with their own).
     var momentum = false
+    /// One finger held, another dragging: a drag (`AnchorDrag`). Off, the
+    /// pair pinches as any two fingers do.
+    var anchorDrag = false
     /// The page is drawn stretched to the box (`size`), each way on its
     /// own: a point is the same fraction of the page across and down as it
     /// is of the box. (The Mac's screen: a finger lands where it is seen
@@ -382,7 +389,12 @@ struct PageTouchSurface: UIViewRepresentable {
         let twoPan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.twoPan(_:)))
         twoPan.minimumNumberOfTouches = 2
         twoPan.maximumNumberOfTouches = 2
-        for g in [tap, pan, pinch, hold, twoTap, twoPan] {
+        // A held finger and a dragging one (enabled in `configure`): the
+        // two-finger gestures wait to hear it is not that.
+        let anchor = AnchorDragRecognizer(target: nil, action: nil)
+        anchor.onStep = { [weak c] in c?.anchorStep($0) }
+        for g in [pinch, twoTap, twoPan] { g.require(toFail: anchor) }
+        for g in [tap, pan, pinch, hold, twoTap, twoPan, anchor] {
             g.delegate = c
             g.cancelsTouchesInView = false
             v.addGestureRecognizer(g)
@@ -391,7 +403,8 @@ struct PageTouchSurface: UIViewRepresentable {
         c.holdRecognizer = hold
         c.twoTapRecognizer = twoTap
         c.twoPanRecognizer = twoPan
-        c.fingerRecognizers = [tap, pan, hold, twoTap, twoPan]
+        c.anchorRecognizer = anchor
+        c.fingerRecognizers = [tap, pan, hold, twoTap, twoPan, anchor]
         // Mouse (enabled in `configure`):
         let button = MouseButtonRecognizer(target: c, action: #selector(Coordinator.mouseButton(_:)))
         let rightButton = MouseButtonRecognizer(target: c, action: #selector(Coordinator.mouseButton(_:)))
@@ -424,6 +437,7 @@ struct PageTouchSurface: UIViewRepresentable {
         c.mouse = mouse
         c.momentum = momentum
         c.perAxis = perAxis
+        c.anchorDrag = anchorDrag
         c.configure(longPress: longPress)
     }
 
@@ -440,6 +454,7 @@ struct PageTouchSurface: UIViewRepresentable {
         var mouse = false
         var momentum = false
         var perAxis = false
+        var anchorDrag = false
         var fingerRecognizers: [UIGestureRecognizer] = []
         var mouseRecognizers: [UIGestureRecognizer] = []
         /// Where the iPad's own pointer last was over the page.
@@ -450,6 +465,20 @@ struct PageTouchSurface: UIViewRepresentable {
         weak var holdRecognizer: UILongPressGestureRecognizer?
         weak var twoTapRecognizer: UITapGestureRecognizer?
         weak var twoPanRecognizer: UIPanGestureRecognizer?
+        weak var anchorRecognizer: AnchorDragRecognizer?
+
+        /// A held finger and a dragging one own the fingers on the glass,
+        /// until every one is up (and a moment after: the lift reaches the
+        /// tap and the hold too, which must not click).
+        private var anchorActive = false
+        private var anchorEndedAt: CFTimeInterval = 0
+        private var anchorBusy: Bool { anchorActive || CACurrentMediaTime() - anchorEndedAt < 0.3 }
+        /// The button is down on the Mac for it.
+        private var anchorPressed = false
+        /// Where the dragging finger last was (box points), and when.
+        private var anchorLast: CGPoint = .zero
+        private var anchorLastTime: CFTimeInterval = 0
+        private var anchorSpeed: CGFloat = 0
 
         /// What a two-finger gesture on the trackpad turned out to be: it
         /// either zooms the picture or scrolls the page, never both, so a
@@ -553,6 +582,7 @@ struct PageTouchSurface: UIViewRepresentable {
             holdRecognizer?.allowableMovement = trackpad ? 10 : 8
             twoTapRecognizer?.isEnabled = trackpad
             twoPanRecognizer?.isEnabled = trackpad
+            anchorRecognizer?.isEnabled = anchorDrag
             if !trackpad, dragging {
                 dragging = false
                 holding = false
@@ -633,7 +663,7 @@ struct PageTouchSurface: UIViewRepresentable {
         }
 
         @objc func tap(_ g: UITapGestureRecognizer) {
-            guard g.state == .ended, !pinching, !holding else { return }
+            guard g.state == .ended, !pinching, !holding, !anchorBusy else { return }
             if pointer == nil, CACurrentMediaTime() - holdEndedAt < 0.3 { return }
             if let pointer {
                 guard twoFinger == .undecided else { return }
@@ -653,7 +683,7 @@ struct PageTouchSurface: UIViewRepresentable {
         }
 
         @objc func twoTap(_ g: UITapGestureRecognizer) {
-            guard g.state == .ended, let pointer, twoFinger == .undecided else { return }
+            guard g.state == .ended, let pointer, twoFinger == .undecided, !anchorBusy else { return }
             onEvent(.secondaryTap(pointer()))
         }
 
@@ -667,13 +697,13 @@ struct PageTouchSurface: UIViewRepresentable {
             switch g.state {
             case .began:
                 // Tapped, then back down to drag: a hold is not a right-click.
-                guard !pinching, !selectArmed, !selecting else { return }
+                guard !pinching, !selectArmed, !selecting, !anchorBusy else { return }
                 holding = true
                 holdScrolled = false
                 holdAt = pagePoint(spot(g))
                 onEvent(.holdArmed)
             case .ended:
-                if holding, !holdScrolled, !pinching { onEvent(.longPress(holdAt)) }
+                if holding, !holdScrolled, !pinching, !anchorBusy { onEvent(.longPress(holdAt)) }
                 holding = false
                 holdEndedAt = CACurrentMediaTime()
             case .cancelled, .failed:
@@ -684,6 +714,10 @@ struct PageTouchSurface: UIViewRepresentable {
         }
 
         @objc func pan(_ g: UIPanGestureRecognizer) {
+            if anchorBusy {
+                lastPan = g.state == .began || g.state == .changed ? g.translation(in: g.view) : .zero
+                return
+            }
             if let pointer { return trackpadPan(g, pointer: pointer) }
             let t = g.translation(in: g.view)
             if selecting || (g.state == .began && selectArmed && !pinching && !holding) {
@@ -799,6 +833,75 @@ struct PageTouchSurface: UIViewRepresentable {
             }
         }
 
+        // MARK: Held finger, dragging finger
+
+        func anchorStep(_ step: AnchorDrag.Step) {
+            let now = CACurrentMediaTime()
+            switch step {
+            case .start(let p), .moverBack(let p):
+                if case .start = step {
+                    anchorActive = true
+                    stopGlide()
+                    // The held finger may have armed a hold; it is this now.
+                    // On the trackpad that hold may have pressed already (it
+                    // crept a little): the button is down, keep it so.
+                    anchorPressed = dragging
+                    holding = false
+                    dragging = false
+                    selectArmed = false
+                    Haptics.selection()
+                }
+                let box = inBoxSpace(p)
+                anchorLast = box
+                anchorLastTime = now
+                anchorSpeed = 0
+                guard !anchorPressed else { return }
+                if let pointer {
+                    anchorPressed = true
+                    onEvent(.press(pointer()))
+                } else if inBox(box) {
+                    anchorPressed = true
+                    onEvent(.press(pagePoint(box)))
+                }
+            case .move(let p):
+                let box = inBoxSpace(p)
+                guard anchorPressed else { anchorLast = box; return }
+                if let pointer {
+                    let d = CGPoint(x: box.x - anchorLast.x, y: box.y - anchorLast.y)
+                    let dt = max(now - anchorLastTime, 1.0 / 240)
+                    anchorSpeed = anchorSpeed * 0.5 + hypot(d.x, d.y) / dt * 0.5
+                    let k = Self.gain(speed: anchorSpeed) * pageScale / zoom.wrappedValue.scale
+                    let c = pointer()
+                    onEvent(.move(CGPoint(x: c.x + d.x * k, y: c.y + d.y * k)))
+                    reveal(pointer())
+                } else {
+                    edgeFollow(box)
+                    onEvent(.move(pagePoint(box)))
+                }
+                anchorLast = box
+                anchorLastTime = now
+            case .moverUp(let p):
+                // The trackpad keeps the button down while the held finger
+                // stays (lift and come back to drag on); touch lets go
+                // where the finger lifted, and a finger back down presses
+                // again there.
+                guard pointer == nil, anchorPressed else { return }
+                anchorPressed = false
+                onEvent(.release(pagePoint(inBoxSpace(p))))
+            case .anchorUp:
+                guard anchorPressed else { return }
+                anchorPressed = false
+                onEvent(.release(pointer?() ?? pagePoint(anchorLast)))
+            case .done:
+                if anchorPressed {
+                    anchorPressed = false
+                    onEvent(.release(pointer?() ?? pagePoint(anchorLast)))
+                }
+                anchorActive = false
+                anchorEndedAt = now
+            }
+        }
+
         // MARK: Trackpad
 
         /// Finger speed (points/s) to pointer gain: precise when slow, far
@@ -837,12 +940,18 @@ struct PageTouchSurface: UIViewRepresentable {
         private func trackpadHold(_ g: UILongPressGestureRecognizer, pointer: () -> CGPoint) {
             switch g.state {
             case .began:
-                guard !pinching, !twoPanning else { return }
+                guard !pinching, !twoPanning, !anchorBusy else { return }
                 holding = true
                 dragging = false
                 onEvent(.holdArmed)
             case .ended:
                 guard holding else { return }
+                // The held finger was the anchor of a drag, which let go itself.
+                if anchorBusy {
+                    holding = false
+                    dragging = false
+                    return
+                }
                 onEvent(dragging ? .release(pointer()) : .tap(pointer()))
                 holding = false
                 dragging = false
@@ -967,7 +1076,7 @@ struct PageTouchSurface: UIViewRepresentable {
         /// On the trackpad a tap that outlasted the hold is the hold's
         /// lift (a click it reports itself), not a second click.
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-            if !trackpad, fingerRecognizers.contains(where: { $0 === g }), !inBox(spot(g)) { return false }
+            if !trackpad, g !== anchorRecognizer, fingerRecognizers.contains(where: { $0 === g }), !inBox(spot(g)) { return false }
             guard trackpad, g === tapRecognizer, let hold = holdRecognizer, hold.isEnabled else { return true }
             return hold.state == .possible || hold.state == .failed
         }
