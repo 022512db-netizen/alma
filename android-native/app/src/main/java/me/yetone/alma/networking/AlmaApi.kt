@@ -368,6 +368,8 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
             "limitPerKind" to limitPerKind.toString(),
             "limit" to (limitPerKind * maxOf(kinds.size, 8)).toString(),
             "timeZone" to TimeZone.getDefault().id,
+            // The picker's own words (date names, crystal stages) in the app's language.
+            "lang" to java.util.Locale.getDefault().toLanguageTag(),
         )
         return check(backend.get(path)).json?.get("results")?.array.orEmpty().mapNotNull { ReferenceCandidate.from(it) }
     }

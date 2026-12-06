@@ -49,6 +49,7 @@ import { clip, fuzzyScore, rankCandidates, registerReferenceProvider, type Refer
 export { uiMessageText } from './messageText';
 import { uiMessageText } from './messageText';
 import { naturalDateRange, dateRangeId, parseDateRangeId } from '../../shared/lib/references/dateRange';
+import { crystalSubtitle, DEFAULT_DATE_QUERIES, defaultDateName, exclusiveNote, pickerLang } from './pickerLabels';
 import { scheduledDateSources } from './scheduledDateSources';
 import { intervalPhaseReader } from '../services/liveIntervalPhases';
 import { temporalDateSources } from './temporalIndex';
@@ -113,9 +114,10 @@ const dateProvider: ReferenceProvider = {
     kind: 'date',
     async search({ query, favoritesOnly }, ctx) {
         if (favoritesOnly) return [];
-        const queries = query.trim() ? [query] : ['今天', '本周', '下周一'];
-        return queries.flatMap(label => {
-            const range = naturalDateRange(label, new Date(), ctx.timeZone);
+        const lang = pickerLang(ctx.language);
+        const queries = query.trim() ? [{ q: query, label: query }] : DEFAULT_DATE_QUERIES.map((q, i) => ({ q, label: defaultDateName(lang, i) }));
+        return queries.flatMap(({ q, label }) => {
+            const range = naturalDateRange(q, new Date(), ctx.timeZone);
             if (!range) return [];
             const id = dateRangeId(range);
             return [
@@ -123,7 +125,7 @@ const dateProvider: ReferenceProvider = {
                     uri: formatReferenceUri('date', id),
                     kind: 'date' as const,
                     id,
-                    title: `${label} · ${range.startDate}${range.endDate > range.startDate ? ` → ${range.endDate} (exclusive)` : ''}`,
+                    title: `${label} · ${range.startDate}${range.endDate > range.startDate ? ` → ${range.endDate}${exclusiveNote(lang)}` : ''}`,
                     subtitle: range.timeZone,
                     score: query.trim() ? 100 : 1,
                     meta: { ...range },
@@ -1899,15 +1901,15 @@ const rearviewProvider: ReferenceProvider = {
 
 const crystalProvider: ReferenceProvider = {
     kind: 'crystal',
-    async search({ query, limit = 8 }) {
+    async search({ query, limit = 8 }, ctx) {
         const rows = databaseService.crystalList().filter(c => c.stage === 'formal' || c.stage === 'candidate');
-        const stageLabel = (c: (typeof rows)[number]) => (c.stage === 'formal' ? '正式' : c.origin === 'seed' ? '晶种' : '晶核');
+        const lang = pickerLang(ctx.language);
         const cand = rows.map(c => ({
             uri: formatReferenceUri('crystal', c.id),
             kind: 'crystal' as const,
             id: c.id,
             title: c.name,
-            subtitle: `${stageLabel(c)}${c.type ? ` · ${c.type}` : ''}${c.dormant ? ' · 休眠' : ''}`,
+            subtitle: crystalSubtitle(lang, c),
             score: query ? fuzzyScore(query, c.name, c.type ?? '', c.stage) : c.stage === 'formal' ? 1 : 0.8,
         }));
         if (!query) return cand.slice(0, limit);

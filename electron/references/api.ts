@@ -228,7 +228,7 @@ export function registerReferenceRoutes(app: Application, deps: ReferenceApiDeps
             const favoritesOnly = str(req.query.favoritesOnly) === 'true';
             const results = await searchReferences(
                 { query: q, kinds, limit, limitPerKind, favoritesOnly },
-                { threadId: str(req.query.threadId) ?? null, workspaceId: str(req.query.workspaceId) ?? null, timeZone: str(req.query.timeZone) }
+                { threadId: str(req.query.threadId) ?? null, workspaceId: str(req.query.workspaceId) ?? null, timeZone: str(req.query.timeZone), language: str(req.query.lang) }
             );
             res.json({ query: q, results });
         } catch (err) {

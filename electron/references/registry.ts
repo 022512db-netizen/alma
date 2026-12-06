@@ -22,6 +22,8 @@ export interface ReferenceContext {
     threadId?: string | null;
     /** Explicit workspace override (picker on a thread that already knows its workspace). */
     workspaceId?: string | null;
+    /** The client's UI language (?lang=), for the picker's own words. */
+    language?: string;
 }
 
 export interface SearchOptions {

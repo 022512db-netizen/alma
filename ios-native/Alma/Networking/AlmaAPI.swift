@@ -380,6 +380,8 @@ final class AlmaAPI: Sendable {
             ("limitPerKind", String(limitPerKind)),
             ("limit", String(limitPerKind * max(kinds.count, 8))),
             ("timeZone", TimeZone.current.identifier),
+            // The picker's own words (date names, crystal stages) in the app's language.
+            ("lang", Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first),
         ])
         let r = try check(await backend.get(path))
         return (r.json?["results"]?.array ?? []).compactMap(ReferenceCandidate.init)

@@ -301,9 +301,12 @@ func (c *searchCtx) date() ([]candidate, error) {
 	if c.fav {
 		return out, nil
 	}
-	labels := []string{"今天", "本周", "下周一"}
+	queries, labels := defaultDateQueries, make([]string, len(defaultDateQueries))
+	for i := range labels {
+		labels[i] = defaultDateName(c.lang, i)
+	}
 	if c.query != "" {
-		labels = []string{c.query}
+		queries, labels = []string{c.query}, []string{c.query}
 	}
 	var tz string
 	if c.timeZone != nil {
@@ -318,8 +321,8 @@ func (c *searchCtx) date() ([]candidate, error) {
 	if c.query != "" {
 		score = 100
 	}
-	for _, label := range labels {
-		rng, err := naturalRange(label, c.s.now(), tz)
+	for i, label := range labels {
+		rng, err := naturalRange(queries[i], c.s.now(), tz)
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +332,7 @@ func (c *searchCtx) date() ([]candidate, error) {
 		id := rng.startDate + ".." + rng.endDate + "~" + rng.timeZone
 		title := label + " · " + rng.startDate
 		if rng.endDate > rng.startDate {
-			title += " → " + rng.endDate + " (exclusive)"
+			title += " → " + rng.endDate + exclusiveNote(c.lang)
 		}
 		meta := obj("startDate", rng.startDate, "endDate", rng.endDate, "timeZone", rng.timeZone,
 			"startAt", isoTime(time.UnixMilli(rng.startAt)), "endAt", isoTime(time.UnixMilli(rng.endAt)))
@@ -1306,11 +1309,12 @@ func (c *searchCtx) crystal() ([]candidate, error) {
 		if err != nil {
 			return nil, err
 		}
-		label := "晶核"
+		words := crystalLabels[c.lang]
+		label := words.nucleus
 		if stage == "formal" {
-			label = "正式"
+			label = words.formal
 		} else if r.Val("origin") == "seed" {
-			label = "晶种"
+			label = words.seed
 		}
 		sub := label
 		if typ := r.Val("type"); truthy(typ) {
@@ -1318,10 +1322,13 @@ func (c *searchCtx) crystal() ([]candidate, error) {
 			if err != nil {
 				return nil, err
 			}
+			if t, ok := words.types[ts]; ok {
+				ts = t
+			}
 			sub += " · " + ts
 		}
 		if truthy(r.Val("dormant")) {
-			sub += " · 休眠"
+			sub += " · " + words.dormant
 		}
 		score := 0.8
 		if stage == "formal" {

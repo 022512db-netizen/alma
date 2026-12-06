@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // The composer's endpoints: the full model capabilities the toolbar gates
@@ -410,6 +412,8 @@ func (c *Client) CmpRefSearch(ctx context.Context, q, kind, threadID, workspaceI
 	if tz := cmpTimeZone(); tz != "" {
 		v.Set("timeZone", tz)
 	}
+	// The picker's own words (date names, crystal stages) in the UI's language.
+	v.Set("lang", i18n.Language())
 	if kind != "" {
 		v.Set("kinds", kind)
 	}

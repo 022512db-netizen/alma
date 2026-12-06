@@ -31,6 +31,7 @@ type searchCtx struct {
 
 	threadID, workspaceID *string // nil: null
 	timeZone              *string // nil: undefined
+	lang                  string  // pickerLang(?lang=)
 	rt                    *jsonx.Object
 }
 
@@ -128,6 +129,9 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	if t, has := qstr(v, "timeZone"); has {
 		c.timeZone = &t
+	}
+	if t, has := qstr(v, "lang"); has {
+		c.lang = pickerLang(t)
 	}
 
 	requested := kinds

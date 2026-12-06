@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // The Projects settings tab's routes (electron/server.ts: workspaces,
@@ -223,6 +225,7 @@ func (c *Client) WSSearchReferences(ctx context.Context, query, workspaceID, tim
 	if timeZone != "" {
 		q.Set("timeZone", timeZone)
 	}
+	q.Set("lang", i18n.Language())
 	if workspaceID != "" {
 		q.Set("workspaceId", workspaceID)
 	}
