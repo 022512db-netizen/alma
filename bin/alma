@@ -879,7 +879,8 @@ Usage:
   alma secret env <NAME> on|off         Toggle env injection for a secret
   alma secret rm <NAME>                 Delete a secret
 
-  alma usage                           Usage statistics
+  alma usage [--since 7d|DATE] [--until DATE] [--by day|model|provider] [--json]
+                                       Usage statistics
   alma export                          Export all data to file
   alma import <file>                   Import data from file
 
@@ -3441,8 +3442,66 @@ Environment:
 
     // ── Usage ───────────────────────────────────────────────
     if (cmd === 'usage') {
-        const stats = await api('GET', '/api/usage/stats');
-        prettyPrint(stats);
+        // alma usage [--since 7d|2026-12-01] [--until DATE] [--period day|week|month|year|all]
+        //            [--by day|model|provider] [--json]   (Discord: Xmegz)
+        const opt = name => {
+            const i = args.indexOf(name);
+            if (i < 0) return undefined;
+            const v = args[i + 1];
+            if (v === undefined || v.startsWith('--')) {
+                console.error(`Error: ${name} needs a value`);
+                process.exit(1);
+            }
+            return v;
+        };
+        const toDate = (v, flag) => {
+            const rel = /^(\d+)([dwm])$/.exec(v);
+            if (rel) {
+                const days = Number(rel[1]) * { d: 1, w: 7, m: 30 }[rel[2]];
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                d.setDate(d.getDate() - days + 1);
+                return d.toISOString();
+            }
+            const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00` : v);
+            if (Number.isNaN(d.getTime())) {
+                console.error(`Error: ${flag} takes a date (2026-12-01) or a span (7d, 2w, 1m), not "${v}"`);
+                process.exit(1);
+            }
+            return d.toISOString();
+        };
+        const q = new URLSearchParams();
+        const since = opt('--since');
+        const until = opt('--until');
+        const period = opt('--period');
+        const by = opt('--by');
+        if (since) q.set('startDate', toDate(since, '--since'));
+        if (until) {
+            // A bare date includes that whole day.
+            const end = new Date(toDate(until, '--until'));
+            if (/^\d{4}-\d{2}-\d{2}$/.test(until)) end.setDate(end.getDate() + 1);
+            q.set('endDate', end.toISOString());
+        }
+        if (period) q.set('period', period);
+        if (by && !['day', 'model', 'provider'].includes(by)) {
+            console.error('Error: --by takes day, model or provider');
+            process.exit(1);
+        }
+        const stats = await api('GET', '/api/usage/stats' + (q.size ? `?${q}` : ''));
+        if (!by || args.includes('--json')) {
+            prettyPrint(by ? stats[{ day: 'byDate', model: 'byModel', provider: 'byProvider' }[by]] : stats);
+            return;
+        }
+        const rows = by === 'day' ? stats.byDate : by === 'model' ? stats.byModel : stats.byProvider;
+        const label = r => (by === 'day' ? r.date : by === 'model' ? r.modelId || r.model || r.modelKey : r.providerName || r.providerId) || '?';
+        const fmtN = n => (n ?? 0).toLocaleString('en-US');
+        const table = (rows || []).map(r => [label(r), fmtN(r.totalTokens), fmtN(r.inputTokens), fmtN(r.outputTokens), `$${(r.cost ?? 0).toFixed(2)}`, fmtN(r.messageCount)]);
+        const head = [by === 'day' ? 'Date' : by === 'model' ? 'Model' : 'Provider', 'Total', 'Input', 'Output', 'Cost', 'Messages'];
+        const w = head.map((h, i) => Math.max(h.length, ...table.map(r => String(r[i]).length)));
+        const line = r => r.map((c, i) => (i === 0 ? String(c).padEnd(w[i]) : String(c).padStart(w[i]))).join('  ');
+        console.log(line(head));
+        for (const r of table) console.log(line(r));
+        if (!table.length) console.log('(no usage in this range)');
         return;
     }
 
