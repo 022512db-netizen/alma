@@ -1696,6 +1696,7 @@
 "Firewood" = "劈柴";
 "by shapiro500" = "作者 shapiro500";
 "Chocolate Chips" = "抠巧克力豆";
+"Games" = "小游戏";
 "Restless? Pick some chocolate chips" = "等得焦躁了吗？抠抠巧克力吧";
 
 /* Goal and loop (AgentGoal.swift) */

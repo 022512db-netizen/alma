@@ -55,6 +55,7 @@ private fun ImageVector.Builder.f(d: String) {
 /** Built lazily, so only the glyphs a screen draws are ever parsed. */
 internal object SymIcons {
     /** SF `flame`: Lucide's flame. */
+    val GameController: ImageVector by lazy { icon("gamepad-2") { s("M6 11H10M8 9V13M15 12H15.01M18 10H18.01"); s("M17.32 5H6.68A4 4 0 0 0 2.70 8.59C2.69 8.64 2.69 8.69 2.68 8.74C2.60 9.42 2 14.46 2 16A3 3 0 0 0 5 19C6 19 6.5 18.5 7 18L8.41 16.59A2 2 0 0 1 9.83 16H14.17A2 2 0 0 1 15.59 16.59L17 18C17.5 18.5 18 19 19 19A3 3 0 0 0 22 16C22 14.46 21.40 9.42 21.32 8.74C21.31 8.69 21.30 8.64 21.30 8.59A4 4 0 0 0 17.32 5Z") } }
     val Flame: ImageVector by lazy { icon("flame") { s("M8.5 14.5A2.5 2.5 0 0 0 11 12C11 10.62 10.5 10 10 9C8.93 6.86 9.78 4.95 12 3C12.5 5.5 14 7.9 16 9.5C18 11.1 19 13 19 15A7 7 0 1 1 5 15C5 13.85 5.43 12.71 6 12A2.5 2.5 0 0 0 8.5 14.5Z") } }
     /** SF `circle.hexagongrid`: a ring with seven dots in a hexagon (the cookie game). */
     val CircleHexagonGrid: ImageVector by lazy { icon("circle-hexagongrid") { s("M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"); sf("M11.10 12.00A0.9 0.9 0 1 0 12.90 12.00A0.9 0.9 0 1 0 11.10 12.00ZM15.08 14.30A0.9 0.9 0 1 0 16.88 14.30A0.9 0.9 0 1 0 15.08 14.30ZM11.10 16.60A0.9 0.9 0 1 0 12.90 16.60A0.9 0.9 0 1 0 11.10 16.60ZM7.12 14.30A0.9 0.9 0 1 0 8.92 14.30A0.9 0.9 0 1 0 7.12 14.30ZM7.12 9.70A0.9 0.9 0 1 0 8.92 9.70A0.9 0.9 0 1 0 7.12 9.70ZM11.10 7.40A0.9 0.9 0 1 0 12.90 7.40A0.9 0.9 0 1 0 11.10 7.40ZM15.08 9.70A0.9 0.9 0 1 0 16.88 9.70A0.9 0.9 0 1 0 15.08 9.70Z") } }

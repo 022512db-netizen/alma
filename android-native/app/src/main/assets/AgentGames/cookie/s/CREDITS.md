@@ -30,6 +30,11 @@ their end, so they repeat without a seam.
 | 634130 | Stir Rock Candy in Glass | Erbsland-Music | https://freesound.org/people/Erbsland-Music/sounds/634130/ | CC0 | scrape03 (8.002 s) |
 | 501736 | baking sheet lay down.WAV | cupido-1 | https://freesound.org/people/cupido-1/sounds/501736/ | CC0 | tap01 (3.916 s), tap02 (8.681 s) |
 | 873911 | Putting item on counter | cb9382 | https://freesound.org/people/cb9382/sounds/873911/ | CC0 | place01 (0.566 s) |
+| 119452 | Ice Cube Tray Crack.wav | lmbubec | https://freesound.org/people/lmbubec/sounds/119452/ | CC0 | unmould01 (0.694 s), unmould02 (1.771 s) |
+| 364932 | hit-tap-strike-cardboard-box-13-times.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/364932/ | CC0 | box01 (3.393 s), box02 (4.649 s) |
+| 398496 | wind chimes - single 04.wav | Anthousai | https://freesound.org/people/Anthousai/sounds/398496/ | CC0 | chime (0.034 s) |
+| 487850 | Cardboard_Slide_01.wav | BenDrain | https://freesound.org/people/BenDrain/sounds/487850/ | CC0 | slide01 (0.000 s) |
+| 487853 | Cardboard_Slide_02.wav | BenDrain | https://freesound.org/people/BenDrain/sounds/487853/ | CC0 | slide02 (0.000 s) |
 | 459552 | Mac&cheese.wav | wmaresco | https://freesound.org/people/wmaresco/sounds/459552/ | CC0 | stir (loop, 51.0 s) |
 | 730089 | Simmer | TravieDoodle | https://freesound.org/people/TravieDoodle/sounds/730089/ | CC0 | simmer (loop, 2.0 s) |
 | 637004 | Liquid, Mud, Organic, viscous,Squishy, gloopy, low frecuency.wav | julianmateo_ | https://freesound.org/people/julianmateo_/sounds/637004/ | CC0 | pour (loop, 30.0 s) |
@@ -49,3 +54,7 @@ their end, so they repeat without a seam.
 - **459552**: instant mac and cheese squished and stirred with a rubber spatula. Stands in for melted chocolate.
 - **730089**: a pot of water just beginning to boil.
 - **637004**: a viscous, gloopy mud-like liquid. Stands in for chocolate pouring.
+- **119452**: a plastic ice-cube tray twisted until it cracks. Played when the mould is turned out: the plastic lets go of the chocolate.
+- **364932**: fingertip taps on a cardboard box. A chocolate set down in the gift box.
+- **398496**: one wind-chime tube struck once. Played three times, at 1, 1.26 and 1.5 times its speed (a major chord), when a chocolate goes into the box.
+- **487850**, **487853**: a piece of cardboard slid across a table. The old cookie pushed away and the new one slid in.

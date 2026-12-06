@@ -90,14 +90,17 @@ internal object AgentGameAssets {
 }
 
 /**
- * A game to play while an agent works, opened from the working bar: a
- * sheet of bubble wrap to squeeze, or shapiro500's Firewood, played on its
- * own page. The header switches between them. The strip on
- * top keeps the agent in view and says when it's done.
+ * A game to play while an agent works, opened from the working bar, or from
+ * the agents list's More → Games at any time: a sheet of bubble wrap to
+ * squeeze, shapiro500's Firewood, played on its own page, or a cookie to
+ * pick the chips out of. The header switches between them. Opened for an
+ * agent, the strip on top keeps it in view and says when it's done; opened
+ * from Games there is no agent and no strip.
  */
 @Composable
 fun BubbleWrapSheet(
-    agentName: String, status: AgentStatus, working: Boolean, activity: String?, start: Instant,
+    agentName: String? = null, status: AgentStatus = AgentStatus.Idle, working: Boolean = false,
+    activity: String? = null, start: Instant = remember { Instant.now() },
     // The agent waits on the reader (the chat's prompt card: a permission or
     // a question), maybe from inside a turn that still counts as working. It
     // outranks that (X: @lanyang_ai).
@@ -169,7 +172,7 @@ fun BubbleWrapSheet(
                     contentAlignment = Alignment.Center,
                 ) { Sym("xmark", IosFont.body.semibold, Theme.Text.secondary) }
             }
-            GameStrip(agentName, status, working, needsYou, activity, start, onDismiss, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            if (agentName != null) GameStrip(agentName, status, working, needsYou, activity, start, onDismiss, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
             when (game) {
                 AgentGame.Bubbles -> {
                     BubbleFilm(

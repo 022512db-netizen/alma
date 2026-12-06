@@ -35,23 +35,25 @@ enum AgentGame: String, CaseIterable {
     }
 }
 
-/// A game to play while an agent works, opened from the working bar:
+/// A game to play while an agent works, opened from the working bar, or
+/// from the agents list's More → Games at any time:
 /// a sheet of bubble wrap to squeeze, shapiro500's Firewood, played on
 /// its own page, or a cookie to pick the chocolate chips out of. The header
 /// switches between them.
-/// The strip on top keeps the agent in view and says when it's done.
+/// Opened for an agent, the strip on top keeps it in view and says when
+/// it's done; opened from Games there is no agent and no strip.
 struct BubbleWrapSheet: View {
-    let agentName: String
-    let status: AgentStatus
-    let working: Bool
+    var agentName: String? = nil
+    var status: AgentStatus = .idle
+    var working = false
     /// The agent waits on the reader: a permission to give or a question to
     /// answer, the chat's prompt card. It may still count as working (a
     /// question asked from inside a turn), and it outranks that: popping on
     /// while it waits for an Allow is the wait the game was meant to ease
     /// (X: @lanyang_ai).
     var needsYou = false
-    let activity: String?
-    let start: Date
+    var activity: String? = nil
+    var start: Date = .now
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AgentGame.storageKey) private var game: AgentGame = .bubbles
     @AppStorage("bubbleWrap.total") private var total = 0
@@ -97,9 +99,11 @@ struct BubbleWrapSheet: View {
             .padding(.top, 20)
             .padding(.bottom, 10)
 
-            strip
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+            if agentName != nil {
+                strip
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
 
             switch game {
             case .bubbles:
@@ -213,6 +217,7 @@ struct BubbleWrapSheet: View {
     /// What the agent is up to, the way the working bar says it; once it
     /// stops, a way back to the chat.
     @ViewBuilder private var strip: some View {
+        let agentName = agentName ?? ""
         HStack(spacing: 8) {
             if working && !waits {
                 AlmaBusy(side: 20)

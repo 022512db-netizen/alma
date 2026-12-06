@@ -171,6 +171,9 @@ struct AgentsHomeView: View {
     @State private var pin: (tab: String, working: Bool)?
     @State private var creatingWorkspace = false
     @State private var simulatorsShown = false
+    /// More → Games: the games, any time, not only while an agent works.
+    @State private var gamesShown = false
+    @AppStorage(AgentGame.storageKey) private var game: AgentGame = .bubbles
     /// The computer's desktop, driven from the phone.
     @State private var desktop: ScreenLiveModel?
     /// Over a phone's chat list: the switch back to the chats (SideSwitch.swift).
@@ -329,6 +332,7 @@ struct AgentsHomeView: View {
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
+        .pageSheet(isPresented: $gamesShown) { BubbleWrapSheet() }
         .pageSheet(item: $desktop) { desktop in
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
         }
@@ -1491,6 +1495,19 @@ struct AgentsHomeView: View {
             desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
         }
         Button("Simulators", systemImage: "iphone") { simulatorsShown = true }
+        // Every game in one place: the working bar's hint offers them
+        // only while an agent works.
+        Menu(String(localized: "Games"), systemImage: "gamecontroller") {
+            ForEach(AgentGame.allCases, id: \.self) { g in
+                Button {
+                    game = g
+                    gamesShown = true
+                } label: {
+                    Label { Text(g.title) } icon: { Image(systemName: g.symbol) }
+                }
+                .accessibilityIdentifier("games.\(g.rawValue)")
+            }
+        }
         Divider()
         Button(byWorkspace ? "Group by Status" : "Group by Workspace", systemImage: byWorkspace ? "circle.dotted" : "square.stack") {
             byWorkspace.toggle()

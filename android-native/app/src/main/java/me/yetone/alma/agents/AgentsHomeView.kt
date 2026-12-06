@@ -178,6 +178,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var editing by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     val simulators = rememberSimulatorLaunch()
+    // More → Games: the games, any time, not only while an agent works.
+    var gamesShown by remember { mutableStateOf(false) }
     /** The computer's desktop, driven from the phone. */
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
     /** Over a phone's chat list: the switch back to the chats (SideSwitch.kt). */
@@ -587,6 +589,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
             desktop = ScreenLiveModel(app, agents?.primary?.scope)
         })
         add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
+        // Every game in one place: the working bar's hint offers them
+        // only while an agent works.
+        add(
+            MenuItem(
+                "Games", "gamecontroller",
+                children = AgentGame.entries.map { g ->
+                    MenuItem(g.title, g.symbol) { AgentGame.set(g); gamesShown = true }
+                },
+            ),
+        )
         add(MenuItem.Divider)
         add(
             MenuItem(
@@ -1241,6 +1253,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         )
     }
     SimulatorLauncher(simulators, devHook = workspaceID == null)
+    if (gamesShown) BubbleWrapSheet { gamesShown = false }
     desktop?.let { d -> me.yetone.alma.artifacts.ComputerSheet(d, null) { desktop = null } }
 }
 

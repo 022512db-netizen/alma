@@ -88,7 +88,7 @@ const spr = (kind, i) => I[SPR[kind || 'chip'] + String(i).padStart(2,'0')];
 const buzz = ms => { if (post) post({t: 'haptic', ms}); else try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 
 // ---- sound: CC0 recordings, played with Web Audio ----
-const SOUNDS = {snap: 4, crack: 3, drop: 5, dish: 3, scrape: 3, tap: 2, place: 1, stir: 0, simmer: 0, pour: 0};  // 0: one looping file
+const SOUNDS = {snap: 4, crack: 3, drop: 5, dish: 3, scrape: 3, tap: 2, place: 1, unmould: 2, box: 2, slide: 2, chime: 0, stir: 0, simmer: 0, pour: 0};  // 0: one file, no number
 let AC = null; const BUF = {}, LOOPS = {};
 function audio() {
   if (AC) { if (AC.state === 'suspended' && !document.hidden) AC.resume().catch(() => {}); return AC; }
@@ -100,12 +100,14 @@ function audio() {
   });
   return AC;
 }
-function play(n, vol = 1, rate = 1) {
+function play(n, vol = 1, rate = 1, after = 0) {
   if (!AC || AC.state !== 'running' || !BUF[n] || !BUF[n].length) return;
   const src = AC.createBufferSource(), g = AC.createGain();
-  src.buffer = BUF[n][Math.random()*BUF[n].length | 0]; src.playbackRate.value = rate*rnd(.94, 1.06);
-  g.gain.value = Math.min(1, vol); src.connect(g).connect(AC.destination); src.start();
+  src.buffer = BUF[n][Math.random()*BUF[n].length | 0]; src.playbackRate.value = rate*(n === 'chime' ? 1 : rnd(.94, 1.06));
+  g.gain.value = Math.min(1, vol); src.connect(g).connect(AC.destination); src.start(AC.currentTime + after);
 }
+// one wind-chime tube struck three times, a third and a fifth apart: the box has one more in it
+function chime() { [[1, .34, 0], [1.26, .28, .12], [1.5, .3, .24]].forEach(([r, v, t]) => play('chime', v, r, t)); }
 // a looping sound faded to `vol` (0 = silent); called every frame
 function loop(n, vol) {
   let l = LOOPS[n];
@@ -388,33 +390,89 @@ function drawMelt() {
   }
 }
 
-const STEAM = Array.from({length: 7}, (_, k) => ({a: k/7*6.283 + rnd(-.3, .3), ph: rnd(0, 1), sp: rnd(.22, .34), w: rnd(.8, 1.3)}));
+// steam: soft puffs of a noise texture that rise from the rim, swell, drift and thin out
+const PUFFS = [0, 1, 2].map(seed => {
+  const N = 96, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), im = g.createImageData(N, N), G = 9, lat = [];
+  for (let k = 0; k < 4*G*G; k++) lat.push(Math.abs(Math.sin((k + 1)*(seed + 1)*12.9898)*43758.5453) % 1);
+  const vn = (x, y, o) => { const gx = Math.floor(x), gy = Math.floor(y), fx = x - gx, fy = y - gy, sx = fx*fx*(3 - 2*fx), sy = fy*fy*(3 - 2*fy);
+    const v = (i, j) => lat[(o*G*G + ((gy + j) % G)*G + ((gx + i) % G)) % lat.length];
+    return (v(0, 0)*(1 - sx) + v(1, 0)*sx)*(1 - sy) + (v(0, 1)*(1 - sx) + v(1, 1)*sx)*sy; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x/N, w = y/N, rr = Math.hypot(u - .5, w - .5)*2;
+    const n = vn(u*3, w*3, 0)*.55 + vn(u*6, w*6, 1)*.3 + vn(u*8, w*8, 2)*.15;
+    const fall = clamp((1 - rr)/.75, 0, 1), a = fall*fall*(3 - 2*fall)*clamp(.25 + (n - .3)*1.5, 0, 1);
+    const i = (y*N + x)*4; im.data[i] = 251; im.data[i + 1] = 248; im.data[i + 2] = 243; im.data[i + 3] = a*255;
+  }
+  g.putImageData(im, 0, 0); return c;
+});
+let steam = [], steamLast = 0, steamDue = 0;
 function drawSteam(br, d) {
-  const now = performance.now()/1000, k = clamp(M.heat*1.6, 0, 1)*(1 - M.potOut);
-  ctx.save(); ctx.filter = 'blur(5px)'; ctx.lineCap = 'round';
-  STEAM.forEach(w => {
-    const t = (now*w.sp + w.ph) % 1, r0 = d*.53, x0 = br.x + Math.cos(w.a)*r0, y0 = br.y + Math.sin(w.a)*r0*.96;
-    const rise = t*d*.32, drift = Math.sin(now*1.3 + w.a*3)*8*t;
-    ctx.globalAlpha = k*.32*Math.sin(t*Math.PI);
-    ctx.strokeStyle = '#fbf8f3'; ctx.lineWidth = (7 + 10*t)*w.w;
-    ctx.beginPath(); ctx.moveTo(x0, y0 - rise*.3);
-    ctx.quadraticCurveTo(x0 + drift + Math.cos(w.a)*6, y0 - rise*.65, x0 + drift*1.6 + Math.cos(w.a)*10, y0 - rise);
-    ctx.stroke();
+  const now = performance.now()/1000, dt = Math.min(.05, steamLast ? now - steamLast : 0); steamLast = now;
+  const k = clamp(M.heat*1.6, 0, 1)*(1 - M.potOut), u = d/300;
+  // more steam as the water gets hotter
+  steamDue += dt*k*(reduce ? 10 : 26);
+  while (steamDue >= 1 && steam.length < 80) { steamDue--;
+    const a = rnd(-Math.PI, Math.PI), r0 = d*rnd(.5, .55);
+    // seen from above, steam rises toward the eye: it spreads, rolls over the bowl and drifts off with the air
+    const inn = rnd(6, 22)*u;
+    steam.push({x: br.x + Math.cos(a)*r0, y: br.y + Math.sin(a)*r0*.96, vx: -Math.cos(a)*inn + 3*u, vy: -Math.sin(a)*inn*.96 - rnd(5, 10)*u,
+      s: rnd(.1, .15)*d, rot: rnd(0, 6.283), vr: rnd(-.25, .25), age: 0, life: rnd(2.4, 3.6), img: PUFFS[Math.random()*3 | 0], ph: rnd(0, 6.283)}); }
+  if (steamDue > 1) steamDue = 1;
+  ctx.save();
+  steam = steam.filter(p => {
+    p.age += dt; const t = p.age/p.life; if (t >= 1) return false;
+    if (!reduce) {
+      // curling air: the puff wanders sideways more the higher it gets, and slows as it cools
+      p.x += (p.vx + Math.sin(now*.9 + p.ph + p.y*.015)*9*u*t)*dt; p.y += (p.vy + Math.cos(now*.7 + p.ph*1.3 + p.x*.012)*6*u*t)*dt; p.rot += p.vr*dt;
+    }
+    const size = p.s*(1 + 3*Math.sqrt(t)), a = k*.62*Math.min(1, t/.2)*Math.pow(1 - t, 1.2);
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.drawImage(p.img, -size/2, -size/2, size, size); ctx.restore();
+    return true;
   });
   ctx.restore();
 }
 
 // ---- box ----
 const BOXC = [.19, .5, .81];
-function drawBox() {
+function boxCell(k) {
   const d = Math.min(W - 40, H - 40), x = W/2 - d/2, y = H/2 - d*814/800/2;
+  return {d, x, y, cx: x + BOXC[k%3]*d, cy: y + BOXC[k/3|0]*d*814/800};
+}
+// the piece just put in: it drops into its cup, and a pinch of paper confetti goes up from it
+let cheering = null;
+const CONF = ['#7a5240', '#c9a46a', '#e8dccb', '#b98b7c', '#4a2f24'];
+function cheer() {
+  const k = (save.box.length - 1) % 9, c = boxCell(k), n = reduce ? 0 : 44;
+  cheering = {t: 0, k, parts: Array.from({length: n}, () => { const a = rnd(-Math.PI*.92, -Math.PI*.08), v = rnd(.7, 1.3)*c.d;
+    return {x: c.cx, y: c.cy, vx: Math.cos(a)*v, vy: Math.sin(a)*v, w: rnd(5, 8), h: rnd(8, 13), rot: rnd(0, 6.283), vr: rnd(-9, 9), flip: rnd(0, 6.283), col: CONF[Math.random()*CONF.length | 0]}; })};
+}
+function drawBox() {
+  const {d, x, y} = boxCell(0);
   drawShadowed(I.box, x, y, d, d*814/800, 16, 6, .22);
   const last = save.box.slice(Math.floor(Math.max(0, save.box.length - 1)/9)*9);
   last.forEach((s, k) => {
-    const pc = I['piece'+s], cell = d*.24, sc = Math.min(cell/pc.width, cell/pc.height);
-    const cx = x + BOXC[k%3]*d, cy = y + BOXC[k/3|0]*d*814/800;
-    drawShadowed(pc, cx - pc.width*sc/2, cy - pc.height*sc/2, pc.width*sc, pc.height*sc, 6, 2.5, .35);
+    const pc = I['piece'+s], cell = d*.24, c = boxCell(k);
+    // the newest one comes down into its cup: a touch bigger and lifted, then settled
+    const t = cheering && cheering.k === k ? clamp(cheering.t/.28, 0, 1) : 1, e = easeOut(t);
+    const sc = Math.min(cell/pc.width, cell/pc.height)*(reduce ? 1 : 1.12 - .12*e), lift = reduce ? 0 : (1 - e)*-10;
+    ctx.save(); ctx.globalAlpha = reduce ? e : Math.min(1, .4 + e);
+    drawShadowed(pc, c.cx - pc.width*sc/2, c.cy - pc.height*sc/2 + lift, pc.width*sc, pc.height*sc, 6 + (1 - e)*8, 2.5 + (1 - e)*5, .35);
+    ctx.restore();
   });
+  if (cheering) cheering.parts.forEach(p => {
+    const t = cheering.t; if (t > 1.8) return;
+    ctx.save(); ctx.globalAlpha = clamp((1.8 - t)/.6, 0, 1); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    // paper turning over: it narrows and widens as it tumbles
+    ctx.scale(Math.cos(p.flip + t*7), 1); ctx.fillStyle = p.col; ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+    ctx.restore();
+  });
+}
+function stepCheer(dt) {
+  if (!cheering) return;
+  cheering.t += dt; if (cheering.t > 1.9) { cheering = null; return; }
+  cheering.parts.forEach(p => { p.vy += 260*dt; p.vx *= Math.pow(.18, dt); p.vy *= Math.pow(.12, dt); p.x += p.vx*dt; p.y += p.vy*dt; p.rot += p.vr*dt; });
 }
 
 // ---- footer ----
@@ -440,7 +498,7 @@ function ui() {
   else if (mode === 'tap') msg = STR.tap(M.taps > 0);
   else if (mode === 'set') msg = STR.set;
   else if (mode === 'ready') { msg = STR.ready; btns.push([STR.unmould, unmould, false, 'main']); }
-  else if (mode === 'done') { msg = STR.done(SHAPES[M.shape].n); btns.push([STR.putBox, () => { save.box.push(M.shape); delete save.melt; persist(); play('place', .8); go('box'); }, false, 'main']); }
+  else if (mode === 'done') { msg = STR.done(SHAPES[M.shape].n); btns.push([STR.putBox, () => { save.box.push(M.shape); delete save.melt; persist(); play('box', .8); chime(); go('box'); cheer(); }, false, 'main']); }
   else if (mode === 'box') { msg = save.box.length ? STR.made(save.box.length) : STR.empty; btns.push([STR.backPick, () => go('pick'), false, 'main']); }
   msgEl.textContent = msg;
   const key = btns.map(b => b[0] + (b[2] ? 1 : 0) + (b[3] || '')).join('|');
@@ -455,10 +513,11 @@ function go(m) {
   ui();
 }
 function fresh() {
+  play('slide', .45, 1.1); play('slide', .32, 1.2, .1);
   const old = cookie; old.leaving = 0; newCookie(true); leaving = old; persist(); ui();
 }
 let leaving = null;
-function unmould() { mode = 'unmould'; M.outT = 0; ui(); buzz(12); }
+function unmould() { mode = 'unmould'; M.outT = 0; ui(); buzz(12); play('unmould', .75); }
 
 // ---- input ----
 function pt(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
@@ -585,6 +644,7 @@ function pickShape(i) {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - last)/1000); last = now;
+  stepCheer(dt);
   if (cookie && cookie.slideT < 1) { cookie.slideT = Math.min(1, cookie.slideT + dt/.42); cookie.slide = 1 - easeInOut(cookie.slideT); }
   if (leaving) { leaving.leaving += dt/.42; if (leaving.leaving >= 1) leaving = null; }
   if (cookie && cookie.shake) cookie.shake = Math.max(0, cookie.shake - dt*3);
@@ -619,7 +679,7 @@ function frame(now) {
     if (M.jig) M.jig = Math.max(0, M.jig - dt*4);
     M.bubbles = M.bubbles.filter(b => (b.t += dt*.9) < 1);
     if (mode === 'set') { M.set = Math.min(1, M.set + dt/2.8); if (M.set >= 1) { mode = 'ready'; buzz(10); save.melt = {s: M.shape, at: 'ready'}; persist(); ui(); } }
-    if (mode === 'unmould') { M.out = Math.min(1, M.out + dt/.5); if (M.out >= 1) { mode = 'done'; play('place', .6); ui(); } }
+    if (mode === 'unmould') { M.out = Math.min(1, M.out + dt/.5); if (M.out >= 1) { mode = 'done'; play('dish', .85, .72); ui(); } }
   }
   // the pan simmers while the bowl sits on it; the spoon is heard while it moves; the stream while it pours
   const bath = mode !== 'pick' && mode !== 'box' && mode !== 'choose' && M.cam >= 1 && M.potOut < 1;
