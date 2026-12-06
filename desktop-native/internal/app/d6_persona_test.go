@@ -327,3 +327,32 @@ func TestD6CardStartsMainWhenNone(t *testing.T) {
 		}
 	}
 }
+
+// Her main conversation deleted, her card stays as the way to start
+// another; before, the card went with it until a restart (Discord:
+// humorce).
+func TestD6CardStaysWhenMainDeleted(t *testing.T) {
+	f := &d6FakePersonal{titles: map[string]string{}}
+	a, frames := d6PersonaApp(t, f)
+	a.sidebarShown = true
+	tt := ui.NewTester(a.View, 1200, 800)
+	frames(tt, 10)
+	if !a.persCardShown() {
+		t.Fatal("no card over the main conversation")
+	}
+	f.main = "" // the server's main thread no longer exists
+	a.removeThread("main") // thread_deleted
+	frames(tt, 20)
+	if !a.persCardShown() {
+		t.Fatalf("the card went with its conversation: %+v", a.sb.pers)
+	}
+	card, ok := tt.Find("Alma")
+	if !ok {
+		t.Fatalf("no Alma card after the delete: %q", tt.Texts())
+	}
+	tt.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	frames(tt, 20)
+	if got := f.log(); len(got) < 2 || got[len(got)-1] != "main new1" {
+		t.Fatalf("calls %q, want a new main conversation", got)
+	}
+}

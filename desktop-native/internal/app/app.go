@@ -780,6 +780,13 @@ func (a *App) removeThread(id string) {
 	if a.current == id {
 		a.current = ""
 	}
+	if id != "" && a.sb.pers.id == id {
+		// Her main conversation went: her card stays, as the way to start
+		// another (sidebar_personal.go), and the server is asked again
+		// (Discord: humorce).
+		a.sb.pers.id, a.sb.pers.none, a.sb.pers.stale = "", true, true
+		a.sbTouch()
+	}
 }
 
 func (a *App) threadByID(id string) *api.Thread {
