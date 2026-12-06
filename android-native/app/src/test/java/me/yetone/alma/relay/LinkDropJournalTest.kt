@@ -49,4 +49,51 @@ class LinkDropJournalTest {
         assertFalse(RelayError.PairingReplaced().isLinkDrop)
         assertFalse(IllegalStateException("boom").isLinkDrop)
     }
+
+    @Test fun backgroundOpenedLinksClassifyAsSuspended() {
+        AppPresence.becameActive()
+        try {
+            val fg = AppPresence.capture()
+            assertFalse(AppPresence.wasBackgrounded(fg))
+
+            AppPresence.wentToBackground()
+            val n = AppPresence.backgroundings
+            AppPresence.wentToBackground()
+            assertEquals(n, AppPresence.backgroundings)
+            assertTrue(AppPresence.wasBackgrounded(fg))
+
+            val bg = AppPresence.capture()
+            assertTrue(AppPresence.wasBackgrounded(bg))
+            assertEquals(LinkDropCause.Suspended, LinkDropCause.ofClosedSocket(1006, "", false, backgrounded = true).first)
+            assertEquals(LinkDropCause.ServerClosed, LinkDropCause.ofClosedSocket(1012, "x", false, backgrounded = true).first)
+            assertEquals(LinkDropCause.NetworkChange, LinkDropCause.ofClosedSocket(1006, "", true, backgrounded = true).first)
+
+            AppPresence.becameActive()
+            assertTrue(AppPresence.wasBackgrounded(bg))
+            assertFalse(AppPresence.wasBackgrounded(AppPresence.capture()))
+        } finally {
+            AppPresence.becameActive()
+        }
+    }
+
+    @Test fun safeReadRetriesWithoutDeliveryUnknown() = kotlinx.coroutines.runBlocking {
+        var tries = 0
+        val r = me.yetone.alma.networking.deliverAcrossDrops(
+            keyed = false,
+            windowMs = 1_000,
+            backoffMs = 1,
+            safe = true,
+            log = {},
+            connect = {},
+        ) {
+            tries += 1
+            if (tries <= 2) throw RelayError.Closed("dropped")
+            me.yetone.alma.networking.HttpResponse(200, emptyMap(), "ok".toByteArray())
+        }
+        assertEquals(200, r.status)
+        assertEquals(3, tries)
+        assertFalse(r.interrupted)
+        assertTrue(me.yetone.alma.networking.AlmaApi.isImmutable("/api/herdr/image/9852a80360f3ac39b508a20d0cccc8f2.jpg"))
+        assertFalse(me.yetone.alma.networking.AlmaApi.isImmutable("/api/herdr/image/9852a80360f3ac39b508a20d0cccc8f2.jpg?v=1"))
+    }
 }

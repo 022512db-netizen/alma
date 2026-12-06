@@ -23,10 +23,14 @@ class AlmaApplication : Application() {
         // an update check) once for every earlier onCreate.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
+                me.yetone.alma.relay.AppPresence.becameActive()
                 me.yetone.alma.support.LaunchGuard.foreground()
                 app.resume(); me.yetone.alma.support.AppUpdate.resume()
             }
-            override fun onStop(owner: LifecycleOwner) { me.yetone.alma.support.LaunchGuard.background() }
+            override fun onStop(owner: LifecycleOwner) {
+                me.yetone.alma.relay.AppPresence.wentToBackground()
+                me.yetone.alma.support.LaunchGuard.background()
+            }
         })
     }
 

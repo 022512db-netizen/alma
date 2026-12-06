@@ -11,6 +11,10 @@ struct AlmaApp: App {
     init() {
         // First: this launch is counted before anything else can hang it.
         _ = LaunchGuard.shared
+        AppPresence.observeLifecycle(
+            background: UIApplication.didEnterBackgroundNotification,
+            foreground: [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification]
+        )
         #if DEBUG
         // A screen test starts with the keys shut, whatever the last run left.
         if ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("ALMA_DEV_SCREEN") }) {
@@ -85,7 +89,11 @@ struct AlmaApp: App {
         }
         .commands { AlmaCommands(app: app) }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.resume(); app.takeShares() }
+            if phase == .active {
+                AppPresence.becameActive()
+                app.resume()
+                app.takeShares()
+            }
             switch phase {
             case .active: LaunchGuard.shared.sceneActive()
             case .background:

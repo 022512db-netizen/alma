@@ -2657,9 +2657,18 @@ export class HerdrImageStore {
         try {
             if (!fs.existsSync(file)) {
                 fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-                const tmp = file + '.tmp';
-                fs.writeFileSync(tmp, Buffer.from(b64, 'base64'), { mode: 0o600 });
-                fs.renameSync(tmp, file);
+                const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+                try {
+                    fs.writeFileSync(tmp, Buffer.from(b64, 'base64'), { mode: 0o600 });
+                    fs.renameSync(tmp, file);
+                } catch (err) {
+                    try {
+                        fs.unlinkSync(tmp);
+                    } catch {
+                        // best-effort cleanup
+                    }
+                    throw err;
+                }
             }
         } catch {
             return null;

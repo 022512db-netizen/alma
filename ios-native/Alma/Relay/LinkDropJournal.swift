@@ -123,16 +123,91 @@ struct LinkDropJournal: @unchecked Sendable {
     }
 }
 
-/// How many times the app has gone to the background, readable from the
-/// tunnel's actor: a link that dies after the count moved died while iOS
-/// had the app frozen (see `LinkDropCause.suspended`).
+/// Whether the app is currently in the background and how many times it has
+/// been there, readable from any actor. A link that dies while the app is in
+/// the background, after a trip to the background, or that was opened during a
+/// brief background wake before being proven alive in the foreground died while
+/// iOS had the app frozen (see `LinkDropCause.suspended`).
 enum AppPresence {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var count = 0
+    struct Stamp: Sendable, Equatable {
+        let backgroundings: Int
+        let inBackground: Bool
+    }
 
-    static var backgroundings: Int { lock.withLock { count } }
+    private struct State {
+        var count = 0
+        var inBackground = false
+        var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+        var observing = false
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var state = State()
+
+    static var backgroundings: Int { lock.withLock { state.count } }
+    static var inBackground: Bool { lock.withLock { state.inBackground } }
+
+    static func capture() -> Stamp {
+        lock.withLock { Stamp(backgroundings: state.count, inBackground: state.inBackground) }
+    }
+
+    /// True if the app was already in the background when `stamp` was captured,
+    /// is in the background now, or went to the background since.
+    static func wasBackgrounded(since stamp: Stamp) -> Bool {
+        lock.withLock { state.inBackground || stamp.inBackground || state.count != stamp.backgroundings }
+    }
 
     static func wentToBackground() {
-        lock.withLock { count += 1 }
+        lock.withLock {
+            guard !state.inBackground else { return }
+            state.inBackground = true
+            state.count += 1
+        }
+    }
+
+    static func becameActive() {
+        let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
+            state.inBackground = false
+            let list = Array(state.waiters.values)
+            state.waiters.removeAll()
+            return list
+        }
+        for c in waiters { c.resume() }
+    }
+
+    /// Suspends while the app is in the background so passive socket loops do
+    /// not open doomed 0-second connections during brief background wakes.
+    /// Returns immediately when active or cancelled.
+    static func waitUntilActive() async {
+        guard inBackground, !Task.isCancelled else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                let resumeNow: Bool = lock.withLock {
+                    if !state.inBackground || Task.isCancelled { return true }
+                    state.waiters[id] = c
+                    return false
+                }
+                if resumeNow { c.resume() }
+            }
+        } onCancel: {
+            let c = lock.withLock { state.waiters.removeValue(forKey: id) }
+            c?.resume()
+        }
+    }
+
+    /// Subscribes synchronously to UIApplication lifecycle notifications so
+    /// background transitions are recorded before SwiftUI's async `scenePhase`.
+    static func observeLifecycle(center: NotificationCenter = .default, background: Notification.Name, foreground: [Notification.Name]) {
+        let shouldInstall: Bool = lock.withLock {
+            guard !state.observing else { return false }
+            state.observing = true
+            return true
+        }
+        guard shouldInstall else { return }
+        center.addObserver(forName: background, object: nil, queue: nil) { _ in wentToBackground() }
+        for name in foreground {
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in becameActive() }
+        }
     }
 }

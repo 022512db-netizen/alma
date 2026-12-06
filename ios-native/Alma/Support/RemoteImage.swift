@@ -24,33 +24,87 @@ final class ImageCache {
         c.totalCostLimit = 96 << 20
         return c
     }()
-    private var inflight: [String: Task<UIImage?, Never>] = [:]
+    enum LoadOutcome: Sendable {
+        case loaded(UIImage)
+        /// Transient error (link drop, timeout, 5xx, decode of partial bytes): safe to retry.
+        case retryable
+        /// Not found (404): worth one short retry in case a transcript image write is landing.
+        case notFound
+        /// Permanent client rejection (400/403/415) or invalid URL.
+        case permanent
+    }
+
+    private var inflight: [String: Task<LoadOutcome, Never>] = [:]
+    /// Last scope that populated each URL, so context-menu previews (which run
+    /// in a host without `AppModel` in the environment) still find it cached.
+    private var lastScopeForURL: [String: String] = [:]
     private var memoryWatch: NSObjectProtocol?
 
     private init() {
         memoryWatch = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
-        ) { [images] _ in images.removeAllObjects() }
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.images.removeAllObjects()
+                self?.lastScopeForURL.removeAll()
+            }
+        }
+    }
+
+    static func cacheKey(for url: String, scope: String?) -> String {
+        guard let scope, !scope.isEmpty else { return url }
+        return "\(scope)\n\(url)"
     }
 
     /// Already loaded: what a context menu's preview draws without waiting.
-    func cached(_ url: String) -> UIImage? { images.object(forKey: url as NSString) }
+    func cached(_ url: String, scope: String? = nil) -> UIImage? {
+        if let hit = images.object(forKey: Self.cacheKey(for: url, scope: scope) as NSString) { return hit }
+        if scope == nil, let last = lastScopeForURL[url] {
+            return images.object(forKey: Self.cacheKey(for: url, scope: last) as NSString)
+        }
+        return nil
+    }
 
     func image(for url: String, api: AlmaAPI?) async -> UIImage? {
-        if let i = cached(url) { return i }
-        if let t = inflight[url] { return await t.value }
+        if case .loaded(let img) = await load(url: url, api: api) { return img }
+        return nil
+    }
+
+    func load(url: String, api: AlmaAPI?) async -> LoadOutcome {
+        let key = Self.cacheKey(for: url, scope: api?.scope)
+        if let i = images.object(forKey: key as NSString) { return .loaded(i) }
+        if let t = inflight[key] { return await t.value }
+        guard let api else { return .retryable }
         let screen = Self.screenPixels()
-        let task = Task<UIImage?, Never> {
-            guard let api, let data = try? await api.imageData(url: url) else { return nil }
-            return await Task.detached(priority: .userInitiated) {
+        let task = Task<LoadOutcome, Never> {
+            let data: Data
+            do {
+                data = try await api.imageData(url: url)
+            } catch let e as APIError {
+                Log.app.info("image load HTTP \(e.status) for \(url): \(e.message)")
+                if e.status == 404 { return .notFound }
+                if (400..<500).contains(e.status) && e.status != 408 && e.status != 429 { return .permanent }
+                return .retryable
+            } catch {
+                Log.app.info("image load failed for \(url): \(error.localizedDescription)")
+                return .retryable
+            }
+            guard let decoded = await Task.detached(priority: .userInitiated, operation: {
                 Self.decode(data, maxPixels: Self.displayPixels, screen: screen)
-            }.value
+            }).value else {
+                Log.app.info("image decode failed for \(url) (\(data.count) bytes)")
+                return .retryable
+            }
+            return .loaded(decoded)
         }
-        inflight[url] = task
-        let img = await task.value
-        inflight[url] = nil
-        if let img { images.setObject(img, forKey: url as NSString, cost: Self.bytes(img)) }
-        return img
+        inflight[key] = task
+        let outcome = await task.value
+        if inflight[key] == task { inflight[key] = nil }
+        if case .loaded(let img) = outcome {
+            images.setObject(img, forKey: key as NSString, cost: Self.bytes(img))
+            if let scope = api.scope, !scope.isEmpty { lastScopeForURL[url] = scope }
+        }
+        return outcome
     }
 
     /// The picture as sent, for the full-screen viewer and saving. Not kept
@@ -118,21 +172,42 @@ struct RemoteImage: View {
     /// image comes from the cache, already loaded on screen.
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(Lightbox.self) private var lightbox: Lightbox?
+    @Environment(\.herdrComputer) private var computer
     @State private var image: UIImage?
     @State private var failed = false
+    @State private var retryTick = 0
+
+    /// Transient retry delays before showing the tappable retry placeholder.
+    nonisolated static let retryDelays: [Duration] = [.milliseconds(600), .seconds(1.5), .seconds(3)]
+
+    private var resolvedAPI: AlmaAPI? { app?.api(on: computer) }
+    private var resolvedScope: String? { resolvedAPI?.scope ?? computer ?? app?.pairing?.id }
+    /// Changes whenever the connection owning this image becomes ready again.
+    private var linkSignal: String {
+        let hasAPI = resolvedAPI != nil ? "1" : "0"
+        if let computer {
+            let up = app?.agents(on: computer)?.connected == true ? "1" : "0"
+            return "\(computer):\(hasAPI):\(up)"
+        }
+        let online = app?.status == .online ? "1" : "0"
+        let route = app?.route?.rawValue ?? "-"
+        let gen = app?.connectionGeneration ?? 0
+        return "\(gen):\(hasAPI):\(online):\(route)"
+    }
 
     var body: some View {
+        let shown = image ?? ImageCache.shared.cached(url, scope: resolvedScope)
         Group {
-            if let image {
+            if let shown {
                 Button {
-                    lightbox?.show(image, url: url)
+                    lightbox?.show(shown, url: url)
                 } label: {
                     if DevFlags.imageNoFit {
-                        Image(uiImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: maxHeight)
+                        Image(uiImage: shown).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: maxHeight)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
-                        FitImageLayout(aspect: image.size.height > 0 ? image.size.width / image.size.height : 1, maxHeight: maxHeight) {
-                            Image(uiImage: image)
+                        FitImageLayout(aspect: shown.size.height > 0 ? shown.size.width / shown.size.height : 1, maxHeight: maxHeight) {
+                            Image(uiImage: shown)
                                 .resizable()
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
@@ -146,13 +221,74 @@ struct RemoteImage: View {
                     .fill(Theme.Surface.code)
                     .frame(width: 160, height: 120)
                     .overlay {
-                        if failed { Image(systemName: "photo").foregroundStyle(.tertiary) } else { ProgressView() }
+                        if failed {
+                            Image(systemName: "photo").foregroundStyle(.tertiary)
+                        } else {
+                            ProgressView()
+                        }
                     }
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .onTapGesture {
+                        guard failed else { return }
+                        failed = false
+                        retryTick &+= 1
+                    }
+                    .accessibilityLabel(failed ? "Image failed to load" : "Loading image")
+                    .accessibilityHint(failed ? "Tap to retry" : "")
+                    .accessibilityAddTraits(failed ? .isButton : [])
             }
         }
-        .task(id: url) {
-            image = await ImageCache.shared.image(for: url, api: app?.api)
-            failed = image == nil
+        .onChange(of: linkSignal) { _, _ in
+            // Auto-retry a failed image as soon as its link comes back up.
+            if failed, image == nil, resolvedAPI != nil {
+                failed = false
+                retryTick &+= 1
+            }
+        }
+        .task(id: "\(resolvedScope ?? "")\n\(resolvedAPI != nil)\n\(url)\n\(retryTick)") {
+            if let cached = ImageCache.shared.cached(url, scope: resolvedScope) {
+                image = cached
+                failed = false
+                return
+            }
+            guard let api = resolvedAPI else {
+                // Keep the spinner while waiting for the Mac's API to attach
+                // (context-menu previews without AppModel fall back quietly).
+                if app == nil { failed = true }
+                return
+            }
+            failed = false
+            var attempt = 0
+            while !Task.isCancelled {
+                switch await ImageCache.shared.load(url: url, api: api) {
+                case .loaded(let loaded):
+                    guard !Task.isCancelled else { return }
+                    image = loaded
+                    failed = false
+                    return
+                case .permanent:
+                    guard !Task.isCancelled else { return }
+                    failed = true
+                    return
+                case .notFound:
+                    guard attempt == 0 else {
+                        guard !Task.isCancelled else { return }
+                        failed = true
+                        return
+                    }
+                    attempt += 1
+                    try? await Task.sleep(for: .milliseconds(500))
+                case .retryable:
+                    guard attempt < Self.retryDelays.count else {
+                        guard !Task.isCancelled else { return }
+                        failed = true
+                        return
+                    }
+                    let delay = Self.retryDelays[attempt]
+                    attempt += 1
+                    try? await Task.sleep(for: delay)
+                }
+            }
         }
     }
 }

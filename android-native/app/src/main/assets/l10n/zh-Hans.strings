@@ -19,6 +19,7 @@
 
 /* App UI (SwiftUI string literals), translated 2026-11-13. */
 " · Reconnecting" = " · 正在重连";
+" · Tap to retry" = " · 点击重试";
 "%@ is on it" = "%@ 正在处理";
 "%lld changes" = "%lld 处改动";
 "%lld chats" = "%lld 个对话";
@@ -748,6 +749,7 @@
 "The simulator shut down" = "模拟器已关闭";
 "Something went wrong" = "出了点问题";
 "Reconnecting…" = "正在重连…";
+"Reconnecting · %llds" = "正在重连 · %lld 秒";
 "End-to-end encrypted." = "端到端加密。";
 "Not end-to-end encrypted." = "未进行端到端加密。";
 "Needs your input" = "需要你的输入";

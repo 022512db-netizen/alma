@@ -191,28 +191,46 @@ private val noteExit = slideOutVertically(iosSpring(0.45, 0.8)) { -it } +
 @Composable
 private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
     var shown by remember { mutableStateOf(false) }
-    var downSince by remember { mutableStateOf<Long?>(null) }
+    var awakeDownMs by remember { mutableStateOf(0L) }
     var elapsedSec by remember { mutableStateOf(0) }
     val agents = app.agents
+    val fgTick = app.foregroundTick
     val down = app.pairing != null && (
         app.status is ConnectionStatus.Offline || app.status == ConnectionStatus.Connecting ||
             (agents != null && agents.available == true && !agents.connected)
         )
-    LaunchedEffect(down) {
+    LaunchedEffect(fgTick) {
+        awakeDownMs = 0L
+        elapsedSec = 0
+        shown = false
+    }
+    LaunchedEffect(down, fgTick) {
         if (down) {
-            val since = downSince ?: System.currentTimeMillis()
-            downSince = since
             // A restart the phone asked for is announced at once.
-            val wait = if (app.desktopRestarting != null) 0 else 3000 - (System.currentTimeMillis() - since)
-            if (wait > 0) delay(wait)
+            val graceMs = if (app.desktopRestarting != null) 0L else 3000L
+            while (awakeDownMs < graceMs) {
+                val step = minOf(500L, graceMs - awakeDownMs)
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                delay(step)
+                if (!me.yetone.alma.relay.AppPresence.inBackground) {
+                    val took = android.os.SystemClock.elapsedRealtime() - t0
+                    awakeDownMs += if (took > step + 2000L) step else took
+                }
+            }
             shown = true
             while (true) {
-                elapsedSec = maxOf(0, ((System.currentTimeMillis() - since) / 1000L).toInt())
-                delay(1000)
+                elapsedSec = maxOf(0, (awakeDownMs / 1000L).toInt())
+                val step = 1000L
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                delay(step)
+                if (!me.yetone.alma.relay.AppPresence.inBackground) {
+                    val took = android.os.SystemClock.elapsedRealtime() - t0
+                    awakeDownMs += if (took > step + 2000L) step else took
+                }
             }
         } else {
             delay(1500)
-            downSince = null
+            awakeDownMs = 0L
             elapsedSec = 0
             shown = false
         }
@@ -224,7 +242,7 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
                 .padding(top = place?.gap ?: 58.dp)
                 .offset(x = place?.shift ?: 0.dp)
                 .floatingChrome(CircleShape)
-                .clickable(remember { MutableInteractionSource() }, null) { app.resume() }
+                .clickable(remember { MutableInteractionSource() }, null) { app.retryConnection() }
                 .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

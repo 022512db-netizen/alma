@@ -34,6 +34,8 @@ actor ThreadSocket {
     private let backend: any Backend
     private var socket: (any BackendSocket)?
     private var loop: Task<Void, Never>?
+    /// The backoff wait between dials; `redialNow()` cuts it short.
+    private var backoff: Task<Void, Never>?
     private var stopped = false
     private var subscribers: [UUID: AsyncStream<ThreadEvent>.Continuation] = [:]
     private(set) var isConnected = false
@@ -67,6 +69,8 @@ actor ThreadSocket {
 
     func stop() async {
         stopped = true
+        backoff?.cancel()
+        backoff = nil
         loop?.cancel()
         loop = nil
         await socket?.close()
@@ -75,8 +79,13 @@ actor ThreadSocket {
         resumeWaiters(false)
     }
 
+    /// The tunnel came back or the user tapped retry: dial now instead of
+    /// waiting out the backoff sleep.
+    func redialNow() { backoff?.cancel() }
+
     /// Tear down the current socket so the loop dials again immediately.
     func kick() async {
+        backoff?.cancel()
         await socket?.close()
     }
 
@@ -145,8 +154,20 @@ actor ThreadSocket {
                 setConnected(false)
             }
             guard !stopped else { return }
+            if AppPresence.inBackground {
+                Log.socket.info("threads socket paused in background")
+                await AppPresence.waitUntilActive()
+                delay = 0
+                continue
+            }
             Log.socket.info("threads socket redial in \(delay)s")
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            if delay > 0 {
+                let seconds = delay
+                let wait = Task { _ = try? await Task.sleep(for: .seconds(seconds)) }
+                backoff = wait
+                await wait.value
+                backoff = nil
+            }
             delay = delay == 0 ? 1 : min(delay * 2, 8)
         }
     }

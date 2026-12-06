@@ -81,6 +81,123 @@ final class LinkDropTests: XCTestCase {
         XCTAssertEqual(chat.phase, .loading)
     }
 
+    /// A socket opened while the app is already in the background (brief push/wake)
+    /// keeps the same `backgroundings` count when iOS freezes it again; it must still
+    /// classify as suspended rather than tripping the 180 s LAN flap ban.
+    func testAppPresenceTracksBackgroundOpenedLinksAndWaiter() async {
+        AppPresence.becameActive()
+        defer { AppPresence.becameActive() }
+
+        let fgStamp = AppPresence.capture()
+        XCTAssertFalse(AppPresence.wasBackgrounded(since: fgStamp))
+
+        AppPresence.wentToBackground()
+        let countAfterFirst = AppPresence.backgroundings
+        // Idempotent while already backgrounded.
+        AppPresence.wentToBackground()
+        XCTAssertEqual(AppPresence.backgroundings, countAfterFirst)
+        XCTAssertTrue(AppPresence.wasBackgrounded(since: fgStamp))
+
+        // Socket installed during a brief wake while still in background.
+        let bgStamp = AppPresence.capture()
+        XCTAssertTrue(AppPresence.wasBackgrounded(since: bgStamp))
+
+        // Passive socket loop waits until foreground.
+        let woke = expectation(description: "waitUntilActive resumes on becameActive")
+        let waiter = Task {
+            await AppPresence.waitUntilActive()
+            woke.fulfill()
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        AppPresence.becameActive()
+        await fulfillment(of: [woke], timeout: 1)
+        _ = await waiter.value
+
+        // Even after returning to foreground, the link opened in background stays marked suspended
+        // until proven alive by checkAlive().
+        XCTAssertTrue(AppPresence.wasBackgrounded(since: bgStamp))
+        let freshFgStamp = AppPresence.capture()
+        XCTAssertFalse(AppPresence.wasBackgrounded(since: freshFgStamp))
+    }
+
+    nonisolated func testSafeReadRetriesAcrossDroppedTunnelWithoutDeliveryUnknown() async throws {
+        var attempts = 0
+        let r = try await RelayBackend.deliver(
+            keyed: false,
+            safe: true,
+            window: .seconds(1),
+            backoff: .milliseconds(1),
+            connect: {},
+            attempt: {
+                attempts += 1
+                if attempts <= 2 { throw RelayError.closed("Direct connection closed") }
+                return HTTPResponse(status: 200, headers: [:], body: Data("ok".utf8))
+            }
+        )
+        XCTAssertEqual(r.status, 200)
+        XCTAssertEqual(attempts, 3)
+        XCTAssertFalse(r.interrupted)
+
+        // When offline (connect throws), safe GET fails fast instead of waiting out the window.
+        var connectCalls = 0
+        do {
+            _ = try await RelayBackend.deliver(
+                keyed: false,
+                safe: true,
+                window: .seconds(5),
+                backoff: .milliseconds(5),
+                connect: {
+                    connectCalls += 1
+                    if connectCalls > 1 { throw RelayError.notConnected }
+                },
+                attempt: { throw RelayError.closed("dropped") }
+            )
+            XCTFail("expected notConnected")
+        } catch let e as RelayError {
+            XCTAssertEqual(connectCalls, 2)
+            if case .notConnected = e {} else { XCTFail("unexpected error: \(e)") }
+        } catch {
+            XCTFail("expected RelayError.notConnected, not \(error)")
+        }
+    }
+
+    func testHerdrImageIsImmutableAndScopedCacheKeysStaySeparate() async {
+        XCTAssertTrue(AlmaAPI.isImmutable("/api/herdr/image/9852a80360f3ac39b508a20d0cccc8f2.jpg"))
+        XCTAssertFalse(AlmaAPI.isImmutable("/api/herdr/image/9852a80360f3ac39b508a20d0cccc8f2.jpg?v=1"))
+        XCTAssertNotEqual(
+            ImageCache.cacheKey(for: "/api/herdr/file?path=/tmp/a.png", scope: "mac-a"),
+            ImageCache.cacheKey(for: "/api/herdr/file?path=/tmp/a.png", scope: "mac-b")
+        )
+        let statusBackend = StatusBackend()
+        let api = AlmaAPI(backend: statusBackend, scope: "test-\(UUID().uuidString)")
+        statusBackend.status = 404
+        if case .notFound = await ImageCache.shared.load(url: "/api/herdr/image/missing.jpg", api: api) {} else {
+            XCTFail("expected .notFound for 404")
+        }
+        statusBackend.status = 403
+        if case .permanent = await ImageCache.shared.load(url: "/api/herdr/file?path=/denied.jpg", api: api) {} else {
+            XCTFail("expected .permanent for 403")
+        }
+        statusBackend.status = 503
+        if case .retryable = await ImageCache.shared.load(url: "/api/herdr/image/temp.jpg", api: api) {} else {
+            XCTFail("expected .retryable for 503")
+        }
+    }
+
+    private final class StatusBackend: Backend, @unchecked Sendable {
+        var status = 200
+        var displayName: String { "status" }
+        var isEncrypted: Bool { false }
+        func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+            HTTPResponse(status: status, headers: [:], body: Data())
+        }
+        func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+            throw RelayError.notConnected
+        }
+        func socket(path: String) async throws -> any BackendSocket { throw RelayError.notConnected }
+        func shutdown() async {}
+    }
+
     private final class DroppingBackend: Backend, @unchecked Sendable {
         var calls = 0
         var displayName: String { "dropping" }

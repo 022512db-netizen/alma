@@ -81,6 +81,7 @@ actor HandoffSocket {
     private let path: String
     private var socket: (any BackendSocket)?
     private var loop: Task<Void, Never>?
+    private var backoff: Task<Void, Never>?
     private var stopped = false
     private var subscribers: [UUID: AsyncStream<HandoffEvent>.Continuation] = [:]
 
@@ -108,13 +109,20 @@ actor HandoffSocket {
 
     func stop() async {
         stopped = true
+        backoff?.cancel()
+        backoff = nil
         loop?.cancel()
         loop = nil
         await socket?.close()
         socket = nil
     }
 
-    func kick() async { await socket?.close() }
+    func redialNow() { backoff?.cancel() }
+
+    func kick() async {
+        backoff?.cancel()
+        await socket?.close()
+    }
 
     private func run() async {
         var delay: Double = 1
@@ -140,7 +148,16 @@ actor HandoffSocket {
                 socket = nil
             }
             guard !stopped else { return }
-            try? await Task.sleep(for: .seconds(delay))
+            if AppPresence.inBackground {
+                await AppPresence.waitUntilActive()
+                delay = 1
+                continue
+            }
+            let seconds = delay
+            let wait = Task { _ = try? await Task.sleep(for: .seconds(seconds)) }
+            backoff = wait
+            await wait.value
+            backoff = nil
             delay = min(delay * 2, 8)
         }
     }

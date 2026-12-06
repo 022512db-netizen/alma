@@ -80,11 +80,27 @@ func (s *ImageStore) Put(b64, mediaType string) string {
 		if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 			return ""
 		}
-		tmp := file + ".tmp"
-		if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		tf, err := os.CreateTemp(s.Dir, name+".*.tmp")
+		if err != nil {
+			return ""
+		}
+		tmp := tf.Name()
+		if err := tf.Chmod(0o600); err != nil {
+			tf.Close()
+			os.Remove(tmp)
+			return ""
+		}
+		if _, err := tf.Write(raw); err != nil {
+			tf.Close()
+			os.Remove(tmp)
+			return ""
+		}
+		if err := tf.Close(); err != nil {
+			os.Remove(tmp)
 			return ""
 		}
 		if err := os.Rename(tmp, file); err != nil {
+			os.Remove(tmp)
 			return ""
 		}
 	}

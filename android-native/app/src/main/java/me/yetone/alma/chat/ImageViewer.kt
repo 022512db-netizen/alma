@@ -159,7 +159,7 @@ fun ImageLightboxView(
     /** The annotator adds to a message being written rather than sending. */
     drafts: Boolean = false,
     /** Where the full pictures come from; the app's own connection unless given. */
-    api: me.yetone.alma.networking.AlmaApi? = LocalApp.current?.api,
+    api: me.yetone.alma.networking.AlmaApi? = LocalApp.current?.api(me.yetone.alma.agents.LocalHerdrComputer.current),
 ) {
     val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
@@ -296,7 +296,7 @@ fun ImageLightboxView(
                                 LaunchedEffect(urls[i]) {
                                     val u = urls[i]
                                     if (u in full) return@LaunchedEffect
-                                    if (images[u] == null) ImageCache.cached(u)?.let { images[u] = it }
+                                    if (images[u] == null) ImageCache.cached(u, api?.scope)?.let { images[u] = it }
                                     val loaded = ImageCache.fullImage(u, api) ?: return@LaunchedEffect
                                     full += u
                                     images[u] = loaded

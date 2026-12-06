@@ -9,6 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,9 +33,16 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import me.yetone.alma.agents.LocalHerdrComputer
+import me.yetone.alma.app.ConnectionStatus
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.Spinner
@@ -41,6 +51,7 @@ import me.yetone.alma.design.Sys
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.ApiError
 
 /**
  * Main-thread image cache (Swift: `@MainActor final class ImageCache`).
@@ -58,38 +69,74 @@ object ImageCache {
     /** The tallest a chat image is drawn, in dp ([RemoteImage]'s default). */
     const val DISPLAY_HEIGHT = 260
 
+    sealed interface LoadOutcome {
+        data class Loaded(val bitmap: Bitmap) : LoadOutcome
+        data object Retryable : LoadOutcome
+        data object NotFound : LoadOutcome
+        data object Permanent : LoadOutcome
+    }
+
+    private val lock = Any()
+    private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val images = object : android.util.LruCache<String, Bitmap>(
         minOf(96 shl 20, (Runtime.getRuntime().maxMemory() / 4).toInt()),
     ) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
-    private val inflight = HashMap<String, CompletableDeferred<Bitmap?>>()
+    private val inflight = HashMap<String, Deferred<LoadOutcome>>()
+    private val lastScopeForUrl = HashMap<String, String>()
     private var memoryWatch: android.content.ComponentCallbacks2? = null
 
-    /** Call from the main thread (composition coroutines run there). */
-    suspend fun image(url: String, api: AlmaApi?): Bitmap? {
-        images.get(url)?.let { return it }
-        inflight[url]?.let { return it.await() }
+    fun cacheKey(url: String, scope: String?): String =
+        if (scope.isNullOrEmpty()) url else "$scope\n$url"
+
+    /** Call from composition coroutines; shared fetches run on [fetchScope] so
+     *  cancelling one row never poisons another row awaiting the same URL. */
+    suspend fun image(url: String, api: AlmaApi?): Bitmap? =
+        (load(url, api) as? LoadOutcome.Loaded)?.bitmap
+
+    suspend fun load(url: String, api: AlmaApi?): LoadOutcome {
+        val scope = api?.scope
+        val key = cacheKey(url, scope)
+        images.get(key)?.let { return LoadOutcome.Loaded(it) }
+        if (api == null) return LoadOutcome.Retryable
         watchMemory()
-        val task = CompletableDeferred<Bitmap?>()
-        inflight[url] = task
-        val img = try {
-            if (api == null) null else {
-                val data = api.imageData(url)
-                val screen = screenPixels()
-                withContext(Dispatchers.Default) { decode(data, screen) }
+        val deferred = synchronized(lock) {
+            images.get(key)?.let { return LoadOutcome.Loaded(it) }
+            inflight[key] ?: fetchScope.async {
+                val outcome = try {
+                    val data = api.imageData(url)
+                    val screen = screenPixels()
+                    val bmp = withContext(Dispatchers.Default) { decode(data, screen) }
+                    if (bmp != null) LoadOutcome.Loaded(bmp)
+                    else {
+                        Log.app.info("image decode failed for $url (${data.size} bytes)")
+                        LoadOutcome.Retryable
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: ApiError) {
+                    Log.app.info("image load HTTP ${e.status} for $url: ${e.message}")
+                    when {
+                        e.status == 404 -> LoadOutcome.NotFound
+                        e.status in 400..499 && e.status != 408 && e.status != 429 -> LoadOutcome.Permanent
+                        else -> LoadOutcome.Retryable
+                    }
+                } catch (e: Throwable) {
+                    Log.app.info("image load failed for $url: ${e.message}")
+                    LoadOutcome.Retryable
+                }
+                if (outcome is LoadOutcome.Loaded) {
+                    images.put(key, outcome.bitmap)
+                    if (!scope.isNullOrEmpty()) synchronized(lock) { lastScopeForUrl[url] = scope }
+                }
+                outcome
+            }.also { d ->
+                inflight[key] = d
+                d.invokeOnCompletion { synchronized(lock) { if (inflight[key] === d) inflight.remove(key) } }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            task.complete(null)
-            inflight.remove(url)
-            throw e
-        } catch (_: Throwable) {
-            null
         }
-        task.complete(img)
-        inflight.remove(url)
-        if (img != null) images.put(url, img)
-        return img
+        return deferred.await()
     }
 
     /** The picture as sent, for the full-screen viewer and saving. Not kept decoded; its bytes come from the disk cache when the chat showed it. */
@@ -106,7 +153,14 @@ object ImageCache {
     }
 
     /** Synchronous peek, so a re-composed row shows a cached image without a placeholder frame. */
-    fun cached(url: String): Bitmap? = images.get(url)
+    fun cached(url: String, scope: String? = null): Bitmap? {
+        images.get(cacheKey(url, scope))?.let { return it }
+        if (scope == null) {
+            val last = synchronized(lock) { lastScopeForUrl[url] }
+            if (last != null) return images.get(cacheKey(url, last))
+        }
+        return null
+    }
 
     /** The screen's longest side and the tallest chat image, in pixels. */
     private fun screenPixels(): Pair<Int, Int> {
@@ -172,11 +226,17 @@ object ImageCache {
         if (memoryWatch != null) return
         val watch = object : android.content.ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) {
-                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) images.evictAll()
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                    images.evictAll()
+                    synchronized(lock) { lastScopeForUrl.clear() }
+                }
             }
             override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
             @Deprecated("Deprecated in Java")
-            override fun onLowMemory() = images.evictAll()
+            override fun onLowMemory() {
+                images.evictAll()
+                synchronized(lock) { lastScopeForUrl.clear() }
+            }
         }
         try {
             Platform.context.registerComponentCallbacks(watch)
@@ -185,14 +245,26 @@ object ImageCache {
     }
 }
 
+private val RETRY_DELAYS_MS = longArrayOf(600L, 1500L, 3000L)
+
 @Composable
 fun RemoteImage(url: String, maxHeight: Dp = 260.dp) {
     val app = LocalApp.current
     val lightbox = LocalLightbox.current
-    var image by remember(url) { mutableStateOf(ImageCache.cached(url)) }
-    var failed by remember(url) { mutableStateOf(false) }
+    val computer = LocalHerdrComputer.current
+    val resolvedApi = app?.api(computer)
+    val resolvedScope = resolvedApi?.scope ?: computer ?: app?.pairing?.id
+    val hasApi = resolvedApi != null
+    val linkSignal = if (computer != null) {
+        "$computer:$hasApi:${app?.agents(computer)?.connected == true}"
+    } else {
+        "${app?.connectionGeneration ?: 0}:$hasApi:${app?.status == ConnectionStatus.Online}:${app?.route}"
+    }
+    var image by remember(resolvedScope, url) { mutableStateOf(ImageCache.cached(url, resolvedScope)) }
+    var failed by remember(resolvedScope, url) { mutableStateOf(false) }
+    var retryTick by remember(resolvedScope, url) { mutableIntStateOf(0) }
 
-    val img = image
+    val img = image ?: ImageCache.cached(url, resolvedScope)
     if (img != null) {
         Image(
             img.asImageBitmap(),
@@ -207,15 +279,75 @@ fun RemoteImage(url: String, maxHeight: Dp = 260.dp) {
         )
     } else {
         Box(
-            Modifier.size(160.dp, 120.dp).clip(RoundedCornerShape(14.dp)).background(Theme.Surface.code),
+            Modifier
+                .size(160.dp, 120.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Theme.Surface.code)
+                .then(
+                    if (failed) Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                        failed = false
+                        retryTick += 1
+                    } else Modifier,
+                )
+                .semantics {
+                    contentDescription = if (failed) "Image failed to load" else "Loading image"
+                    if (failed) onClick("Tap to retry") { failed = false; retryTick += 1; true }
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (failed) Sym("photo", 17.dp, Sys.tertiaryLabel) else Spinner()
         }
     }
 
-    LaunchedEffect(url) {
-        image = ImageCache.image(url, app?.api)
-        failed = image == null
+    LaunchedEffect(linkSignal) {
+        if (failed && image == null && resolvedApi != null) {
+            failed = false
+            retryTick += 1
+        }
+    }
+
+    LaunchedEffect(resolvedScope, hasApi, url, retryTick) {
+        ImageCache.cached(url, resolvedScope)?.let {
+            image = it
+            failed = false
+            return@LaunchedEffect
+        }
+        val api = resolvedApi
+        if (api == null) {
+            if (app == null) failed = true
+            return@LaunchedEffect
+        }
+        failed = false
+        var attempt = 0
+        while (isActive) {
+            when (val outcome = ImageCache.load(url, api)) {
+                is ImageCache.LoadOutcome.Loaded -> {
+                    image = outcome.bitmap
+                    failed = false
+                    return@LaunchedEffect
+                }
+                ImageCache.LoadOutcome.Permanent -> {
+                    failed = true
+                    return@LaunchedEffect
+                }
+                ImageCache.LoadOutcome.NotFound -> {
+                    if (attempt > 0) {
+                        failed = true
+                        return@LaunchedEffect
+                    }
+                    attempt += 1
+                    delay(500L)
+                }
+                ImageCache.LoadOutcome.Retryable -> {
+                    if (attempt >= RETRY_DELAYS_MS.size) {
+                        failed = true
+                        return@LaunchedEffect
+                    }
+                    val wait = RETRY_DELAYS_MS[attempt]
+                    attempt += 1
+                    delay(wait)
+                }
+            }
+        }
     }
 }

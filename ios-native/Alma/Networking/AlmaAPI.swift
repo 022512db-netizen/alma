@@ -82,12 +82,12 @@ final class AlmaAPI: Sendable {
         return body
     }
 
-    /// Gallery-cache files never change under their name: it is the content's
-    /// hash (`upload-`, `inline-`, `attachment-<sha256>`) or a message id and
-    /// index written once (electron/server.ts). Any other path, such as a
-    /// file on the Mac an agent may write again, is fetched every time.
+    /// Gallery-cache and herdr transcript image files never change under their
+    /// name (content SHA-256 hash or write-once message id/index). Any other
+    /// path, such as a file on the Mac an agent may write again, is fetched
+    /// every time.
     static func isImmutable(_ path: String) -> Bool {
-        path.hasPrefix("/api/gallery/cache/") && !path.contains("?")
+        (path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/herdr/image/")) && !path.contains("?")
     }
 
     func check(_ r: HTTPResponse) throws -> HTTPResponse {

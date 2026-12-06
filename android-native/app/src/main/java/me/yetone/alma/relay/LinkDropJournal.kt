@@ -25,7 +25,9 @@ enum class LinkDropCause(val wire: String) {
     Stalled("stalled"),
     Handshake("handshake"),
     DialFailed("dial-failed"),
-    Client("client");
+    Client("client"),
+    /** The socket died while the app was backgrounded/dozing: not a road outage. */
+    Suspended("suspended");
 
     /** Not an outage: nothing to look into. */
     val expected: Boolean get() = this == RouteSwitch || this == Client
@@ -37,13 +39,14 @@ enum class LinkDropCause(val wire: String) {
          * A socket that ended on its own. 1006 (and Java-WebSocket's
          * negative codes) mean no close frame came: the path went away.
          */
-        fun ofClosedSocket(code: Int, reason: String, networkMoved: Boolean): Pair<LinkDropCause, String> {
+        fun ofClosedSocket(code: Int, reason: String, networkMoved: Boolean, backgrounded: Boolean = false): Pair<LinkDropCause, String> {
             if (code > 0 && code != 1006 && code != 1005) {
                 val r = reason.trim()
                 return ServerClosed to (if (r.isEmpty()) "close $code" else "close $code $r")
             }
             val detail = reason.trim().ifEmpty { "closed ($code)" }
-            return (if (networkMoved) NetworkChange else SocketError) to detail
+            if (networkMoved) return NetworkChange to detail
+            return (if (backgrounded) Suspended else SocketError) to detail
         }
     }
 }
@@ -123,5 +126,38 @@ class LinkDropJournal(private val persist: Boolean = true) {
         const val LIMIT = 40
         const val PATH = "/api/mobile-relay/link-drops"
         private const val KEY = "relay.linkDrops"
+    }
+}
+
+/**
+ * Whether the app is currently in the background and how many times it has
+ * been there. Port of `AppPresence` in `LinkDropJournal.swift`.
+ */
+object AppPresence {
+    data class Stamp(val backgroundings: Int, val inBackground: Boolean)
+
+    private val lock = Any()
+    private var count = 0
+    private var bg = false
+
+    val backgroundings: Int get() = synchronized(lock) { count }
+    val inBackground: Boolean get() = synchronized(lock) { bg }
+
+    fun capture(): Stamp = synchronized(lock) { Stamp(count, bg) }
+
+    fun wasBackgrounded(since: Stamp): Boolean =
+        synchronized(lock) { bg || since.inBackground || count != since.backgroundings }
+
+    fun wentToBackground() {
+        synchronized(lock) {
+            if (!bg) {
+                bg = true
+                count += 1
+            }
+        }
+    }
+
+    fun becameActive() {
+        synchronized(lock) { bg = false }
     }
 }

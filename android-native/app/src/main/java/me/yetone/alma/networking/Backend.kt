@@ -114,12 +114,14 @@ suspend fun deliverAcrossDrops(
     backoffMs: Long = 250,
     alive: () -> Boolean = { true },
     log: (String) -> Unit = { Log.relay.info(it) },
+    safe: Boolean = false,
     connect: suspend () -> Unit,
     attempt: suspend () -> HttpResponse,
 ): HttpResponse {
     val deadline = System.nanoTime() + windowMs * 1_000_000
     var mayHaveArrived = false
     var tries = 0
+    var closedReadRetries = 0
     fun backoff() = minOf(backoffMs shl minOf(tries - 1, 3), 2_000L)
     fun timeLeft(wait: Long) = System.nanoTime() + wait * 1_000_000 < deadline
     while (true) {
@@ -145,7 +147,11 @@ suspend fun deliverAcrossDrops(
         }
         val resend = when (failure) {
             is RelayError.Unsent -> true
-            is RelayError.Closed -> { if (keyed) mayHaveArrived = true; keyed }
+            is RelayError.Closed -> when {
+                keyed -> { mayHaveArrived = true; true }
+                safe && closedReadRetries < 2 -> { closedReadRetries += 1; true }
+                else -> false
+            }
             else -> false
         }
         val wait = backoff()
@@ -302,10 +308,12 @@ class RelayBackend(origin: URI, code: String) : Backend {
 
     override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
         enter()
+        val upper = method.uppercase()
         return deliverAcrossDrops(
             keyed = headers.containsKey(Idempotency.HEADER),
             windowMs = RESEND_WINDOW_MS,
             alive = { !closed },
+            safe = upper == "GET" || upper == "HEAD",
             connect = { tunnel.connect() },
         ) {
             val (head, stream) = tunnel.request(method, path, headers + (GZIP_HEADER to "1"), body)

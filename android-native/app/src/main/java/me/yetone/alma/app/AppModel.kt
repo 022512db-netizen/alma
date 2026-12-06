@@ -96,6 +96,7 @@ class AppModel {
      *  one's actions go to its own computer (X: @Orz_C). */
     var peerAgents by mutableStateOf<Map<String, AgentsModel>>(emptyMap()); private set
     private val peerBackends = HashMap<String, Backend>()
+    private val peerApis = HashMap<String, AlmaApi>()
     /** Stand-in computers beside the one on screen (ALMA_DEV_HERDR_PEERS). */
     private var devPeers: List<Pairing> = emptyList()
     var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
@@ -119,9 +120,17 @@ class AppModel {
         if (r == null) return
         if (r == TunnelRoute.Direct && lastRoute == TunnelRoute.Relay) movedToLocal = Instant.now()
         lastRoute = r
-        // The tunnel is back or moved: herdr dials now, not after its backoff.
+        // The tunnel is back or moved: sockets dial now, not after their backoff.
         agents?.redialNow()
+        socket?.redialNow()
+        questionSocket?.redialNow()
+        approvalSocket?.redialNow()
     }
+
+    /** Bumped whenever the app returns to the foreground so ReconnectingNote resets sleep time. */
+    var foregroundTick by mutableIntStateOf(0); private set
+    private var syncConnectedGen = 0L
+    private var resumeGeneration = 0L
 
     /** When the tunnel last moved from the relay onto the local network. */
     var movedToLocal by mutableStateOf<Instant?>(null)
@@ -515,6 +524,15 @@ class AppModel {
     /** The backend of the computer a page belongs to. */
     fun backend(on: String?): Backend? = if (on == null) backend else peerAgents[on]?.backend
 
+    /** The API client of the computer a page belongs to (null for the active computer). */
+    fun api(on: String?): AlmaApi? {
+        if (on == null) return api
+        val b = peerAgents[on]?.backend ?: return null
+        val existing = peerApis[on]
+        if (existing != null && existing.backend === b) return existing
+        return AlmaApi(b, on).also { peerApis[on] = it }
+    }
+
     /** The computers the agents page lists, the one on screen first: every
      *  paired one, or only [only]. Null while nothing is connected. */
     fun agentFleet(only: String? = null): me.yetone.alma.agents.AgentFleet? {
@@ -559,6 +577,7 @@ class AppModel {
             if (id in want) continue
             model.stop()
             next.remove(id)
+            peerApis.remove(id)
             val b = peerBackends.remove(id)
             CoroutineScope(Dispatchers.IO).launch { runCatching { b?.shutdown() } }
         }
@@ -626,6 +645,7 @@ class AppModel {
         }
         agents?.stop()
         agents = null
+        peerApis.clear()
         bootstrapRetry?.cancel()
         bootstrapRetry = null
         bootstrapRetryDelayMs = 2_000L
@@ -651,6 +671,9 @@ class AppModel {
     /** Foreground / network change: the tunnel is usually dead by now. */
     fun resume() {
         if (pairing == null) return
+        me.yetone.alma.relay.AppPresence.becameActive()
+        foregroundTick += 1
+        resumeGeneration += 1
         Log.app.info("resume (backend ${if (backend == null) "absent" else "present"})")
         if (backend == null) { connect(); return }
         resumedAt = android.os.SystemClock.elapsedRealtime()
@@ -659,6 +682,7 @@ class AppModel {
             // `checkAlive` below proves the tunnel or tears it down, and a
             // teardown ends the agents' socket so it redials on its own.
             agents?.recheckIfUnavailable()
+            agents?.redialNow()
         } else {
             agents?.kick()
         }
@@ -667,7 +691,55 @@ class AppModel {
         val q = questionSocket
         val ap = approvalSocket
         scope.launch {
-            if (b is RelayBackend) b.tunnel.checkAlive() else { s?.kick(); q?.kick(); ap?.kick() }
+            if (b is RelayBackend) {
+                b.tunnel.checkAlive()
+                s?.redialNow()
+                q?.redialNow()
+                ap?.redialNow()
+                if (backend === b && s?.isConnected == true && status != ConnectionStatus.Online && !b.tunnel.pairingReplaced) {
+                    status = ConnectionStatus.Online
+                }
+            } else {
+                s?.kick(); q?.kick(); ap?.kick()
+            }
+            if (backend !== b) return@launch
+            bootstrap()
+            for (m in openThreadModels()) if (m.needsLoad) m.ensureLoaded()
+        }
+    }
+
+    /** Explicit tap on the reconnecting banner: cancels any stalled dial,
+     *  clears temporary LAN bans, and wakes every socket loop now. */
+    fun retryConnection() {
+        if (pairing == null) return
+        me.yetone.alma.relay.AppPresence.becameActive()
+        resumeGeneration += 1
+        if (backend == null) { connect(); return }
+        resumedAt = android.os.SystemClock.elapsedRealtime()
+        resumePeers()
+        if (backend is RelayBackend) {
+            agents?.recheckIfUnavailable()
+            agents?.redialNow()
+        } else {
+            agents?.kick()
+        }
+        val b = backend
+        val s = socket
+        val q = questionSocket
+        val ap = approvalSocket
+        scope.launch {
+            if (b is RelayBackend) {
+                b.tunnel.retryNow()
+                s?.redialNow()
+                q?.redialNow()
+                ap?.redialNow()
+                if (backend === b && s?.isConnected == true && status != ConnectionStatus.Online && !b.tunnel.pairingReplaced) {
+                    status = ConnectionStatus.Online
+                }
+            } else {
+                s?.kick(); q?.kick(); ap?.kick()
+            }
+            if (backend !== b) return@launch
             bootstrap()
             for (m in openThreadModels()) if (m.needsLoad) m.ensureLoaded()
         }
@@ -693,6 +765,7 @@ class AppModel {
             val settings = s.await()
             val models = m.await()
             val threads = t.await()
+            if (this.api !== api) return
             adoptSettings(settings)
             loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(settings.darkTheme, settings.lightTheme)
@@ -720,6 +793,7 @@ class AppModel {
             askForNotificationsOnce()
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
+            if (this.api !== api) return
             Log.app.error("bootstrap failed: ${e.message}")
             // Requests that only waited on the failed dial carry a plain
             // Closed; the tunnel itself remembers why.
@@ -729,13 +803,14 @@ class AppModel {
                 activePairingReplaced(b)
                 return
             }
-            if (socket?.isConnected == true) {
+            val genBefore = syncConnectedGen
+            if (socket?.isConnected == true || syncConnectedGen != genBefore) {
                 // The live socket says the Mac is there: one request failing
-                // (a slow answer, one endpoint's error) is not a lost link.
-                // Marked offline here, nothing but the socket dropping and
-                // coming back would clear it, so the note stayed up over a
-                // working connection. Try the load again instead.
+                // is not a lost link. Reconcile Online and retry the load instead.
+                if (status != ConnectionStatus.Online) status = ConnectionStatus.Online
                 scheduleBootstrapRetry()
+            } else if (status == ConnectionStatus.Online) {
+                holdBanner("bootstrap failed", EXPECTED_DROP_HOLD_MS)
             } else {
                 status = ConnectionStatus.Offline(me.yetone.alma.support.ErrorText.of(e, "Couldn't connect"))
             }
@@ -1555,11 +1630,22 @@ class AppModel {
     private fun holdBanner(why: String, windowMs: Long) {
         Log.app.info("sync_disconnected ($why); holding the banner up to ${windowMs}ms")
         val b = backend ?: return
+        val resGen = resumeGeneration
         scope.launch {
             delay(windowMs)
             val socket = socket ?: return@launch
             if (backend !== b || status != ConnectionStatus.Online) return@launch
             if (socket.isConnected) return@launch
+            if (resumeGeneration != resGen) {
+                val r = resumedAt
+                if (r != null) {
+                    val left = EXPECTED_DROP_HOLD_MS - (android.os.SystemClock.elapsedRealtime() - r)
+                    if (left > 0) {
+                        delay(left)
+                        if (backend !== b || status != ConnectionStatus.Online || this@AppModel.socket?.isConnected == true) return@launch
+                    }
+                }
+            }
             Log.app.info("link still down after the hold ($why)")
             status = ConnectionStatus.Offline("Reconnecting…")
         }
@@ -1570,6 +1656,7 @@ class AppModel {
     private fun handle(e: ThreadEvent) {
         when (e.type) {
             "sync_connected" -> {
+                syncConnectedGen += 1
                 linkDownAt?.let {
                     Log.app.info("link back after ${android.os.SystemClock.elapsedRealtime() - it}ms")
                     linkDownAt = null

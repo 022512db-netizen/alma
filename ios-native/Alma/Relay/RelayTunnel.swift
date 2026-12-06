@@ -268,6 +268,9 @@ actor RelayTunnel {
     private var relayCheck: Task<Void, Never>?
     /// When the current link was installed; nil while there is none.
     private var installedAt: ContinuousClock.Instant?
+    /// Foreground/background stamp captured when the link was installed (and
+    /// refreshed once `checkAlive()` proves it alive in the foreground).
+    private var installPresence = AppPresence.capture()
     private var lanUpgrade: Task<Void, Never>?
     private var tryingDirect = false
     /// The epoch whose dial is on the relay (see `dropRelayDialIfMacNearby`).
@@ -632,6 +635,7 @@ actor RelayTunnel {
     private func dialDirect(epoch myEpoch: Int, net: NetworkSnapshot, plan: DirectPlan.Dial) async -> Link? {
         let candidates = plan.candidates
         let started = ContinuousClock.now
+        let dialPresence = AppPresence.capture()
         let reach: LanReach
         if let host = plan.remembered {
             reach = LanReach(host: host, tailnet: candidates.tailnet.contains(host))
@@ -639,8 +643,9 @@ actor RelayTunnel {
         } else {
             guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetLeftOut(net)) else {
                 guard !Task.isCancelled else { return nil }
-                Log.relay.info("route: Mac not reachable on the LAN (\(candidates.allHosts.joined(separator: ", ")):\(candidates.port)), probed in \((ContinuousClock.now - started).ms)")
-                noteLanFailure(net)
+                let suspended = AppPresence.wasBackgrounded(since: dialPresence)
+                Log.relay.info("route: Mac not reachable on the LAN (\(candidates.allHosts.joined(separator: ", ")):\(candidates.port)), probed in \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : "")")
+                if !suspended { noteLanFailure(net) }
                 return nil
             }
             reach = found
@@ -662,10 +667,13 @@ actor RelayTunnel {
             return link
         } catch {
             guard epoch == myEpoch, !Task.isCancelled else { return nil }
-            Log.relay.info("route: direct handshake with \(host) failed after \((ContinuousClock.now - started).ms): \(Self.describe(error))")
-            if plan.remembered == host { RouteMemory.forget(code: code, network: net.key) }
-            noteLanFailure(net)
-            if reach.tailnet { benchTailnet(net, lived: nil) }
+            let suspended = AppPresence.wasBackgrounded(since: dialPresence)
+            Log.relay.info("route: direct handshake with \(host) failed after \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : ""): \(Self.describe(error))")
+            if !suspended {
+                if plan.remembered == host { RouteMemory.forget(code: code, network: net.key) }
+                noteLanFailure(net)
+                if reach.tailnet { benchTailnet(net, lived: nil) }
+            }
             return nil
         }
     }
@@ -1062,7 +1070,7 @@ actor RelayTunnel {
         }
         let task = link.task
         let closed = link.route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
-        let backgroundings = AppPresence.backgroundings
+        installPresence = AppPresence.capture()
         receiveLoop = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -1075,12 +1083,13 @@ actor RelayTunnel {
                     guard await self.epoch == myEpoch else { return }
                     Log.relay.error("tunnel receive failed: \(error.localizedDescription)")
                     let moved = await self.markIfNetworkMoved()
+                    let stamp = await self.installPresence
                     let code = task.closeCode == .invalid ? nil : task.closeCode.rawValue
                     let (cause, detail) = LinkDropCause.ofClosedSocket(
                         closeCode: code,
                         closeReason: task.closeReason.flatMap { String(data: $0, encoding: .utf8) },
                         networkMoved: moved,
-                        backgrounded: AppPresence.backgroundings != backgroundings,
+                        backgrounded: AppPresence.wasBackgrounded(since: stamp),
                         error: Self.describe(error)
                     )
                     await self.fail(closed, cause: cause, detail: detail)
@@ -1493,9 +1502,27 @@ actor RelayTunnel {
             return
         }
         Log.relay.info("tunnel alive after resume")
+        if !AppPresence.inBackground { installPresence = AppPresence.capture() }
         // Back in the app, maybe back home: look for the Mac nearby now
         // rather than at the next periodic check.
         if route == .relay { Task(priority: .utility) { [weak self] in await self?.tryDirect(trigger: "resume") } }
+    }
+
+    /// Explicit user tap on "Tap to retry": forgets cached LAN bans and
+    /// restarts any stuck in-flight dial immediately.
+    func retryNow() async {
+        lanFailures.removeAll()
+        switch state {
+        case .ready:
+            await checkAlive()
+        case .connecting:
+            Log.relay.info("retryNow: cancelling pending dial to start fresh")
+            routeSwitch.mark(for: Self.routeSwitchWindow)
+            teardown(reason: Self.routeSwitchReason, cause: .routeSwitch, detail: "manual retry requested")
+            Task { [weak self] in try? await self?.connect() }
+        case .idle, .closed:
+            Task { [weak self] in try? await self?.connect() }
+        }
     }
 
     /// Back in the app while a relay handshake is still pending (up to

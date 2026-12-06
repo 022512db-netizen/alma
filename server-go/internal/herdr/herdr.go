@@ -299,12 +299,17 @@ func realOr(dir string) string {
 }
 
 // imagePathAllowed is imagePathAllowed in electron/herdr/index.ts.
-func imagePathAllowed(p, home, tmp string) bool {
+func imagePathAllowed(p, home, tmp string, extraAllowed ...string) bool {
 	inside := func(dir string) bool {
 		if !strings.HasSuffix(dir, "/") {
 			dir += "/"
 		}
 		return strings.HasPrefix(p, dir)
+	}
+	for _, d := range extraAllowed {
+		if d != "" && inside(realOr(d)) {
+			return true
+		}
 	}
 	h := realOr(home)
 	if inside(h) {
@@ -357,7 +362,11 @@ func (s *Service) file(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		end(w, http.StatusNotFound)
 		return nil
 	}
-	if !imagePathAllowed(real, home, tmpDir()) {
+	var uploadsDir string
+	if s.DataDir != "" {
+		uploadsDir = filepath.Join(s.dir(), "uploads")
+	}
+	if !imagePathAllowed(real, home, tmpDir(), uploadsDir) {
 		text(w, r, http.StatusForbidden, "not a place agents keep images")
 		return nil
 	}

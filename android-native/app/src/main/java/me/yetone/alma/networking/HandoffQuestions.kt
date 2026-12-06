@@ -94,6 +94,7 @@ class HandoffSocket(private val backend: Backend, private val path: String) {
     private val scope = CoroutineScope(SupervisorJob() + actor)
     private var socket: BackendSocket? = null
     private var loop: Job? = null
+    @Volatile private var backoff: Job? = null
     private var stopped = false
     private val bus = Broadcaster<HandoffEvent>()
 
@@ -107,13 +108,17 @@ class HandoffSocket(private val backend: Backend, private val path: String) {
 
     suspend fun stop() = withContext(actor) {
         stopped = true
+        backoff?.cancel()
+        backoff = null
         loop?.cancel()
         loop = null
         socket?.close()
         socket = null
     }
 
-    suspend fun kick() = withContext(actor) { socket?.close(); Unit }
+    fun redialNow() { backoff?.cancel() }
+
+    suspend fun kick() = withContext(actor) { backoff?.cancel(); socket?.close(); Unit }
 
     private suspend fun run() {
         var wait = 1.0
@@ -137,7 +142,9 @@ class HandoffSocket(private val backend: Backend, private val path: String) {
                 socket = null
             }
             if (stopped) return
-            delay((wait * 1000).toLong())
+            val j = scope.launch { delay((wait * 1000).toLong()) }
+            backoff = j
+            try { j.join() } finally { j.cancel(); backoff = null }
             wait = minOf(wait * 2, 8.0)
         }
     }

@@ -59,6 +59,7 @@ struct ImageLightboxView: View {
     @State private var pageOffset: CGFloat = 0
     @State private var pageWidth: CGFloat = 0
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.herdrComputer) private var computer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(item: Lightbox.Item, dismiss: @escaping () -> Void, drafts: Bool = false,
@@ -147,8 +148,10 @@ struct ImageLightboxView: View {
     /// that at once, then the picture as sent, for zooming and saving.
     private func load(_ url: String) async {
         guard !full.contains(url) else { return }
-        if images[url] == nil, let shown = ImageCache.shared.cached(url) { images[url] = shown }
-        guard let image = await ImageCache.shared.fullImage(for: url, api: app?.api) else { return }
+        let targetAPI = app?.api(on: computer)
+        let scope = targetAPI?.scope ?? computer ?? app?.pairing?.id
+        if images[url] == nil, let shown = ImageCache.shared.cached(url, scope: scope) { images[url] = shown }
+        guard let image = await ImageCache.shared.fullImage(for: url, api: targetAPI) else { return }
         images[url] = image
         full.insert(url)
     }

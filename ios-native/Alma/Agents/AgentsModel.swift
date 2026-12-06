@@ -76,7 +76,7 @@ final class AgentsModel {
     private func linkDown() {
         guard connected, dropTimer == nil else { return }
         dropTimer = Task { [weak self] in
-            try? await Task.sleep(for: Self.dropGrace)
+            await RelayTunnel.sleepAwake(for: Self.dropGrace)
             guard let self, !Task.isCancelled else { return }
             self.dropTimer = nil
             self.connected = false
@@ -267,6 +267,8 @@ final class AgentsModel {
     func stop() {
         loop?.cancel()
         loop = nil
+        backoff?.cancel()
+        backoff = nil
         dropTimer?.cancel()
         dropTimer = nil
         prLoop?.cancel()
@@ -347,6 +349,14 @@ final class AgentsModel {
                 socket = nil
             }
             guard !Task.isCancelled else { return }
+            if AppPresence.inBackground {
+                linkDown()
+                await AppPresence.waitUntilActive()
+                guard !Task.isCancelled else { return }
+                delay = 1
+                redialNow = true
+                continue
+            }
             if heard {
                 linkDown()
                 redialNow = true
@@ -1398,6 +1408,10 @@ final class AgentChatModel {
         running = true
         defer { running = false }
         while !Task.isCancelled {
+            if AppPresence.inBackground {
+                await AppPresence.waitUntilActive()
+                continue
+            }
             let reached = await loadLatest(backend)
             await refreshTurns(backend)
             // A new chat has no transcript until its first message: keep

@@ -250,8 +250,10 @@ final class RelayBackend: Backend, @unchecked Sendable {
         headers[Self.gzipHeader] = "1"
         let tunnel = tunnel
         let shutDown = shutDown
+        let upper = method.uppercased()
         let response = try await Self.deliver(
             keyed: headers[Idempotency.header] != nil,
+            safe: upper == "GET" || upper == "HEAD",
             window: Self.resendWindow,
             alive: { !shutDown.value },
             connect: { try await tunnel.connect() }
@@ -307,6 +309,7 @@ final class RelayBackend: Backend, @unchecked Sendable {
     /// "not sent".
     static func deliver(
         keyed: Bool,
+        safe: Bool = false,
         window: Duration,
         backoff: Duration = .milliseconds(250),
         alive: @Sendable () -> Bool = { true },
@@ -316,6 +319,7 @@ final class RelayBackend: Backend, @unchecked Sendable {
         let deadline = ContinuousClock.now + window
         var mayHaveArrived = false
         var tries = 0
+        var closedReadRetries = 0
         while true {
             tries += 1
             do {
@@ -344,8 +348,18 @@ final class RelayBackend: Backend, @unchecked Sendable {
             switch failure {
             case .unsent: resend = true
             case .closed:
-                resend = keyed
-                if keyed { mayHaveArrived = true }
+                if keyed {
+                    resend = true
+                    mayHaveArrived = true
+                } else if safe && closedReadRetries < 2 {
+                    // Safe read-only requests (GET/HEAD, e.g. images, chat
+                    // history, bootstrap) can be retried across a route switch
+                    // or brief link drop without ever returning DeliveryUnknown.
+                    closedReadRetries += 1
+                    resend = true
+                } else {
+                    resend = false
+                }
             default: resend = false
             }
             let wait = min(backoff * (1 << min(tries - 1, 3)), .seconds(2))

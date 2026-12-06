@@ -373,10 +373,10 @@ private struct DevMessageSurfaces: View {
 private struct ReconnectingNote: View {
     @AppEnvironment private var app
     @State private var shown = false
-    /// When the current drop began. Blips of "up" shorter than the grace
-    /// below don't end it: a socket that opens and closes again each
-    /// redial would otherwise restart the wait forever.
-    @State private var downSince: Date?
+    /// Awake seconds accrued while the current drop has lasted (does not count
+    /// time spent frozen in the background, so unlocking the phone never opens
+    /// straight onto "Reconnecting · 30s").
+    @State private var awakeDown: Duration = .zero
     @State private var elapsedSeconds: Int = 0
 
     /// Down: the app's own link, or the agents' socket after it was up.
@@ -433,7 +433,7 @@ private struct ReconnectingNote: View {
                 // Lifted off the messages that pass under it.
                 .shadow(color: Theme.shade(0.18), radius: 12, y: 4)
                 .contentShape(Capsule())
-                .onTapGesture { app.resume() }
+                .onTapGesture { app.retryConnection() }
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .top)))
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
@@ -446,25 +446,44 @@ private struct ReconnectingNote: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: shown)
+        .onChange(of: app.foregroundTick) { _, _ in
+            // Fresh foreground return: any outage time accumulated while the
+            // app was suspended gets a clean grace window while the link dials.
+            awakeDown = .zero
+            elapsedSeconds = 0
+            shown = false
+        }
         // A tunnel moving between the relay and the LAN is back within a
         // second or two: only a drop that lasts gets a note.
-        .task(id: down) {
+        .task(id: "\(down)-\(app.foregroundTick)") {
             if down {
-                let since = downSince ?? .now
-                downSince = since
                 // A restart the phone asked for is announced at once.
-                let wait = app.desktopRestarting != nil ? 0 : 3 - Date().timeIntervalSince(since)
-                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                let grace: Duration = app.desktopRestarting != nil ? .zero : .seconds(3)
+                while awakeDown < grace, !Task.isCancelled {
+                    let step = min(Duration.milliseconds(500), grace - awakeDown)
+                    let t0 = ContinuousClock.now
+                    try? await Task.sleep(for: step)
+                    guard !Task.isCancelled else { return }
+                    if !AppPresence.inBackground {
+                        awakeDown += RelayTunnel.awakeTime(step, took: ContinuousClock.now - t0)
+                    }
+                }
                 guard !Task.isCancelled else { return }
                 shown = true
                 while !Task.isCancelled {
-                    elapsedSeconds = max(0, Int(Date().timeIntervalSince(since)))
-                    try? await Task.sleep(for: .seconds(1))
+                    elapsedSeconds = max(0, Int(awakeDown.components.seconds))
+                    let step: Duration = .seconds(1)
+                    let t0 = ContinuousClock.now
+                    try? await Task.sleep(for: step)
+                    guard !Task.isCancelled else { return }
+                    if !AppPresence.inBackground {
+                        awakeDown += RelayTunnel.awakeTime(step, took: ContinuousClock.now - t0)
+                    }
                 }
             } else {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard !Task.isCancelled else { return }
-                downSince = nil
+                awakeDown = .zero
                 elapsedSeconds = 0
                 shown = false
             }

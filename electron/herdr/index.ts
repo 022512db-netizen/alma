@@ -2701,7 +2701,7 @@ export class HerdrService {
  * which holds other apps' data such as Messages attachments) and the
  * temporary folders. `p` is already resolved, so a link can't lead out.
  */
-export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir()): boolean {
+export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir(), extraAllowed: string[] = []): boolean {
     const real = (dir: string) => {
         try {
             return fs.realpathSync(dir);
@@ -2710,6 +2710,7 @@ export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir
         }
     };
     const inside = (dir: string) => p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+    if (extraAllowed.some(dir => dir && inside(real(dir)))) return true;
     const h = real(home);
     if (inside(h)) return !inside(path.join(h, 'Library'));
     return [tmp, '/tmp', '/private/tmp', '/private/var/folders'].map(real).some(inside);
@@ -3731,7 +3732,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         } catch {
             return res.status(404).end();
         }
-        if (!imagePathAllowed(p)) return res.status(403).send('not a place agents keep images');
+        const uploadsDir = path.join(options.dataDir, 'uploads');
+        if (!imagePathAllowed(p, os.homedir(), os.tmpdir(), [uploadsDir])) return res.status(403).send('not a place agents keep images');
         let st: fs.Stats;
         try {
             st = fs.statSync(p);

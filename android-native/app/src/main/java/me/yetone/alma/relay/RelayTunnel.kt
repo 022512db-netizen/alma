@@ -170,6 +170,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private var relayCheck: Job? = null
     /** When the current link was installed; null while there is none. */
     private var installedAt: Long? = null
+    private var installPresence: AppPresence.Stamp = AppPresence.capture()
     private var lanUpgrade: Job? = null
     private var tryingDirect = false
     /** The epoch whose dial is on the relay (see [dropRelayDialIfMacNearby]). */
@@ -664,14 +665,16 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private suspend fun dialDirect(myEpoch: Int, net: NetworkSnapshot, plan: DirectPlan.Dial): Link? {
         val candidates = plan.candidates
         val started = now()
+        val dialPresence = AppPresence.capture()
         val reach = plan.remembered?.takeUnless { it.tailnet && tailnetLeftOut(net) } ?: run {
             if (plan.remembered != null) return null
             val why = mutableListOf<String>()
             val found = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = tailnetLeftOut(net), failures = why)
             if (found == null) {
                 if (!currentCoroutineContext().isActive) return null
-                Log.relay.info("route: Mac not reachable on the LAN, port ${candidates.port}, on $net, probed in ${now() - started}ms: ${why.joinToString("; ")}")
-                noteLanFailure(net)
+                val suspended = AppPresence.wasBackgrounded(dialPresence)
+                Log.relay.info("route: Mac not reachable on the LAN, port ${candidates.port}, on $net, probed in ${now() - started}ms${if (suspended) " (suspended)" else ""}: ${why.joinToString("; ")}")
+                if (!suspended) noteLanFailure(net)
                 return null
             }
             found
@@ -692,10 +695,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             l
         } catch (e: Throwable) {
             if (epoch != myEpoch || e is CancellationException || !currentCoroutineContext().isActive) return null
-            Log.relay.info("route: direct handshake with $host failed after ${now() - started}ms: ${describeError(e)}")
-            if (plan.remembered != null) RouteMemory.forget(code, net.key)
-            noteLanFailure(net)
-            if (reach.tailnet) benchTailnet(net, null)
+            val suspended = AppPresence.wasBackgrounded(dialPresence)
+            Log.relay.info("route: direct handshake with $host failed after ${now() - started}ms${if (suspended) " (suspended)" else ""}: ${describeError(e)}")
+            if (!suspended) {
+                if (plan.remembered != null) RouteMemory.forget(code, net.key)
+                noteLanFailure(net)
+                if (reach.tailnet) benchTailnet(net, null)
+            }
             null
         }
     }
@@ -815,7 +821,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         Log.relay.error("tunnel failed [${cause.wire}]: ${detail ?: reason}")
         val since = installedAt
         val net = network.current
-        val flapped = directLinkFlapped(route, since, now())
+        val frozen = cause == LinkDropCause.Suspended || cause == LinkDropCause.ResumeCheck
+        val flapped = !frozen && directLinkFlapped(route, since, now())
         if (since != null && net != null && flapped) {
             Log.relay.info("route: direct link died ${now() - since}ms after its handshake; relay on this network for now")
             noteLanFailure(net)
@@ -1065,20 +1072,29 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             RouteMemory.remember(code, n.key, l.route, r?.host, r?.address, r?.tailnet == true, r != null && r.network != n.network)
         }
         val closed = if (l.route == TunnelRoute.Relay) "Relay tunnel closed" else "Direct connection closed"
+        installPresence = AppPresence.capture()
         receiveLoop = scope.launch {
             for (m in l.ws.incoming) {
                 if (epoch != myEpoch) return@launch
                 if (m is WsIn.Closed) {
                     Log.relay.error("tunnel receive failed: ${m.reason.ifEmpty { "closed (${m.code})" }}")
                     val moved = markIfNetworkMoved()
-                    val (cause, detail) = LinkDropCause.ofClosedSocket(m.code, m.reason, moved)
+                    val (cause, detail) = LinkDropCause.ofClosedSocket(
+                        m.code,
+                        m.reason,
+                        moved,
+                        backgrounded = AppPresence.wasBackgrounded(installPresence),
+                    )
                     fail(closed, cause, detail)
                     return@launch
                 }
                 noteProgress()
                 handle(m)
             }
-            if (epoch == myEpoch) fail(closed, LinkDropCause.SocketError, "the socket's stream ended")
+            if (epoch == myEpoch) {
+                val bg = AppPresence.wasBackgrounded(installPresence)
+                fail(closed, if (bg) LinkDropCause.Suspended else LinkDropCause.SocketError, "the socket's stream ended")
+            }
         }
         setRoute(l.route)
         setState(TunnelState.Ready)
@@ -1467,9 +1483,27 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             return@withContext
         }
         Log.relay.info("tunnel alive after resume")
+        if (!AppPresence.inBackground) installPresence = AppPresence.capture()
         // Back in the app, maybe back home: look for the Mac nearby now
         // rather than at the next periodic check (as iOS does).
         if (route == TunnelRoute.Relay) scope.launch { tryDirect("resume") }
+    }
+
+    /** Explicit tap on "Tap to retry": clears cached LAN bans and restarts any pending dial immediately. */
+    suspend fun retryNow() = withContext(actor) {
+        lanFailures.clear()
+        when (state) {
+            TunnelState.Ready -> checkAlive()
+            TunnelState.Connecting -> {
+                Log.relay.info("retryNow: cancelling pending dial to start fresh")
+                routeSwitch.mark(ROUTE_SWITCH_WINDOW)
+                teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch, "manual retry requested")
+                scope.launch { runCatching { connect() } }
+            }
+            TunnelState.Idle, is TunnelState.Closed -> {
+                scope.launch { runCatching { connect() } }
+            }
+        }
     }
 
     /**

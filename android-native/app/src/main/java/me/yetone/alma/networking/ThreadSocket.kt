@@ -46,6 +46,7 @@ class ThreadSocket(private val backend: Backend) {
     private val scope = CoroutineScope(SupervisorJob() + actor)
     private var socket: BackendSocket? = null
     private var loop: Job? = null
+    @Volatile private var backoff: Job? = null
     private var stopped = false
     private val bus = Broadcaster<ThreadEvent>()
     @Volatile var isConnected = false
@@ -66,6 +67,8 @@ class ThreadSocket(private val backend: Backend) {
 
     suspend fun stop() = withContext(actor) {
         stopped = true
+        backoff?.cancel()
+        backoff = null
         loop?.cancel()
         loop = null
         socket?.close()
@@ -74,8 +77,11 @@ class ThreadSocket(private val backend: Backend) {
         resumeWaiters(false)
     }
 
+    /** The tunnel is back or the user tapped retry: dial now instead of waiting out the backoff. */
+    fun redialNow() { backoff?.cancel() }
+
     /** Tear down the current socket so the loop dials again immediately. */
-    suspend fun kick() = withContext(actor) { socket?.close(); Unit }
+    suspend fun kick() = withContext(actor) { backoff?.cancel(); socket?.close(); Unit }
 
     private fun setConnected(v: Boolean) {
         if (isConnected == v) return
@@ -133,7 +139,11 @@ class ThreadSocket(private val backend: Backend) {
             }
             if (stopped) return
             Log.socket.info("threads socket redial in ${wait}s")
-            if (wait > 0) delay((wait * 1000).toLong())
+            if (wait > 0) {
+                val j = scope.launch { delay((wait * 1000).toLong()) }
+                backoff = j
+                try { j.join() } finally { j.cancel(); backoff = null }
+            }
             wait = if (wait == 0.0) 1.0 else minOf(wait * 2, 8.0)
         }
     }

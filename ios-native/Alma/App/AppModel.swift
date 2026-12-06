@@ -45,6 +45,7 @@ final class AppModel {
     /// Stand-in computers beside the one on screen (ALMA_DEV_HERDR_PEERS).
     @ObservationIgnored var devPeers: [Pairing] = []
     @ObservationIgnored private var peerBackends: [String: any Backend] = [:]
+    @ObservationIgnored private var peerAPIs: [String: AlmaAPI] = [:]
     /// Questions the Mac is blocked on right now, newest last.
     private(set) var pendingQuestions: [PendingQuestion] = []
     /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
@@ -60,8 +61,20 @@ final class AppModel {
             lastRoute = route
             for fn in redialers.values { fn() }
             agents?.redialNow()
+            if let s = socket { Task { await s.redialNow() } }
+            if let q = questionSocket { Task { await q.redialNow() } }
+            if let ap = approvalSocket { Task { await ap.redialNow() } }
         }
     }
+    /// Incremented whenever the app resumes into the foreground, so
+    /// `ReconnectingNote` resets any elapsed time accrued while suspended.
+    private(set) var foregroundTick: UInt64 = 0
+    /// Monotonic counter bumped on every `sync_connected` event so an in-flight
+    /// `bootstrapNow()` failure cannot clobber a newer `.online` transition.
+    @ObservationIgnored private var syncConnectedGen: UInt64 = 0
+    /// Monotonic counter bumped on `resume()` so a pre-background `holdBanner`
+    /// wait does not expire immediately upon returning to the foreground.
+    @ObservationIgnored private var resumeGeneration: UInt64 = 0
     /// Live sockets that redial the moment the tunnel comes back or moves
     /// between the relay and the LAN, rather than after their backoff.
     @ObservationIgnored private var redialers: [UUID: @MainActor () -> Void] = [:]
@@ -479,6 +492,16 @@ final class AppModel {
         return peerAgents[computer]?.backend
     }
 
+    /// The API client of the computer a page belongs to (nil for the active Mac).
+    func api(on computer: String?) -> AlmaAPI? {
+        guard let computer else { return api }
+        guard let b = peerAgents[computer]?.backend else { return nil }
+        if let existing = peerAPIs[computer], existing.backend === b { return existing }
+        let created = AlmaAPI(backend: b, scope: computer)
+        peerAPIs[computer] = created
+        return created
+    }
+
     /// The computers the agents page lists, the one on screen first: every
     /// paired one, or only `only`. Nil while nothing is connected.
     func agentFleet(only: String? = nil) -> AgentFleet? {
@@ -536,6 +559,7 @@ final class AppModel {
         for (id, model) in peerAgents where !want.contains(id) {
             model.stop()
             peerAgents[id] = nil
+            peerAPIs[id] = nil
             let b = peerBackends.removeValue(forKey: id)
             Task { await b?.shutdown() }
         }
@@ -597,6 +621,7 @@ final class AppModel {
         }
         agents?.stop()
         agents = nil
+        peerAPIs = [:]
         bootstrapRetry?.cancel()
         bootstrapRetry = nil
         bootstrapRetryDelay = 2
@@ -615,6 +640,9 @@ final class AppModel {
     /// Foreground / network change: the tunnel is usually dead by now.
     func resume() {
         guard pairing != nil else { return }
+        AppPresence.becameActive()
+        foregroundTick &+= 1
+        resumeGeneration &+= 1
         takeDeliveredReplies()
         Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
@@ -624,26 +652,71 @@ final class AppModel {
             // `checkAlive` below proves the tunnel or tears it down, and a
             // teardown ends the agents' socket so it redials on its own.
             agents?.recheckIfUnavailable()
+            agents?.redialNow()
         } else {
             agents?.kick()
         }
-        Task { [backend, socket, questionSocket, approvalSocket] in
+        Task { [weak self, backend, socket, questionSocket, approvalSocket] in
             if let relay = backend as? RelayBackend {
                 // A dead tunnel is torn down here, which finishes its sockets
                 // so they redial; a live one carries its sockets unharmed.
                 await relay.tunnel.checkAlive()
+                await socket?.redialNow()
+                await questionSocket?.redialNow()
+                await approvalSocket?.redialNow()
+                if let self, self.backend === backend, let socket, await socket.isConnected, self.status != .online,
+                   !(await relay.tunnel.pairingReplaced) {
+                    self.status = .online
+                }
             } else {
                 await socket?.kick()
                 await questionSocket?.kick()
                 await approvalSocket?.kick()
             }
-            await bootstrap()
+            guard let self, self.backend === backend else { return }
+            await self.bootstrap()
             // The pages on the stack were built on the old link: any that
             // never loaded, or whose fetch failed, is loaded again now; so is
             // one still showing a turn, which may have ended while the app
             // was away (a tunnel that survived the resume redials nothing,
             // so no sync_connected would resync it).
-            for m in openThreadModels() where m.needsLoad || m.isGenerating { m.load() }
+            for m in self.openThreadModels() where m.needsLoad || m.isGenerating { m.load() }
+        }
+    }
+
+    /// Explicit tap on the reconnecting banner: cancels any stalled dial,
+    /// clears temporary LAN failure bans, and wakes every socket loop now.
+    func retryConnection() {
+        guard pairing != nil else { return }
+        AppPresence.becameActive()
+        resumeGeneration &+= 1
+        if backend == nil { connect(); return }
+        resumedAt = .now
+        resumePeers()
+        if backend is RelayBackend {
+            agents?.recheckIfUnavailable()
+            agents?.redialNow()
+        } else {
+            agents?.kick()
+        }
+        Task { [weak self, backend, socket, questionSocket, approvalSocket] in
+            if let relay = backend as? RelayBackend {
+                await relay.tunnel.retryNow()
+                await socket?.redialNow()
+                await questionSocket?.redialNow()
+                await approvalSocket?.redialNow()
+                if let self, self.backend === backend, let socket, await socket.isConnected, self.status != .online,
+                   !(await relay.tunnel.pairingReplaced) {
+                    self.status = .online
+                }
+            } else {
+                await socket?.kick()
+                await questionSocket?.kick()
+                await approvalSocket?.kick()
+            }
+            guard let self, self.backend === backend else { return }
+            await self.bootstrap()
+            for m in self.openThreadModels() where m.needsLoad || m.isGenerating { m.load() }
         }
     }
 
@@ -677,6 +750,7 @@ final class AppModel {
             async let w = api.workspaces()
             async let l = api.threadLabels()
             let (settings, models, threads) = try await (s, m, t)
+            guard self.api === api else { return }
             adoptSettings(settings)
             loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(dark: settings.darkTheme, light: settings.lightTheme)
@@ -702,14 +776,26 @@ final class AppModel {
             registerPushDevice()
             askForNotificationsOnce()
         } catch {
+            guard self.api === api else { return }
             Log.app.error("bootstrap failed: \(error.localizedDescription)")
-            if let socket, await socket.isConnected {
-                // The live socket says the Mac is there: one request failing
-                // (a slow answer, one endpoint's error) is not a lost link.
-                // Marked offline here, nothing but the socket dropping and
-                // coming back would clear it, so the note stayed up over a
-                // working connection. Try the load again instead.
+            if case RelayError.pairingReplaced = error {
+                status = .offline(error.localizedDescription)
+                return
+            }
+            let genBefore = syncConnectedGen
+            let socketUp: Bool
+            if let socket { socketUp = await socket.isConnected } else { socketUp = false }
+            guard self.api === api else { return }
+            if socketUp || syncConnectedGen != genBefore {
+                // The live socket says the Mac is there (or just reconnected
+                // while we hopped to the actor): one request failing is not a
+                // lost link. Reconcile `.online` and retry the load instead.
+                if status != .online { status = .online }
                 scheduleBootstrapRetry()
+            } else if status == .online {
+                // `holdBanner` already owns promoting an expected drop from
+                // `.online` to `.offline` if the socket stays down past grace.
+                holdBanner("bootstrap failed", for: Self.expectedDropHold)
             } else {
                 status = .offline(error.localizedDescription)
             }
@@ -1624,10 +1710,21 @@ final class AppModel {
     private func holdBanner(_ why: String, for window: Duration) {
         Log.app.info("sync_disconnected (\(why)); holding the banner up to \(window)")
         guard let b = backend else { return }
+        let resGen = resumeGeneration
         Task { [weak self] in
-            try? await Task.sleep(for: window)
+            await RelayTunnel.sleepAwake(for: window)
             guard let self, self.backend === b, self.status == .online, let socket = self.socket else { return }
             if await socket.isConnected { return }
+            // Returning to the foreground started a fresh grace period: wait
+            // out the remainder from resume rather than flashing immediately.
+            if self.resumeGeneration != resGen, let r = self.resumedAt {
+                let left = Self.expectedDropHold - (ContinuousClock.now - r)
+                if left > .zero {
+                    await RelayTunnel.sleepAwake(for: left)
+                    guard self.backend === b, self.status == .online, let socket = self.socket else { return }
+                    if await socket.isConnected { return }
+                }
+            }
             Log.app.info("link still down after the hold (\(why))")
             self.status = .offline(String(localized: "Reconnecting…"))
         }
@@ -1638,6 +1735,7 @@ final class AppModel {
     private func handle(_ e: ThreadEvent) {
         switch e.type {
         case "sync_connected":
+            syncConnectedGen &+= 1
             if let down = linkDownAt {
                 Log.app.info("link back after \(ContinuousClock.now - down)")
                 linkDownAt = nil
