@@ -137,7 +137,15 @@ class MainActivity : ComponentActivity() {
             }
             val fold = me.yetone.alma.support.rememberFold(this)
             // A tapped link never takes the app down (support/SafeUriHandler.kt).
-            val uris = remember { me.yetone.alma.support.SafeUriHandler(this) }
+            // A chat's link tapped in a message opens over the page it was
+            // tapped on, so Back returns there; sent out as an intent it came
+            // back as a chat to land on, the only page over the list, and
+            // Back went to the list (Discord: Been).
+            val uris = remember {
+                me.yetone.alma.support.SafeUriHandler(this) { link ->
+                    me.yetone.alma.support.threadLinkId(link)?.let { app.open(it, push = true); true } ?: false
+                }
+            }
             // Settings → Appearance → Text Size, on top of the phone's own font size.
             val density = androidx.compose.ui.platform.LocalDensity.current
             val textScale = me.yetone.alma.design.TextSizePref.current.scale
@@ -191,11 +199,8 @@ class MainActivity : ComponentActivity() {
         }
         val data = intent?.dataString ?: return
         PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
-        // A tapped `alma://thread/<id>` link in a message (a personal notice's run).
-        if (data.startsWith("alma://thread/")) {
-            // `alma://thread/<id>/message/<msg-id>` names a message in it.
-            val id = data.removePrefix("alma://thread/").substringBefore('?').substringBefore('#').substringBefore('/')
-            if (id.isNotEmpty() && id != "new") app.requestedThreadId = id
-        }
+        // An `alma://thread/<id>` link from outside the app; one tapped in
+        // a message opens through the LocalUriHandler, over its page.
+        me.yetone.alma.support.threadLinkId(data)?.let { app.requestedThreadId = it }
     }
 }

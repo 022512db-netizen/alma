@@ -32,13 +32,18 @@ object LinkTargets {
  * Android 7+, an app that refuses the intent is a SecurityException. A link
  * that can't be opened now does nothing.
  */
-class SafeUriHandler(private val context: Context) : UriHandler {
+class SafeUriHandler(
+    private val context: Context,
+    /** The app's own link, opened in place: true when it was. */
+    private val inApp: (String) -> Boolean = { false },
+) : UriHandler {
     override fun openUri(uri: String) {
         val target = LinkTargets.target(uri)
         if (target == null) {
             Log.view.info("link not opened: ${uri.take(200)}")
             return
         }
+        if (inApp(target)) return
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target).normalizeScheme())
             if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -47,4 +52,14 @@ class SafeUriHandler(private val context: Context) : UriHandler {
             Log.view.error("link ${target.take(200)}: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
+}
+
+/**
+ * The chat an `alma://thread/<id>` link names, or null;
+ * `alma://thread/<id>/message/<msg-id>` names a message in it.
+ */
+fun threadLinkId(link: String): String? {
+    if (!link.startsWith("alma://thread/")) return null
+    val id = link.removePrefix("alma://thread/").substringBefore('?').substringBefore('#').substringBefore('/')
+    return id.takeIf { it.isNotEmpty() && it != "new" }
 }

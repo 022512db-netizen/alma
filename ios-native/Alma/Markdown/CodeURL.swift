@@ -164,6 +164,7 @@ struct LoopbackOpensOnComputer: ViewModifier {
     func body(content: Content) -> some View {
         if let openOnComputer {
             content.environment(\.openURL, OpenURLAction { url in
+                if ThreadLink.id(url) != nil { return ThreadLink.open(url) } // the root's action, which this one hides
                 guard let host = url.host?.lowercased(),
                       host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host.hasPrefix("127.") else { return .systemAction }
                 openOnComputer(url)
@@ -172,5 +173,24 @@ struct LoopbackOpensOnComputer: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// A tapped `alma://thread/<id>` link in a message (a run Alma started, a
+/// chat it refers to) opens that chat over the page it was tapped on, so
+/// Back and the edge swipe return there. Left to the system it came back
+/// through onOpenURL as a chat to land on, which made it the only page over
+/// the list: Back went to the list (Discord: Been).
+enum ThreadLink {
+    static func id(_ url: URL) -> String? {
+        guard url.scheme == "alma", url.host == "thread",
+              let id = url.pathComponents.dropFirst().first, id != "new" else { return nil }
+        return id
+    }
+
+    static func open(_ url: URL) -> OpenURLAction.Result {
+        guard let id = id(url) else { return .systemAction }
+        MainActor.assumeIsolated { AppDelegate.app?.open(threadId: id, push: true) }
+        return .handled
     }
 }

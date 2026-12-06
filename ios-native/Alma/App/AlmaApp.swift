@@ -41,6 +41,8 @@ struct AlmaApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                // A thread link tapped in a message opens over its page.
+                .environment(\.openURL, OpenURLAction { ThreadLink.open($0) })
                 // Settings → Appearance → Text Size.
                 .modifier(TextSizeOverride())
                 .modifier(PhoneWidth())
@@ -75,8 +77,8 @@ struct AlmaApp: App {
                         app.pendingPairingLink = link
                     } else if url.scheme == "alma", url.host == "share" {
                         app.takeShares()
-                    } else if url.scheme == "alma", url.host == "thread", let id = url.pathComponents.dropFirst().first, id != "new" {
-                        // A tapped `alma://thread/<id>` link in a message.
+                    } else if let id = ThreadLink.id(url) {
+                        // An `alma://thread/<id>` link from outside the app.
                         app.requestedThreadId = id
                     }
                 }
