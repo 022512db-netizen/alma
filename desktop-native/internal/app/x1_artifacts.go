@@ -37,7 +37,6 @@ var (
 // arts (stream: the message's text still streams).
 func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact, text string, draw, stream, ok bool) {
 	parts := m.Message.Parts
-	var b strings.Builder
 	first, n, streaming := -1, 0, false
 	for i := range parts {
 		if parts[i].Type != "text" {
@@ -46,17 +45,34 @@ func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact
 		if first < 0 {
 			first = i
 		}
-		if n > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(msgStripToolLines(parts[i].Text))
 		n++
 		if live && parts[i].State != "done" {
 			streaming = true
 		}
 	}
-	full := b.String()
-	if first < 0 || !(strings.Contains(full, msgFence3) || strings.Contains(full, "<artifact")) {
+	if first < 0 {
+		return nil, "", false, false, false
+	}
+	var full string
+	if n == 1 {
+		// Fast path: single text part avoids strings.Builder allocation on every frame.
+		full = msgStripToolLines(parts[first].Text)
+	} else {
+		var b strings.Builder
+		wrote := 0
+		for i := range parts {
+			if parts[i].Type != "text" {
+				continue
+			}
+			if wrote > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(msgStripToolLines(parts[i].Text))
+			wrote++
+		}
+		full = b.String()
+	}
+	if !(strings.Contains(full, msgFence3) || strings.Contains(full, "<artifact")) {
 		return nil, "", false, false, false
 	}
 	cs := x1ArtCaches[a]
@@ -66,6 +82,32 @@ func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact
 	}
 	e := cs[m.ID]
 	if e == nil || e.full != full || e.stream != streaming {
+		// Streaming incremental fast path: when appending plain tokens that cannot
+		// open or close an artifact fence/XML tag (including across the boundary),
+		// update the cached entry in O(len(delta)) instead of re-running 5+ global
+		// regexes across the entire message on every token.
+		if e != nil && streaming && e.stream && e.first == first && len(full) > len(e.full) && strings.HasPrefix(full, e.full) {
+			delta := full[len(e.full):]
+			prevTailSafe := !strings.HasSuffix(e.full, "`") && !strings.HasSuffix(e.full, "<") && !strings.HasSuffix(e.full, "-") && !strings.HasSuffix(e.full, "\n")
+			if prevTailSafe && !strings.Contains(delta, "``") && !strings.Contains(delta, "<") && !strings.Contains(delta, "\n---") && !strings.Contains(delta, "\n\n\n") {
+				if e.streamID != "" && len(e.arts) > 0 {
+					e.arts[len(e.arts)-1].content += delta
+					e.full = full
+					goto cached
+				}
+				if e.streamID == "" && len(e.arts) > 0 {
+					if e.text != "" {
+						e.text += delta
+					}
+					e.full = full
+					goto cached
+				}
+				if e.streamID == "" && len(e.arts) == 0 {
+					e.full = full
+					goto cached
+				}
+			}
+		}
 		if len(cs) > 256 {
 			clear(cs)
 		}
@@ -85,6 +127,7 @@ func (a *App) x1ArtWhole(m *api.Message, idx int, live bool) (arts []msgArtifact
 		}
 		cs[m.ID] = e
 	}
+cached:
 	if len(e.arts) == 0 {
 		return nil, "", false, false, false
 	}

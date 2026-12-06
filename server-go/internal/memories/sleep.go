@@ -27,8 +27,11 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"runtime"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/cron"
@@ -904,6 +907,178 @@ func parseEmbedding(v any) ([]float32, bool) {
 	return nil, false
 }
 
+type simPair struct {
+	i, j int
+	a, b string
+	sim  float64
+}
+
+// findSimilarPairs returns all pairs (i < j) with cosineSimilarity >= low in
+// deterministic (i, j) order. Pre-normalizes vectors once (O(N*D)), applies
+// exact 4-block Cauchy-Schwarz suffix norm pruning (zero false negatives),
+// verifies survivors with exact cosineSimilarity, and fans out across workers.
+func findSimilarPairs(rows []embRow, low float64, isAborted func() bool) ([]simPair, error) {
+	n := len(rows)
+	type unitVec struct {
+		u          []float32
+		p0, p1, p2 int
+		s0, s1, s2 float64
+	}
+	units := make([]unitVec, n)
+	for i := range rows {
+		raw := rows[i].vec
+		d := len(raw)
+		if d == 0 {
+			continue
+		}
+		var normSq float64
+		for _, v := range raw {
+			f := float64(v)
+			normSq += f * f
+		}
+		if normSq == 0 {
+			continue
+		}
+		inv := float32(1 / math.Sqrt(normSq))
+		u := make([]float32, d)
+		for k, v := range raw {
+			u[k] = v * inv
+		}
+		uv := unitVec{u: u}
+		if d >= 16 {
+			p0 := d / 4
+			p1 := d / 2
+			p2 := p0 + p1
+			uv.p0, uv.p1, uv.p2 = p0, p1, p2
+			var tail2 float64
+			for k := p2; k < d; k++ {
+				f := float64(u[k])
+				tail2 += f * f
+			}
+			tail1 := tail2
+			for k := p1; k < p2; k++ {
+				f := float64(u[k])
+				tail1 += f * f
+			}
+			tail0 := tail1
+			for k := p0; k < p1; k++ {
+				f := float64(u[k])
+				tail0 += f * f
+			}
+			uv.s0, uv.s1, uv.s2 = math.Sqrt(tail0), math.Sqrt(tail1), math.Sqrt(tail2)
+		}
+		units[i] = uv
+	}
+	pruneLow := low - 1e-5
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 8 {
+		workers = 8
+	}
+	if workers < 1 || n < 64 {
+		workers = 1
+	}
+	partPairs := make([][]simPair, workers)
+	var aborted atomic.Bool
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(wid int) {
+			defer wg.Done()
+			var local []simPair
+			for i := wid; i < n; i += workers {
+				if isAborted != nil && i%yieldEvery == yieldEvery-1 && isAborted() {
+					aborted.Store(true)
+					return
+				}
+				if aborted.Load() {
+					return
+				}
+				ui := units[i]
+				if len(ui.u) == 0 {
+					continue
+				}
+				u1 := ui.u
+				d := len(u1)
+				p0, p1, p2 := ui.p0, ui.p1, ui.p2
+				s0i, s1i, s2i := ui.s0, ui.s1, ui.s2
+				for j := i + 1; j < n; j++ {
+					uj := units[j]
+					if len(uj.u) != d {
+						continue
+					}
+					var sim float64
+					if p0 > 0 {
+						u2 := uj.u
+						var dot float32
+						k := 0
+						for ; k+3 < p0; k += 4 {
+							dot += u1[k]*u2[k] + u1[k+1]*u2[k+1] + u1[k+2]*u2[k+2] + u1[k+3]*u2[k+3]
+						}
+						for ; k < p0; k++ {
+							dot += u1[k] * u2[k]
+						}
+						if float64(dot)+s0i*uj.s0 < pruneLow {
+							continue
+						}
+						for ; k+3 < p1; k += 4 {
+							dot += u1[k]*u2[k] + u1[k+1]*u2[k+1] + u1[k+2]*u2[k+2] + u1[k+3]*u2[k+3]
+						}
+						for ; k < p1; k++ {
+							dot += u1[k] * u2[k]
+						}
+						if float64(dot)+s1i*uj.s1 < pruneLow {
+							continue
+						}
+						for ; k+3 < p2; k += 4 {
+							dot += u1[k]*u2[k] + u1[k+1]*u2[k+1] + u1[k+2]*u2[k+2] + u1[k+3]*u2[k+3]
+						}
+						for ; k < p2; k++ {
+							dot += u1[k] * u2[k]
+						}
+						if float64(dot)+s2i*uj.s2 < pruneLow {
+							continue
+						}
+						for ; k+3 < d; k += 4 {
+							dot += u1[k]*u2[k] + u1[k+1]*u2[k+1] + u1[k+2]*u2[k+2] + u1[k+3]*u2[k+3]
+						}
+						for ; k < d; k++ {
+							dot += u1[k] * u2[k]
+						}
+						if float64(dot) < pruneLow {
+							continue
+						}
+						sim = cosineSimilarity(rows[i].vec, rows[j].vec)
+					} else {
+						sim = cosineSimilarity(rows[i].vec, rows[j].vec)
+					}
+					if sim < low {
+						continue
+					}
+					local = append(local, simPair{i: i, j: j, a: rows[i].id, b: rows[j].id, sim: sim})
+				}
+			}
+			partPairs[wid] = local
+		}(w)
+	}
+	wg.Wait()
+	if aborted.Load() || (isAborted != nil && isAborted()) {
+		return nil, errCancelled
+	}
+	var pairs []simPair
+	for _, pp := range partPairs {
+		pairs = append(pairs, pp...)
+	}
+	if workers > 1 && len(pairs) > 1 {
+		sort.Slice(pairs, func(a, b int) bool {
+			if pairs[a].i != pairs[b].i {
+				return pairs[a].i < pairs[b].i
+			}
+			return pairs[a].j < pairs[b].j
+		})
+	}
+	return pairs, nil
+}
+
 // similarity is runSimilarityLayers.
 func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *jsonx.Object) (examined, archivedSim, archivedLLM float64, err error) {
 	rows, err := s.embeddingsOf(userID)
@@ -939,25 +1114,14 @@ func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *
 		parent[x] = p
 		return p
 	}
-	type pair struct {
-		a, b string
-		sim  float64
-	}
-	var pairs []pair
 	low := jsonx.ToNumber(settings.Val("llmMergeLow"))
-	for i := range rows {
-		for j := i + 1; j < len(rows); j++ {
-			sim := cosineSimilarity(rows[i].vec, rows[j].vec)
-			if sim < low {
-				continue
-			}
-			pairs = append(pairs, pair{rows[i].id, rows[j].id, sim})
-			if ra, rb := find(rows[i].id), find(rows[j].id); ra != rb {
-				parent[ra] = rb
-			}
-		}
-		if i%yieldEvery == yieldEvery-1 && s.isAborted() {
-			return 0, 0, 0, errCancelled
+	pairs, err := findSimilarPairs(rows, low, s.isAborted)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	for _, p := range pairs {
+		if ra, rb := find(p.a), find(p.b); ra != rb {
+			parent[ra] = rb
 		}
 	}
 	if len(pairs) == 0 {

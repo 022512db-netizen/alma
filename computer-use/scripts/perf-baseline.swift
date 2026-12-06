@@ -174,3 +174,50 @@ let dMed = diskB64Times[diskB64Times.count / 2]
 let mMed = memBinTimes[memBinTimes.count / 2]
 print(String(format: "C2a | 1080p JPEG encode+disk write+read+Base64 (%d KB) | median=%.2fms", jpegBytes / 1024, dMed))
 print(String(format: "C2b | 1080p JPEG in-memory binary only                 | median=%.2fms | overhead=%.2fms", mMed, dMed - mMed))
+
+// C3: screen_windows thumbnail batch (20 windows: serial vs 6-worker concurrent ImageIO JPEG)
+let thumbCount = 20
+let thumbImgs = (0..<thumbCount).map { _ in img }
+func makeThumb(_ src: CGImage) -> String {
+    let w = 320, h = 180
+    let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    c.draw(src, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let scaled = c.makeImage()!
+    return encodeJPEGToData(scaled, quality: 0.6).base64EncodedString()
+}
+var serialThumbTimes: [Double] = []
+var parallelThumbTimes: [Double] = []
+for iter in 0..<7 {
+    let ts0 = nowMs()
+    var ser = [String](repeating: "", count: thumbCount)
+    for i in 0..<thumbCount { ser[i] = makeThumb(thumbImgs[i]) }
+    let dtS = nowMs() - ts0
+    if iter >= 2 { serialThumbTimes.append(dtS) }
+
+    let tp0 = nowMs()
+    var par = [String](repeating: "", count: thumbCount)
+    let lock = NSLock()
+    let sem = DispatchSemaphore(value: 6)
+    let grp = DispatchGroup()
+    let q = DispatchQueue.global(qos: .userInitiated)
+    for i in 0..<thumbCount {
+        sem.wait()
+        grp.enter()
+        q.async {
+            let s = makeThumb(thumbImgs[i])
+            lock.lock(); par[i] = s; lock.unlock()
+            sem.signal()
+            grp.leave()
+        }
+    }
+    grp.wait()
+    let dtP = nowMs() - tp0
+    if iter >= 2 { parallelThumbTimes.append(dtP) }
+    precondition(ser.count == par.count && !par[0].isEmpty)
+}
+serialThumbTimes.sort()
+parallelThumbTimes.sort()
+let sMed = serialThumbTimes[serialThumbTimes.count / 2]
+let pMed = parallelThumbTimes[parallelThumbTimes.count / 2]
+print(String(format: "C3a | screen_windows 20x 1080p->320w JPEG thumbs (serial)    | median=%.2fms", sMed))
+print(String(format: "C3b | screen_windows 20x 1080p->320w JPEG thumbs (6-worker)  | median=%.2fms | speedup=%.2fx", pMed, sMed / max(pMed, 0.001)))

@@ -409,23 +409,94 @@ describe.skipIf(!RUN_BASELINE)('Backend Node.js Performance Baseline (PR-0)', ()
         });
         results.push(rN7a, rN7b);
 
-        // N8: MemorySleep O(N^2) pairwise cosine on 2,000 x 384-dim embeddings (1 full pass)
+        // N8: MemorySleep O(N^2) pairwise cosine vs unit-normalized + Cauchy-Schwarz pruning (2,000 x 384-dim realistic embeddings)
         const memVecs: Float32Array[] = [];
+        let seed = 0x12345678;
+        const nextRand = () => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+            return (seed >>> 0) / 0x100000000 - 0.5;
+        };
         for (let i = 0; i < MEMORY_COUNT; i++) {
             const v = new Float32Array(MEMORY_DIM);
-            for (let d = 0; d < MEMORY_DIM; d++) v[d] = Math.sin(i * 0.1 + d * 0.01);
+            if (i > 0 && i % 50 === 0) {
+                // Inject near-duplicate pairs (cosine ~0.98)
+                const base = memVecs[i - 1];
+                for (let d = 0; d < MEMORY_DIM; d++) v[d] = base[d] + nextRand() * 0.05;
+            } else {
+                for (let d = 0; d < MEMORY_DIM; d++) v[d] = nextRand();
+            }
             memVecs.push(v);
         }
-        const rN8 = measure('N8', 'MemorySleep O(N^2) pairwise cosine (2000 x 384-dim)', 0, 1, () => {
+        let naiveHits = 0;
+        const rN8 = measure('N8a', 'MemorySleep naive O(N^2) cosine (2000 x 384-dim, low=0.75)', 0, 1, () => {
             let hits = 0;
             for (let i = 0; i < memVecs.length; i++) {
                 for (let j = i + 1; j < memVecs.length; j++) {
-                    if (cosineSimilarity(memVecs[i], memVecs[j]) >= 0.95) hits++;
+                    if (cosineSimilarity(memVecs[i], memVecs[j]) >= 0.75) hits++;
                 }
             }
-            expect(hits).toBeGreaterThanOrEqual(0);
+            naiveHits = hits;
+            expect(hits).toBeGreaterThan(0);
         });
-        results.push(rN8);
+        let optHits = 0;
+        const rN8b = measure('N8b', 'MemorySleep unit+CauchySchwarz exact (2000 x 384-dim, low=0.75)', 0, 1, () => {
+            const n = memVecs.length;
+            const unitVecs: Float32Array[] = new Array(n);
+            const s0 = new Float64Array(n);
+            const s1 = new Float64Array(n);
+            const s2 = new Float64Array(n);
+            const p0 = MEMORY_DIM >> 2;
+            const p1 = MEMORY_DIM >> 1;
+            const p2 = p0 + p1;
+            for (let i = 0; i < n; i++) {
+                const raw = memVecs[i];
+                let normSq = 0;
+                for (let k = 0; k < MEMORY_DIM; k++) normSq += raw[k] * raw[k];
+                const inv = 1 / Math.sqrt(normSq);
+                const u = new Float32Array(MEMORY_DIM);
+                for (let k = 0; k < MEMORY_DIM; k++) u[k] = raw[k] * inv;
+                unitVecs[i] = u;
+                let t2 = 0;
+                for (let k = p2; k < MEMORY_DIM; k++) t2 += u[k] * u[k];
+                let t1 = t2;
+                for (let k = p1; k < p2; k++) t1 += u[k] * u[k];
+                let t0 = t1;
+                for (let k = p0; k < p1; k++) t0 += u[k] * u[k];
+                s0[i] = Math.sqrt(t0);
+                s1[i] = Math.sqrt(t1);
+                s2[i] = Math.sqrt(t2);
+            }
+            const low = 0.75;
+            const pruneLow = low - 1e-5;
+            let hits = 0;
+            for (let i = 0; i < n; i++) {
+                const ui = unitVecs[i];
+                const s0i = s0[i],
+                    s1i = s1[i],
+                    s2i = s2[i];
+                for (let j = i + 1; j < n; j++) {
+                    const uj = unitVecs[j];
+                    let dot = 0;
+                    let k = 0;
+                    for (; k + 3 < p0; k += 4) dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    for (; k < p0; k++) dot += ui[k] * uj[k];
+                    if (dot + s0i * s0[j] < pruneLow) continue;
+                    for (; k + 3 < p1; k += 4) dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    for (; k < p1; k++) dot += ui[k] * uj[k];
+                    if (dot + s1i * s1[j] < pruneLow) continue;
+                    for (; k + 3 < p2; k += 4) dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    for (; k < p2; k++) dot += ui[k] * uj[k];
+                    if (dot + s2i * s2[j] < pruneLow) continue;
+                    for (; k + 3 < MEMORY_DIM; k += 4) dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    for (; k < MEMORY_DIM; k++) dot += ui[k] * uj[k];
+                    if (dot < pruneLow) continue;
+                    if (cosineSimilarity(memVecs[i], memVecs[j]) >= low) hits++;
+                }
+            }
+            optHits = hits;
+            expect(optHits).toBe(naiveHits);
+        });
+        results.push(rN8, rN8b);
 
         expect(results.length).toBeGreaterThan(0);
     }, 120_000);

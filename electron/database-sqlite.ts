@@ -3975,20 +3975,42 @@ export class DatabaseService {
         const thread = this.db.select().from(chatThreads).where(eq(chatThreads.id, id)).get();
         if (!thread) return undefined;
 
+        // Single lightweight full-thread scan (ordered by timestamp ASC) reused across
+        // activePath lazy-init, tree audit, version metadata, orphan check, and dead-id
+        // pruning — collapsing 4–5 redundant scans of chat_messages per thread open into 1.
+        const allThreadRows = this.sqlite
+            ? (this.sqlite
+                  .prepare(
+                      'SELECT id, slot_id AS slotId, parent_id AS parentId, parent_tool_call_id AS parentToolCallId, created_at AS createdAt FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC'
+                  )
+                  .all(id) as Array<{
+                  id: string;
+                  slotId: string | null;
+                  parentId: string | null;
+                  parentToolCallId: string | null;
+                  createdAt: string;
+              }>)
+            : this.db
+                  .select({
+                      id: chatMessages.id,
+                      slotId: chatMessages.slotId,
+                      parentId: chatMessages.parentId,
+                      parentToolCallId: chatMessages.parentToolCallId,
+                      createdAt: chatMessages.createdAt,
+                  })
+                  .from(chatMessages)
+                  .where(eq(chatMessages.threadId, id))
+                  .orderBy(asc(chatMessages.timestamp))
+                  .all();
+
         // Determine active path from metadata or initialize
         let activePath: string[] = [];
         const metadata = (thread.metadata || {}) as any;
         if (Array.isArray(metadata.activePath)) {
             activePath = metadata.activePath;
         } else {
-            // Fallback: linearize by timestamp order - use lightweight query (no message content)
-            const linear = this.db
-                .select({ id: chatMessages.id })
-                .from(chatMessages)
-                .where(eq(chatMessages.threadId, id))
-                .orderBy(asc(chatMessages.timestamp))
-                .all();
-            activePath = linear.map(m => m.id);
+            // Fallback: linearize by timestamp order (reusing allThreadRows)
+            activePath = allThreadRows.map(m => m.id);
             // Save back for future use. skipUpdatedAt: this is internal data
             // normalization (lazy migration), not a user-driven change — bumping
             // updatedAt would shuffle the thread to the top of the list on every
@@ -4007,18 +4029,7 @@ export class DatabaseService {
         const isOneTimeActivePathMigration = !metadata._activePathRebuilt;
         const shouldAuditSettledPrefix = !isOneTimeActivePathMigration && !thread.isGenerating && activePath.length > 0;
         if (isOneTimeActivePathMigration || shouldAuditSettledPrefix) {
-            const topLevel = this.db
-                .select({
-                    id: chatMessages.id,
-                    slotId: chatMessages.slotId,
-                    parentId: chatMessages.parentId,
-                    parentToolCallId: chatMessages.parentToolCallId,
-                    createdAt: chatMessages.createdAt,
-                })
-                .from(chatMessages)
-                .where(eq(chatMessages.threadId, id))
-                .all()
-                .filter(m => !m.parentToolCallId);
+            const topLevel = allThreadRows.filter(m => !m.parentToolCallId);
 
             // Safety check: verify the message tree is well-formed before rebuilding.
             // Group root messages (parentId=null) by slotId. A well-formed tree has
@@ -4099,42 +4110,31 @@ export class DatabaseService {
             }
         }
 
-        // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
-        const versionInfo = this.db
-            .select({
-                id: chatMessages.id,
-                slotId: chatMessages.slotId,
-                createdAt: chatMessages.createdAt,
-            })
-            .from(chatMessages)
-            .where(eq(chatMessages.threadId, id))
-            .orderBy(asc(chatMessages.timestamp))
-            .all();
-
-        // Build version metadata from lightweight query
+        // Build version metadata and id/slot indices from the single lightweight scan
         const bySlot = new Map<string, { id: string; createdAt: string }[]>();
-        for (const m of versionInfo) {
+        const slotOf = new Map<string, string>();
+        const present = new Set<string>();
+        for (const m of allThreadRows) {
+            present.add(m.id);
             const slot = m.slotId || m.id;
-            if (!bySlot.has(slot)) bySlot.set(slot, []);
-            bySlot.get(slot)!.push({ id: m.id, createdAt: m.createdAt });
+            slotOf.set(m.id, slot);
+            let list = bySlot.get(slot);
+            if (!list) {
+                list = [];
+                bySlot.set(slot, list);
+            }
+            list.push({ id: m.id, createdAt: m.createdAt });
         }
         for (const [, siblings] of bySlot) {
-            siblings.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            if (siblings.length > 1) {
+                siblings.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            }
         }
 
         // Sanitize: a legal activePath holds AT MOST ONE member per slot (retry/
         // edit versions share a slot; selectVersion swaps which member is in the
-        // path). The pre-integrity-check era could leave SEVERAL versions of one
-        // slot in the path simultaneously — rendered as adjacent duplicate
-        // bubbles ("duplicate user message in an old thread": same text, twin
-        // icons differing by per-version metadata). The extension-only audit
-        // above can never remove them, so old threads never self-healed. Keep
-        // the LAST occurrence per slot (the most recently selected version) —
-        // this collapses an illegal state into a legal one and cannot change
-        // which branch the user selected.
+        // path).
         {
-            const slotOf = new Map<string, string>();
-            for (const m of versionInfo) slotOf.set(m.id, m.slotId || m.id);
             const lastIndexPerSlot = new Map<string, number>();
             activePath.forEach((mid, i) => {
                 const slot = slotOf.get(mid);
@@ -4147,40 +4147,23 @@ export class DatabaseService {
             if (deduped.length !== activePath.length) {
                 console.warn(`[getThreadWithMessages] Removed ${activePath.length - deduped.length} duplicate slot member(s) from activePath for thread ${id}`);
                 activePath = deduped;
-                // Persist the sanitized path so the store self-heals instead of
-                // re-cleaning on every read. Internal normalization — never bump
-                // updatedAt (same contract as the lazy migration above).
                 const healedMeta = { ...((this.getThreadById(id)?.metadata || {}) as object), activePath } as any;
-                this.updateThread(id, { metadata: healedMeta }, { skipUpdatedAt: true });
+                this.updateThread(thread.id, { metadata: healedMeta }, { skipUpdatedAt: true });
             }
         }
 
-        // Re-attach messages whose parent no longer exists.
-        //
-        // A dangling parent_id makes a message unreachable from the root, so the
-        // path rebuild below cannot find it — pruning the dead path entries
-        // un-wedges the thread but leaves the conversation looking like a stump
-        // (measured: a thread with 8 messages rebuilt to 1, because 2 links were
-        // dangling and everything after them was cut off). Re-parenting to the
-        // newest message that predates the orphan restores the chain in the
-        // order the conversation actually happened.
+        // Re-attach messages whose parent no longer exists (only sorts mainChain if an orphan exists).
         {
-            const rows = this.db
-                .select({
-                    id: chatMessages.id,
-                    parentId: chatMessages.parentId,
-                    createdAt: chatMessages.createdAt,
-                    parentToolCallId: chatMessages.parentToolCallId,
-                })
-                .from(chatMessages)
-                .where(eq(chatMessages.threadId, id))
-                .all();
-            const present = new Set(rows.map(r => r.id));
-            // Subagent transcripts hang off a tool call by design and are not
-            // part of the main chain — leave them alone.
-            const mainChain = rows.filter(r => !r.parentToolCallId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-            const broken = mainChain.filter(r => r.parentId && !present.has(r.parentId));
-            if (broken.length > 0) {
+            let hasBroken = false;
+            for (const r of allThreadRows) {
+                if (!r.parentToolCallId && r.parentId && !present.has(r.parentId)) {
+                    hasBroken = true;
+                    break;
+                }
+            }
+            if (hasBroken) {
+                const mainChain = allThreadRows.filter(r => !r.parentToolCallId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+                const broken = mainChain.filter(r => r.parentId && !present.has(r.parentId));
                 for (const orphan of broken) {
                     const newParent = [...mainChain]
                         .reverse()
@@ -4197,50 +4180,20 @@ export class DatabaseService {
             }
         }
 
-        // Drop path entries whose message does not exist.
-        //
-        // The repair above is deliberately extension-only so it can never change
-        // which branch the user selected — but that also meant a path containing
-        // ids of messages that were never persisted (an optimistic id whose
-        // write was lost, a subagent message that never merged back) could never
-        // be shortened, so it survived every restart. The thread then had no
-        // resolvable head, generation failed silently, and every message the user
-        // sent afterwards vanished into it. Reported as a thread that dies
-        // permanently and needs hand-editing of SQLite to recover.
-        //
-        // An id that does not exist cannot be anyone's selected branch, so
-        // removing it is always safe — extension-only does not apply here.
+        // Drop path entries whose message does not exist (reusing `present`).
         if (activePath.length > 0) {
-            const existingIds = new Set(
-                this.db
-                    .select({ id: chatMessages.id })
-                    .from(chatMessages)
-                    .where(eq(chatMessages.threadId, id))
-                    .all()
-                    .map(r => r.id)
-            );
-            const resolvable = activePath.filter(mid => existingIds.has(mid));
+            const resolvable = activePath.filter(mid => present.has(mid));
             if (resolvable.length !== activePath.length) {
-                const dropped = activePath.filter(mid => !existingIds.has(mid));
+                const dropped = activePath.filter(mid => !present.has(mid));
                 console.warn(
                     `[getThreadWithMessages] Thread ${id}: dropped ${dropped.length} activePath entr${dropped.length === 1 ? 'y' : 'ies'} with no message row (${dropped
                         .slice(0, 3)
                         .join(', ')}${dropped.length > 3 ? ', …' : ''})`
                 );
                 activePath = resolvable;
-                // Dropping the dead entries un-wedges the thread, but on its own
-                // it just truncates: a path that was mostly dangling collapses to
-                // a couple of messages and the rest of the conversation vanishes
-                // from view even though every row is still in the table. So also
-                // clear the rebuilt marker — the next read runs the full
-                // reconstruction from parent/child links and restores the real
-                // branch instead of leaving a stump.
                 const currentMeta = (this.getThreadById(id)?.metadata || {}) as Record<string, unknown>;
-                // Explicitly false, not deleted: updateThread MERGES metadata,
-                // so removing the key here would leave the stored `true` intact
-                // and the rebuild would never run.
                 const healedMeta = { ...currentMeta, activePath, _activePathRebuilt: false } as any;
-                this.updateThread(id, { metadata: healedMeta }, { skipUpdatedAt: true });
+                this.updateThread(thread.id, { metadata: healedMeta }, { skipUpdatedAt: true });
             }
         }
 

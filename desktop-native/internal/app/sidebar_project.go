@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"path/filepath"
@@ -264,7 +265,7 @@ func sbGlyph(ws *api.Workspace, name string) (string, bool) {
 }
 
 func sbHasProposal(ws *api.Workspace) bool {
-	if ws == nil || ws.ProjectCard == nil || *ws.ProjectCard == "" {
+	if ws == nil || ws.ProjectCard == nil || *ws.ProjectCard == "" || !strings.Contains(*ws.ProjectCard, "proposal") {
 		return false
 	}
 	var m map[string]json.RawMessage
@@ -274,6 +275,8 @@ func sbHasProposal(ws *api.Workspace) bool {
 	v, ok := m["proposal"]
 	return ok && string(v) != "null" && string(v) != "false" && string(v) != `""`
 }
+
+var sbChronologyKey = []byte(`"chronology"`)
 
 type sbChronology struct {
 	Chronology struct {
@@ -437,20 +440,25 @@ func (a *App) sbProjBuild() {
 		t := a.sbThread(ti)
 		it := sbProjItem{key: sbProjItemKey{sbPKRow, t.ID}, kind: sbPKRow, g: gi, ti: ti, idx: idx}
 		var ch sbChronology
-		if len(t.Metadata) > 0 {
+		if len(t.Metadata) > 0 && bytes.Contains(t.Metadata, sbChronologyKey) {
 			_ = json.Unmarshal(t.Metadata, &ch)
 		}
 		// relativeTime && <span>: an empty distance drops the prefix too.
 		if at := ch.Chronology.LastUserMessageAt; at != "" {
-			if rel := sbFormatDistance(sbParseTime(at), now); rel != "" {
+			parsed := sbParseTime(at)
+			if rel := sbFormatDistance(parsed, now); rel != "" {
 				it.sub = lastConv + rel
 			}
-			it.ago = sbShortAgo(sbParseTime(at), now)
+			it.ago = sbShortAgo(parsed, now)
 		} else if t.UpdatedAt != "" {
-			if rel := sbFormatDistance(sbParseTime(t.UpdatedAt), now); rel != "" {
+			parsed := time.UnixMilli(updated[ti])
+			if updated[ti] == 0 {
+				parsed = sbParseTime(t.UpdatedAt)
+			}
+			if rel := sbFormatDistance(parsed, now); rel != "" {
 				it.sub = lastAct + rel
 			}
-			it.ago = sbShortAgo(sbParseTime(t.UpdatedAt), now)
+			it.ago = sbShortAgo(parsed, now)
 		}
 		if it.sub != "" {
 			it.tip = sbTimeDetails(t, &ch)

@@ -107,7 +107,9 @@ const hair = { x: 0, v: 0, prevYaw: 0, prevRoll: 0 };
 
 // ---------- 2D composite (eyes, mouth drawn live over the base) ----------
 const comp = document.createElement('canvas'); comp.width = comp.height = S;
-const cx = comp.getContext('2d', { willReadFrequently: true });
+const cx = comp.getContext('2d');
+const patch = document.createElement('canvas'); patch.width = 550; patch.height = 450;
+const px = patch.getContext('2d');
 const tmp = document.createElement('canvas'); tmp.width = tmp.height = 200;
 const tx = tmp.getContext('2d');
 let frameT = 0;            // the frame's clock, for marks that wobble
@@ -366,7 +368,9 @@ const rigTex = (() => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTUR
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; })();
 compose(true);
 const artTex = tex(0, comp, true);
-const U = n => gl.getUniformLocation(prog, n);
+let artMip = true;
+const uLoc = Object.create(null);
+const U = n => (n in uLoc ? uLoc[n] : (uLoc[n] = gl.getUniformLocation(prog, n)));
 gl.uniform1i(U('uArt'), 0); gl.uniform1i(U('uRig'), 1);
 gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
@@ -376,6 +380,13 @@ function resize() {
   canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
   Object.assign(fx.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
   fx.width = canvas.width; fx.height = canvas.height;
+  const needMip = canvas.width > 0 && canvas.width < S * 0.7;
+  if (needMip !== artMip) {
+    artMip = needMip;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, artMip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (artMip) gl.generateMipmap(gl.TEXTURE_2D);
+  }
 }
 addEventListener('resize', () => { resize(); wake(0.4); }); resize();
 
@@ -770,10 +781,12 @@ function frame() {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
   if (faceDue(t)) {
     const r = compose(false);
+    if (patch.width !== r.w || patch.height !== r.h) { patch.width = r.w; patch.height = r.h; }
+    px.clearRect(0, 0, r.w, r.h);
+    px.drawImage(comp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    const img = cx.getImageData(r.x, r.y, r.w, r.h);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+    if (artMip) gl.generateMipmap(gl.TEXTURE_2D);
   }
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);

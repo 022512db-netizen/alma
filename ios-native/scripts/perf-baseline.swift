@@ -186,6 +186,42 @@ func splitMarkdown(_ text: String) -> [String] {
     return blocks
 }
 
+struct StreamSplitState { let prefix: String; let prefixUTF8Count: Int; let safeBlocks: [String] }
+var lastSplitStream: StreamSplitState?
+func splitMarkdownStreaming(_ raw: String) -> [String] {
+    if let prev = lastSplitStream,
+       raw.utf8.count >= prev.prefixUTF8Count,
+       raw.utf8.prefix(prev.prefixUTF8Count).elementsEqual(prev.prefix.utf8) {
+        let tailStart = raw.utf8.index(raw.utf8.startIndex, offsetBy: prev.prefixUTF8Count)
+        let tailBlocks = splitMarkdown(String(raw[tailStart...]))
+        var merged = prev.safeBlocks
+        merged.append(contentsOf: tailBlocks)
+        return merged
+    }
+    let full = splitMarkdown(raw)
+    var cuts: [String.Index] = []
+    var inFence = false
+    var pos = raw.startIndex
+    while pos < raw.endIndex {
+        let nl = raw[pos...].firstIndex(of: "\n")
+        let line = raw[pos..<(nl ?? raw.endIndex)]
+        let trimmed = line.drop(while: { $0 == " " })
+        if !inFence, trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { inFence = true }
+        else if inFence, trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { inFence = false }
+        else if !inFence, trimmed.trimmingCharacters(in: .whitespaces).isEmpty, let nl {
+            let nxt = raw.index(after: nl)
+            if nxt < raw.endIndex, raw[nxt] != " ", raw[nxt] != "\t", raw[nxt] != "\n" { cuts.append(nxt) }
+        }
+        pos = nl.map { raw.index(after: $0) } ?? raw.endIndex
+    }
+    if cuts.count >= 3 {
+        let cut = cuts[cuts.count - 3]
+        let prefix = String(raw[..<cut])
+        lastSplitStream = StreamSplitState(prefix: prefix, prefixUTF8Count: prefix.utf8.count, safeBlocks: splitMarkdown(prefix))
+    }
+    return full
+}
+
 let cjkRun = /\*\*([^\n*`]+?)\*\*/
 func isPunct(_ c: Character?) -> Bool { c.map { $0.isPunctuation || $0.isSymbol } ?? false }
 func isLetter(_ c: Character?) -> Bool { c.map { !$0.isWhitespace && !isPunct($0) } ?? false }
@@ -316,8 +352,14 @@ results.append(measure("I1b", "HerdrQuote.cites(400 items, 20 quotes — warm sh
 })
 
 let md20k = String(repeating: "## 性能优化章节\n\n这里是**关键结论。**继续说明与 `inline_code` 和普通英文段落。\n\n```swift\nfunc compute(_ x: Int) -> Int { x * 2 }\n```\n\n", count: 160)
-results.append(measure("I2a", "MarkdownSplitter.split(20 KB streaming, per delta)", warmup: 3, iters: 30) { i in
+results.append(measure("I2a", "MarkdownSplitter.split(20 KB full re-split, per delta)", warmup: 3, iters: 30) { i in
     let b = splitMarkdown(md20k + "tok\(i)")
+    precondition(!b.isEmpty)
+})
+var iosStreamBuf = md20k
+results.append(measure("I2a_opt", "MarkdownSplitter.splitStreaming(20 KB incremental, per delta)", warmup: 3, iters: 30) { i in
+    iosStreamBuf += " tok\(i)"
+    let b = splitMarkdownStreaming(iosStreamBuf)
     precondition(!b.isEmpty)
 })
 results.append(measure("I2b", "CJKStrong.rescue(20 KB CJK markdown)", warmup: 3, iters: 30) { _ in

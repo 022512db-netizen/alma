@@ -128,7 +128,7 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                     // The agent's pointer is drawn INSIDE this panel rather than
                     // on the user's desktop — see ActionCursor.swift.
                     pump.cursor = shot.cursor;
-                    pump.latest = fs.readFileSync(outPath).toString('base64');
+                    pump.latest = (await fs.promises.readFile(outPath)).toString('base64');
                     pump.failures = 0;
                 } catch (err) {
                     // A capture can fail transiently (screen locked, permission

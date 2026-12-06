@@ -185,6 +185,104 @@ enum MarkdownSplitter {
         if !notes.isEmpty { add(.footnotes, notes) }
         return blocks
     }
+
+    /// Incremental streaming split: freezes finalized top-level blocks (leaving
+    /// the last 2 blocks unfrozen so indented list continuations and open fences
+    /// stay exact) and only re-splits the small tail when a delta appends to the
+    /// same reply without footnotes, link definitions, or CRLF.
+    private struct StreamState {
+        let prefix: String
+        let prefixUTF8Count: Int
+        let safeBlocks: [MarkdownBlock]
+    }
+    nonisolated(unsafe) private static var lastStream: StreamState?
+
+    static func splitStreaming(_ raw: String) -> [MarkdownBlock] {
+        guard raw.utf8.count >= 512 else {
+            lastStream = nil
+            return split(raw)
+        }
+        if let prev = lastStream,
+           raw.utf8.count >= prev.prefixUTF8Count,
+           raw.utf8.prefix(prev.prefixUTF8Count).elementsEqual(prev.prefix.utf8) {
+            let tailStart = raw.utf8.index(raw.utf8.startIndex, offsetBy: prev.prefixUTF8Count)
+            let tail = String(raw[tailStart...])
+            if !tail.utf8.contains(0x0D) && !tail.contains("[^") && !tail.contains("]:") {
+                let tailBlocks = split(tail)
+                let offset = prev.safeBlocks.count
+                var merged = prev.safeBlocks
+                merged.reserveCapacity(offset + tailBlocks.count)
+                for b in tailBlocks {
+                    merged.append(MarkdownBlock(id: offset + b.id, text: b.text, kind: b.kind))
+                }
+                if tailBlocks.count >= 4 {
+                    if let cut = findSafeCutIndex(raw, from: tailStart), cut > tailStart {
+                        let prefix = String(raw[..<cut])
+                        lastStream = StreamState(prefix: prefix, prefixUTF8Count: prefix.utf8.count, safeBlocks: split(prefix))
+                    }
+                }
+                return merged
+            }
+            lastStream = nil
+            return split(raw)
+        }
+        guard !raw.utf8.contains(0x0D), !raw.contains("[^"), !raw.contains("]:") else {
+            lastStream = nil
+            return split(raw)
+        }
+        let full = split(raw)
+        if let cut = findSafeCutIndex(raw, from: raw.startIndex), cut > raw.startIndex {
+            let prefix = String(raw[..<cut])
+            lastStream = StreamState(prefix: prefix, prefixUTF8Count: prefix.utf8.count, safeBlocks: split(prefix))
+        } else {
+            lastStream = nil
+        }
+        return full
+    }
+
+    private static func findSafeCutIndex(_ text: String, from start: String.Index) -> String.Index? {
+        enum Mode { case prose, fence(Substring), math(String), details(Int) }
+        var mode = Mode.prose
+        var cuts: [String.Index] = []
+        var pos = start
+        let end = text.endIndex
+        while pos < end {
+            let nl = text[pos...].firstIndex(of: "\n")
+            let lineEnd = nl ?? end
+            let line = text[pos..<lineEnd]
+            let trimmed = line.drop(while: { $0 == " " })
+            switch mode {
+            case .fence(let marker):
+                if trimmed.hasPrefix(marker) && trimmed.count >= 3 && trimmed.dropFirst(3).allSatisfy({ $0 == " " || $0 == "`" || $0 == "~" }) {
+                    mode = .prose
+                }
+            case .math(let close):
+                if trimmed.trimmingCharacters(in: .whitespaces).hasSuffix(close) { mode = .prose }
+            case .details(let depth):
+                let d = depth + line.matches(of: detailsTag).reduce(0) { $0 + ($1.output.hasPrefix("</") ? -1 : 1) }
+                mode = d <= 0 ? .prose : .details(d)
+            case .prose:
+                let bare = trimmed.trimmingCharacters(in: .whitespaces)
+                if isFence(line) {
+                    mode = .fence(trimmed.prefix(3))
+                } else if bare.hasPrefix("$$") || bare.hasPrefix("\\[") {
+                    let close = bare.hasPrefix("$$") ? "$$" : "\\]"
+                    if !(bare.count >= 4 && bare.dropFirst(2).hasSuffix(close)) { mode = .math(close) }
+                } else if trimmed.lowercased().hasPrefix("<details") {
+                    let d = line.matches(of: detailsTag).reduce(0) { $0 + ($1.output.hasPrefix("</") ? -1 : 1) }
+                    if d > 0 { mode = .details(d) }
+                } else if bare.isEmpty, let nl {
+                    let nextStart = text.index(after: nl)
+                    if nextStart < end {
+                        let ch = text[nextStart]
+                        if ch != " " && ch != "\t" && ch != "\n" { cuts.append(nextStart) }
+                    }
+                }
+            }
+            pos = nl.map { text.index(after: $0) } ?? end
+        }
+        return cuts.count >= 3 ? cuts[cuts.count - 3] : nil
+    }
 }
 
 /// CommonMark refuses to close a `**` run whose inner edge is punctuation
@@ -253,7 +351,7 @@ enum MarkdownCache {
     /// The top-level blocks of `text`. A streaming text changes on every
     /// tick, so it is split afresh and never stored.
     static func blocks(_ text: String, streaming: Bool) -> [MarkdownBlock] {
-        if streaming { return MarkdownSplitter.split(text) }
+        if streaming { return MarkdownSplitter.splitStreaming(text) }
         let key = text as NSString
         if let hit = blocks.object(forKey: key) { return hit.value }
         let value = MarkdownSplitter.split(text)

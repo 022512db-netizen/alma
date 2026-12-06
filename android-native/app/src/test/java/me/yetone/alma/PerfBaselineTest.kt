@@ -6,6 +6,7 @@ import me.yetone.alma.agents.HerdrQuote
 import me.yetone.alma.markdown.Highlighter
 import me.yetone.alma.markdown.MarkdownSplitter
 import me.yetone.alma.relay.Base64URL
+import me.yetone.alma.relay.InnerFrame
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -128,25 +129,38 @@ class PerfBaselineTest {
             assertTrue(g.isNotEmpty())
         }
 
-        // A3: Streaming MarkdownSplitter.split on growing 20 KB markdown reply (100 deltas)
+        // A3: Streaming MarkdownSplitter.split vs splitStreaming on growing 20 KB markdown reply
         val md20k = ("## Section Heading\n\nHere is **加粗中文测试。**继续说明与 `inline_code`。\n\n```kotlin\nfun f(x: Int) = x * 2\n```\n\n").repeat(180)
-        results += measure("A3", "MarkdownSplitter.split(20 KB streaming text, per delta)", warmup = 5, iters = 50) { i ->
+        results += measure("A3a", "MarkdownSplitter.split(20 KB full re-split, per delta)", warmup = 5, iters = 50) { i ->
             val blocks = MarkdownSplitter.split(md20k + "tok$i")
             assertTrue(blocks.isNotEmpty())
         }
+        var streamBuf = md20k
+        results += measure("A3b", "MarkdownSplitter.splitStreaming(20 KB incremental, per delta)", warmup = 5, iters = 50) { i ->
+            streamBuf += " tok$i"
+            val blocks = MarkdownSplitter.splitStreaming(streamBuf)
+            assertTrue(blocks.isNotEmpty())
+        }
 
-        // A4: RelayTunnel Base64URL-in-JSON encode+decode vs raw binary payload (256 KB chunk)
+        // A4: RelayTunnel JSON+Base64URL vs Binary InnerFrame encode+decode (256 KB chunk)
         val payload256k = ByteArray(256 * 1024) { (it * 31).toByte() }
         var jsonWireBytes = 0
-        results += measure("A4", "RelayTunnel JSON+Base64URL encode+decode (256 KB)", warmup = 3, iters = 25, note = "Android lacks binary InnerFrame") {
+        var binWireBytes = 0
+        results += measure("A4a", "RelayTunnel JSON+Base64URL encode+decode (256 KB)", warmup = 3, iters = 25) {
             val frameText = JsonValue.of("t" to "hchunk", "id" to "req-1", "b" to Base64URL.encode(payload256k)).text
             jsonWireBytes = frameText.toByteArray().size
             val parsed = JsonValue.parse(frameText)!!
             val decoded = Base64URL.decode(parsed["b"]!!.string!!)!!
             assertTrue(decoded.size == payload256k.size)
         }
+        results += measure("A4b", "RelayTunnel Binary InnerFrame encode+decode (256 KB)", warmup = 3, iters = 25) {
+            val frameBytes = InnerFrame.encode(listOf("t" to "hchunk", "id" to "req-1"), binary = true, bytes = payload256k)
+            binWireBytes = frameBytes.size
+            val decoded = InnerFrame.decode(frameBytes)!!
+            assertTrue(decoded.bytes!!.size == payload256k.size)
+        }
 
-        println("\n=== ANDROID BASELINE RESULTS (wire256k=$jsonWireBytes bytes vs 262144 raw) ===")
+        println("\n=== ANDROID BASELINE RESULTS (jsonWire=$jsonWireBytes vs binWire=$binWireBytes vs 262144 raw) ===")
         for (r in results) {
             println("${r.id} | ${r.name} | p50=${r.p50Ms}ms p95=${r.p95Ms}ms mean=${r.meanMs}ms max=${r.maxMs}ms | ${r.note}")
         }

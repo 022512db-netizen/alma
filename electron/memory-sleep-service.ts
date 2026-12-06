@@ -512,17 +512,103 @@ export class MemorySleepService {
         // clusters between Layer 2 and Layer 3.
         const pairs: Array<{ a: string; b: string; sim: number }> = [];
 
-        // O(n²) is fine for the sleep path — we run when idle. For very large
-        // stores (>5k memories) the right answer is a sqlite-vec self-join,
-        // but until then we yield to the event loop every YIELD_EVERY rows
-        // so the API server stays responsive while the sleep cycle runs in
-        // the background. Without this, a 5k-memory store would freeze the
-        // server for several seconds straight.
+        // Pre-normalize all embeddings once (O(N * D)) and precompute exact
+        // Cauchy-Schwarz suffix norms at 4 block checkpoints. This turns every
+        // pairwise cosine into a unit dot product with mathematically exact early
+        // exit (zero false negatives) and exact verification near the threshold.
+        const n = rows.length;
+        const unitVecs: Array<Float32Array | null> = new Array(n);
+        const s0 = new Float64Array(n);
+        const s1 = new Float64Array(n);
+        const s2 = new Float64Array(n);
+        const b0s = new Int32Array(n);
+        const b1s = new Int32Array(n);
+        const b2s = new Int32Array(n);
+        for (let i = 0; i < n; i++) {
+            const raw = rows[i].embedding;
+            const d = raw.length;
+            if (d === 0) {
+                unitVecs[i] = null;
+                continue;
+            }
+            let normSq = 0;
+            for (let k = 0; k < d; k++) normSq += raw[k] * raw[k];
+            if (normSq === 0) {
+                unitVecs[i] = null;
+                continue;
+            }
+            const inv = 1 / Math.sqrt(normSq);
+            const u = new Float32Array(d);
+            for (let k = 0; k < d; k++) u[k] = raw[k] * inv;
+            unitVecs[i] = u;
+            if (d >= 16) {
+                const p0 = d >> 2;
+                const p1 = d >> 1;
+                const p2 = p0 + p1;
+                b0s[i] = p0;
+                b1s[i] = p1;
+                b2s[i] = p2;
+                let tail2 = 0;
+                for (let k = p2; k < d; k++) tail2 += u[k] * u[k];
+                let tail1 = tail2;
+                for (let k = p1; k < p2; k++) tail1 += u[k] * u[k];
+                let tail0 = tail1;
+                for (let k = p0; k < p1; k++) tail0 += u[k] * u[k];
+                s0[i] = Math.sqrt(tail0);
+                s1[i] = Math.sqrt(tail1);
+                s2[i] = Math.sqrt(tail2);
+            }
+        }
+
+        const low = settings.llmMergeLow;
+        const pruneLow = low - 1e-5;
         const YIELD_EVERY = 64;
-        for (let i = 0; i < rows.length; i++) {
-            for (let j = i + 1; j < rows.length; j++) {
-                const sim = cosineSimilarity(rows[i].embedding, rows[j].embedding);
-                if (sim < settings.llmMergeLow) continue;
+        for (let i = 0; i < n; i++) {
+            const ui = unitVecs[i];
+            if (!ui) continue;
+            const d = ui.length;
+            const p0 = b0s[i];
+            const p1 = b1s[i];
+            const p2 = b2s[i];
+            const s0i = s0[i];
+            const s1i = s1[i];
+            const s2i = s2[i];
+            for (let j = i + 1; j < n; j++) {
+                const uj = unitVecs[j];
+                if (!uj || uj.length !== d) continue;
+                let sim: number;
+                if (p0 > 0) {
+                    let dot = 0;
+                    let k = 0;
+                    for (; k + 3 < p0; k += 4) {
+                        dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    }
+                    for (; k < p0; k++) dot += ui[k] * uj[k];
+                    if (dot + s0i * s0[j] < pruneLow) continue;
+
+                    for (; k + 3 < p1; k += 4) {
+                        dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    }
+                    for (; k < p1; k++) dot += ui[k] * uj[k];
+                    if (dot + s1i * s1[j] < pruneLow) continue;
+
+                    for (; k + 3 < p2; k += 4) {
+                        dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    }
+                    for (; k < p2; k++) dot += ui[k] * uj[k];
+                    if (dot + s2i * s2[j] < pruneLow) continue;
+
+                    for (; k + 3 < d; k += 4) {
+                        dot += ui[k] * uj[k] + ui[k + 1] * uj[k + 1] + ui[k + 2] * uj[k + 2] + ui[k + 3] * uj[k + 3];
+                    }
+                    for (; k < d; k++) dot += ui[k] * uj[k];
+                    if (dot < pruneLow) continue;
+                    // Recompute exact float64 cosineSimilarity for candidates passing the exact bound
+                    sim = cosineSimilarity(rows[i].embedding, rows[j].embedding);
+                } else {
+                    sim = cosineSimilarity(rows[i].embedding, rows[j].embedding);
+                }
+                if (sim < low) continue;
                 pairs.push({ a: rows[i].memoryId, b: rows[j].memoryId, sim });
                 union(rows[i].memoryId, rows[j].memoryId);
             }

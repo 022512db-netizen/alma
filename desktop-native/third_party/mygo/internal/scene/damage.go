@@ -156,28 +156,40 @@ func (d *Differ) Match(j int) (int, bool) {
 // draws, within the clips around it.
 func (d *Differ) Bounds() []image.Rectangle { return d.next }
 
-// AddBackdrops adds to damage, rectangles to redraw in s after Diff, the
-// effects of s that read their backdrops it meets, with those backdrops,
-// and returns it: an effect reads its backdrop after drawing the
-// operations before it within the area drawn, which must hold all of it
-// for the backdrop to hold none of what the frame drew before. So the
-// damage becomes rectangles apart from each other.
-func (d *Differ) AddBackdrops(s *Scene, damage []image.Rectangle) []image.Rectangle {
-	if len(s.Effects) == 0 || len(damage) == 0 {
+// BackdropRects returns the combined backdrop+op bounds for every backdrop
+// effect in s, using the current d.next bounds computed by Diff (before
+// Remember is called). Used by async presenters (e.g. Metal's stash/finishPending)
+// to expand partial damage against backdrops without forcing a full-frame redraw.
+func (d *Differ) BackdropRects(s *Scene) []image.Rectangle {
+	if len(s.Effects) == 0 {
+		return nil
+	}
+	var needs []image.Rectangle
+	for i := range s.Ops {
+		op := &s.Ops[i]
+		if op.Kind != OpEffect || int(op.Start) >= len(s.Effects) || i >= len(d.next) || d.next[i].Empty() {
+			continue
+		}
+		fx := &s.Effects[op.Start]
+		if fx.Effect == nil || !fx.Effect.Backdrop {
+			continue
+		}
+		need := s.BackdropOf(op.Transform.Bounds(op.Rect), fx.Blur, s.Width, s.Height).Area.Union(d.next[i])
+		needs = append(needs, need)
+	}
+	return needs
+}
+
+// ExpandBackdrops expands damage with any backdrop need rectangle it overlaps
+// (transitively) and merges overlapping rectangles so every affected backdrop
+// is redrawn cleanly while unaffected regions stay partial.
+func ExpandBackdrops(needs, damage []image.Rectangle) []image.Rectangle {
+	if len(needs) == 0 || len(damage) == 0 {
 		return damage
 	}
 	for changed := true; changed; {
 		changed = false
-		for i := range s.Ops {
-			op := &s.Ops[i]
-			if op.Kind != OpEffect || int(op.Start) >= len(s.Effects) || d.next[i].Empty() {
-				continue
-			}
-			fx := &s.Effects[op.Start]
-			if fx.Effect == nil || !fx.Effect.Backdrop {
-				continue
-			}
-			need := s.BackdropOf(op.Transform.Bounds(op.Rect), fx.Blur, s.Width, s.Height).Area.Union(d.next[i])
+		for _, need := range needs {
 			for _, r := range damage {
 				if r.Overlaps(need) && !need.In(r) {
 					damage = addRect(damage, need)
@@ -199,6 +211,19 @@ func (d *Differ) AddBackdrops(s *Scene, damage []image.Rectangle) []image.Rectan
 		}
 	}
 	return damage
+}
+
+// AddBackdrops adds to damage, rectangles to redraw in s after Diff, the
+// effects of s that read their backdrops it meets, with those backdrops,
+// and returns it: an effect reads its backdrop after drawing the
+// operations before it within the area drawn, which must hold all of it
+// for the backdrop to hold none of what the frame drew before. So the
+// damage becomes rectangles apart from each other.
+func (d *Differ) AddBackdrops(s *Scene, damage []image.Rectangle) []image.Rectangle {
+	if len(s.Effects) == 0 || len(damage) == 0 {
+		return damage
+	}
+	return ExpandBackdrops(d.BackdropRects(s), damage)
 }
 
 // same reports whether operation i of the last scene draws what operation

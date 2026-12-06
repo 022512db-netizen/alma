@@ -828,6 +828,80 @@ private struct AgentChatView: View {
     /// Rows past the loaded history that have since gone into the lazy
     /// stack: see `transcript`.
     @State private var settledLive = 0
+    /// Memoizes the 8 O(N) transcript passes (`turn`, `ends`, `held`, `marks`,
+    /// `grouping`, `CommandRuns`, `HerdrQuote.cites`) so unrelated `body` updates
+    /// (typing in composer, find bar, status line tick) don't re-scan `model.items`.
+    @State private var derivedCache = TranscriptDerivedCache()
+
+    @MainActor
+    private final class TranscriptDerivedCache {
+        struct Result {
+            let olderGroups: [AgentChatGroup]
+            let liveGroups: [AgentChatGroup]
+            let ends: [String: AgentTurnEnd]
+            let held: Set<String>
+            let marks: [TurnRailMark]
+            let runs: CommandRuns
+            let cites: [String: Cite]
+        }
+
+        private var lastItems: [HerdrChatItem] = []
+        private var lastSending: [HerdrChatItem] = []
+        private var lastTurns: [TurnRailMark]?
+        private var lastSplit: Int = -1
+        private var lastWorking: Bool = false
+        private var lastOpeners: Set<String> = []
+        private var lastPaneID: String = ""
+        private var cached: Result?
+
+        func compute(
+            items: [HerdrChatItem],
+            sending: [HerdrChatItem],
+            turns: [TurnRailMark]?,
+            split: Int,
+            working: Bool,
+            openers: Set<String>,
+            paneID: String
+        ) -> Result {
+            if let cached,
+               split == lastSplit,
+               working == lastWorking,
+               paneID == lastPaneID,
+               openers == lastOpeners,
+               turns == lastTurns,
+               items == lastItems,
+               sending == lastSending {
+                return cached
+            }
+            let turn = AgentChatGroup.turn(items, sending: sending, opening: openers)
+            let ends = AgentTurnEnd.ends(turn, working: working)
+            let held = AgentChatGroup.held(turn, working: working)
+            let marks = AgentRail.marks(items, sending: sending, all: turns)
+            let olderGroups = AgentChatGroup.grouping(items[..<split])
+            let liveGroups = AgentChatGroup.grouping(items[split...])
+            let runs = CommandRuns(items)
+            let allForCites = sending.isEmpty ? items : (items + sending)
+            let cites = HerdrQuote.cites(in: allForCites, paneID: paneID)
+            let res = Result(
+                olderGroups: olderGroups,
+                liveGroups: liveGroups,
+                ends: ends,
+                held: held,
+                marks: marks,
+                runs: runs,
+                cites: cites
+            )
+            lastItems = items
+            lastSending = sending
+            lastTurns = turns
+            lastSplit = split
+            lastWorking = working
+            lastOpeners = openers
+            lastPaneID = paneID
+            cached = res
+            return res
+        }
+    }
     final class Gap {
         var value: CGFloat = 0
         /// Where the end sits in the scroll view, to measure again when the
@@ -1583,10 +1657,18 @@ private struct AgentChatView: View {
     private var transcript: some View {
         let split = min(model.olderCount + settledLive, model.items.count)
         let working = turnWorking
-        let turn = AgentChatGroup.turn(model.items, sending: model.sending, opening: turnOpeners)
-        let ends = AgentTurnEnd.ends(turn, working: working)
-        let held = AgentChatGroup.held(turn, working: working)
-        let marks = AgentRail.marks(model.items, sending: model.sending, all: model.turns)
+        let derived = derivedCache.compute(
+            items: model.items,
+            sending: model.sending,
+            turns: model.turns,
+            split: split,
+            working: working,
+            openers: turnOpeners,
+            paneID: model.paneID
+        )
+        let ends = derived.ends
+        let held = derived.held
+        let marks = derived.marks
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1598,13 +1680,13 @@ private struct AgentChatView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                         }
-                        ForEach(AgentChatGroup.grouping(model.items[..<split])) { group in
+                        ForEach(derived.olderGroups) { group in
                             entry(group, held: held, end: ends[group.id], marks: marks)
                         }
                     }
                     // Tool calls and thinking between two messages fold into one line.
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
+                        ForEach(derived.liveGroups) { group in
                             entry(group, held: held, end: ends[group.id], marks: marks)
                         }
                     }
@@ -1625,8 +1707,8 @@ private struct AgentChatView: View {
                     turnOpeners.formIntersection(new)
                     if !turnWorking { turnOpeners.formUnion(Set(new).subtracting(old)) }
                 }
-                .environment(\.commandRuns, CommandRuns(model.items))
-                .environment(\.herdrCites, HerdrQuote.cites(in: Array(model.items) + model.sending, paneID: model.paneID))
+                .environment(\.commandRuns, derived.runs)
+                .environment(\.herdrCites, derived.cites)
                 .environment(\.herdrQuote, { q in
                     withAnimation(Motion.snappy) { quote = q }
                     composerFocus += 1

@@ -54,8 +54,8 @@ class TunneledSocket internal constructor(val id: String, private val tunnel: Re
     private val channel = Channel<SocketMessage>(Channel.UNLIMITED)
     val messages: ReceiveChannel<SocketMessage> get() = channel
 
-    suspend fun send(text: String) = tunnel.sendFrame(JsonValue.of("t" to "wmsg", "id" to id, "s" to text))
-    suspend fun send(data: ByteArray) = tunnel.sendFrame(JsonValue.of("t" to "wmsg", "id" to id, "b" to Base64URL.encode(data)))
+    suspend fun send(text: String) = tunnel.sendWsText(id, text)
+    suspend fun send(data: ByteArray) = tunnel.sendWsBinary(id, data)
     suspend fun close(code: Int = 1000, reason: String = "") {
         runCatching { tunnel.sendFrame(JsonValue.of("t" to "wclose", "id" to id, "code" to code, "reason" to reason)) }
         tunnel.forgetSocket(id)
@@ -189,6 +189,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** The Mac agreed to strict order (`so: 1`): frames must arrive numbered
      *  with none missing, and its `sync` gets our `synced`. */
     private var strictOrder = false
+    /** The Mac agreed to binary inner frames (`bin: 1`): payloads go raw after
+     *  the 5-byte binary header instead of Base64URL-inside-JSON. */
+    private var binaryFrames = false
     private var responseAcks = ResponseAcks()
     /** Closed for good (its backend was shut down on a computer switch):
      *  work that still holds this tunnel must not dial the old computer again. */
@@ -850,6 +853,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         recvStream = null
         responseWindow = false
         strictOrder = false
+        binaryFrames = false
         responseAcks = ResponseAcks()
         val waiters = readyWaiters.toList()
         readyWaiters.clear()
@@ -877,7 +881,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     // MARK: Dial
 
     /** `rttMs`: from sending our hello to the Mac's, one round trip to the Mac. */
-    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val strictOrder: Boolean, val rttMs: Long) {
+    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val strictOrder: Boolean, val binaryFrames: Boolean, val rttMs: Long) {
         /** Dialled to the Mac's tailnet address. */
         var tailnet = false
         /** The network a direct link's socket is bound to. */
@@ -946,8 +950,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val kp = RelayCrypto.generateKeyPair()
                 val myPub = RelayCrypto.rawPublicKey(kp)
                 val myNonce = RelayCrypto.randomNonce16()
-                // `rw`: offer the response window (see ResponseAcks).
-                val hi = JsonValue.of("t" to "hi", "epk" to Base64URL.encode(myPub), "n" to Base64URL.encode(myNonce), RESPONSE_WINDOW_FIELD to 1, STRICT_ORDER_FIELD to 1)
+                // `rw`: offer the response window; `so`: strict order; `bin`: binary inner frames.
+                val hi = JsonValue.of(
+                    "t" to "hi",
+                    "epk" to Base64URL.encode(myPub),
+                    "n" to Base64URL.encode(myNonce),
+                    RESPONSE_WINDOW_FIELD to 1,
+                    STRICT_ORDER_FIELD to 1,
+                    InnerFrame.BINARY_FIELD to 1,
+                )
                 if (!ws.sendText(hi.text)) throw DialError.Unreachable(null, Exception("send failed"))
                 val helloSent = now()
                 while (true) {
@@ -983,7 +994,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             // An older Mac ignores the offer and doesn't echo it: no window.
                             val windowed = obj[RESPONSE_WINDOW_FIELD]?.int == 1
                             val strict = obj[STRICT_ORDER_FIELD]?.int == 1
-                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, strict, rtt).also {
+                            val binary = obj[InnerFrame.BINARY_FIELD]?.int == 1
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, strict, binary, rtt).also {
                                 if (route == TunnelRoute.Direct) it.network = net?.network
                             }
                         }
@@ -1040,6 +1052,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         recvStream = l.recv
         responseWindow = l.responseWindow
         strictOrder = l.strictOrder
+        binaryFrames = l.binaryFrames
         responseAcks = ResponseAcks()
         lastProgress = now()
         installedAt = now()
@@ -1364,7 +1377,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val stream = recvStream ?: return
                 try {
                     val plaintext = if (strictOrder) stream.openInOrder(m.data) else stream.open(m.data)
-                    JsonValue.parse(plaintext)?.let { if (it is JsonValue.Obj) dispatch(it) }
+                    InnerFrame.decode(plaintext)?.let { dispatch(it.header, it.bytes, it.textPayload) }
                 } catch (e: Throwable) {
                     fail("E2E session failed: ${e.message}", LinkDropCause.Handshake)
                 }
@@ -1548,7 +1561,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         return ws.lastPongAt >= sentAt
     }
 
-    private fun dispatch(frame: JsonValue) {
+    private fun dispatch(frame: JsonValue, binBytes: ByteArray? = null, binText: String? = null) {
         val t = frame["t"]?.string ?: return
         if (t == "sync") {
             // The Mac's relay link dropped and came back with this tunnel
@@ -1568,7 +1581,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 call.head = null
             }
             "hchunk" -> {
-                val bytes = frame["b"]?.string?.let { Base64URL.decode(it) } ?: return
+                val bytes = binBytes ?: frame["b"]?.string?.let { Base64URL.decode(it) } ?: return
                 if (responseWindow) acknowledge(responseAcks.received(bytes.size))
                 httpCalls[id]?.body?.trySend(bytes)
             }
@@ -1594,9 +1607,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             }
             "wmsg" -> {
                 val s = sockets[id] ?: return
-                val text = frame["s"]?.string
+                val text = binText ?: frame["s"]?.string
                 if (text != null) s.deliver(SocketMessage.Text(text))
-                else frame["b"]?.string?.let { Base64URL.decode(it) }?.let { s.deliver(SocketMessage.Data(it)) }
+                else (binBytes ?: frame["b"]?.string?.let { Base64URL.decode(it) })?.let { s.deliver(SocketMessage.Data(it)) }
             }
             "wclose" -> {
                 Log.relay.info("socket $id closed by desktop")
@@ -1614,6 +1627,16 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     // MARK: Outbound
 
     suspend fun sendFrame(obj: JsonValue) = sendEncoded(obj.encoded())
+
+    suspend fun sendWsText(id: String, text: String) = withContext(actor) {
+        val encoded = InnerFrame.encode(listOf("t" to "wmsg", "id" to id), binary = binaryFrames, textPayload = text)
+        sendEncodedLocked(encoded)
+    }
+
+    suspend fun sendWsBinary(id: String, data: ByteArray) = withContext(actor) {
+        val encoded = InnerFrame.encode(listOf("t" to "wmsg", "id" to id), binary = binaryFrames, bytes = data)
+        sendEncodedLocked(encoded)
+    }
 
     suspend fun sendEncoded(plaintext: ByteArray) = withContext(actor) { sendEncodedLocked(plaintext) }
 
@@ -1637,9 +1660,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         counter += 1
         val id = "h$counter"
         val m = method.uppercase()
-        val pairs = mutableListOf<Pair<String, Any?>>("t" to "hreq", "id" to id, "method" to m, "path" to path, "headers" to headers)
-        if (body != null && m != "GET" && m != "HEAD") pairs.add("b" to Base64URL.encode(body))
-        val encoded = JsonValue.of(*pairs.toTypedArray()).encoded()
+        val pairs = listOf<Pair<String, Any?>>("t" to "hreq", "id" to id, "method" to m, "path" to path, "headers" to headers)
+        val reqBytes = if (body != null && m != "GET" && m != "HEAD") body else null
+        val encoded = InnerFrame.encode(pairs, binary = binaryFrames, bytes = reqBytes)
         val sent = now()
         val head = CompletableDeferred<RelayResponseHead>()
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)

@@ -70,13 +70,18 @@ import { encodeJpeg, shutdownJpegWorker } from '../workers/jpegEncoderClient';
  * and failed to compile ("Unrecognized escape sequence") on every tick, so
  * Windows never recorded a single app_focus (Discord #bug-report, 0.4.86).
  */
-const WIN_FRONTMOST_SCRIPT = [
+const WIN_FRONTMOST_LOOP_SCRIPT = [
     'Add-Type \'using System; using System.Runtime.InteropServices; public class W { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid); }\';',
-    '$p = 0;',
-    '[W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$p) | Out-Null;',
-    '(Get-Process -Id $p).ProcessName',
+    'while ($null -ne [Console]::In.ReadLine()) {',
+    '  $p = 0;',
+    '  [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$p) | Out-Null;',
+    '  $n = "";',
+    '  if ($p -gt 0) { try { $n = (Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {} }',
+    '  [Console]::Out.WriteLine($n);',
+    '  [Console]::Out.Flush();',
+    '}',
 ].join(' ');
-const WIN_FRONTMOST_SCRIPT_B64 = Buffer.from(WIN_FRONTMOST_SCRIPT, 'utf16le').toString('base64');
+const WIN_FRONTMOST_LOOP_B64 = Buffer.from(WIN_FRONTMOST_LOOP_SCRIPT, 'utf16le').toString('base64');
 
 // ── Config ────────────────────────────────────────────────────────────────
 
@@ -1533,11 +1538,94 @@ export class ActivityRecorderService {
         setTimeout(tick, 500);
     }
 
+    private winFocusProc: ChildProcess | null = null;
+    private winFocusBuf = '';
+    private winFocusWaiter: ((line: string | null) => void) | null = null;
+
+    private stopWinFocusProc(): void {
+        if (this.winFocusWaiter) {
+            const w = this.winFocusWaiter;
+            this.winFocusWaiter = null;
+            w(null);
+        }
+        if (this.winFocusProc) {
+            try {
+                this.winFocusProc.kill();
+            } catch {}
+            this.winFocusProc = null;
+        }
+        this.winFocusBuf = '';
+    }
+
+    private ensureWinFocusProc(): ChildProcess | null {
+        if (this.winFocusProc && !this.winFocusProc.killed && this.winFocusProc.exitCode === null) {
+            return this.winFocusProc;
+        }
+        this.stopWinFocusProc();
+        try {
+            const proc = spawn(
+                'powershell.exe',
+                ['-NoProfile', '-NonInteractive', '-EncodedCommand', WIN_FRONTMOST_LOOP_B64],
+                { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
+            );
+            this.winFocusProc = proc;
+            this.winFocusBuf = '';
+            proc.stdout?.on('data', (chunk: Buffer) => {
+                this.winFocusBuf += chunk.toString('utf8');
+                const nl = this.winFocusBuf.indexOf('\n');
+                if (nl >= 0) {
+                    const line = this.winFocusBuf.slice(0, nl).trim();
+                    this.winFocusBuf = this.winFocusBuf.slice(nl + 1);
+                    const w = this.winFocusWaiter;
+                    this.winFocusWaiter = null;
+                    w?.(line);
+                }
+            });
+            proc.stderr?.on('data', (chunk: Buffer) => {
+                if (!this.focusPollWarned) {
+                    const se = chunk.toString('utf8').trim();
+                    if (se && !se.startsWith('#< CLIXML')) {
+                        this.focusPollWarned = true;
+                        console.warn('[ActivityRecorder] Windows frontmost-window poll stderr:', se.slice(0, 400));
+                    }
+                }
+            });
+            proc.on('exit', () => {
+                if (this.winFocusProc === proc) {
+                    this.winFocusProc = null;
+                }
+                const w = this.winFocusWaiter;
+                this.winFocusWaiter = null;
+                w?.(null);
+            });
+            proc.on('error', err => {
+                if (!this.focusPollWarned) {
+                    this.focusPollWarned = true;
+                    console.warn('[ActivityRecorder] Windows frontmost-window poll failed:', err.message.slice(0, 400));
+                }
+                if (this.winFocusProc === proc) {
+                    this.winFocusProc = null;
+                }
+                const w = this.winFocusWaiter;
+                this.winFocusWaiter = null;
+                w?.(null);
+            });
+            return proc;
+        } catch (err) {
+            if (!this.focusPollWarned) {
+                this.focusPollWarned = true;
+                console.warn('[ActivityRecorder] Windows frontmost-window spawn failed:', (err as Error).message.slice(0, 400));
+            }
+            return null;
+        }
+    }
+
     private stopFocusPoller(): void {
         if (this.focusPollTimer) {
             clearInterval(this.focusPollTimer);
             this.focusPollTimer = null;
         }
+        this.stopWinFocusProc();
     }
 
     /** Set once the Windows poller has logged a failure, so a broken
@@ -1547,32 +1635,37 @@ export class ActivityRecorderService {
     private pollFrontmostWindow(): Promise<void> {
         if (process.platform === 'win32') {
             return new Promise(resolve => {
-                execFile(
-                    'powershell.exe',
-                    ['-NoProfile', '-NonInteractive', '-EncodedCommand', WIN_FRONTMOST_SCRIPT_B64],
-                    { timeout: 2500 },
-                    (err, stdout, stderr) => {
-                        if (err) {
-                            if (!this.focusPollWarned) {
-                                this.focusPollWarned = true;
-                                // stderr may be a progress stream's CLIXML, not why it failed.
-                                const se = String(stderr || '').trim();
-                                const why = (err as { killed?: boolean }).killed
-                                    ? 'no answer within 2.5s'
-                                    : se && !se.startsWith('#< CLIXML')
-                                      ? se
-                                      : err.message;
-                                console.warn('[ActivityRecorder] Windows frontmost-window poll failed:', why.trim().slice(0, 400));
-                            }
-                        } else if (stdout) {
-                            const name = stdout.trim();
-                            if (name && name !== this.frontmost.appName) {
-                                this.onFrontmostChanged({ appName: name, bundleId: name });
-                            }
+                const proc = this.ensureWinFocusProc();
+                if (!proc || !proc.stdin || !proc.stdin.writable || this.winFocusWaiter) {
+                    resolve();
+                    return;
+                }
+                const timer = setTimeout(() => {
+                    if (this.winFocusWaiter) {
+                        this.winFocusWaiter = null;
+                        if (!this.focusPollWarned) {
+                            this.focusPollWarned = true;
+                            console.warn('[ActivityRecorder] Windows frontmost-window poll failed: no answer within 2.5s');
                         }
+                        this.stopWinFocusProc();
                         resolve();
                     }
-                );
+                }, 2500);
+                this.winFocusWaiter = line => {
+                    clearTimeout(timer);
+                    if (line && line !== this.frontmost.appName) {
+                        this.onFrontmostChanged({ appName: line, bundleId: line });
+                    }
+                    resolve();
+                };
+                try {
+                    proc.stdin.write('\n');
+                } catch {
+                    clearTimeout(timer);
+                    this.winFocusWaiter = null;
+                    this.stopWinFocusProc();
+                    resolve();
+                }
             });
         }
         if (process.platform === 'linux' && wlrootsCompositor()) {

@@ -162,11 +162,12 @@ func (p *presenter) stop() {
 // content may build anew meanwhile (a capture).
 type pendingFrame struct {
 	cb id
-	// size and clear are the scene's, and whole tells that its effects
-	// read their backdrops, which drawing in part would add to the area
-	// drawn: it is drawn whole.
-	size  scene.Scene
-	whole bool
+	// size and clear are the scene's, and backdrops holds the backdrop+op
+	// need rects snapshotted before r.diff.Remember(s) so finishPending can
+	// expand partial damage accurately instead of forcing a full-frame redraw
+	// whenever the scene contains any backdrop effect.
+	size      scene.Scene
+	backdrops []image.Rectangle
 }
 
 // SetPost gives the renderer post, which runs a function on the main
@@ -210,7 +211,8 @@ func (r *Renderer) stash(s *scene.Scene, damage []image.Rectangle, known bool) e
 	}
 	damage = r.pipelineDamage(damage, known)
 	r.ages.Add(damage, !known)
-	r.pending = pendingFrame{cb: send(cb, "retain"), whole: len(s.Effects) > 0}
+	backdrops := r.diff.BackdropRects(s)
+	r.pending = pendingFrame{cb: send(cb, "retain"), backdrops: backdrops}
 	r.pending.size.Width, r.pending.size.Height, r.pending.size.Clear = s.Width, s.Height, s.Clear
 	r.diff.Remember(s)
 	r.pipelines.Remember()
@@ -239,9 +241,8 @@ func (r *Renderer) finishPending(prefetch bool) error {
 		return nil
 	}
 	tex := send(drawable, "texture")
-	backdrops := func(d []image.Rectangle) []image.Rectangle { return d }
-	if p.whole {
-		backdrops = nil
+	backdrops := func(d []image.Rectangle) []image.Rectangle {
+		return scene.ExpandBackdrops(p.backdrops, d)
 	}
 	if err := r.drawBuilt(p.cb, &p.size, tex, &r.drawState, r.partIn(p.size.Width, p.size.Height, tex, backdrops)); err != nil {
 		r.forgetFrames()

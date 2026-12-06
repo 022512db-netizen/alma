@@ -199,3 +199,87 @@ func BenchmarkBaseline_D6_TeamChatFrame_300Rows(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkD4_X1ArtWholeStreaming measures x1ArtWhole while streaming a 20 KB
+// HTML artifact token-by-token (each delta extends the open artifact).
+func BenchmarkD4_X1ArtWholeStreaming(b *testing.B) {
+	a := &App{}
+	base := "Here is the interactive dashboard:\n\n```artifact:html:Dashboard\n" +
+		strings.Repeat("<div>row payload content for streaming benchmark</div>\n", 320)
+	cur := base
+	m := &api.Message{
+		ID: "art-stream-1",
+		Message: api.UIMessage{
+			ID:   "art-stream-1",
+			Role: "assistant",
+			Parts: []api.Part{
+				{Type: "text", Text: cur, State: "streaming"},
+			},
+		},
+	}
+	// Prime initial parse
+	arts, _, _, stream, ok := a.x1ArtWhole(m, 0, true)
+	if !ok || !stream || len(arts) != 1 {
+		b.Fatalf("expected streaming artifact, got ok=%v stream=%v len=%d", ok, stream, len(arts))
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		cur += " token"
+		m.Message.Parts[0].Text = cur
+		arts, _, _, _, ok := a.x1ArtWhole(m, 0, true)
+		if !ok || len(arts) != 1 {
+			b.Fatal("streaming artifact lost")
+		}
+		// Keep size bounded so benchmark stays steady-state around 20 KB
+		if len(cur) > len(base)+4096 {
+			cur = base
+			delete(x1ArtCaches[a], m.ID)
+			m.Message.Parts[0].Text = cur
+			a.x1ArtWhole(m, 0, true)
+		}
+	}
+}
+
+// BenchmarkD5_SbProjBuild measures rebuilding the grouped project sidebar for
+// 400 threads across 20 workspaces when current thread changes.
+func BenchmarkD5_SbProjBuild(b *testing.B) {
+	a := &App{}
+	wsList := make([]api.Workspace, 20)
+	for i := range wsList {
+		id := fmt.Sprintf("ws-%02d", i)
+		wsList[i] = api.Workspace{ID: id, Name: fmt.Sprintf("Project %02d", i), Path: "/tmp/" + id}
+	}
+	a.sb.workspaces = wsList
+	a.threads = make([]api.Thread, 400)
+	metaNoChrono := json.RawMessage(`{"model":"claude-sonnet-4","provider":"anthropic","tokens":1234}`)
+	ts := "2026-04-15T12:00:00Z"
+	for i := range a.threads {
+		wsID := wsList[i%len(wsList)].ID
+		a.threads[i] = api.Thread{
+			ID:          fmt.Sprintf("thr-%04d", i),
+			Title:       fmt.Sprintf("Thread %d", i),
+			WorkspaceID: &wsID,
+			UpdatedAt:   ts,
+			Metadata:    metaNoChrono,
+		}
+	}
+	a.sb.projRevealed = map[string]bool{}
+	a.sb.projCollapsed = map[string]bool{}
+	for _, ws := range wsList {
+		a.sb.projRevealed[ws.ID] = true
+	}
+
+	k := 0
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		k++
+		a.current = a.threads[k%len(a.threads)].ID
+		a.sbProjBuild()
+		if len(a.sb.projItems) == 0 {
+			b.Fatal("empty projItems")
+		}
+	}
+}

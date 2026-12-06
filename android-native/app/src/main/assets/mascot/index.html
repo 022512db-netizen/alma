@@ -393,7 +393,9 @@ const seed = document.createElement('canvas'); seed.width = seed.height = S;
 const sx = seed.getContext('2d', { willReadFrequently: true });
 sx.drawImage(base, 0, 0);
 const artTex = tex(0, sx.getImageData(0, 0, S, S), true);
-const U = n => gl.getUniformLocation(prog, n);
+let artMip = true;
+const uLoc = Object.create(null);
+const U = n => (n in uLoc ? uLoc[n] : (uLoc[n] = gl.getUniformLocation(prog, n)));
 gl.uniform1i(U('uArt'), 0); gl.uniform1i(U('uRig'), 1);
 gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
@@ -403,6 +405,13 @@ function resize() {
   canvas.width = Math.round(r.width * d); canvas.height = Math.round(r.height * d);
   Object.assign(fx.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
   fx.width = canvas.width; fx.height = canvas.height;
+  const needMip = canvas.width > 0 && canvas.width < S * 0.7;
+  if (needMip !== artMip) {
+    artMip = needMip;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, artTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, artMip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    if (artMip) gl.generateMipmap(gl.TEXTURE_2D);
+  }
 }
 addEventListener('resize', () => { resize(); wake(0.4); }); resize();
 
@@ -803,7 +812,7 @@ function frame() {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     const img = cx.getImageData(r.x, r.y, r.w, r.h);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x, r.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    if (artMip) gl.generateMipmap(gl.TEXTURE_2D);
   }
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);

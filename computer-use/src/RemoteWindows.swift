@@ -2,6 +2,8 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Single windows for the phone's remote control (`/ws/screen?window=`).
 ///
@@ -101,14 +103,23 @@ enum RemoteWindows {
         return rep.representation(using: .png, properties: [:])?.base64EncodedString()
     }
 
-    /// A small snapshot of the window for the picker, base64 JPEG.
+    private typealias WindowListCreateImageFn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    private static let cachedWindowListCreateImage: WindowListCreateImageFn? = {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        return unsafeBitCast(sym, to: WindowListCreateImageFn.self)
+    }()
+
+    /// A small snapshot of the window for the picker, base64 JPEG (thread-safe via ImageIO).
     static func thumbnail(_ id: CGWindowID, maxWidth: Int) -> (data: String, width: Int, height: Int)? {
         guard let image = windowImage(id, best: false) else { return nil }
         let scaled = scale(image, maxWidth: maxWidth)
-        guard let data = NSBitmapImageRep(cgImage: scaled).representation(using: .jpeg, properties: [.compressionFactor: 0.6]) else {
+        let buf = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(buf as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
             return nil
         }
-        return (data.base64EncodedString(), scaled.width, scaled.height)
+        CGImageDestinationAddImage(dest, scaled, [kCGImageDestinationLossyCompressionQuality: 0.6] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return ((buf as Data).base64EncodedString(), scaled.width, scaled.height)
     }
 
     // MARK: - Capture
@@ -126,14 +137,13 @@ enum RemoteWindows {
     }
 
     private static func windowImage(_ id: CGWindowID, best: Bool) -> CGImage? {
-        // Looked up at run time like LockScreen's display capture: the SDK
+        // Looked up once at run time like LockScreen's display capture: the SDK
         // marks it obsoleted, the system still ships it, and it returns in
         // microseconds where ScreenCaptureKit waits for the next frame.
-        typealias Fn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        guard let fn = cachedWindowListCreateImage else { return nil }
         let opts: CGWindowImageOption = best ? [.boundsIgnoreFraming, .bestResolution] : [.boundsIgnoreFraming, .nominalResolution]
         guard
-            let image = unsafeBitCast(sym, to: Fn.self)(.null, CGWindowListOption.optionIncludingWindow.rawValue, id, opts.rawValue)?
+            let image = fn(.null, CGWindowListOption.optionIncludingWindow.rawValue, id, opts.rawValue)?
                 .takeRetainedValue(),
             image.width > 1, image.height > 1
         else { return nil }

@@ -278,6 +278,105 @@ object MarkdownSplitter {
         if (notes.isNotEmpty()) add(MdKind.Footnotes, notes)
         return blocks
     }
+
+    /**
+     * Incremental streaming split: caches the finalized prefix of top-level
+     * blocks (leaving the last 2 blocks unfrozen so list continuations and
+     * open fences stay exact) and only re-splits the small tail when a new
+     * delta appends to the same reply without footnotes or reference links.
+     */
+    private class StreamState(
+        val prefix: String,
+        val safeBlocks: List<MarkdownBlock>,
+    )
+
+    @Volatile
+    private var lastStream: StreamState? = null
+
+    fun splitStreaming(raw: String): List<MarkdownBlock> {
+        if (raw.length < 512 || raw.indexOf('\r') >= 0 || raw.contains("[^") || raw.contains("]:")) {
+            lastStream = null
+            return split(raw)
+        }
+        val prev = lastStream
+        if (prev != null && raw.length >= prev.prefix.length && raw.startsWith(prev.prefix)) {
+            val tail = raw.substring(prev.prefix.length)
+            val tailBlocks = split(tail)
+            val offset = prev.safeBlocks.size
+            val merged = ArrayList<MarkdownBlock>(offset + tailBlocks.size)
+            merged.addAll(prev.safeBlocks)
+            for (b in tailBlocks) merged.add(MarkdownBlock(offset + b.id, b.text, b.kind))
+            // Advance frozen boundary once the tail accumulates >= 4 blocks
+            if (tailBlocks.size >= 4) {
+                val cut = findSafeCutOffset(raw, prev.prefix.length)
+                if (cut > prev.prefix.length) {
+                    val frozen = split(raw.substring(0, cut))
+                    lastStream = StreamState(raw.substring(0, cut), frozen)
+                }
+            }
+            return merged
+        }
+        val full = split(raw)
+        val cut = findSafeCutOffset(raw, 0)
+        if (cut > 0) {
+            lastStream = StreamState(raw.substring(0, cut), split(raw.substring(0, cut)))
+        } else {
+            lastStream = null
+        }
+        return full
+    }
+
+    /** Find the byte offset right after a top-level blank line with at least 2
+     *  blocks remaining after it, outside any fence/math/details block. */
+    private fun findSafeCutOffset(text: String, from: Int): Int {
+        var mode: Mode = Mode.Prose
+        var pos = from
+        val cuts = ArrayList<Int>()
+        val n = text.length
+        while (pos < n) {
+            val nl = text.indexOf('\n', pos)
+            val end = if (nl < 0) n else nl
+            val line = text.substring(pos, end)
+            val trimmed = line.trimStart(' ')
+            when (val m = mode) {
+                is Mode.Fence -> {
+                    if (trimmed.startsWith(m.marker) && trimmed.length >= 3 && trimmed.drop(3).all { it == ' ' || it == '`' || it == '~' }) {
+                        mode = Mode.Prose
+                    }
+                }
+                is Mode.Math -> {
+                    if (trimmed.trim().endsWith(m.close)) mode = Mode.Prose
+                }
+                is Mode.Details -> {
+                    val d = m.depth + detailsTag.findAll(line).sumOf { if (it.value.startsWith("</")) -1 else 1 }.toInt()
+                    mode = if (d <= 0) Mode.Prose else Mode.Details(d)
+                }
+                Mode.Prose -> {
+                    val bare = trimmed.trim { it == ' ' || it == '\t' }
+                    when {
+                        trimmed.startsWith("```") || trimmed.startsWith("~~~") -> mode = Mode.Fence(trimmed.take(3))
+                        bare.startsWith("$$") || bare.startsWith("\\[") -> {
+                            val close = if (bare.startsWith("$$")) "$$" else "\\]"
+                            if (!(bare.length >= 4 && bare.substring(2).endsWith(close))) mode = Mode.Math(close)
+                        }
+                        trimmed.lowercase().startsWith("<details") -> {
+                            val d = detailsTag.findAll(line).sumOf { if (it.value.startsWith("</")) -1 else 1 }.toInt()
+                            if (d > 0) mode = Mode.Details(d)
+                        }
+                        bare.isEmpty() && nl >= 0 -> {
+                            // Only cut before a non-indented top-level line so list continuations stay intact
+                            val nextStart = nl + 1
+                            if (nextStart < n && text[nextStart] != ' ' && text[nextStart] != '\t' && text[nextStart] != '\n') {
+                                cuts.add(nextStart)
+                            }
+                        }
+                    }
+                }
+            }
+            pos = if (nl < 0) n else nl + 1
+        }
+        return if (cuts.size >= 3) cuts[cuts.size - 3] else 0
+    }
 }
 
 /**
@@ -380,7 +479,7 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
     // A finished reply's split and parses outlive its row (a long chat's rows
     // are dropped and rebuilt as they scroll); a streaming one changes on
     // every delta and is only remembered.
-    val blocks = if (streaming) remember(text) { MarkdownSplitter.split(text) } else MdCache.blocks(text)
+    val blocks = if (streaming) remember(text) { MarkdownSplitter.splitStreaming(text) } else MdCache.blocks(text)
     // MarkdownUI draws with its own default `.primary` (UIKit label: pure black /
     // white), not the app's foregroundStyle — measured (0,0,0) light, (255,255,255) dark.
     CompositionLocalProvider(LocalContentColor provides Sys.label) {
