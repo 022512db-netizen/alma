@@ -14,7 +14,7 @@ import (
 func TestSidebarWorkingFold(t *testing.T) {
 	defer func() { inbox = inboxState{} }()
 	defer func(w func(*App, string) (int, int)) { sbWaitingCounts = w }(sbWaitingCounts)
-	inbox = inboxState{}
+	inbox = inboxState{read: true} // closed, as these cases start
 	a, _ := liveApp()
 	now := time.Now().UTC().Format(time.RFC3339)
 	a.threads = append(a.threads,
@@ -74,7 +74,7 @@ func TestSidebarWorkingFold(t *testing.T) {
 // any other thread brought them back (tangcuyu, Linux, compact sidebar).
 func TestSidebarWorkingCountsOpenThread(t *testing.T) {
 	defer func() { inbox = inboxState{} }()
-	inbox = inboxState{}
+	inbox = inboxState{read: true} // closed, as these cases start
 	a, _ := liveApp()
 	now := time.Now().UTC().Format(time.RFC3339)
 	a.threads = append(a.threads, api.Thread{ID: "def", Title: "Default chat", UpdatedAt: now})
@@ -123,7 +123,7 @@ func TestSidebarWorkingCountsOpenThread(t *testing.T) {
 // place of the end buttons for a generating thread.
 func TestSidebarOpenRunningRowKeepsSpinner(t *testing.T) {
 	defer func() { inbox = inboxState{} }()
-	inbox = inboxState{}
+	inbox = inboxState{read: true} // closed, as these cases start
 	a, _ := liveApp()
 	now := time.Now().UTC().Format(time.RFC3339)
 	a.threads = append(a.threads, api.Thread{ID: "def", Title: "Default chat", UpdatedAt: now})
@@ -222,7 +222,7 @@ func TestSidebarOpenRunningRowKeepsSpinner(t *testing.T) {
 // open with the group closed keeps it in the list.
 func TestSidebarWorkingCloseFoldsOpenThread(t *testing.T) {
 	defer func() { inbox = inboxState{} }()
-	inbox = inboxState{}
+	inbox = inboxState{read: true} // closed, as these cases start
 	a, _ := liveApp()
 	now := time.Now().UTC().Format(time.RFC3339)
 	a.threads = append(a.threads, api.Thread{ID: "def", Title: "Default chat", UpdatedAt: now})
@@ -280,5 +280,43 @@ func TestSidebarWorkingCloseFoldsOpenThread(t *testing.T) {
 	}
 	if inbox.shut != "" {
 		t.Fatal("the hand fold outlived the run")
+	}
+}
+
+// Working starts expanded, so a run in the background is in sight; closing
+// it by hand is remembered (Discord: Alex, "进行中默认自动打开").
+func TestSidebarWorkingOpenByDefault(t *testing.T) {
+	defer func() { inbox = inboxState{} }()
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+	inbox = inboxState{}
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "bg", Title: "Background refactor", UpdatedAt: now})
+	a.generating["bg"] = true
+	a.sidebarShown = true
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1200, 800)
+	for i := 0; i < 3; i++ {
+		tt.Frame()
+	}
+	if !tt.HasText("Background refactor") {
+		t.Fatal("Working starts closed: the running thread is out of sight")
+	}
+	hdr, ok := tt.Find("Working")
+	if !ok {
+		t.Fatal("no Working group")
+	}
+	tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
+	tt.Frame()
+	var v string
+	if artPrefGet(inboxOpenPref, &v); v != "0" {
+		t.Fatalf("closing Working isn't remembered: %q", v)
+	}
+	inbox = inboxState{}
+	for i := 0; i < 3; i++ {
+		tt.Frame()
+	}
+	if inbox.open || tt.HasText("Background refactor") {
+		t.Fatal("Working reopened after being closed by hand")
 	}
 }

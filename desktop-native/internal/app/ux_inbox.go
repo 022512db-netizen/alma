@@ -11,7 +11,7 @@ import (
 
 // The time-sorted sidebar is an inbox, after T3Code's: a thread an agent
 // is working on in the background folds into a Working group at the top,
-// closed by default, so a fleet of agents moving through their steps
+// so a fleet of agents moving through their steps
 // doesn't keep reshuffling the list under the user. A thread leaves the
 // group when it needs the user: its run ends (it is back at the top of the
 // list, unread), or it asks for an approval or an answer, or it failed.
@@ -30,11 +30,18 @@ import (
 // and the list, so closing seemed to do nothing and the running thread
 // stayed in sight (tangcuyu, Linux). A thread that starts running while
 // open, with the group closed, still stays in the list.
+//
+// The group starts expanded, so what is running is in sight (Discord:
+// Alex, "进行中默认自动打开"); closing it is remembered (inboxOpenPref).
 
 const inboxHold = 2 * time.Second
 
+// inboxOpenPref remembers the Working group closed ("0") or open.
+const inboxOpenPref = "alma.sidebar.workingOpen"
+
 type inboxState struct {
 	open   bool                 // the group shown expanded
+	read   bool                 // open was read from inboxOpenPref
 	extra  int                  // the open thread, working but shown in the list
 	shut   string               // the open thread, folded with the group by hand
 	held   map[string]time.Time // stopped working, folded until then
@@ -78,6 +85,12 @@ func (a *App) inboxWorking(id string, now time.Time) bool {
 // inboxSplit parts the rows into the Working group and the rest.
 func (a *App) inboxSplit(rows []int) (work, rest []int) {
 	st := &inbox
+	if !st.read {
+		st.read = true
+		var v string
+		artPrefGet(inboxOpenPref, &v)
+		st.open = v != "0"
+	}
 	if st.held == nil {
 		st.held, st.folded = map[string]time.Time{}, map[string]bool{}
 	}
@@ -156,6 +169,11 @@ func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
 	if b.Clicked() {
 		inbox.open = !inbox.open
 		inbox.shut = ""
+		v := "0"
+		if inbox.open {
+			v = "1"
+		}
+		artPrefSet(inboxOpenPref, v)
 		if !inbox.open && a.inboxWorking(a.current, time.Now()) {
 			inbox.shut = a.current
 		}
