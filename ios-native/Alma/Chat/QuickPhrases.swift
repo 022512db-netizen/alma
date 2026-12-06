@@ -73,6 +73,10 @@ struct PhraseSendButton<Label: View>: View {
     @State private var open = false
     @State private var selected: Int?
     @State private var pressed = false
+    /// How far the button's right edge is from the window's left: a phrase
+    /// longer than that room is cut short rather than run off the screen
+    /// (Discord: Been).
+    @State private var reach: CGFloat = 320
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shown: [String] { Array(phrases.prefix(QuickPhrases.limit)) }
@@ -82,6 +86,7 @@ struct PhraseSendButton<Label: View>: View {
             .scaleEffect(pressed && !open ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: pressed)
             .contentShape(Circle())
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { reach = $0 }
             .gesture(press)
             .onChange(of: pressing) { _, down in
                 guard !down else { return }
@@ -122,7 +127,7 @@ struct PhraseSendButton<Label: View>: View {
         return VStack(alignment: .trailing, spacing: 0) {
             ForEach(Array(shown.enumerated().reversed()), id: \.offset) { i, p in
                 if open {
-                    PhraseChip(text: p, lit: selected == i)
+                    PhraseChip(text: p, lit: selected == i, maxWidth: chipWidth)
                         .frame(height: QuickPhrases.rowHeight)
                         .offset(x: QuickPhrases.bowOffset(i, count: n))
                         .transition(reduceMotion
@@ -134,9 +139,14 @@ struct PhraseSendButton<Label: View>: View {
                 }
             }
         }
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: chipWidth + QuickPhrases.bow, alignment: .trailing)
         .animation(.easeOut(duration: 0.1), value: selected)
     }
+
+    /// The widest a phrase may be: the room left of the button's right edge,
+    /// less the bow and a margin at the window's edge.
+    private var chipWidth: CGFloat { max(120, reach - QuickPhrases.bow - 16) }
 
     private var press: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -187,12 +197,14 @@ struct PhraseSendButton<Label: View>: View {
 private struct PhraseChip: View {
     let text: String
     let lit: Bool
+    var maxWidth: CGFloat = .infinity
 
     var body: some View {
         Text(text)
             .font(.callout.weight(lit ? .semibold : .regular))
             .foregroundStyle(lit ? Theme.Personal.onPrimary : Theme.Personal.ink)
             .lineLimit(1)
+            .truncationMode(.tail)
             .padding(.horizontal, 14)
             .frame(height: 36)
             .background {
@@ -206,7 +218,8 @@ private struct PhraseChip: View {
                 }
             }
             .scaleEffect(lit ? 1.06 : 1, anchor: .trailing)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: maxWidth, alignment: .trailing)
     }
 }
 

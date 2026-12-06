@@ -159,6 +159,7 @@ struct ChatView: View {
             Button {
                 Haptics.selection()
                 if n == 1, let only = ids.first {
+                    app.markReplySeen(only)
                     app.open(threadId: only)
                 } else {
                     dismiss()
@@ -1512,6 +1513,11 @@ struct ChatView: View {
         .onChange(of: ObjectIdentifier(model)) { _, _ in
             lease.bind(model, app: app)
             app.attach(model)
+            // The page kept, another chat in it (the New Replies dot beside
+            // Back opens its one chat in place): that chat is the one being
+            // read now. Left as the one before, its reply stayed under New
+            // Replies after it was read (Discord: Been).
+            app.visibleThread = model
         }
         .task {
             #if DEBUG

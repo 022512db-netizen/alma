@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
@@ -221,8 +223,11 @@ fun PhraseSendButton(
 private fun PhraseArc(phrases: List<String>, selected: Int?, open: Boolean) {
     val reduce = LocalReduceMotion.current
     val n = phrases.size
-    // Room on the left for the bow, inside the popup's window.
-    Column(Modifier.padding(start = (QuickPhrases.BOW + 8).dp), horizontalAlignment = Alignment.End) {
+    // Room on the left for the bow, inside the popup's window; a phrase
+    // longer than the screen leaves room for is cut short with an ellipsis
+    // rather than run off its left edge (Discord: Been).
+    val room = LocalConfiguration.current.screenWidthDp.dp - 32.dp
+    Column(Modifier.widthIn(max = room).padding(start = (QuickPhrases.BOW + 8).dp), horizontalAlignment = Alignment.End) {
         for (i in phrases.indices.reversed()) {
             Box(Modifier.height(QuickPhrases.ROW_HEIGHT.dp), contentAlignment = Alignment.CenterEnd) {
                 var shownNow by remember { mutableStateOf(false) }
