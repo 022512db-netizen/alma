@@ -21,6 +21,7 @@ import me.yetone.alma.networking.ApiError
 import me.yetone.alma.networking.ThreadEvent
 import me.yetone.alma.networking.ThreadSocket
 import me.yetone.alma.relay.RelayError
+import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
 import java.io.IOException
@@ -894,12 +895,31 @@ class ThreadModel private constructor(
 
     /** A new chat from this one up to [messageId], opened over this one so
      *  Back returns here, as desktop's Branch does (Discord: Taichi94). */
-    suspend fun branch(messageId: String) {
+    /** Runs on the app's scope, not the row's: a row scrolled away or
+     *  recomposed cancelled it after the server had made the chat, so
+     *  nothing opened and a second tap made a second copy. One at a time
+     *  (Discord: Taichi94). */
+    fun branch(messageId: String) {
+        if (branching) return
         val api = liveApi ?: return
-        runCatching { api.branchThread(threadId, messageId) }
-            .onSuccess { app.open(it.id, push = true) }
-            .onFailure { lastError = it.message }
+        branching = true
+        app.scope.launch {
+            try {
+                val t = api.branchThread(threadId, messageId)
+                Haptics.impact(Haptics.Impact.Light)
+                app.open(t.id, push = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                lastError = e.message
+            } finally {
+                branching = false
+            }
+        }
     }
+
+    /** A Branch on its way: the menu's item waits for it. */
+    var branching by mutableStateOf(false); private set
 
     suspend fun retryAfterUser(id: String) {
         val i = messages.indexOfFirst { it.id == id }

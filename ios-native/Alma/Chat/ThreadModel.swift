@@ -935,8 +935,14 @@ final class ThreadModel {
 
     /// A new chat from this one up to `messageId`, opened over this one so
     /// Back returns here, as desktop's Branch does (Discord: Taichi94).
+    /// A Branch on its way: a second tap waits for it instead of making a
+    /// second copy (Discord: Taichi94).
+    private(set) var branching = false
+
     func branch(at messageId: String) async {
-        guard let api else { return }
+        guard let api, !branching else { return }
+        branching = true
+        defer { branching = false }
         do {
             let t = try await api.branchThread(threadId, at: messageId)
             Haptics.impact(.light)

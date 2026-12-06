@@ -414,9 +414,9 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 Haptics.impact(Haptics.Impact.Light)
                 scope.launch { thread.retryAfterUser(message.id) }
             })
-            add(MenuItem("Branch", "arrow.triangle.branch") {
-                Haptics.impact(Haptics.Impact.Light)
-                scope.launch { thread.branch(message.id) }
+            add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
+                Haptics.selection()
+                thread.branch(message.id)
             })
             add(MenuItem.Divider)
         }
@@ -1095,9 +1095,9 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 Haptics.impact(Haptics.Impact.Light)
                 scope.launch { thread.retry(message.id) }
             })
-            if (!message.isOptimistic) add(MenuItem("Branch", "arrow.triangle.branch") {
-                Haptics.impact(Haptics.Impact.Light)
-                scope.launch { thread.branch(message.id) }
+            if (!message.isOptimistic) add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
+                Haptics.selection()
+                thread.branch(message.id)
             })
             if (!workOnly) add(MenuItem.Divider)
         }

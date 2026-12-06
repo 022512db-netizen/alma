@@ -1364,7 +1364,8 @@ struct BranchMenuItem: View {
         if !message.isOptimistic {
             Button {
                 Task { await thread.branch(at: message.id) }
-            } label: { Label("Branch", systemImage: "arrow.triangle.branch") }
+            } label: { Label(thread.branching ? "Branching…" : "Branch", systemImage: "arrow.triangle.branch") }
+            .disabled(thread.branching)
         }
     }
 }
