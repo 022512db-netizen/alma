@@ -284,10 +284,19 @@ fun ThreadsView(app: AppModel) {
     }
 
     // The list went off screen (a chat pushed over it on a phone, the agents
-    // list in its place): every card folds back to the recent five.
+    // list in its place): back within a minute the cards stay as they were;
+    // later, every card folds back to the recent five.
     val listCovered = if (personalHome) path.ids.firstOrNull() != me.yetone.alma.personal.PersonalRoute.THREADS || path.ids.size > 1
         else path.ids.isNotEmpty() && (!wide || path.ids.first() == AgentRoute.HOME)
-    LaunchedEffect(listCovered) { if (listCovered && revealed.isNotEmpty()) revealed = emptySet() }
+    var revealCoveredAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(listCovered) {
+        if (listCovered) {
+            if (revealCoveredAt == null) revealCoveredAt = System.currentTimeMillis()
+        } else {
+            if (!ThreadGrouping.keepsRevealed(revealCoveredAt) && revealed.isNotEmpty()) revealed = emptySet()
+            revealCoveredAt = null
+        }
+    }
     fun toggleRevealed(id: String) {
         Haptics.selection()
         revealed = if (id in revealed) revealed - id else revealed + id

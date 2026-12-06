@@ -93,6 +93,14 @@ object ThreadGrouping {
      *  desktop sidebar does (PROJECT_RECENT_THREAD_LIMIT in ProjectSidebar). */
     const val RECENT_LIMIT = 5
 
+    /** How long a card shown in full stays so while a chat covers the
+     *  list: back within it, the card is still open where you left it
+     *  (Discord: Been); away longer, it folds back to the recent five. */
+    const val REVEAL_HOLD_MS = 60_000L
+
+    fun keepsRevealed(coveredAt: Long?, now: Long = System.currentTimeMillis()): Boolean =
+        coveredAt == null || now - coveredAt <= REVEAL_HOLD_MS
+
     /** The chats a group card lists, and how many "Show all" would add.
      *  Folded, the first [RECENT_LIMIT] show, plus the open chat when it sits
      *  further down, so the page beside the list keeps its row. `hidden` is

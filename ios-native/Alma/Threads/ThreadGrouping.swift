@@ -87,6 +87,16 @@ enum ThreadGrouping {
     /// desktop sidebar does (PROJECT_RECENT_THREAD_LIMIT in ProjectSidebar).
     static let recentLimit = 5
 
+    /// How long a card shown in full stays so while a chat covers the
+    /// list: back within it, the card is still open where you left it
+    /// (Discord: Been); away longer, it folds back to the recent five.
+    static let revealHold: TimeInterval = 60
+
+    static func keepsRevealed(coveredAt: Date?, now: Date = Date()) -> Bool {
+        guard let coveredAt else { return true }
+        return now.timeIntervalSince(coveredAt) <= revealHold
+    }
+
     /// The chats a group card lists, and how many "Show all" would add.
     /// Folded, the first `recentLimit` show, plus the open chat when it sits
     /// further down, so the page beside the list keeps its row. `hidden` is

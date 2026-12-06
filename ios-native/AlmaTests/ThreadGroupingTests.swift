@@ -108,4 +108,13 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertEqual(ProjectChatFilter.decode(#"{"x":2,"y":0}"#), ["x": .waiting])
         XCTAssertEqual(ProjectChatFilter.encode([:]), "")
     }
+
+    /// A card shown in full stays so when you come back from a chat within
+    /// a minute; later it folds back (Discord: Been).
+    func testRevealHold() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        XCTAssertTrue(ThreadGrouping.keepsRevealed(coveredAt: nil, now: t0))
+        XCTAssertTrue(ThreadGrouping.keepsRevealed(coveredAt: t0, now: t0.addingTimeInterval(45)))
+        XCTAssertFalse(ThreadGrouping.keepsRevealed(coveredAt: t0, now: t0.addingTimeInterval(61)))
+    }
 }

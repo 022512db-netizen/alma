@@ -201,6 +201,7 @@ struct ThreadsView: View {
     /// Only for this look at the card: collapsing the project, or leaving
     /// the list, folds it back to the recent five.
     @State private var revealed: Set<String> = []
+    @State private var revealCoveredAt: Date?
     /// Pull-to-refresh, by hand: the system control would sit above the
     /// title, but the list is what is reloading, so the spinner belongs at
     /// the top of the list, and only the list moves under the fixed
@@ -436,9 +437,15 @@ struct ThreadsView: View {
     }
 
     /// The list went off screen (a chat pushed over it on a phone, the
-    /// agents list in its place): every card folds back to the recent five.
+    /// agents list in its place): back within a minute the cards stay as
+    /// they were; later, every card folds back to the recent five.
     private func forgetRevealed() {
-        if !revealed.isEmpty { revealed = [] }
+        if revealCoveredAt == nil { revealCoveredAt = Date() }
+    }
+
+    private func listUncovered() {
+        if !ThreadGrouping.keepsRevealed(coveredAt: revealCoveredAt), !revealed.isEmpty { revealed = [] }
+        revealCoveredAt = nil
     }
 
     private func toggleRevealed(_ id: String) {
@@ -965,9 +972,12 @@ struct ThreadsView: View {
         }
         .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
         .onDisappear { forgetRevealed() }
+        .onAppear { if path.isEmpty || usesSplit { listUncovered() } }
         // On a phone an open page covers the list, whether or not the root
         // of the stack hears about it.
-        .onChange(of: path.isEmpty) { _, empty in if !empty, !usesSplit { forgetRevealed() } }
+        .onChange(of: path.isEmpty) { _, empty in
+            if !empty, !usesSplit { forgetRevealed() } else if empty { listUncovered() }
+        }
         .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar && !sidebarLike, focusRequest: searchFocus))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
