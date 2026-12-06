@@ -156,8 +156,21 @@ struct ChatView: View {
     /// The title capsule is a leading bar item on a phone (see the toolbar).
     private var titleOnLeading: Bool { sizeClass == .compact }
     @ViewBuilder private var placedTitle: some View {
-        if titleOnLeading { titleButton.fixedSize(horizontal: true, vertical: false) } else { titleButton }
+        if titleOnLeading {
+            // Still a leading item (it travels with the back button), but
+            // drawn in the middle of the bar: moved from where its slot
+            // starts by what centres it (Discord: Alex, "标题要居中显示").
+            titleButton.fixedSize(horizontal: true, vertical: false)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+                // An offset, not padding: the bar gives a leading item no
+                // more width than its own, and a wider one is dropped. Read
+                // the slot outside the offset, or it moves what it measures.
+                .offset(x: titleSlotX > 0 ? max(0, (paneWidth - titleWidth) / 2 - titleSlotX) : 0)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { titleSlotX = $0 }
+        } else { titleButton }
     }
+    @State private var titleWidth: CGFloat = 0
+    @State private var titleSlotX: CGFloat = 0
     @ViewBuilder private var backReplies: some View {
         let ids = otherUnseenReplyIDs
         let n = ids.count
@@ -190,7 +203,7 @@ struct ChatView: View {
         TitleCapsule(title: ChatThread.displayTitle(model.title),
                      maxWidth: headerInPage ? inPageTitleRoom
                         : Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons)
-                        - (titleOnLeading && otherUnseenReplies > 0 ? Self.repliesWidth : 0),
+                        - (titleOnLeading && otherUnseenReplies > 0 ? Self.repliesWidth * 2 : 0),
                      marquee: true) {
             EmptyView()
         }
@@ -1423,8 +1436,8 @@ struct ChatView: View {
                 // so the capsule left the back button behind and ran under the
                 // trailing glass (Discord: Been, "< 键貌似被分离出来了"). As a
                 // leading item the back button, capsule and trailing glass go
-                // together. Drawn where it was: the principal already sat flush
-                // against the back button. A leading item is offered next to no
+                // together, and the capsule is inset to the bar's middle
+                // (placedTitle). A leading item is offered next to no
                 // width, so the capsule takes its own (still capped by the
                 // room), and an empty principal keeps the bar from drawing the
                 // navigation title as text there.
