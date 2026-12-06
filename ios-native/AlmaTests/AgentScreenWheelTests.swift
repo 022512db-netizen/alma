@@ -30,4 +30,21 @@ final class AgentScreenWheelTests: XCTestCase {
         XCTAssertEqual(AgentScreenFeed.wheelReport(up: false, turns: 1, col: 0, row: 0), "\u{1B}[<65;1;1M")
         XCTAssertEqual(AgentScreenFeed.wheelReport(up: true, turns: 0, col: 1, row: 1), "")
     }
+
+    /// A full-screen program is drawn at the phone's grid, never larger than
+    /// the pane was; the keyboard only takes rows (X: @abbottcn, Orz_C on X).
+    func testFullScreenProgramIsAskedForThePhonesGrid() {
+        let want = AgentScreenFeed.wanted(own: (160, 48), keyboardRows: nil, phone: (46, 40))
+        XCTAssertEqual(want?.cols, 46)
+        XCTAssertEqual(want?.rows, 40)
+        let typing = AgentScreenFeed.wanted(own: (160, 48), keyboardRows: 18, phone: (46, 40))
+        XCTAssertEqual(typing?.cols, 46)
+        XCTAssertEqual(typing?.rows, 18, "the rows above the keyboard")
+        let keyboardOnly = AgentScreenFeed.wanted(own: (160, 48), keyboardRows: 18, phone: nil)
+        XCTAssertEqual(keyboardOnly?.cols, 160, "a program that isn't full-screen keeps its width")
+        XCTAssertEqual(keyboardOnly?.rows, 18)
+        let wide = AgentScreenFeed.wanted(own: (80, 24), keyboardRows: nil, phone: (120, 60))
+        XCTAssertNil(wide, "never grows a pane: an iPad wider than it asks nothing")
+        XCTAssertEqual(AgentScreenFeed.wanted(own: (160, 48), keyboardRows: nil, phone: (4, 1))?.cols, 12, "a floor for a big pinch")
+    }
 }

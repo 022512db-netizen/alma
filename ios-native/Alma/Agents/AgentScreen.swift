@@ -1170,7 +1170,7 @@ final class AgentScreenFeed {
     private var linesAbove: Double?
     /// What the screen's reads say: the program has the alternate screen,
     /// and asked for the mouse in SGR reports (herdr-core says both).
-    private var alt = false
+    private(set) var alt = false
     private var sgrMouse = false
     /// Agents that draw full-screen and take the wheel. A program that
     /// doesn't ask for the mouse would get the turns as typed text, so it
@@ -1297,12 +1297,16 @@ final class AgentScreenFeed {
     /// Whether the socket has spoken yet; read by its watchdog.
     @MainActor private final class Heard { var value = false }
 
-    /// The rows above the keyboard, asked of the Mac while it is up: the
-    /// pane is that tall while the phone types, so an agent draws its lists
-    /// (omp's /model) where the phone can see them, and it gets its own
-    /// size back when the keyboard goes (Orz_C on X). Nil: nothing asked.
+    /// The size asked of the Mac, nil when nothing is. While the keyboard is
+    /// up the pane is as tall as the rows above it, so an agent draws its
+    /// lists (omp's /model) where the phone can see them (Orz_C on X). A
+    /// full-screen program (OpenCode, Grok Build) is laid out for the phone
+    /// as well, at its columns and rows, since wrapping a drawn screen again
+    /// can only tear it (X: @abbottcn). The pane gets its own size back when
+    /// neither holds, or the phone leaves.
     @ObservationIgnored private var asked: (cols: Int, rows: Int)?
-    /// The pane's rows before the phone asked: it is never asked to grow.
+    /// The pane's size before the phone asked: it is never asked to grow.
+    @ObservationIgnored private var ownCols: Int?
     @ObservationIgnored private var ownRows: Int?
     /// The screen socket while it is open, to ask on.
     @ObservationIgnored private var live: (any BackendSocket)?
@@ -1312,21 +1316,36 @@ final class AgentScreenFeed {
         return m.text
     }
 
-    /// The keyboard is up with `rows` of the screen above it, or down (nil).
-    func askRows(_ rows: Int?) async {
+    /// What the pane is asked to be: `keyboardRows` of the screen are above
+    /// the keyboard (nil with it away), and `phone` is the grid the screen
+    /// has room for when the program's own layout should fit it (nil
+    /// otherwise). Never wider or taller than the pane was.
+    nonisolated static func wanted(own: (cols: Int, rows: Int), keyboardRows: Int?, phone: (cols: Int, rows: Int)?) -> (cols: Int, rows: Int)? {
+        var c = own.cols
+        var r = own.rows
+        if let phone {
+            c = min(c, max(12, phone.cols))
+            r = min(r, max(2, phone.rows))
+        }
+        if let keyboardRows { r = min(r, max(2, keyboardRows)) }
+        return c == own.cols && r == own.rows ? nil : (c, r)
+    }
+
+    /// Asks the Mac for the size `wanted` gives, or gives the pane its own back.
+    func askSize(keyboardRows: Int?, phone: (cols: Int, rows: Int)?) async {
         var want: (cols: Int, rows: Int)?
-        if let rows {
-            guard let c = cols, let own = ownRows ?? self.rows else { return }
-            want = rows >= own ? nil : (c, max(2, rows))
+        if keyboardRows != nil || phone != nil {
+            guard let c = ownCols ?? cols, let r = ownRows ?? rows else { return }
+            want = Self.wanted(own: (c, r), keyboardRows: keyboardRows, phone: phone)
         }
         if want?.cols == asked?.cols, want?.rows == asked?.rows { return }
         let had = asked
         asked = want
         if let want {
-            if had == nil { ownRows = self.rows }
+            if had == nil { (ownCols, ownRows) = (cols, rows) }
             try? await live?.send(text: Self.sizeMessage(want))
         } else {
-            ownRows = nil
+            (ownCols, ownRows) = (nil, nil)
             if had != nil { try? await live?.send(text: #"{"type":"release"}"#) }
         }
     }
@@ -1769,13 +1788,14 @@ struct AgentScreenView: View {
         .task(id: pane.id) { await feed.run(agents, paneID: pane.id) }
         .task(id: pane.id) { await feed.watchWheel(agents, paneID: pane.id) }
         // While typing, the pane is as tall as the rows above the keyboard,
-        // so the agent draws its lists (omp's /model) in sight; it gets its
-        // own height back when the keyboard goes (AgentScreenFeed.askRows).
-        .task(id: [rowsAbove ?? -1, feed.cols ?? -1]) {
-            // The keyboard slides in: ask once it settles.
-            if rowsAbove != nil { try? await Task.sleep(for: .milliseconds(200)) }
+        // so the agent draws its lists (omp's /model) in sight; a full-screen
+        // program is drawn at the phone's grid. The pane gets its own size
+        // back when neither holds (AgentScreenFeed.askSize).
+        .task(id: [rowsAbove ?? -1, feed.cols ?? -1, phoneGrid?.cols ?? -1, phoneGrid?.rows ?? -1]) {
+            // The keyboard slides in, a pinch or rotation settles: ask once it has.
+            if rowsAbove != nil || phoneGrid != nil { try? await Task.sleep(for: .milliseconds(200)) }
             guard !Task.isCancelled else { return }
-            await feed.askRows(rowsAbove)
+            await feed.askSize(keyboardRows: rowsAbove, phone: phoneGrid)
         }
         .task {
             // After the switch's transition: focus asked for mid-transition
@@ -1789,6 +1809,17 @@ struct AgentScreenView: View {
     /// The strip is up with the phone's keyboard; a hardware keyboard has
     /// its keys.
     private var stripShown: Bool { keyboardUp && (!hardwareKeyboard || softKeyboard) }
+
+    /// The grid a full-screen program (one on the alternate screen, such as
+    /// OpenCode or Grok Build) is drawn at when wrapping to the phone: its
+    /// layout is drawn, not written, so it is laid out again by the program
+    /// itself rather than wrapped. Nil for anything else, or another mode.
+    private var phoneGrid: (cols: Int, rows: Int)? {
+        guard widthMode == .reflow, feed.alt, viewport.height > 0 else { return nil }
+        let line = TerminalFont.current.uiFont(size: shownSize).lineHeight
+        guard line > 0 else { return nil }
+        return (phoneColumns, max(2, Int((viewport.height - Self.inset * 2) / line)))
+    }
 
     /// The screen's rows above the phone's keyboard while it is up; nil with it away.
     private var rowsAbove: Int? {

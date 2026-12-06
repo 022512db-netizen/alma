@@ -1203,7 +1203,8 @@ class AgentScreenFeed {
     private var linesAbove by mutableStateOf<Double?>(null)
     /** What the screen's reads say: the program has the alternate screen,
      *  and asked for the mouse in SGR reports (herdr-core says both). */
-    private var alt by mutableStateOf(false)
+    var alt by mutableStateOf(false)
+        private set
     private var sgrMouse by mutableStateOf(false)
     private val wheelOut = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
@@ -1238,12 +1239,16 @@ class AgentScreenFeed {
         }
     }
 
-    /** The rows above the keyboard, asked of the Mac while it is up: the
-     *  pane is that tall while the phone types, so an agent draws its lists
-     *  (omp's /model) where the phone can see them, and it gets its own
-     *  size back when the keyboard goes (Orz_C on X). Null: nothing asked. */
+    /** The size asked of the Mac, null when nothing is. While the keyboard
+     *  is up the pane is as tall as the rows above it, so an agent draws its
+     *  lists (omp's /model) where the phone can see them (Orz_C on X). A
+     *  full-screen program (OpenCode, Grok Build) is laid out for the phone
+     *  as well, at its columns and rows, since wrapping a drawn screen again
+     *  can only tear it (X: @abbottcn). The pane gets its own size back when
+     *  neither holds, or the phone leaves. */
     private var asked: Pair<Int, Int>? = null
-    /** The pane's rows before the phone asked: it is never asked to grow. */
+    /** The pane's size before the phone asked: it is never asked to grow. */
+    private var ownCols: Int? = null
     private var ownRows: Int? = null
     /** The screen socket while it is open, to ask on. */
     private var live: BackendSocket? = null
@@ -1255,22 +1260,26 @@ class AgentScreenFeed {
         try { s.send(text) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
     }
 
-    /** The keyboard is up with `rows` of the screen above it, or down (null). */
-    suspend fun askRows(rows: Int?) {
-        val want = if (rows == null) null else {
-            val c = cols ?: return
-            val own = ownRows ?: this.rows ?: return
-            if (rows >= own) null else c to max(2, rows)
+    /** Asks the Mac for the size `wanted` gives: `keyboardRows` of the
+     *  screen are above the keyboard (null with it away), and `phone` is the
+     *  grid the screen has room for when a full-screen program should be laid
+     *  out for it (null otherwise). Or gives the pane its own size back. */
+    suspend fun askSize(keyboardRows: Int?, phone: Pair<Int, Int>?) {
+        val want = if (keyboardRows == null && phone == null) null else {
+            val c = ownCols ?: cols ?: return
+            val r = ownRows ?: rows ?: return
+            wanted(c to r, keyboardRows, phone)
         }
         if (want == asked) return
         val had = asked
         asked = want
         val s = live
         if (want == null) {
+            ownCols = null
             ownRows = null
             if (had != null && s != null) say(s, JsonValue.of("type" to "release").text)
         } else {
-            if (had == null) ownRows = this.rows
+            if (had == null) { ownCols = cols; ownRows = rows }
             if (s != null) say(s, sizeMessage(want))
         }
     }
@@ -1283,6 +1292,19 @@ class AgentScreenFeed {
     }
 
     companion object {
+        /** What the pane is asked to be: never wider or taller than it was
+         *  (`own`); null when that is its own size. */
+        fun wanted(own: Pair<Int, Int>, keyboardRows: Int?, phone: Pair<Int, Int>?): Pair<Int, Int>? {
+            var c = own.first
+            var r = own.second
+            if (phone != null) {
+                c = minOf(c, max(12, phone.first))
+                r = minOf(r, max(2, phone.second))
+            }
+            if (keyboardRows != null) r = minOf(r, max(2, keyboardRows))
+            return if (c == own.first && r == own.second) null else c to r
+        }
+
         /** Agents that draw full-screen and take the wheel. A program that
          *  doesn't ask for the mouse would get the turns as typed text, so
          *  it takes being sure. */
@@ -1625,17 +1647,23 @@ fun AgentScreenView(
     val pressKeys by rememberUpdatedState<(List<String>) -> Unit>({ press(it) })
 
     // While typing, the pane is as tall as the rows above the keyboard, so
-    // the agent draws its lists (omp's /model) in sight; it gets its own
-    // height back when the keyboard goes (AgentScreenFeed.askRows).
+    // the agent draws its lists (omp's /model) in sight; a full-screen
+    // program (the alternate screen: OpenCode, Grok Build) is drawn at the
+    // phone's grid when wrapping to the phone, since its layout is drawn,
+    // not written. The pane gets its own size back when neither holds
+    // (AgentScreenFeed.askSize).
     val lineHeightPx = remember(shownSize, family) {
         measurer.measure("M", terminalFace(shownSize.toFloat())).size.height
     }
     val rowsAbove = if (stripShown && viewport.height > 0 && lineHeightPx > 0)
         max(2, ((viewport.height - insetPx * 2) / lineHeightPx).toInt()) else null
-    LaunchedEffect(rowsAbove, feed.cols) {
-        // The keyboard slides in a frame at a time: ask once it settles.
-        if (rowsAbove != null) delay(200)
-        feed.askRows(rowsAbove)
+    val phoneGrid = if (widthMode == TerminalWidthMode.Reflow && feed.alt && viewport.height > 0 && lineHeightPx > 0)
+        phoneColumns to max(2, ((viewport.height - insetPx * 2) / lineHeightPx).toInt()) else null
+    LaunchedEffect(rowsAbove, feed.cols, phoneGrid) {
+        // The keyboard slides in a frame at a time, a pinch or rotation
+        // settles: ask once it has.
+        if (rowsAbove != null || phoneGrid != null) delay(200)
+        feed.askSize(rowsAbove, phoneGrid)
     }
 
     fun hideKeyboard() {

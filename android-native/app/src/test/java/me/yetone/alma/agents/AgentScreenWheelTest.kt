@@ -32,4 +32,14 @@ class AgentScreenWheelTest {
         assertEquals("\u001B[<65;1;1M", AgentScreenFeed.wheelReport(false, 1, 0, 0))
         assertEquals("", AgentScreenFeed.wheelReport(true, 0, 1, 1))
     }
+
+    /** A full-screen program is drawn at the phone's grid, never larger than
+     *  the pane was; the keyboard only takes rows (X: @abbottcn, Orz_C on X). */
+    @Test fun fullScreenProgramIsAskedForThePhonesGrid() {
+        assertEquals(46 to 40, AgentScreenFeed.wanted(160 to 48, null, 46 to 40))
+        assertEquals("the rows above the keyboard", 46 to 18, AgentScreenFeed.wanted(160 to 48, 18, 46 to 40))
+        assertEquals("a program that isn't full-screen keeps its width", 160 to 18, AgentScreenFeed.wanted(160 to 48, 18, null))
+        assertEquals("never grows a pane", null, AgentScreenFeed.wanted(80 to 24, null, 120 to 60))
+        assertEquals("a floor for a big pinch", 12, AgentScreenFeed.wanted(160 to 48, null, 4 to 1)?.first)
+    }
 }
