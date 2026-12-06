@@ -8,6 +8,10 @@
 // water (TouchRipple) with the page, as a real drag stirs it. Each leg
 // reports the main thread's CPU time per frame too (`main=`), which a
 // busy test host disturbs far less than frame times.
+// ALMA_DEV_SCROLL_STRESS_DELAY=<seconds> waits that long before the run
+// (4 by default), e.g. for pages loaded with ALMA_DEV_LOAD_OLDER; the run
+// starts from the end wherever the chat was left, and lets go of what a
+// reader's drag lets go of (`began`: PrependHold's hold).
 
 #if DEBUG
 import QuartzCore
@@ -17,7 +21,10 @@ import UIKit
 final class ScrollStress: NSObject {
     static let speed = Double(ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_STRESS"] ?? "") ?? 0
     static let finger = ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_STRESS_FINGER"] == "1"
+    static let delay = Double(ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_STRESS_DELAY"] ?? "") ?? 4
     private static var running: ScrollStress?
+    /// Posted as the run starts: it moves the page as a drag would.
+    static let began = Notification.Name("ScrollStressBegan")
 
     /// Starts once per launch, a few seconds after the chat has opened.
     static func startIfAsked() {
@@ -25,7 +32,7 @@ final class ScrollStress: NSObject {
         let s = ScrollStress()
         running = s
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(delay))
             s.begin()
         }
     }
@@ -48,6 +55,8 @@ final class ScrollStress: NSObject {
             return
         }
         scroll = sv
+        NotificationCenter.default.post(name: Self.began, object: nil)
+        sv.contentOffset.y = max(-sv.adjustedContentInset.top, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
         Log.view.info("scroll stress: content=\(Int(sv.contentSize.height)) speed=\(Self.speed)")
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.add(to: .main, forMode: .common)

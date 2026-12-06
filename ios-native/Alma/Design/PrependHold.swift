@@ -32,6 +32,16 @@ final class PrependHold: NSObject {
     private var held: CGFloat?
 
     var isHolding: Bool { held != nil }
+
+    #if DEBUG
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(stressBegan), name: ScrollStress.began, object: nil)
+    }
+
+    /// A scroll benchmark moves the page itself, as a drag: let go.
+    @objc private func stressBegan() { end() }
+    #endif
     /// How many times a hold moved the offset, for tests.
     private(set) var corrections = 0
 

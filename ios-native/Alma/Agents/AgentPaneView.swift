@@ -1599,19 +1599,13 @@ private struct AgentChatView: View {
                             .padding(.vertical, 6)
                         }
                         ForEach(AgentChatGroup.grouping(model.items[..<split])) { group in
-                            row(group, held: held)
-                                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks) }
-                            if let end = ends[group.id] { AgentTurnFooter(end: end) }
-                            restartLine(after: group)
+                            entry(group, held: held, end: ends[group.id], marks: marks)
                         }
                     }
                     // Tool calls and thinking between two messages fold into one line.
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
-                            row(group, held: held)
-                                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks) }
-                            if let end = ends[group.id] { AgentTurnFooter(end: end) }
-                            restartLine(after: group)
+                            entry(group, held: held, end: ends[group.id], marks: marks)
                         }
                     }
                     // Rows from "Load earlier" land above it.
@@ -1837,6 +1831,11 @@ private struct AgentChatView: View {
                 // The rows just laid out before they are scrolled to.
                 try? await Task.sleep(for: .milliseconds(60))
             }
+            // Off to another place: nothing on screen is to be kept still.
+            // A hold left from "Load earlier" moved the offset back by every
+            // row measured above on the way, against the scroll, and a
+            // scrub up the rail through a long history never came to rest.
+            prependHold.end()
             withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .top) }
             // Rows the lazy stack only estimated are measured on the way:
             // once more, where they really are.
@@ -1845,13 +1844,28 @@ private struct AgentChatView: View {
         }
     }
 
+    /// A group's place in the transcript: its row, the footer of a turn it
+    /// ends, a restart after it. One view, however many of those there are:
+    /// a lazy stack counts its rows by asking every element of its ForEach
+    /// how many views it makes, so an element of one to three had it walk
+    /// the whole history on every pass, and a long chat dropped frames all
+    /// the way up.
+    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            row(group, held: held)
+                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks) }
+            if let end { AgentTurnFooter(end: end) }
+            restartLine(after: group)
+        }
+        .id(group.id)
+    }
+
     private func row(_ group: AgentChatGroup, held: Set<String>) -> some View {
         AgentChatGroupView(group: group, held: group.isSteps && held.contains(group.id))
             .sendRippleRow()
             .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
             .environment(\.agentFindMark, findMark(group.id))
             .background { ReplyFlash(on: flashedRow == group.id).padding(.horizontal, -10) }
-            .id(group.id)
     }
 
     /// A cite card's jump, as in Alma's own chats: up to the source, then
@@ -1859,6 +1873,7 @@ private struct AgentChatView: View {
     private func jump(_ jump: AgentCiteJump, _ proxy: ScrollViewProxy) {
         let id = jump.cite.messageId
         following = false
+        prependHold.end()
         markedRow = nil
         citeMark = nil
         flashedRow = nil
@@ -2010,6 +2025,7 @@ private struct AgentChatView: View {
         guard let hit = currentFind else { return }
         following = false
         let anchor = UnitPoint(x: 0.5, y: min(0.8, max(0.2, hit.depth)))
+        prependHold.end()
         withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(hit.item, anchor: anchor) }
         Task { @MainActor in
             // Rows the lazy stack only estimated are measured on the way:

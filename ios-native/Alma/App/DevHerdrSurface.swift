@@ -1101,7 +1101,13 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/chat"), let file = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CHAT_FILE"],
                   let data = FileManager.default.contents(atPath: file) {
             // A real Mac's /api/herdr/chat answer, saved to a file: that chat
-            // as it is, for whichever agent opens.
+            // as it is, for whichever agent opens. A file of every page of
+            // one ({"latest": answer, "<before>": answer, …}) answers "Load
+            // earlier" page by page, as the Mac does.
+            if let pages = JSONValue.parse(data), let latest = pages["latest"] {
+                let before = URLComponents(string: path)?.queryItems?.first { $0.name == "before" }?.value
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: (before.flatMap { pages[$0] } ?? latest).encoded())
+            }
             return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: data)
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
