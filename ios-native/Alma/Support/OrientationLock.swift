@@ -25,7 +25,7 @@ enum OrientationLock {
         return isFree(window?.windowScene) ? .all : mask
     }
 
-    /// A window that turns freely: regular width (iPad, iPhone Duo open).
+    /// A window that turns freely: an iPad, or an iPhone Duo.
     /// The iPad stays free in a compact Slide Over or split too, as before.
     static func isFree(_ scene: UIWindowScene?) -> Bool {
         if UIDevice.current.userInterfaceIdiom == .pad { return true }
@@ -34,8 +34,9 @@ enum OrientationLock {
         // answer then (or a turn upright on the size class change) set the
         // inner display upright under a phone held sideways.
         if isDuo { return true }
-        guard let scene else { return false }
-        return scene.traitCollection.horizontalSizeClass == .regular
+        // Any other iPhone keeps its phone rules: a Pro Max held sideways
+        // reports regular width too, and is still a phone (see PhoneWidth).
+        return false
     }
 
     static let isDuo: Bool = {
@@ -140,4 +141,22 @@ enum AppWindow {
     }
     static var size: CGSize { current?.bounds.size ?? CGSize(width: 393, height: 852) }
     static var scale: CGFloat { current?.traitCollection.displayScale ?? 3 }
+}
+
+import SwiftUI
+
+/// A phone stays a phone on its side. A Pro Max or Plus held sideways
+/// reports regular width, which switched the chats to the iPad's two
+/// columns: the conversation on screen went, the field with it, and turning
+/// back rebuilt the whole page (Discord: shizuku-keop). Below the root,
+/// every iPhone but the Duo is compact; an iPad and the Duo keep the real
+/// width class.
+struct PhoneWidth: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    static let applies = UIDevice.current.userInterfaceIdiom == .phone && !OrientationLock.isDuo
+
+    func body(content: Content) -> some View {
+        content.environment(\.horizontalSizeClass, Self.applies ? .compact : sizeClass)
+    }
 }

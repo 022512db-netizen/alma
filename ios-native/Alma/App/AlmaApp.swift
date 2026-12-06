@@ -43,6 +43,7 @@ struct AlmaApp: App {
                 .environment(app)
                 // Settings → Appearance → Text Size.
                 .modifier(TextSizeOverride())
+                .modifier(PhoneWidth())
                 // The window's override is the one place light/dark is
                 // decided (see Appearance); set as the window first holds
                 // the root, so a saved Light or Dark is there from frame one.
