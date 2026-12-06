@@ -127,6 +127,7 @@ type sbVisKey struct {
 	arc bool   // ux38: archived threads left out
 	sc  string // ux39: the projects the list keeps to
 	cur string // ux39: the open thread, which a scope keeps
+	po  bool   // no card for Alma (persCardOff): her thread is a row
 }
 
 type sbProjKey struct {
@@ -185,7 +186,7 @@ func (a *App) sbInit() {
 func (a *App) sbTouch() { a.sb.ver++ }
 
 func (a *App) sbVisKeyNow() sbVisKey {
-	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides(), sc: a.ux39ScopeKey()}
+	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff()}
 	if k.sc != "" {
 		k.cur = a.current
 	}
@@ -213,7 +214,7 @@ func (a *App) sbVisible() []int {
 		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || a.ux39Out(t, scope) {
 			continue
 		}
-		if t.ID == a.sb.pers.id && t.ID != "" {
+		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {
 			a.sb.pers.ti = i // the card on top shows it (sidebar_personal.go)
 			continue
 		}

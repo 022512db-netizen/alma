@@ -438,3 +438,41 @@ func TestSidebarPersonalStaysUnderRetro(t *testing.T) {
 		f.Close()
 	}
 }
+
+// With Settings → Chat → Companion persona off there is no card for
+// Alma: her main conversation is a row among the chats, and turning it
+// back on brings the card back (Discord: flydreamu2).
+func TestSidebarPersonalCardOffWithoutCompanion(t *testing.T) {
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads,
+		api.Thread{ID: "main", Title: "Morning plans", UpdatedAt: now},
+		api.Thread{ID: "t3", Title: "Other chat", UpdatedAt: now})
+	a.sidebarShown = true
+	a.sb.pers = sbPersonal{id: "main", asked: true}
+	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": false}}
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1200, 800)
+	for i := 0; i < 3; i++ {
+		tt.Frame()
+	}
+	if a.persCardShown() {
+		t.Fatal("a card for Alma with Companion persona off")
+	}
+	if n := len(a.sbVisible()); n != 3 {
+		t.Fatalf("%d chats, want 3 with her main conversation as a row", n)
+	}
+	if !tt.HasText("Other chat") {
+		t.Fatal("the other chats are gone")
+	}
+
+	a.settingsTree = map[string]any{"chat": map[string]any{"companionEnabled": true}}
+	tt.Frame()
+	tt.Frame()
+	if !a.persCardShown() {
+		t.Fatal("no card once Companion persona is back on")
+	}
+	if n := len(a.sbVisible()); n != 2 {
+		t.Fatalf("%d chats under the card, want 2", n)
+	}
+}

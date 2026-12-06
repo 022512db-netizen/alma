@@ -44,10 +44,16 @@ type sbPersonal struct {
 // persCardShown is whether her card is in the sidebar: over her main
 // conversation, or, when the server says there is none, as the way to
 // start one, as iOS's entry is (Discord: humorce).
+//
+// With Settings → Chat → Companion persona off there is no card: her main
+// conversation is a row like any other (Discord: flydreamu2).
 func (a *App) persCardShown() bool {
 	s := &a.sb.pers
-	return s.ti >= 0 || s.none && s.id == ""
+	return !a.persCardOff() && (s.ti >= 0 || s.none && s.id == "")
 }
+
+// persCardOff is Companion persona turned off: no card for Alma.
+func (a *App) persCardOff() bool { return a.settingAt("chat.companionEnabled") == false }
 
 // persName is the personal agent's name: the card's, and the main
 // conversation's wherever a chat is named (title bar, window title,

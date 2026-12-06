@@ -56,7 +56,7 @@ func (a *App) sbStatusRows() []sbStatusRow {
 	var n, r, u []sbStatusRow
 	for i := range a.threads {
 		t := &a.threads[i]
-		if t.ID == a.current || t.ID == a.sb.pers.id { // Alma's own card shows its spinner
+		if t.ID == a.current || t.ID == a.sb.pers.id && a.persCardShown() { // Alma's own card shows its spinner
 			continue
 		}
 		switch {
