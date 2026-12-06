@@ -11,6 +11,7 @@ import { wslGuestFolder } from './files';
 import type { HerdrCoreClient } from './core-client';
 import {
     SPACE_LABEL,
+    TAB_LABEL,
     coreAgentOf,
     coreId,
     coreSnapshot,
@@ -1595,11 +1596,23 @@ export class HerdrCoreSource {
     }
 
     private async findTab(id: string): Promise<{ space: Space; tab: Tab }> {
+        const want = fromCoreId(id);
         for (const space of (await this.layout()).value?.spaces ?? []) {
-            const tab = space.tabs?.find(t => t.id === fromCoreId(id));
+            const tab = space.tabs?.find(t => t.id === want);
             if (tab) return { space, tab };
         }
-        throw new HerdrRpcError('tab_not_found', `no tab ${id}`);
+        // A tab only its terminals name, as the snapshot shows it (coreSnapshot):
+        // herdr.tab on terminals the window doc doesn't hold, such as a WSL
+        // distro's, or one terminal's own `new-<address>` tab. Closing or
+        // archiving one said "no tab", though it was on screen (Discord: -。-).
+        const list = (await this.client.call('terminal.list', {}, 5_000)) as { terminals?: CoreTerminal[] };
+        const live = (list?.terminals ?? []).filter(t => t.state === undefined || t.state === 'live');
+        const own = want.startsWith('new-') ? want.slice('new-'.length) : null;
+        const held = live.filter(t => (own !== null ? t.address === own && !t.labels?.[TAB_LABEL] : t.labels?.[TAB_LABEL] === want));
+        if (!held.length) throw new HerdrRpcError('tab_not_found', `no tab ${id}`);
+        const spaceId = held[0].labels?.[SPACE_LABEL];
+        const space = (spaceId && (await this.findSpace(spaceId).catch(() => null))) || { id: spaceId ?? '', folder: null, name: null, tabs: [] };
+        return { space, tab: { id: want, name: null, root: { children: held.map(t => ({ content: { terminal: t.address } })) } } };
     }
 
     /** Whether Herdr.app is open: it then adds and removes tabs for the terminals itself. */

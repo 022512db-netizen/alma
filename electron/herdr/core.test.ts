@@ -2019,6 +2019,22 @@ describe('HerdrCoreSource', () => {
         await expect(win.call('tab.create', { workspace_id: 'hc:nope' }, 5_000)).rejects.toThrow(/no workspace hc:nope/);
     });
 
+    it('closes a tab the window doc never kept: one only its terminals name (Discord: -。-)', async () => {
+        core.terminals.set('wsl-ubuntu/t7', term('wsl-ubuntu/t7', { cwd: '/home/u/app', labels: { 'herdr.space': 'q1', 'herdr.tab': 'tb5d81' } }));
+        core.terminals.set('wsl-ubuntu/t8', term('wsl-ubuntu/t8', { cwd: '/home/u/app', labels: { 'herdr.space': 'q1', 'herdr.tab': 'tb5d81' } }));
+        core.terminals.set('wsl-ubuntu/t9', term('wsl-ubuntu/t9', { cwd: '/home/u/app', labels: { 'herdr.space': 'q1' } }));
+        core.doc = { value: { spaces: [] }, version: 1 };
+        const snap = await source.snapshot();
+        const tabIds = (snap.tabs as { tab_id: string }[]).map(t => t.tab_id);
+        expect(tabIds).toEqual(['hc:tb5d81', 'hc:new-wsl-ubuntu/t9']);
+
+        await source.call('tab.close', { tab_id: 'hc:tb5d81' }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal).sort()).toEqual(['wsl-ubuntu/t7', 'wsl-ubuntu/t8']);
+        await source.call('tab.close', { tab_id: 'hc:new-wsl-ubuntu/t9' }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal)).toContain('wsl-ubuntu/t9');
+        await expect(source.call('tab.close', { tab_id: 'hc:tbnope' }, 5_000)).rejects.toThrow(/no tab hc:tbnope/);
+    });
+
     it('opens workspaces and tabs in the window doc, and edits it', async () => {
         const ws = (await source.call('workspace.create', { label: 'Docs', cwd: '/work/docs' }, 5_000)) as {
             workspace: { workspace_id: string };
