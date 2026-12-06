@@ -22,7 +22,7 @@ struct ComposerBarLayout: Layout {
     /// With `pieces` (ComposerView's glass pieces) + and send are 48pt
     /// circles 6pt off the field, whose capsule insets the words 14 and 10.
     static func wraps(_ text: String, barWidth: CGFloat, pieces: Bool = false,
-                      font: UIFont = .preferredFont(forTextStyle: .body)) -> Bool {
+                      font: UIFont = .almaBody) -> Bool {
         guard !text.isEmpty, barWidth > 0 else { return false }
         if text.contains("\n") { return true }
         // The pill's field: the bar less its padding, + and send, and the field's own inset.

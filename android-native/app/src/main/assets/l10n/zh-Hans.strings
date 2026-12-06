@@ -1328,3 +1328,10 @@
 "Locked — type the password to unlock" = "已锁屏，可盲输密码解锁";
 "Pat" = "拍一拍";
 "You patted Alma" = "你拍了拍 Alma";
+
+/* Settings → Appearance → Text Size */
+"Text Size" = "文字大小";
+"Small" = "小";
+"Standard" = "标准";
+"Large" = "大";
+"Extra Large" = "特大";

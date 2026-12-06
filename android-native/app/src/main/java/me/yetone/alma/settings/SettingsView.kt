@@ -322,6 +322,15 @@ private fun SettingsRoot(
                         { Appearance.set(it) },
                     )
                 }
+                // Text Size (Discord: Sam, EC): every text in Alma a step smaller or larger.
+                Column(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
+                    T("Text Size", IosFont.body, Theme.Text.primary, Modifier.padding(bottom = 10.dp), maxLines = 1)
+                    SegmentedPicker(
+                        me.yetone.alma.design.TextSize.entries.toList(), me.yetone.alma.design.TextSizePref.current,
+                        { it.title },
+                        { me.yetone.alma.design.TextSizePref.set(it) },
+                    )
+                }
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Visual effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.design.VisualEffects.on, { me.yetone.alma.design.VisualEffects.set(it) })

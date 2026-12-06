@@ -1414,7 +1414,7 @@ struct MessagePreview: View {
             let fits = (text as NSString).boundingRect(
                 with: CGSize(width: width - 28, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: UIFont.preferredFont(forTextStyle: .body)],
+                attributes: [.font: UIFont.almaBody],
                 context: nil).width
             Text(text)
                 .font(.message)
@@ -1499,7 +1499,7 @@ struct SelectableText: UIViewRepresentable {
         view.isEditable = false
         view.isSelectable = true
         view.backgroundColor = .clear
-        view.font = .preferredFont(forTextStyle: .body)
+        view.font = .almaBody
         view.adjustsFontForContentSizeCategory = true
         view.textColor = .label
         view.textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 32, right: 16)
@@ -1552,7 +1552,7 @@ struct SelectableText: UIViewRepresentable {
     /// Markdown read as text: headings bold, emphasis and code set in their
     /// faces, the markup characters gone. What is copied is what is seen.
     static func styled(_ markdown: String) -> NSAttributedString {
-        let body = UIFont.preferredFont(forTextStyle: .body)
+        let body = UIFont.almaBody
         let mono = UIFont.monospacedSystemFont(ofSize: body.pointSize * 0.92, weight: .regular)
         let para = NSMutableParagraphStyle()
         para.lineSpacing = 3

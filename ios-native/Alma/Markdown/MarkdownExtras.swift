@@ -335,12 +335,13 @@ struct DetailsBlockView: View {
 /// The footnotes, under a rule, in smaller type.
 struct FootnotesView: View {
     let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider()
             Markdown(MarkdownCache.content(text))
-                .markdownTheme(.almaFootnotes)
+                .markdownTheme(.almaFootnotes(typeSize.markdownBody))
                 .markdownInlineImageProvider(AlmaInlineImageProvider())
                 .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         }

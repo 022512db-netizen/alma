@@ -138,9 +138,13 @@ class MainActivity : ComponentActivity() {
             val fold = me.yetone.alma.support.rememberFold(this)
             // A tapped link never takes the app down (support/SafeUriHandler.kt).
             val uris = remember { me.yetone.alma.support.SafeUriHandler(this) }
+            // Settings → Appearance → Text Size, on top of the phone's own font size.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val textScale = me.yetone.alma.design.TextSizePref.current.scale
             CompositionLocalProvider(
                 LocalDark provides dark, LocalReduceMotion provides reduce, me.yetone.alma.support.LocalFold provides fold,
                 androidx.compose.ui.platform.LocalUriHandler provides uris,
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale),
             ) {
                 MaterialTheme(colorScheme = scheme, typography = typography) {
                     // A tap dims what was tapped, as on iOS, instead of

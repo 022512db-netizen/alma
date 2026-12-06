@@ -41,6 +41,8 @@ struct AlmaApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                // Settings → Appearance → Text Size.
+                .modifier(TextSizeOverride())
                 // The window's override is the one place light/dark is
                 // decided (see Appearance); set as the window first holds
                 // the root, so a saved Light or Dark is there from frame one.

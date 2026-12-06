@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var screenFitPhoneError: String?
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     @AppStorage(VisualEffects.key) private var visualEffects = VisualEffects.defaultOn
+    @AppStorage(TextSize.defaultsKey) private var textSize = TextSize.standard.rawValue
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
     @State private var showsAdvanced = false
     /// The Mac a Forget is waiting to be confirmed for.
@@ -205,6 +206,10 @@ struct SettingsView: View {
                         Text("Dark").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                    Picker("Text Size", selection: $textSize) {
+                        ForEach(TextSize.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .accessibilityIdentifier("settings.textSize")
                     Toggle("Visual effects", isOn: $visualEffects)
                         .accessibilityIdentifier("settings.chatWater")
                 }

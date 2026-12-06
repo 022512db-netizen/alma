@@ -736,15 +736,19 @@ private struct LiveTranslationText: View {
     let text: String
     let muted: Bool
 
-    @MainActor static let muted = MarkdownUI.Theme.alma.text {
-        FontSize(16)
-        ForegroundColor(.secondary)
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @MainActor static func muted(_ size: CGFloat) -> MarkdownUI.Theme {
+        MarkdownUI.Theme.alma(size).text {
+            FontSize(size - 1)
+            ForegroundColor(.secondary)
+        }
     }
 
     var body: some View {
         // In the theme: a text style outside it is overwritten by the theme's.
         let md = Markdown(MarkdownCache.content(text))
-            .markdownTheme(muted ? Self.muted : .alma)
+            .markdownTheme(muted ? Self.muted(typeSize.markdownBody) : .alma(typeSize.markdownBody))
             .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         if muted {
             md

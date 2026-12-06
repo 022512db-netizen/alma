@@ -288,9 +288,14 @@ enum MarkdownCache {
 struct MarkdownText: View, Equatable {
     let text: String
     var streaming = false
+    // Settings → Text Size, or the phone's own (Design/TextSize.swift).
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// How many characters at the end of the block being written are still
     /// fading in (RevealMarkdown); none is plain.
     var tail: Double = 0
+
+    // The text size comes in by the environment, which redraws it anyway.
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.streaming == b.streaming && a.tail == b.tail }
 
     var body: some View {
         // A reply of tens of thousands of characters shows its head here and
@@ -330,7 +335,7 @@ struct MarkdownText: View, Equatable {
                     // in its place, in the chats that ask for it.
                     LiveProse(text: block.text, live: live) {
                         Markdown(MarkdownCache.content(block.text, store: !live))
-                            .markdownTheme(.alma)
+                            .markdownTheme(.alma(typeSize.markdownBody))
                             .markdownImageProvider(AlmaImageProvider())
                             .markdownInlineImageProvider(AlmaInlineImageProvider())
                             // Per block, not on the stack: selection turns its
@@ -348,8 +353,22 @@ struct MarkdownText: View, Equatable {
 }
 
 extension MarkdownUI.Theme {
-    @MainActor static let alma = MarkdownUI.Theme()
-        .text { FontSize(17) }
+    /// At the phone's standard size.
+    @MainActor static var alma: MarkdownUI.Theme { alma(17) }
+
+    @MainActor private static var almaSized: [CGFloat: MarkdownUI.Theme] = [:]
+
+    /// A reply's look with its body text at `size` (DynamicTypeSize.markdownBody).
+    @MainActor static func alma(_ size: CGFloat) -> MarkdownUI.Theme {
+        if let theme = almaSized[size] { return theme }
+        let theme = almaTheme(size)
+        almaSized[size] = theme
+        return theme
+    }
+
+    @MainActor private static func almaTheme(_ size: CGFloat) -> MarkdownUI.Theme {
+        MarkdownUI.Theme()
+        .text { FontSize(size) }
         // In the theme: a `.markdownTextStyle(\.code)` outside
         // `.markdownTheme` is overwritten by the theme's own, so code spans
         // never had their fill and CJK code read as prose.
@@ -387,7 +406,7 @@ extension MarkdownUI.Theme {
         .tableCell { cfg in
             cfg.label
                 .markdownTextStyle {
-                    FontSize(15)
+                    FontSize(.em(15.0 / 17))
                     if cfg.row == 0 { FontWeight(.semibold) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -402,10 +421,13 @@ extension MarkdownUI.Theme {
             CodeBlockView(source: "```\(cfg.language ?? "")\n\(cfg.content.hasSuffix("\n") ? String(cfg.content.dropLast()) : cfg.content)\n```")
                 .markdownMargin(top: .em(0.4), bottom: .em(0.4))
         }
+    }
 
-    @MainActor static let almaFootnotes = alma
-        .text { FontSize(14); ForegroundColor(Theme.Text.secondary) }
+    @MainActor static func almaFootnotes(_ size: CGFloat) -> MarkdownUI.Theme {
+        alma(size)
+        .text { FontSize(round(size * 14 / 17)); ForegroundColor(Theme.Text.secondary) }
         .listItem { cfg in cfg.label.markdownMargin(top: .em(0.15)) }
+    }
 }
 
 // MARK: - Code
