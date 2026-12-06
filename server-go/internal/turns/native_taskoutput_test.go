@@ -95,6 +95,8 @@ func TestNativeTaskOutput(t *testing.T) {
 		taskRec("fg", `{"id":"fg","status":"running","createdAt":"c","updatedAt":"u"}`, false),
 		taskRec("bg", `{"id":"bg","status":"running","createdAt":"c","updatedAt":"u"}`, true),
 		taskRec("lone", `{"id":"lone","status":"completed","result":{"result":"\ud800"}}`, false),
+		// Resumed after a failure, a record from before resume cleared it.
+		taskRec("again", `{"id":"again","status":"running","result":{"success":false,"result":"","error":"Generation stopped"},"createdAt":"c","updatedAt":"u"}`, false),
 	}})
 	ctx := context.Background()
 
@@ -105,6 +107,11 @@ func TestNativeTaskOutput(t *testing.T) {
 	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"empty"}`), nil)
 	if jsonOf(t, out) != `{"task_id":"empty","status":"failed","output":null,"error":"boom","createdAt":"c","updatedAt":"u"}` {
 		t.Fatalf("empty: %s", jsonOf(t, out))
+	}
+	// A run going again tells no error of the last one (Discord: SongRenShuo).
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"again","block":false}`), nil)
+	if jsonOf(t, out) != `{"task_id":"again","status":"running","output":"Task is still running...","error":null,"createdAt":"c","updatedAt":"u"}` {
+		t.Fatalf("again: %s", jsonOf(t, out))
 	}
 	// A foreground task in another turn: no agent to wait for.
 	start := time.Now()

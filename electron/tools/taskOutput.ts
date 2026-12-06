@@ -80,8 +80,9 @@ export const taskOutputTool = tool({
             notifyBackgroundTaskConsumed(task_id);
         }
 
-        // Return the task result
-        if (task.result) {
+        // Return the task result — an ended run's only: a resumed task that
+        // is running again has none yet (Discord: SongRenShuo).
+        if (task.result && (task.status === 'completed' || task.status === 'failed')) {
             return {
                 task_id,
                 status: task.status,

@@ -142,7 +142,7 @@ func TestNativeTaskBackgroundAndResume(t *testing.T) {
 		t.Fatalf("run = %+v", run)
 	}
 	keys, vals := fieldsMap(run.Fields)
-	if got := strings.Join(keys, ","); got != "prompt,status,runInBackground,agentProfileId,agentProfileName,agentExecutionMode,missionId,runId,handoffId,parentThreadId,parentMessageId,parentToolCallId,updatedAt" {
+	if got := strings.Join(keys, ","); got != "prompt,status,result,runInBackground,agentProfileId,agentProfileName,agentExecutionMode,missionId,runId,handoffId,parentThreadId,parentMessageId,parentToolCallId,updatedAt" {
 		t.Errorf("resume keys = %s", got)
 	}
 	if vals["prompt"] != `"again"` || vals["status"] != `"resumed"` || vals["runInBackground"] != "true" || vals["parentMessageId"] != `"m2"` {

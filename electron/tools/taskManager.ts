@@ -110,6 +110,33 @@ export function describeFailure(
     };
 }
 
+/** A stream error as an Error: the provider's may be a plain `{message}` object. */
+export function streamErrorOf(error: unknown): Error {
+    if (error instanceof Error) return error;
+    if (typeof error === 'string') return new Error(error);
+    const message = (error as { message?: unknown } | null)?.message;
+    if (typeof message === 'string' && message) return new Error(message);
+    try {
+        return new Error(JSON.stringify(error) ?? String(error));
+    } catch {
+        return new Error(String(error));
+    }
+}
+
+const abortLike = (e: unknown) => e instanceof Error && (e.name === 'AbortError' || e.message.includes('aborted'));
+
+/**
+ * What a failed run is described by: a run that ends as an abort after the
+ * provider's stream reported an error, with no one having stopped it (the
+ * inbound signal never fired), failed because of that error — a 429 told as
+ * "Generation stopped" sends the caller looking for who stopped it instead
+ * of backing off (Discord: SongRenShuo).
+ */
+export function providerErrorWins(cause: unknown, providerError: Error | undefined, signal?: AbortSignal): unknown {
+    if (!providerError || signal?.aborted || !abortLike(cause) || abortLike(providerError)) return cause;
+    return providerError;
+}
+
 export type TaskRecord = {
     id: string;
     description: string;
@@ -333,6 +360,11 @@ export function resumeTask(taskId: string, prompt: string, runInBackground?: boo
     if (!existing) return undefined;
     existing.prompt = prompt;
     existing.status = 'resumed';
+    // The last run's result belongs to that run: kept, TaskOutput would
+    // report the new run as running with the old run's error (Discord:
+    // SongRenShuo). Left undefined, not deleted: the key keeps its place,
+    // as Go's copy keeps it (native_task.go).
+    existing.result = undefined;
     existing.runInBackground = runInBackground;
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);

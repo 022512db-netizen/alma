@@ -83,7 +83,9 @@ func taskOutputRun(ctx context.Context, m *tasks.Mirror, bb BashBridge, in *jsjs
 			}
 		}
 	}
-	if res, _ := task.Get("result"); jsTruthy(res) {
+	// An ended run's result only: a resumed task running again has none yet
+	// (Discord: SongRenShuo).
+	if res, _ := task.Get("result"); jsTruthy(res) && (status == "completed" || status == "failed") {
 		r, _ := res.(*jsjson.Object)
 		var result, errv any
 		if r != nil {

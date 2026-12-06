@@ -243,6 +243,10 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		rec = resumed
 		rec.Set("prompt", prompt)
 		rec.Set("status", "resumed")
+		// The last run's result is that run's: kept, TaskOutput would tell
+		// the new run as running with the old run's error (Discord:
+		// SongRenShuo).
+		rec.Set("result", jsjson.Undefined)
 		rec.Set("runInBackground", runInBackground)
 		rec.Set("updatedAt", taskNow())
 	} else {
@@ -331,7 +335,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	// messages may have grown since the copy was pushed).
 	keys := rec.Keys()
 	if resumed != nil {
-		keys = []string{"prompt", "status", "runInBackground"}
+		keys = []string{"prompt", "status", "result", "runInBackground"}
 		for _, kv := range meta {
 			keys = append(keys, kv.k)
 		}

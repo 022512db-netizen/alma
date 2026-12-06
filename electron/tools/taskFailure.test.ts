@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { describeFailure, formatCauseChain } from './taskManager';
+import { describeFailure, formatCauseChain, providerErrorWins, streamErrorOf } from './taskManager';
 
 describe('describeFailure', () => {
     it('keeps the error name and stack, which the old record threw away', () => {
@@ -92,5 +92,32 @@ describe('describeFailure', () => {
         expect(describeFailure('plain string failure').message).toBe('plain string failure');
         expect(describeFailure(undefined).message).toBe('Unknown error occurred');
         expect(describeFailure({ weird: true }).failure.name).toBe('object');
+    });
+
+    // Discord: SongRenShuo — a subagent's 429 was told as "Generation stopped".
+    it("a provider's stream error wins over the abort the run then ended with", () => {
+        const rateLimited = streamErrorOf({ message: 'ZCode: 进行中的请求过多，请稍后重试。(429, code 3008)' });
+        expect(rateLimited.message).toContain('429');
+        const ended = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+        const cause = providerErrorWins(ended, rateLimited, new AbortController().signal);
+        expect(describeFailure(cause).message).toContain('429');
+        expect(describeFailure(cause).isAbort).toBe(false);
+    });
+
+    it('a stop someone asked for stays "Generation stopped"', () => {
+        const ctl = new AbortController();
+        ctl.abort();
+        const ended = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+        expect(describeFailure(providerErrorWins(ended, new Error('429'), ctl.signal)).message).toBe('Generation stopped');
+        expect(describeFailure(providerErrorWins(ended, undefined)).message).toBe('Generation stopped');
+        const real = new Error('context window exceeded');
+        expect(providerErrorWins(real, new Error('429'))).toBe(real);
+    });
+
+    it('streamErrorOf reads a plain object, a string, and anything else', () => {
+        expect(streamErrorOf('boom').message).toBe('boom');
+        expect(streamErrorOf({ code: 1 }).message).toBe('{"code":1}');
+        const e = new Error('x');
+        expect(streamErrorOf(e)).toBe(e);
     });
 });

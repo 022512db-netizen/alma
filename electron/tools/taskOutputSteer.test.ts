@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { promoteForegroundTasks, setPendingSteerProbe } from './foregroundTaskPromotion';
-import { createTask, setTaskPersistence, updateTaskResult, updateTaskStatus } from './taskManager';
+import { createTask, resumeTask, setTaskPersistence, updateTaskResult, updateTaskStatus } from './taskManager';
 import { trackGoAgentRun } from './agentExecutor';
 import { taskOutputTool, TASK_OUTPUT_STEERED_MESSAGE } from './taskOutput';
 import { toolHooksContext } from './toolHooks';
@@ -73,5 +73,17 @@ describe('TaskOutput waiting on a task', () => {
         await expect(out).resolves.toMatchObject({ output: TASK_OUTPUT_STEERED_MESSAGE });
         await expect(nested).resolves.toMatchObject({ output: 'Task is still running...' });
         settle({ success: true, result: 'r' });
+    });
+});
+
+// Discord: SongRenShuo — a resumed task read as running with the last run's error.
+describe('TaskOutput on a resumed task', () => {
+    it('tells no error of the run before', async () => {
+        setTaskPersistence({ persist() {}, log() {} });
+        const task = createTask('d', 'p', 'general-purpose', undefined, undefined, true, { parentThreadId: 'th1' });
+        updateTaskResult(task.id, { success: false, result: '', error: 'Generation stopped', completedAt: 'x' });
+        resumeTask(task.id, 'go on', true);
+        updateTaskStatus(task.id, 'running');
+        await expect(exec({ task_id: task.id, block: false })).resolves.toMatchObject({ status: 'running', output: 'Task is still running...', error: null });
     });
 });

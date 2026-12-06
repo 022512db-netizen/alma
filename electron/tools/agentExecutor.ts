@@ -23,6 +23,8 @@ import {
     updateLastTaskMessage,
     flushLastTaskMessage,
     describeFailure,
+    providerErrorWins,
+    streamErrorOf,
     noteTaskAgentRunning,
     markTaskRunInBackground,
     getTask,
@@ -1761,6 +1763,13 @@ export async function executeAgent(
     const seenToolCallIds = new Set<string>();
     /** The stream's own error, which is more specific than what terminateOnError rethrows. */
     let streamError: unknown;
+    /**
+     * The provider's own stream error, kept whether or not progress is on: a
+     * run that then ends as an abort (the Go bridge's end, terminateOnError)
+     * failed because of it, and "Generation stopped" would hide a 429 the
+     * caller should back off from (Discord: SongRenShuo).
+     */
+    let providerError: Error | undefined;
 
     try {
         // Update task status to running
@@ -2014,7 +2023,8 @@ export async function executeAgent(
                         // and sees the error chunk's text as a plain Error (not
                         // the provider's AI_APICallError); without progress the
                         // thrown error is the cause.
-                        if (progress && !streamError) streamError = new Error(error instanceof Error ? error.message : String(error));
+                        if (!providerError) providerError = streamErrorOf(error);
+                        if (progress && !streamError) streamError = new Error(providerError.message);
                     },
                 },
                 abortSignal
@@ -2094,6 +2104,7 @@ export async function executeAgent(
                     onError: error => {
                         console.error('[Subagent] Stream error:', error);
                         if (!streamError) streamError = error;
+                        if (!providerError) providerError = streamErrorOf(error);
                     },
                 });
 
@@ -2240,7 +2251,7 @@ export async function executeAgent(
         // Prefer the stream's own error: what terminateOnError rethrows is the
         // rendered error text, while this is the object that actually failed,
         // with its name and stack intact.
-        const cause = streamError ?? error;
+        const cause = providerErrorWins(streamError ?? error, providerError, abortSignal);
         const described = describeFailure(cause, { lastToolCall, toolCallCount });
         const isAbortError = described.isAbort;
         const errorMessage = described.message;
