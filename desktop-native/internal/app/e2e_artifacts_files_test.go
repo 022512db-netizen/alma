@@ -6,6 +6,7 @@ package app
 // order (art-ref.mjs a3..a6c).
 
 import (
+	"image/color"
 	"os"
 	"testing"
 	"time"
@@ -67,6 +68,21 @@ func TestE2EArtifactsFiles(t *testing.T) {
 			tt.Move(hx, hy)
 			e.idle(400 * time.Millisecond)
 			shot(t, tt, name("a6c-row-hover"))
+			// Hovering the selected row (package.json) keeps its tint: it
+			// used to take the plain rows' hover wash, so the selection
+			// vanished under the pointer.
+			rowBg := func(i int) color.RGBA {
+				_, y := artTreeRowAt(i)
+				return tt.Image().RGBAAt(1050*2, int(y*2))
+			}
+			plain := rowBg(0)
+			sx, sy := artTreeRowAt(6)
+			tt.Move(sx, sy)
+			e.idle(400 * time.Millisecond)
+			shot(t, tt, name("a6d-selected-row-hover"))
+			if sel := rowBg(6); sel == plain {
+				t.Fatalf("hovered selected row %v looks like a plain hovered row", sel)
+			}
 
 			// Markdown source + wrap, and the file watcher: an edit on disk
 			// reloads the open file.

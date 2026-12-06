@@ -279,11 +279,14 @@ func (a *App) artTreeRow(c *ui.Context, p *theme.Palette, s *artState, r artTree
 	fg := p.Foreground
 	switch {
 	case selected:
-		row.Background(p.Primary.Alpha(0.15))
-		fg = p.Primary
+		// Hover on the selected row deepens its own tint; the plain-row
+		// hover (a faint muted wash) replaced it and the selection vanished.
 		if hovered {
-			row.Background(p.Muted.Alpha(0.6))
+			row.Background(p.Primary.Alpha(0.2))
+		} else {
+			row.Background(p.Primary.Alpha(0.15))
 		}
+		fg = p.Primary
 	case hovered:
 		row.Background(p.Muted.Alpha(0.6))
 	}
