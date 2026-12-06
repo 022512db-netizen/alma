@@ -325,8 +325,13 @@ fun ChatView(
     val showsBrowserPIP = DevFlags.browserPIP || (browserPIPArmed && !browserPIPDismissed && !showWorkspace && !showsScreenPIP)
     LaunchedEffect(Unit) { if (DevFlags.screenFull) showScreenFull = true; if (DevFlags.subagents.isNotEmpty()) showSubagents = true }
 
-    // The tail is the last user message and everything after it.
-    val tailStart = messages.indexOfLast { it.role == MessageRole.User }.let { if (it < 0) 0 else it }
+    // The tail is the last user message and everything after it — capped at
+    // MAX_TAIL_ROWS (port of iOS PM-323) so a long multi-turn agent run or
+    // automated thread never places hundreds of messages in an eager Column.
+    val tailFloor = max(0, messages.size - 12)
+    val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }
+    val tailStart = if (lastUserIdx < 0) tailFloor else max(lastUserIdx, tailFloor)
+    val tailCapped = tailStart < messages.size && messages[tailStart].role != MessageRole.User
     val head = messages.subList(0, min(tailStart, messages.size))
     val tail = messages.subList(min(tailStart, messages.size), messages.size)
     val tailIndex = head.size
@@ -345,10 +350,10 @@ fun ChatView(
     // measured without the keyboard.
     val holdMin = run {
         val area = if (readingArea > 0) min(viewport.takeIf { !imeVisible && it > 0 } ?: readingArea, readingArea) else viewport
-        if (holdTail) max(0f, area - eightPx - gapPx - onePx - eightPx) else 0f
+        if (holdTail && !tailCapped) max(0f, area - eightPx - gapPx - onePx - eightPx) else 0f
     }
     // How much of the reading area the newest exchange leaves empty under itself.
-    val holdHeight = if (!holdTail || viewport <= 0) 0f else max(0f, viewport - tailHeight - eightPx - gapPx - onePx - eightPx)
+    val holdHeight = if (!holdTail || tailCapped || viewport <= 0) 0f else max(0f, viewport - tailHeight - eightPx - gapPx - onePx - eightPx)
 
     val listState = key(rescueGeneration) { rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex) }
     val dragging by listState.interactionSource.collectIsDraggedAsState()
@@ -1099,7 +1104,7 @@ fun ChatView(
                 trailing = {
                     NavButtonGroup {
                         // Only once the chat has delegated: most never do.
-                        if (model.subagentCalls.isNotEmpty()) {
+                        if (model.hasSubagents) {
                             NavGroupIcon("person.2", contentDescription = "Subagents") {
                                 Haptics.selection()
                                 showSubagents = true

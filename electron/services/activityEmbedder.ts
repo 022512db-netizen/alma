@@ -164,39 +164,48 @@ export class ActivityEmbedder {
         }
     }
 
-    async search(query: string, limit: number): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
+    async search(query: string, limit: number, sinceMs: number | null = null): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
         if (!query.trim()) return [];
         await this.ensureModel();
         const queryVec = await embed(query, this.config.modelId);
         const q = new Float32Array(queryVec);
+        const topK = Math.min(Math.max(limit, 1), 100);
 
-        // Load a large page of embedded frames — fine up to ~50k entries on a laptop
-        const frames = this.store.listOcrWithEmbeddings(5000);
-        const scored: Array<{ frame: ActivityOcrFrameRow; score: number }> = [];
-        for (const f of frames) {
-            if (!f.embedding || f.embedding.length !== q.length) continue;
-            const s = cosineSimilarity(q, f.embedding);
+        // Score lightweight (id, embedding) rows without loading multi-KB OCR text,
+        // then hydrate full frame rows only for the top-K winners.
+        const candidates = this.store.listOcrEmbeddingsForSearch(5000, sinceMs);
+        let qNorm = 0;
+        for (let i = 0; i < q.length; i++) qNorm += q[i] * q[i];
+        const qMag = Math.sqrt(qNorm);
+        if (qMag === 0) return [];
+
+        const scored: Array<{ id: string; score: number }> = [];
+        for (const f of candidates) {
+            if (f.embedding.length !== q.length) continue;
+            const s = cosineSimilarityWithNormA(q, qMag, f.embedding);
             if (!Number.isFinite(s)) continue;
-            scored.push({ frame: f, score: s });
+            scored.push({ id: f.id, score: s });
         }
         scored.sort((a, b) => b.score - a.score);
-        return scored.slice(0, Math.min(Math.max(limit, 1), 100));
+        const winners = scored.slice(0, topK);
+        const byId = this.store.getOcrFramesByIds(winners.map(w => w.id));
+        const results: Array<{ frame: ActivityOcrFrameRow; score: number }> = [];
+        for (const w of winners) {
+            const frame = byId.get(w.id);
+            if (frame) results.push({ frame, score: w.score });
+        }
+        return results;
     }
 }
 
-function cosineSimilarity(a: Float32Array, b: Float32Array): number {
-    if (a.length !== b.length) return NaN;
-    // When the embeddings come from the local service they're already
-    // normalized (we pass normalize: true), but double-check.
+function cosineSimilarityWithNormA(a: Float32Array, normA: number, b: Float32Array): number {
     let dot = 0;
-    let na = 0;
     let nb = 0;
     for (let i = 0; i < a.length; i++) {
         dot += a[i] * b[i];
-        na += a[i] * a[i];
         nb += b[i] * b[i];
     }
-    const denom = Math.sqrt(na) * Math.sqrt(nb);
+    const denom = normA * Math.sqrt(nb);
     if (denom === 0) return 0;
     return dot / denom;
 }

@@ -267,7 +267,10 @@ function float32ToBuffer(v: Float32Array): Buffer {
 }
 
 function bufferToFloat32(b: Buffer): Float32Array {
-    // Ensure alignment by copying into a fresh ArrayBuffer
+    if ((b.byteOffset & 3) === 0 && (b.byteLength & 3) === 0) {
+        return new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4);
+    }
+    // Unaligned slice fallback: copy into an aligned ArrayBuffer
     const copy = new ArrayBuffer(b.byteLength);
     new Uint8Array(copy).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
     return new Float32Array(copy);
@@ -764,6 +767,48 @@ export class ActivityStore {
                       .all(sinceMs, limit)
                 : this.db.prepare('SELECT * FROM activity_ocr_frames WHERE embedding IS NOT NULL ORDER BY created_at DESC LIMIT ?').all(limit);
         return (rows as any[]).map(rowToOcrFrame);
+    }
+
+    /**
+     * Lightweight embedding scan for semantic ranking: skips multi-KB `text`
+     * columns during candidate scoring, then callers hydrate only top-K winners
+     * via `getOcrFramesByIds`. Uses `idx_activity_ocr_frames_embedded_time`.
+     */
+    listOcrEmbeddingsForSearch(
+        limit: number,
+        sinceMs: number | null = null
+    ): Array<{ id: string; sessionId: string; createdAt: number; embedding: Float32Array }> {
+        const rows = (
+            sinceMs != null
+                ? this.db
+                      .prepare(
+                          'SELECT id, session_id, created_at, embedding FROM activity_ocr_frames WHERE embedding IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT ?'
+                      )
+                      .all(sinceMs, limit)
+                : this.db
+                      .prepare(
+                          'SELECT id, session_id, created_at, embedding FROM activity_ocr_frames WHERE embedding IS NOT NULL ORDER BY created_at DESC LIMIT ?'
+                      )
+                      .all(limit)
+        ) as Array<{ id: string; session_id: string; created_at: number; embedding: Buffer | null }>;
+        const out: Array<{ id: string; sessionId: string; createdAt: number; embedding: Float32Array }> = [];
+        for (const r of rows) {
+            if (!r.embedding) continue;
+            out.push({ id: r.id, sessionId: r.session_id, createdAt: r.created_at, embedding: bufferToFloat32(r.embedding) });
+        }
+        return out;
+    }
+
+    getOcrFramesByIds(ids: string[]): Map<string, ActivityOcrFrameRow> {
+        const out = new Map<string, ActivityOcrFrameRow>();
+        if (ids.length === 0) return out;
+        const placeholders = ids.map(() => '?').join(',');
+        const rows = this.db.prepare(`SELECT * FROM activity_ocr_frames WHERE id IN (${placeholders})`).all(...ids) as any[];
+        for (const r of rows) {
+            const frame = rowToOcrFrame(r);
+            out.set(frame.id, frame);
+        }
+        return out;
     }
 
     searchOcrText(keyword: string, limit: number): ActivityOcrFrameRow[] {

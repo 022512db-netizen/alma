@@ -297,13 +297,13 @@ export async function selectRelevantSessions(
     const text = (userMessage || '').trim();
     if (!text) return [];
 
-    // Ask the embedder for OCR frame matches. Over-fetch because many top
-    // hits will collapse into the same session after aggregation.
+    // Ask the embedder for OCR frame matches within the lookback window.
+    // Over-fetch because many top hits collapse into the same session.
+    const since = Date.now() - o.lookbackMs;
     const frameLimit = Math.max(o.topK * o.overFetch, 20);
-    const frameMatches = await embedder.search(text, frameLimit);
+    const frameMatches = await embedder.search(text, frameLimit, since);
     if (frameMatches.length === 0) return [];
 
-    const since = Date.now() - o.lookbackMs;
     const bestPerSession = new Map<string, number>();
     for (const { frame, score } of frameMatches) {
         if (!Number.isFinite(score) || score < o.threshold) continue;

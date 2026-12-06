@@ -119,8 +119,39 @@ enum ANSIText {
         return out
     }
 
-    /// The text without any escape sequences.
-    static func strip(_ input: String) -> String { String(parse(input).characters) }
+    /// The text without any escape sequences (direct scalar pass — avoids
+    /// constructing a full SwiftUI AttributedString just to discard styles).
+    static func strip(_ input: String) -> String {
+        guard input.contains("\u{1B}") || input.contains("\r") else { return input }
+        var out = String.UnicodeScalarView()
+        out.reserveCapacity(input.unicodeScalars.count)
+        let scalars = Array(input.unicodeScalars)
+        var i = 0
+        while i < scalars.count {
+            let c = scalars[i]
+            if c == "\u{1B}", i + 1 < scalars.count {
+                let next = scalars[i + 1]
+                if next == "[" {
+                    var j = i + 2
+                    while j < scalars.count, !(0x40...0x7E).contains(scalars[j].value) { j += 1 }
+                    i = j + 1
+                    continue
+                }
+                if next == "]" {
+                    var j = i + 2
+                    while j < scalars.count, scalars[j] != "\u{07}", !(scalars[j] == "\u{1B}" && j + 1 < scalars.count && scalars[j + 1] == "\\") { j += 1 }
+                    i = j < scalars.count && scalars[j] == "\u{07}" ? j + 1 : j + 2
+                    continue
+                }
+                i += 2
+                continue
+            }
+            if c == "\r" { i += 1; continue }
+            out.append(c)
+            i += 1
+        }
+        return String(out)
+    }
 
     /// A run split so each character that is wider or narrower in the font
     /// than its cells carries the kerning that makes up the difference.

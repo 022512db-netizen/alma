@@ -375,28 +375,119 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 			return err
 		}
 
-		for _, threadID := range order {
-			matched := matches[threadID]
-			t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		type threadLite struct {
+			id           string
+			title        any
+			workspaceID  any
+			model        any
+			isGenerating any
+			createdAt    any
+			updatedAt    string
+			updatedMs    int64
+		}
+		liteByID := make(map[string]threadLite, len(order))
+		const chunk = 500
+		for start := 0; start < len(order); start += chunk {
+			end := min(len(order), start+chunk)
+			slice := order[start:end]
+			marks := strings.Repeat("?,", len(slice))
+			marks = marks[:len(marks)-1]
+			qArgs := make([]any, len(slice))
+			for i, id := range slice {
+				qArgs[i] = id
+			}
+			trows, err := tx.Query(`SELECT "id", "title", "workspace_id", "model", "is_generating", "created_at", "updated_at" FROM "chat_threads" WHERE "id" IN (`+marks+`)`, qArgs...)
 			if err != nil {
 				return err
 			}
-			if t == nil {
+			for trows.Next() {
+				var idRaw, title, wsID, model, isGen, createdAt, updatedRaw any
+				if err := trows.Scan(&idRaw, &title, &wsID, &model, &isGen, &createdAt, &updatedRaw); err != nil {
+					trows.Close()
+					return err
+				}
+				tid, ok := idRaw.(string)
+				if !ok {
+					trows.Close()
+					return errDefer
+				}
+				if _, isInt := isGen.(int64); isInt {
+					isGen = isGen.(int64) != 0
+				}
+				if n, ok := title.(int64); ok {
+					title = float64(n)
+				}
+				if n, ok := wsID.(int64); ok {
+					wsID = float64(n)
+				}
+				if n, ok := model.(int64); ok {
+					model = float64(n)
+				}
+				if n, ok := createdAt.(int64); ok {
+					createdAt = float64(n)
+				}
+				updatedAt, ok := updatedRaw.(string)
+				if !ok || !strictISO.MatchString(updatedAt) {
+					trows.Close()
+					return errDefer // new Date(updatedAt) in the sort
+				}
+				ut, err := time.Parse("2006-01-02T15:04:05.000Z", updatedAt)
+				if err != nil {
+					trows.Close()
+					return errDefer
+				}
+				liteByID[tid] = threadLite{
+					id: tid, title: title, workspaceID: wsID, model: model,
+					isGenerating: isGen, createdAt: createdAt, updatedAt: updatedAt, updatedMs: ut.UnixMilli(),
+				}
+			}
+			trows.Close()
+			if err := trows.Err(); err != nil {
+				return err
+			}
+		}
+
+		type searchCand struct {
+			t          threadLite
+			matched    []string
+			matchCount int
+		}
+		cands := make([]searchCand, 0, len(order))
+		for _, threadID := range order {
+			t, ok := liteByID[threadID]
+			if !ok {
 				continue
 			}
-			if scoped && t.Val("workspaceId") != workspaceID {
+			if scoped && t.workspaceID != workspaceID {
 				continue
 			}
+			matched := matches[threadID]
+			cands = append(cands, searchCand{t: t, matched: matched, matchCount: max(1, len(matched))})
+		}
+		sort.SliceStable(cands, func(i, j int) bool {
+			if cands[i].matchCount != cands[j].matchCount {
+				return cands[i].matchCount > cands[j].matchCount
+			}
+			return cands[i].t.updatedMs > cands[j].t.updatedMs
+		})
+
+		wsNameCache := map[any]any{}
+		for _, cand := range cands {
+			if len(results) >= o.Limit {
+				break
+			}
+			t := cand.t
+			matched := cand.matched
 			messages := []any{}
 			if !metadataOnly {
-				if messages, err = messagesTable.All(tx, `WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, threadID); err != nil {
+				if messages, err = messagesTable.All(tx, `WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, t.id); err != nil {
 					return err
 				}
 				if len(messages) == 0 && len(matched) == 0 {
 					continue
 				}
 			}
-			isMatched := seen[threadID]
+			isMatched := seen[t.id]
 			included := map[int]bool{}
 		outer:
 			for i, m := range messages {
@@ -427,71 +518,61 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 			}
 
 			var wsName any
-			if wsID := t.Val("workspaceId"); jsonx.Truthy(wsID) {
-				var name any
-				switch err := tx.QueryRow(`SELECT "name" FROM "workspaces" WHERE "id" = ?`, wsID).Scan(&name); err {
-				case nil:
-					switch x := name.(type) {
-					case string:
-						wsName = x
-					case int64:
-						wsName = float64(x)
-					case float64:
-						wsName = x
+			if wsID := t.workspaceID; jsonx.Truthy(wsID) {
+				if cached, hit := wsNameCache[wsID]; hit {
+					wsName = cached
+				} else {
+					var name any
+					switch err := tx.QueryRow(`SELECT "name" FROM "workspaces" WHERE "id" = ?`, wsID).Scan(&name); err {
 					case nil:
+						switch x := name.(type) {
+						case string:
+							wsName = x
+						case int64:
+							wsName = float64(x)
+						case float64:
+							wsName = x
+						case nil:
+						default:
+							return errDefer
+						}
+					case sql.ErrNoRows:
 					default:
-						return errDefer
+						return err
 					}
-				case sql.ErrNoRows:
-				default:
-					return err
+					wsNameCache[wsID] = wsName
 				}
 			}
-			updatedAt, ok := t.Val("updatedAt").(string)
-			if !ok || !strictISO.MatchString(updatedAt) {
-				return errDefer // new Date(updatedAt) in the sort
-			}
-			ut, err := time.Parse("2006-01-02T15:04:05.000Z", updatedAt)
-			if err != nil {
-				return errDefer
-			}
 
-			o := jsonx.NewObject()
-			o.Set("id", t.Val("id"))
-			o.Set("title", t.Val("title"))
-			o.Set("workspaceId", t.Val("workspaceId"))
-			o.Set("workspaceName", wsName)
-			o.Set("model", t.Val("model"))
-			o.Set("isGenerating", jsonx.Truthy(t.Val("isGenerating")))
-			o.Set("createdAt", t.Val("createdAt"))
-			o.Set("updatedAt", updatedAt)
-			mc := max(1, len(matched))
-			o.Set("matchCount", float64(mc))
-			o.Set("messages", subset)
+			obj := jsonx.NewObject()
+			obj.Set("id", t.id)
+			obj.Set("title", t.title)
+			obj.Set("workspaceId", t.workspaceID)
+			obj.Set("workspaceName", wsName)
+			obj.Set("model", t.model)
+			obj.Set("isGenerating", jsonx.Truthy(t.isGenerating))
+			obj.Set("createdAt", t.createdAt)
+			obj.Set("updatedAt", t.updatedAt)
+			obj.Set("matchCount", float64(cand.matchCount))
+			obj.Set("messages", subset)
 			if hitCount > 0 {
 				ids := matched[:min(len(matched), hitCount)]
 				hits, err := searchHits(tx, ids, keyword)
 				if err != nil {
 					return err
 				}
-				o.Set("hits", hits)
+				obj.Set("hits", hits)
 			}
-			results = append(results, searchResult{obj: o, matchCount: mc, updatedMs: ut.UnixMilli()})
+			results = append(results, searchResult{obj: obj, matchCount: cand.matchCount, updatedMs: t.updatedMs})
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(results, func(i, j int) bool {
-		if results[i].matchCount != results[j].matchCount {
-			return results[i].matchCount > results[j].matchCount
-		}
-		return results[i].updatedMs > results[j].updatedMs
-	})
-	out := []any{}
-	for i := 0; i < len(results) && i < o.Limit; i++ {
-		out = append(out, results[i].obj)
+	out := make([]any, 0, len(results))
+	for _, r := range results {
+		out = append(out, r.obj)
 	}
 	return out, nil
 }

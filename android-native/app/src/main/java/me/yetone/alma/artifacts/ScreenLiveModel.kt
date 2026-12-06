@@ -526,6 +526,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private var windowsPending = false
     private var decoding = false
     private var pendingFrame: ByteArray? = null
+    private var pendingFrameB64: String? = null
     private var pendingSeq: Int? = null
     private var scrollRemainder = Offset.Zero
     /** The picture stands still while the computer is still sending
@@ -918,7 +919,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             }
             "frame" -> {
                 val b64 = json["data"]?.string ?: return
-                val data = try { Base64.decode(b64, Base64.DEFAULT) } catch (_: Throwable) { return }
                 if (!bound) { bound = true; requestRTC() }
                 // Pictures flow again: an earlier capture complaint is over,
                 // and a later timeout earns its own automatic retry.
@@ -926,7 +926,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 if (lastError != null) lastError = null
                 unlockAtComputer = false
                 typeToUnlock = false
-                enqueue(data, json["seq"]?.double?.toInt())
+                enqueueBase64(b64, json["seq"]?.double?.toInt())
             }
             "viewport" -> {
                 val w = json["width"]?.double
@@ -1221,6 +1221,16 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     private fun enqueue(data: ByteArray, seq: Int? = null) {
         pendingFrame = data
+        pendingFrameB64 = null
+        pendingSeq = seq
+        if (decoding) return
+        decoding = true
+        app.scope.launch { drainFrames() }
+    }
+
+    private fun enqueueBase64(b64: String, seq: Int? = null) {
+        pendingFrame = null
+        pendingFrameB64 = b64
         pendingSeq = seq
         if (decoding) return
         decoding = true
@@ -1229,11 +1239,17 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     private suspend fun drainFrames() {
         while (true) {
-            val data = pendingFrame ?: break
+            val raw = pendingFrame
+            val b64 = pendingFrameB64
+            if (raw == null && b64 == null) break
             pendingFrame = null
+            pendingFrameB64 = null
             val seq = pendingSeq
             val image = withContext(Dispatchers.Default) {
-                try { BitmapFactory.decodeByteArray(data, 0, data.size)?.also { it.prepareToDraw() } } catch (_: Throwable) { null }
+                try {
+                    val data = raw ?: Base64.decode(b64!!, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(data, 0, data.size)?.also { it.prepareToDraw() }
+                } catch (_: Throwable) { null }
             }
             if (image != null) {
                 frame = image.asImageBitmap()

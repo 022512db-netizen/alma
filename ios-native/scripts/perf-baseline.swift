@@ -100,22 +100,55 @@ func quoteSplit(_ text: String) -> String? {
     return q.isEmpty ? nil : q
 }
 
-let shownCache = NSCache<NSString, NSString>()
-func quoteShown(_ md: String) -> String {
-    if let hit = shownCache.object(forKey: md as NSString) { return hit as String }
-    let s = styledPlainText(md)
-    shownCache.setObject(s as NSString, forKey: md as NSString)
-    return s
+final class ShownEntry {
+    let shown: String
+    let flat: String
+    init(_ s: String) { shown = s; flat = citeFlat(s) }
+}
+let shownCache: NSCache<NSString, ShownEntry> = { let c = NSCache<NSString, ShownEntry>(); c.countLimit = 512; return c }()
+func quoteShownEntry(_ md: String) -> ShownEntry {
+    let key = md as NSString
+    if let hit = shownCache.object(forKey: key) { return hit }
+    let e = ShownEntry(styledPlainText(md))
+    shownCache.setObject(e, forKey: key)
+    return e
+}
+final class CiteBox { let id: String; init(_ id: String) { self.id = id } }
+let citeCache: NSCache<NSString, CiteBox> = { let c = NSCache<NSString, CiteBox>(); c.countLimit = 512; return c }()
+
+func mayStartWithQuote(_ text: String) -> Bool {
+    for c in text {
+        if c.isNewline { continue }
+        return c == ">"
+    }
+    return false
 }
 
-func herdrCites(in items: [SimpleItem]) -> [String: String] {
+func herdrCites(in items: [SimpleItem], paneID: String = "pane-1") -> [String: String] {
     var out: [String: String] = [:]
-    for (i, item) in items.enumerated() where item.isUser {
-        guard let q = quoteSplit(item.text) else { continue }
+    var assistantCount = 0
+    var lastAssistantId = ""
+    var lastAssistantHash = 0
+    for (i, item) in items.enumerated() {
+        if !item.isUser {
+            if !item.text.isEmpty {
+                assistantCount += 1
+                lastAssistantId = item.id
+                lastAssistantHash = item.text.hashValue
+            }
+            continue
+        }
+        guard mayStartWithQuote(item.text), let q = quoteSplit(item.text) else { continue }
+        let key = "\(paneID)\0\(item.id)\0\(q)\0\(assistantCount)\0\(lastAssistantId)\0\(lastAssistantHash)" as NSString
+        if let hit = citeCache.object(forKey: key) {
+            out[item.id] = hit.id
+            continue
+        }
         let want = citeFlat(q)
         for earlier in items[..<i].reversed() where !earlier.isUser {
-            let shown = quoteShown(earlier.text)
-            if citeFlat(shown).contains(want) {
+            let entry = quoteShownEntry(earlier.text)
+            if entry.flat.contains(want) {
+                citeCache.setObject(CiteBox(earlier.id), forKey: key)
                 out[item.id] = earlier.id
                 break
             }
@@ -229,6 +262,37 @@ func ansiParse(_ input: String) -> AttributedString {
     return out
 }
 
+func ansiStripDirect(_ input: String) -> String {
+    guard input.contains("\u{1B}") || input.contains("\r") else { return input }
+    var out = String.UnicodeScalarView()
+    out.reserveCapacity(input.unicodeScalars.count)
+    let scalars = Array(input.unicodeScalars)
+    var i = 0
+    while i < scalars.count {
+        let c = scalars[i]
+        if c == "\u{1B}", i + 1 < scalars.count {
+            let next = scalars[i + 1]
+            if next == "[" {
+                var j = i + 2
+                while j < scalars.count, !(0x40...0x7E).contains(scalars[j].value) { j += 1 }
+                i = j + 1
+                continue
+            }
+            if next == "]" {
+                var j = i + 2
+                while j < scalars.count, scalars[j] != "\u{07}", !(scalars[j] == "\u{1B}" && j + 1 < scalars.count && scalars[j + 1] == "\\") { j += 1 }
+                i = j < scalars.count && scalars[j] == "\u{07}" ? j + 1 : j + 2
+                continue
+            }
+            i += 2; continue
+        }
+        if c == "\r" { i += 1; continue }
+        out.append(c)
+        i += 1
+    }
+    return String(out)
+}
+
 // --- Run suite ---
 let bodyPara = String(repeating: "The **reconciliation** pipeline validates every `activePath` transition against the ledger before committing to SQLite. ", count: 12)
 var items: [SimpleItem] = []
@@ -267,8 +331,8 @@ results.append(measure("I3a", "ANSIText.parse(50x140 CJK+ANSI screen)", warmup: 
     let a = ansiParse(ansiScreen)
     precondition(!a.characters.isEmpty)
 })
-results.append(measure("I3b", "ANSIText.strip(50x140 via full AttributedString)", warmup: 2, iters: 30) { _ in
-    let p = String(ansiParse(ansiScreen).characters)
+results.append(measure("I3b", "ANSIText.strip(50x140 direct scalar strip)", warmup: 2, iters: 30, note: "Zero AttributedString construction") { _ in
+    let p = ansiStripDirect(ansiScreen)
     precondition(!p.isEmpty)
 })
 

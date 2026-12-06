@@ -856,16 +856,22 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
             }))
             .sort((a, b) => b.score - a.score);
 
-        // Update access metadata for retrieved memories
+        // Update access metadata for retrieved memories in one transaction
+        // (avoids N separate autocommit fsyncs on every memory recall).
         const now = new Date().toISOString();
-        for (const memory of results) {
-            const currentMetadata = memory.metadata as MemoryMetadata;
-            const updatedMetadata: MemoryMetadata = {
-                ...currentMetadata,
-                lastAccessedAt: now,
-                accessCount: (currentMetadata.accessCount || 0) + 1,
-            };
-            this.db.update(memories).set({ metadata: updatedMetadata, updatedAt: now }).where(eq(memories.id, memory.id)).run();
+        if (results.length > 0) {
+            const tx = this.sqlite.transaction(() => {
+                for (const memory of results) {
+                    const currentMetadata = memory.metadata as MemoryMetadata;
+                    const updatedMetadata: MemoryMetadata = {
+                        ...currentMetadata,
+                        lastAccessedAt: now,
+                        accessCount: (currentMetadata.accessCount || 0) + 1,
+                    };
+                    this.db!.update(memories).set({ metadata: updatedMetadata, updatedAt: now }).where(eq(memories.id, memory.id)).run();
+                }
+            });
+            tx();
         }
 
         return results;

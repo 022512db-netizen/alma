@@ -3042,6 +3042,7 @@ export class DatabaseService {
             const tx = this.sqlite.transaction(() => {
                 // Clear existing FTS data
                 this.sqlite!.exec('DELETE FROM messages_fts');
+                this.ftsRowids.clear();
 
                 for (const { id, thread_id } of ids) {
                     const row = getMessage.get(id) as { message?: string } | undefined;
@@ -3050,7 +3051,8 @@ export class DatabaseService {
                     if (content) {
                         // Tokenize content for CJK support
                         const tokenizedContent = tokenizeForIndex(content);
-                        insertFts.run(id, thread_id, tokenizedContent);
+                        const info = insertFts.run(id, thread_id, tokenizedContent);
+                        this.rememberFtsRowid(id, Number(info.lastInsertRowid));
                         indexedCount++;
                     }
                 }
@@ -3102,22 +3104,60 @@ export class DatabaseService {
     }
 
     /**
+     * In-memory message_id → messages_fts.rowid cache (bounded).
+     * messages_fts declares `message_id UNINDEXED`, so `DELETE ... WHERE message_id = ?`
+     * linearly scans the entire FTS5 virtual table (~30-70 ms on 25k-40k rows).
+     * When we know the rowid from a prior insert in this process, we verify it matches
+     * `message_id` via an O(log N) PK lookup and delete by `rowid` instead.
+     */
+    private ftsRowids = new Map<string, number>();
+    private static readonly FTS_ROWID_CACHE_MAX = 50_000;
+
+    private rememberFtsRowid(messageId: string, rowid: number): void {
+        if (!Number.isFinite(rowid) || rowid <= 0) return;
+        if (this.ftsRowids.size >= DatabaseService.FTS_ROWID_CACHE_MAX && !this.ftsRowids.has(messageId)) {
+            const oldest = this.ftsRowids.keys().next().value;
+            if (oldest !== undefined) this.ftsRowids.delete(oldest);
+        }
+        this.ftsRowids.set(messageId, rowid);
+    }
+
+    private deleteFtsRowForMessage(messageId: string): void {
+        if (!this.sqlite) return;
+        const cachedRowid = this.ftsRowids.get(messageId);
+        if (cachedRowid !== undefined) {
+            this.ftsRowids.delete(messageId);
+            const row = this.sqlite.prepare('SELECT message_id FROM messages_fts WHERE rowid = ?').get(cachedRowid) as { message_id?: string } | undefined;
+            if (row?.message_id === messageId) {
+                this.sqlite.prepare('DELETE FROM messages_fts WHERE rowid = ?').run(cachedRowid);
+                return;
+            }
+        }
+        this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(messageId);
+    }
+
+    /**
      * Update FTS index when a message is added or updated.
      */
-    private updateFtsForMessage(messageId: string, threadId: string, message: UIMessage | string): void {
+    private updateFtsForMessage(messageId: string, threadId: string, message: UIMessage | string, options?: { skipDelete?: boolean }): void {
         if (!this.sqlite) return;
 
         try {
             const content = typeof message === 'string' ? this.extractTextFromMessageJson(message) : this.extractTextFromMessageObject(message);
 
-            // Delete existing entry if any
-            this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(messageId);
+            // Delete existing entry if any (skipped for brand-new chat_messages rows).
+            if (!options?.skipDelete) {
+                this.deleteFtsRowForMessage(messageId);
+            }
 
             // Insert new entry if there's content
             if (content) {
                 // Tokenize content for CJK support
                 const tokenizedContent = tokenizeForIndex(content);
-                this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)').run(messageId, threadId, tokenizedContent);
+                const info = this.sqlite
+                    .prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)')
+                    .run(messageId, threadId, tokenizedContent);
+                this.rememberFtsRowid(messageId, Number(info.lastInsertRowid));
             }
         } catch (err) {
             console.error('Error updating FTS for message:', err);
@@ -3196,7 +3236,7 @@ export class DatabaseService {
         if (!this.sqlite) return;
 
         try {
-            this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(messageId);
+            this.deleteFtsRowForMessage(messageId);
         } catch (err) {
             console.error('Error deleting FTS for message:', err);
         }
@@ -3210,6 +3250,10 @@ export class DatabaseService {
 
         try {
             this.sqlite.prepare('DELETE FROM messages_fts WHERE thread_id = ?').run(threadId);
+            const prefix = `${threadId}--`;
+            for (const key of this.ftsRowids.keys()) {
+                if (key.startsWith(prefix)) this.ftsRowids.delete(key);
+            }
         } catch (err) {
             console.error('Error deleting FTS for thread:', err);
         }
@@ -5520,8 +5564,10 @@ export class DatabaseService {
         // Keep gallery cache in sync (only assistant images will be stored)
         this.syncGalleryImagesForMessage(result);
 
-        // Update FTS index
-        this.updateFtsForMessage(messageId, threadId, uiMesssage);
+        // Update FTS index (brand-new row: no prior FTS entry to delete)
+        if (!options?.skipFtsIndex) {
+            this.updateFtsForMessage(messageId, threadId, uiMesssage, { skipDelete: true });
+        }
 
         if (isUserParticipation(result)) void indexMessageTimeClues(this, result.id).catch(() => {});
 
@@ -5585,6 +5631,18 @@ export class DatabaseService {
     ensureActivitySnapshotTierTimeIndex(): void {
         if (!this.sqlite) throw new Error('Database not initialized');
         this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_activity_snapshots_tier_time ON activity_snapshots(storage_tier, timestamp)');
+    }
+
+    /**
+     * Serves ActivityStore.listOcrWithEmbeddings (ORDER BY created_at DESC LIMIT N
+     * WHERE embedding IS NOT NULL) without scanning & temp-sorting every OCR frame.
+     * Created after first paint (same deferred pattern as idx_activity_snapshots_tier_time).
+     */
+    ensureActivityOcrEmbeddedTimeIndex(): void {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        this.sqlite.exec(
+            'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedded_time ON activity_ocr_frames(created_at DESC) WHERE embedding IS NOT NULL'
+        );
     }
 
     /** NULL metadata/updated_at fix for rows found by the off-thread scan (messageScan.worker.ts). */
@@ -5734,7 +5792,7 @@ export class DatabaseService {
         return result;
     }
 
-    updateMessageContent(messageId: string, message: UIMessage): ChatMessage | undefined {
+    updateMessageContent(messageId: string, message: UIMessage, options?: { skipFtsIndex?: boolean }): ChatMessage | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -5754,8 +5812,10 @@ export class DatabaseService {
         // Refresh gallery cache for this message (idempotent)
         this.syncGalleryImagesForMessage(result);
 
-        // Update FTS index
-        this.updateFtsForMessage(messageId, existing.threadId, message);
+        // Update FTS index — unless mid-stream (caller reindexes on completion).
+        if (!options?.skipFtsIndex) {
+            this.updateFtsForMessage(messageId, existing.threadId, message);
+        }
 
         if (isUserParticipation(result)) void indexMessageTimeClues(this, result.id).catch(() => {});
 
@@ -6893,6 +6953,7 @@ export class DatabaseService {
     }
 
     close(): void {
+        this.ftsRowids.clear();
         if (this.sqlite) {
             this.sqlite.close();
             console.log('Database connection closed');
@@ -7295,18 +7356,58 @@ export class DatabaseService {
             return [];
         }
 
-        const results: ThreadSearchResult[] = [];
         const hitCount = Math.max(0, Math.min(5, options?.hits ?? 0));
         const readMessage = hitCount > 0 ? this.sqlite.prepare('SELECT message FROM chat_messages WHERE id = ?') : null;
 
+        // Batch-fetch candidate thread metadata in chunks instead of N+1 getThreadById
+        // calls, then sort by (matchCount DESC, updatedAt DESC) BEFORE hydrating
+        // full message bodies. Only the winning top-`limit` threads load messages.
+        const candidateIds = Array.from(threadMatches.keys());
+        const threadById = new Map<string, ChatThread>();
+        const CHUNK = 500;
+        for (let i = 0; i < candidateIds.length; i += CHUNK) {
+            for (const t of this.getThreadsByIds(candidateIds.slice(i, i + CHUNK))) {
+                threadById.set(t.id, t);
+            }
+        }
+
+        const candidates: Array<{ thread: ChatThread; matchedMessageIds: Set<string>; matchCount: number; updatedMs: number }> = [];
         for (const [threadId, matchedMessageIds] of threadMatches) {
-            const thread = this.getThreadById(threadId);
+            const thread = threadById.get(threadId);
             if (!thread) continue;
             // Filter before loading any message bodies. A project is a container,
             // not a thread with a similar title.
             if (options?.workspaceId !== undefined && thread.workspaceId !== options.workspaceId) continue;
+            candidates.push({
+                thread,
+                matchedMessageIds,
+                matchCount: matchedMessageIds.size || 1, // At least 1 for title match
+                updatedMs: new Date(thread.updatedAt).getTime(),
+            });
+        }
 
-            const messages = options?.metadataOnly ? [] : this.getMessagesByThreadId(threadId);
+        // Sort by match count (descending), then by updated date (descending)
+        candidates.sort((a, b) => {
+            if (b.matchCount !== a.matchCount) {
+                return b.matchCount - a.matchCount;
+            }
+            return b.updatedMs - a.updatedMs;
+        });
+
+        const results: ThreadSearchResult[] = [];
+        const workspaceNameCache = new Map<string, string | null>();
+        const getWorkspaceName = (wsId: string | null | undefined): string | null => {
+            if (!wsId) return null;
+            if (workspaceNameCache.has(wsId)) return workspaceNameCache.get(wsId)!;
+            const name = this.getWorkspaceById(wsId)?.name ?? null;
+            workspaceNameCache.set(wsId, name);
+            return name;
+        };
+
+        for (const { thread, matchedMessageIds, matchCount } of candidates) {
+            if (results.length >= limit) break;
+
+            const messages = options?.metadataOnly ? [] : this.getMessagesByThreadId(thread.id);
             if (!options?.metadataOnly && messages.length === 0 && matchedMessageIds.size === 0) continue;
 
             // Build a set of indices for matched messages
@@ -7343,26 +7444,18 @@ export class DatabaseService {
                 id: thread.id,
                 title: thread.title,
                 workspaceId: thread.workspaceId ?? null,
-                workspaceName: thread.workspaceId ? (this.getWorkspaceById(thread.workspaceId)?.name ?? null) : null,
+                workspaceName: getWorkspaceName(thread.workspaceId),
                 model: thread.model ?? null,
                 isGenerating: Boolean(thread.isGenerating),
                 createdAt: thread.createdAt,
                 updatedAt: thread.updatedAt,
-                matchCount: matchedMessageIds.size || 1, // At least 1 for title match
+                matchCount,
                 messages: subset,
                 ...(readMessage ? { hits: this.searchHits(readMessage, [...matchedMessageIds].slice(0, hitCount), query) } : {}),
             });
         }
 
-        // Sort by match count (descending), then by updated date (descending)
-        results.sort((a, b) => {
-            if (b.matchCount !== a.matchCount) {
-                return b.matchCount - a.matchCount;
-            }
-            return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-        });
-
-        return results.slice(0, limit);
+        return results;
     }
 
     /** Excerpts of these matching messages, in the order given (best rank first). */

@@ -17480,11 +17480,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
             const dbMessageId = `${threadId}--${accKey}`;
             try {
-                databaseService.updateMessageContent(dbMessageId, this.persistUIMessageImages(truncateMessageForStorage(acc.message)));
+                databaseService.updateMessageContent(dbMessageId, this.persistUIMessageImages(truncateMessageForStorage(acc.message)), {
+                    skipFtsIndex: true,
+                });
             } catch (error) {
                 try {
                     databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(acc.message)), {
                         parentToolCallId: acc.parentToolCallId,
+                        skipFtsIndex: true,
                         metadata: {
                             subagentTaskId: deltaPayload.context.taskId,
                             subagentParentMessageId: deltaPayload.context.parentMessageId,
@@ -34390,6 +34393,7 @@ ${memoryList}`;
                         'activitySnapshotIndex',
                         () => {
                             databaseService.ensureActivitySnapshotTierTimeIndex();
+                            databaseService.ensureActivityOcrEmbeddedTimeIndex();
                         },
                     ],
                     [

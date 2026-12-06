@@ -10,7 +10,9 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -253,15 +255,52 @@ type msgRowLabel struct {
 	waiting      bool // approval-requested: the call waits for the user's OK
 }
 
+var msgInputEmpty = map[string]any{}
+
+type msgInputKey struct {
+	p          unsafe.Pointer
+	n          int
+	head, tail [16]byte
+}
+
+var msgInputCache struct {
+	mu sync.Mutex
+	m  map[msgInputKey]map[string]any
+}
+
 func msgInput(pt *api.Part) map[string]any {
+	raw := pt.Input
+	if len(raw) == 0 {
+		return msgInputEmpty
+	}
+	k := msgInputKey{p: unsafe.Pointer(unsafe.SliceData(raw)), n: len(raw)}
+	copy(k.head[:], raw)
+	if len(raw) >= 16 {
+		copy(k.tail[:], raw[len(raw)-16:])
+	} else {
+		copy(k.tail[:], raw)
+	}
+	msgInputCache.mu.Lock()
+	if hit, ok := msgInputCache.m[k]; ok {
+		msgInputCache.mu.Unlock()
+		return hit
+	}
+	msgInputCache.mu.Unlock()
+
 	var in map[string]any
-	_ = json.Unmarshal(pt.Input, &in)
+	_ = json.Unmarshal(raw, &in)
 	if args, ok := in["args"].(map[string]any); ok {
-		return args
+		in = args
 	}
 	if in == nil {
-		in = map[string]any{}
+		in = msgInputEmpty
 	}
+	msgInputCache.mu.Lock()
+	if msgInputCache.m == nil || len(msgInputCache.m) >= 512 {
+		msgInputCache.m = make(map[msgInputKey]map[string]any, 64)
+	}
+	msgInputCache.m[k] = in
+	msgInputCache.mu.Unlock()
 	return in
 }
 

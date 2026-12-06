@@ -353,6 +353,43 @@ describe.skipIf(!RUN_BASELINE)('Backend Node.js Performance Baseline (PR-0)', ()
         );
         results.push(rN6);
 
+        // N6b: Optimized ActivityOCR path (deferred partial index + lightweight embedding projection + 24h window + zero-copy Float32Array)
+        db.ensureActivityOcrEmbeddedTimeIndex();
+        const ocrPlan = sqlite
+            .prepare(
+                'EXPLAIN QUERY PLAN SELECT id, session_id, created_at, embedding FROM activity_ocr_frames WHERE embedding IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 5000'
+            )
+            .all(Date.parse('2026-11-01T00:00:00.000Z') + (OCR_FRAMES - 1000) * 1000) as Array<{ detail: string }>;
+        const planSummary = ocrPlan.map(r => r.detail).join(' | ');
+        const since24h = Date.parse('2026-11-01T00:00:00.000Z') + (OCR_FRAMES - 1000) * 1000;
+        let qNorm = 0;
+        for (let d = 0; d < OCR_DIM; d++) qNorm += qVec[d] * qVec[d];
+        const qMag = Math.sqrt(qNorm);
+        const rN6b = measure(
+            'N6b',
+            'ActivityOCR indexed listOcrEmbeddingsForSearch(5000, 24h) + hydrate top-20',
+            1,
+            15,
+            () => {
+                const rows = activityStore.listOcrEmbeddingsForSearch(5000, since24h);
+                const scored: Array<{ id: string; score: number }> = [];
+                for (const f of rows) {
+                    let dot = 0;
+                    let nb = 0;
+                    for (let d = 0; d < qVec.length; d++) {
+                        dot += qVec[d] * f.embedding[d];
+                        nb += f.embedding[d] * f.embedding[d];
+                    }
+                    scored.push({ id: f.id, score: dot / (qMag * Math.sqrt(nb)) });
+                }
+                scored.sort((a, b) => b.score - a.score);
+                const hydrated = activityStore.getOcrFramesByIds(scored.slice(0, 20).map(s => s.id));
+                expect(hydrated.size).toBe(20);
+            },
+            `EXPLAIN: ${planSummary}`
+        );
+        results.push(rN6b);
+
         // N7a: MemoryService searchMemories 10x unbatched autocommit UPDATEs (current pattern)
         const updMem = sqlite.prepare(`UPDATE memories SET metadata = ?, updated_at = ? WHERE id = ?`);
         const rN7a = measure('N7a', 'Memory search access-count 10x unbatched autocommit UPDATEs', 2, 20, () => {

@@ -1092,6 +1092,10 @@ class ThreadModel private constructor(
         return null
     }
 
+    /** Short-circuit check for UI chrome (avoids allocating `subagentCalls` on every recomposition). */
+    val hasSubagents: Boolean
+        get() = messages.any { m -> m.parts.any { SubagentCall.isSubagent(it) } }
+
     val subagentCalls: List<Part>
         get() = messages.flatMap { m -> m.parts.filter { SubagentCall.isSubagent(it) }.map { it.withThread(m.threadId) } }
 

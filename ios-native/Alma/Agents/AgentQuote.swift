@@ -48,31 +48,84 @@ enum HerdrQuote {
     /// there; with no such message, a cite with no source (no jump).
     @MainActor static func cites(in items: [HerdrChatItem], paneID: String) -> [String: Cite] {
         var out: [String: Cite] = [:]
-        for (i, item) in items.enumerated() where item.kind == .user {
-            guard let text = item.text, let q = split(text)?.quote else { continue }
-            out[item.id] = cite(quote: q, in: items[..<i], paneID: paneID)
+        var assistantCount = 0
+        var lastAssistantId = ""
+        var lastAssistantHash = 0
+        for (i, item) in items.enumerated() {
+            if item.kind == .assistant {
+                if let t = item.text, !t.isEmpty {
+                    assistantCount += 1
+                    lastAssistantId = item.id
+                    lastAssistantHash = t.hashValue
+                }
+                continue
+            }
+            guard item.kind == .user, let text = item.text, mayStartWithQuote(text), let q = split(text)?.quote else { continue }
+            let key = "\(paneID)\0\(item.id)\0\(q)\0\(assistantCount)\0\(lastAssistantId)\0\(lastAssistantHash)" as NSString
+            if let hit = citeCache.object(forKey: key) {
+                out[item.id] = hit.cite
+            } else {
+                let resolved = cite(quote: q, in: items[..<i], paneID: paneID)
+                citeCache.setObject(CiteBox(resolved), forKey: key)
+                out[item.id] = resolved
+            }
         }
         return out
     }
+
+    private static func mayStartWithQuote(_ text: String) -> Bool {
+        for c in text {
+            if c.isNewline { continue }
+            return c == ">"
+        }
+        return false
+    }
+
+    private final class CiteBox { let cite: Cite; init(_ c: Cite) { cite = c } }
+    nonisolated(unsafe) private static let citeCache: NSCache<NSString, CiteBox> = {
+        let c = NSCache<NSString, CiteBox>()
+        c.countLimit = 512
+        return c
+    }()
 
     @MainActor static func cite(quote: String, in earlier: ArraySlice<HerdrChatItem>, paneID: String) -> Cite {
         let want = Cite.flat(quote)
         for item in earlier.reversed() where item.kind == .assistant {
             guard let text = item.text, !text.isEmpty else { continue }
-            let shown = Self.shown(text)
-            guard Cite.flat(shown).contains(want) else { continue }
-            if let c = Cite(quoting: quote, in: shown, messageId: item.id, threadId: paneID) { return c }
+            let entry = Self.shownEntry(text)
+            guard entry.flat.contains(want) else { continue }
+            if let c = Cite(quoting: quote, in: entry.shown, messageId: item.id, threadId: paneID) { return c }
         }
         return Cite(messageId: "", threadId: paneID, text: quote.count > Cite.textMax ? String(quote.prefix(Cite.textMax - 1)) + "…" : quote)
     }
 
-    /// An agent message as the reader saw it (and selected from it).
-    nonisolated(unsafe) private static let shownCache = NSCache<NSString, NSString>()
+    /// An agent message as the reader saw it (and selected from it), cached
+    /// together with its whitespace-flattened form so repeated cite lookups
+    /// never re-flatten the same message.
+    private final class ShownEntry {
+        let shown: String
+        let flat: String
+        init(_ s: String) {
+            shown = s
+            flat = Cite.flat(s)
+        }
+    }
+    nonisolated(unsafe) private static let shownCache: NSCache<NSString, ShownEntry> = {
+        let c = NSCache<NSString, ShownEntry>()
+        c.countLimit = 512
+        return c
+    }()
+
+    @MainActor private static func shownEntry(_ markdown: String) -> ShownEntry {
+        let key = markdown as NSString
+        if let hit = shownCache.object(forKey: key) { return hit }
+        let entry = ShownEntry(SelectableText.styled(markdown).string)
+        shownCache.setObject(entry, forKey: key)
+        return entry
+    }
+
     @MainActor static func shown(_ markdown: String) -> String {
-        if let hit = shownCache.object(forKey: markdown as NSString) { return hit as String }
-        let s = SelectableText.styled(markdown).string
-        shownCache.setObject(s as NSString, forKey: markdown as NSString)
-        return s
+        shownEntry(markdown).shown
     }
 }
 

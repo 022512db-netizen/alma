@@ -179,8 +179,8 @@ func BenchmarkBaseline_D6_TeamChatFrame_300Rows(b *testing.B) {
 		a.cvTeamMessages(c, p, st)
 	}, 1200, 800)
 	tt.Frame() // warm glyph caches
-	if builds == 0 || !tt.HasText("Message 0") {
-		b.Fatalf("D6 did not render rows (builds=%d)", builds)
+	if builds == 0 || !tt.HasText("Message 299") {
+		b.Fatalf("D6 did not render bottom rows (builds=%d)", builds)
 	}
 
 	k := 0

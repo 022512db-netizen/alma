@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -105,6 +106,49 @@ func Tokenize(text string) (string, bool) { return tokenizer.ForIndex(text) }
 // or a value Go cannot bind as Node does); nothing has been written.
 var ErrNode = errors.New("msgindex: needs Node")
 
+// ftsRowids caches (db, messageID) -> messages_fts.rowid so repeated updates
+// in the same process delete via O(log N) rowid lookup instead of scanning the
+// entire UNINDEXED messages_fts virtual table. Every cached hit is verified
+// against `SELECT message_id FROM messages_fts WHERE rowid = ?` before delete.
+type ftsRowidKey struct {
+	db *sql.DB
+	id string
+}
+
+var (
+	ftsRowidMu sync.Mutex
+	ftsRowids  = map[ftsRowidKey]int64{}
+)
+
+const ftsRowidMax = 50000
+
+func lookupFTSRowid(db Execer, id string) (int64, bool) {
+	sqlDB, ok := db.(*sql.DB)
+	if !ok {
+		return 0, false
+	}
+	ftsRowidMu.Lock()
+	rowid, hit := ftsRowids[ftsRowidKey{db: sqlDB, id: id}]
+	if hit {
+		delete(ftsRowids, ftsRowidKey{db: sqlDB, id: id})
+	}
+	ftsRowidMu.Unlock()
+	return rowid, hit
+}
+
+func storeFTSRowid(db Execer, id string, rowid int64) {
+	sqlDB, ok := db.(*sql.DB)
+	if !ok || rowid <= 0 {
+		return
+	}
+	ftsRowidMu.Lock()
+	if len(ftsRowids) >= ftsRowidMax {
+		clear(ftsRowids)
+	}
+	ftsRowids[ftsRowidKey{db: sqlDB, id: id}] = rowid
+	ftsRowidMu.Unlock()
+}
+
 // WriteFTS is updateFtsForMessage's FTS half for the message's text (Text
 // or TextFromJSON): the old row is deleted and, for non-empty text, the
 // tokenized text inserted. Node logs a failure and goes on to the
@@ -114,14 +158,32 @@ func WriteFTS(ctx context.Context, db Execer, messageID, threadID, text string) 
 	if !ok {
 		return ErrNode
 	}
-	if _, err := db.ExecContext(ctx, `DELETE FROM messages_fts WHERE message_id = ?`, messageID); err != nil {
-		return err
+	deleted := false
+	if rowid, hit := lookupFTSRowid(db, messageID); hit {
+		var got string
+		if err := db.QueryRowContext(ctx, `SELECT message_id FROM messages_fts WHERE rowid = ?`, rowid).Scan(&got); err == nil && got == messageID {
+			if _, err := db.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = ?`, rowid); err != nil {
+				return err
+			}
+			deleted = true
+		}
+	}
+	if !deleted {
+		if _, err := db.ExecContext(ctx, `DELETE FROM messages_fts WHERE message_id = ?`, messageID); err != nil {
+			return err
+		}
 	}
 	if text == "" {
 		return nil
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)`, messageID, threadID, tok)
-	return err
+	res, err := db.ExecContext(ctx, `INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)`, messageID, threadID, tok)
+	if err != nil {
+		return err
+	}
+	if rowid, err := res.LastInsertId(); err == nil {
+		storeFTSRowid(db, messageID, rowid)
+	}
+	return nil
 }
 
 // Begin is the part of a *sql.DB that ReferenceLinks needs.

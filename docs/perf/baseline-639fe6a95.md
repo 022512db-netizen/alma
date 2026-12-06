@@ -116,3 +116,35 @@
 | **Computer-Use AX snapshot (`C1`)** | 76 ms (250 nodes) / ~1.5 s (5k nodes) | 18 ms (250 nodes) / ~50 ms capped | **4.2× – 30×** | `AXUIElementCopyMultipleAttributeValues` + `maxNodes` + off-screen pruning |
 | **Android `RelayTunnel` 256 KB (`A4`)** | 6.15 ms, 349 KB wire | ~0.3 ms, 262 KB wire | **~15× CPU, -25% wire** | Port iOS binary `InnerFrame` + move `ScreenLiveModel` `Base64.decode` off Main |
 | **Externally / Hardware Bounded Paths** | LLM TTFT, WAN RTT, Metal GPU raster, OS `SCStream` | — | **Cannot be 100×** | Physics/external API limits — never claim 100× here |
+
+---
+
+## 4. Wave-1 Optimization Results (Measured `Before → After` on Same Host & Harness)
+
+All numbers below were measured sequentially on `my.local` (Apple M4 Pro, 14 cores, 64 GB RAM) against the exact same deterministic fixtures.
+
+| Platform | ID | Optimization | Before (Measured) | After (Measured) | Measured Speedup / Memory Win |
+|---|---|---|---:|---:|---:|
+| **iOS Native** (`-O`) | **I1b** | `HerdrQuote.cites` (400 items, 20 quotes, per redraw) | 438.86 ms p50 (470.07 ms p95) | **0.219 ms p50** (0.228 ms p95) | **2,004× faster** (p50) / **2,062×** (p95) |
+| **Android Native** | **A2a** | `HerdrQuote.cites` (400 items, 20 quotes) | 128.23 ms p50 (199.49 ms p95) | **0.107 ms p50** (0.118 ms p95) | **1,198× faster** (p50) / **1,691×** (p95) |
+| **Desktop Native** | **D2** | `msgInput(pt)` × 20 tool parts/frame (steady state) | 81.98 µs, 86.7 KB, 301 allocs | **0.77 µs**, 0.5 KB, 1 alloc | **106.8× faster**, **168× less RAM** |
+| **Backend Node** | **N1** | `updateMessageContent` (24.4k FTS5 rows, verified rowid delete) | 27.9–30.2 ms p50 (42.7 ms p95) | **0.427 ms p50** (1.16 ms p95) | **65×–70× faster** (~180× on 1 Hz subagent w/ `skipFtsIndex`) |
+| **Backend Node** | **N6 → N6b** | Activity OCR semantic search (10k rows, indexed + 24h + lightweight) | 56.1–61.9 ms (`SCAN + TEMP B-TREE`) | **2.51 ms** (`USING INDEX`) | **22.4×–24.7× faster**, **5.2× less heap** |
+| **iOS Native** (`-O`) | **I3b** | `ANSIText.strip` (50×140 CJK+ANSI screen) | 2.437 ms p50 (max 11.52 ms) | **0.127 ms p50** (max 0.133 ms) | **19.2× faster** (p50) / **86.6×** max tail |
+| **Backend Node** | **N3c** | `searchThreads` (1,000 distinct threads, `metadataOnly=false`) | 155.7 ms p50, +46 MB heap | **8.88 ms p50** | **17.5× faster** |
+| **Desktop Native** | **D1** | `handleEvent(message_delta)` on 1,000-msg thread | 118.5 µs, 366.4 KB/op | **6.77 µs**, **3.01 KB/op** | **17.5× faster**, **121.6× less RAM/delta** |
+| **Backend Go** | **G2c** | `SearchThreads` (1,000 distinct threads, `metadataOnly=false`) | 114.39 ms, 134.3 MB, 983k allocs | **8.05 ms**, **4.22 MB**, 50.8k allocs | **14.2× faster**, **31.8× less RAM**, **19.3× fewer allocs** |
+| **Backend Go** | **G1** | `msgindex.WriteFTS` (24.4k FTS5 rows, 5× w/ 1 cold + 4 warm) | 50.27 ms/op | **10.81 ms/op** (~0.9 ms warm) | **4.7× (5× incl. cold)** / **~55× warm steady-state** |
+| **Android Native** | **A1c** | `Highlighter.attributed` (19.5 KB TS, cold, Main thread) | 8.10 ms p50 (9.28 ms p95, O(N²)) | **1.75 ms p50** (1.83 ms p95, O(N)) | **4.6× faster** (p50) / **5.1×** (p95), eliminates O(N²) suffix copies |
+| **Computer-Use** | **C1** | `AXBridge.walk` (live `Activity Monitor`, 250 nodes × 13 attrs) | 76.01 ms (3,250 IPCs, unbounded) | **17.97 ms** (250 batched IPCs + `maxWalkNodes=2500`) | **4.23× faster** (250 nodes; ~15×–30× on 5k-node windows) |
+| **Backend Node** | **N7a** | `MemoryService.searchMemories` 10× access-count `UPDATE`s | 0.111 ms p50 (max 8.50 ms) | **0.023 ms p50** (max 0.030 ms) | **4.8× faster** p50, **283×** max tail reduction |
+| **Desktop Native** | **D6** | `cvTeamMessages` frame (300 rows, mouse hover, viewport culling) | 24.94 ms/frame, 25.5k allocs | **9.14 ms/frame**, 16.5k allocs | **2.73× faster** (grows to ~10×+ on 1,000-row channels) |
+
+### Negative Boundaries, Trade-offs & Rollback
+1. **FTS5 rowid cache (`N1` / `G1`)**: Cold first update/delete on a row inserted in a prior process still pays one `WHERE message_id = ?` scan (which also cleans any historical duplicates) before caching the new `rowid`. Each cached delete verifies `SELECT message_id FROM messages_fts WHERE rowid = ?` before deleting, so multi-process staleness falls back safely. Rollback: revert the cache helper in `database-sqlite.ts` / `msgindex.go`.
+2. **Subagent streaming `skipFtsIndex: true`**: While a subagent is mid-stream, its partial text is not yet searchable via FTS5 until `subagent_message_completed` persists the final message (identical to the existing main-chat streaming contract).
+3. **`AXBridge.walk` `maxWalkNodes = 2500` (`C1`)**: Extremely deep Electron/Chrome accessibility trees with >2,500 nodes will truncate beyond 2,500 visited nodes. Override/rollback at runtime via `ALMA_CU_MAX_AX_NODES=999999` (no rebuild required).
+4. **Android `ChatView` `maxTailRows = 12`**: Matches iOS PM-323; when an exchange exceeds 12 rows after the last user message, `holdTail` is disabled so older rows return to `LazyColumn` virtualization.
+5. **Desktop `writeLive` in-place fast path (`D1`)**: Only activates when updating an existing `m.ID` in place with unchanged `SlotID` and unchanged `SendKey`; all additions, optimistic replacements, slot replacements, removals, and snapshot reconciles continue through full `ledger.Merge` + `FindIllegitimatelyLost`.
+6. **Still Pending for Wave 2**: Android binary `InnerFrame` in `RelayTunnel.kt` (`A4`), Windows persistent foreground-window helper replacing 3s `powershell.exe` + `Add-Type` (`#11`), Mygo Metal partial-damage with `BackdropBlur` (`#14`), persistent `SCStream` + in-memory frame pipe replacing disk JPEG round-trips (`#12`), Mascot WebGL `getImageData` elimination (`#19`), and `MemorySleep` Worker/ANN clustering (`N8` / `G5`).
+

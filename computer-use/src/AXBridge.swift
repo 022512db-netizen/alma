@@ -264,10 +264,11 @@ enum AXBridge {
                 targetId = target.id
                 targetTitle = target.title
                 targetBounds = target.bounds
+                var visited = 0
                 walk(target.element, depth: depth, maxDepth: depth,
                      interactiveOnly: interactiveOnly,
                      pid: app.processIdentifier, snapId: snapId,
-                     store: store, out: &out)
+                     store: store, out: &out, visited: &visited)
             } else if let wlist = WindowList.topWindow(for: app.processIdentifier) {
                 targetId = wlist.id
                 targetTitle = wlist.title
@@ -328,6 +329,62 @@ enum AXBridge {
         )
     }
 
+    /// Default node traversal budget for `walk()` so giant Chrome/Electron DOMs
+    /// cannot stall snapshot for tens of seconds (override via `ALMA_CU_MAX_AX_NODES`).
+    private static let maxWalkNodes: Int = {
+        if let raw = ProcessInfo.processInfo.environment["ALMA_CU_MAX_AX_NODES"], let n = Int(raw), n > 0 {
+            return n
+        }
+        return 2500
+    }()
+
+    private static let walkHeaderAttrs: CFArray = [
+        kAXRoleAttribute as CFString,
+        kAXChildrenAttribute as CFString,
+    ] as CFArray
+
+    private static let walkDetailAttrs: CFArray = [
+        kAXSubroleAttribute as CFString,         // 0
+        kAXRoleDescriptionAttribute as CFString, // 1
+        kAXTitleAttribute as CFString,           // 2
+        kAXTitleUIElementAttribute as CFString,  // 3
+        "AXLabelValue" as CFString,              // 4
+        kAXValueAttribute as CFString,           // 5
+        kAXDescriptionAttribute as CFString,     // 6
+        kAXHelpAttribute as CFString,            // 7
+        kAXEnabledAttribute as CFString,         // 8
+        kAXFocusedAttribute as CFString,         // 9
+        kAXSelectedAttribute as CFString,        // 10
+        kAXIdentifierAttribute as CFString,      // 11
+        kAXPositionAttribute as CFString,        // 12
+        kAXSizeAttribute as CFString,            // 13
+    ] as CFArray
+
+    private static func copyMultiple(_ el: AXUIElement, _ attrs: CFArray) -> [Any?]? {
+        var raw: CFArray?
+        let err = AXUIElementCopyMultipleAttributeValues(el, attrs, [], &raw)
+        guard err == .success, let cfArr = raw else { return nil }
+        let count = CFArrayGetCount(cfArr)
+        var out: [Any?] = []
+        out.reserveCapacity(count)
+        for i in 0..<count {
+            guard let ptr = CFArrayGetValueAtIndex(cfArr, i) else {
+                out.append(nil)
+                continue
+            }
+            let obj = Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue()
+            if CFGetTypeID(obj) == AXValueGetTypeID() {
+                let axVal = obj as! AXValue
+                if AXValueGetType(axVal) == .axError {
+                    out.append(nil)
+                    continue
+                }
+            }
+            out.append(obj)
+        }
+        return out
+    }
+
     private static func walk(
         _ el: AXUIElement,
         depth: Int,
@@ -337,40 +394,94 @@ enum AXBridge {
         snapId: String,
         store: ElementStore,
         out: inout [SerializedElement],
+        visited: inout Int,
         parentRoles: [String] = []
     ) {
-        let role = (try? copyAttr(el, kAXRoleAttribute) as? String) ?? ""
+        if visited >= maxWalkNodes { return }
+        visited += 1
+
+        let role: String
+        let children: [AXUIElement]
+        if let hdr = copyMultiple(el, walkHeaderAttrs), hdr.count == 2 {
+            role = (hdr[0] as? String) ?? ""
+            children = (hdr[1] as? [AXUIElement]) ?? []
+        } else {
+            role = (try? copyAttr(el, kAXRoleAttribute) as? String) ?? ""
+            children = (try? copyAttr(el, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+        }
         let actions = copyActionNames(el)
         let isInteractive = !actions.isEmpty || interactiveRoles.contains(role)
 
-        let children = (try? copyAttr(el, kAXChildrenAttribute) as? [AXUIElement]) ?? []
-
         if !interactiveOnly || isInteractive {
-            let subrole = (try? copyAttr(el, kAXSubroleAttribute)) as? String
-            let roleDesc = (try? copyAttr(el, kAXRoleDescriptionAttribute)) as? String
-            // Many apps (Calculator, toolbar buttons) leave kAXTitleAttribute
-            // empty and put the label in kAXLabelValueAttribute or kAXTitleUIElement.
-            // Try title → titleUIElement → label → description → help, in order,
-            // and collapse them into one visible `title` field so LLMs have a
-            // single stable name.
-            let title: String? = {
-                if let s = (try? copyAttr(el, kAXTitleAttribute)) as? String, !s.isEmpty { return s }
-                if let t = (try? copyAttr(el, kAXTitleUIElementAttribute)) {
-                    let titleEl = t as! AXUIElement
-                    if let s = (try? copyAttr(titleEl, kAXValueAttribute)) as? String, !s.isEmpty { return s }
-                }
-                if let s = (try? copyAttr(el, "AXLabelValue")) as? String, !s.isEmpty { return s }
-                return nil
-            }()
-            let value = readValueString(el)
-            let description = ((try? copyAttr(el, kAXDescriptionAttribute)) as? String)
-                ?? ((try? copyAttr(el, kAXHelpAttribute)) as? String)
-            let enabled = ((try? copyAttr(el, kAXEnabledAttribute)) as? Bool) ?? true
-            let focused = ((try? copyAttr(el, kAXFocusedAttribute)) as? Bool) ?? false
-            let selected = ((try? copyAttr(el, kAXSelectedAttribute)) as? Bool)
-            let identifier = (try? copyAttr(el, kAXIdentifierAttribute)) as? String
+            let subrole: String?
+            let roleDesc: String?
+            let title: String?
+            let value: String?
+            let description: String?
+            let enabled: Bool
+            let focused: Bool
+            let selected: Bool?
+            let identifier: String?
+            let bounds: CGRect?
 
-            let bounds = boundsRect(el)
+            if let d = copyMultiple(el, walkDetailAttrs), d.count == 14 {
+                subrole = d[0] as? String
+                roleDesc = d[1] as? String
+                if let s = d[2] as? String, !s.isEmpty {
+                    title = s
+                } else if let t = d[3], CFGetTypeID(t as AnyObject) == AXUIElementGetTypeID(),
+                          let s = (try? copyAttr(t as! AXUIElement, kAXValueAttribute)) as? String, !s.isEmpty {
+                    title = s
+                } else if let s = d[4] as? String, !s.isEmpty {
+                    title = s
+                } else {
+                    title = nil
+                }
+                if let s = d[5] as? String {
+                    value = s
+                } else if let n = d[5] as? NSNumber {
+                    value = n.stringValue
+                } else {
+                    value = nil
+                }
+                description = (d[6] as? String) ?? (d[7] as? String)
+                enabled = (d[8] as? Bool) ?? true
+                focused = (d[9] as? Bool) ?? false
+                selected = d[10] as? Bool
+                identifier = d[11] as? String
+
+                var pt = CGPoint.zero
+                var sz = CGSize.zero
+                if let pObj = d[12], let sObj = d[13],
+                   CFGetTypeID(pObj as AnyObject) == AXValueGetTypeID(),
+                   CFGetTypeID(sObj as AnyObject) == AXValueGetTypeID(),
+                   AXValueGetValue(pObj as! AXValue, .cgPoint, &pt),
+                   AXValueGetValue(sObj as! AXValue, .cgSize, &sz) {
+                    bounds = CGRect(origin: pt, size: sz)
+                } else {
+                    bounds = nil
+                }
+            } else {
+                subrole = (try? copyAttr(el, kAXSubroleAttribute)) as? String
+                roleDesc = (try? copyAttr(el, kAXRoleDescriptionAttribute)) as? String
+                title = {
+                    if let s = (try? copyAttr(el, kAXTitleAttribute)) as? String, !s.isEmpty { return s }
+                    if let t = (try? copyAttr(el, kAXTitleUIElementAttribute)) {
+                        let titleEl = t as! AXUIElement
+                        if let s = (try? copyAttr(titleEl, kAXValueAttribute)) as? String, !s.isEmpty { return s }
+                    }
+                    if let s = (try? copyAttr(el, "AXLabelValue")) as? String, !s.isEmpty { return s }
+                    return nil
+                }()
+                value = readValueString(el)
+                description = ((try? copyAttr(el, kAXDescriptionAttribute)) as? String)
+                    ?? ((try? copyAttr(el, kAXHelpAttribute)) as? String)
+                enabled = ((try? copyAttr(el, kAXEnabledAttribute)) as? Bool) ?? true
+                focused = ((try? copyAttr(el, kAXFocusedAttribute)) as? Bool) ?? false
+                selected = ((try? copyAttr(el, kAXSelectedAttribute)) as? Bool)
+                identifier = (try? copyAttr(el, kAXIdentifierAttribute)) as? String
+                bounds = boundsRect(el)
+            }
 
             // Build the refetch descriptor from attrs we already read.
             // Keep the last 8 parent roles only — deeper chains don't
@@ -396,16 +507,17 @@ enum AXBridge {
             ))
         }
 
-        if depth > 0 {
+        if depth > 0 && visited < maxWalkNodes {
             // `el`'s role becomes part of the chain for its children.
             // Even skipped (non-interactive) nodes contribute to the
             // chain, so the descriptor's chain matches the live tree's
             // chain regardless of filtering.
             let childChain = parentRoles + [role]
             for child in children {
+                if visited >= maxWalkNodes { break }
                 walk(child, depth: depth - 1, maxDepth: maxDepth,
                      interactiveOnly: interactiveOnly, pid: pid, snapId: snapId,
-                     store: store, out: &out, parentRoles: childChain)
+                     store: store, out: &out, visited: &visited, parentRoles: childChain)
             }
         }
     }

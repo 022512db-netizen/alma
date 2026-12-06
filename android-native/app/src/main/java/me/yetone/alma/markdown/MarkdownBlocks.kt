@@ -1017,7 +1017,19 @@ fun expandTabs(text: String): String {
  * (`xcode` light, `atom-one-dark` dark). Results are cached like the Swift.
  */
 object Highlighter {
-    private val cache = HashMap<Int, AnnotatedString>()
+    private val cache = me.yetone.alma.support.Lru<Triple<String, String, Boolean>, AnnotatedString>(256)
+    private val genericRegexCache = HashMap<Pair<Family, String>, Regex>()
+
+    private fun nextNonSpaceChar(s: String, from: Int): Char? {
+        var i = from
+        val n = s.length
+        while (i < n) {
+            val c = s[i]
+            if (c != ' ' && c != '\t') return c
+            i++
+        }
+        return null
+    }
 
     private enum class Scope { Comment, Quote, Keyword, Literal, BuiltIn, Type, Title, String, Number, Attr, Variable, Name, Meta, Section, Bullet, Link, Addition, Deletion, Strong, Emphasis, Code }
 
@@ -1077,25 +1089,23 @@ object Highlighter {
 
     @Synchronized
     fun attributed(code: String, language: String, dark: Boolean): AnnotatedString {
-        val key = arrayOf<Any>(code, language, dark).contentHashCode()
-        cache[key]?.let { return it }
-        val pal = if (dark) atomOneDark else xcode
-        val lang = language.lowercase().substringBefore(' ').trim()
-        val spans = tokenize(code, lang)
-        val result = buildAnnotatedString {
-            withStyle(SpanStyle(color = pal.base)) {
-                append(code)
-            }
-            for ((range, scope) in spans) {
-                // A quote in a markdown sample is body text, not a comment (the Swift `liftQuotes`).
-                if (scope == Scope.Quote && isMarkdown(lang)) continue
-                val st = pal.styles[scope] ?: continue
-                addStyle(st, range.first, range.last + 1)
+        val key = Triple(code, language, dark)
+        return cache.getOrPut(key) {
+            val pal = if (dark) atomOneDark else xcode
+            val lang = language.lowercase().substringBefore(' ').trim()
+            val spans = tokenize(code, lang)
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = pal.base)) {
+                    append(code)
+                }
+                for ((range, scope) in spans) {
+                    // A quote in a markdown sample is body text, not a comment (the Swift `liftQuotes`).
+                    if (scope == Scope.Quote && isMarkdown(lang)) continue
+                    val st = pal.styles[scope] ?: continue
+                    addStyle(st, range.first, range.last + 1)
+                }
             }
         }
-        if (cache.size > 200) cache.clear()
-        cache[key] = result
-        return result
     }
 
     private fun isMarkdown(l: String) = l == "markdown" || l == "md" || l == "mdx"
@@ -1289,46 +1299,48 @@ object Highlighter {
     }
 
     private fun generic(code: String, l: String, fam: Family, out: MutableList<Pair<IntRange, Scope>>) {
-        val parts = mutableListOf<String>()
-        // 1 comment
-        val comment = when (fam) {
-            Family.Python, Family.Shell, Family.Ruby, Family.Yaml -> """#[^\n]*"""
-            // hljs `ini` (which also covers toml): `;` and `#` both start a comment.
-            Family.Toml -> """[;#][^\n]*"""
-            Family.Sql -> """--[^\n]*|/\*[\s\S]*?\*/"""
-            Family.Json -> """//[^\n]*|/\*[\s\S]*?\*/"""
-            Family.Css -> """/\*[\s\S]*?\*/"""
-            else -> if (l == "php") """//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/""" else """//[^\n]*|/\*[\s\S]*?\*/"""
-        }
-        parts.add("($comment)")
-        // 2 string
-        val string = when (fam) {
-            Family.Python -> "\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|[rbfuRBFU]{0,2}\"(?:\\\\.|[^\"\\\\\\n])*\"|[rbfuRBFU]{0,2}'(?:\\\\.|[^'\\\\\\n])*'"
-            Family.Shell, Family.Ruby -> "\"(?:\\\\.|[^\"\\\\])*\"|'[^']*'|`[^`]*`"
-            Family.Sql, Family.Css, Family.Yaml, Family.Toml, Family.Json -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
-            else -> when (l) {
-                "rust", "rs" -> "\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\\\n])'"
-                "go", "golang", "js", "javascript", "jsx", "ts", "typescript", "tsx", "mjs", "cjs", "node", "" -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`(?:\\\\.|[^`\\\\])*`"
-                "swift", "kotlin", "kt", "kts" -> "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
-                else -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+        val re = genericRegexCache.getOrPut(fam to l) {
+            val parts = mutableListOf<String>()
+            // 1 comment
+            val comment = when (fam) {
+                Family.Python, Family.Shell, Family.Ruby, Family.Yaml -> """#[^\n]*"""
+                // hljs `ini` (which also covers toml): `;` and `#` both start a comment.
+                Family.Toml -> """[;#][^\n]*"""
+                Family.Sql -> """--[^\n]*|/\*[\s\S]*?\*/"""
+                Family.Json -> """//[^\n]*|/\*[\s\S]*?\*/"""
+                Family.Css -> """/\*[\s\S]*?\*/"""
+                else -> if (l == "php") """//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/""" else """//[^\n]*|/\*[\s\S]*?\*/"""
             }
+            parts.add("($comment)")
+            // 2 string
+            val string = when (fam) {
+                Family.Python -> "\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|[rbfuRBFU]{0,2}\"(?:\\\\.|[^\"\\\\\\n])*\"|[rbfuRBFU]{0,2}'(?:\\\\.|[^'\\\\\\n])*'"
+                Family.Shell, Family.Ruby -> "\"(?:\\\\.|[^\"\\\\])*\"|'[^']*'|`[^`]*`"
+                Family.Sql, Family.Css, Family.Yaml, Family.Toml, Family.Json -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+                else -> when (l) {
+                    "rust", "rs" -> "\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\\\n])'"
+                    "go", "golang", "js", "javascript", "jsx", "ts", "typescript", "tsx", "mjs", "cjs", "node", "" -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`(?:\\\\.|[^`\\\\])*`"
+                    "swift", "kotlin", "kt", "kts" -> "\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+                    else -> "\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+                }
+            }
+            parts.add("($string)")
+            // 3 number
+            parts.add("""(#[0-9a-fA-F]{3,8}\b|\b0[xX][0-9a-fA-F_]+\b|\b0[bB][01_]+\b|\b\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?[a-zA-Z%]*\b)""")
+            // 4 variable / meta
+            parts.add(
+                when (fam) {
+                    Family.Shell, Family.Ruby -> """(\$\{[^}\n]*\}|\$[\w@#?*!$-]+|@{1,2}\w+)"""
+                    Family.Python -> """(@[\w.]+)"""
+                    Family.Css -> """(@[\w-]+|![\w]+|\$[\w-]+)"""
+                    Family.Toml -> """(^\s*\[[^\]\n]*\])"""
+                    else -> if (l == "php") """(\$\w+)""" else """(@\w+|#\s*(?:include|define|import|if|ifdef|ifndef|endif|else|pragma|elif|undef)\b[^\n]*)"""
+                },
+            )
+            // 5 identifier
+            parts.add("""([A-Za-z_][\w$]*)""")
+            Regex(parts.joinToString("|"), RegexOption.MULTILINE)
         }
-        parts.add("($string)")
-        // 3 number
-        parts.add("""(#[0-9a-fA-F]{3,8}\b|\b0[xX][0-9a-fA-F_]+\b|\b0[bB][01_]+\b|\b\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?[a-zA-Z%]*\b)""")
-        // 4 variable / meta
-        parts.add(
-            when (fam) {
-                Family.Shell, Family.Ruby -> """(\$\{[^}\n]*\}|\$[\w@#?*!$-]+|@{1,2}\w+)"""
-                Family.Python -> """(@[\w.]+)"""
-                Family.Css -> """(@[\w-]+|![\w]+|\$[\w-]+)"""
-                Family.Toml -> """(^\s*\[[^\]\n]*\])"""
-                else -> if (l == "php") """(\$\w+)""" else """(@\w+|#\s*(?:include|define|import|if|ifdef|ifndef|endif|else|pragma|elif|undef)\b[^\n]*)"""
-            },
-        )
-        // 5 identifier
-        parts.add("""([A-Za-z_][\w$]*)""")
-        val re = Regex(parts.joinToString("|"), RegexOption.MULTILINE)
         val kw = when (fam) { Family.Json, Family.Yaml, Family.Toml, Family.Css -> emptySet(); else -> keywordSet(l, fam) }
         val caseInsensitive = fam == Family.Sql
         var lastWord = ""
@@ -1338,15 +1350,15 @@ object Highlighter {
                 g[1] != null -> out.add(m.range to Scope.Comment)
                 g[2] != null -> {
                     // A JSON/YAML key: a string followed by a colon.
-                    val after = code.drop(m.range.last + 1).trimStart(' ', '\t').firstOrNull()
-                    out.add(m.range to if ((fam == Family.Json || fam == Family.Yaml) && after == ':') Scope.Attr else Scope.String)
+                    val isKey = (fam == Family.Json || fam == Family.Yaml) && nextNonSpaceChar(code, m.range.last + 1) == ':'
+                    out.add(m.range to if (isKey) Scope.Attr else Scope.String)
                 }
                 g[3] != null -> out.add(m.range to Scope.Number)
                 g[4] != null -> out.add(m.range to if (fam == Family.Toml) Scope.Section else if (fam == Family.Shell || fam == Family.Ruby || l == "php") Scope.Variable else Scope.Meta)
                 g[5] != null -> {
                     val w = m.value
                     val next = code.getOrNull(m.range.last + 1)
-                    val nextNonSpace = code.drop(m.range.last + 1).trimStart(' ', '\t').firstOrNull()
+                    val nextNonSpace = if (fam == Family.Yaml || fam == Family.Toml || fam == Family.Css) nextNonSpaceChar(code, m.range.last + 1) else null
                     val scope = when {
                         fam == Family.Yaml && (nextNonSpace == ':' || nextNonSpace == '=') -> Scope.Attr
                         // hljs `ini`: a key is what precedes `=`; a value only colours

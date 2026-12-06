@@ -173,6 +173,22 @@ type cvTeamState struct {
 	mdDark  bool
 	x2gen   int // x2_codetheme.go: a base46 change rebuilds
 	mdReady bool
+
+	// Viewport culling for long team channels (mirrors hdc_cull.go): rows far
+	// out of sight stand in as empty boxes of their measured height instead of
+	// rebuilding Markdown and chrome for hundreds of off-screen messages every frame.
+	cull cvTeamCull
+}
+
+type cvTeamCull struct {
+	w             float32
+	dark          bool
+	x2gen         int
+	first         string
+	on            bool
+	rowsY, lo, hi float32
+	sel           ui.Rect
+	hasSel        bool
 }
 
 var cvTeamStates = map[*App]*cvTeamState{}
@@ -1487,12 +1503,25 @@ func (a *App) cvTeamMessages(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	}
 	ui.Scroll(c.Key("tm-msgs")).TrackScroll(&st.scroll).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Row(c).Padding(0, 19.5).Justify(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MaxWidth(624).MinWidth(0).Padding(6.5, 0, 13, 0).Children(func() {
+			col := ui.Column(c.Key("tm-rows")).Grow(1).MaxWidth(624).MinWidth(0).Padding(6.5, 0, 13, 0)
+			first := ""
+			if len(st.rows) > 0 {
+				first = st.rows[0].id
+			}
+			cvTeamCullBegin(c, p, st, col, first)
+			col.Children(func() {
 				if st.loadErr != "" {
 					ui.Text(c, st.loadErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Padding(19.5, 0).Wrap()
 				}
 				for i := range st.rows {
-					a.cvTeamRow(c, p, st, &st.rows[i])
+					r := &st.rows[i]
+					slot := ui.Column(c.Key("tm-slot-" + r.id)).Shrink(0)
+					if cvTeamCullStub(st, r, slot) {
+						continue
+					}
+					slot.Children(func() {
+						a.cvTeamRow(c, p, st, r)
+					})
 				}
 				if pending {
 					ui.Row(c).Margin(9.75, 0, 0, 0).Padding(3.25, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
@@ -1506,6 +1535,42 @@ func (a *App) cvTeamMessages(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 			})
 		})
 	})
+}
+
+func cvTeamCullBegin(c *ui.Context, p *theme.Palette, st *cvTeamState, rows ui.Element, first string) {
+	cu := &st.cull
+	rb := rows.LayoutBounds()
+	view := st.scroll.Bounds(c)
+	same := rb.W == cu.w && p.Dark == cu.dark && st.x2gen == cu.x2gen && first == cu.first
+	cu.on = same && rb.W > 0 && view.H > 0 && !st.scroll.Scrolling() && st.highlight == ""
+	cu.w, cu.dark, cu.x2gen, cu.first = rb.W, p.Dark, st.x2gen, first
+	if !cu.on {
+		return
+	}
+	top := min(st.scroll.Y, st.scroll.MaxY)
+	m := max(view.H, hdcCullMargin)
+	cu.rowsY, cu.lo, cu.hi = rb.Y, top-m, top+view.H+m
+	ts, ok := c.TextSelection()
+	cu.sel, cu.hasSel = ts.Rect, ok
+}
+
+func cvTeamCullStub(st *cvTeamState, r *cvTeamRow, e ui.Element) bool {
+	cu := &st.cull
+	if !cu.on || r.streamingEligible || st.flash == r.slot {
+		return false
+	}
+	b := e.LayoutBounds()
+	if b.H <= 0 {
+		return false
+	}
+	if y := b.Y - cu.rowsY; y+b.H >= cu.lo && y <= cu.hi {
+		return false
+	}
+	if cu.hasSel && b.Y < cu.sel.Y+cu.sel.H && cu.sel.Y < b.Y+b.H {
+		return false
+	}
+	e.Height(b.H)
+	return true
 }
 
 func (a *App) cvTeamEmpty(c *ui.Context, p *theme.Palette, st *cvTeamState) {

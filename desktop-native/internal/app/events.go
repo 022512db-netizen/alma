@@ -314,6 +314,20 @@ func (a *App) onDeltas(threadID, messageID string, ds []api.Delta) {
 func (a *App) writeLive(ts *threadState, m api.Message) {
 	ts.ledger.MarkLiveWrite(m.ID)
 	base := ts.data
+	if base != nil && base.ID == m.ThreadID {
+		if i := indexOf(base.Messages, m.ID); i >= 0 {
+			cur := &base.Messages[i]
+			slot := cur.Metadata.SlotID
+			if (m.Metadata.SlotID == "" || m.Metadata.SlotID == slot) && ledger.SendKey(cur) == ledger.SendKey(&m) {
+				cloned := m.Clone()
+				if slot != "" && cloned.Metadata.SlotID != slot {
+					cloned.Metadata.SlotID = slot
+				}
+				base.Messages[i] = cloned
+				return
+			}
+		}
+	}
 	if base == nil {
 		base = &api.ThreadWithMessages{Thread: api.Thread{ID: ts.id}}
 	}
@@ -366,7 +380,7 @@ func (a *App) onTurnFinished(threadID string) {
 }
 
 func indexOf(ms []api.Message, id string) int {
-	for i := range ms {
+	for i := len(ms) - 1; i >= 0; i-- {
 		if ms[i].ID == id {
 			return i
 		}

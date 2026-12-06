@@ -321,12 +321,35 @@ func (a *App) update(fn func()) {
 	}
 }
 
+// updateMainOnly runs fn on the UI thread without invalidating the Settings
+// or secondary windows (used for high-frequency streaming message deltas).
+func (a *App) updateMainOnly(fn func()) {
+	switch {
+	case a.win != nil:
+		a.win.Update(func() {
+			fn()
+			a.ux22AwakeSync()
+		})
+	case a.post != nil:
+		a.post(func() { fn(); a.ux22AwakeSync() })
+	default:
+		fn()
+		a.ux22AwakeSync()
+	}
+}
+
 // Connect starts syncing with the backend at base. Safe from any goroutine.
 func (a *App) Connect(base string) {
 	client := api.NewClient(base)
 	a.tzFollow()
 	sock := &api.Socket{URL: client.WSURL("/ws/threads")}
-	sock.OnEvent = func(ev api.Event) { a.update(func() { a.handleEvent(ev) }) }
+	sock.OnEvent = func(ev api.Event) {
+		if ev.Type == "message_delta" || ev.Type == "subagent_message_delta" {
+			a.updateMainOnly(func() { a.handleEvent(ev) })
+			return
+		}
+		a.update(func() { a.handleEvent(ev) })
+	}
 	sock.OnConnect = func() {
 		a.update(func() {
 			a.connected = true

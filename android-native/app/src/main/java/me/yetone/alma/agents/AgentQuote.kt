@@ -297,12 +297,53 @@ object HerdrQuote {
      *  there; with no such message, a cite with no source (no jump). */
     fun cites(items: List<HerdrChatItem>, paneID: String): Map<String, Cite> {
         val out = HashMap<String, Cite>()
+        var assistantCount = 0
+        var lastAssistantId = ""
+        var lastAssistantHash = 0
         items.forEachIndexed { i, item ->
+            if (item.kind == HerdrChatItem.Kind.Assistant) {
+                val t = item.text
+                if (!t.isNullOrEmpty()) {
+                    assistantCount++
+                    lastAssistantId = item.id
+                    lastAssistantHash = t.hashCode()
+                }
+                return@forEachIndexed
+            }
             if (item.kind != HerdrChatItem.Kind.User) return@forEachIndexed
-            val q = item.text?.let { split(it) }?.first ?: return@forEachIndexed
-            out[item.id] = cite(q, items.subList(0, i), paneID)
+            val text = item.text ?: return@forEachIndexed
+            // Fast skip: a quote always starts with '>' after optional leading newlines.
+            if (!mayStartWithQuote(text)) return@forEachIndexed
+            val q = split(text)?.first ?: return@forEachIndexed
+            val cacheKey = CiteCacheKey(paneID, item.id, q, assistantCount, lastAssistantId, lastAssistantHash)
+            val resolved = synchronized(citeCache) { citeCache[cacheKey] } ?: run {
+                val c = cite(q, items.subList(0, i), paneID)
+                synchronized(citeCache) { citeCache[cacheKey] = c }
+                c
+            }
+            out[item.id] = resolved
         }
         return out
+    }
+
+    private fun mayStartWithQuote(text: String): Boolean {
+        var i = 0
+        val n = text.length
+        while (i < n && isNewline(text[i])) i++
+        return i < n && text[i] == '>'
+    }
+
+    private data class CiteCacheKey(
+        val paneID: String,
+        val itemId: String,
+        val quote: String,
+        val assistantCount: Int,
+        val lastAssistantId: String,
+        val lastAssistantHash: Int,
+    )
+
+    private val citeCache = object : LinkedHashMap<CiteCacheKey, Cite>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CiteCacheKey, Cite>?) = size > 512
     }
 
     fun cite(quote: String, earlier: List<HerdrChatItem>, paneID: String): Cite {
@@ -310,21 +351,26 @@ object HerdrQuote {
         for (item in earlier.asReversed()) {
             if (item.kind != HerdrChatItem.Kind.Assistant) continue
             val text = item.text?.takeIf { it.isNotEmpty() } ?: continue
-            val shown = shown(text)
-            if (!Cite.flat(shown).contains(want)) continue
+            val (shown, flat) = shownAndFlat(text)
+            if (!flat.contains(want)) continue
             Cite.quoting(quote, shown, messageId = item.id, threadId = paneID)?.let { return it }
         }
         return Cite("", paneID, Cite.kept(quote))
     }
 
-    private val shownCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
+    private val shownCache = object : LinkedHashMap<String, Pair<String, String>>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?) = size > 512
+    }
+
+    private fun shownAndFlat(markdown: String): Pair<String, String> = synchronized(shownCache) {
+        shownCache.getOrPut(markdown) {
+            val s = SelectableTextStyle.plain(markdown)
+            s to Cite.flat(s)
+        }
     }
 
     /** An agent message as the reader saw it (and selected from it). */
-    fun shown(markdown: String): String = synchronized(shownCache) {
-        shownCache.getOrPut(markdown) { SelectableTextStyle.plain(markdown) }
-    }
+    fun shown(markdown: String): String = shownAndFlat(markdown).first
 }
 
 /** A cite's jump in an agent's chat: the cite, and a token so the same
