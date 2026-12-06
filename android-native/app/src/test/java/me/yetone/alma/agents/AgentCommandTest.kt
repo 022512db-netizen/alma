@@ -25,7 +25,7 @@ class AgentCommandTest {
         val omp = AgentCommand.builtIn("omp").map { it.name }
         assertEquals(listOf("model", "new", "clear", "compact", "handoff"), omp.take(5))
         assertEquals("quit", omp.last())
-        assertEquals(false, "tree" in omp)
+        assertEquals(true, "tree" in omp) // answered on the pane's screen since dda40b995
         val pi = AgentCommand.builtIn("pi").map { it.name }
         assertEquals(listOf("model", "thinking", "new"), pi.take(3))
         assertEquals("quit", pi.last())

@@ -395,11 +395,12 @@ fun ThreadsView(app: AppModel) {
         val list = me.yetone.alma.personal.PersonalRoute.THREADS
         when (side) {
             SidebarSide.Screen -> if (app.status.isOnline) desktop = ScreenLiveModel(app)
-            SidebarSide.Herdr -> path.set(agentsPath(path.ids, overList = personalHome))
-            SidebarSide.Alma -> {
-                val ids = path.ids
-                if (ids.lastOrNull() == AgentRoute.HOME && ids.size >= 2 && ids[ids.size - 2] == list) path.pop()
-                else path.set(if (personalHome) listOf(list) else emptyList())
+            // In place, as iOS's (no animation): two sides of one page,
+            // not a page pushed over another (Discord: Alex).
+            SidebarSide.Herdr -> path.cut { set(agentsPath(ids, overList = personalHome)) }
+            SidebarSide.Alma -> path.cut {
+                if (ids.lastOrNull() == AgentRoute.HOME && ids.size >= 2 && ids[ids.size - 2] == list) pop()
+                else set(if (personalHome) listOf(list) else emptyList())
             }
         }
     }
@@ -473,12 +474,14 @@ fun ThreadsView(app: AppModel) {
                     Spacer(Modifier.statusBarsPadding().height(54.dp))
                     // Chrome above the list: the layout switch and, while refreshing,
                     // the spinner. Search floats along the bottom (60a7e7e2).
-                    Spacer(Modifier.height(5.5.dp))
+                    // 8 under the bar, as herdr's list (AgentListPage), so the
+                    // switch stays put flipping between the two (Discord: Alex).
+                    Spacer(Modifier.height(if (sidebar) 5.5.dp else 8.dp))
                     if (sidebar) ComputerRow(app, Modifier.padding(horizontal = gutter))
                     if (!sidebar) {
                         // A phone, as the desktop sidebar (Discord: Alex): Alma | herdr |
                         // Remote Desktop; the layout went to the foot.
-                        Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             SideSwitch(SidebarSide.Alma, Modifier.weight(1f), herdr = app.agents?.available == true) { pickSide(it) }
                             if (layout == ThreadsLayout.Projects && projects.size > 1 && app.threads.isNotEmpty()) Box {
                                 Box(Modifier.padding(start = 8.dp).size(31.dp).clip(CircleShape).pressable { Haptics.selection(); scopeMenu = true }

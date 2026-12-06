@@ -875,6 +875,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
             itemOrder += key
             this.item(key) { content() }
         }
+        // Over a phone's chats: the switch back to them, or to the screen,
+        // as over the chat list (Discord: Alex). First and at the chats' 16,
+        // so it stays put flipping between the two.
+        if (sidePick != null && workspaceID == null) item("side") {
+            me.yetone.alma.threads.SideSwitch(me.yetone.alma.threads.SidebarSide.Herdr, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 4.dp)) { side ->
+                if (side == me.yetone.alma.threads.SidebarSide.Screen) {
+                    if (app.status.isOnline) desktop = ScreenLiveModel(app, agents?.primary?.scope)
+                } else sidePick(side)
+            }
+        }
         val setup = agents?.herdrSetup
         val one = agents?.single?.model
         if (agents?.herdrOnline == false && setup != null && one != null && setup.phase != HerdrSetup.Phase.Unsupported) {
@@ -885,15 +895,6 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     IosLabel("herdr isn't running on this computer", "exclamationmark.triangle.fill", IosFont.body, Sys.orange)
                     agents.herdrOfflineReason?.let { T(it, IosFont.footnote, Theme.Text.secondary) }
                 }
-            }
-        }
-        // Over a phone's chats: the switch back to them, or to the screen,
-        // as over the chat list (Discord: Alex).
-        if (sidePick != null && workspaceID == null) item("side") {
-            me.yetone.alma.threads.SideSwitch(me.yetone.alma.threads.SidebarSide.Herdr, Modifier.padding(horizontal = HomeMargin).padding(top = 2.dp, bottom = 4.dp)) { side ->
-                if (side == me.yetone.alma.threads.SidebarSide.Screen) {
-                    if (app.status.isOnline) desktop = ScreenLiveModel(app, agents?.primary?.scope)
-                } else sidePick(side)
             }
         }
         if (asSide) item("sideSearch") {

@@ -40,6 +40,16 @@ open class NavPath(initial: List<String> = emptyList()) {
     open fun push(id: String) { ids = ids + id }
     open fun pop() { if (ids.isNotEmpty()) ids = ids.dropLast(1) }
     open fun set(list: List<String>) { ids = list }
+    /** The next change shows at once, no slide: a switch between two
+     *  sides of one page (Alma | herdr) rather than a page pushed. */
+    open var cut: Boolean = false
+    /** Runs `change` as a cut; a change that moved nothing leaves no cut behind. */
+    fun cut(change: NavPath.() -> Unit) {
+        val before = ids
+        cut = true
+        change()
+        if (ids == before) cut = false
+    }
     val isEmpty get() = ids.isEmpty()
     /** A page here has somewhere to go back to (its bar shows Back). */
     open val canPop: Boolean get() = ids.isNotEmpty()
@@ -90,6 +100,13 @@ fun NavStack(
 
     LaunchedEffect(path.ids) {
         val target = path.ids
+        if (path.cut) {
+            path.cut = false
+            shown = target
+            progress.snapTo(1f)
+            popping = false
+            return@LaunchedEffect
+        }
         when {
             target.size > shown.size && target.take(shown.size) == shown -> {
                 shown = target

@@ -527,7 +527,11 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         val t0 = tit.first()
         val natural = t0.maxIntrinsicWidth(h)
         val side = maxOf(lw, rw)
-        val centred = natural <= w - 2 * side
+        // A principal title (a chat's) stays in the middle of the bar even
+        // when too long for it: cut to the room either side leaves, it
+        // runs (Discord: Alex). Off-centre only when that room is too
+        // narrow to read.
+        val centred = natural <= w - 2 * side || (principal && w - 2 * side >= minOf(natural, 120.dp.roundToPx()))
         val room = if (centred) (w - 2 * side).coerceAtLeast(0) else (w - lw - rw).coerceAtLeast(0)
         // Too little room for even a short title (a narrow phone with a back
         // button and two groups): leave it out rather than squeeze its
@@ -536,10 +540,10 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         layout(w, h) {
             l.place(0, (h - l.height) / 2)
             r.place(w - r.width, (h - r.height) / 2)
-            // Off-centre a principal item sits in the middle of the room
-            // between the sides (measured in a chat: centre at (back +
-            // group) / 2); a plain title sits flush after the back button
-            // (measured: a file preview's name beside its three actions).
+            // Off-centre (no room for it in the middle) a principal item
+            // sits in the middle of the room between the sides; a plain
+            // title sits flush after the back button (measured: a file
+            // preview's name beside its three actions).
             if (t != null) {
                 val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; else -> lw }
                 t.place(x, (h - t.height) / 2)
