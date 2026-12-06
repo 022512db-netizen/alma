@@ -261,6 +261,13 @@ describe('showsChoice', () => {
         expect(showsChoice(teach)).toBe(true);
     });
 
+    it("sees pi's /model list with the cursor on the ✓ model in use and a row wrapped at the edge", () => {
+        const dir = path.join(__dirname, '../../desktop-native/internal/herdr/testdata/pi-model-screens');
+        for (const f of ['cursor-on-current.txt', 'cursor-moved.txt']) {
+            expect(showsChoice(fs.readFileSync(path.join(dir, f), 'utf8'))).toBe(true);
+        }
+    });
+
     it('is not fooled by a composer, a working agent, or a list with no keys under it', () => {
         expect(showsChoice('⏺ Done.\n\n────────\n❯ Try "refactor the parser"\n────────\n  ? for shortcuts      ⏵⏵ auto mode on (shift+tab to cycle)\n')).toBe(
             false

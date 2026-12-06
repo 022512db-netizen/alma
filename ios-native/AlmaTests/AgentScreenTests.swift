@@ -109,6 +109,25 @@ final class PendingPromptTests: XCTestCase {
             "claude-haiku-4-5 [anthropic] ✓",
         ])
         XCTAssertEqual(p.steps(to: p.row(ofOption: 2)), 2)
+        // pi calls itself idle with it open: the chat reads the screen for it.
+        XCTAssertTrue(PendingPrompt.screenAsks(screen))
+    }
+
+    func testIdleComposerAsksNothing() {
+        // A numbered list in the reply, the input box under it, its footer
+        // saying esc (agy's): no question.
+        let screen = """
+          1. Ship the fix
+          2. Reply on Discord
+
+        ────────────────────────────────────────────────────────────────────
+        >
+        ────────────────────────────────────────────────────────────────────
+          esc to cancel
+        """
+        XCTAssertFalse(PendingPrompt.screenAsks(screen))
+        // Words in brackets on a status line are no dialog's keys.
+        XCTAssertFalse(PendingPrompt.screenDialog("⠋ Thinking... (Enter/Esc to cancel)\n"))
     }
 
     /// A cursor marker with no key hints under it is not a dialog.

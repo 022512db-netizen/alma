@@ -1,0 +1,121 @@
+package me.yetone.alma.agents
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Lists drawn without numbers: pi's /model and its extensions' selects,
+ *  Claude Code's own dialogs. The same cases as desktop-native's
+ *  internal/herdr/prompt_pimodel_test.go and iOS's PendingPromptTests. */
+class PendingPromptBareTest {
+    private val dir: File = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "desktop-native/internal/herdr/testdata/pi-model-screens") }
+        .first { it.isDirectory }
+
+    private val summaryOverModels = """
+  1. 桌面 v0.4.1707 已发布
+  2. iOS 1.69 已上传
+ Model: qoder/qmodel_38max
+────────────────────────────────────────────────────────────────────
+
+Only showing models from configured providers. Use /login to add
+providers.
+
+>
+
+→ ✓ qoder/qmodel_38max (Qwen3.8-Max · Qoder) [magpie]
+    auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] ·
+default
+    claude-fable-5 [anthropic]
+  ✓ claude-haiku-4-5 [anthropic]
+  (1/762)
+
+  Model Name: Qwen3.8-Max · Qoder
+
+  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to
+cancel
+────────────────────────────────────────────────────────────────────
+~/workspace/projects/alma (desktop-native-mygo)
+""".trimStart('\n')
+
+    @Test
+    fun piModelUnderANumberedReply() {
+        val p = PendingPrompt.parse(summaryOverModels)
+        assertNotNull(p)
+        p!!
+        assertTrue(p.bare)
+        assertTrue(p.cancel)
+        assertEquals(0, p.cursor)
+        assertEquals("Only showing models from configured providers. Use /login to add providers.", p.question)
+        assertNull(p.context)
+        assertEquals(
+            listOf(
+                "qoder/qmodel_38max (Qwen3.8-Max · Qoder) [magpie] ✓",
+                "auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] · default",
+                "claude-fable-5 [anthropic]",
+                "claude-haiku-4-5 [anthropic] ✓",
+            ),
+            p.options.map { it.label },
+        )
+        assertEquals(2, p.steps(p.row(2)))
+        assertTrue(PendingPrompt.screenAsks(summaryOverModels))
+    }
+
+    @Test
+    fun piModelCaptured() {
+        for ((name, cursor) in listOf("cursor-on-current.txt" to 0, "cursor-moved.txt" to 2)) {
+            val screen = File(dir, name).readText()
+            val p = PendingPrompt.parse(screen)
+            assertNotNull(name, p)
+            p!!
+            assertTrue(name, p.bare)
+            assertEquals(name, 10, p.options.size)
+            assertEquals(name, cursor, p.cursor)
+            assertEquals(name, "auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] · default ✓", p.options[0].label)
+            assertEquals(name, "claude-fable-5-1 [anthropic]", p.options[2].label)
+            assertTrue(name, PendingPrompt.screenAsks(screen))
+        }
+    }
+
+    @Test
+    fun claudeDialogWithoutNumbers() {
+        val screen = """
+────────────────────────────────────────────────────────────────────
+ Teach auto mode about your environment?
+
+ ❯ Continue
+   Not now
+
+ Enter to continue · Esc to cancel
+""".trimStart('\n')
+        val p = PendingPrompt.parse(screen)
+        assertNotNull(p)
+        assertEquals("Teach auto mode about your environment?", p!!.question)
+        assertEquals(listOf("Continue", "Not now"), p.options.map { it.label })
+        assertEquals(0, p.cursor)
+        assertTrue(p.bare)
+        assertTrue(p.cancel)
+    }
+
+    @Test
+    fun idleComposerAsksNothing() {
+        // A numbered list in the reply, the input box under it, its footer
+        // saying esc (agy's): no question.
+        val screen = """
+  1. Ship the fix
+  2. Reply on Discord
+
+────────────────────────────────────────────────────────────────────
+> 
+────────────────────────────────────────────────────────────────────
+  esc to cancel
+""".trimStart('\n')
+        assertFalse(PendingPrompt.screenAsks(screen))
+        // Words in brackets on a status line are no dialog's keys.
+        assertFalse(PendingPrompt.screenDialog("⠋ Thinking... (Enter/Esc to cancel)\n"))
+    }
+}

@@ -415,6 +415,11 @@ data class PendingPrompt(
     val header: String? = null,
     /** The keys line under the choices ("Esc to cancel · Tab to amend"). */
     val hints: String? = null,
+    /** A list drawn without numbers ([parseBare]): its numbers are only
+     *  its order, not shown. */
+    val bare: Boolean = false,
+    /** Esc dismisses it, as the keys under it say: the banner's ×. */
+    val cancel: Boolean = false,
     /** Built from the transcript's question alone ([fromCall]), the screen
      *  not read or not making sense: no cursor, and its rows go by Claude
      *  Code's numbers. */
@@ -655,6 +660,7 @@ data class PendingPrompt(
             }
             val lines = raw.map { it.trim { c -> c in frameChars } }
             var best: Triple<Int, List<Option>, Submit?>? = null
+            var bestEnd = -1
             var current = ArrayList<Option>()
             var submit: Submit? = null
             var start = 0
@@ -662,7 +668,10 @@ data class PendingPrompt(
                 val cm = closing.matchEntire(line)
                 if (cm != null && current.isNotEmpty() && current.any { it.checked != null }) {
                     submit = Submit(cm.groupValues[2], current.size, cm.groups[1] != null)
-                    if (current.size >= 2) best = Triple(start, current.toList(), submit)
+                    if (current.size >= 2) {
+                        best = Triple(start, current.toList(), submit)
+                        bestEnd = i
+                    }
                     continue
                 }
                 val m = pattern.matchEntire(line) ?: continue
@@ -684,18 +693,28 @@ data class PendingPrompt(
                     label = label.substring(b.range.last + 1)
                 }
                 current.add(Option(n, label, m.groups[1] != null, checked))
-                if (current.size >= 2) best = Triple(start, current.toList(), submit)
+                if (current.size >= 2) {
+                    best = Triple(start, current.toList(), submit)
+                    bestEnd = i
+                }
             }
-            val bst = best ?: return null
+            val bst = best ?: return parseBare(raw)
+            // A list without numbers under the numbered one is the question;
+            // the numbered one is the reply above it (pi's /model under a summary).
+            parseBareAt(raw)?.let { (bare, first) -> if (first > bestEnd) return bare }
             val question = lines.subList(0, bst.first).asReversed().firstOrNull { line ->
                 line.isNotEmpty() && !line.all { it in "─━═╭╮╰╯" }
             }
             var prompt = PendingPrompt(question, bst.second)
             val q = lines.subList(0, bst.first).indexOfLast { it == question }
             if (q >= 0) prompt = prompt.copy(context = context(whole, off + q))
-            // The keys line under the choices.
+            // The keys line under the choices; Esc dismisses it when they say so.
             val h = hintRow(raw)
-            if (h > bst.first) prompt = prompt.copy(hints = trimFrame(raw[h]))
+            if (h >= 0) {
+                val keys = trimFrame(raw[h])
+                prompt = prompt.copy(cancel = esc.containsMatchIn(paren.replace(keys, "")))
+                if (h > bst.first) prompt = prompt.copy(hints = keys)
+            }
             val s = bst.third
             if (s != null) prompt = prompt.copy(submit = s.label to s.after)
             if (s?.selected == true) {
@@ -705,6 +724,234 @@ data class PendingPrompt(
                 if (i >= 0) prompt = prompt.copy(cursor = prompt.row(i))
             }
             return prompt
+        }
+
+        private val bareCursor = Regex("""^(\s*)([❯›→▶]|>)\s+(\S.*)$""")
+        /** The mark on the choice in use, between the cursor and its name. */
+        private val bareMark = Regex("""^[✓✔]\s+""")
+        /** A search box's row: its prompt alone, or what was typed after it. */
+        private val bareSearch = Regex("""^[>❯›](\s.*)?$""")
+        private val sentenceEnd = Regex("""[.?!:;。？！：；…)）]$""")
+        private val esc = Regex("""(?i)\besc(ape)?\b""")
+
+        /** A box's left edge dropped, the indent inside it kept. */
+        private fun stripFrameLeft(s: String): String {
+            val t = s.trimStart(' ')
+            for (e in listOf("│", "┃", "║")) if (t.startsWith(e)) return t.removePrefix(e)
+            return s
+        }
+
+        private fun codePointLen(s: String) = s.codePointCount(0, s.length)
+
+        /** A choice drawn without numbers (desktop's parseBarePrompt): Claude
+         *  Code's own dialogs ("Accessing workspace" for a new folder) and
+         *  pi's select lists mark the row under the cursor (`❯ No, exit`) and
+         *  say under the list which keys answer (`Enter to confirm · Esc to
+         *  cancel`). */
+        fun parseBare(raw: List<String>): PendingPrompt? = parseBareAt(raw)?.first
+
+        /** [parseBare] and the row its list starts on.
+         *
+         *  pi's /model list marks the model in use with a ✓ between the
+         *  cursor and the name, and wraps a row too long for the pane at the
+         *  left edge:
+         *
+         *      → ✓ qoder/qmodel_38max (Qwen3.8-Max · Qoder) [magpie]
+         *          auto/gemini-4-neon (Gemini 4 Neon · routing group) [magpie] ·
+         *      default
+         *        ✓ claude-fable-5 [anthropic]
+         *
+         *  The names line up past the mark, so a marked row counts as level
+         *  with the rest, and a row at the edge right under one is the rest
+         *  of it. Port of desktop-native's parseBareAt
+         *  (internal/herdr/prompt_bare.go) and iOS's. */
+        fun parseBareAt(raw: List<String>): Pair<PendingPrompt, Int>? {
+            val h = hintRow(raw)
+            if (h < 0) return null
+            // The row the cursor is on, the nearest one above the hints.
+            var cur = -1
+            var col = 0
+            var i = h - 1
+            while (i >= 0 && h - i <= 24) {
+                val line = stripFrameLeft(raw[i])
+                val m = bareCursor.matchEntire(line)
+                if (m != null) {
+                    cur = i
+                    var text = m.groupValues[3]
+                    bareMark.find(text)?.let { text = text.substring(it.range.last + 1) }
+                    col = codePointLen(line) - codePointLen(text)
+                    break
+                }
+                i -= 1
+            }
+            if (cur < 0) return null
+            fun lead(line: String) = line.takeWhile { it == ' ' || it == '\t' }.length
+            fun blank(i: Int) = trimFrame(raw[i]).isEmpty()
+            /** The choice on row i, and whether it is marked in use. */
+            fun row(i: Int): Pair<String, Boolean>? {
+                val line = stripFrameLeft(raw[i]).trimEnd { it == ' ' || it in "│┃║" }
+                val text: String
+                if (i == cur) {
+                    text = bareCursor.matchEntire(line)?.groupValues?.get(3) ?: return null
+                } else {
+                    val n = lead(line)
+                    text = line.trim()
+                    if (text.isEmpty()) return null
+                    val k = bareMark.find(text)
+                    if (k != null && n + codePointLen(k.value) == col) return text.substring(k.range.last + 1).trim() to true
+                    if (n != col) return null
+                }
+                val k = bareMark.find(text)
+                if (k != null) return text.substring(k.range.last + 1).trim() to true
+                return text.trim() to false
+            }
+            /** Row i is the rest of the row above it, wrapped to the pane's edge. */
+            fun wrapped(i: Int): Boolean {
+                if (col < 2 || i == 0 || blank(i) || blank(i - 1)) return false
+                return lead(stripFrameLeft(raw[i])) == 0 && row(i) == null
+            }
+            // The rows level with the cursor's, blank lines between them allowed.
+            var first = cur
+            var last = cur
+            i = cur - 1
+            while (i >= 0) {
+                if (!blank(i)) {
+                    if (wrapped(i)) {
+                        var j = i - 1
+                        while (j > 0 && wrapped(j)) j -= 1
+                        if (row(j) == null) break
+                        i = j
+                    } else if (row(i) == null) {
+                        break
+                    }
+                    first = i
+                }
+                i -= 1
+            }
+            i = cur + 1
+            while (i < h) {
+                if (!blank(i)) {
+                    if (row(i) == null && !wrapped(i)) break
+                    last = i
+                }
+                i += 1
+            }
+            class BareRow(val i: Int, var label: String, val marked: Boolean)
+            val rows = ArrayList<BareRow>()
+            for (r in first..last) {
+                val got = row(r)
+                if (got != null) rows.add(BareRow(r, got.first, got.second))
+                else if (wrapped(r) && rows.isNotEmpty()) rows.last().label += " " + trimFrame(raw[r])
+            }
+            val options = ArrayList<Option>()
+            var cursor: Int? = null
+            for (r in rows) {
+                if (r.label.isEmpty()) continue
+                if (r.i == cur) cursor = options.size
+                options.add(Option((options.size + 1).toString(), if (r.marked) r.label + " ✓" else r.label, r.i == cur))
+            }
+            if (options.size < 2) return null
+            // The question: the dialog's first sentence under its rule, else
+            // the line just above the list; the lines between say what it is about.
+            val above = ArrayList<String>()
+            i = first - 1
+            while (i >= 0 && first - i <= 14) {
+                val t = trimFrame(raw[i])
+                if (t.isNotEmpty() && allIn(t, "─━═╭╮╰╯▔▁")) break
+                above.add(0, t)
+                i -= 1
+            }
+            while (above.firstOrNull() == "") above.removeAt(0)
+            while (above.lastOrNull() == "") above.removeAt(above.size - 1)
+            // A search box over the list (pi's /model: "> " and what was
+            // typed) is no part of the question.
+            if (above.isNotEmpty() && bareSearch.matches(above.last())) {
+                above.removeAt(above.size - 1)
+                while (above.lastOrNull() == "") above.removeAt(above.size - 1)
+            }
+            // A question too long for the pane goes on on the next row: rows
+            // join up to one that ends a sentence.
+            var question = above.firstOrNull()
+            var k = if (above.isEmpty()) 0 else 1
+            while (k < above.size && above[k].isNotEmpty() && question != null && !sentenceEnd.containsMatchIn(question)) {
+                question = question + " " + above[k]
+                k += 1
+            }
+            val detail = ArrayList<String>()
+            var para = ""
+            for (l in above.drop(k)) {
+                if (l.isEmpty()) {
+                    if (para.isNotEmpty()) detail.add(para)
+                    para = ""
+                } else {
+                    para = if (para.isEmpty()) l else "$para $l"
+                }
+            }
+            if (para.isNotEmpty()) detail.add(para)
+            val prompt = PendingPrompt(
+                question = question,
+                options = options,
+                cursor = cursor,
+                context = detail.firstOrNull()?.let { Context(it, detail.drop(1)) },
+                bare = true,
+                cancel = esc.containsMatchIn(trimFrame(raw[h])),
+            )
+            return prompt to first
+        }
+
+        /** The screen ends in a choice waiting for a key, by the hints under
+         *  it, and not in the agent's input box: agy says "esc to cancel"
+         *  under its input box all through a turn. Port of desktop-native's
+         *  herdr.ScreenDialog. */
+        fun screenDialog(screen: String): Boolean {
+            val lines = screen.split("\n")
+            val h = hintRow(lines)
+            return h >= 0 && !underInputBox(lines, h)
+        }
+
+        /** The screen ends in a choice the banner can answer, one the agent
+         *  doesn't report itself blocked on (pi's /model, Claude Code's own
+         *  dialogs). */
+        fun screenAsks(plain: String): Boolean = screenDialog(plain) && parse(plain) != null
+
+        private fun isRule(t: String) = codePointLen(t) >= 3 && allIn(t, "─━═")
+
+        /** The hint row `h` is the footer of the agent's input box: a prompt
+         *  (> or ❯) between two rules right above it, or on the box's bottom
+         *  edge itself ("──── esc to cancel"). */
+        private fun underInputBox(lines: List<String>, h: Int): Boolean {
+            var bottom = -1
+            if (trimFrame(lines[h]).startsWith("───")) {
+                bottom = h
+            } else {
+                var seen = 0
+                var i = h - 1
+                while (i >= 0 && seen < 3) {
+                    val t = trimFrame(lines[i])
+                    if (t.isNotEmpty()) {
+                        seen += 1
+                        if (isRule(t)) {
+                            bottom = i
+                            break
+                        }
+                    }
+                    i -= 1
+                }
+            }
+            if (bottom < 0) return false
+            var i = bottom - 1
+            while (i >= 0 && bottom - i <= 10) {
+                if (isRule(trimFrame(lines[i]))) {
+                    for (j in i + 1 until bottom) {
+                        val t = trimFrame(lines[j])
+                        if (t.isEmpty()) continue
+                        return t.startsWith(">") || t.startsWith("❯") || t.startsWith("›")
+                    }
+                    return false
+                }
+                i -= 1
+            }
+            return false
         }
 
         /** What the question at row `q` is about, from the rows above it, read

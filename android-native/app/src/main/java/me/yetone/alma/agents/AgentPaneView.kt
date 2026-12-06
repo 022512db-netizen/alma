@@ -764,6 +764,23 @@ private fun AgentChatView(
     // pi's ask_user_question too (GitHub: alma-releases#566).
     val asksPerson = pendingCalls.any { it.name in me.yetone.alma.chat.questionToolNames }
     val latestPending by rememberUpdatedState(pendingCalls)
+    /** The screen ends in a question the agent doesn't report itself
+     *  blocked on: pi's /model and its extensions' lists, Claude Code's own
+     *  dialogs ("Teach auto mode about your environment?"). They leave the
+     *  pane idle or working, so the banner never came up. As the desktop's
+     *  hdcScreenAskEffect. */
+    var screenAsks by remember(pane.id) { mutableStateOf(false) }
+    LaunchedEffect(pane.id, pane.agent, pane.agentStatus) {
+        if (pane.agent.isNullOrEmpty() || pane.agentStatus == AgentStatus.Blocked) {
+            screenAsks = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            val screen = try { agents.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            if (screen != null) screenAsks = PendingPrompt.screenAsks(screen)
+            delay(1500)
+        }
+    }
 
     // A new status ends the wait on an answer, and has the chat read promptly.
     var seenStatus by remember { mutableStateOf(pane.agentStatus) }
@@ -869,7 +886,7 @@ private fun AgentChatView(
         ?.let { listOfNotNull(it.name, it.summary).filter { s -> s.isNotEmpty() }.joinToString(" ") }
 
     val showsRestart = restart != null && restart.phase != AgentRestart.Phase.Done
-    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson) && answered == null
+    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson || screenAsks) && answered == null
     val showsTray = !showsRestart && !showsBanner && (showsWorking || subagents.isNotEmpty())
     val showsStop = showsTray && showsWorking
     Box(
@@ -2156,6 +2173,25 @@ internal fun AgentPromptBanner(
         }
     }
 
+    /** Esc, as the dialog's key hints offer: it goes at once, and comes
+     *  back saying why if the key doesn't reach the computer. */
+    fun dismiss(seen: PendingPrompt) {
+        Haptics.selection()
+        onAnswer(seen)
+        pageScope.launch {
+            var reason: String? = null
+            confirm(seen) { reason = it } ?: return@launch onNotSent(reason)
+            try {
+                agents.sendKeys(pane, listOf("esc"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Haptics.notify(Haptics.Notify.Error)
+                onNotSent(e.message)
+            }
+        }
+    }
+
     /** The user's own words on the "Type something" row: Claude Code ticks
      *  the row as text lands on it, and a single choice goes with Enter. */
     fun type(text: String, index: Int, seen: PendingPrompt) {
@@ -2233,6 +2269,19 @@ internal fun AgentPromptBanner(
                 // than look stuck.
                 if (prompt == null && misses >= 2) T("Reconnecting…", IosFont.caption, Theme.Text.secondary)
             }
+            val shown = prompt
+            AnimatedVisibility(
+                shown?.cancel == true,
+                enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.9f),
+                exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f),
+            ) {
+                Box(
+                    Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                        .pressable { if (shown != null) dismiss(shown) }
+                        .semantics { contentDescription = "Cancel" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("xmark", IosFont.footnote.semibold, Theme.Text.secondary) }
+            }
             Box(
                 Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
                     .pressable { showScreen = true }
@@ -2285,7 +2334,7 @@ internal fun AgentPromptBanner(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+                            if (!p.bare) T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
                             val checked = option.checked
                             if (checked != null) {
                                 Sym(

@@ -785,6 +785,11 @@ private struct AgentChatView: View {
     /// the band and the conversation behind it moved again with it.
     @State private var askScreen: String?
     @State private var askRead = false
+    /// The screen ends in a question the agent doesn't report itself
+    /// blocked on: pi's /model and its extensions' lists, Claude Code's own
+    /// dialogs ("Teach auto mode about your environment?"). They leave the
+    /// pane idle or working, so the card never came up.
+    @State private var screenAsks = false
     /// Where the header ends, on screen: a prompt card grows up to it.
     @State private var headerBottom: CGFloat?
     @State private var viewport: CGFloat = 0
@@ -1257,6 +1262,7 @@ private struct AgentChatView: View {
         .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }
         .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
         .task(id: asking) { await readAsk() }
+        .task(id: "\(pane.id)|\(pane.agent ?? "")|\(pane.agentStatus)") { await watchScreenAsk() }
         .task(id: answered) { await watchAnswered() }
         .task(id: "\(pane.agentStatus == .blocked)|\(subagents.suffix(8).compactMap(\.tool?.id))") { await watchSubagentCalls() }
         .task(id: pane.agentStatus) { await readStatusLine() }
@@ -1469,7 +1475,24 @@ private struct AgentChatView: View {
         return .asymmetric(insertion: insertion.animation(curve), removal: .floatUpOut)
     }
     /// The agent waits on a question (the prompt card's).
-    private var asking: Bool { pane.agentStatus == .blocked || asksPerson }
+    private var asking: Bool { pane.agentStatus == .blocked || asksPerson || screenAsks }
+
+    /// Reads the screen for a question the agent doesn't report itself
+    /// blocked on, as the desktop's hdcScreenAskEffect.
+    private func watchScreenAsk() async {
+        guard pane.agent?.isEmpty == false, pane.agentStatus != .blocked else {
+            screenAsks = false
+            return
+        }
+        while !Task.isCancelled {
+            if let screen = try? await agents.screen(pane, ansi: false) {
+                guard !Task.isCancelled else { return }
+                let next = PendingPrompt.screenAsks(screen)
+                if next != screenAsks { screenAsks = next }
+            }
+            try? await Task.sleep(for: .milliseconds(1500))
+        }
+    }
 
     /// The screen as the agent stops to ask, for the card to come in whole:
     /// up to a second; past that it comes in without it ("Waiting for

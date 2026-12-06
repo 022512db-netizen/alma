@@ -564,9 +564,65 @@ struct PendingPrompt: Equatable, Sendable {
             let t = lines[i].trimmingCharacters(in: frame)
             if t.isEmpty { continue }
             seen += 1
-            if hint.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { return i }
+            // A hint in brackets belongs to a status line, not to a dialog's
+            // keys: "⠋ Thinking... (Enter/Esc to cancel)".
+            let keys = t.replacingOccurrences(of: #"\([^()]*\)"#, with: "", options: .regularExpression)
+            if hint.firstMatch(in: keys, range: NSRange(keys.startIndex..., in: keys)) != nil { return i }
         }
         return nil
+    }
+
+    /// The screen ends in a choice waiting for a key, by the hints under
+    /// it, and not in the agent's input box: agy says "esc to cancel" under
+    /// its input box all through a turn. desktop-native's herdr.ScreenDialog.
+    static func screenDialog(_ screen: String) -> Bool {
+        let lines = screen.components(separatedBy: "\n")
+        guard let h = hintRow(lines) else { return false }
+        return !underInputBox(lines, h)
+    }
+
+    /// The screen ends in a choice the banner can answer, one the agent
+    /// doesn't report itself blocked on (pi's /model, Claude Code's own
+    /// dialogs).
+    static func screenAsks(_ plain: String) -> Bool { screenDialog(plain) && parse(plain) != nil }
+
+    private static func isRule(_ t: String) -> Bool { t.count >= 3 && t.allSatisfy { "─━═".contains($0) } }
+
+    /// The hint row `h` is the footer of the agent's input box: a prompt
+    /// (> or ❯) between two rules right above it, or on the box's bottom
+    /// edge itself ("──── esc to cancel").
+    private static func underInputBox(_ lines: [String], _ h: Int) -> Bool {
+        var bottom = -1
+        if lines[h].trimmingCharacters(in: frame).hasPrefix("───") {
+            bottom = h
+        } else {
+            var seen = 0, i = h - 1
+            while i >= 0, seen < 3 {
+                let t = lines[i].trimmingCharacters(in: frame)
+                if !t.isEmpty {
+                    seen += 1
+                    if isRule(t) {
+                        bottom = i
+                        break
+                    }
+                }
+                i -= 1
+            }
+        }
+        guard bottom >= 0 else { return false }
+        var i = bottom - 1
+        while i >= 0, bottom - i <= 10 {
+            if isRule(lines[i].trimmingCharacters(in: frame)) {
+                for j in (i + 1)..<bottom {
+                    let t = lines[j].trimmingCharacters(in: frame)
+                    if t.isEmpty { continue }
+                    return t.hasPrefix(">") || t.hasPrefix("❯") || t.hasPrefix("›")
+                }
+                return false
+            }
+            i -= 1
+        }
+        return false
     }
 
     /// A box's left edge dropped, the indent inside it kept.

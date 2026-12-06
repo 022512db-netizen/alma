@@ -261,6 +261,7 @@ function numberedApproval(screen: string): boolean {
 const CHOICE_HINT =
     /(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b/i;
 const CHOICE_CURSOR = /^(\s*)(?:[❯›→▶]|>)\s+\S/;
+const CHOICE_MARK = /^[✓✔]\s+/;
 const FRAME = /^[\s│┃║]+|[\s│┃║]+$/g;
 
 function stripFrameLeft(s: string): string {
@@ -294,14 +295,26 @@ export function showsChoice(screen: string): boolean {
         const m = CHOICE_CURSOR.exec(line);
         if (!m) continue;
         // Where the label begins: the rows level with it are the others.
-        const col = m[0].length - 1;
+        // pi's /model puts a ✓ between the cursor and the model in use; the
+        // names line up past it, and a marked row is level with the rest.
+        const marked = CHOICE_MARK.exec(line.slice(m[0].length - 1));
+        const col = m[0].length - 1 + (marked?.[0].length ?? 0);
+        const lead = (j: number) => stripFrameLeft(raw[j]).match(/^\s*/)?.[0].length ?? 0;
         const levelWith = (j: number) => {
             const l = stripFrameLeft(raw[j]).replace(/[\s│┃║]+$/, '');
-            return l.trim() !== '' && (l.match(/^\s*/)?.[0].length ?? 0) === col;
+            if (l.trim() === '') return false;
+            const n = lead(j);
+            if (n === col) return true;
+            const k = CHOICE_MARK.exec(l.slice(n));
+            return !!k && n + k[0].length === col;
         };
+        // A row too long for the pane wraps to its left edge: the rest of
+        // the row above, not the end of the list.
+        const wrapped = (j: number) => col >= 2 && lead(j) === 0 && !levelWith(j);
         for (let j = i + 1; j < hint; j++) {
             if (!raw[j].replace(FRAME, '')) continue;
             if (levelWith(j)) return true;
+            if (wrapped(j) && raw[j - 1].replace(FRAME, '')) continue;
             break;
         }
         for (let j = i - 1; j >= 0; j--) {
