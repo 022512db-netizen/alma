@@ -888,45 +888,89 @@ func slVDMoveWindowsOf(pid int32, frames map[uint32]slCGRect) {
 }
 
 // SlVDHandOver moves the windows on display from onto display to: the
-// phone's display at its new shape takes over from the old one with them.
+// phone's display at its new shape takes over from the old one with them,
+// each window of a real size filling it under its menu bar (slVDFill).
 func SlVDHandOver(from, to uint32) {
 	if slLoadVD() != nil || !SlVDOnline(from) || !SlVDOnline(to) {
 		return
 	}
-	slVDMoveOver(slVD.bounds(from), slVD.bounds(to))
+	slVDMoveOver(slVD.bounds(from), slVD.bounds(to), true)
 }
 
-// slVDMoveOver moves the windows inside vd onto the display at to, at the
-// same place relative to the display's top-left, kept inside it (under
-// its menu bar).
-func slVDMoveOver(vd, to slCGRect) {
+// slVDMoveOver moves the windows inside vd onto the display at to
+// (slVDMoveOverFrames): fill for the phone's display at its new shape,
+// not for the Mac's own one a going display's windows land on.
+func slVDMoveOver(vd, to slCGRect, fill bool) {
 	if !slVD.axTrusted() {
 		return // without Accessibility macOS moves them itself as the display goes
 	}
+	for pid, frames := range slVDMoveOverFrames(slVDWindows(), vd, to, fill) {
+		slVDMoveWindowsOf(pid, frames)
+	}
+}
+
+// slVDMoveOverFrames says where each window inside vd goes on the display
+// at to, by pid. With fill, a window of a real size (slVDRealSize) fills
+// it under its menu bar, as the window brought onto a new display does
+// (slVDFill): kept at its size, the window a portrait phone display held
+// covered the top of a landscape one, or the left of a portrait one after
+// a landscape one, the rest wallpaper, and slVDBringFront took it for
+// "a window is on it already" (native.log, 2026-12-07 05:37:39-56,
+// displays 391-393: the phone showed a sliver of Chrome on an empty
+// desktop, never a screen like a Mac's). Without fill, and for a panel,
+// the same size, cut to fit, at the same place from the display's top-left.
+func slVDMoveOverFrames(wins []slVDWindow, vd, to slCGRect, fill bool) map[int32]map[uint32]slCGRect {
 	byPid := map[int32]map[uint32]slCGRect{}
-	for _, w := range slVDWindows() {
+	for _, w := range wins {
 		if !slInside(w.bounds, vd) {
 			continue
 		}
-		f := w.bounds
-		f.W, f.H = min(f.W, to.W), min(f.H, to.H-25)
-		f.X = to.X + min(max(0, w.bounds.X-vd.X), to.W-f.W)
-		f.Y = to.Y + 25 + min(max(0, w.bounds.Y-vd.Y), to.H-25-f.H)
+		var f slCGRect
+		if fill && slVDRealSize(w) {
+			f = slVDFill(to)
+		} else {
+			f = w.bounds
+			f.W, f.H = min(f.W, to.W), min(f.H, to.H-25)
+			f.X = to.X + min(max(0, w.bounds.X-vd.X), to.W-f.W)
+			f.Y = to.Y + 25 + min(max(0, w.bounds.Y-vd.Y), to.H-25-f.H)
+		}
 		if byPid[w.pid] == nil {
 			byPid[w.pid] = map[uint32]slCGRect{}
 		}
 		byPid[w.pid][w.id] = f
 	}
-	for pid, frames := range byPid {
-		slVDMoveWindowsOf(pid, frames)
-	}
+	return byPid
 }
 
-// SlVDBringFront moves the Mac's frontmost window onto display d (as the
-// helper that made it reports it), filling it under its menu bar, unless
-// a window is there already: a new display is empty, and the phone it was
-// made for would see only the wallpaper (Discord: emmm). SlVDRestore puts
-// the window back once the display goes. Waits up to slVDSettle for the
+// slVDFill is where a window fills the display at to: all of it under its
+// menu bar, as a maximised window on a Mac's own screen.
+func slVDFill(to slCGRect) slCGRect {
+	return slCGRect{to.X, to.Y + 25, to.W, to.H - 25}
+}
+
+// slVDFills says whether a window at r fills the display at to already
+// (slVDFill), give or take what the app rounds or the menu bar's height.
+func slVDFills(r, to slCGRect) bool {
+	const slack = 8
+	return math.Abs(r.X-to.X) <= slack && math.Abs(r.X+r.W-(to.X+to.W)) <= slack &&
+		r.Y <= to.Y+40 && r.Y >= to.Y-slack && math.Abs(r.Y+r.H-(to.Y+to.H)) <= slack
+}
+
+// slVDRealSize: a window, not a palette, a small panel or a sliver an app
+// keeps on screen (a 1×1 helper, a tool strip).
+func slVDRealSize(w slVDWindow) bool {
+	return w.bounds.W >= 320 && w.bounds.H >= 240
+}
+
+// SlVDBringFront makes display d (as the helper that made it reports it)
+// hold a window filling it under its menu bar, as a Mac's own screen
+// shows the app in use (slVDFrontToMove): the one on it already, fitted
+// if it doesn't fill it, else one from display from (the phone's display
+// at the shape before, 0 when none), else the Mac's frontmost. A new
+// display is empty, and the phone it was made for would see only the
+// wallpaper (Discord: emmm). keep, when set, says whether d is still the
+// phone's display (nothing moves once it isn't). SlVDRestore puts the
+// window back once the display goes. Waits up to slVDSettle for the
 // display to come online.
 //
 // Moving another app's window takes Accessibility for Alma itself. The
@@ -937,13 +981,24 @@ func slVDMoveOver(vd, to slCGRect) {
 // pointer (X: @Orz_C). Now Alma asks for the permission, says so in the
 // log, and moves the window as soon as it is granted while the display
 // is still there.
-func SlVDBringFront(d SlVirtualDisplayInfo) {
+func SlVDBringFront(d SlVirtualDisplayInfo, from uint32, keep func() bool) {
 	if slLoadVD() != nil {
 		return
+	}
+	var fromAt func() slCGRect
+	if from != 0 {
+		fromAt = func() slCGRect {
+			if !SlVDOnline(from) {
+				return slCGRect{}
+			}
+			return slVD.bounds(from)
+		}
 	}
 	slVDBringFrontWith(d, slVDFrontEnv{
 		online:  SlVDOnline,
 		bounds:  func(id uint32) slCGRect { return slVD.bounds(id) },
+		from:    fromAt,
+		keep:    keep,
 		trusted: func() bool { return slVD.axTrusted() },
 		ask: func() {
 			if f := SlVDAskAccessibility; f != nil {
@@ -966,6 +1021,8 @@ var SlVDAskAccessibility func()
 type slVDFrontEnv struct {
 	online  func(id uint32) bool
 	bounds  func(id uint32) slCGRect
+	from    func() slCGRect // the display before (nil, or empty when gone)
+	keep    func() bool     // still the phone's display (nil: yes)
 	trusted func() bool
 	ask     func()
 	windows func() []slVDWindow
@@ -980,6 +1037,11 @@ const slVDAXWait = 3 * time.Minute
 
 // slVDAsked: macOS's request was shown once in this run already.
 var slVDAsked sync.Once
+
+// slVDMoveTries: a move Accessibility took but the window list doesn't
+// show yet (the app moves it on its own run loop) is looked at again, and
+// set again, this many times at most.
+const slVDMoveTries = 3
 
 func slVDBringFrontWith(d SlVirtualDisplayInfo, e slVDFrontEnv) {
 	end := e.now().Add(slVDSettle)
@@ -1010,32 +1072,61 @@ func slVDBringFrontWith(d SlVirtualDisplayInfo, e slVDFrontEnv) {
 			}
 		}
 	}
-	w, ok := slVDFrontToMove(e.windows(), to)
-	if !ok {
-		e.logf("[screen-live] phone display %d: a window is on it already, or none to move", d.ID)
-		return
+	for try := 0; try < slVDMoveTries; try++ {
+		if try > 0 {
+			e.sleep(400 * time.Millisecond)
+		}
+		if !e.online(d.ID) || (e.keep != nil && !e.keep()) {
+			return // gone, or another display took over: its own call fills that one
+		}
+		var from slCGRect
+		if e.from != nil {
+			from = e.from()
+		}
+		w, ok := slVDFrontToMove(e.windows(), to, from)
+		if !ok {
+			if try == 0 {
+				e.logf("[screen-live] phone display %d at %v: a window fills it already, or none to move", d.ID, to)
+			}
+			return
+		}
+		e.move(w.pid, map[uint32]slCGRect{w.id: slVDFill(to)})
+		e.logf("[screen-live] phone display %d at %v: window %d of pid %d (at %v) now fills it", d.ID, to, w.id, w.pid, w.bounds)
 	}
-	e.move(w.pid, map[uint32]slCGRect{w.id: {to.X, to.Y + 25, to.W, to.H - 25}})
-	e.logf("[screen-live] phone display %d at %v: moved window %d of pid %d onto it", d.ID, to, w.id, w.pid)
 }
 
 // slVDSettle bounds SlVDBringFront's wait for a new display.
 const slVDSettle = 4 * time.Second
 
 // slVDFrontToMove picks, from windows front to back (the window list's
-// order), the one SlVDBringFront moves onto the display at to: none when
-// a window is on it already, else the frontmost of a real size (not a
-// palette or a small panel).
-func slVDFrontToMove(wins []slVDWindow, to slCGRect) (slVDWindow, bool) {
+// order), the one SlVDBringFront makes fill the display at to: the
+// frontmost window of a real size on it already, unless it fills it
+// already (then none); else, with none of a real size on it, the
+// frontmost on from (the phone's display at the shape before, empty when
+// none), else the frontmost anywhere. Only a real-size window counts as
+// one on it: a 1×1 helper or a palette a display happens to hold left the
+// phone looking at the wallpaper ("a window is on it already").
+func slVDFrontToMove(wins []slVDWindow, to, from slCGRect) (slVDWindow, bool) {
+	var real []slVDWindow
 	for _, w := range wins {
-		if slInside(w.bounds, to) {
-			return slVDWindow{}, false
+		if slVDRealSize(w) {
+			real = append(real, w)
 		}
 	}
-	for _, w := range wins {
-		if w.bounds.W >= 320 && w.bounds.H >= 240 {
-			return w, true
+	for _, w := range real {
+		if slInside(w.bounds, to) {
+			return w, !slVDFills(w.bounds, to)
 		}
+	}
+	if from.W > 0 && from.H > 0 {
+		for _, w := range real {
+			if slInside(w.bounds, from) {
+				return w, true
+			}
+		}
+	}
+	if len(real) > 0 {
+		return real[0], true
 	}
 	return slVDWindow{}, false
 }
@@ -1058,9 +1149,10 @@ func SlVDMoveOnto(d SlVirtualDisplayInfo, wid uint32) {
 	log.Printf("[screen-live] phone display %d: moved window %d of pid %d onto it from the dock", d.ID, w.id, w.pid)
 }
 
-// slVDPlaceOnto says where window wid goes on the display at to: at its
-// own size when that fits under the menu bar, else cut to it, centred;
-// false when it is on the display already, or not on screen.
+// slVDPlaceOnto says where window wid goes on the display at to: a window
+// of a real size fills it under its menu bar, as the app in use on a Mac's
+// own screen (slVDFill); a smaller one at its own size, centred. False
+// when it is on the display already, or not on screen.
 func slVDPlaceOnto(wins []slVDWindow, wid uint32, to slCGRect) (slVDWindow, slCGRect, bool) {
 	for _, w := range wins {
 		if w.id != wid {
@@ -1068,6 +1160,9 @@ func slVDPlaceOnto(wins []slVDWindow, wid uint32, to slCGRect) (slVDWindow, slCG
 		}
 		if slInside(w.bounds, to) {
 			return w, slCGRect{}, false
+		}
+		if slVDRealSize(w) {
+			return w, slVDFill(to), true
 		}
 		f := w.bounds
 		f.W, f.H = min(f.W, to.W), min(f.H, to.H-25)
@@ -1221,7 +1316,7 @@ func (d *slVDisplay) close() {
 	// Alone there is none yet: the placeholder comes once this one has
 	// gone, and Alma puts the windows back there (SlVDRestore).
 	if !d.alone {
-		slVDMoveOver(seenBounds(d.id), seenBounds(d.own))
+		slVDMoveOver(seenBounds(d.id), seenBounds(d.own), false)
 	}
 	d.release()
 }

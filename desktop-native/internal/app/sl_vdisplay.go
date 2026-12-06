@@ -62,9 +62,11 @@ type slVDMgr struct {
 	// display came, put back once the last has gone.
 	snapshot func() herdr.SlVDWindows
 	restore  func(herdr.SlVDWindows)
-	// bringFront moves the frontmost window onto a new display, run
-	// off the lock (it waits for the display to come online).
-	bringFront func(info herdr.SlVirtualDisplayInfo)
+	// bringFront makes the display hold a window filling it (the one on
+	// it, else one from display from, the one before at another shape,
+	// else the frontmost), run off the lock (it waits for the display to
+	// come online), and only while the display is still the phone's.
+	bringFront func(info herdr.SlVirtualDisplayInfo, from uint32)
 	// moveOnto moves one window onto the display (off the lock).
 	moveOnto func(info herdr.SlVirtualDisplayInfo, wid uint32)
 	// later runs f after the server has moved its video (the old
@@ -91,16 +93,26 @@ type slVDOld struct {
 const slVDHandOverDelay = 1500 * time.Millisecond
 
 func newSlVDMgr() *slVDMgr {
-	return &slVDMgr{
-		spawn:      slVDSpawn,
-		gone:       slVDWaitGone,
-		handOver:   herdr.SlVDHandOver,
-		snapshot:   herdr.SlVDSnapshot,
-		restore:    herdr.SlVDRestore,
-		bringFront: func(info herdr.SlVirtualDisplayInfo) { go herdr.SlVDBringFront(info) },
-		moveOnto:   func(info herdr.SlVirtualDisplayInfo, wid uint32) { go herdr.SlVDMoveOnto(info, wid) },
-		later:      func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
+	m := &slVDMgr{
+		spawn:    slVDSpawn,
+		gone:     slVDWaitGone,
+		handOver: herdr.SlVDHandOver,
+		snapshot: herdr.SlVDSnapshot,
+		restore:  herdr.SlVDRestore,
+		moveOnto: func(info herdr.SlVirtualDisplayInfo, wid uint32) { go herdr.SlVDMoveOnto(info, wid) },
+		later:    func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
 	}
+	m.bringFront = func(info herdr.SlVirtualDisplayInfo, from uint32) {
+		go herdr.SlVDBringFront(info, from, func() bool { return m.showing(info.ID) })
+	}
+	return m
+}
+
+// showing says whether display id is the phone's display now.
+func (m *slVDMgr) showing(id uint32) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.proc != nil && m.info.ID == id
 }
 
 // request answers one vdisplay message.
@@ -130,7 +142,7 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 			return m.answer(reply, m.info)
 		}
 		// A shape it has no mode for: a new display takes over.
-		m.finishOld() // its slot is the one the new display takes
+		m.finishOld(false) // its slot is the one the new display takes
 		slot := (m.slot + 1) % herdr.SlVDSlots
 		proc, info, err := m.spawn(w, h, slot)
 		if err != nil {
@@ -139,11 +151,15 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 		}
 		old := &slVDOld{proc: m.proc, id: m.info.ID}
 		m.old, m.proc, m.info, m.slot = old, proc, info, slot
+		// The window the phone was on comes over at once, filling the new
+		// display: the phone shows the new one as soon as it is answered,
+		// and waiting for the hand-over left it the wallpaper meanwhile.
+		m.bringFront(info, old.id)
 		m.later(func() {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			if m.old == old {
-				m.finishOld()
+				m.finishOld(true)
 			}
 		})
 		return m.answer(reply, info)
@@ -157,7 +173,7 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 		return reply
 	}
 	m.owner, m.proc, m.info, m.slot = id, proc, info, 0
-	m.bringFront(info)
+	m.bringFront(info, 0)
 	return m.answer(reply, info)
 }
 
@@ -181,8 +197,12 @@ func (m *slVDMgr) answer(reply map[string]any, i herdr.SlVirtualDisplayInfo) map
 }
 
 // finishOld takes away the display a new shape took over from, its
-// windows moved onto the one showing (m.mu held).
-func (m *slVDMgr) finishOld() {
+// windows moved onto the one showing (m.mu held). recheck, unless another
+// new display is about to take over from the one showing: once the old
+// one has gone, the one showing is looked at again and made to hold a
+// window filling it (none came over, or one came over at its old size,
+// or the old one's going shuffled it).
+func (m *slVDMgr) finishOld(recheck bool) {
 	old := m.old
 	if old == nil {
 		return
@@ -190,12 +210,12 @@ func (m *slVDMgr) finishOld() {
 	m.old = nil
 	if m.proc != nil {
 		m.handOver(old.id, m.info.ID)
-		// Nothing came over (the old one was empty: Alma had no
-		// Accessibility then): the front window, as for a new display.
-		m.bringFront(m.info)
 	}
 	old.proc.Close()
 	m.gone(old.id)
+	if m.proc != nil && recheck {
+		m.bringFront(m.info, 0)
+	}
 }
 
 // drop takes the display away, and any it took over from; once they have
@@ -206,7 +226,7 @@ func (m *slVDMgr) drop() {
 	}
 	proc, id := m.proc, m.info.ID
 	m.owner, m.proc, m.info = "", nil, herdr.SlVirtualDisplayInfo{}
-	m.finishOld() // m.proc nil: its windows go to the main display with the rest
+	m.finishOld(false) // m.proc nil: its windows go to the main display with the rest
 	proc.Close()
 	m.gone(id)
 	m.restore(m.before)

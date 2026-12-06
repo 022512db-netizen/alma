@@ -37,6 +37,7 @@ type fakeVD struct {
 	pending  []func()
 	failed   error
 	fronted  []uint32
+	from     []uint32
 	onto     [][2]uint32
 }
 
@@ -51,13 +52,16 @@ func newFakeVD() *fakeVD {
 			f.procs = append(f.procs, p)
 			return p, herdr.SlVirtualDisplayInfo{ID: p.id, X: 1512, Y: -1704, Width: w * 2, Height: h * 2, Scale: 2}, nil
 		},
-		gone:       func(id uint32) { f.gone = append(f.gone, id) },
-		handOver:   func(from, to uint32) { f.moved = append(f.moved, [2]uint32{from, to}) },
-		snapshot:   func() herdr.SlVDWindows { return nil },
-		restore:    func(herdr.SlVDWindows) { f.restored++ },
-		bringFront: func(info herdr.SlVirtualDisplayInfo) { f.fronted = append(f.fronted, info.ID) },
-		later:      func(fn func()) { f.pending = append(f.pending, fn) },
-		moveOnto:   func(info herdr.SlVirtualDisplayInfo, wid uint32) { f.onto = append(f.onto, [2]uint32{info.ID, wid}) },
+		gone:     func(id uint32) { f.gone = append(f.gone, id) },
+		handOver: func(from, to uint32) { f.moved = append(f.moved, [2]uint32{from, to}) },
+		snapshot: func() herdr.SlVDWindows { return nil },
+		restore:  func(herdr.SlVDWindows) { f.restored++ },
+		bringFront: func(info herdr.SlVirtualDisplayInfo, from uint32) {
+			f.fronted = append(f.fronted, info.ID)
+			f.from = append(f.from, from)
+		},
+		later:    func(fn func()) { f.pending = append(f.pending, fn) },
+		moveOnto: func(info herdr.SlVirtualDisplayInfo, wid uint32) { f.onto = append(f.onto, [2]uint32{info.ID, wid}) },
 	}
 	return f
 }
@@ -227,19 +231,69 @@ func TestSlBridgeAnswersVDisplay(t *testing.T) {
 func TestSlVDNewDisplayGetsTheFrontWindow(t *testing.T) {
 	f := newFakeVD()
 	f.m.request("s1", 390, 844)
-	if len(f.fronted) != 1 || f.fronted[0] != f.procs[0].id {
-		t.Fatalf("fronted %v, want [%d]", f.fronted, f.procs[0].id)
+	if len(f.fronted) != 1 || f.fronted[0] != f.procs[0].id || f.from[0] != 0 {
+		t.Fatalf("fronted %v from %v, want [%d] from none", f.fronted, f.from, f.procs[0].id)
 	}
 	f.m.request("s1", 390, 844) // the same shape again: no move
-	f.m.request("s1", 844, 390) // a turn: a new display, windows handed over
 	if len(f.fronted) != 1 {
-		t.Fatalf("fronted %v after resize/turn, want one", f.fronted)
+		t.Fatalf("fronted %v after the same shape, want one", f.fronted)
 	}
-	// Once the old one has handed over, the new one gets the front window
-	// too if nothing came over (a no-op when something did).
+	// A turn: a new display, which gets the window the phone was on (on
+	// the old one) at once, filling it: the phone shows it as soon as it
+	// is answered, and waiting for the hand-over showed it the wallpaper.
+	f.m.request("s1", 844, 390)
+	if len(f.fronted) != 2 || f.fronted[1] != f.procs[1].id || f.from[1] != f.procs[0].id {
+		t.Fatalf("fronted %v from %v after the turn, want display %d from %d", f.fronted, f.from, f.procs[1].id, f.procs[0].id)
+	}
+	// Once the old one has handed over and gone, the new one is looked
+	// at again (native.log 2026-12-07: a window handed over at its old
+	// size, the rest wallpaper, was taken for "a window is on it").
+	f.m.request("s1", 844, 390) // nothing new meanwhile
 	f.runLater()
-	if len(f.fronted) != 2 || f.fronted[1] != f.procs[1].id {
-		t.Fatalf("fronted %v after the hand-over, want [%d %d]", f.fronted, f.procs[0].id, f.procs[1].id)
+	if len(f.fronted) != 3 || f.fronted[2] != f.procs[1].id || f.from[2] != 0 {
+		t.Fatalf("fronted %v from %v after the hand-over, want display %d again", f.fronted, f.from, f.procs[1].id)
+	}
+	if len(f.gone) != 1 || f.gone[0] != f.procs[0].id {
+		t.Fatalf("gone %v", f.gone)
+	}
+}
+
+// The phone going back and forth between two shapes (its tab page and its
+// full screen, native.log 2026-12-07 05:37:26-38:01): each new display
+// gets the window from the one before; a display that is itself about to
+// be taken over from is not looked at again (its call would pull the
+// window back off the new one).
+func TestSlVDQuickShapesFillOnlyTheNewest(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 585, 564)
+	f.m.request("s1", 497, 881) // display 8, from 7; 7 still going
+	f.m.request("s1", 585, 564) // display 9 before 7 went: 7 finished now, 8 taken over from
+	want := []uint32{7, 8, 9}
+	wantFrom := []uint32{0, 7, 8}
+	if len(f.fronted) != 3 {
+		t.Fatalf("fronted %v from %v, want %v from %v", f.fronted, f.from, want, wantFrom)
+	}
+	for i := range want {
+		if f.fronted[i] != want[i] || f.from[i] != wantFrom[i] {
+			t.Fatalf("fronted %v from %v, want %v from %v", f.fronted, f.from, want, wantFrom)
+		}
+	}
+	if len(f.moved) != 1 || f.moved[0] != [2]uint32{7, 8} {
+		t.Fatalf("handed over %v, want 7→8", f.moved)
+	}
+	f.runLater() // the first timer: its display finished already
+	f.runLater()
+	if len(f.fronted) != 4 || f.fronted[3] != 9 || f.from[3] != 0 {
+		t.Fatalf("fronted %v from %v after 8 went, want 9 looked at again", f.fronted, f.from)
+	}
+	// What the real one checks before it moves anything: only the one
+	// showing is the phone's.
+	if f.m.showing(8) || !f.m.showing(9) {
+		t.Fatalf("showing 8=%v 9=%v", f.m.showing(8), f.m.showing(9))
+	}
+	f.m.closeAll()
+	if f.m.showing(9) {
+		t.Fatal("showing after close")
 	}
 }
 

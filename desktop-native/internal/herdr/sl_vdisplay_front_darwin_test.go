@@ -9,21 +9,85 @@ import (
 
 func TestSlVDFrontToMove(t *testing.T) {
 	vd := slCGRect{-1170, 0, 1170, 2532}
+	none := slCGRect{}
 	main := func(id uint32, w, h float64) slVDWindow {
 		return slVDWindow{pid: 9, id: id, bounds: slCGRect{100, 100, w, h}}
 	}
 	// Front to back: a small panel, then a real window.
-	w, ok := slVDFrontToMove([]slVDWindow{main(1, 200, 80), main(2, 1200, 800), main(3, 900, 600)}, vd)
+	w, ok := slVDFrontToMove([]slVDWindow{main(1, 200, 80), main(2, 1200, 800), main(3, 900, 600)}, vd, none)
 	if !ok || w.id != 2 {
 		t.Fatalf("got %v %v, want window 2", w, ok)
 	}
-	// One on the display already: nothing moves.
-	on := slVDWindow{pid: 4, id: 5, bounds: slCGRect{-1000, 100, 600, 800}}
-	if _, ok := slVDFrontToMove([]slVDWindow{main(2, 1200, 800), on}, vd); ok {
-		t.Fatal("moved a window though one is on the display")
+	// One filling the display already: nothing moves.
+	fills := slVDWindow{pid: 4, id: 5, bounds: slCGRect{-1170, 25, 1170, 2507}}
+	if _, ok := slVDFrontToMove([]slVDWindow{main(2, 1200, 800), fills}, vd, none); ok {
+		t.Fatal("moved a window though one fills the display")
 	}
-	if _, ok := slVDFrontToMove(nil, vd); ok {
+	// A taller menu bar, a width the app rounds: it fills it all the same.
+	fills.bounds = slCGRect{-1169, 33, 1168, 2499}
+	if _, ok := slVDFrontToMove([]slVDWindow{fills}, vd, none); ok {
+		t.Fatal("refitted a window that fills the display")
+	}
+	// One on it at the size it had on the display before (native.log
+	// 2026-12-07 05:37:39, display 391): that one is fitted, not another.
+	on := slVDWindow{pid: 4, id: 5, bounds: slCGRect{-1170, 25, 994, 1103}}
+	if w, ok := slVDFrontToMove([]slVDWindow{main(2, 1200, 800), on}, vd, none); !ok || w.id != 5 {
+		t.Fatalf("got %v %v, want window 5 fitted", w, ok)
+	}
+	// Only a real-size window counts as one on it: a sliver or a palette
+	// there left the phone the wallpaper.
+	sliver := slVDWindow{pid: 6, id: 60, bounds: slCGRect{-600, 1200, 1, 1}}
+	palette := slVDWindow{pid: 6, id: 61, bounds: slCGRect{-800, 400, 260, 300}}
+	if w, ok := slVDFrontToMove([]slVDWindow{sliver, palette, main(2, 1200, 800)}, vd, none); !ok || w.id != 2 {
+		t.Fatalf("got %v %v, want window 2 though a sliver and a palette are on the display", w, ok)
+	}
+	// None on it: the one on the display before comes over, before the
+	// Mac's frontmost.
+	before := slCGRect{-994, -1762, 994, 1762}
+	phone := slVDWindow{pid: 7, id: 70, bounds: slCGRect{-994, -1737, 994, 1737}}
+	if w, ok := slVDFrontToMove([]slVDWindow{main(2, 1200, 800), phone}, vd, before); !ok || w.id != 70 {
+		t.Fatalf("got %v %v, want window 70 from the display before", w, ok)
+	}
+	if _, ok := slVDFrontToMove(nil, vd, before); ok {
 		t.Fatal("moved a window out of none")
+	}
+	if _, ok := slVDFrontToMove([]slVDWindow{sliver}, vd, none); ok {
+		t.Fatal("moved a sliver")
+	}
+}
+
+// A new shape's display takes over the windows of the one before: each of
+// a real size fills it under its menu bar (it went over at its old size,
+// the rest of the display wallpaper: native.log 2026-12-07 05:37:39-56);
+// a panel keeps its size and place. Onto the Mac's own display (a going
+// display's windows) nothing is made to fill it.
+func TestSlVDMoveOverFrames(t *testing.T) {
+	landscape := slCGRect{-1170, 0, 1170, 1128}
+	portrait := slCGRect{-994, -1762, 994, 1762}
+	chrome := slVDWindow{pid: 1, id: 10, bounds: slCGRect{-1170, 25, 1170, 1103}}
+	panel := slVDWindow{pid: 1, id: 11, bounds: slCGRect{-1100, 100, 300, 200}}
+	elsewhere := slVDWindow{pid: 2, id: 20, bounds: slCGRect{100, 100, 800, 600}}
+	wins := []slVDWindow{chrome, panel, elsewhere}
+	got := slVDMoveOverFrames(wins, landscape, portrait, true)
+	if len(got) != 1 || len(got[1]) != 2 {
+		t.Fatalf("moved %v, want pid 1's two windows", got)
+	}
+	if f := got[1][10]; f != (slCGRect{-994, -1737, 994, 1737}) {
+		t.Fatalf("chrome at %v, want filling the portrait display", f)
+	}
+	if f := got[1][11]; f != (slCGRect{-994 + 70, -1762 + 25 + 100, 300, 200}) {
+		t.Fatalf("panel at %v, want its size, same place", f)
+	}
+	// Back to landscape: fills that one too.
+	got = slVDMoveOverFrames([]slVDWindow{{pid: 1, id: 10, bounds: got[1][10]}}, portrait, landscape, true)
+	if f := got[1][10]; f != (slCGRect{-1170, 25, 1170, 1103}) {
+		t.Fatalf("chrome back at %v, want filling the landscape display", f)
+	}
+	// Onto the Mac's own display: kept at its size.
+	mac := slCGRect{0, 0, 1512, 982}
+	got = slVDMoveOverFrames([]slVDWindow{chrome}, landscape, mac, false)
+	if f := got[1][10]; f.W != 1170 || f.H != 957-25+25 && f.H != 957 {
+		t.Fatalf("onto the Mac's display at %v, want its own size", f)
 	}
 }
 
@@ -31,15 +95,19 @@ func TestSlVDPlaceOnto(t *testing.T) {
 	vd := slCGRect{-1740, 0, 1740, 1072}
 	big := slVDWindow{pid: 9, id: 2, bounds: slCGRect{100, 100, 2400, 1400}}
 	small := slVDWindow{pid: 9, id: 3, bounds: slCGRect{200, 200, 600, 400}}
+	panel := slVDWindow{pid: 9, id: 6, bounds: slCGRect{200, 200, 300, 200}}
 	on := slVDWindow{pid: 4, id: 5, bounds: slCGRect{-1500, 100, 600, 800}}
-	wins := []slVDWindow{on, big, small}
-	// Bigger than the display: cut to it, under the menu bar.
+	wins := []slVDWindow{on, big, small, panel}
+	// A window fills it under the menu bar, bigger or smaller.
 	if w, f, ok := slVDPlaceOnto(wins, 2, vd); !ok || w.pid != 9 || f != (slCGRect{-1740, 25, 1740, 1047}) {
 		t.Fatalf("big: %v %v %v", w, f, ok)
 	}
-	// Smaller: its own size, centred.
-	if _, f, ok := slVDPlaceOnto(wins, 3, vd); !ok || f != (slCGRect{-1740 + 570, 25 + 323.5, 600, 400}) {
+	if _, f, ok := slVDPlaceOnto(wins, 3, vd); !ok || f != (slCGRect{-1740, 25, 1740, 1047}) {
 		t.Fatalf("small: %v %v", f, ok)
+	}
+	// A panel: its own size, centred.
+	if _, f, ok := slVDPlaceOnto(wins, 6, vd); !ok || f != (slCGRect{-1740 + 720, 25 + 423.5, 300, 200}) {
+		t.Fatalf("panel: %v %v", f, ok)
 	}
 	// On it already, or gone: nothing moves.
 	if _, _, ok := slVDPlaceOnto(wins, 5, vd); ok {
@@ -59,6 +127,10 @@ type fakeFront struct {
 	wins     []slVDWindow
 	asked    int
 	moved    map[int32]map[uint32]slCGRect
+	moves    int
+	onMove   func(pid int32, frames map[uint32]slCGRect)
+	from     slCGRect
+	keep     func() bool
 	start    time.Time
 	lastLine string
 }
@@ -71,12 +143,25 @@ func (f *fakeFront) env() slVDFrontEnv {
 		bounds:  func(uint32) slCGRect { return f.bounds(at()) },
 		trusted: func() bool { return f.trusted(at()) },
 		ask:     func() { f.asked++ },
+		from:    func() slCGRect { return f.from },
+		keep:    f.keep,
 		windows: func() []slVDWindow { return f.wins },
 		move: func(pid int32, frames map[uint32]slCGRect) {
 			if f.moved == nil {
 				f.moved = map[int32]map[uint32]slCGRect{}
 			}
 			f.moved[pid] = frames
+			f.moves++
+			if f.onMove != nil {
+				f.onMove(pid, frames)
+				return
+			}
+			// The move takes: the window list shows it where it was set.
+			for i, w := range f.wins {
+				if r, ok := frames[w.id]; ok && w.pid == pid {
+					f.wins[i].bounds = r
+				}
+			}
 		},
 		sleep: func(d time.Duration) { f.t = f.t.Add(d) },
 		now:   func() time.Time { return f.t },
@@ -127,7 +212,8 @@ func TestSlVDBringFrontGivesUpWhenTheDisplayGoes(t *testing.T) {
 	if f.moved != nil || f.t.Sub(f.start) > 12*time.Second {
 		t.Fatalf("moved %v after %v", f.moved, f.t.Sub(f.start))
 	}
-	// Trusted from the start: no question, the window moves at once.
+	// Trusted from the start: no question, the window moves at once (and
+	// is looked at once more, a moment later).
 	f = &fakeFront{
 		t:       time.Unix(0, 0),
 		online:  func(time.Duration) bool { return true },
@@ -137,7 +223,51 @@ func TestSlVDBringFrontGivesUpWhenTheDisplayGoes(t *testing.T) {
 	}
 	slVDAsked = sync.Once{}
 	slVDBringFrontWith(d, f.env())
-	if f.asked != 0 || f.moved[4][40] != (slCGRect{-393, 25, 393, 827}) || f.t.Sub(f.start) != 0 {
+	if f.asked != 0 || f.moved[4][40] != (slCGRect{-393, 25, 393, 827}) || f.moves != 1 || f.t.Sub(f.start) > time.Second {
 		t.Fatalf("asked %d, moved %v after %v", f.asked, f.moved, f.t.Sub(f.start))
+	}
+}
+
+// A move the app takes a moment over (the window list still shows the
+// window where it was) is looked at again and set again; once the window
+// fills the display, nothing more.
+func TestSlVDBringFrontLooksAgainAfterTheMove(t *testing.T) {
+	slVDAsked = sync.Once{}
+	d := SlVirtualDisplayInfo{ID: 9, X: -994, Y: -1762, Width: 994, Height: 1762}
+	to := slCGRect{d.X, d.Y, d.Width, d.Height}
+	f := &fakeFront{
+		t:       time.Unix(0, 0),
+		online:  func(time.Duration) bool { return true },
+		bounds:  func(time.Duration) slCGRect { return to },
+		trusted: func(time.Duration) bool { return true },
+		wins:    []slVDWindow{{pid: 4, id: 40, bounds: slCGRect{0, 0, 800, 600}}},
+	}
+	f.onMove = func(pid int32, frames map[uint32]slCGRect) {
+		if f.moves == 2 { // the second set took
+			f.wins = []slVDWindow{{pid: pid, id: 40, bounds: frames[40]}}
+		}
+	}
+	slVDBringFrontWith(d, f.env())
+	if f.moves != 2 || f.moved[4][40] != slVDFill(to) {
+		t.Fatalf("%d moves, last %v, want 2 then filling (%s)", f.moves, f.moved, f.lastLine)
+	}
+}
+
+// A display another has taken over from (the phone's shape changed again)
+// moves nothing: its call would pull the window off the newer one.
+func TestSlVDBringFrontLeavesADisplayNoLongerShowing(t *testing.T) {
+	slVDAsked = sync.Once{}
+	d := SlVirtualDisplayInfo{ID: 9, X: -393, Y: 0, Width: 393, Height: 852}
+	f := &fakeFront{
+		t:       time.Unix(0, 0),
+		online:  func(time.Duration) bool { return true },
+		bounds:  func(time.Duration) slCGRect { return slCGRect{-393, 0, 393, 852} },
+		trusted: func(time.Duration) bool { return true },
+		wins:    []slVDWindow{{pid: 4, id: 40, bounds: slCGRect{0, 0, 800, 600}}},
+		keep:    func() bool { return false },
+	}
+	slVDBringFrontWith(d, f.env())
+	if f.moves != 0 {
+		t.Fatalf("moved %v onto a display no longer showing", f.moved)
 	}
 }

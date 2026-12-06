@@ -38,7 +38,7 @@ func SlVDRestore(SlVDWindows) {}
 
 func SlVDHandOver(_, _ uint32) {}
 
-func SlVDBringFront(SlVirtualDisplayInfo) {}
+func SlVDBringFront(SlVirtualDisplayInfo, uint32, func() bool) {}
 
 func SlVDMoveOnto(SlVirtualDisplayInfo, uint32) {}
 
