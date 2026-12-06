@@ -32,16 +32,43 @@ func TestCmpSlashCaretTrigger(t *testing.T) {
 func TestCmpSlashPickKeepsTail(t *testing.T) {
 	a := New()
 	pr := cmpSlashItem{kind: cmpSlashPrompt, id: "p", name: "tr", content: "Translate:"}
-	got, at := a.cmpSlashPick("", pr, "/ the text", 1, func(string) bool { return false })
+	got, at := a.cmpSlashPick("", pr, "/ the text", 1, func(string) bool { t.Fatal("a prompt was sent"); return true })
 	if want := "Translate: the text"; got != want {
 		t.Fatalf("pick = %q, want %q", got, want)
 	}
-	if at != len("Translate:") {
+	if at != len("Translate: ") {
 		t.Fatalf("caret = %d", at)
 	}
+	got, at = a.cmpSlashPick("", pr, "intro /tr the text", 9, func(string) bool { t.Fatal("a prompt was sent"); return true })
+	if want := "intro Translate: the text"; got != want || at != len("intro Translate: ") {
+		t.Fatalf("mid-text pick = %q %d", got, at)
+	}
+}
+
+// A prompt fills the composer instead of being sent, so prompts combine
+// and work as templates (Discord: humorce); a second "/" after the first
+// prompt opens the picker again. A built-in command is still sent.
+func TestCmpSlashPromptFillsComposer(t *testing.T) {
+	a := New()
+	pr := cmpSlashItem{kind: cmpSlashPrompt, id: "p", name: "tr", content: "Translate:"}
+	no := func(string) bool { t.Fatal("a prompt was sent"); return true }
+	got, at := a.cmpSlashPick("", pr, "/tr", 3, no)
+	if got != "Translate: " || at != len(got) {
+		t.Fatalf("pick = %q %d", got, at)
+	}
+	head, _ := cmpSlashSplit(got+"/", at+1)
+	if cmpSlashTrigger.FindStringSubmatch(head) == nil {
+		t.Fatalf("no picker after %q", got+"/")
+	}
+	two := cmpSlashItem{kind: cmpSlashPrompt, id: "q", name: "en", content: "into English.\n"}
+	got, _ = a.cmpSlashPick("", two, got+"/en", at+3, no)
+	if got != "Translate: into English.\n" {
+		t.Fatalf("second pick = %q", got)
+	}
 	var sent string
-	got, at = a.cmpSlashPick("", pr, "intro /tr the text", 9, func(s string) bool { sent = s; return true })
-	if got != "" || at != 0 || sent != "intro Translate: the text" {
-		t.Fatalf("submit pick = %q %d, sent %q", got, at, sent)
+	bi := cmpSlashItem{kind: cmpSlashBuiltIn, id: "compact", name: "compact"}
+	got, _ = a.cmpSlashPick("", bi, "/comp", 5, func(s string) bool { sent = s; return true })
+	if got != "" || sent != "/compact" {
+		t.Fatalf("built-in pick = %q, sent %q", got, sent)
 	}
 }

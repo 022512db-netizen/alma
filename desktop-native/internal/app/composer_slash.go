@@ -244,9 +244,9 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 	return true
 }
 
-// cmpSlashPick is handleSlashSelect: the trigger comes out, then a prompt
-// or a command is sent, and a skill's <name> token is toggled with the
-// skill selection. It returns the composer's new text.
+// cmpSlashPick is handleSlashSelect: the trigger comes out, then a prompt's
+// text goes in or a command is sent, and a skill's <name> token is toggled
+// with the skill selection. It returns the composer's new text.
 func (a *App) cmpSlashPick(key string, it cmpSlashItem, input string, caret int, submit func(string) bool) (string, int) {
 	head, tail := cmpSlashSplit(input, caret)
 	wrap := func(h string) (string, int) {
@@ -288,6 +288,10 @@ func cmpSlashJoinTail(head, tail string) string {
 		return head + tail
 	}
 	if r, _ := utf8.DecodeLastRuneInString(head); unicode.IsSpace(r) {
+		// A pick ends in a space; the text after the caret may start with one.
+		if t, _ := utf8.DecodeRuneInString(tail); r == ' ' && unicode.IsSpace(t) {
+			return head[:len(head)-1] + tail
+		}
 		return head + tail
 	}
 	if r, _ := utf8.DecodeRuneInString(tail); unicode.IsSpace(r) {
@@ -308,11 +312,18 @@ func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit
 		return base + " " + x
 	}
 	switch it.kind {
-	case cmpSlashPrompt, cmpSlashBuiltIn:
+	case cmpSlashPrompt:
+		// A prompt fills the composer, as on iOS and Android, so it can be
+		// edited or used as a template with other prompts (Discord:
+		// humorce). It ends in a space, the caret after it, so another "/"
+		// opens the picker again.
 		t := join(it.content)
-		if it.kind == cmpSlashBuiltIn {
-			t = join("/" + it.id)
+		if r, _ := utf8.DecodeLastRuneInString(t); t != "" && !unicode.IsSpace(r) {
+			t += " "
 		}
+		return t
+	case cmpSlashBuiltIn:
+		t := join("/" + it.id)
 		if submit(t) {
 			return ""
 		}
