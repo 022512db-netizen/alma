@@ -82,6 +82,30 @@ var kbMacKeyGlyphs = map[string]string{
 	"PageUp": "⇞", "PageDown": "⇟", "Home": "↖", "End": "↘", "Space": "Space",
 }
 
+// kbTipKeys is binding id's keys as a tooltip shows them, "" when it is
+// cleared: every button whose action has a shortcut names it in its tip
+// (Discord: humorce).
+func (a *App) kbTipKeys(id string) string {
+	if v, ok := a.palBinding(id); ok {
+		return kbLabel(v)
+	}
+	return ""
+}
+
+// tipText is a tooltip's label, then keys in a keycap when there are any.
+func tipText(c *ui.Context, p *theme.Palette, label, keys string) {
+	if keys == "" {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
+		return
+	}
+	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
+		ui.Column(c).Padding(1.625, 4.875).Radius(radiusXs).Background(p.Muted.Alpha(.5)).Children(func() {
+			ui.Text(c, keys).Font(theme.FontMono).FontSize(13 * 2 / 3.0).LineHeight(1.3).TextColor(p.MutedForeground).NoWrap()
+		})
+	})
+}
+
 // kbKeycap draws binding id as a palette row's keycap, nothing when it is
 // cleared.
 func (a *App) kbKeycap(c *ui.Context, p *theme.Palette, id string) {

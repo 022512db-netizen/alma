@@ -709,10 +709,14 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 	}
 	b := ui.ButtonBase(c.Key("art-tab-"+t.id)).Height(22.75).Padding(0, px).Gap(4.875).Radius(radiusMd).
 		AlignItems(ui.Center).Shrink(0).Label(t.title())
+	tip := t.title()
 	if n := artTabCount(s, t.id); n > 0 {
-		b.Tooltip(t.title() + " (" + itoa(n) + ")")
-	} else if s.compact {
-		b.Tooltip(t.title())
+		tip += " (" + itoa(n) + ")"
+	}
+	if k := a.kbTipKeys(artTabBinding[t.id]); k != "" {
+		b.Tooltip(tip + "  " + k) // as the rail's tips name the tab's keys
+	} else if tip != t.title() || s.compact {
+		b.Tooltip(tip)
 	}
 	fg := p.MutedForeground
 	switch {

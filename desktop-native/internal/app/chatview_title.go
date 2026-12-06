@@ -92,16 +92,12 @@ func (a *App) cvNavButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, back bo
 	})
 	// The tooltip shows only while there is an entry to go to.
 	tip := &a.cv.fwdTip
-	id, sc := "goForward", "Cmd+]"
+	id := "goForward"
 	if back {
-		tip, id, sc = &a.cv.backTip, "goBack", "Cmd+["
+		tip, id = &a.cv.backTip, "goBack"
 	}
 	tip.hover(c, hovered, cvTipDelay)
-	if kb, ok := a.settingAt("keybindings").(map[string]any); ok {
-		if v, ok := kb[id].(string); ok {
-			sc = v
-		}
-	}
+	sc := a.kbTipKeys(id) // as every other tip spells its keys: ⌘[ on a Mac, Ctrl+[ elsewhere
 	a.cvTooltip(c, p, tip, b, "cv-nav-tip-"+id, 0, func() {
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).MaxWidth(240).MaxLines(1).Ellipsis("…")
 		if sc != "" {

@@ -306,11 +306,20 @@ func (a *App) sbPenButton(c *ui.Context, p *theme.Palette, label string, open, e
 	return b
 }
 
+// sbIconBinding is the shortcut each header button's tip names: what the
+// button does, so Search names the palette's keys (Find in a thread is
+// the other binding's first job).
+var sbIconBinding = map[string]string{
+	"Toggle sidebar": "toggleSidebar",
+	"Search":         "commandPalette",
+	"New Chat":       "newChatThread",
+}
+
 // sbIconButton is headerButton with a turnable icon.
 func (a *App) sbIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, rot float32) ui.Element {
 	aria, tip := a.a1SbTip(label) // a1_main.go
 	b := ui.ButtonBase(c.Key(label)).Size(iconBtn, iconBtn).Radius(radiusXl).Label(aria).Justify(ui.Center).AlignItems(ui.Center)
-	if k, ok := a.palBinding("newChatThread"); ok && label == "New Chat" {
+	if k, ok := a.palBinding(sbIconBinding[label]); ok {
 		a1KbdTip(c, p, b, tip, k) // a1_main.go
 	} else {
 		b.Tooltip(tip)

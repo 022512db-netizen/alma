@@ -189,7 +189,7 @@ func (a *App) artRailButtonIn(c *ui.Context, p *theme.Palette, s *artState, t ar
 	if strip {
 		size = tbToolIcon
 	}
-	b := a.artRailIconIn(c.Key("art-rail-"+t.id), p, t.icon, size, p.MutedForeground, label, strip, func() {
+	b := a.artRailIconKeys(c.Key("art-rail-"+t.id), p, t.icon, size, p.MutedForeground, label, a.kbTipKeys(artTabBinding[t.id]), strip, func() {
 		running := t.id == artTabPreview && s.preview != nil && s.preview.Status == "running"
 		if running {
 			ui.Box(c).Absolute().Top(3.25).Right(3.25).Size(6.5, 6.5).Radius(3.25).
@@ -223,15 +223,20 @@ func (a *App) artRailIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, size fl
 // artRailIconIn is artRailIcon, or (strip) the title strip's tbToolW
 // button with its tip below.
 func (a *App) artRailIconIn(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, fg ui.Color, label string, strip bool, extra func()) ui.Element {
+	return a.artRailIconKeys(c, p, icon, size, fg, label, "", strip, extra)
+}
+
+// artRailIconKeys is artRailIconIn with keys, the shortcut its tip names.
+func (a *App) artRailIconKeys(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, fg ui.Color, label, keys string, strip bool, extra func()) ui.Element {
 	w := size + 9.75
 	if strip {
 		w = tbToolW
 	}
 	b := ui.ButtonBase(c).Size(w, w).Radius(radiusMd).Label(label).Description(label).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	if strip {
-		tbTip(c.Key("tip"), p, b, label)
+		tbTip(c.Key("tip"), p, b, label, keys)
 	} else {
-		artTip(c.Key("tip"), p, b, label)
+		artTip(c.Key("tip"), p, b, label, keys)
 	}
 	d := 200 * time.Millisecond
 	if b.Hovered() {
@@ -288,15 +293,21 @@ type artTipKey struct{}
 // button, fading and zooming in from 95% over 150ms, sliding in from the
 // right by 2 units. The tip is built in an overlay after the view, so
 // its entrance is told by time rather than by a flag set this frame.
-func artTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
+func artTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys string) {
 	mrTipBase(c, anchor, "art:"+label, 1, 0.5, slide, 0, func(tip ui.Element) { // mr_tips.go: enter and exit
 		tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(6.2).
 			Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border).
 			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
-		tip.Children(func() {
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
-		})
+		tip.Children(func() { tipText(c, p, label, keys) }) // ux20_keylabel.go
 	})
+}
+
+// artTabBinding is the shortcut that opens each tab, for its tips.
+var artTabBinding = map[string]string{
+	artTabTerminal: "toggleTerminal",
+	artTabDiff:     "toggleDiff",
+	artTabPreview:  "togglePreview",
+	artTabFiles:    "filePicker",
 }
 
 // artBadgeSeen marks the open tab's count as seen.

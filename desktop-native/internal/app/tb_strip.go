@@ -139,7 +139,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread) {
 				a.gwcRedact(ui.Text(c, name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(fg).MaxLines(1).Ellipsis("…"), fg, gwcBar)
 			})
 			mrTipBase(c, b, "cv-crumb-proj", .5, 0, 0, -slide, func(tip ui.Element) {
-				tbTipLook(c, p, tip, b, label)
+				tbTipLook(c, p, tip, b, label, "")
 			})
 			if b.Clicked() {
 				a.sbReveal(t.ID, true) // sb_reveal.go
@@ -288,17 +288,15 @@ func (a *App) tbMore(c *ui.Context, p *theme.Palette, s *artState, folded []artT
 }
 
 // tbTip is a strip button's tooltip: below it, Radix's enter and exit.
-func tbTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
+func tbTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys string) {
 	mrTipBase(c, anchor, "tb:"+label, .5, 0, 0, -slide, func(tip ui.Element) {
-		tbTipLook(c, p, tip, anchor, label)
+		tbTipLook(c, p, tip, anchor, label, keys)
 	})
 }
 
-func tbTipLook(c *ui.Context, p *theme.Palette, tip, anchor ui.Element, label string) {
+func tbTipLook(c *ui.Context, p *theme.Palette, tip, anchor ui.Element, label, keys string) {
 	tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6.2, 0, 0, 0).
 		Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border).
 		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
-	tip.Children(func() {
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
-	})
+	tip.Children(func() { tipText(c, p, label, keys) }) // ux20_keylabel.go
 }
