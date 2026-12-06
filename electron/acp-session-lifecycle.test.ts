@@ -270,6 +270,30 @@ describe('teardown', () => {
 type Streamable = { doStream: (o: object) => Promise<unknown> };
 const lastSpawnEnv = () => (vi.mocked(createACPProvider).mock.calls.at(-1)![0] as unknown as { env: Record<string, string> }).env;
 
+describe('injected secrets (Settings → Secrets) reach the agent', () => {
+    afterEach(() => acpSessionManager.useSecrets({ env: () => ({}), redact: t => t }));
+
+    it("the agent's env carries them, and Alma's own launch vars win over a same-named one", async () => {
+        acpSessionManager.useSecrets({ env: () => ({ GH_TOKEN: 'tok-123456', ALMA_THREAD_ID: 'spoof' }), redact: t => t });
+        await acpSessionManager.getOrCreateSession('sec', 'codex', config());
+        expect(lastSpawnEnv().GH_TOKEN).toBe('tok-123456');
+        expect(lastSpawnEnv().ALMA_THREAD_ID).toBe('sec');
+    });
+
+    it('a secret set after the agent started replaces the agent at the next turn', async () => {
+        let secrets: Record<string, string> = {};
+        acpSessionManager.useSecrets({ env: () => secrets, redact: t => t });
+        const first = await acpSessionManager.getOrCreateSession('sec2', 'codex', config());
+        expect(await acpSessionManager.getOrCreateSession('sec2', 'codex', config())).toBe(first);
+        secrets = { GH_TOKEN: 'new-token-1' };
+        const second = await acpSessionManager.getOrCreateSession('sec2', 'codex', config());
+        expect(second).not.toBe(first);
+        expect(disposeAcpProvider).toHaveBeenCalledWith(first, expect.anything());
+        expect(lastSpawnEnv().GH_TOKEN).toBe('new-token-1');
+        expect(await acpSessionManager.getOrCreateSession('sec2', 'codex', config())).toBe(second);
+    });
+});
+
 describe("the agent's commands know their conversation (ALMA_THREAD_ID)", () => {
     it('the spawn env carries the thread and the turn file', async () => {
         await acpSessionManager.getOrCreateSession('main-thread', 'codex', config());

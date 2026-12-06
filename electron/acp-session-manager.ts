@@ -5,6 +5,7 @@
  * Each chat thread gets its own persistent session that is cleaned up when the thread is deleted.
  */
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
@@ -218,6 +219,41 @@ interface ACPSession {
     turnFile: string;
     /** The agent's process tree when the current prompt started — what Stop leaves running (acp-turn-processes.ts). */
     procBaseline?: Promise<Set<number> | null>;
+    /** Which of the user's injected secrets (Settings → Secrets) the agent was started with. */
+    secretsStamp?: string;
+}
+
+/**
+ * Settings → Secrets marked "Inject into agent shells" reach Alma's own shells
+ * (shellManager), and an ACP agent runs its commands in shells of its own, which
+ * inherit the agent's environment: so they go into the agent's launch env too
+ * (Discord: tangcuyu — a secret set for the agent was missing in ACP mode).
+ * The stamp is what changes when a secret is added, removed or given a new value;
+ * a running agent started without it is replaced at its next turn.
+ */
+export interface AcpSecretsSource {
+    env(): Record<string, string>;
+    redact(text: string): string;
+}
+
+export function acpSecretsStamp(env: Record<string, string>): string {
+    const entries = Object.keys(env)
+        .sort()
+        .map(k => [k, env[k]]);
+    return entries.length ? createHash('sha256').update(JSON.stringify(entries)).digest('hex') : '';
+}
+
+/** A tool result with every secret value replaced, as Alma's own shells do. */
+export function redactAcpToolOutput(output: unknown, redact: (text: string) => string): unknown {
+    if (output === null || output === undefined) return output;
+    if (typeof output === 'string') return redact(output);
+    try {
+        const json = JSON.stringify(output);
+        const out = redact(json);
+        return out === json ? output : JSON.parse(out);
+    } catch {
+        return output;
+    }
 }
 
 /**
@@ -375,10 +411,34 @@ class ACPSessionManager {
     private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
     private reapTimer: ReturnType<typeof setInterval> | null = null;
     private settingsSource: (() => unknown) | null = null;
+    private secretsSource: AcpSecretsSource | null = null;
 
     /** Where the idle limits' settings come from (the app settings row). */
     useSettings(read: () => unknown): void {
         this.settingsSource = read;
+    }
+
+    /** Where the injected secrets come from (secretsService). */
+    useSecrets(source: AcpSecretsSource): void {
+        this.secretsSource = source;
+    }
+
+    private secretEnv(): Record<string, string> {
+        try {
+            return this.secretsSource?.env() ?? {};
+        } catch {
+            return {};
+        }
+    }
+
+    private redactOutput(output: unknown): unknown {
+        const source = this.secretsSource;
+        if (!source) return output;
+        try {
+            return redactAcpToolOutput(output, text => source.redact(text));
+        } catch {
+            return output;
+        }
     }
 
     private idleLimits(): { ttlMs: number; maxIdle: number } {
@@ -617,7 +677,7 @@ class ACPSessionManager {
                             };
                             const toolCallId = update.toolCallId;
                             const toolName = update.title || update.toolCallId;
-                            const output = update.rawOutput ?? update.content ?? null;
+                            const output = this.redactOutput(update.rawOutput ?? update.content ?? null);
                             const status = update.status || 'completed';
                             const isError = status === 'failed';
 
@@ -928,9 +988,12 @@ class ACPSessionManager {
         // an agent. It is the only await here: everything after it runs synchronously, so
         // a concurrent call that created the session meanwhile is found and reused below.
         const preexisting = this.sessions.get(sessionKey);
+        const secretEnv = this.secretEnv();
+        const secretsStamp = acpSecretsStamp(secretEnv);
         const mayCreate =
             !preexisting ||
             preexisting.config.cwd !== config.cwd ||
+            (preexisting.secretsStamp ?? '') !== secretsStamp ||
             JSON.stringify(preexisting.config.apiProviderEnv || {}) !== JSON.stringify(config.apiProviderEnv || {});
         const claudeExecutableEnv = mayCreate ? await claudeCodeExecutableOverrides(config.command, config.args, { env: config.apiProviderEnv }) : {};
         const existingSession = this.sessions.get(sessionKey);
@@ -942,8 +1005,12 @@ class ACPSessionManager {
             const oldEnv = existingSession.config.apiProviderEnv;
             const newEnv = config.apiProviderEnv;
             const envChanged = JSON.stringify(oldEnv || {}) !== JSON.stringify(newEnv || {});
+            const secretsChanged = (existingSession.secretsStamp ?? '') !== secretsStamp;
 
-            if (cwdChanged || envChanged) {
+            if (cwdChanged || envChanged || secretsChanged) {
+                if (secretsChanged) {
+                    console.log(`[ACP] Injected secrets changed, recreating session`);
+                }
                 if (cwdChanged) {
                     console.log(`[ACP] CWD changed from ${existingSession.config.cwd} to ${config.cwd}, recreating session`);
                 }
@@ -1014,7 +1081,8 @@ class ACPSessionManager {
         // API-provider env, and a scrub of conflicting inherited auth keys.
         // Applies to EVERY session (not just ones with a linked API provider),
         // which is what makes an un-installed agent (npx fallback) actually launch.
-        const env = buildAcpEnv(config.command, config.apiProviderEnv, config.args);
+        // The user's injected secrets first, so Alma's own launch vars win over a same-named one.
+        const env = { ...secretEnv, ...buildAcpEnv(config.command, config.apiProviderEnv, config.args) };
         // Claude adapter: run the user's installed Claude Code when it's newer than the bundled one.
         Object.assign(env, claudeExecutableEnv);
         // Which conversation the agent's commands belong to: they inherit this env
@@ -1044,6 +1112,7 @@ class ACPSessionManager {
             lastActiveAt: Date.now(),
             almaThreadId,
             turnFile,
+            secretsStamp,
         };
 
         this.sessions.set(sessionKey, session);
