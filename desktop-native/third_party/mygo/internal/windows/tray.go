@@ -180,10 +180,12 @@ func whiten(data []byte) ([]byte, error) {
 func (t *tray) SetTitle(string) {}
 
 // Dark reports whether the taskbar is dark: Windows draws it in the
-// system's mode, which may differ from the apps'.
+// system's mode, which may differ from the apps'. A Windows without the
+// value (10 before 1903, Server 2019) has no light taskbar: its taskbar
+// is always dark, and a template drawn black there was a dark smudge.
 func (t *tray) Dark() bool {
 	light, ok := regDWORD(hkeyCurrentUser, personalizeKey, "SystemUsesLightTheme")
-	return ok && light == 0
+	return !ok || light == 0
 }
 
 // SetID numbers the icon by its ID. The notification area keeps whether
