@@ -183,3 +183,58 @@ func TestB62PaneFiles(t *testing.T) {
 		t.Fatalf("relative cwd: %v", err)
 	}
 }
+
+// Claude Code's plugins: an installed one's skills and commands are typed
+// under its name, one switched off is left out, a project's only in that
+// project (Discord: edc).
+func TestClaudePluginCommands(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "home")
+	config := filepath.Join(home, ".claude")
+	cache := filepath.Join(config, "plugins", "cache", "mkt")
+	write := func(f, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jsonPath := func(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }
+	pack := filepath.Join(cache, "skills-pack", "1.0")
+	write(filepath.Join(pack, ".claude-plugin", "plugin.json"), `{"name":"mattpocock-skills"}`)
+	write(filepath.Join(pack, "skills", "grill-me", "SKILL.md"), "---\nname: grill-me\ndescription: Grill me\n---\n")
+	write(filepath.Join(pack, "commands", "tidy.md"), "---\ndescription: Tidy\n---\n")
+	off := filepath.Join(cache, "off", "1.0")
+	write(filepath.Join(off, "skills", "nope", "SKILL.md"), "---\ndescription: Off\n---\n")
+	mine := filepath.Join(cache, "mine", "1.0")
+	write(filepath.Join(mine, "skills", "local", "SKILL.md"), "---\ndescription: Here only\n---\n")
+	proj := filepath.Join(base, "proj")
+	write(filepath.Join(config, "plugins", "installed_plugins.json"), `{"version":2,"plugins":{`+
+		`"skills-pack@mkt":[{"scope":"user","installPath":"`+jsonPath(pack)+`"}],`+
+		`"off@mkt":[{"scope":"user","installPath":"`+jsonPath(off)+`"}],`+
+		`"mine@mkt":[{"scope":"project","projectPath":"`+jsonPath(proj)+`","installPath":"`+jsonPath(mine)+`"}]}}`)
+	write(filepath.Join(config, "settings.json"), `{"enabledPlugins":{"skills-pack@mkt":true,"off@mkt":false}}`)
+	names := func(cwd string) map[string]bool {
+		list, ok := listAgentCommands("claude", commandRoots{home: home, cwd: cwd})
+		if !ok {
+			t.Fatal("not Node's answer")
+		}
+		m := map[string]bool{}
+		for _, c := range list {
+			m[c.name] = true
+		}
+		return m
+	}
+	got := names(filepath.Join(base, "elsewhere"))
+	if !got["mattpocock-skills:grill-me"] || !got["mattpocock-skills:tidy"] {
+		t.Fatalf("plugin's own missing: %v", got)
+	}
+	if got["off:nope"] || got["mine:local"] {
+		t.Fatalf("a switched-off or other project's plugin listed: %v", got)
+	}
+	if !names(filepath.Join(proj, "src"))["mine:local"] {
+		t.Fatal("the project's plugin is missing in the project")
+	}
+}

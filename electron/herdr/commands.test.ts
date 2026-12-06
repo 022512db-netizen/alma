@@ -89,6 +89,44 @@ describe('listAgentCommands', () => {
     });
 });
 
+describe("Claude Code's plugins", () => {
+    const pbase = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-plugins-')));
+    const phome = path.join(pbase, 'home');
+    const config = path.join(phome, '.claude');
+    const cache = path.join(config, 'plugins', 'cache', 'mkt');
+    write(path.join(cache, 'skills-pack', '1.0', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'mattpocock-skills' }));
+    write(path.join(cache, 'skills-pack', '1.0', 'skills', 'grill-me', 'SKILL.md'), '---\nname: grill-me\ndescription: Grill me on the plan\n---\n');
+    write(path.join(cache, 'skills-pack', '1.0', 'commands', 'tidy.md'), '---\ndescription: Tidy\n---\n');
+    write(path.join(cache, 'off', '1.0', 'skills', 'nope', 'SKILL.md'), '---\ndescription: Off\n---\n');
+    write(path.join(cache, 'mine', '1.0', 'skills', 'local', 'SKILL.md'), '---\ndescription: Here only\n---\n');
+    write(
+        path.join(config, 'plugins', 'installed_plugins.json'),
+        JSON.stringify({
+            version: 2,
+            plugins: {
+                'skills-pack@mkt': [{ scope: 'user', installPath: path.join(cache, 'skills-pack', '1.0') }],
+                'off@mkt': [{ scope: 'user', installPath: path.join(cache, 'off', '1.0') }],
+                'mine@mkt': [{ scope: 'project', projectPath: path.join(pbase, 'proj'), installPath: path.join(cache, 'mine', '1.0') }],
+            },
+        })
+    );
+    write(path.join(config, 'settings.json'), JSON.stringify({ enabledPlugins: { 'skills-pack@mkt': true, 'off@mkt': false } }));
+    afterAll(() => fs.rmSync(pbase, { recursive: true, force: true }));
+
+    it("lists an installed plugin's skills and commands under its name (Discord: edc)", () => {
+        const names = listAgentCommands('claude', { home: phome, cwd: path.join(pbase, 'elsewhere') }).map(c => c.name);
+        expect(names).toContain('mattpocock-skills:grill-me');
+        expect(names).toContain('mattpocock-skills:tidy');
+        expect(names.some(n => n.startsWith('off:'))).toBe(false);
+        expect(names).not.toContain('mine:local');
+    });
+
+    it("lists a project's plugin in that project", () => {
+        const names = listAgentCommands('claude', { home: phome, cwd: path.join(pbase, 'proj', 'src') }).map(c => c.name);
+        expect(names).toContain('mine:local');
+    });
+});
+
 describe("pi's shared .agents skills", () => {
     it('lists the user\'s .agents skills and the project\'s up to the repository top', () => {
         const repo = path.join(base, 'repo');

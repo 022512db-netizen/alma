@@ -5,6 +5,8 @@ package herdr
 // Node (the hub's snapshot); the walk, the frontmatter and the order are Go's.
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -230,6 +232,117 @@ func skillDirs(dir string) ([]namedFile, bool) {
 
 var skillOwnName = regexp.MustCompile(`^[A-Za-z0-9_:.-]+$`)
 
+// claudePlugin is a Claude Code plugin's folder and the name its commands
+// and skills are typed under.
+type claudePlugin struct{ dir, name string }
+
+var pluginName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// pathWithin is within(): dir is top or inside it.
+func pathWithin(dir, top string) bool {
+	a, err1 := filepath.Abs(top)
+	b, err2 := filepath.Abs(dir)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	rel, err := filepath.Rel(a, b)
+	return err == nil && (rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel)))
+}
+
+// orderedObject is a JSON object's members in the file's order, as
+// Object.entries gives them.
+func orderedObject(raw json.RawMessage) (keys []string, values []json.RawMessage) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, nil
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return keys, values
+		}
+		k, _ := t.(string)
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return keys, values
+		}
+		keys, values = append(keys, k), append(values, v)
+	}
+	return keys, values
+}
+
+// claudePlugins is claudePlugins: the plugins installed in a Claude Code
+// config folder and not switched off; one installed for a project counts
+// only in that project (Discord: edc).
+func claudePlugins(config, project string) []claudePlugin {
+	b, err := os.ReadFile(filepath.Join(config, "plugins", "installed_plugins.json"))
+	if err != nil {
+		return nil
+	}
+	var installed struct {
+		Plugins json.RawMessage `json:"plugins"`
+	}
+	if json.Unmarshal(b, &installed) != nil {
+		return nil
+	}
+	var settings struct {
+		EnabledPlugins map[string]any `json:"enabledPlugins"`
+	}
+	if sb, err := os.ReadFile(filepath.Join(config, "settings.json")); err == nil {
+		_ = json.Unmarshal(sb, &settings)
+	}
+	type install struct {
+		InstallPath any `json:"installPath"`
+		ProjectPath any `json:"projectPath"`
+	}
+	var out []claudePlugin
+	keys, values := orderedObject(installed.Plugins)
+	for i, key := range keys {
+		if v, ok := settings.EnabledPlugins[key]; ok && v == false {
+			continue
+		}
+		var list []*install
+		if json.Unmarshal(values[i], &list) != nil {
+			var one *install
+			if json.Unmarshal(values[i], &one) != nil {
+				continue
+			}
+			list = []*install{one}
+		}
+		dir := ""
+		for _, in := range list {
+			if in == nil {
+				continue
+			}
+			p, ok := in.InstallPath.(string)
+			if !ok {
+				continue
+			}
+			if pp, ok := in.ProjectPath.(string); ok && pp != "" && (project == "" || !pathWithin(project, pp)) {
+				continue
+			}
+			dir = p
+			break
+		}
+		if dir == "" {
+			continue
+		}
+		name, _, _ := strings.Cut(key, "@")
+		var manifest struct {
+			Name any `json:"name"`
+		}
+		if mb, err := os.ReadFile(filepath.Join(dir, ".claude-plugin", "plugin.json")); err == nil && json.Unmarshal(mb, &manifest) == nil {
+			if n, ok := manifest.Name.(string); ok && pluginName.MatchString(n) {
+				name = n
+			}
+		}
+		if pluginName.MatchString(name) {
+			out = append(out, claudePlugin{dir, name})
+		}
+	}
+	return out
+}
+
 // commandRoots is CommandRoots.
 type commandRoots struct {
 	home, cwd, claudeConfigDir, codexHome string
@@ -282,6 +395,15 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 			add(cmds, g, "command", nil)
 			sk, g := skillDirs(filepath.Join(dir, "skills"))
 			add(sk, g, "skill", nil)
+		}
+		for _, dir := range configs {
+			for _, pl := range claudePlugins(dir, project) {
+				under := func(n string) string { return pl.name + ":" + n }
+				cmds, g := markdownCommands(filepath.Join(pl.dir, "commands"), true, "", 0)
+				add(cmds, g, "command", under)
+				sk, g := skillDirs(filepath.Join(pl.dir, "skills"))
+				add(sk, g, "skill", under)
+			}
 		}
 	case "codex":
 		h := roots.codexHome

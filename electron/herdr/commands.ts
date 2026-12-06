@@ -135,6 +135,51 @@ export function wslCommandRoots(
     return { home: share + home.replace(/\//g, '\\'), cwd: host };
 }
 
+/** Whether `dir` is `top` or inside it. */
+const within = (dir: string, top: string) => {
+    const rel = path.relative(path.resolve(top), path.resolve(dir));
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+const readJson = (file: string): unknown => {
+    try {
+        return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Claude Code's plugins installed in a config folder and not switched off:
+ * each one's folder and the name its commands and skills are typed under
+ * (`/mattpocock-skills:grill-me`). A plugin installed for a project counts
+ * only in that project (Discord: edc).
+ */
+export function claudePlugins(config: string, project: string | null): { dir: string; name: string }[] {
+    const installed = readJson(path.join(config, 'plugins', 'installed_plugins.json')) as { plugins?: Record<string, unknown> } | null;
+    const plugins = installed?.plugins;
+    if (!plugins || typeof plugins !== 'object') return [];
+    const settings = readJson(path.join(config, 'settings.json')) as { enabledPlugins?: Record<string, unknown> } | null;
+    const enabled = settings?.enabledPlugins ?? {};
+    const out: { dir: string; name: string }[] = [];
+    for (const [key, value] of Object.entries(plugins)) {
+        if (enabled[key] === false) continue;
+        const installs = (Array.isArray(value) ? value : [value]) as { installPath?: unknown; projectPath?: unknown }[];
+        const install = installs.find(
+            i =>
+                i &&
+                typeof i.installPath === 'string' &&
+                (typeof i.projectPath !== 'string' || !i.projectPath || (!!project && within(project, i.projectPath)))
+        );
+        if (!install) continue;
+        const dir = install.installPath as string;
+        const manifest = readJson(path.join(dir, '.claude-plugin', 'plugin.json')) as { name?: unknown } | null;
+        const name = typeof manifest?.name === 'string' && /^[\w.-]+$/.test(manifest.name) ? manifest.name : key.split('@')[0];
+        if (/^[\w.-]+$/.test(name)) out.push({ dir, name });
+    }
+    return out;
+}
+
 export interface CommandRoots {
     home: string;
     /** The pane's folder, when herdr knows it. */
@@ -169,6 +214,13 @@ export function listAgentCommands(agent: string, roots: CommandRoots): AgentComm
         for (const dir of configs) {
             add(markdownCommands(path.join(dir, 'commands'), true), 'command');
             add(skills(path.join(dir, 'skills')), 'skill');
+        }
+        for (const dir of configs) {
+            for (const plugin of claudePlugins(dir, project)) {
+                const under = (n: string) => `${plugin.name}:${n}`;
+                add(markdownCommands(path.join(plugin.dir, 'commands'), true), 'command', under);
+                add(skills(path.join(plugin.dir, 'skills')), 'skill', under);
+            }
         }
     } else if (agent === 'codex') {
         add(markdownCommands(path.join(roots.codexHome || path.join(roots.home, '.codex'), 'prompts'), false), 'prompt', n => `prompts:${n}`);
