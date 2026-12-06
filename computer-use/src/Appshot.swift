@@ -59,26 +59,34 @@ enum Appshot {
         // result is ordered front-to-back; the first layer-0 window is
         // what the user is currently focused on.
         let listOpts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
-        guard let arr = CGWindowListCopyWindowInfo(listOpts, kCGNullWindowID) as? [[String: Any]] else {
+        guard let raw = CGWindowListCopyWindowInfo(listOpts, kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
-        for info in arr {
-            let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
-            if layer != 0 { continue }
-            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid > 0 else { continue }
+        func boundsOf(_ info: [String: Any]) -> CGRect? {
+            guard let d = info[kCGWindowBounds as String] as? [String: Any] else { return nil }
+            return CGRect(
+                x: (d["X"] as? CGFloat) ?? 0, y: (d["Y"] as? CGFloat) ?? 0,
+                width: (d["Width"] as? CGFloat) ?? 0, height: (d["Height"] as? CGFloat) ?? 0
+            )
+        }
+        let arr = raw.filter { ((($0[kCGWindowLayer as String] as? Int) ?? 0) == 0) }
+        for (i, first) in arr.enumerated() {
+            guard let pid = first[kCGWindowOwnerPID as String] as? pid_t, pid > 0 else { continue }
             guard let runningApp = NSRunningApplication(processIdentifier: pid) else { continue }
             if let excl = excludeBundleId, runningApp.bundleIdentifier == excl { continue }
             // Skip windows the user can't see / interact with — tooltips,
             // small palettes, etc. (boundaries below 40px tall are usually
             // not the "main" window).
-            guard let boundsDict = info[kCGWindowBounds as String] as? [String: Any] else { continue }
-            let bounds = CGRect(
-                x: (boundsDict["X"] as? CGFloat) ?? 0,
-                y: (boundsDict["Y"] as? CGFloat) ?? 0,
-                width: (boundsDict["Width"] as? CGFloat) ?? 0,
-                height: (boundsDict["Height"] as? CGFloat) ?? 0
-            )
-            if bounds.width < 40 || bounds.height < 40 { continue }
+            guard let firstBounds = boundsOf(first) else { continue }
+            if firstBounds.width < 40 || firstBounds.height < 40 { continue }
+            // A strip over a bigger window of the same app is part of that
+            // window: Chrome in native full screen puts its 41pt toolbar in
+            // a window of its own, in front of the page (GitHub
+            // alma-releases#899).
+            let sameApp = arr[(i + 1)...].filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid }
+            let info = mainWindowIndex(front: firstBounds, behind: sameApp.map { boundsOf($0) ?? .zero })
+                .map { sameApp[$0] } ?? first
+            let bounds = boundsOf(info) ?? firstBounds
 
             let windowId = info[kCGWindowNumber as String] as? CGWindowID
             let windowTitle = info[kCGWindowName as String] as? String
@@ -108,6 +116,17 @@ enum Appshot {
             )
         }
         return nil
+    }
+
+    /// When the app's front window is a strip (a toolbar or bar under
+    /// 120pt across) lying on a window of the same app at least four
+    /// times its size, the index in `behind` of that window, which is the
+    /// one the user is looking at; nil keeps the front window.
+    static func mainWindowIndex(front: CGRect, behind: [CGRect]) -> Int? {
+        guard min(front.width, front.height) < 120 else { return nil }
+        let center = CGPoint(x: front.midX, y: front.midY)
+        let area = front.width * front.height
+        return behind.firstIndex { $0.contains(center) && $0.width * $0.height >= area * 4 }
     }
 
     // MARK: - Capture
