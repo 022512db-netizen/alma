@@ -463,11 +463,20 @@ func (a *App) hdcOngoingCard(c *ui.Context, p *theme.Palette, anchor ui.Element,
 			outline := func(key string, icon *ui.SVG, label string) bool {
 				return mgBtn(c.Key(key), p, btnOpt{V: btnOutlineSm, Sm: true, Icon: icon, Label: label}).Shrink(0).Clicked() && open
 			}
-			addRow := func(key string, icon *ui.SVG, label string) bool {
+			// addRow spans the card edge to edge, so its hover fill takes
+			// the card's corners where it meets them (inside the 1px edge).
+			addRow := func(key string, icon *ui.SVG, label string, first, last bool) bool {
 				r := ui.ButtonBase(c.Key(key)).FillWidth().Height(30).AlignItems(ui.Center).Gap(8).Padding(0, 13).Label(label)
 				fg := p.MutedForeground
 				if r.Hovered() {
-					r.Background(rowHover(p))
+					var top, bottom float32
+					if first {
+						top = mgPopRadius - 1
+					}
+					if last {
+						bottom = mgPopRadius - 1
+					}
+					r.Radius(top, top, bottom, bottom).Background(rowHover(p))
 					fg = p.Foreground
 				}
 				r.Children(func() {
@@ -612,7 +621,7 @@ func (a *App) hdcOngoingCard(c *ui.Context, p *theme.Palette, anchor ui.Element,
 					}
 				})
 			} else if agent != "" {
-				if addRow("add-goal", luTarget, i18n.T("herdr.ongoing.setGoal", "Set a goal…")) {
+				if addRow("add-goal", luTarget, i18n.T("herdr.ongoing.setGoal", "Set a goal…"), true, o.Loop == nil && agent != "claude") {
 					openEditor("goal", "")
 				}
 			}
@@ -659,7 +668,7 @@ func (a *App) hdcOngoingCard(c *ui.Context, p *theme.Palette, anchor ui.Element,
 					}
 				})
 			} else if agent == "claude" {
-				if addRow("add-loop", cviiRefreshCw, i18n.T("herdr.ongoing.startLoop", "Start a loop…")) {
+				if addRow("add-loop", cviiRefreshCw, i18n.T("herdr.ongoing.startLoop", "Start a loop…"), false, true) {
 					openEditor("loop", "")
 				}
 			}
