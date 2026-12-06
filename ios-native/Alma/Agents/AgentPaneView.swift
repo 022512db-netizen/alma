@@ -2068,6 +2068,7 @@ private struct WorkingBar: View {
                 .onTapGesture { Haptics.selection(); bubbles(start) }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(Text("Bubble Wrap"))
+                .accessibilityIdentifier("workingBarAlma")
             Text(stopping ? String(localized: "Stopping…") : activity ?? String(localized: "Working…"))
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)

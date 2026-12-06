@@ -38,10 +38,7 @@ struct CookiePage: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         let content = WKUserContentController()
         content.add(WeakHandler(context.coordinator), name: "alma")
-        let saved = UserDefaults.standard.string(forKey: Self.saveKey) ?? "null"
-        // The save is handed over before the page's own script runs.
-        content.addUserScript(WKUserScript(source: "window.__almaSave = \(Self.jsonOrNull(saved));",
-                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        content.addUserScript(Self.saveScript())
         config.userContentController = content
 
         let web = WKWebView(frame: .zero, configuration: config)
@@ -99,6 +96,13 @@ struct CookiePage: UIViewRepresentable {
         return URL(string: "\(scheme)://game/index.html?\(q)")!
     }
 
+    /// The save, handed over before the page's own script runs.
+    static func saveScript() -> WKUserScript {
+        let saved = UserDefaults.standard.string(forKey: saveKey) ?? "null"
+        return WKUserScript(source: "window.__almaSave = \(jsonOrNull(saved));",
+                            injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }
+
     /// A stored save is passed on only if it is still a JSON object.
     static func jsonOrNull(_ s: String) -> String {
         guard let data = s.data(using: .utf8),
@@ -113,6 +117,16 @@ struct CookiePage: UIViewRepresentable {
         private var lastHaptic = Date.distantPast
 
         init(score: Binding<String>) { _score = score }
+
+        /// The page's process died (memory pressure, a while in the
+        /// background): the view would stay blank. Load it again from the
+        /// newest save, not the one the view was made with.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            let content = webView.configuration.userContentController
+            content.removeAllUserScripts()
+            content.addUserScript(CookiePage.saveScript())
+            webView.load(URLRequest(url: CookiePage.url(dark: dark)))
+        }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let m = message.body as? [String: Any], let t = m["t"] as? String else { return }

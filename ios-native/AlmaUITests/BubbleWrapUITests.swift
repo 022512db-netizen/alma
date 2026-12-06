@@ -146,6 +146,29 @@ final class BubbleWrapUITests: XCTestCase {
         sleep(2)
         shot("firewood")
 
+        // The page is kept for the app's life: another game, or closing the
+        // sheet, doesn't load it again (the pile would be gone).
+        let loads = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'firewood loads'")).firstMatch
+        XCTAssertTrue(loads.waitForExistence(timeout: 5), "no load count")
+        let before = loads.label
+        pickGame(app, ["Bubble Wrap", "捏泡泡"])
+        XCTAssertTrue(app.descendants(matching: .any)["bubbleWrapFilm"].firstMatch.waitForExistence(timeout: 5))
+        pickGame(app, ["Firewood", "劈柴"])
+        XCTAssertTrue(yard.waitForExistence(timeout: 5))
+        XCTAssertEqual(yard.activityIndicators.count, 0, "Firewood loaded again after a switch")
+        XCTAssertEqual(loads.label, before, "Firewood loaded again after a switch")
+        app.buttons["bubbleWrapClose"].tap()
+        XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForNonExistence(timeout: 5), "the sheet didn't close")
+        // Opened once this turn, the hint is gone; Alma in the bar opens it again.
+        let alma = app.descendants(matching: .any)["workingBarAlma"].firstMatch
+        XCTAssertTrue(alma.waitForExistence(timeout: 5), "no Alma in the working bar")
+        alma.tap()
+        XCTAssertTrue(app.buttons["bubbleWrapClose"].waitForExistence(timeout: 10), "Alma didn't open the game again")
+        XCTAssertTrue(yard.waitForExistence(timeout: 5), "Firewood wasn't kept as the game")
+        XCTAssertEqual(yard.activityIndicators.count, 0, "Firewood loaded again after the sheet closed")
+        XCTAssertEqual(loads.label, before, "Firewood loaded again after the sheet closed")
+        shot("firewood-kept")
+
         app.terminate()
         app.launch()
         openGame(app)
@@ -174,7 +197,11 @@ final class BubbleWrapUITests: XCTestCase {
         XCTAssertTrue(table.waitForExistence(timeout: 5), "picking Chocolate Chips didn't open it")
         let score = app.descendants(matching: .any)["agentGameScore"].firstMatch
         let counted = expectation(for: NSPredicate(format: "label CONTAINS '/ 13' OR label CONTAINS '融化' OR label CONTAINS 'Melting'"), evaluatedWith: score)
-        wait(for: [counted], timeout: 20)
+        if XCTWaiter().wait(for: [counted], timeout: 20) != .completed {
+            shot("cookie-stuck")
+            XCTFail("the score reads \(score.exists ? "'\(score.label)'" : "nothing")")
+            return
+        }
         sleep(1)
         shot("cookie")
 

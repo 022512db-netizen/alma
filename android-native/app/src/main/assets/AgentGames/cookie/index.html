@@ -149,7 +149,7 @@ const P = {x: 0, y: 0, down: false};
 function newCookie(slideIn) {
   cookie = {rot: rnd(-0.5, 0.5), slide: slideIn ? 1 : 0, slideT: slideIn ? 0 : 1, crumbs: [], intact: 0,
     // state: in -> (stub) -> out.  strain: how close the chocolate is to snapping
-    chips: CHIPS.map(() => ({state: 'in', loose: 0, tough: rnd(.8, 1.15), strain: 0, crack: rnd(-.6, .6), ox: 0, oy: 0, r: 0, holeA: 0}))};
+    chips: CHIPS.map(() => ({state: 'in', loose: 0, tough: rnd(.7, 1), strain: 0, crack: rnd(-.6, .6), ox: 0, oy: 0, r: 0, holeA: 0}))};
 }
 function rebuildPile() {
   dishPile = [];
@@ -498,18 +498,19 @@ stage.addEventListener('pointermove', e => {
     if (len > 1.2) {
       if (P.dir && (mx*P.dir[0] + my*P.dir[1]) < -0.2*len*Math.hypot(...P.dir)) {
         // a change of direction works the chip loose
-        const fast = len > 34 || P.v > 1600;  // a jerk only strains it
-        st.loose = Math.min(1, st.loose + (fast ? 0 : rnd(.16, .26)/st.tough));
+        const fast = len > 48 || P.v > 2600;  // a jerk only strains it
+        st.loose = Math.min(1, st.loose + (fast ? 0 : rnd(.3, .42)/st.tough));
         if (Math.random() < .35 + st.loose*.5) { crumbAt(active, mx, my, false); play('crack', .1 + st.loose*.15, 1.5); }
         buzz(Math.round(3 + st.loose*8));
       }
-      if (P.v < 1600) st.loose = Math.min(1, st.loose + len*.0016/st.tough);
+      if (P.v < 2600) st.loose = Math.min(1, st.loose + len*.0045/st.tough);
       P.dir = [mx, my]; P.lx = x; P.ly = y;
     }
     st.holeA = Math.max(st.holeA, Math.min(1, .08 + st.loose*1.05));
     const dx = x - P.sx, dy = y - P.sy, max = 2 + st.loose*7, d = Math.hypot(dx, dy) || 1, f = max*Math.tanh(d*(.25 + .5*st.loose)/max);
     st.ox = dx/d*f; st.oy = dy/d*f; st.r = clamp(dx*.008*(.3 + st.loose), -.22, .22);
-    if (st.loose >= 1 && d > 16) detach(active, x, y, st.state === 'stub' ? 'stub' : 'chip');
+    // all the way loose it lifts at a nudge; half loose, a firm steady pull brings it out whole
+    if ((st.loose >= 1 && d > 16) || (st.loose >= .5 && d > 40)) detach(active, x, y, st.state === 'stub' ? 'stub' : 'chip');
   } else if (carry) {
     carry.tx = x; carry.ty = y;
   } else if (mode === 'stir' && M.lastA != null) {
@@ -540,11 +541,11 @@ stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel',
 // The cookie shakes and creaks first, and the strain eases off again once the finger lets go.
 function force(i, st, dt, d, x, y, kind) {
   if (st.state !== 'in') return false;
-  const fs = kind === 'jerk' ? clamp((P.v - 1600)/1800, 0, 1) : 0;                         // finger speed, px/s
-  const fp = kind === 'pull' ? clamp((d - 70)/110, 0, 1)*(1 - .9*Math.min(1, st.loose)) : 0;  // held past what the chip gives
+  const fs = kind === 'jerk' ? clamp((P.v - 2600)/2400, 0, 1) : 0;                         // finger speed, px/s
+  const fp = kind === 'pull' ? clamp((d - 110)/140, 0, 1)*(1 - .95*Math.min(1, st.loose)) : 0;  // held past what the chip gives
   if (fs <= 0 && fp <= 0) return false;
   const was = st.strain;
-  st.strain += (fs*3 + fp*.3)*dt/st.tough;
+  st.strain += (fs*2 + fp*.2)*dt/st.tough;
   if (Math.floor(st.strain*4) > Math.floor(was*4)) { buzz(10 + st.strain*14 | 0); cookie.shake = .4; play('crack', .25 + st.strain*.3, 1.1); }
   if (st.strain >= 1) { snap(i, x, y); return true; }
   return false;
