@@ -1,12 +1,15 @@
 package app
 
 import (
+	"bytes"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // The POI schemes (Discord: pseudoyu) are more than colours: each wears
@@ -74,5 +77,46 @@ func TestPOIThemes(t *testing.T) {
 		if s := a.tcStyleOf(tc.name); s.chrome != "" || s.poi {
 			t.Fatalf("%s: saved style ignored: %+v", tc.name, s)
 		}
+	}
+}
+
+// Under POI the composer is the square field alone: no rounded form round
+// it and no accent arc running round that form while a reply comes — it
+// lit a stretch of the top or bottom and left the field's corners
+// (Discord: pseudoyu).
+func TestPOIComposerSquare(t *testing.T) {
+	a, _ := liveApp()
+	a.themeSetting = "dark"
+	a.settingsTree = map[string]any{"general": map[string]any{"theme": "dark"},
+		"themeConfig": map[string]any{"lightTheme": "poi-light", "darkTheme": "poi-machine"}}
+	tt := ui.NewTester(a.View, 1200, 800)
+	for i := 0; i < 4; i++ {
+		tt.Frame()
+	}
+	if w3Cur.poi == nil {
+		t.Fatal("POI's chrome is not on")
+	}
+	poi := w3Cur
+	defer func() { w3Cur = w3State{} }()
+	p := theme.For(true)
+	var form ui.Element
+	gt := ui.NewTester(func(c *ui.Context) {
+		w3Cur = poi
+		ui.Column(c).Size(700, 200).Padding(40).Background(p.Background).Children(func() {
+			form = ui.Column(c).Height(110).Radius(18.875).Border(1, p.Border).Background(p.Background)
+			w3Composer(form)
+			form.Background(p.Muted) // the hero's tint (fa7RetroHeroForm)
+			glComposerEdge(c, form, p, 18.875, true)
+		})
+	}, 700, 200)
+	gt.Advance(100 * time.Millisecond)
+	before := glPNG(t, gt.Image())
+	gt.Advance(time.Second)
+	if !bytes.Equal(before, glPNG(t, gt.Image())) {
+		t.Fatal("the accent arc runs round the POI composer")
+	}
+	im := gt.Image()
+	if c := im.RGBAAt(41, 41); c != im.RGBAAt(60, 60) {
+		t.Fatalf("the form's corner %v differs from inside it %v: a frame or a round corner", c, im.RGBAAt(60, 60))
 	}
 }

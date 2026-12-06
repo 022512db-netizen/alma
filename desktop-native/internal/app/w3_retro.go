@@ -297,6 +297,12 @@ func w3Composer(form ui.Element) {
 		return
 	}
 	form.Background(ui.Transparent).Border(0, ui.Transparent).NoShadow()
+	// The square sheets keep the form square too: the hero's tint
+	// (fa7RetroHeroForm) was a rounded frame round the square field
+	// (Discord: pseudoyu).
+	if w3Cur.poi != nil || w3Cur.name == "win98" {
+		form.ForceRadius(0)
+	}
 }
 
 // w3UserFg is the user bubble's text: p.ChatUserFg, but the retro bubbles

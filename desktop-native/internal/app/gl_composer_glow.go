@@ -31,7 +31,11 @@ func glComposerStops(p *theme.Palette) []ui.GradientStop {
 
 // glComposerEdge dresses form, whose corners are radius, while streaming.
 func glComposerEdge(c *ui.Context, form ui.Element, p *theme.Palette, radius float32, streaming bool) {
-	if !streaming {
+	// A retro look (POI, Win98, XP) has no card round the field
+	// (w3Composer): the arc drew a rounded frame of its own round the
+	// square field, lit a stretch of its top or bottom, and missed the
+	// left (Discord: pseudoyu). The Stop button says a reply is coming.
+	if !streaming || w3On() {
 		return
 	}
 	if c.Preferences().ReduceMotion {
