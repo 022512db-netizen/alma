@@ -296,6 +296,7 @@ import {
     type AcpLanguageModelLike,
     type AcpSessionResponseLike,
 } from './acp-session-model';
+import { codexFastModelIds, isCodexAcpCommand, withCodexCatalogFast } from './codex-model-catalog';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
@@ -12632,6 +12633,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 };
                             });
 
+                            // Codex shows its Fast switch for the current model only; its own
+                            // catalog says which of the others have it (Discord: Sloan).
+                            if (isCodexAcpCommand(provider.acpCommand, provider.acpArgs)) {
+                                modelsWithCapabilities = withCodexCatalogFast(modelsWithCapabilities, codexFastModelIds()) ?? modelsWithCapabilities;
+                            }
+
                             // If no models discovered, add a "default" fallback model so users can still use the provider
                             if (modelsWithCapabilities.length === 0) {
                                 console.log('[ACP] No models discovered, adding default fallback model');
@@ -13162,6 +13169,28 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             console.log(`[ACP] Model "${modelId}" effort levels: ${next.acpEffortLevels?.join(', ') || 'none'}; Fast: ${!!capabilities.acpFastMode}`);
         } catch (error) {
             console.warn(`[ACP] Could not record effort levels for "${modelId}":`, error);
+        }
+    }
+
+    /**
+     * Codex ACP models stored before their Fast was known (it is learned from a
+     * session that ran the model): take it from Codex's own catalog, so /fast
+     * works before a model's first turn (Discord: Sloan).
+     */
+    private backfillCodexAcpFast(): void {
+        try {
+            const providers = databaseService.getAllProviders().filter(p => p.type === 'acp' && isCodexAcpCommand(p.acpCommand, p.acpArgs));
+            if (providers.length === 0) return;
+            const fastIds = codexFastModelIds();
+            for (const provider of providers) {
+                const next = withCodexCatalogFast((provider.availableModels || []) as StoredProviderModel[], fastIds);
+                if (!next) continue;
+                // At start: no client is connected yet to hear a broadcast.
+                databaseService.updateProviderAvailableModels(provider.id, next);
+                console.log(`[ACP] Fast from the Codex catalog for provider ${provider.id}`);
+            }
+        } catch (error) {
+            console.warn('[ACP] Could not read Fast from the Codex catalog:', error);
         }
     }
 
@@ -33915,6 +33944,7 @@ ${memoryList}`;
         logServer('Initializing database...');
         await databaseService.initialize();
         logServer('Database initialized');
+        this.backfillCodexAcpFast();
         // Seal secrets stored before OS encryption was available (the native
         // app's server got its keychain key later than its first secrets).
         secretsService.encryptStoredSecrets();
