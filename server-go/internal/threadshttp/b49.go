@@ -605,7 +605,10 @@ func storedUsage(rows []effRow, msgs []any) (float64, bool, error) {
 		}
 		in := usage.Val("inputTokens")
 		if !jsonx.Truthy(in) {
-			continue
+			// A finished turn without input tokens (an ACP agent records
+			// only timings) is the newest context: the estimate follows,
+			// not an older turn's frozen count (server.ts).
+			return 0, false, nil
 		}
 		inN, ok := in.(float64)
 		if !ok {

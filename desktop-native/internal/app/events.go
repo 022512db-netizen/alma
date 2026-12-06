@@ -351,6 +351,12 @@ func (a *App) removeMessages(ts *threadState, ids []string, reason string) {
 
 func (a *App) onTurnFinished(threadID string) {
 	a.cmpTurnFinished(threadID)
+	// The gauge asks again once a turn is over: an ACP agent's turn sends
+	// no context_usage_update, so the number it showed was the last one a
+	// broadcast carried, from turns ago (Discord: Ling_Ruilin).
+	if threadID == a.current {
+		a.fetchContextUsage(threadID, a.pickModel())
+	}
 	// The unread mark is generation_completed's (w8OnCompleted).
 	if ts := a.states[threadID]; ts != nil {
 		for id := range ts.accs {

@@ -17726,6 +17726,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (msg.metadata?.isCompacted) continue;
                 if (msg.metadata?.isCompactionIndicator) continue;
                 const usage = msg.metadata?.usage;
+                // A finished turn that reported no input tokens (an ACP agent
+                // records only timings) ends the search: its context is the
+                // newest, and an older turn's count would stay frozen under
+                // every later one. The estimate follows. (Discord: Ling_Ruilin)
+                if (msg.message.role === 'assistant' && usage && !usage.inputTokens) break;
                 if (msg.message.role === 'assistant' && usage?.inputTokens) {
                     // Only use this usage if it comes after the last compaction
                     // (meaning it was generated with the post-compact context)

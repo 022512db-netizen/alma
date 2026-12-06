@@ -292,3 +292,39 @@ func TestB49ToolOutputsCleared(t *testing.T) {
 		t.Fatal("stored parts changed")
 	}
 }
+
+// TestB49ContextUsageTimingsOnly: a newer turn whose usage holds no input
+// tokens (an ACP agent records only timings) ends the scan, so the gauge
+// estimates instead of keeping an older turn's count frozen under every
+// later one (Discord: Ling_Ruilin). A turn with no usage at all (one still
+// streaming, or stopped) is still passed over.
+func TestB49ContextUsageTimingsOnly(t *testing.T) {
+	db, reg, svc := setupB26(t)
+	node := &b29Node{resp: func(*jsonx.Object) *jsonx.Object {
+		o := jsonx.NewObject()
+		o.Set("contextWindow", 100000.0)
+		o.Set("fixedOverhead", 0.0)
+		o.Set("wireRatio", 1.0)
+		o.Set("hostZone", "UTC")
+		return o
+	}}
+	svc.Node = node.call
+	settled(t, db)
+	exec(t, db, `UPDATE chat_threads SET metadata = json_set(metadata, '$.activePath', json('["u","a","u2","a2"]')) WHERE id = 't'`)
+	row(t, db, "u2", "t", "a", "2026-01-01T00:00:02.000Z", `{"id":"u2","role":"user","parts":[{"type":"text","text":"more"}]}`)
+	row(t, db, "a2", "t", "u2", "2026-01-01T00:00:03.000Z", `{"id":"a2","role":"assistant","parts":[{"type":"text","text":"ok"}]}`)
+	const p = "/api/threads/t/context-usage?model=a:b"
+	total := func() float64 {
+		t.Helper()
+		return routetest.Obj(t, reg, "GET", p, "", 200).Val("totalTokens").(float64)
+	}
+	estimate := total()
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":90000,"outputTokens":10}}' WHERE id = 'a'`)
+	if got := total(); got != 90010 {
+		t.Fatalf("a2 without usage is passed over: %v, want 90010", got)
+	}
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"durationMs":1200}}' WHERE id = 'a2'`)
+	if got := total(); got != estimate {
+		t.Fatalf("a2 with timings only: %v, want the estimate %v", got, estimate)
+	}
+}
