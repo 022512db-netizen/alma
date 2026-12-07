@@ -130,6 +130,23 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertFalse(PendingPrompt.screenDialog("⠋ Thinking... (Enter/Esc to cancel)\n"))
     }
 
+    /// agy at work that herdr calls blocked (X: @Orz_C): the message sent
+    /// last over its input box and the lines after it are no list.
+    func testAgyWorkingSentMessageIsNoList() {
+        let rule = String(repeating: "─", count: 60)
+        let talk = [
+            "> 测试12345， 忽略这条消息",
+            "  ● [09:07:48] cron (28 */2 * * *) running",
+            "  ● [09:07:48] cron (every 30 minutes) running",
+            "",
+            "⣿ Working...",
+        ]
+        XCTAssertNil(PendingPrompt.parse((talk + [rule, ">", rule, "esc to cancel     auto · Gemini 4 Neon"]).joined(separator: "\n")))
+        XCTAssertNil(PendingPrompt.parse((talk + [rule, "> ", rule + " esc to cancel"]).joined(separator: "\n")))
+        let dialog = Array(talk[..<3]) + [rule, " Allow this?", " → Yes", "   No", "", " enter select · esc cancel"]
+        XCTAssertEqual(PendingPrompt.parse(dialog.joined(separator: "\n"))?.options.count, 2)
+    }
+
     /// A cursor marker with no key hints under it is not a dialog.
     func testBareListNeedsKeyHints() {
         XCTAssertNil(PendingPrompt.parse("> hello there\n  and more\n"))

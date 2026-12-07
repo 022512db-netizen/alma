@@ -279,6 +279,21 @@ describe('showsChoice', () => {
         // A lone cursor row with the keys under it is no choice.
         expect(showsChoice(' → Yes\n\n enter select · esc cancel\n')).toBe(false);
     });
+
+    it('leaves agy at work alone: the message sent last over its input box, "esc to cancel" under it (X: @Orz_C)', () => {
+        const talk = [
+            '> 测试12345， 忽略这条消息',
+            '  ● [09:07:48] cron (28 */2 * * *) running',
+            '  ● [09:07:48] cron (every 30 minutes) running',
+            '',
+            '⣿ Working...',
+        ];
+        expect(showsChoice([...talk, rule, '>', rule, 'esc to cancel                       auto · Gemini 4 Neon · high'].join('\n'))).toBe(false);
+        expect(showsChoice([...talk, rule, '> ', `${rule} esc to cancel`].join('\n'))).toBe(false);
+        expect(waitsOnPerson([...talk, rule, '>', rule, 'esc to cancel'].join('\n'))).toBe(false);
+        // A dialog in the input box's place still asks.
+        expect(showsChoice([...talk.slice(0, 3), rule, ' Allow this?', ' → Yes', '   No', '', ' enter select · esc cancel'].join('\n'))).toBe(true);
+    });
 });
 
 describe('piTurnRuns', () => {

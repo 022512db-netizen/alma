@@ -767,7 +767,10 @@ data class PendingPrompt(
          *  (internal/herdr/prompt_bare.go) and iOS's. */
         fun parseBareAt(raw: List<String>): Pair<PendingPrompt, Int>? {
             val h = hintRow(raw)
-            if (h < 0) return null
+            // Keys under the agent's own input box are no dialog's: agy's
+            // "esc to cancel" all through a turn, the message sent last
+            // ("> 测试…") over the box like a cursor on a list (X: @Orz_C).
+            if (h < 0 || underInputBox(raw, h)) return null
             // The row the cursor is on, the nearest one above the hints.
             var cur = -1
             var col = 0

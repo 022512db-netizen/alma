@@ -125,7 +125,11 @@ func parseBarePrompt(raw []string) *PendingPrompt {
 // list read as one row and the chat showed no picker at all.
 func parseBareAt(raw []string) (*PendingPrompt, int) {
 	h := hintRow(raw)
-	if h < 0 {
+	// Keys under the agent's own input box are no dialog's: agy's "esc to
+	// cancel" all through a turn, with the message sent last ("> 测试…")
+	// above the box like a cursor on a list, and what it printed after
+	// that as the list (X: @Orz_C).
+	if h < 0 || underInputBox(raw, h) {
 		return nil, -1
 	}
 	// The row the cursor is on, the nearest one above the hints.

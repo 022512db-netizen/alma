@@ -727,7 +727,10 @@ struct PendingPrompt: Equatable, Sendable {
     /// with the rest, and a row at the edge right under one is the rest of
     /// it. Mirrors desktop-native's parseBareAt (internal/herdr/prompt_bare.go).
     static func parseBareAt(_ raw: [String]) -> (prompt: PendingPrompt, first: Int)? {
-        guard let h = hintRow(raw) else { return nil }
+        // Keys under the agent's own input box are no dialog's: agy's "esc
+        // to cancel" all through a turn, the message sent last ("> 测试…")
+        // over the box like a cursor on a list (X: @Orz_C).
+        guard let h = hintRow(raw), !underInputBox(raw, h) else { return nil }
         let bareCursor = /^(\s*)([❯›→▶]|>)\s+(\S.*)$/
         let mark = /^[✓✔]\s+/
         var cur = -1, col = 0

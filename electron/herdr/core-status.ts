@@ -292,7 +292,7 @@ export function showsChoice(screen: string): boolean {
             break;
         }
     }
-    if (hint < 0) return false;
+    if (hint < 0 || underInputBox(raw, hint)) return false;
     for (let i = hint - 1; i >= 0 && hint - i <= 24; i--) {
         const line = stripFrameLeft(raw[i]);
         const m = CHOICE_CURSOR.exec(line);
@@ -324,6 +324,44 @@ export function showsChoice(screen: string): boolean {
             if (!raw[j].replace(FRAME, '')) continue;
             if (levelWith(j)) return true;
             break;
+        }
+        return false;
+    }
+    return false;
+}
+
+/**
+ * Whether the hint row h is the footer of the agent's input box: a prompt
+ * (> or ❯) between two rules right above it, or the box's bottom edge
+ * itself ("──── esc to cancel"). Antigravity (agy) says "esc to cancel"
+ * there all through a turn, and the message sent last ("> 测试…") sits
+ * above it like a cursor on a list: the pane read as blocked on a question
+ * while it worked (X: @Orz_C). A dialog takes the input box's place.
+ * desktop-native's herdr underInputBox.
+ */
+function underInputBox(lines: string[], h: number): boolean {
+    const trim = (s: string) => s.replace(FRAME, '');
+    const isRule = (t: string) => [...t].length >= 3 && /^[─━═]+$/.test(t);
+    let bottom = -1;
+    if (trim(lines[h]).startsWith('───')) bottom = h;
+    else {
+        for (let i = h - 1, seen = 0; i >= 0 && seen < 3; i--) {
+            const t = trim(lines[i]);
+            if (!t) continue;
+            seen++;
+            if (isRule(t)) {
+                bottom = i;
+                break;
+            }
+        }
+    }
+    if (bottom < 0) return false;
+    for (let i = bottom - 1; i >= 0 && bottom - i <= 10; i--) {
+        if (!isRule(trim(lines[i]))) continue;
+        for (let j = i + 1; j < bottom; j++) {
+            const t = trim(lines[j]);
+            if (!t) continue;
+            return t.startsWith('>') || t.startsWith('❯') || t.startsWith('›');
         }
         return false;
     }

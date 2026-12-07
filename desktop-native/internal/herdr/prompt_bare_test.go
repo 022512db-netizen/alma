@@ -137,6 +137,32 @@ func TestScreenDialogAgyWorking(t *testing.T) {
 	}
 }
 
+// agy at work under herdr's "blocked" (X: @Orz_C): the message sent last
+// and the lines printed after it are no list to pick from.
+func TestParsePromptAgyWorkingSentMessage(t *testing.T) {
+	rule := strings.Repeat("─", 60)
+	talk := []string{
+		"> 测试12345， 忽略这条消息",
+		"  ● [09:07:48] cron (28 */2 * * *) running",
+		"  ● [09:07:48] cron (every 30 minutes) running",
+		"",
+		"⣿ Working...",
+	}
+	for _, tail := range [][]string{
+		{rule, ">", rule, "esc to cancel                       auto · Gemini 4 Neon · high"},
+		{rule, "> ", rule + " esc to cancel"},
+	} {
+		if p := ParsePrompt(strings.Join(append(append([]string{}, talk...), tail...), "\n")); p != nil {
+			t.Fatalf("read a question off agy at work: %+v", p)
+		}
+	}
+	// A dialog in the input box's place is still read.
+	dialog := append(append([]string{}, talk[:3]...), rule, " Allow this?", " → Yes", "   No", "", " enter select · esc cancel")
+	if p := ParsePrompt(strings.Join(dialog, "\n")); p == nil || len(p.Options) != 2 {
+		t.Fatalf("dialog: %+v", p)
+	}
+}
+
 // A numbered question whose keys offer Esc can be dismissed from the banner.
 func TestParsePromptNumberedCancel(t *testing.T) {
 	p := ParsePrompt(" Which one?\n\n ❯ 1. Red\n   2. Blue\n\n Enter to select · Esc to cancel\n")

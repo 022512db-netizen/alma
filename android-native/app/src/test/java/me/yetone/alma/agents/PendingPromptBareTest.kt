@@ -118,4 +118,22 @@ cancel
         // Words in brackets on a status line are no dialog's keys.
         assertFalse(PendingPrompt.screenDialog("⠋ Thinking... (Enter/Esc to cancel)\n"))
     }
+
+    @Test
+    fun agyWorkingSentMessageIsNoList() {
+        // agy at work that herdr calls blocked (X: @Orz_C): the message sent
+        // last over its input box and the lines after it are no list.
+        val rule = "─".repeat(60)
+        val talk = listOf(
+            "> 测试12345， 忽略这条消息",
+            "  ● [09:07:48] cron (28 */2 * * *) running",
+            "  ● [09:07:48] cron (every 30 minutes) running",
+            "",
+            "⣿ Working...",
+        )
+        assertNull(PendingPrompt.parse((talk + listOf(rule, ">", rule, "esc to cancel     auto · Gemini 4 Neon")).joinToString("\n")))
+        assertNull(PendingPrompt.parse((talk + listOf(rule, "> ", "$rule esc to cancel")).joinToString("\n")))
+        val dialog = talk.take(3) + listOf(rule, " Allow this?", " → Yes", "   No", "", " enter select · esc cancel")
+        assertEquals(2, PendingPrompt.parse(dialog.joinToString("\n"))?.options?.size)
+    }
 }
