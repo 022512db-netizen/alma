@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -60,6 +61,16 @@ var table = func() struct {
 func ToolSet(subagentType string) ([]string, bool) {
 	t, ok := table.ToolSets[subagentType]
 	return t, ok
+}
+
+// ToolSetTypes is Object.keys(SUBAGENT_TOOL_SETS), sorted.
+func ToolSetTypes() []string {
+	out := make([]string, 0, len(table.ToolSets))
+	for k := range table.ToolSets {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func TypePrompt(subagentType string) (string, bool) {

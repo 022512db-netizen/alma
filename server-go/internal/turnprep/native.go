@@ -221,6 +221,12 @@ var windowsNativeKinds = map[string]bool{
 	"PresentationListIcons": true,
 }
 
+// NativeKindOnPlatform is nativeKindOnPlatform: on Windows Go runs only
+// WINDOWS_NATIVE_KINDS.
+func NativeKindOnPlatform(kind, goos string) bool {
+	return goos != "windows" || windowsNativeKinds[kind]
+}
+
 // remoteAllows is goNativeRemoteAllows.
 func remoteAllows(kind string, cfg *nodebridge.TurnNativeTools) bool {
 	if cfg.Remote == nil {

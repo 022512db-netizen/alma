@@ -614,6 +614,8 @@ func New(cfg Config) *Server {
 				return spb.Build(ctx, &in)
 			}
 		}
+		// G32b: the Task setup template Go builds (checked against Node's).
+		tr.TaskTemplateEnv = s.taskTemplateEnv
 		// The native ToolSearch asks the tool model through toolgen.
 		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {

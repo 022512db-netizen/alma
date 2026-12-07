@@ -155,6 +155,18 @@ func TestCtG3cTaskSetup(t *testing.T) {
 	if n := strings.Count(logged, "setup mismatch"); n > 0 {
 		t.Errorf("Node's run-setup disagreed with Go's request %d times:\n%s", n, logged)
 	}
+	// G32b: Go's own build of the template (task_template.go) agrees with
+	// the one Node's prepare sent.
+	if os.Getenv("ALMA_CT_SERVER") == "go" && logged != "" {
+		for _, l := range strings.Split(logged, "\n") {
+			if strings.Contains(l, "[GoTaskSetup]") && (strings.Contains(l, "template differs") || strings.Contains(l, "template not built")) {
+				t.Errorf("Go's task setup template: %s", l)
+			}
+		}
+		if os.Getenv("ALMA_NODE_TASK_SETUP") != "1" && !strings.Contains(logged, "template agrees with Node's") {
+			t.Errorf("Go's task setup template was not checked against Node's")
+		}
+	}
 	goldenCompare(t, "g3c_task_setup.txt", lines)
 }
 

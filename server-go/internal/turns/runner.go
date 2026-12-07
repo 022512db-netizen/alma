@@ -249,6 +249,9 @@ type Runner struct {
 	// (subagentprompt.Builder); an error keeps Node's systemPrompt. nil:
 	// Node's string is used.
 	SubagentPrompt func(ctx context.Context, input json.RawMessage) (string, error)
+	// TaskTemplateEnv (G32b) reads what only the server knows for a Task
+	// setup template built in Go (task_template.go); nil: none is built.
+	TaskTemplateEnv func(ctx context.Context) (*TaskTemplateEnv, error)
 	// G7 (d) step 4 (localfinish.go), a Node-less turn's finish:
 	// Rearview is the rearview ledger (nil: not Go's; the chain is not
 	// recorded), ReplyNotify the background reply notification,
@@ -940,6 +943,12 @@ type turn struct {
 	bashCtx *subagentBashCtx
 	// bashSeq is a Node-less turn's bashDeltaSeq (localbash.go).
 	bashSeq atomic.Int64
+	// builtModel is the turn's model as stream built it (its modelId and
+	// AI SDK provider string; empty: an ACP turn or not built yet), for the
+	// Task setup template's goFinish (task_template.go). Under mu.
+	builtModelID, builtModelProvider string
+	// tplShadow: the Task setup template was checked against Node's.
+	tplShadow sync.Once
 
 	// tool / reasoning timing (ToolCallTimingTracker, ReasoningTimingTracker)
 	toolStartTS map[string]float64
@@ -1268,6 +1277,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	if p.AIModelInGo && acpHost == nil {
 		// go-bridge(turnaimodel): what prepare derived from the model it left to Go.
 		adoptAIModel(p, model.Provider())
+	}
+	if acpHost == nil {
+		t.mu.Lock()
+		t.builtModelID, t.builtModelProvider = model.ModelID(), model.Provider()
+		t.mu.Unlock()
 	}
 	var current []ai.ModelMessage
 	if len(p.ModelMessages) > 0 {

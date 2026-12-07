@@ -150,6 +150,8 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	if !taskSetupInGo() || nt == nil || nt.Task == nil || len(nt.Task.Setup) == 0 || rec == nil {
 		return nil, nil
 	}
+	// G32b: Go's own build of the template, checked against Node's.
+	t.compareTaskTemplate(ctx, nt.Task.Setup)
 	if t.taskEventPusher(true) == nil || t.r.SubagentPrompt == nil || !subagentprompt.Enabled() {
 		return t.skipTaskSetup(0)
 	}
