@@ -88,7 +88,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -446,10 +445,6 @@ fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null) {
 private const val TYPING_SENTINEL = "\u200B"
 private fun freshTyping() = TextFieldValue(TYPING_SENTINEL, TextRange(TYPING_SENTINEL.length))
 
-/** How long the field keeps what was typed after the last keystroke before
- *  it goes back to the placeholder. */
-private const val TYPING_IDLE_MS = 1_500L
-
 /** What turns the text already typed on the computer into the field's text
  *  now, at the end of the line: Backspaces back to where they part, then
  *  the rest. Counted in characters as seen (an emoji is one Backspace). */
@@ -510,9 +505,12 @@ fun LiveTypingField(
     val focusManager = LocalFocusManager.current
     var hasFocus by remember { mutableStateOf(false) }
 
-    /** Back to the placeholder, with nothing typed. Only between keystrokes
-     *  (idle, Return, a hardware key): setting the field's text restarts the
-     *  keyboard's connection, and what it sends meanwhile is dropped. */
+    /** Back to the placeholder, with nothing typed. Only when the
+     *  computer's caret has gone elsewhere (Return, a hardware key, a tap on
+     *  the picture): setting the field's text restarts the keyboard's
+     *  connection, and what it sends meanwhile is dropped — and a Chinese
+     *  keyboard that keeps its pinyin to itself (Sogou, Baidu: the field
+     *  sees no composition) loses the syllables half typed. */
     fun reset() {
         value = freshTyping()
         sent = ""
@@ -552,11 +550,14 @@ fun LiveTypingField(
         sent = typed
     }
 
-    // Typing paused: the field lets go of what it holds.
-    LaunchedEffect(value) {
-        if (value.composition != null || value.text == TYPING_SENTINEL) return@LaunchedEffect
-        delay(TYPING_IDLE_MS)
-        if (value.composition == null) reset()
+    // The field keeps what was typed until the caret on the computer moves:
+    // it used to let go 1.5s after the last change, and a pause in the
+    // middle of a pinyin syllable wiped it (Discord: fengweilin). A tap
+    // puts the computer's caret somewhere new, so what the field holds no
+    // longer sits before it.
+    val moved = live?.caretMoves ?: 0
+    LaunchedEffect(moved) {
+        if (moved != 0 && value.composition == null && value.text != TYPING_SENTINEL) reset()
     }
 
     if (focused != null) {

@@ -1429,11 +1429,13 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     fun click(at: Offset) {
         val (x, y) = fraction(at) ?: return
         lastClickY = y.toFloat()
+        caretMoves++
         send(JsonValue.of("type" to "pointer", "action" to "click", "x" to x, "y" to y))
     }
 
     fun rightClick(at: Offset) {
         val (x, y) = fraction(at) ?: return
+        caretMoves++
         send(JsonValue.of("type" to "pointer", "action" to "right", "x" to x, "y" to y))
     }
 
@@ -1574,6 +1576,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         }
         val (x, y) = fraction(cursor) ?: return
         if (action == "click" || action == "down") lastClickY = y.toFloat()
+        if (action != "up") caretMoves++
         send(JsonValue.of("type" to "pointer", "action" to action, "x" to x, "y" to y))
     }
 
@@ -1586,6 +1589,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         cursorAt = at
         val (x, y) = fraction(at) ?: return
         lastClickY = y.toFloat()
+        caretMoves++
         send(JsonValue.of("type" to "pointer", "action" to "down", "x" to x, "y" to y, "fresh" to true))
     }
 
@@ -1598,6 +1602,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         cursorAt = at
         val (x, y) = fraction(at) ?: return
         lastClickY = y.toFloat()
+        caretMoves++
         send(JsonValue.of("type" to "pointer", "action" to "down", "x" to x, "y" to y))
     }
 
@@ -1615,6 +1620,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** Bumped when the typing field lets go, so the hardware-key catcher
      *  takes the keyboard back. */
     var keysReclaim by mutableStateOf(0)
+
+    /** Bumped by each click on the computer, which may put its caret
+     *  somewhere new: the typing field drops what it holds then. */
+    var caretMoves by mutableStateOf(0)
 
     // The phone's keyboard, raised for the computer the way remote-desktop
     // apps do it: a click that lands in a text field on the Mac brings it
