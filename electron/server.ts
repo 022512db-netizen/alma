@@ -2,6 +2,7 @@
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
 import { afterActive, userWaitState, type UserWaitState } from './user-wait';
+import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
 import { parseThreadWindow } from './threadWindow';
 import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
@@ -1061,6 +1062,8 @@ const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming
 // coarser backstop would abort the entire turn. This is now a true backstop;
 // per-tool timeouts are the primary bound (Claude Code resilience model).
 const TOOL_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+/** Extra watchdog windows granted while this process's own event loop is what stalled the stream. */
+const LOCAL_STALL_REARMS = 3;
 const MAX_GENERATION_TIME_MS = 4 * 60 * 60 * 1000; // 4 hours max generation time (watchdog for runaway generations)
 
 // Background-task → turn-resume tuning (see services/backgroundTaskResume.ts).
@@ -1180,11 +1183,30 @@ async function* withInactivityTimeout<T>(
 
     // What the watchdog was armed with when it fired, for the error it throws.
     const lastArmed = { ms: timeoutMs, reason: '' };
+    let localStall = false;
+    let localStallRearms = 0;
+    startEventLoopLagMonitor();
     const startTimer = (ms: number, reason: string) => {
         clearTimer();
         lastArmed.ms = ms;
         lastArmed.reason = reason;
+        const armedAt = Date.now();
         timer = afterActive(ms, options?.userWait, () => {
+            // Blocked for most of the window, this process could not read
+            // what the provider sent: give it another window rather than
+            // blame the provider, a few times, then say whose stall it was.
+            const blocked = eventLoopBlockedMsSince(armedAt);
+            if (blocked >= ms / 2) {
+                if (localStallRearms < LOCAL_STALL_REARMS) {
+                    localStallRearms++;
+                    console.warn(
+                        `[StreamTimeout] ${label}: the event loop was blocked ${Math.round(blocked)}ms of the ${ms}ms window — Alma was too busy to read the stream; waiting another window (${localStallRearms}/${LOCAL_STALL_REARMS})`
+                    );
+                    startTimer(ms, reason);
+                    return;
+                }
+                localStall = true;
+            }
             timedOut = true;
             if (options?.abortReasonRef) {
                 options.abortReasonRef.current = inToolExecution ? 'tool_execution_timeout' : 'inactivity_timeout';
@@ -1290,7 +1312,7 @@ async function* withInactivityTimeout<T>(
     }
 
     if (timedOut) {
-        throw new StreamInactivityTimeoutError(lastArmed.ms, lastArmed.reason, inToolExecution);
+        throw new StreamInactivityTimeoutError(lastArmed.ms, lastArmed.reason, inToolExecution, localStall);
     }
 }
 
@@ -1303,7 +1325,9 @@ class StreamInactivityTimeoutError extends Error {
     constructor(
         public readonly thresholdMs: number,
         public readonly reason: string,
-        public readonly duringTool: boolean
+        public readonly duringTool: boolean,
+        /** Alma's own event loop was blocked for most of the window: the provider was not the silent one. */
+        public readonly localStall = false
     ) {
         super('STREAM_INACTIVITY_TIMEOUT');
         this.name = 'StreamInactivityTimeoutError';
@@ -1335,9 +1359,18 @@ function llmRequestHints(): Record<string, string> {
 function describeStreamTimeout(error: unknown): string {
     if (error instanceof StreamInactivityTimeoutError) {
         const secs = Math.round(error.thresholdMs / 1000);
+        if (error.localStall) return `Alma's server was too busy to read the stream for ${secs}s (its event loop was blocked), not the provider`;
         return error.duringTool ? `a tool produced no output for ${secs}s` : `the provider sent no data for ${secs}s`;
     }
     return 'the provider stopped sending data';
+}
+
+/** What to suggest after the stream timed out for good. */
+function streamTimeoutAdvice(error: unknown): string {
+    if (error instanceof StreamInactivityTimeoutError && error.localStall) {
+        return 'Alma itself was overloaded; restarting Alma clears it, and native.log names what kept it busy.';
+    }
+    return 'The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.';
 }
 
 export { ALMA_NOTIFICATION_OPEN, ALMA_NOTIFICATION_CLOSE, stripAlmaNotification, stripAlmaNotificationFromParts } from './alma-notification-channel';
@@ -31909,7 +31942,7 @@ ${memoryList}`;
                             threadId,
                             model,
                             error: isTimeout
-                                ? `Stream timed out after ${streak} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
+                                ? `Stream timed out after ${streak} attempts: ${describeStreamTimeout(error)}. ${streamTimeoutAdvice(error)}`
                                 : `Generation failed after ${streak} retries: ${message}`,
                             ...(isTimeout ? {} : { details: toPublicGenerationError((error as any).originalError ?? error) }),
                             source: opts?.source,
@@ -32143,7 +32176,7 @@ ${memoryList}`;
                                 threadId,
                                 model,
                                 error: isTimeout
-                                    ? `Stream timed out after ${retryBudget.attempt} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
+                                    ? `Stream timed out after ${retryBudget.attempt} attempts: ${describeStreamTimeout(error)}. ${streamTimeoutAdvice(error)}`
                                     : `Generation failed after ${retryBudget.attempt} retries: ${error.message}`,
                                 // The status and, for a rate/usage limit, when it lifts; a
                                 // timeout keeps its own advice instead.
@@ -40603,11 +40636,18 @@ ${result.logs}
 
     private startHeartbeat(): void {
         const HEARTBEAT_INTERVAL = 30_000; // 30 seconds
+        const HEALTH_TIMEOUT = 10_000;
         let consecutiveFailures = 0;
+        let inFlight = false;
 
         this.heartbeatInterval = setInterval(async () => {
+            // A check still waiting is not stacked on: under a blocked event
+            // loop every 30 s added another open request.
+            if (inFlight) return;
+            inFlight = true;
+            const startedAt = Date.now();
             try {
-                const response = await fetch(`http://127.0.0.1:${this.boundPort}/api/health`);
+                const response = await fetch(`http://127.0.0.1:${this.boundPort}/api/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT) });
                 if (response.ok) {
                     consecutiveFailures = 0;
                 } else {
@@ -40616,28 +40656,44 @@ ${result.logs}
                 }
             } catch (error) {
                 consecutiveFailures++;
-                console.error(`[Heartbeat] Health check error (${consecutiveFailures}):`, error);
+                const blocked = eventLoopBlockedMsSince(startedAt - HEARTBEAT_INTERVAL);
+                console.error(
+                    `[Heartbeat] Health check error (${consecutiveFailures}), event loop blocked ${Math.round(blocked)}ms in the last ${Math.round((Date.now() - startedAt + HEARTBEAT_INTERVAL) / 1000)}s:`,
+                    error
+                );
+            } finally {
+                inFlight = false;
             }
 
-            if (consecutiveFailures >= 3) {
-                console.error(`[Heartbeat] ${consecutiveFailures} consecutive failures! Attempting recovery...`);
-                try {
-                    // Try to restart the server
-                    if (this.server) {
-                        this.server.close();
-                    }
-                    this.server = createServer(this.app);
-                    this.server.listen(this.boundPort, '127.0.0.1', () => {
-                        console.log(`[Heartbeat] Server recovered on port ${this.boundPort}`);
-                        setPtcApiBaseUrl(this.getApiBaseUrl());
-                        this.setupWebSocket();
-                        consecutiveFailures = 0;
-                    });
-                } catch (recoveryError) {
-                    console.error('[Heartbeat] Recovery failed, app may need manual restart:', recoveryError);
-                }
+            if (consecutiveFailures < 3) return;
+            // This check runs in the same process it checks. While the socket
+            // still listens, a failed check means this event loop is too busy
+            // to answer, and closing and re-binding the socket fixed nothing:
+            // it only reset the connections waiting on it, then logged
+            // "Server recovered" while nothing had (Discord: 顺子). Re-bind
+            // only a socket that is really gone.
+            if (this.server?.listening) {
+                console.error(
+                    `[Heartbeat] ${consecutiveFailures} consecutive failures while port ${this.boundPort} is still listening: the server is overloaded, not unbound (memory ${Math.round(process.memoryUsage().rss / 1048576)} MB RSS, heap ${Math.round(process.memoryUsage().heapUsed / 1048576)} MB)`
+                );
+                return;
+            }
+            console.error(`[Heartbeat] ${consecutiveFailures} consecutive failures and the socket is closed — binding port ${this.boundPort} again`);
+            try {
+                this.wss?.close();
+                this.server = createServer(this.app);
+                this.server.once('error', err => console.error('[Heartbeat] Re-binding failed, Alma may need a restart:', err));
+                this.server.listen(this.boundPort, '127.0.0.1', () => {
+                    console.log(`[Heartbeat] Listening again on port ${this.boundPort}`);
+                    setPtcApiBaseUrl(this.getApiBaseUrl());
+                    this.setupWebSocket();
+                    consecutiveFailures = 0;
+                });
+            } catch (recoveryError) {
+                console.error('[Heartbeat] Re-binding failed, Alma may need a restart:', recoveryError);
             }
         }, HEARTBEAT_INTERVAL);
+        startEventLoopLagMonitor();
 
         console.log(`[Heartbeat] Started (every ${HEARTBEAT_INTERVAL / 1000}s)`);
     }
