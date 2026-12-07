@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/egoist/mygo/ui"
@@ -458,9 +459,21 @@ var msgVerbAsk = map[string]string{
 	"checked": "Check", "killed": "Stop", "usedSkill": "Use skill", "updated": "Update",
 }
 
+// msgPrettyName spells an identifier (mcp_list-files) as words. A name
+// that already has spaces is an ACP agent's title for the call, often the
+// whole command line: it is only put on one line, never split at its
+// dashes, which turned `scp -o` into `scp  o` and km204-tls.html into
+// km204 tls.html (Discord: watsonldac).
 func msgPrettyName(n string) string {
+	if strings.ContainsAny(n, " \t\r\n") {
+		return strings.Join(strings.Fields(n), " ")
+	}
 	return strings.Join(strings.FieldsFunc(n, func(r rune) bool { return r == '_' || r == '-' }), " ")
 }
+
+// msgLongVerb: a verb this long is a title, not a word, and must give way
+// to the column like the object does.
+func msgLongVerb(v string) bool { return utf8.RuneCountInString(v) > 24 }
 
 // msgInputKeys is the input object's keys in their JSON order, as
 // Object.entries gives them.
@@ -894,7 +907,7 @@ func (a *App) msgLabel(c *ui.Context, p *theme.Palette, verb, rest string, fg ui
 	if shimmer {
 		spans = mpShimmer(c, p, spans) // mp_shimmer.go: the 2s sweep
 	}
-	rt := ui.RichText(c, spans...).FontSize(textSm).LineHeight(lhSm).MaxLines(1).Ellipsis("…").Shrink(1)
+	rt := ui.RichText(c, spans...).FontSize(textSm).LineHeight(lhSm).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 	if shimmer {
 		m1ShimmerOn(c, rt) // m1_shimmer.go
 	}
@@ -1021,7 +1034,14 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 		if r.err {
 			verbFg = msgRed(p)
 		}
-		ui.Text(c, r.verb).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(verbFg).Shrink(0).NoWrap()
+		verb := ui.Text(c, r.verb).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(verbFg)
+		if msgLongVerb(r.verb) {
+			// An ACP call's title (a whole command line) was NoWrap and
+			// unshrinkable here, and ran past the chat column (Discord: watsonldac).
+			verb.Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		} else {
+			verb.Shrink(0).NoWrap()
+		}
 		ui.Text(c, r.object).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		if r.waiting {
 			ui.Text(c, i18n.T("activity.needsApproval", "Needs your OK")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(ui.Hex("#cba887")).Shrink(0).NoWrap()
