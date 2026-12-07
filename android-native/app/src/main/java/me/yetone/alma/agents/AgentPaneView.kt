@@ -501,7 +501,7 @@ fun AgentPaneView(paneID: String) {
 enum class AgentPaneMode { Chat, Screen }
 
 /** "Restart" and "Restart & Continue": quit the agent and open the same
- *  session again, the second sending 继续 once it's back. */
+ *  session again, the second sending “Continue” (in the app language) once it's back. */
 /** The board a card's chat came from, with the card's column under it. */
 internal fun boardMenuItems(card: PaneBoard, open: (String) -> Unit): List<MenuItem> = listOf(
     MenuItem(card.board.name, "checklist", subtitle = card.card.column.title) {
@@ -525,9 +525,9 @@ private fun restartMenuItems(agents: AgentsModel, pane: HerdrPane): List<MenuIte
             Haptics.impact(Haptics.Impact.Medium)
             agents.restartAgent(pane)
         },
-        MenuItem("Restart & Continue", "arrow.clockwise.circle", enabled = !busy, subtitle = "Then send “继续”") {
+        MenuItem("Restart & Continue", "arrow.clockwise.circle", enabled = !busy, subtitle = "Then send “Continue”") {
             Haptics.impact(Haptics.Impact.Medium)
-            agents.restartAgent(pane, thenPrompt = "继续")
+            agents.restartAgent(pane, thenPrompt = L10n.tr("Continue"))
         },
     )
 }

@@ -6540,6 +6540,7 @@
             "restartDetail": "Quit and open the same session",
             "continue": "Restart & Continue",
             "continueDetail": "Then send “{{prompt}}”",
+            "continuePrompt": "Continue",
             "quitting": "Quitting {{name}}…",
             "reopening": "Reopening the session…",
             "back": "{{name}} is back",

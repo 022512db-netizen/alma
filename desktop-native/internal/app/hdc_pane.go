@@ -191,7 +191,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			titleEl = z6Title(c, p, ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1), hdcSubtitle(pane)) // z6: title=, the system tooltip
 			titleEl.Children(title)
 		}
-		hdcBranch(c, p, info, home) // hdc_sessioninfo.go: the branch, by the title
+		hdcBranch(c, p, info, home)     // hdc_sessioninfo.go: the branch, by the title
 		a.hdcOngoingChip(c, p, sel, ps) // hd_ongoing.go: the goal and loop
 		spacer := ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
 		if len(sel.Siblings) > 1 {
@@ -362,10 +362,16 @@ func (a *App) hdcRestartMenu(c *ui.Context, p *theme.Palette, anchor ui.Element,
 			item("restart", i18n.T("herdr.restart.restart", "Restart {{name}}", "name", name),
 				i18n.T("herdr.restart.restartDetail", "Quit and open the same session"), "")
 			item("continue", i18n.T("herdr.restart.continue", "Restart & Continue"),
-				i18n.T("herdr.restart.continueDetail", "Then send “{{prompt}}”", "prompt", "继续"), "继续")
+				i18n.T("herdr.restart.continueDetail", "Then send “{{prompt}}”", "prompt", hdcContinuePrompt()), hdcContinuePrompt())
 		})
 		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
 			ps.menuOpen = false
 		}
 	})
+}
+
+// hdcContinuePrompt is what "Restart & Continue" sends, in the UI language
+// (Discord: humorce; it was always "继续").
+func hdcContinuePrompt() string {
+	return i18n.T("herdr.restart.continuePrompt", "Continue")
 }

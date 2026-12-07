@@ -6475,6 +6475,7 @@
             "restartDetail": "終了して同じセッションを開き直す",
             "continue": "再起動して続行",
             "continueDetail": "その後「{{prompt}}」を送信",
+            "continuePrompt": "続けて",
             "quitting": "{{name}} を終了中…",
             "reopening": "セッションを開き直し中…",
             "back": "{{name}} が戻りました",

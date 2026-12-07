@@ -507,7 +507,7 @@ extension AgentPaneView {
 
     /// The board a card's chat came from (its column under it), then
     /// Restart and Restart & Continue: quit the agent and open the same
-    /// session again, the second sending 继续 once it's back.
+    /// session again, the second sending “Continue” (in the app language) once it's back.
     private func titleMenu(_ agents: AgentsModel, _ pane: HerdrPane, card: PaneBoard?) -> UIMenu {
         var sections: [UIMenuElement] = []
         if let card {
@@ -530,11 +530,11 @@ extension AgentPaneView {
                 agents.restartAgent(pane)
             }
             let again = UIAction(title: String(localized: "Restart & Continue"),
-                                 subtitle: String(localized: "Then send “继续”"),
+                                 subtitle: String(localized: "Then send “Continue”"),
                                  image: UIImage(systemName: "arrow.clockwise.circle"),
                                  attributes: busy ? .disabled : []) { _ in
                 Haptics.impact(.medium)
-                agents.restartAgent(pane, thenPrompt: "继续")
+                agents.restartAgent(pane, thenPrompt: String(localized: "Continue"))
             }
             sections.append(UIMenu(options: .displayInline, children: [restart, again]))
         }
@@ -590,7 +590,7 @@ private struct RailTitleStrip: ViewModifier {
 
 
 /// "Restart" and "Restart & Continue": quit the agent and open the same
-/// session again, the second sending 继续 once it's back.
+/// session again, the second sending “Continue” (in the app language) once it's back.
 private struct RestartMenuItems: View {
     let agents: AgentsModel
     let pane: HerdrPane
@@ -603,10 +603,10 @@ private struct RestartMenuItems: View {
                 Haptics.impact(.medium)
                 agents.restartAgent(pane)
             }
-            GlassMenuButton(title: Text("Restart & Continue"), subtitle: Text("Then send “继续”"),
+            GlassMenuButton(title: Text("Restart & Continue"), subtitle: Text("Then send “Continue”"),
                             systemImage: "arrow.clockwise.circle") {
                 Haptics.impact(.medium)
-                agents.restartAgent(pane, thenPrompt: "继续")
+                agents.restartAgent(pane, thenPrompt: String(localized: "Continue"))
             }
         }
         .disabled(busy)
@@ -1367,7 +1367,7 @@ private struct AgentChatView: View {
             guard let dev = ProcessInfo.processInfo.environment["ALMA_DEV_RESTART"], !Self.devRestarted else { return }
             Self.devRestarted = true
             try? await Task.sleep(for: .seconds(4))
-            agents.restartAgent(pane, thenPrompt: dev == "continue" ? "继续" : nil)
+            agents.restartAgent(pane, thenPrompt: dev == "continue" ? String(localized: "Continue") : nil)
         }
         #endif
     }

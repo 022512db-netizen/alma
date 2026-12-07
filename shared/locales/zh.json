@@ -6525,6 +6525,7 @@
             "restartDetail": "退出并重新打开同一会话",
             "continue": "重启并继续",
             "continueDetail": "然后发送“{{prompt}}”",
+            "continuePrompt": "继续",
             "quitting": "正在退出 {{name}}…",
             "reopening": "正在重新打开会话…",
             "back": "{{name}} 已恢复",

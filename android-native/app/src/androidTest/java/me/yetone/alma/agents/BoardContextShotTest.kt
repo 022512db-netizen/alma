@@ -105,7 +105,7 @@ class BoardContextShotTest {
                                     menu, { menu = false },
                                     boardMenuItems(card) {} + MenuItem.Divider + listOf(
                                         MenuItem("Restart Claude", "arrow.clockwise", subtitle = "Quit and open the same session"),
-                                        MenuItem("Restart & Continue", "arrow.clockwise.circle", subtitle = "Then send “继续”"),
+                                        MenuItem("Restart & Continue", "arrow.clockwise.circle", subtitle = "Then send “Continue”"),
                                     ),
                                     offset = DpOffset(0.dp, 1.dp), alignment = Alignment.TopCenter,
                                 )
