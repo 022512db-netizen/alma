@@ -682,6 +682,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let windowsListing = false;
     let lightListing = false; // the orb's list, apart: it never holds back the picker's
     let lastLightWindowsHash: string | null = null;
+    let focusSeq = 0;
     // "Fit to phone screen": the display made at the phone's shape while it
     // is shown, why the last ask failed, and what showed before it.
     let phoneShown: VirtualDisplayInfo | null = null;
@@ -837,10 +838,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
               ? computerUseManager.closeWindow(wid)
               : undefined;
 
-    const listWindows = async (light = false, icons = true) => {
+    const listWindows = async (light = false, icons = true, fresh = false) => {
         if (light ? lightListing : windowsListing) return;
         if (light) lightListing = true;
         else windowsListing = true;
+        const startFocusSeq = focusSeq;
         try {
             const rows = await windowRows(icons || !light, light ? 0 : WINDOW_THUMB_WIDTH);
             if (!rows) {
@@ -848,15 +850,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 return;
             }
             const windows = rows.map(w => ({ ...w, width: Math.round(w.width), height: Math.round(w.height) }));
-            if (light && options.bin && process.env.ALMA_NO_SCREEN_WINDOWS_DEDUP !== '1') {
+            if (light && options.bin && !fresh && focusSeq === startFocusSeq && process.env.ALMA_NO_SCREEN_WINDOWS_DEDUP !== '1') {
                 const hash = createHash('sha256').update(JSON.stringify(windows)).digest('base64');
                 if (hash === lastLightWindowsHash) {
                     send({ type: 'windows', light: true, unchanged: true });
                     return;
                 }
                 lastLightWindowsHash = hash;
-            } else if (!light) {
+            } else if (!light || focusSeq !== startFocusSeq) {
                 lastLightWindowsHash = null;
+            } else if (light && options.bin && fresh) {
+                lastLightWindowsHash = createHash('sha256').update(JSON.stringify(windows)).digest('base64');
             }
             send({ type: 'windows', windows, ...(light ? { light: true } : {}) });
         } catch (e) {
@@ -867,14 +871,42 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }
     };
 
+    /**
+     * Bring `wid` to the front, moving it onto the phone's virtual display when
+     * active and re-raising it afterward so macOS separate Spaces don't leave
+     * the moved window behind the display's previous front window. Clears light
+     * window dedup so the client's optimistic reorder always resolves to truth.
+     */
+    const focusAndBring = async (wid: number): Promise<boolean> => {
+        const req = focusOne(wid);
+        if (!req) return false;
+        const turn = ++focusSeq;
+        lastLightWindowsHash = null;
+        try {
+            await req;
+            if (closed || turn !== focusSeq) return false;
+            if (phoneShown) {
+                const moved = await phoneDisplays.bringWindow(phoneKey, wid);
+                if (closed || turn !== focusSeq) return false;
+                if (moved) {
+                    await focusOne(wid);
+                    if (closed || turn !== focusSeq) return false;
+                }
+            }
+            followFocus('key');
+            return true;
+        } finally {
+            lastLightWindowsHash = null;
+        }
+    };
+
     /** The window orb's lower half: back to the app the focus was in before. */
     const focusPrevious = async () => {
         try {
             const rows = await windowRows(false, 0);
             const prev = rows ? previousWindow(rows) : undefined;
             if (!prev) return;
-            await focusOne(prev.id);
-            followFocus('key');
+            await focusAndBring(prev.id);
         } catch (e) {
             sendError(isWindowClosed(e) ? 'The window was closed' : e instanceof Error ? e.message : String(e));
         }
@@ -1522,7 +1554,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         const window_id = win;
         switch (msg.type) {
             case 'windows':
-                void listWindows(msg.light === true, msg.icons !== false);
+                void listWindows(msg.light === true, msg.icons !== false, msg.fresh === true);
                 break;
             case 'focus_previous':
                 if (win !== undefined || INPUT_DRY_RUN) break;
@@ -1537,11 +1569,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 // click on its Dock icon would bring it.
                 const wid = typeof msg.id === 'number' && Number.isInteger(msg.id) ? msg.id : undefined;
                 if (wid === undefined || win !== undefined || INPUT_DRY_RUN) break;
-                void focusOne(wid)
-                    ?.then(() => {
-                        // On the phone's own display: the window comes onto it.
-                        if (phoneShown) phoneDisplays.bringWindow(phoneKey, wid);
-                        followFocus('key');
+                void focusAndBring(wid)
+                    .then(active => {
+                        if (active && !closed) void listWindows(true, false);
                     })
                     .catch(e => sendError(isWindowClosed(e) ? 'The window was closed' : e instanceof Error ? e.message : String(e)));
                 break;
@@ -1553,9 +1583,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 // window shown alone that goes is noticed by its capture.
                 const wid = typeof msg.id === 'number' && Number.isInteger(msg.id) ? msg.id : undefined;
                 if (wid === undefined || INPUT_DRY_RUN) break;
-                void closeOne(wid)?.catch(e => {
-                    if (!isWindowClosed(e)) sendError(e instanceof Error ? e.message : String(e), true);
-                });
+                lastLightWindowsHash = null;
+                void closeOne(wid)
+                    ?.catch(e => {
+                        if (!isWindowClosed(e)) sendError(e instanceof Error ? e.message : String(e), true);
+                    })
+                    .finally(() => {
+                        lastLightWindowsHash = null;
+                    });
                 break;
             }
             case 'clipboard':

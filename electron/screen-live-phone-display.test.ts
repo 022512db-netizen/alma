@@ -20,9 +20,12 @@ const h = vi.hoisted(() => {
         sessions: [] as Array<{ opts: Record<string, any>; updates: Record<string, unknown>[]; closed: boolean }>,
         // What the helper's focusWindow answers (a window chosen on the phone).
         focus: null as null | Promise<unknown>,
+        focusCalls: [] as number[],
+        windows: null as null | Array<Record<string, unknown>>,
         closed: [] as number[],
         closeError: null as null | Error,
         movedOnto: [] as string[],
+        moveResult: undefined as undefined | boolean | ((wid: number) => Promise<boolean> | boolean),
         fitted: [] as string[],
     };
     return { mac, state };
@@ -48,6 +51,10 @@ vi.mock('./iab-rtc-bridge', () => ({
         },
         moveWindowOnto(key: string, wid: number) {
             h.state.movedOnto.push(`${key.replace(/\d+/, 'N')} ${wid}`);
+            const r = h.state.moveResult;
+            if (typeof r === 'function') return r(wid);
+            if (typeof r === 'boolean') return Promise.resolve(r);
+            return undefined;
         },
         async virtualDisplay(key: string, w: number, hh: number) {
             h.state.vdCalls.push(`${key.replace(/\d+/, 'N')} ${w}x${hh}`);
@@ -82,7 +89,16 @@ vi.mock('./tools/computerUseManager', () => {
             get: (_t, prop) => {
                 if (prop === 'isAvailable') return () => true;
                 if (prop === 'sessionState') return async () => ({ locked: false });
-                if (prop === 'focusWindow') return () => h.state.focus ?? Promise.resolve({});
+                if (prop === 'focusWindow')
+                    return (id: number) => {
+                        h.state.focusCalls.push(id);
+                        return h.state.focus ?? Promise.resolve({});
+                    };
+                if (prop === 'screenWindows')
+                    return async () => {
+                        if (h.state.windows) return { windows: h.state.windows };
+                        throw new Error('no helper in tests');
+                    };
                 if (prop === 'fitWindow')
                     return async (id: number, w: number, hh: number) => {
                         h.state.fitted.push(`${id} ${w}x${hh}`);
@@ -136,7 +152,7 @@ const settle = async () => {
 };
 
 /** A phone watching the Mac's display (or one window) over a connected native video. */
-async function connected(options: { windowId?: number } = {}) {
+async function connected(options: { windowId?: number; bin?: boolean } = {}) {
     const ws = new FakeWs();
     attachScreenLiveSocket(ws as unknown as WebSocket, options);
     ws.phone({ type: 'rtc_start', view: { w: 1179, h: 2556 } });
@@ -154,9 +170,12 @@ beforeEach(() => {
     h.state.vdCalls = [];
     h.state.sessions = [];
     h.state.focus = null;
+    h.state.focusCalls = [];
+    h.state.windows = null;
     h.state.closed = [];
     h.state.closeError = null;
     h.state.movedOnto = [];
+    h.state.moveResult = undefined;
 });
 
 afterEach(async () => {
@@ -212,6 +231,89 @@ describe('Fit to phone screen (screen-live)', () => {
         ws.phone({ type: 'focus_window', id: 42 });
         await settle();
         expect(h.state.movedOnto).toEqual(['screen-N 42']);
+        ws.emit('close');
+        await settle();
+    });
+
+    it('re-focuses a window after moving it onto the phone display, and skips stale switches', async () => {
+        const { ws } = await connected();
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+
+        // Already on the phone display (moved=false): focused once.
+        h.state.moveResult = false;
+        ws.phone({ type: 'focus_window', id: 41 });
+        await settle();
+        expect(h.state.focusCalls).toEqual([41]);
+
+        // Moved from the Mac's display (moved=true): focused before and re-raised after.
+        h.state.focusCalls = [];
+        h.state.moveResult = true;
+        ws.phone({ type: 'focus_window', id: 42 });
+        await settle();
+        expect(h.state.focusCalls).toEqual([42, 42]);
+
+        // Rapid switch 51 -> 52 while 51's move is still in flight: 51 must not re-raise over 52.
+        h.state.focusCalls = [];
+        let finish51!: (moved: boolean) => void;
+        h.state.moveResult = (wid: number) => (wid === 51 ? new Promise<boolean>(r => (finish51 = r)) : Promise.resolve(true));
+        ws.phone({ type: 'focus_window', id: 51 });
+        await settle();
+        ws.phone({ type: 'focus_window', id: 52 });
+        await settle();
+        finish51(true);
+        await settle();
+        expect(h.state.focusCalls).toEqual([51, 52, 52]);
+
+        ws.emit('close');
+        await settle();
+    });
+
+    it('invalidates light window dedup on focus_window and honors fresh polls', async () => {
+        h.state.windows = [
+            { id: 10, pid: 1, app: 'magpie', title: 'magpie', width: 800, height: 600, displayId: 1, focused: true },
+            { id: 20, pid: 2, app: 'Alma', title: 'Alma', width: 800, height: 600, displayId: 1 },
+        ];
+        const { ws } = await connected({ bin: true });
+        ws.phone({ type: 'windows', light: true, icons: false });
+        await settle();
+        ws.phone({ type: 'windows', light: true, icons: false });
+        await settle();
+        const winMsgs = () => ws.out.filter(m => m.type === 'windows');
+        expect(winMsgs().at(-1)).toMatchObject({ light: true, unchanged: true });
+
+        // Fresh poll bypasses dedup even when nothing changed.
+        ws.phone({ type: 'windows', light: true, icons: false, fresh: true });
+        await settle();
+        expect(winMsgs().at(-1)?.unchanged).toBeUndefined();
+        expect(winMsgs().at(-1)?.windows?.map((w: { id: number }) => w.id)).toEqual([10, 20]);
+
+        // focus_window leaves the Mac order unchanged: server pushes the real list, not unchanged:true.
+        const before = winMsgs().length;
+        ws.phone({ type: 'focus_window', id: 20 });
+        await settle();
+        const afterFocus = winMsgs().slice(before);
+        expect(afterFocus.length).toBeGreaterThanOrEqual(1);
+        expect(afterFocus.at(-1)?.unchanged).toBeUndefined();
+        expect(afterFocus.at(-1)?.windows?.map((w: { id: number }) => w.id)).toEqual([10, 20]);
+
+        ws.emit('close');
+        await settle();
+    });
+
+    it('brings the previous window onto the phone display and re-focuses it', async () => {
+        h.state.windows = [
+            { id: 10, pid: 1, app: 'magpie', title: 'magpie', width: 800, height: 600, displayId: 77, focused: true },
+            { id: 20, pid: 2, app: 'Alma', title: 'Alma', width: 800, height: 600, displayId: 1 },
+        ];
+        h.state.moveResult = true;
+        const { ws } = await connected();
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        ws.phone({ type: 'focus_previous' });
+        await settle();
+        expect(h.state.movedOnto).toEqual(['screen-N 20']);
+        expect(h.state.focusCalls).toEqual([20, 20]);
         ws.emit('close');
         await settle();
     });

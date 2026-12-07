@@ -1358,7 +1358,7 @@ final class Daemon {
             let wantIcons = req.args.bool("icons") ?? true
             let thumbWidth = req.args.int("thumb_width") ?? 0
             var icons: [pid_t: String] = [:]
-            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let front = frontProcessPid() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
             var seenFront = false
             let wins = Array(RemoteWindows.list().prefix(40))
             // Capture thumbnails concurrently (bounded to 6 workers) so a 20–40
@@ -1425,7 +1425,7 @@ final class Daemon {
 
         case "focus_window":
             let wid = CGWindowID(try requireInt(req, "window_id"))
-            guard let w = RemoteWindows.find(wid) else {
+            guard let w = RemoteWindows.find(wid, includeOffscreen: true) else {
                 throw CUError.internalError("window_closed: the window is no longer on screen")
             }
             RemoteWindows.bringForward(w)

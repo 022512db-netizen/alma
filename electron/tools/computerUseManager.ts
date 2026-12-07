@@ -553,7 +553,9 @@ class ComputerUseManager {
     }
 
     async focusWindow(windowId: number): Promise<{ ok: boolean }> {
-        return this.call('focus_window', { window_id: windowId }, 5000) as Promise<{ ok: boolean }>;
+        // Dedicated input lane so switching apps from the phone never queues
+        // behind a slow screenshot or AX snapshot on the shared connection.
+        return this.callLane('input', 'focus_window', { window_id: windowId }, 5000) as Promise<{ ok: boolean }>;
     }
 
     /** Presses the window's own close button (the app may ask to save first). */

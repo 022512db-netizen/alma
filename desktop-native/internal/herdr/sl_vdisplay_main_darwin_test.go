@@ -57,3 +57,32 @@ func TestSlVDMoveWindowsOfOwnWindowsGoThroughMain(t *testing.T) {
 		t.Fatalf("blocked main thread waited %v, want about %v", d, slVDMainWait)
 	}
 }
+
+func TestSlVDRaiseWindowOfOwnWindowsGoThroughMain(t *testing.T) {
+	var mu sync.Mutex
+	var raised [][2]uint32
+	var onMainRuns int
+	prevRaise, prevMain := slVDRaiseWindowFn, SlVDOnMain
+	t.Cleanup(func() { slVDRaiseWindowFn, SlVDOnMain = prevRaise, prevMain })
+	slVDRaiseWindowFn = func(pid int32, wid uint32) {
+		mu.Lock()
+		defer mu.Unlock()
+		raised = append(raised, [2]uint32{uint32(pid), wid})
+	}
+	SlVDOnMain = func(f func()) {
+		mu.Lock()
+		onMainRuns++
+		mu.Unlock()
+		go f()
+	}
+	own := int32(os.Getpid())
+
+	slVDRaiseWindowOf(own+1, 10)
+	if onMainRuns != 0 || len(raised) != 1 || raised[0] != [2]uint32{uint32(own + 1), 10} {
+		t.Fatalf("another app: onMain %d, raised %v", onMainRuns, raised)
+	}
+	slVDRaiseWindowOf(own, 20)
+	if onMainRuns != 1 || len(raised) != 2 || raised[1] != [2]uint32{uint32(own), 20} {
+		t.Fatalf("own app: onMain %d, raised %v", onMainRuns, raised)
+	}
+}

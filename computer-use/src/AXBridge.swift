@@ -851,12 +851,31 @@ enum AXBridge {
     static func raise(bundle: String?, pid: pid_t?, windowId: CGWindowID?) throws {
         let app = try resolveApp(bundle: bundle, pid: pid)
         let wins = try windows(of: app)
-        let target: WindowInfo = {
+        let target: WindowInfo? = {
             if let wid = windowId, let m = wins.first(where: { $0.id == wid }) { return m }
-            return wins.first(where: { $0.focused }) ?? wins.first!
+            return wins.first(where: { $0.focused }) ?? wins.first
         }()
+        guard let target else {
+            throw CUError.internalError("window_closed: the window is no longer accessible")
+        }
+        _ = unminimizeIfNeeded(target.element)
+        _ = AXUIElementSetAttributeValue(target.element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        _ = AXUIElementSetAttributeValue(target.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         let err = AXUIElementPerformAction(target.element, kAXRaiseAction as CFString)
         try throwIfAXError(err, context: "raising window", ref: "(window \(target.id))")
+    }
+
+    /// Ask Accessibility to mark `pid` frontmost (`AXFrontmost = true`).
+    static func setFrontmost(pid: pid_t) {
+        let appEl = AXUIElementCreateApplication(pid)
+        _ = AXUIElementSetAttributeValue(appEl, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    }
+
+    /// Whether `pid` currently exposes `windowId` in its AX window list (true
+    /// for minimised or off-Space windows, false for closed/ordered-out ones).
+    static func hasWindow(pid: pid_t, windowId: CGWindowID) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return false }
+        return ((try? windows(of: app)) ?? []).contains { $0.id == windowId }
     }
 
     /// The window's own close button pressed, as a click on it would: the

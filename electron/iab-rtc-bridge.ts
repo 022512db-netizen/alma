@@ -571,6 +571,7 @@ class IabRtcBridgeHost {
     private nativeMotion = false;
     private nativeVirtualDisplay = false;
     private vdWaiters = new Map<string, Array<(r: VirtualDisplayReply) => void>>();
+    private vdWindowWaiters = new Map<string, Array<(moved: boolean) => void>>();
     private motionChannel = false;
 
     /** The API port the bridge page dials back to; set once the server listens. */
@@ -634,6 +635,7 @@ class IabRtcBridgeHost {
             this.failSessions('native bridge closed', s => s.native);
             // The native app takes the phone's display away with the socket.
             this.answerVirtualDisplays({ error: 'native bridge closed' });
+            this.answerVirtualDisplayWindows(false);
             // ...and the one already showing (it quit, or crashed): whoever
             // shows it is told, never left showing a display that is gone.
             for (const fn of [...this.vdGoneListeners]) fn();
@@ -822,10 +824,31 @@ class IabRtcBridgeHost {
      * Answers where it is (null once taken away). One at a time: another
      * key's request takes the display over.
      */
-    /** Moves window `windowId` onto `key`'s display (unanswered: nothing if it is there already). */
-    moveWindowOnto(key: string, windowId: number): void {
+    /**
+     * Moves window `windowId` onto `key`'s display and reports whether it moved.
+     * Older native bridges don't reply to `vdwindow`; timing out returns `true`
+     * so callers still run a best-effort post-move focus raise.
+     */
+    moveWindowOnto(key: string, windowId: number): Promise<boolean> {
         const ws = this.native;
-        if (ws && this.virtualDisplays) this.postNative(ws, { t: 'vdwindow', id: key, window: windowId });
+        if (!ws || !this.virtualDisplays) return Promise.resolve(false);
+        const waiterKey = `${key}:${windowId}`;
+        return new Promise(resolve => {
+            const done = (moved: boolean) => {
+                clearTimeout(timer);
+                const list = this.vdWindowWaiters.get(waiterKey);
+                const i = list?.indexOf(done) ?? -1;
+                if (list && i >= 0) list.splice(i, 1);
+                if (list && list.length === 0) this.vdWindowWaiters.delete(waiterKey);
+                resolve(moved);
+            };
+            const timer = setTimeout(() => done(true), 1500);
+            timer.unref?.();
+            const list = this.vdWindowWaiters.get(waiterKey) ?? [];
+            list.push(done);
+            this.vdWindowWaiters.set(waiterKey, list);
+            this.postNative(ws, { t: 'vdwindow', id: key, window: windowId });
+        });
     }
 
     virtualDisplay(key: string, width: number, height: number): Promise<VirtualDisplayInfo | null> {
@@ -858,8 +881,21 @@ class IabRtcBridgeHost {
         }
     }
 
+    private answerVirtualDisplayWindows(moved: boolean, waiterKey?: string): void {
+        for (const [k, list] of [...this.vdWindowWaiters]) {
+            if (waiterKey !== undefined && k !== waiterKey) continue;
+            if (waiterKey !== undefined) list[0]?.(moved);
+            else for (const w of [...list]) w(moved);
+        }
+    }
+
     /** A bridge -> main message about one session (either bridge). */
     private onBridgeObject(m: Record<string, unknown>): void {
+        if (m.t === 'vdwindow') {
+            if (typeof m.id !== 'string' || typeof m.window !== 'number') return;
+            this.answerVirtualDisplayWindows(m.moved === true, `${m.id}:${m.window}`);
+            return;
+        }
         if (m.t === 'vdisplay') {
             if (typeof m.id !== 'string') return;
             if (typeof m.error === 'string') {

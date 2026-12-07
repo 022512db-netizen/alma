@@ -906,15 +906,18 @@ final class ScreenLiveModel: Identifiable {
 
     /// The window orb's list: icons only, quick to make; asked again while
     /// the orb is up, so its two apps follow what happens on the Mac. Icons
-    /// come only while an app is missing one.
-    func requestOrbWindows() {
+    /// come only while an app is missing one. Pass `fresh: true` after an
+    /// optimistic reorder so the server never answers `unchanged: true`.
+    func requestOrbWindows(fresh: Bool = false) {
         guard windowOrbSupported, windowTarget == nil else { return }
         #if DEBUG
         if DevFlags.screenWindows != "" { if windowChoices.isEmpty { debugDeliverWindows() }; return }
         #endif
         guard socket != nil, connected else { return }
         let icons = windowChoices.isEmpty || windowChoices.contains { $0.icon == nil && appIcons[$0.appKey] == nil }
-        sendOnSocket(["type": "windows", "light": .bool(true), "icons": .bool(icons)])
+        var msg: [String: JSONValue] = ["type": "windows", "light": .bool(true), "icons": .bool(icons)]
+        if fresh { msg["fresh"] = .bool(true) }
+        sendOnSocket(.object(msg))
     }
 
     /// The orb's lower half: the app the focus was in before comes back.
@@ -938,7 +941,7 @@ final class ScreenLiveModel: Identifiable {
         bringForward(id)
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
-            self?.requestOrbWindows()
+            self?.requestOrbWindows(fresh: true)
         }
     }
 
@@ -951,6 +954,10 @@ final class ScreenLiveModel: Identifiable {
         Log.view.info("screen: dock opens \(c.app)")
         dockCheck?.cancel()
         dockNotice = nil
+        if windowTarget != nil {
+            choose(window: c)
+            return
+        }
         #if DEBUG
         if DevFlags.screenWindows != "" {
             debugBringForward(c.id)
@@ -972,7 +979,7 @@ final class ScreenLiveModel: Identifiable {
                 try? await Task.sleep(for: .milliseconds(wait))
                 guard let self, !Task.isCancelled else { return }
                 let seen = orbListsSeen
-                requestOrbWindows()
+                requestOrbWindows(fresh: true)
                 for _ in 0..<20 where orbListsSeen == seen {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
@@ -1024,7 +1031,7 @@ final class ScreenLiveModel: Identifiable {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
             guard let self else { return }
-            if windowWallOn || targetPickerOn != nil { requestWindows() } else { requestOrbWindows() }
+            if windowWallOn || targetPickerOn != nil { requestWindows() } else { requestOrbWindows(fresh: true) }
         }
     }
 

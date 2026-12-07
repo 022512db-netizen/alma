@@ -172,6 +172,7 @@ var slVD struct {
 	axApp      func(pid int32) uintptr
 	axCopy     func(el, attr uintptr, out *uintptr) int32
 	axSet      func(el, attr, val uintptr) int32
+	axPerform  func(el, action uintptr) int32
 	axValueNew func(kind uint32, p unsafe.Pointer) uintptr
 	axValueGet func(val uintptr, kind uint32, p unsafe.Pointer) bool
 	axWindowID func(el uintptr, id *uint32) int32
@@ -238,6 +239,7 @@ func slLoadVD() error {
 		reg(&v.axApp, ax, "AXUIElementCreateApplication")
 		reg(&v.axCopy, ax, "AXUIElementCopyAttributeValue")
 		reg(&v.axSet, ax, "AXUIElementSetAttributeValue")
+		reg(&v.axPerform, ax, "AXUIElementPerformAction")
 		reg(&v.axValueNew, ax, "AXValueCreate")
 		reg(&v.axValueGet, ax, "AXValueGetValue")
 		reg(&v.axWindowID, ax, "_AXUIElementGetWindow")
@@ -913,13 +915,44 @@ const slVDMainWait = 2 * time.Second
 // slVDMoveWindowsFn is slVDMoveWindows (a stand-in in tests).
 var slVDMoveWindowsFn = slVDMoveWindows
 
-// slVDMoveWindowsOf moves pid's windows: another app's from here, this
-// app's own on the main thread (waited for, up to slVDMainWait), or not at
-// all where there is no main loop to run them on (the helper process has
-// no windows of its own).
-func slVDMoveWindowsOf(pid int32, frames map[uint32]slCGRect) {
+// slVDRaiseWindow promotes wid above other windows after moving it onto a
+// display (macOS separate Spaces can drop a newly moved window behind the
+// display's previous front window).
+func slVDRaiseWindow(pid int32, wid uint32) {
+	app := slVD.axApp(pid)
+	if app == 0 {
+		return
+	}
+	defer slVD.cfRelease(app)
+	attr := func(s string) uintptr { return slVD.cfString(0, s, 0x08000100) }
+	aWindows, aMain, aRaise, aFront := attr("AXWindows"), attr("AXMain"), attr("AXRaise"), attr("AXFrontmost")
+	defer slVD.cfRelease(aWindows)
+	defer slVD.cfRelease(aMain)
+	defer slVD.cfRelease(aRaise)
+	defer slVD.cfRelease(aFront)
+	var wins uintptr
+	if slVD.axCopy(app, aWindows, &wins) == 0 && wins != 0 {
+		defer slVD.cfRelease(wins)
+		for i := 0; i < slVD.arrCount(wins); i++ {
+			el := slVD.arrAt(wins, i)
+			var id uint32
+			if slVD.axWindowID(el, &id) != 0 || id != wid {
+				continue
+			}
+			slVD.axSet(el, aMain, slVD.cfTrue)
+			slVD.axPerform(el, aRaise)
+			break
+		}
+	}
+	slVD.axSet(app, aFront, slVD.cfTrue)
+}
+
+// slVDRaiseWindowFn is slVDRaiseWindow (a stand-in in tests).
+var slVDRaiseWindowFn = slVDRaiseWindow
+
+func slVDRunForPID(pid int32, fn func()) {
 	if pid != int32(os.Getpid()) {
-		slVDMoveWindowsFn(pid, frames)
+		fn()
 		return
 	}
 	onMain := SlVDOnMain
@@ -929,12 +962,24 @@ func slVDMoveWindowsOf(pid int32, frames map[uint32]slCGRect) {
 	done := make(chan struct{})
 	onMain(func() {
 		defer close(done)
-		slVDMoveWindowsFn(pid, frames)
+		fn()
 	})
 	select {
 	case <-done:
 	case <-time.After(slVDMainWait):
 	}
+}
+
+// slVDMoveWindowsOf moves pid's windows: another app's from here, this
+// app's own on the main thread (waited for, up to slVDMainWait), or not at
+// all where there is no main loop to run them on (the helper process has
+// no windows of its own).
+func slVDMoveWindowsOf(pid int32, frames map[uint32]slCGRect) {
+	slVDRunForPID(pid, func() { slVDMoveWindowsFn(pid, frames) })
+}
+
+func slVDRaiseWindowOf(pid int32, wid uint32) {
+	slVDRunForPID(pid, func() { slVDRaiseWindowFn(pid, wid) })
 }
 
 // SlVDHandOver moves the windows on display from onto display to: the
@@ -1185,18 +1230,22 @@ func slVDFrontToMove(wins []slVDWindow, to, from slCGRect) (slVDWindow, bool) {
 // already: the phone's dock brought it forward wherever it lay, and one on
 // another of the Mac's displays came forward out of the phone's picture,
 // so the tap looked like it did nothing (photo, 2026-12-03 02:44).
+// Raises wid after moving so separate-Space displays don't leave it behind
+// the window that filled d before. Reports whether the window was moved.
 // SlVDRestore puts it back once the display goes.
-func SlVDMoveOnto(d SlVirtualDisplayInfo, wid uint32) {
+func SlVDMoveOnto(d SlVirtualDisplayInfo, wid uint32) bool {
 	if slLoadVD() != nil || !SlVDOnline(d.ID) || !slVD.axTrusted() {
-		return
+		return false
 	}
 	to := slVD.bounds(d.ID)
 	w, f, ok := slVDPlaceOnto(slVDWindows(), wid, to)
 	if !ok {
-		return
+		return false
 	}
 	slVDMoveWindowsOf(w.pid, map[uint32]slCGRect{w.id: f})
+	slVDRaiseWindowOf(w.pid, w.id)
 	log.Printf("[screen-live] phone display %d: moved window %d of pid %d onto it from the dock", d.ID, w.id, w.pid)
+	return true
 }
 
 // slVDPlaceOnto says where window wid goes on the display at to: a window

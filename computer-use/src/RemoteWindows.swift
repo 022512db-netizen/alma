@@ -48,14 +48,21 @@ enum RemoteWindows {
         return out
     }
 
-    /// Where the window is now, or nil once it is closed, minimised or hidden.
-    static func find(_ id: CGWindowID) -> Info? {
+    /// Where the window is now, or nil once it is closed (or minimised/hidden
+    /// unless `includeOffscreen` is true and the window still belongs to a
+    /// hidden app or its AX window list).
+    static func find(_ id: CGWindowID, includeOffscreen: Bool = false) -> Info? {
         guard
             let arr = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
             let w = arr.first,
-            (w[kCGWindowIsOnscreen as String] as? Bool) == true
+            let info = info(w)
         else { return nil }
-        return info(w)
+        if (w[kCGWindowIsOnscreen as String] as? Bool) == true { return info }
+        guard includeOffscreen else { return nil }
+        guard let running = NSRunningApplication(processIdentifier: info.pid), !running.isTerminated else { return nil }
+        if running.isHidden { return info }
+        if AXIsProcessTrusted(), AXBridge.hasWindow(pid: info.pid, windowId: id) { return info }
+        return nil
     }
 
     private static func info(_ w: [String: Any]) -> Info? {
@@ -157,16 +164,91 @@ enum RemoteWindows {
 
     // MARK: - Focus
 
-    /// Bring the window to the front so a click lands on it, not on
-    /// whatever covers it.
-    static func bringForward(_ info: Info) {
-        // CPS first: since macOS 14 an app in the background (the helper)
-        // asking another to activate may simply be refused.
-        if !restoreFrontProcess(pid: info.pid) {
-            NSRunningApplication(processIdentifier: info.pid)?.activate(options: [])
+    /// True when `pid` is the Window Server's front process and no other
+    /// ordinary on-screen window intersecting `windowId`'s bounds sits above it.
+    static func isFrontmost(windowId: CGWindowID, pid: pid_t) -> Bool {
+        guard frontProcessPid() == pid else { return false }
+        let wins = list()
+        guard let idx = wins.firstIndex(where: { $0.id == windowId }) else { return false }
+        let target = wins[idx].bounds
+        for above in wins[..<idx] where above.bounds.intersects(target) {
+            return false
         }
-        if AXIsProcessTrusted() {
+        return true
+    }
+
+    private static func waitUntil(timeout: TimeInterval, pollUs: useconds_t = 10_000, _ check: () -> Bool) -> Bool {
+        if check() { return true }
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            usleep(pollUs)
+            if check() { return true }
+        }
+        return check()
+    }
+
+    /// Bring the window to the front so it sits above every overlapping window
+    /// on its display and receives keyboard/pointer input.
+    static func bringForward(_ info: Info) {
+        // Exempt this human-initiated switch from any active/lingering agent
+        // focus-steal guard so Window Server activation notifications pass.
+        FocusStealPreventer.allowActivation(pid: info.pid, for: 2.0)
+
+        let running = NSRunningApplication(processIdentifier: info.pid)
+        if running?.isHidden == true {
+            running?.unhide()
+        }
+        let trusted = AXIsProcessTrusted()
+        let ignoreOthers = NSApplication.ActivationOptions(rawValue: 1 << 1) // .activateIgnoringOtherApps
+
+        // Pass 1: CPS front-process activation, wait for it to take hold so
+        // AXRaise doesn't race the activation, then promote `info.id`.
+        if !restoreFrontProcess(pid: info.pid) {
+            running?.activate(options: ignoreOthers)
+        }
+        _ = waitUntil(timeout: 0.2, pollUs: 5_000) { frontProcessPid() == info.pid }
+        if trusted {
             try? AXBridge.raise(bundle: nil, pid: info.pid, windowId: info.id)
+        }
+        if waitUntil(timeout: 0.12, pollUs: 10_000, { isFrontmost(windowId: info.id, pid: info.pid) }) {
+            return
+        }
+
+        // Pass 2: escalate when `info.id` is still occluded or inactive (e.g.
+        // `info.pid` was already frontmost while another app's window stayed
+        // above it after a cross-display move, or macOS 14+ ignored CPS).
+        _ = focusFrontProcessWindow(pid: info.pid, windowId: info.id)
+        if trusted {
+            AXBridge.setFrontmost(pid: info.pid)
+        }
+        running?.activate(options: ignoreOthers)
+        _ = waitUntil(timeout: 0.15, pollUs: 5_000) { frontProcessPid() == info.pid }
+        if trusted {
+            try? AXBridge.raise(bundle: nil, pid: info.pid, windowId: info.id)
+        }
+        if waitUntil(timeout: 0.15, pollUs: 10_000, { isFrontmost(windowId: info.id, pid: info.pid) }) {
+            return
+        }
+
+        // Pass 3: LaunchServices activation (same path as clicking the Dock
+        // icon — switches Spaces and works even without Accessibility). Only
+        // used when a single running instance owns the bundle.
+        if let running, let url = running.bundleURL,
+           let bid = running.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: bid).count == 1
+        {
+            let cfg = NSWorkspace.OpenConfiguration()
+            cfg.activates = true
+            cfg.addsToRecentItems = false
+            cfg.hides = false
+            cfg.createsNewApplicationInstance = false
+            let sem = DispatchSemaphore(value: 0)
+            NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in sem.signal() }
+            _ = sem.wait(timeout: .now() + 0.5)
+            _ = waitUntil(timeout: 0.15, pollUs: 5_000) { frontProcessPid() == info.pid }
+            if trusted {
+                try? AXBridge.raise(bundle: nil, pid: info.pid, windowId: info.id)
+            }
         }
     }
 
@@ -229,7 +311,8 @@ enum RemoteWindows {
 
     /// Before typing: keys go to the frontmost app, so make it the window's.
     static func ensureFrontmostApp(_ info: Info) {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != info.pid else { return }
+        let front = frontProcessPid() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard front != info.pid else { return }
         bringForward(info)
         usleep(120_000)
     }

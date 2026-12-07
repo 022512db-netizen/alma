@@ -28,7 +28,7 @@ export interface PhoneDisplayBridge {
     /** Makes, or reshapes, the display for a phone of w×h points; 0×0 takes it away (null). */
     virtualDisplay(key: string, width: number, height: number): Promise<VirtualDisplayInfo | null>;
     /** Moves a window onto `key`'s display (one the phone's dock chose, maybe on another display). */
-    moveWindowOnto?(key: string, windowId: number): void;
+    moveWindowOnto?(key: string, windowId: number): void | Promise<boolean>;
     /** `gone`: the native app closed and its displays with it; `back`: it can make them again. */
     onVirtualDisplays?(gone: () => void, back: () => void): () => void;
 }
@@ -174,9 +174,9 @@ export class PhoneDisplays {
      * lay, and one on the Mac's own display stayed out of the phone's
      * picture, the tap seeming to do nothing (photo, 2026-12-03 02:44).
      */
-    bringWindow(key: string, windowId: number): void {
-        if (this.owner?.key !== key || !this.info) return;
-        this.bridge.moveWindowOnto?.(key, windowId);
+    async bringWindow(key: string, windowId: number): Promise<boolean> {
+        if (this.owner?.key !== key || !this.info || !this.bridge.moveWindowOnto) return false;
+        return Boolean(await this.bridge.moveWindowOnto(key, windowId));
     }
 
     /** Takes `key`'s display away immediately (and waits until the Mac has let it go). */

@@ -67,8 +67,8 @@ type slVDMgr struct {
 	// else the frontmost), run off the lock (it waits for the display to
 	// come online), and only while the display is still the phone's.
 	bringFront func(info herdr.SlVirtualDisplayInfo, from uint32)
-	// moveOnto moves one window onto the display (off the lock).
-	moveOnto func(info herdr.SlVirtualDisplayInfo, wid uint32)
+	// moveOnto moves one window onto the display (off the lock) and reports whether it moved.
+	moveOnto func(info herdr.SlVirtualDisplayInfo, wid uint32) bool
 	// later runs f after the server has moved its video (the old
 	// display's going).
 	later func(f func())
@@ -99,7 +99,7 @@ func newSlVDMgr() *slVDMgr {
 		handOver: herdr.SlVDHandOver,
 		snapshot: herdr.SlVDSnapshot,
 		restore:  herdr.SlVDRestore,
-		moveOnto: func(info herdr.SlVirtualDisplayInfo, wid uint32) { go herdr.SlVDMoveOnto(info, wid) },
+		moveOnto: herdr.SlVDMoveOnto,
 		later:    func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
 	}
 	m.bringFront = func(info herdr.SlVirtualDisplayInfo, from uint32) {
@@ -183,13 +183,14 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 
 // window moves window wid onto id's display, when id has it: a window
 // the phone's dock brought forward, which may lie on another display.
-func (m *slVDMgr) window(id string, wid uint32) {
+func (m *slVDMgr) window(id string, wid uint32) bool {
 	m.mu.Lock()
 	info, mine := m.info, m.proc != nil && m.owner == id
 	m.mu.Unlock()
 	if mine && wid != 0 && m.moveOnto != nil {
-		m.moveOnto(info, wid)
+		return m.moveOnto(info, wid)
 	}
+	return false
 }
 
 func (m *slVDMgr) answer(reply map[string]any, i herdr.SlVirtualDisplayInfo) map[string]any {

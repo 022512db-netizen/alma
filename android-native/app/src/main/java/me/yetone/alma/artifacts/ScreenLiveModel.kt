@@ -1753,8 +1753,9 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** Show another of the monitor's workspaces (Hyprland, Sway). */
     /** The window orb's list: icons only, quick to make; asked again while
      *  the orb is up, so its two apps follow the computer. Icons come only
-     *  while an app is missing one. */
-    fun requestOrbWindows() {
+     *  while an app is missing one. Pass `fresh = true` after an optimistic
+     *  reorder so the server never answers `unchanged: true`. */
+    fun requestOrbWindows(fresh: Boolean = false) {
         if (!windowOrbSupported || window != null) return
         if (DevFlags.screenWindows.isNotEmpty()) {
             if (windowChoices.isEmpty() && !windowsLoading) requestWindows()
@@ -1762,7 +1763,9 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         }
         if (socket == null || !connected) return
         val icons = windowChoices.isEmpty() || windowChoices.any { it.icon == null && appIcons[iconKey(it.bundleId, it.app)] == null }
-        sendOnSocket(JsonValue.of("type" to "windows", "light" to true, "icons" to icons))
+        val fields = mutableListOf<Pair<String, Any?>>("type" to "windows", "light" to true, "icons" to icons)
+        if (fresh) fields.add("fresh" to true)
+        sendOnSocket(JsonValue.of(*fields.toTypedArray()))
     }
 
     /** The orb's lower half: the app the focus was in before comes back. */
@@ -1781,7 +1784,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         focus(windowId)
         app.scope.launch {
             delay(450)
-            requestOrbWindows()
+            requestOrbWindows(fresh = true)
         }
     }
 
@@ -1813,6 +1816,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         android.util.Log.i("Alma", "screen: dock opens ${c.app}")
         dockCheck?.cancel()
         dockNotice = null
+        if (window != null || chosenWindowId != null) {
+            choose(c)
+            return
+        }
         windowChoices = ScreenWindowOrb.forward(windowChoices, c.id)
         if (DevFlags.screenWindows.isNotEmpty()) {
             if (DevFlags.env("ALMA_DEV_DOCK_FAIL") != null) noteDock(ScreenDockCheck.miss(c.app, supported = false))
@@ -1830,7 +1837,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             for (wait in listOf(600L, 900L, 1500L)) {
                 delay(wait)
                 val seen = orbListsSeen
-                requestOrbWindows()
+                requestOrbWindows(fresh = true)
                 repeat(20) { if (orbListsSeen == seen) delay(50) }
                 if (orbListsSeen == seen) continue
                 val w = windowChoices.firstOrNull { it.id == id } ?: return@launch

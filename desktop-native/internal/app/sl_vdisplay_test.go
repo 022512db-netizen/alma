@@ -61,7 +61,10 @@ func newFakeVD() *fakeVD {
 			f.from = append(f.from, from)
 		},
 		later:    func(fn func()) { f.pending = append(f.pending, fn) },
-		moveOnto: func(info herdr.SlVirtualDisplayInfo, wid uint32) { f.onto = append(f.onto, [2]uint32{info.ID, wid}) },
+		moveOnto: func(info herdr.SlVirtualDisplayInfo, wid uint32) bool {
+			f.onto = append(f.onto, [2]uint32{info.ID, wid})
+			return true
+		},
 	}
 	return f
 }
@@ -227,6 +230,10 @@ func TestSlBridgeAnswersVDisplay(t *testing.T) {
 	if m := <-out; m["t"] != "vdisplay" || m["id"] != "s1" || m["displayId"] != uint32(7) {
 		t.Fatalf("reply: %v", m)
 	}
+	b.in([]byte(`{"t":"vdwindow","id":"s1","window":42}`))
+	if m := <-out; m["t"] != "vdwindow" || m["id"] != "s1" || m["window"] != uint32(42) || m["moved"] != true {
+		t.Fatalf("vdwindow reply: %v", m)
+	}
 	b.in(nil) // the socket went
 	b.vdDo(func() { out <- nil })
 	<-out
@@ -311,21 +318,29 @@ func TestSlVDQuickShapesFillOnlyTheNewest(t *testing.T) {
 // chose it, and only that phone's, only while it has one.
 func TestSlVDWindowGoesOntoTheAskersDisplay(t *testing.T) {
 	f := newFakeVD()
-	f.m.window("s1", 42)
+	if f.m.window("s1", 42) {
+		t.Fatal("reported moved with no display")
+	}
 	if len(f.onto) != 0 {
 		t.Fatalf("moved a window with no display: %v", f.onto)
 	}
 	f.m.request("s1", 393, 852)
-	f.m.window("s2", 42)
+	if f.m.window("s2", 42) {
+		t.Fatal("reported moved for another session")
+	}
 	if len(f.onto) != 0 {
 		t.Fatalf("another session moved a window onto s1's display: %v", f.onto)
 	}
-	f.m.window("s1", 42)
+	if !f.m.window("s1", 42) {
+		t.Fatal("expected moved=true for owning session")
+	}
 	if len(f.onto) != 1 || f.onto[0] != [2]uint32{7, 42} {
 		t.Fatalf("onto: %v, want window 42 onto display 7", f.onto)
 	}
 	f.m.request("s1", 0, 0)
-	f.m.window("s1", 43)
+	if f.m.window("s1", 43) {
+		t.Fatal("reported moved after display went")
+	}
 	if len(f.onto) != 1 {
 		t.Fatalf("moved a window after the display went: %v", f.onto)
 	}

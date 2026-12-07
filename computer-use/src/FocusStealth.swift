@@ -99,6 +99,32 @@ func restoreFrontProcess(pid: pid_t) -> Bool {
     return err == 0
 }
 
+private typealias SLPSSetFrontProcessWithOptionsFn =
+    @convention(c) (UnsafeMutableRawPointer, CGWindowID, UInt32) -> Int32
+
+private let cachedSLPSSetFrontProcess: SLPSSetFrontProcessWithOptionsFn? = {
+    guard
+        let sl = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+        let sym = dlsym(sl, "_SLPSSetFrontProcessWithOptions")
+    else { return nil }
+    return unsafeBitCast(sym, to: SLPSSetFrontProcessWithOptionsFn.self)
+}()
+
+/// Ask SkyLight to make `pid`'s `windowId` the front user-generated window
+/// (`kCPSUserGenerated = 0x200`). Handles cases where Carbon
+/// `SetFrontProcessWithOptions` leaves a window occluded (already frontmost
+/// on another Space/display, or background cooperative activation on macOS 14+).
+@discardableResult
+func focusFrontProcessWindow(pid: pid_t, windowId: CGWindowID) -> Bool {
+    guard let fn = cachedSLPSSetFrontProcess else { return false }
+    var psn = PSN(highLongOfPSN: 0, lowLongOfPSN: 0)
+    guard _GetProcessForPID(pid, &psn) == 0 else { return false }
+    let kCPSUserGenerated: UInt32 = 0x200
+    return withUnsafeMutablePointer(to: &psn) { ptr in
+        fn(UnsafeMutableRawPointer(ptr), windowId, kCPSUserGenerated) == 0
+    }
+}
+
 /// Watch `NSWorkspace.didActivateApplicationNotification` while active.
 /// If ANY process other than `preservePid` becomes frontmost, snap back
 /// to `preservePid` immediately — no delay, no polling.

@@ -206,7 +206,12 @@ func (b *slBridge) in(raw json.RawMessage) {
 	case "vdwindow":
 		if b.vd != nil && m.Window > 0 && m.Window < 1<<32 {
 			id, wid := m.ID, uint32(m.Window)
-			b.vdDo(func() { b.vd.window(id, wid) })
+			b.vdDo(func() {
+				go func() {
+					moved := b.vd.window(id, wid)
+					b.send(map[string]any{"t": "vdwindow", "id": id, "window": wid, "moved": moved})
+				}()
+			})
 		}
 		return
 	case "create":
