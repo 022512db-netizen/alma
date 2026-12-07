@@ -987,6 +987,9 @@ private struct AgentChatView: View {
     @State private var markedRow: String?
     @State private var citeMark: CiteMark?
     @State private var flashedRow: String?
+    @State private var impactToken = 0
+    /// New non-user transcript items that arrived while the reader is scrolled up.
+    @State private var unseenBelow = 0
     /// The find bar (AgentFind.swift): open, what it looks for, the
     /// matches in the loaded chat and the current one.
     @State private var finding = false
@@ -1859,10 +1862,13 @@ private struct AgentChatView: View {
                     withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
-            .onChange(of: model.appendCount) { _, _ in
+            .onChange(of: model.appendCount) { oldCount, newCount in
                 #if DEBUG
                 DevPerf.appends += 1
                 #endif
+                if !following, newCount > oldCount, model.items.last?.kind != .user {
+                    unseenBelow += newCount - oldCount
+                }
                 settleLongRun()
                 // The scroll anchor keeps the end in view while following
                 // (iOS 18+); pinning as well made the two fight. Before
@@ -1872,7 +1878,13 @@ private struct AgentChatView: View {
             }
             // Back to the end: the anchor there takes over.
             .onChange(of: following) { _, now in
-                if now { prependHold.end() }
+                if now {
+                    prependHold.end()
+                    unseenBelow = 0
+                }
+            }
+            .onChange(of: pane.id) { _, _ in
+                unseenBelow = 0
             }
             .onChange(of: following, initial: true) { _, now in model.readerAtEnd = now }
             // The history started over: what was held is gone.
@@ -1920,21 +1932,35 @@ private struct AgentChatView: View {
     private static let endArrowSize: CGFloat = 38
 
     private var endArrow: some View {
-        Button {
+        let count = unseenBelow
+        let working = pane.agentStatus == .working
+        let pill = count > 0 || working
+        return Button {
             Haptics.selection()
+            unseenBelow = 0
             endTaps += 1
         } label: {
-            Image(systemName: "arrow.down")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.Text.primary)
-                .frame(width: Self.endArrowSize, height: Self.endArrowSize)
-                // Interactive glass would take the tap.
-                .floatingChrome(Circle(), interactive: false)
-                .contentShape(Circle())
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.down")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
+                if count > 0 {
+                    Text(count > 99 ? "99+" : "\(count)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Theme.Text.primary)
+                } else if working {
+                    BreathingDot(color: Theme.Text.primary.opacity(0.65), size: 5, breathing: true)
+                }
+            }
+            .padding(.horizontal, pill ? 11 : 0)
+            .frame(minWidth: Self.endArrowSize, minHeight: Self.endArrowSize)
+            // Interactive glass would take the tap.
+            .floatingChrome(Capsule(), interactive: false)
+            .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
         .transition(.scale(scale: 0.92).combined(with: .opacity))
-        .accessibilityLabel("Scroll to bottom")
+        .accessibilityLabel(count > 0 ? String(localized: "Jump to \(count) new") : (working ? String(localized: "Follow live reply") : String(localized: "Scroll to bottom")))
         .accessibilityIdentifier("agent-end-arrow")
     }
 
@@ -1974,6 +2000,8 @@ private struct AgentChatView: View {
             // once more, where they really are.
             try? await Task.sleep(for: .milliseconds(350))
             withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .top) }
+            flashedRow = id
+            impactToken += 1
         }
     }
 
@@ -2030,7 +2058,11 @@ private struct AgentChatView: View {
             .sendRippleRow()
             .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
             .environment(\.agentFindMark, findMark(group.id))
-            .background { ReplyFlash(on: flashedRow == group.id).padding(.horizontal, -10) }
+            .background {
+                if flashedRow == group.id {
+                    ImpactFrame(token: impactToken, cornerRadius: 16).padding(.horizontal, -10)
+                }
+            }
     }
 
     /// A cite card's jump, as in Alma's own chats: up to the source, then
@@ -2058,6 +2090,7 @@ private struct AgentChatView: View {
                 }
             } else {
                 flashedRow = id
+                impactToken += 1
                 try? await Task.sleep(for: .milliseconds(1060))
                 if flashedRow == id { flashedRow = nil }
             }
@@ -2706,6 +2739,9 @@ private struct AgentPromptBanner: View {
     @State private var showScreen = false
     /// The choice just sent, ticked until the agent moves on.
     @State private var chosen: String?
+    /// Optimistic checkbox overrides while a toggle keystroke is in flight.
+    @State private var pendingChecks: [String: Bool] = [:]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Why the last answer didn't reach the Mac.
     @State private var failure: String?
     @State private var submitting = false
@@ -2840,7 +2876,8 @@ private struct AgentPromptBanner: View {
                             if !prompt.bare {
                                 Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
                             }
-                            if let checked = option.checked {
+                            if let serverChecked = option.checked {
+                                let checked = pendingChecks[option.number] ?? serverChecked
                                 Image(systemName: checked ? "checkmark.square.fill" : "square")
                                     .foregroundStyle(checked ? Theme.Text.primary : Theme.Text.tertiary)
                                     .contentTransition(.symbolEffect(.replace))
@@ -2882,7 +2919,10 @@ private struct AgentPromptBanner: View {
                     .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
                 if let submit = prompt.submit, prompt.cursor != nil {
-                    submitButton(submit.label, in: prompt, ready: prompt.options.contains { $0.checked == true })
+                    submitButton(submit.label, in: prompt, ready: prompt.options.contains { o in
+                        guard let sc = o.checked else { return false }
+                        return pendingChecks[o.number] ?? sc
+                    })
                 }
             }
             // The keys line under the choices, as the screen has it.
@@ -3020,21 +3060,41 @@ private struct AgentPromptBanner: View {
                 editing = option.number
             }
             draftFocused = true
-        } else if option.checked != nil {
-            // A box toggles and the question stays: read it again.
+        } else if let serverChecked = option.checked {
+            // A box toggles optimistically and rolls back if the Mac can't be reached.
+            let prevOverride = pendingChecks[option.number]
+            let current = prevOverride ?? serverChecked
+            pendingChecks[option.number] = !current
+            Haptics.impact(.light)
             Task {
-                guard let now = await confirm(seen) else { return }
-                let i = Self.index(index, of: seen, in: now)
-                try? await press(now.options[i].number, row: now.row(ofOption: i), in: now)
-                try? await Task.sleep(for: .milliseconds(300))
-                await reread()
+                var reason: String?
+                guard let now = await confirm(seen, failed: { reason = $0 }) else {
+                    pendingChecks[option.number] = prevOverride
+                    if let reason { failure = reason }
+                    return
+                }
+                do {
+                    let i = Self.index(index, of: seen, in: now)
+                    try await press(now.options[i].number, row: now.row(ofOption: i), in: now)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    await reread()
+                    pendingChecks.removeValue(forKey: option.number)
+                } catch {
+                    pendingChecks[option.number] = prevOverride
+                    Haptics.notify(.error)
+                    failure = error.localizedDescription
+                }
             }
         } else {
-            // Gone at once, as the agent moves on; a press that doesn't
-            // reach the Mac brings the question back and says so.
+            guard chosen == nil else { return }
+            // Crisp 45ms hitstop so the thumb/eye registers the chosen option
+            // before the banner leaves; a failed press brings it back.
             withAnimation(Motion.bouncy) { chosen = option.number }
-            onAnswer(seen)
+            Haptics.impact(.light)
+            let rm = reduceMotion
             Task {
+                await Hitstop.commit(reduceMotion: rm)
+                onAnswer(seen)
                 var reason: String?
                 guard let now = await confirm(seen, failed: { reason = $0 }) else { return onNotSent(reason) }
                 do {
@@ -3048,6 +3108,14 @@ private struct AgentPromptBanner: View {
                     for ms in [300, 700, 1500] {
                         try? await Task.sleep(for: .milliseconds(ms))
                         await reread()
+                    }
+                    // Liveness: if the exact same question stayed on screen after
+                    // all re-reads (dropped keystroke), restore the banner so user can retry.
+                    if let still = try? await read() {
+                        let stillParsed = PendingPrompt.parse(ANSIText.strip(still))
+                        if let stillParsed, stillParsed.isSameQuestion(as: seen) {
+                            onNotSent(nil)
+                        }
                     }
                 } catch {
                     Haptics.notify(.error)
@@ -3235,7 +3303,10 @@ private struct AgentPromptBanner: View {
         guard next != parsed else { return }
         withAnimation(Motion.snappy) {
             // Another question (the next of a few): nothing on it is chosen yet.
-            if let old = parsed, let next, !next.isSameQuestion(as: old) { chosen = nil }
+            if let old = parsed, let next, !next.isSameQuestion(as: old) {
+                chosen = nil
+                pendingChecks.removeAll()
+            }
             parsed = next
         }
     }
@@ -3249,18 +3320,31 @@ private struct AgentPromptBanner: View {
 /// kept across launches; attachments (already on the computer, or still
 /// going up) last while the app runs.
 @MainActor
-private enum AgentComposerDrafts {
+enum AgentComposerDrafts {
     /// Per paired computer (MacScope): herdr's pane ids are each computer's own.
     private static let base = "agent.composer.drafts"
     private static var kept: [String: (text: String, attachments: [AgentComposer.Attachment])] = [:]
 
-    static func load(_ pane: String, mac: String?) -> (text: String, attachments: [AgentComposer.Attachment]) {
+    /// Fast check for information scent in AgentsHomeView tab rows.
+    static func hasDraft(forScopedPane scopedID: String) -> Bool {
+        let (scope, local) = HerdrScope.split(scopedID)
+        let mac = scope ?? MacScope.current
+        if let draft = kept[MacScope.key(local, mac)] {
+            return !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty
+        }
+        guard let text = (UserDefaults.standard.dictionary(forKey: MacScope.key(base, mac)) as? [String: String])?[local] else {
+            return false
+        }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    fileprivate static func load(_ pane: String, mac: String?) -> (text: String, attachments: [AgentComposer.Attachment]) {
         if let draft = kept[MacScope.key(pane, mac)] { return draft }
         let text = (UserDefaults.standard.dictionary(forKey: MacScope.key(base, mac)) as? [String: String])?[pane] ?? ""
         return (text, [])
     }
 
-    static func save(_ pane: String, text: String, attachments: [AgentComposer.Attachment], mac: String?) {
+    fileprivate static func save(_ pane: String, text: String, attachments: [AgentComposer.Attachment], mac: String?) {
         kept[MacScope.key(pane, mac)] = text.isEmpty && attachments.isEmpty ? nil : (text, attachments)
         saveText(pane, text, mac: mac)
     }
@@ -3279,7 +3363,7 @@ private enum AgentComposerDrafts {
     }
 
     /// An upload that ends after the composer has gone lands in the kept draft.
-    static func patch(_ pane: String, mac: String?, _ change: (inout [AgentComposer.Attachment]) -> Void) {
+    fileprivate static func patch(_ pane: String, mac: String?, _ change: (inout [AgentComposer.Attachment]) -> Void) {
         let k = MacScope.key(pane, mac)
         guard var draft = kept[k] else { return }
         change(&draft.attachments)

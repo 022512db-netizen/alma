@@ -92,4 +92,9 @@ final class UXPrinciplesTests: XCTestCase {
         let empty = ASRModel(id: "empty", title: "Empty", repo: "test/empty", folder: "Empty", files: [])
         XCTAssertFalse(empty.isInstalled, "model with zero files must not be vacuously installed")
     }
+
+    func testLiveTranslateBlankTextNotVacuouslyTranslated() {
+        XCTAssertFalse(LiveChunks.worthTranslating(""))
+        XCTAssertFalse(LiveChunks.worthTranslating("   \n\t\n  "))
+    }
 }

@@ -74,4 +74,9 @@ class UXPrinciplesTest {
         val empty = ASRModel(id = "empty", title = "Empty", repo = "test/empty", folder = "Empty", files = emptyList())
         assertFalse("model with zero files must not be vacuously installed", empty.isInstalled)
     }
+
+    @Test fun liveTranslateBlankTextNotVacuouslyTranslated() {
+        assertFalse(LiveChunks.worthTranslating(""))
+        assertFalse(LiveChunks.worthTranslating("   \n\t\n  "))
+    }
 }

@@ -169,6 +169,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
     val itemOrder = remember { ArrayList<Any>() }
     /** What the chats' own words matched: pane → the words around it. */
     var contentHits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    /** True while remote content search is debouncing or in flight so empty local
+     *  hits show Searching… instead of vacuously claiming "No matching chats". */
+    var contentSearching by remember { mutableStateOf(false) }
     val folds = rememberSectionFolds()
     fun groupByWorkspace(on: Boolean) {
         byWorkspace = on
@@ -423,10 +426,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val q = query.trim()
         if (q.length < 2 || agents == null) {
             contentHits = emptyMap()
+            contentSearching = false
             return@LaunchedEffect
         }
-        kotlinx.coroutines.delay(300)
-        contentHits = agents.searchChats(q)
+        contentSearching = true
+        try {
+            kotlinx.coroutines.delay(300)
+            contentHits = agents.searchChats(q)
+        } finally {
+            contentSearching = false
+        }
     }
     /** A search's rows: the chat, the route it opens, the words that matched. */
     val results: List<Triple<HerdrTab, String, String?>> = if (!searching) emptyList() else {
@@ -806,7 +815,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         },
         overlay = {
             if (agents?.connected != true && snapshot.workspaces.isEmpty()) {
-                Spinner()
+                AgentsConnectingOverlay { agents?.kick() }
             } else if (snapshot.workspaces.isEmpty() && agents?.herdrOnline == true) {
                 ContentUnavailable("No workspaces", "square.stack.3d.up.slash", "Open a folder on your computer to start an agent in it.") {
                     ProminentButton(radius = 50.dp, height = 44.dp, onClick = { creatingWorkspace = true }) {
@@ -814,7 +823,14 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     }
                 }
             } else if (searching && results.isEmpty()) {
-                ContentUnavailable("No matching chats", "magnifyingglass", "Try another search.")
+                if (contentSearching) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spinner()
+                        T(L10n.tr("Searching…"), IosFont.subheadline, Theme.Text.secondary)
+                    }
+                } else {
+                    ContentUnavailable("No matching chats", "magnifyingglass", "Try another search.")
+                }
             }
             scrubGrid?.let { grid ->
                 AgentScrubber(grid) { tab, _, column -> land(tab, column) }
@@ -1449,6 +1465,9 @@ internal fun RowScope.TabRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary, contentDescription = "Muted")
+                    if (panes.any { AgentComposerDrafts.hasDraft(it.id, activePairingId = null) }) {
+                        Sym("pencil", IosFont.caption2, Theme.Text.tertiary, contentDescription = L10n.tr("Unsent draft"))
+                    }
                     AnimatedVisibility(lead?.sleeping == true, enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f), exit = fadeOut(Motion.snappy())) {
                         SleepLeaf()
                     }
@@ -2745,5 +2764,45 @@ private fun Modifier.offlineGrey(): Modifier = drawWithContent {
         c.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), offlinePaint)
         drawContent()
         c.restore()
+    }
+}
+
+/** Quiet connecting overlay that escalates past 10s with elapsed seconds and a
+ *  Retry capsule instead of spinning indefinitely on a stalled link. */
+@Composable
+private fun AgentsConnectingOverlay(onRetry: () -> Unit) {
+    var resetToken by remember { mutableIntStateOf(0) }
+    var elapsed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(resetToken) {
+        elapsed = 0
+        val startMs = android.os.SystemClock.elapsedRealtime()
+        while (true) {
+            kotlinx.coroutines.delay(1_000)
+            elapsed = ((android.os.SystemClock.elapsedRealtime() - startMs) / 1_000L).toInt().coerceAtLeast(0)
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spinner()
+        if (elapsed >= 10) {
+            T(
+                L10n.tr("Connecting · ${elapsed}s"),
+                IosFont.caption.copy(fontFeatureSettings = "tnum"),
+                Theme.Text.secondary,
+            )
+            Box(
+                Modifier
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Theme.Text.primary.copy(alpha = 0.06f))
+                    .border(0.5.dp, Theme.Text.primary.copy(alpha = 0.14f), androidx.compose.foundation.shape.CircleShape)
+                    .pressable {
+                        Haptics.selection()
+                        resetToken += 1
+                        onRetry()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                T(L10n.tr("Retry"), IosFont.caption.semibold, Theme.Text.primary)
+            }
+        }
     }
 }

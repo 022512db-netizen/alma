@@ -6292,6 +6292,7 @@
             "title": "Past chats",
             "menu": "Past chats…",
             "empty": "No past chats",
+            "emptyWorkspace": "No past chats in this workspace",
             "reopen": "Reopen",
             "forget": "Remove from list",
             "failed": "Couldn't archive it: {{error}}",
@@ -6395,6 +6396,7 @@
         },
         "empty": {
             "connecting": "Connecting…",
+            "connectingElapsed": "Connecting · {{seconds}}s",
             "unreachable": "Can't reach {{name}}",
             "tooOld": "Update Alma on that computer to use its agents here.",
             "offline": "herdr isn't running",
@@ -6607,6 +6609,9 @@
             "hint": "Draw on the image where you mean, then say what each spot is about",
             "add": "Add to message",
             "loadFailed": "Couldn't load the image."
+        },
+        "stop": {
+            "failed": "Couldn’t stop it: {{error}}"
         },
         "delete": {
             "title": "Delete {{name}}?",

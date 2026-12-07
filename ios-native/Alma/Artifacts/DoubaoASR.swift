@@ -137,21 +137,36 @@ final class DoubaoPipe: DictationPipe, @unchecked Sendable {
 
     func finish() async -> String? {
         mic.stop()
-        let tail = lock.withLock {
+        let (tail, alreadyStopped) = lock.withLock { () -> (Data, Bool) in
             finishing = true
             defer { pending = Data() }
-            return pending
+            return (pending, stopped)
         }
-        guard let socket, receiver != nil else { return nil }
-        return await withCheckedContinuation { c in
-            lock.withLock { settled = c }
-            // The last packet carries the "last" flag; the server then
-            // sends the settled transcript and closes.
-            socket.send(.data(Self.frame(type: 0b0010, flags: 0b0010, serialization: 0, payload: tail))) { _ in }
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(4))
-                self?.resumeSettled(self?.currentTranscript)
+        guard !alreadyStopped, let socket, receiver != nil else { return currentTranscript }
+        // Strong local box guarantees the CheckedContinuation resumes exactly once
+        // even on Task cancellation, concurrent stop(), or deallocation before timeout.
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                let early: Bool = lock.withLock {
+                    if stopped || Task.isCancelled { return true }
+                    settled?.resume(returning: nil)
+                    settled = c
+                    return false
+                }
+                if early {
+                    c.resume(returning: currentTranscript)
+                    return
+                }
+                // The last packet carries the "last" flag; the server then
+                // sends the settled transcript and closes.
+                socket.send(.data(Self.frame(type: 0b0010, flags: 0b0010, serialization: 0, payload: tail))) { _ in }
+                Task {
+                    try? await Task.sleep(for: .seconds(4))
+                    self.resumeSettled(self.currentTranscript)
+                }
             }
+        } onCancel: {
+            self.resumeSettled(self.currentTranscript)
         }
     }
 

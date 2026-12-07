@@ -195,7 +195,9 @@ type hdsState struct {
 	newWsDirsOpen          bool
 	folders                hdsFolders // hds_folders.go
 	browse                 hdsBrowse  // hds_folder_browse.go
-	arch                   hdsArchive // hds_archive.go
+	arch                   hdsArchive          // hds_archive.go
+	connSince              map[string]time.Time // per hostID: when connecting placeholder began (graceful degradation)
+	deleting               map[string]bool      // paneIDs whose DeletePane RPC is in flight (perceived latency)
 
 	// The page.
 	followed string

@@ -34,31 +34,37 @@ func hdcTurnSeen(ps *hdcPaneSt, id string, el ui.Element) {
 // on screen, in order; room is the space kept above the message. ok is
 // false when there is nowhere to go; end, that the step is to the end.
 func hdcTurnTarget(ys []float32, top, y, room float32, d int) (to float32, end, ok bool) {
+	to, _, end, ok = hdcTurnTargetIdx(ys, top, y, room, d)
+	return to, end, ok
+}
+
+func hdcTurnTargetIdx(ys []float32, top, y, room float32, d int) (to float32, idx int, end, ok bool) {
 	const slack = 4
 	if d < 0 {
 		for i := len(ys) - 1; i >= 0; i-- {
 			if t := y + ys[i] - top - room; t < y-slack {
-				return max(0, t), false, true
+				return max(0, t), i, false, true
 			}
 		}
 		if y > slack {
-			return 0, false, true
+			return 0, -1, false, true
 		}
-		return 0, false, false
+		return 0, -1, false, false
 	}
-	for _, v := range ys {
+	for i, v := range ys {
 		if t := y + v - top - room; t > y+slack {
-			return t, false, true
+			return t, i, false, true
 		}
 	}
-	return 0, true, true
+	return 0, -1, true, true
 }
 
 // hdcTurnKeys takes ⌘⌥↑ / ⌘⌥↓ for the chat, with the turns seen in the
 // last frame; it starts this frame's list.
 func (a *App) hdcTurnKeys(c *ui.Context, ps *hdcPaneSt) {
-	ys := make([]float32, 0, len(ps.turnIDs))
-	for _, id := range ps.turnIDs {
+	ids := append([]string(nil), ps.turnIDs...)
+	ys := make([]float32, 0, len(ids))
+	for _, id := range ids {
 		ys = append(ys, ps.turnY[id])
 	}
 	ps.turnIDs = ps.turnIDs[:0]
@@ -75,7 +81,7 @@ func (a *App) hdcTurnKeys(c *ui.Context, ps *hdcPaneSt) {
 		return
 	}
 	sc := &ps.scroll
-	to, end, ok := hdcTurnTarget(ys, sc.Bounds(c).Y, min(sc.Y, sc.MaxY), 13+a.hdcFindRoom(ps), d)
+	to, idx, end, ok := hdcTurnTargetIdx(ys, sc.Bounds(c).Y, min(sc.Y, sc.MaxY), 13+a.hdcFindRoom(ps), d)
 	if !ok {
 		return
 	}
@@ -86,5 +92,8 @@ func (a *App) hdcTurnKeys(c *ui.Context, ps *hdcPaneSt) {
 		return
 	}
 	ps.following = false
+	if idx >= 0 && idx < len(ids) {
+		ps.jumpFlashID, ps.jumpFlashAt = ids[idx], time.Now()
+	}
 	sc.ScrollTo(0, to, anim)
 }

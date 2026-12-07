@@ -96,8 +96,29 @@ func (s *hdcState) draft(key string) *hdcDraft {
 			d.text, d.saved = text, text
 		}
 		s.drafts[key] = d
+		if s.draftProbe != nil {
+			delete(s.draftProbe, key)
+		}
 	}
 	return d
+}
+
+// hasDraft reports whether key ("hostID:paneID") currently holds an unsent
+// Herdr composer draft without hitting prefs on every sidebar frame.
+func (s *hdcState) hasDraft(key string) bool {
+	if d := s.drafts[key]; d != nil {
+		return strings.TrimSpace(d.text) != "" || len(d.atts) > 0 || d.quote != nil
+	}
+	if s.draftProbe == nil {
+		s.draftProbe = map[string]bool{}
+	}
+	if has, ok := s.draftProbe[key]; ok {
+		return has
+	}
+	var text string
+	has := artPrefGet(hdcDraftKey(key), &text) && strings.TrimSpace(text) != ""
+	s.draftProbe[key] = has
+	return has
 }
 
 // hdcFile is a file to attach: read from disk, or pasted.
@@ -296,7 +317,17 @@ func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func
 		if interrupt {
 			// The Stop button's Esc, and a moment for the turn to end.
 			_ = b.SendKeys(ctx, pane, "esc")
-			time.Sleep(300 * time.Millisecond)
+			if !hdcSleep(ctx, 300*time.Millisecond) {
+				err := ctx.Err()
+				cancel()
+				a.update(func() {
+					if pending != "" {
+						store.Unsend(pending)
+					}
+					done(err)
+				})
+				return
+			}
 		}
 		err := b.Prompt(ctx, pane, message)
 		cancel()

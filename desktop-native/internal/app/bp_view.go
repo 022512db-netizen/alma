@@ -311,6 +311,13 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 				envItems()
 				return
 			}
+			px, py, ptrOK := panel.PointerPosition()
+			if ptrOK {
+				pb := panel.Bounds()
+				px += pb.X
+				py += pb.Y
+			}
+			now := c.Now()
 			pinLabel, pinIcon := i18n.T("artifactsUi.pinTab", "Pin tab"), bpIPin
 			if t.pinned {
 				pinLabel, pinIcon = i18n.T("artifactsUi.unpinTab", "Unpin tab"), bpIPinOff
@@ -329,6 +336,7 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 			}).Margin(0)
 			if sub.Hovered() || sub.Clicked() {
 				m.sub = true
+				m.coyote.noteTrigger("env", px, py, ptrOK)
 			}
 			if m.sub {
 				sub.Background(p.Muted)
@@ -340,8 +348,15 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 				a.bpClose(w, t.id)
 				b.menu = nil
 			}
-			if pin.Hovered() || cl.Hovered() {
-				m.sub = false
+			if (pin.Hovered() || cl.Hovered()) && m.sub {
+				// Coyote time: hold the open submenu while the pointer glides
+				// diagonally through the safe triangle toward it.
+				if m.coyote.shouldHold(now, px, py, ptrOK) {
+					c.After(subCoyoteGrace)
+				} else {
+					m.sub = false
+					m.coyote.reset()
+				}
 			}
 		})
 		var subPanel ui.Element
@@ -356,6 +371,14 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 			}
 			a.bzSubMotion(subPanel, subOpen, left)
 			subPanel.Absolute().Left(sx).Top(subAnchor.Y - 3.25).Children(envItems)
+			if sb := subPanel.Bounds(); sb.W > 0 {
+				m.coyote.subRect = sb
+			}
+			if subPanel.Hovered() {
+				m.coyote.pendingDrop = false
+			}
+		} else {
+			m.coyote.reset()
 		}
 		if open && panel.OverlayShortcut(0, ui.KeyEscape) {
 			b.menu = nil

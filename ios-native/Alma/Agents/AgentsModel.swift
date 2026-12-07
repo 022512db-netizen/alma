@@ -134,6 +134,15 @@ final class AgentsModel {
     /// of reading the saved page from disk and laying the whole transcript
     /// out again when the computer answers.
     @ObservationIgnored private var chats: [String: AgentChatModel] = [:]
+    /// Monotonic linearizability sequence counters per ancillary endpoint so
+    /// slower stale GETs cannot overwrite newer answers or resurrect optimistic edits.
+    @ObservationIgnored private var prsSeq = 0
+    @ObservationIgnored private var ongoingSeq = 0
+    @ObservationIgnored private var swarmsSeq = 0
+    @ObservationIgnored private var mutesSeq = 0
+    @ObservationIgnored private var agentsSeq = 0
+    @ObservationIgnored private var pinsSeq = 0
+    @ObservationIgnored private var archiveSeq = 0
 
     func chatModel(for paneID: String) -> AgentChatModel {
         if let model = chats[paneID] { return model }
@@ -855,7 +864,10 @@ final class AgentsModel {
     }
 
     private func loadPRs() async {
+        prsSeq += 1
+        let seq = prsSeq
         guard let r = try? await backend.get("/api/herdr/prs") else { return }
+        guard seq == prsSeq else { return }
         guard r.isOK, let map = r.json?["prs"]?.object else {
             // An older Alma answers with its web app, or 404.
             if r.status == 404 || (r.isOK && r.json?["prs"] == nil) { prsSupported = false }
@@ -959,8 +971,11 @@ final class AgentsModel {
     /// Every chat's, or one pane's (a chat just opened, an action just sent).
     func loadOngoing(pane: String? = nil) async {
         guard ongoingSupported else { return }
+        ongoingSeq += 1
+        let seq = ongoingSeq
         let path = pane.map { "/api/herdr/ongoing?pane=\($0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0)" } ?? "/api/herdr/ongoing"
         guard let r = try? await backend.get(path) else { return }
+        guard seq == ongoingSeq else { return }
         guard r.isOK, let map = r.json?["ongoing"]?.object else {
             if r.status == 404 || (r.isOK && r.json?["ongoing"] == nil) {
                 ongoingSupported = false
@@ -1028,7 +1043,10 @@ final class AgentsModel {
     }
 
     private func loadSwarms() async {
+        swarmsSeq += 1
+        let seq = swarmsSeq
         guard let r = try? await backend.get("/api/herdr/swarms") else { return }
+        guard seq == swarmsSeq else { return }
         guard r.isOK, let list = r.json?["swarms"]?.array else {
             // An older Alma answers with its web app, or 404.
             if r.status == 404 || (r.isOK && r.json?["swarms"] == nil) { swarmsSupported = false }
@@ -1056,7 +1074,10 @@ final class AgentsModel {
     }
 
     private func loadMutes() async {
+        mutesSeq += 1
+        let seq = mutesSeq
         guard let r = try? await backend.get("/api/herdr/mutes"), r.isOK else { return }
+        guard seq == mutesSeq else { return }
         takeMutes(r.json)
     }
 
@@ -1088,15 +1109,21 @@ final class AgentsModel {
     /// Reads the installed agents again, for a menu about to show, so one
     /// installed since shows without reconnecting.
     func loadAgents() async {
-        guard available == true,
-              let r = try? await backend.get("/api/herdr/agents"), r.isOK,
+        guard available == true else { return }
+        agentsSeq += 1
+        let seq = agentsSeq
+        guard let r = try? await backend.get("/api/herdr/agents"), r.isOK,
+              seq == agentsSeq,
               let list = r.json?["installed"]?.array else { return }
         let kinds = Set(list.compactMap(\.string))
         installed = kinds.isEmpty ? nil : kinds
     }
 
     private func loadPins() async {
+        pinsSeq += 1
+        let seq = pinsSeq
         guard let r = try? await backend.get("/api/herdr/pins"), r.isOK else { return }
+        guard seq == pinsSeq else { return }
         takePins(r.json)
     }
 
@@ -1111,13 +1138,15 @@ final class AgentsModel {
     /// Pins a tab last or unpins it. The list changes here at once; if the
     /// Mac refuses, it is read again.
     func setPinned(_ tabID: String, _ on: Bool) async throws {
+        let prev = pinned
         var next = (pinned ?? []).filter { $0 != tabID }
         if on {
             if pinned?.contains(tabID) == true { return }
             next.append(tabID)
         }
+        pinsSeq += 1
         pinned = next
-        try await putPins(["tab": .string(tabID), "pinned": .bool(on)])
+        try await putPins(["tab": .string(tabID), "pinned": .bool(on)], rollback: prev)
     }
 
     /// Notes a chat that moved into Herdr Core and moves its pin and mutes
@@ -1144,15 +1173,19 @@ final class AgentsModel {
     /// Replaces the whole list: pins of tabs that are gone left out, or the
     /// pins the phone kept itself before the Mac kept them.
     func setPins(_ tabs: [String]) async throws {
+        let prev = pinned
+        pinsSeq += 1
         pinned = tabs
-        try await putPins(["tabs": .array(tabs.map(JSONValue.string))])
+        try await putPins(["tabs": .array(tabs.map(JSONValue.string))], rollback: prev)
     }
 
-    private func putPins(_ body: JSONValue) async throws {
+    private func putPins(_ body: JSONValue, rollback prev: [String]?) async throws {
         do {
             let r = try await backend.put("/api/herdr/pins", json: body)
             guard r.isOK, takePins(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         } catch {
+            // Immediate exact rollback so offline failures never keep unpersisted pins.
+            pinned = prev
             await loadPins()
             throw error
         }
@@ -1162,7 +1195,10 @@ final class AgentsModel {
 
     /// Reads the archived chats.
     func loadArchive() async {
+        archiveSeq += 1
+        let seq = archiveSeq
         guard let r = try? await backend.get("/api/herdr/archive"), r.isOK,
+              seq == archiveSeq,
               let list = HerdrArchive(r.json) else { return }
         archive = list
         archivedCount = list.chats.count
@@ -1180,6 +1216,7 @@ final class AgentsModel {
     func reopen(_ chat: HerdrArchivedChat) async throws -> String? {
         let r = try await backend.post("/api/herdr/archive/reopen", json: ["id": .string(chat.id)])
         try Self.archiveError(r)
+        archiveSeq += 1
         dropArchived(chat.id)
         guard let paneID = r.json?["pane_id"]?.string else { return nil }
         for _ in 0..<60 where snapshot.pane(paneID) == nil {
@@ -1189,14 +1226,20 @@ final class AgentsModel {
     }
 
     /// Forgets an archived chat; its session stays on the Mac.
-    /// It leaves the list at once; a refusal reads the list again.
+    /// It leaves the list at once; an error restores the prior snapshot right
+    /// away (so offline failures don't drop it silently) before refreshing.
     func forget(_ chat: HerdrArchivedChat) async throws {
+        let prevArchive = archive
+        let prevCount = archivedCount
+        archiveSeq += 1
         dropArchived(chat.id)
         let id = chat.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? chat.id
         do {
             let r = try await backend.delete("/api/herdr/archive/\(id)")
             guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         } catch {
+            archive = prevArchive
+            archivedCount = prevCount
             await loadArchive()
             throw error
         }

@@ -45,7 +45,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import me.yetone.alma.design.impactFrame
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
@@ -1314,6 +1318,20 @@ private fun AgentTranscript(
     var citeMark by remember { mutableStateOf<Cite?>(null) }
     var markOn by remember { mutableStateOf(false) }
     var flashedRow by remember { mutableStateOf<String?>(null) }
+    var impactToken by remember { mutableIntStateOf(0) }
+    var unseenBelow by remember(model.paneID) { mutableIntStateOf(0) }
+    var lastSeenItemId by remember(model.paneID) { mutableStateOf<String?>(null) }
+    LaunchedEffect(model.items.size, model.items.lastOrNull()?.id) {
+        val last = model.items.lastOrNull()
+        val prevId = lastSeenItemId
+        lastSeenItemId = last?.id
+        if (prevId != null && last != null && last.id != prevId && !atBottom && last.kind != HerdrChatItem.Kind.User) {
+            unseenBelow += 1
+        }
+    }
+    LaunchedEffect(atBottom) {
+        if (atBottom) unseenBelow = 0
+    }
     val markLevel by animateFloatAsState(
         if (markOn) 1f else 0f,
         tween(if (markOn) 160 else 280, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
@@ -1348,6 +1366,7 @@ private fun AgentTranscript(
             markedRow = null
         } else {
             flashedRow = id
+            impactToken += 1
             delay(1060)
             if (flashedRow == id) flashedRow = null
         }
@@ -1536,7 +1555,10 @@ private fun AgentTranscript(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CompositionLocalProvider(LocalTextMarker provides marker) {
-                        Box(Modifier.rowFlash(flashedRow != null && group.items.any { it.id == flashedRow })) { AgentChatGroupView(group, held = group.isSteps && group.id in held) }
+                        val hit = flashedRow != null && group.items.any { it.id == flashedRow }
+                        Box(Modifier.impactFrame(if (hit) impactToken else null, cornerRadius = 16.dp)) {
+                            AgentChatGroupView(group, held = group.isSteps && group.id in held)
+                        }
                     }
                     ends[group.id]?.let { AgentTurnFooter(it) }
                     RestartLine(restart, group)
@@ -1600,6 +1622,8 @@ private fun AgentTranscript(
             // Again, where it really is once the rows on the way measured.
             delay(350)
             if (!list.isScrollInProgress) list.scrollToItem(row)
+            flashedRow = id
+            impactToken += 1
         }
     }
 
@@ -1609,7 +1633,10 @@ private fun AgentTranscript(
     val away = !atBottom && model.items.isNotEmpty()
     SideEffect {
         endArrow.away = away
+        endArrow.unseenBelow = unseenBelow
+        endArrow.working = working
         endArrow.go = {
+            unseenBelow = 0
             following = true
             scrollToEnd()
         }
@@ -1621,7 +1648,7 @@ private fun AgentTranscript(
             enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
             exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
         ) {
-            EndArrowButton(Modifier.padding(16.dp)) { endArrow.go() }
+            EndArrowButton(endArrow.unseenBelow, endArrow.working, Modifier.padding(16.dp)) { endArrow.go() }
         }
     }
 }
@@ -1633,6 +1660,10 @@ private fun AgentTranscript(
 class AgentEndArrow {
     /** The transcript is away from its end: the arrow shows. */
     var away by mutableStateOf(false)
+    /** New non-user messages arrived while scrolled away from bottom. */
+    var unseenBelow by mutableIntStateOf(0)
+    /** Whether the agent is actively working below. */
+    var working by mutableStateOf(false)
     /** The chips are up and leave room at their end. */
     var chipRoom by mutableStateOf(false)
     /** The composer is folded away (finding). */
@@ -1643,17 +1674,41 @@ class AgentEndArrow {
 }
 
 @Composable
-private fun EndArrowButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.size(38.dp)
+private fun EndArrowButton(unseen: Int = 0, working: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val pill = unseen > 0 || working
+    val label = when {
+        unseen > 0 -> L10n.tr("Jump to $unseen new")
+        working -> L10n.tr("Follow live reply")
+        else -> L10n.tr("Scroll to bottom")
+    }
+    Row(
+        modifier
+            .defaultMinSize(minWidth = 38.dp, minHeight = 38.dp)
             .floatingChrome(CircleShape)
             .pressable {
                 Haptics.selection()
                 onClick()
             }
-            .semantics { contentDescription = "Scroll to bottom" },
-        contentAlignment = Alignment.Center,
-    ) { Sym("arrow.down", IosFont.body.semibold, Theme.Text.primary) }
+            .padding(horizontal = if (pill) 11.dp else 0.dp)
+            .semantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym("arrow.down", IosFont.body.semibold, Theme.Text.primary)
+        if (unseen > 0) {
+            T(
+                if (unseen > 99) "99+" else "$unseen",
+                IosFont.caption.semibold.copy(fontFeatureSettings = "tnum"),
+                Theme.Text.primary,
+            )
+        } else if (working) {
+            me.yetone.alma.design.BreathingDot(
+                color = Theme.Text.primary.copy(alpha = 0.65f),
+                size = 5.dp,
+                breathing = true,
+            )
+        }
+    }
 }
 
 /** Folded to no height and faded out ([visible] 0), still composed, so
@@ -2052,6 +2107,9 @@ internal fun AgentPromptBanner(
     var showScreen by remember { mutableStateOf(false) }
     /** The choice just sent, ticked until the agent moves on. */
     var chosen by remember { mutableStateOf<String?>(null) }
+    /** Optimistic checkbox overrides while a toggle keystroke is in flight. */
+    var pendingChecks by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    val reduceMotion = LocalReduceMotion.current || me.yetone.alma.design.plainEffects
     var submitting by remember { mutableStateOf(false) }
     /** Why the last answer didn't reach the computer. */
     var failure by remember { mutableStateOf<String?>(null) }
@@ -2084,7 +2142,10 @@ internal fun AgentPromptBanner(
         if (next == parsed) return
         // Another question (the next of a few): nothing on it is chosen yet.
         val old = parsed
-        if (old != null && next != null && !next.isSameQuestion(old)) chosen = null
+        if (old != null && next != null && !next.isSameQuestion(old)) {
+            chosen = null
+            pendingChecks = emptyMap()
+        }
         parsed = next
     }
 
@@ -2146,21 +2207,46 @@ internal fun AgentPromptBanner(
                 runCatching { draftFocus.requestFocus() }
             }
         } else if (option.checked != null) {
-            // A box toggles and the question stays: read it again.
+            // A box toggles optimistically and rolls back if the computer can't be reached.
+            val serverChecked = option.checked
+            val prevOverride = pendingChecks[option.number]
+            val current = prevOverride ?: serverChecked
+            pendingChecks = pendingChecks + (option.number to !current)
+            Haptics.impact(Haptics.Impact.Light)
+            fun restoreCheck() {
+                pendingChecks = if (prevOverride != null) pendingChecks + (option.number to prevOverride) else pendingChecks - option.number
+            }
             scope.launch {
-                val now = confirm(seen) ?: return@launch
-                val i = seen.indexIn(now, index)
-                runCatching { press(now.options[i].number, now.row(i), now) }
-                delay(300)
-                reread()
+                var reason: String? = null
+                val now = confirm(seen) { reason = it } ?: run {
+                    restoreCheck()
+                    if (reason != null) failure = reason
+                    return@launch
+                }
+                try {
+                    val i = seen.indexIn(now, index)
+                    press(now.options[i].number, now.row(i), now)
+                    delay(300)
+                    reread()
+                    pendingChecks = pendingChecks - option.number
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    restoreCheck()
+                    Haptics.notify(Haptics.Notify.Error)
+                    failure = e.message
+                }
             }
         } else {
-            // Gone at once, as the agent moves on; a press that doesn't
-            // reach the computer brings the question back and says so.
+            if (chosen != null) return
+            // Crisp 45ms hitstop so thumb/eye register the chosen option before
+            // the banner exits; a failed or dropped press restores it.
             chosen = option.number
-            onAnswer(seen)
+            Haptics.impact(Haptics.Impact.Light)
             // The banner leaves composition: the press must outlive it.
             pageScope.launch {
+                me.yetone.alma.design.Hitstop.commit(reduceMotion)
+                onAnswer(seen)
                 var reason: String? = null
                 val now = confirm(seen) { reason = it } ?: return@launch onNotSent(reason)
                 try {
@@ -2176,6 +2262,13 @@ internal fun AgentPromptBanner(
                     for (d in longArrayOf(300, 700, 1500)) {
                         delay(d)
                         reread()
+                    }
+                    // Liveness: if the exact same question stayed on screen after
+                    // all re-reads (dropped keystroke), restore the banner to retry.
+                    val still = read().getOrNull()
+                    val stillParsed = still?.let { PendingPrompt.parse(ANSIText.strip(it)) }
+                    if (stillParsed != null && stillParsed.isSameQuestion(seen)) {
+                        onNotSent(null)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -2304,9 +2397,48 @@ internal fun AgentPromptBanner(
             ) { Sym("rectangle.and.text.magnifyingglass", IosFont.footnote.semibold, Theme.Text.secondary) }
         }
         failure?.let { f ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Sym("exclamationmark.triangle.fill", IosFont.caption, Sys.red)
-                T("Not sent: $f", IosFont.caption, Sys.red, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val split = remember(f) { me.yetone.alma.support.ErrorDisclosure.split(f) }
+            var showRaw by remember(f) { mutableStateOf(false) }
+            val clipboard = LocalClipboardManager.current
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                    Sym("exclamationmark.triangle.fill", IosFont.caption, Sys.red)
+                    T("Not sent: ${split.headline}", IosFont.caption, Sys.red, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                split.detail?.let { raw ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        T(
+                            L10n.tr(if (showRaw) "Hide details ▾" else "Details ▸"),
+                            IosFont.caption2.semibold,
+                            Theme.Text.secondary,
+                            Modifier.clickable { showRaw = !showRaw },
+                        )
+                        if (showRaw) {
+                            T(
+                                L10n.tr("Copy"),
+                                IosFont.caption2.semibold,
+                                Theme.Text.secondary,
+                                Modifier.clickable {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(raw))
+                                    Haptics.impact(Haptics.Impact.Light)
+                                },
+                            )
+                        }
+                    }
+                    if (showRaw) {
+                        T(
+                            raw,
+                            IosFont.caption2.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            Theme.Text.secondary,
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Theme.Text.primary.copy(alpha = 0.04f))
+                                .border(0.5.dp, Theme.Text.primary.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                                .padding(8.dp),
+                        )
+                    }
+                }
             }
         }
         val edit = PendingEdit.of(pending)
@@ -2349,8 +2481,9 @@ internal fun AgentPromptBanner(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             if (!p.bare) T(option.number, IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
-                            val checked = option.checked
-                            if (checked != null) {
+                            val serverChecked = option.checked
+                            if (serverChecked != null) {
+                                val checked = pendingChecks[option.number] ?: serverChecked
                                 Sym(
                                     if (checked) "checkmark.square.fill" else "square",
                                     IosFont.subheadline,
@@ -2401,7 +2534,10 @@ internal fun AgentPromptBanner(
             }
             val submit = p.submit
             if (submit != null && p.cursor != null) {
-                val ready = p.options.any { it.checked == true }
+                val ready = p.options.any { o ->
+                    val sc = o.checked ?: return@any false
+                    pendingChecks[o.number] ?: sc
+                }
                 /** Ticked boxes go in from the question's closing row: walk the
                  *  cursor there and press it. */
                 Row(
@@ -2569,6 +2705,7 @@ private fun AgentComposer(
     // mic stays under the finger, or the press is lost.
     var micHeld by remember { mutableStateOf(false) }
     var micCancels by remember { mutableStateOf(false) }
+    val micCoyote = remember { me.yetone.alma.chat.HoldToTalk.AimCoyote() }
     val micFocus = androidx.compose.ui.platform.LocalFocusManager.current
     val micCancelPx = with(androidx.compose.ui.platform.LocalDensity.current) { me.yetone.alma.chat.HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx() }
     // An empty composer offers the microphone where Send would be.
@@ -2855,7 +2992,7 @@ private fun AgentComposer(
                         enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
                         exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
                     ) {
-                        EndArrowButton(Modifier.padding(end = Theme.Spacing.gutter)) { endArrow.go() }
+                        EndArrowButton(endArrow.unseenBelow, endArrow.working, Modifier.padding(end = Theme.Spacing.gutter)) { endArrow.go() }
                     }
                 }
             }
@@ -3112,15 +3249,22 @@ private fun AgentComposer(
                                     micFocus.clearFocus()
                                     micHeld = true
                                     micCancels = false
+                                    micCoyote.reset()
                                     dictation.start()
                                     true
                                 }
                             },
-                            onMove = { _, dy -> micCancels = dy <= -micCancelPx },
+                            onMove = { _, dy ->
+                                val nowCancels = dy <= -micCancelPx
+                                micCancels = nowCancels
+                                micCoyote.record(if (nowCancels) me.yetone.alma.chat.HoldToTalk.Aim.CancelButton else me.yetone.alma.chat.HoldToTalk.Aim.None)
+                            },
                             onRelease = {
                                 if (micHeld) {
                                     micHeld = false
-                                    if (micCancels) {
+                                    val resolved = micCoyote.resolve(if (micCancels) me.yetone.alma.chat.HoldToTalk.Aim.CancelButton else me.yetone.alma.chat.HoldToTalk.Aim.None)
+                                    micCoyote.reset()
+                                    if (resolved == me.yetone.alma.chat.HoldToTalk.Aim.CancelButton) {
                                         dictation.cancel()
                                     } else {
                                         scope.launch {

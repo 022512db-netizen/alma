@@ -505,6 +505,11 @@ func hdcCiteMarkAt(text string, q []rune, occ int, seen *int) (start, end int, o
 // passage no paragraph marked (in a code block).
 func hdcCiteRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id string, row ui.Element) {
 	ctKeepFocus(row) // ct_cite.go
+	if ps.jumpFlashID == id {
+		if !uxApplyImpactRim(c, p, row, time.Since(ps.jumpFlashAt), 9.75) {
+			ps.jumpFlashID = ""
+		}
+	}
 	f := ps.citeFlash
 	if f == nil || f.id != id {
 		return
@@ -517,9 +522,7 @@ func hdcCiteRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id string, row u
 		f.focused = true
 		ctFocusSource(c, row) // ct_cite.go: screen readers follow the focus there
 	}
-	if k, _ := ctMarkLevel(c.Now().Sub(f.start)); k > 0 {
-		row.Background(p.Primary.Alpha(.08 * k)).Radius(9.75)
-	}
+	uxApplyImpactRim(c, p, row, c.Now().Sub(f.start), 9.75)
 }
 
 // hdcCiteTick runs the jump after the chat built: the reply itself when

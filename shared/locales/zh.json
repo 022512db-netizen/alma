@@ -6278,6 +6278,7 @@
             "title": "以往的对话",
             "menu": "以往的对话…",
             "empty": "没有以往的对话",
+            "emptyWorkspace": "此工作区暂无归档对话",
             "reopen": "重新打开",
             "forget": "从列表中移除",
             "failed": "无法归档：{{error}}",
@@ -6381,6 +6382,7 @@
         },
         "empty": {
             "connecting": "正在连接…",
+            "connectingElapsed": "正在连接 · {{seconds}} 秒",
             "unreachable": "无法连接 {{name}}",
             "tooOld": "请更新那台电脑上的 Alma，才能在这里使用它的 Agent。",
             "offline": "herdr 没有运行",
@@ -6592,6 +6594,9 @@
             "hint": "在图上圈出你说的地方，再写上每处是怎么回事",
             "add": "加入消息",
             "loadFailed": "图片加载失败。"
+        },
+        "stop": {
+            "failed": "无法停止：{{error}}"
         },
         "delete": {
             "title": "删除「{{name}}」？",

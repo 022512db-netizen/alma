@@ -56,7 +56,8 @@ enum LiveChunks {
     private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     static func worthTranslating(_ text: String) -> Bool {
-        let lines = text.components(separatedBy: "\n")
+        let lines = text.components(separatedBy: "\n").filter { !trim($0).isEmpty }
+        guard !lines.isEmpty else { return false }
         if lines.allSatisfy({ has(errorLine, $0) }) { return false }
         var prose = text
         for (r, with) in strips {

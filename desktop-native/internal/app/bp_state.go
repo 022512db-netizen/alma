@@ -82,9 +82,10 @@ type bpEnv struct {
 
 // bpMenu is an open context menu (tab or plus button).
 type bpMenu struct {
-	tabID string // "" = the plus button's menu
-	x, y  float32
-	sub   bool // the environments submenu is open
+	tabID  string // "" = the plus button's menu
+	x, y   float32
+	sub    bool           // the environments submenu is open
+	coyote subCoyoteState // safe-triangle coyote grace when gliding diagonally to submenu
 }
 
 type bpState struct {

@@ -148,6 +148,9 @@ struct AgentsHomeView: View {
     @State private var searchFocus = 0
     /// What the chats' own words matched: pane → the words around it.
     @State private var contentHits: [String: String] = [:]
+    /// True while async remote content search is debouncing or awaiting the Mac,
+    /// preventing vacuous "No Results" flashes mid-search.
+    @State private var contentSearching = false
     /// The chats pinned to the top, per computer, in the order they were
     /// pinned (tab ids, one per line): kept here only for a Mac whose Alma
     /// doesn't keep them (AgentsModel.pinned); a newer one takes them once.
@@ -397,7 +400,13 @@ struct AgentsHomeView: View {
         // The chats' own words, asked of the computer once typing pauses.
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
-            guard q.count >= 2, let agents else { contentHits = [:]; return }
+            guard q.count >= 2, let agents else {
+                contentHits = [:]
+                contentSearching = false
+                return
+            }
+            contentSearching = true
+            defer { if !Task.isCancelled { contentSearching = false } }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             let found = await agents.searchChats(q)
@@ -405,9 +414,18 @@ struct AgentsHomeView: View {
         }
         .overlay {
             if let hits, hits.isEmpty, !snapshot.workspaces.isEmpty {
-                ContentUnavailableView.search(text: query.trimmingCharacters(in: .whitespaces))
+                if contentSearching {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Searching…")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.Text.secondary)
+                    }
+                } else {
+                    ContentUnavailableView.search(text: query.trimmingCharacters(in: .whitespaces))
+                }
             } else if agents?.connected != true, snapshot.workspaces.isEmpty {
-                ProgressView()
+                AgentsConnectingOverlay { agents?.kick() }
             } else if snapshot.workspaces.isEmpty, agents?.herdrOnline == true {
                 ContentUnavailableView {
                     Label("No workspaces", systemImage: "square.stack.3d.up.slash")
@@ -1914,6 +1932,12 @@ private struct TabRow: View {
                     }
                     if lead?.sleeping == true { SleepLeaf().transition(.scale(scale: 0.9).combined(with: .opacity)) }
                     if let goal = ongoing?.rowGoal { GoalRowGlyph(goal: goal).transition(.opacity) }
+                    if panes.contains(where: { AgentComposerDrafts.hasDraft(forScopedPane: $0.id) }) {
+                        Image(systemName: "pencil")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.Text.tertiary)
+                            .accessibilityLabel(String(localized: "Unsent draft"))
+                    }
                     if let pr { PRBadge(pr: pr).transition(.opacity) }
                     if let loop = ongoing?.loop {
                         Spacer(minLength: 6)
@@ -2854,5 +2878,47 @@ private struct ComputerHeader: View {
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(Theme.Text.primary)
         .padding(.top, 6)
+    }
+}
+
+/// Quiet connecting overlay that escalates past 10s with elapsed seconds and a
+/// Retry trigger instead of spinning indefinitely on a stalled link.
+private struct AgentsConnectingOverlay: View {
+    let retry: () -> Void
+    @State private var started = Date()
+    @State private var elapsed: Int = 0
+
+    private static let escalateAfter = 10
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            if elapsed >= Self.escalateAfter {
+                Text("Connecting · \(elapsed)s")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.Text.secondary)
+                Button {
+                    Haptics.selection()
+                    started = Date()
+                    elapsed = 0
+                    retry()
+                } label: {
+                    Text("Retry")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.Text.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Theme.Text.primary.opacity(0.06), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.Text.primary.opacity(0.14), lineWidth: 0.5))
+                }
+                .buttonStyle(.pressable)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                elapsed = max(0, Int(Date().timeIntervalSince(started)))
+            }
+        }
     }
 }

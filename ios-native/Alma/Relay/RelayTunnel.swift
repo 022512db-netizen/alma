@@ -241,7 +241,7 @@ actor RelayTunnel {
     }
 
     private(set) var state: TunnelState = .idle
-    private var readyWaiters: [CheckedContinuation<Void, Error>] = []
+    private var readyWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
     private var stateObservers: [UUID: @Sendable (TunnelState) -> Void] = [:]
 
     // Route
@@ -360,8 +360,8 @@ actor RelayTunnel {
         for h in stateObservers.values { h(s) }
         if case .ready = s {
             let waiters = readyWaiters
-            readyWaiters = []
-            waiters.forEach { $0.resume() }
+            readyWaiters = [:]
+            waiters.values.forEach { $0.resume() }
         }
     }
 
@@ -753,9 +753,31 @@ actor RelayTunnel {
     private func waitReady() async throws {
         if case .ready = state { return }
         if case .closed(let reason) = state { throw RelayError.closed(reason) }
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            readyWaiters.append(c)
+        try Task.checkCancellation()
+        let waiterID = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled {
+                    c.resume(throwing: CancellationError())
+                } else if case .ready = state {
+                    c.resume()
+                } else if case .closed(let reason) = state {
+                    c.resume(throwing: RelayError.closed(reason))
+                } else {
+                    readyWaiters[waiterID] = c
+                }
+            }
+        } onCancel: {
+            Task { [weak self] in await self?.cancelReadyWaiter(waiterID) }
         }
+    }
+
+    private func cancelReadyWaiter(_ id: UUID) {
+        readyWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+
+    private func cancelUploadWaiter(_ id: String) {
+        uploadWaiters.removeValue(forKey: id)?.resume()
     }
 
     func close() {
@@ -825,8 +847,8 @@ actor RelayTunnel {
         uploadWaiters = [:]
         uploading.values.forEach { $0.resume() }
         let waiters = readyWaiters
-        readyWaiters = []
-        waiters.forEach { $0.resume(throwing: RelayError.closed(reason)) }
+        readyWaiters = [:]
+        waiters.values.forEach { $0.resume(throwing: RelayError.closed(reason)) }
         let wrote = httpCalls.values.filter(\.wrote).count
         Log.relay.info("tunnel teardown [\(cause.rawValue)] \(dropped.route), up \(lived.map { "\($0.ms)" } ?? "-"): \(detail ?? reason); dropping \(self.httpCalls.count) requests (\(wrote) already sent, \(self.httpCalls.count - wrote) not yet), \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
         // A request whose frame never went out is `unsent` (the caller may
@@ -1807,8 +1829,20 @@ actor RelayTunnel {
         while offset < body.count {
             let end = min(offset + Self.bodyChunkBytes, body.count)
             while let acked = uploads[id], end - acked > Self.bodyWindowBytes, httpCalls[id] != nil {
-                await withCheckedContinuation { uploadWaiters[id] = $0 }
+                try Task.checkCancellation()
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { c in
+                        if Task.isCancelled || httpCalls[id] == nil || uploads[id] == nil {
+                            c.resume()
+                        } else {
+                            uploadWaiters[id] = c
+                        }
+                    }
+                } onCancel: {
+                    Task { [weak self] in await self?.cancelUploadWaiter(id) }
+                }
             }
+            try Task.checkCancellation()
             guard httpCalls[id] != nil, uploads[id] != nil else { return }
             try await sendEncoded(InnerFrame.encode(["t": "hbody", "id": id, "b": body.subdata(in: offset..<end)], binary: binaryFrames))
             offset = end
@@ -1874,18 +1908,27 @@ actor RelayTunnel {
         let socket = TunneledSocket(id: id, tunnel: self)
         sockets[id] = socket
         Log.relay.info("socket \(id) opening \(path)")
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            pendingOpens[id] = c
-            Task { [weak self] in
-                do { try await self?.sendFrame(["t": "wopen", "id": id, "path": path]) }
-                catch { await self?.failOpen(id, error) }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled {
+                    sockets.removeValue(forKey: id)?._finish()
+                    c.resume(throwing: CancellationError())
+                    return
+                }
+                pendingOpens[id] = c
+                Task { [weak self] in
+                    do { try await self?.sendFrame(["t": "wopen", "id": id, "path": path]) }
+                    catch { await self?.failOpen(id, error) }
+                }
+                Task { [weak self] in
+                    await Self.sleepAwake(for: Self.headTimeout)
+                    guard let self, await self.pendingOpens[id] != nil else { return }
+                    Log.relay.error("socket \(id) open timed out")
+                    await self.failOpen(id, RelayError.upstream(String(localized: "The computer did not open the socket in time")))
+                }
             }
-            Task { [weak self] in
-                await Self.sleepAwake(for: Self.headTimeout)
-                guard let self, await self.pendingOpens[id] != nil else { return }
-                Log.relay.error("socket \(id) open timed out")
-                await self.failOpen(id, RelayError.upstream(String(localized: "The computer did not open the socket in time")))
-            }
+        } onCancel: {
+            Task { [weak self] in await self?.failOpen(id, CancellationError()) }
         }
         return socket
     }

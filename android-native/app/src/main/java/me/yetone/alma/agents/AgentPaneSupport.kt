@@ -207,6 +207,16 @@ internal object AgentComposerDrafts {
         return (all(pairingId)[pane] ?: "") to emptyList()
     }
 
+    /** Fast check for information scent in AgentsHomeView tab rows. */
+    fun hasDraft(scopedPaneId: String, activePairingId: String?): Boolean {
+        val (scope, local) = HerdrScope.split(scopedPaneId)
+        val pid = scope ?: activePairingId
+        kept[keptKey(pid, local)]?.let { (t, atts) ->
+            return t.isNotBlank() || atts.isNotEmpty()
+        }
+        return all(pid)[local]?.isNotBlank() == true
+    }
+
     fun save(pairingId: String?, pane: String, text: String, attachments: List<ComposerAttachment>) {
         val k = keptKey(pairingId, pane)
         if (text.isEmpty() && attachments.isEmpty()) kept.remove(k) else kept[k] = text to attachments

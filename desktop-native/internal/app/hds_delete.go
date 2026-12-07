@@ -7,6 +7,9 @@ package app
 // resumed afterwards.
 
 import (
+	"context"
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -45,14 +48,27 @@ func (a *App) hdsDeletePane(sel hdsSel, paneID string, record bool) {
 	if st == nil || paneID == "" {
 		return
 	}
+	if a.hds.deleting == nil {
+		a.hds.deleting = map[string]bool{}
+	}
+	if a.hds.deleting[paneID] {
+		return
+	}
+	a.hds.deleting[paneID] = true
+	a.uxCommitHaptic()
 	shown := a.hds.shownPane
 	snap := st.State().Snapshot
 	go func() {
-		if err := st.DeletePane(a.ctx, paneID, record); err != nil {
-			a.hdsFail("herdr.delete.failed", "Couldn't delete it: {{error}}", err)
-			return
-		}
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		err := st.DeletePane(ctx, paneID, record)
 		a.update(func() {
+			delete(a.hds.deleting, paneID)
+			if err != nil {
+				headline, _ := uxSplitError(err.Error())
+				a.showToast(i18n.T("herdr.delete.failed", "Couldn't delete it: {{error}}", "error", headline))
+				return
+			}
 			if sel.Host != nil {
 				a.hdsUnpinArchived(sel.Host.ID, snap, paneID)
 			}

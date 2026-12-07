@@ -743,8 +743,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     private suspend fun loadMutes() {
+        val seq = ++mutesSeq
         val r = try { backend.get("/api/herdr/mutes") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        if (r?.isOK == true) takeMutes(r.json)
+        if (seq == mutesSeq && r?.isOK == true) takeMutes(r.json)
     }
 
     // Pull requests
@@ -753,6 +754,15 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  older Alma, or a computer without `gh`. */
     var prs by mutableStateOf<Map<String, HerdrPR>>(emptyMap()); private set
     private var prLoop: Job? = null
+    // Monotonic linearizability sequence counters so slower stale GETs cannot
+    // overwrite newer answers or resurrect optimistic pin/archive mutations.
+    private var mutesSeq = 0
+    private var prsSeq = 0
+    private var goalsSeq = 0
+    private var swarmsSeq = 0
+    private var agentsSeq = 0
+    private var pinsSeq = 0
+    private var archiveSeq = 0
     /** Bumped to ask again before the minute is up. */
     private var prAsk = 0
     /** False once the computer's Alma turned GET /api/herdr/prs away. */
@@ -789,7 +799,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     private suspend fun loadPRs() {
+        val seq = ++prsSeq
         val r = try { backend.get("/api/herdr/prs") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return
+        if (seq != prsSeq) return
         val map = r.json?.get("prs")?.obj
         if (!r.isOK || map == null) {
             // An older Alma answers with its web app, or 404.
@@ -892,8 +904,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** The whole computer's, or one pane's (`pane`), merged into the rest. */
     suspend fun loadGoalLoops(pane: String? = null) {
         if (!goalsSupported) return
+        val seq = ++goalsSeq
         val path = if (pane == null) "/api/herdr/ongoing" else "/api/herdr/ongoing?pane=" + java.net.URLEncoder.encode(pane, "UTF-8")
         val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return
+        if (seq != goalsSeq) return
         val json = r.json
         val map = HerdrGoalLoop.map(json)
         if (!r.isOK || map == null) {
@@ -960,7 +974,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     private suspend fun loadSwarms() {
+        val seq = ++swarmsSeq
         val r = try { backend.get("/api/herdr/swarms") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return
+        if (seq != swarmsSeq) return
         val list = r.json?.get("swarms")?.array
         if (!r.isOK || list == null) {
             // An older Alma answers with its web app, or 404.
@@ -1026,8 +1042,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     private suspend fun loadAgents() {
+        val seq = ++agentsSeq
         val r = try { backend.get("/api/herdr/agents") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        if (r == null || !r.isOK) return
+        if (seq != agentsSeq || r == null || !r.isOK) return
         installed = r.json?.get("installed")?.array?.mapNotNull { it.string }?.toSet()?.takeIf { it.isNotEmpty() }
     }
 
@@ -1039,7 +1056,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     private suspend fun loadPins() {
+        val seq = ++pinsSeq
         val r = try { backend.get("/api/herdr/pins") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (seq != pinsSeq) return
         // An older Mac answers 404, or its web app: no pins there.
         r?.takeIf { it.isOK }?.json?.get("tabs")?.array?.let { takePins(it) }
     }
@@ -1053,13 +1072,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** Pins the chat (last in Pinned) or unpins it. It shows at once; the
      *  Mac's answer, or its list read again after a failure, settles it. */
     fun setPinned(tab: HerdrTab, on: Boolean) {
-        val now = pinned ?: return
+        val prev = pinned ?: return
+        pinsSeq += 1
         pinned = when {
-            on && tab.id in now -> now
-            on -> now + tab.id
-            else -> now - tab.id
+            on && tab.id in prev -> prev
+            on -> prev + tab.id
+            else -> prev - tab.id
         }
-        putPins(JsonValue.of("tab" to tab.id, "pinned" to on))
+        putPins(JsonValue.of("tab" to tab.id, "pinned" to on), rollback = prev)
     }
 
     /** The pane a chat moved to, or null; a chat moved twice ends where it ended. */
@@ -1122,11 +1142,18 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     // dropped: Herdr Core shows no tab until its terminals are back, so
     // pruning by snapshot unpinned every chat each time it restarted.
 
-    private fun putPins(body: JsonValue) {
+    private fun putPins(body: JsonValue, rollback: List<String>? = null) {
+        val seq = pinsSeq
         scope.launch {
             val r = try { backend.put("/api/herdr/pins", body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             val list = r?.takeIf { it.isOK }?.json?.get("tabs")?.array
-            if (list != null) takePins(list) else loadPins()
+            if (list != null) {
+                if (seq == pinsSeq) takePins(list)
+            } else {
+                // Immediate exact rollback so offline failures don't leave unpersisted pins.
+                if (rollback != null && seq == pinsSeq) pinned = rollback
+                loadPins()
+            }
         }
     }
 
@@ -1148,12 +1175,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** Reads the list and the settings again. */
     suspend fun loadArchive() {
+        val seq = ++archiveSeq
         val r = backend.get("/api/herdr/archive")
         val next = HerdrArchive.from(r.json)
         if (!r.isOK || next == null) {
             if (r.status == 404 || (r.isOK && next == null)) throw AgentError("Update Alma on your computer to archive chats.")
             throw AgentError(archiveError(r.json) ?: "The computer answered with HTTP ${r.status}.")
         }
+        if (seq != archiveSeq) return
         archive = next
         archivedCount = next.chats.size
     }
@@ -1172,7 +1201,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val r = backend.post("/api/herdr/archive/reopen", JsonValue.of("id" to chat.id))
         archiveError(r.json)?.let { throw AgentError(it) }
         if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+        archiveSeq += 1
         archive = archive?.let { a -> a.copy(chats = a.chats.filter { it.id != chat.id }) }
+        archivedCount = archive?.chats?.size
         val paneID = r.json?.get("pane_id")?.string ?: return null
         for (i in 0 until 40) {
             if (snapshot.pane(paneID) != null) break
@@ -1181,11 +1212,18 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return paneID
     }
 
-    /** Takes a chat off the list; its session stays on the computer. */
+    /** Takes a chat off the list; its session stays on the computer.
+     *  Removes optimistically and restores the prior snapshot immediately on error. */
     suspend fun forget(chat: ArchivedChat) {
+        val prevArchive = archive
+        val prevCount = archivedCount
+        archiveSeq += 1
         archive = archive?.let { a -> a.copy(chats = a.chats.filter { it.id != chat.id }) }
+        archivedCount = archive?.chats?.size
         val r = try { backend.delete("/api/herdr/archive/" + queryEncode(chat.id)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (r?.isOK != true) {
+            archive = prevArchive
+            archivedCount = prevCount
             runCatching { loadArchive() }
             throw AgentError(archiveError(r?.json) ?: if (r == null) "Lost touch with the computer." else "The computer answered with HTTP ${r.status}.")
         }

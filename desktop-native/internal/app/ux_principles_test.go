@@ -316,3 +316,87 @@ func TestVacuouslyTrueGuards(t *testing.T) {
 		t.Fatal("expected hdsContentSearching=false once computer answered")
 	}
 }
+
+func TestWave2DesktopUXPrinciples(t *testing.T) {
+	// 1. Impact frame target resolution for Herdr keyboard turn jump keeps index.
+	ys := []float32{50, 110, 300}
+	to, idx, end, ok := hdcTurnTargetIdx(ys, 100, 500, 10, -1)
+	if !ok || end || to != 440 || idx != 0 {
+		t.Fatalf("unexpected backward target: to=%v idx=%d end=%v ok=%v", to, idx, end, ok)
+	}
+	to, idx, end, ok = hdcTurnTargetIdx(ys, 100, 500, 10, 1)
+	if !ok || end || to != 690 || idx != 2 {
+		t.Fatalf("unexpected forward target: to=%v idx=%d end=%v ok=%v", to, idx, end, ok)
+	}
+
+	// 2. Optimistic checkbox override for Herdr prompt answers.
+	unchecked := false
+	opt := herdr.PromptOption{Number: "1", Checked: &unchecked}
+	var pr hdcPromptSt
+	if pr.effectiveChecked(opt) {
+		t.Fatal("expected false before optimistic toggle")
+	}
+	pr.pendingChecks = map[string]bool{"1": true}
+	if !pr.effectiveChecked(opt) {
+		t.Fatal("expected true while optimistic toggle is in flight")
+	}
+	delete(pr.pendingChecks, "1")
+	if pr.effectiveChecked(opt) {
+		t.Fatal("expected rollback to server value once cleared")
+	}
+
+	// 3. Cached Herdr draft scent reflects in-memory drafts without disk spam.
+	st := &hdcState{drafts: map[string]*hdcDraft{}}
+	if st.hasDraft("mac1:p1") {
+		t.Fatal("expected no draft initially")
+	}
+	st.drafts["mac1:p1"] = &hdcDraft{text: "  hello  "}
+	if !st.hasDraft("mac1:p1") {
+		t.Fatal("expected draft scent for non-blank draft")
+	}
+	st.drafts["mac1:p1"].text = "   "
+	if st.hasDraft("mac1:p1") {
+		t.Fatal("whitespace-only draft must not show draft scent")
+	}
+
+	// 4. Context image exclusion rollback on RPC failure + client identity fence.
+	var putHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		putHits.Add(1)
+		http.Error(w, `{"error":{"message":"upstream gateway timeout"}}`, http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	cl := api.NewClient(srv.URL)
+	updates := make(chan func(), 4)
+	a := &App{
+		ctx:    context.Background(),
+		client: cl,
+		post:   func(fn func()) { updates <- fn },
+	}
+	a.cv.imgsThread = "t1"
+	a.cv.imgs = &api.ContextImages{
+		Images: []api.ContextImage{
+			{Key: "img-a", Excluded: false},
+			{Key: "img-b", Excluded: true},
+		},
+	}
+	a.cvImgsToggle("img-a")
+	if !a.cv.imgs.Images[0].Excluded {
+		t.Fatal("expected img-a excluded optimistically before RPC returns")
+	}
+	select {
+	case fn := <-updates:
+		fn()
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for cvImgsToggle rollback")
+	}
+	if a.cv.imgs.Images[0].Excluded || !a.cv.imgs.Images[1].Excluded {
+		t.Fatalf("expected exact rollback on failure, got %+v", a.cv.imgs.Images)
+	}
+	if a.cv.gaugeErr == "" || strings.Contains(a.cv.gaugeErr, "{") {
+		t.Fatalf("expected calm split error headline, got %q", a.cv.gaugeErr)
+	}
+	if putHits.Load() != 1 {
+		t.Fatalf("expected 1 PUT call, got %d", putHits.Load())
+	}
+}

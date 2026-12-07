@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -34,9 +36,11 @@ func (a *App) cvImgsFetch() {
 		a.cv.imgs, a.cv.imgsThread = nil, id
 	}
 	go func() {
-		res, err := cl.ContextImages(a.ctx, id)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+		defer cancel()
+		res, err := cl.ContextImages(ctx, id)
 		a.update(func() {
-			if seq != a.cv.imgsSeq || a.cv.imgsThread != id || err != nil {
+			if a.client != cl || seq != a.cv.imgsSeq || a.cv.imgsThread != id || err != nil {
 				return
 			}
 			a.cv.imgs = res
@@ -45,30 +49,50 @@ func (a *App) cvImgsFetch() {
 }
 
 // cvImgsPut stores the exclusion set (keep < 0) or keeps the newest keep
-// images. The local list changes at once; the server's answer replaces it.
+// images. The local list changes at once and rolls back immediately if the
+// request fails, so offline clicks never leave stale checkmarks.
 func (a *App) cvImgsPut(excluded []string, keep int) {
 	cl, id := a.client, a.cv.imgsThread
 	if cl == nil || id == "" || a.cv.imgs == nil {
 		return
+	}
+	prev := make([]bool, len(a.cv.imgs.Images))
+	for i := range a.cv.imgs.Images {
+		prev[i] = a.cv.imgs.Images[i].Excluded
 	}
 	if keep >= 0 {
 		n := len(a.cv.imgs.Images)
 		for i := range a.cv.imgs.Images {
 			a.cv.imgs.Images[i].Excluded = i < n-keep
 		}
+	} else {
+		exSet := make(map[string]bool, len(excluded))
+		for _, k := range excluded {
+			exSet[k] = true
+		}
+		for i := range a.cv.imgs.Images {
+			a.cv.imgs.Images[i].Excluded = exSet[a.cv.imgs.Images[i].Key]
+		}
 	}
 	a.cv.imgsSeq++
 	seq := a.cv.imgsSeq
 	a.cv.gaugeErr = ""
 	go func() {
-		res, err := cl.SetContextImages(a.ctx, id, excluded, keep)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+		defer cancel()
+		res, err := cl.SetContextImages(ctx, id, excluded, keep)
 		a.update(func() {
-			if seq != a.cv.imgsSeq || a.cv.imgsThread != id {
+			if a.client != cl || seq != a.cv.imgsSeq || a.cv.imgsThread != id {
 				return
 			}
 			if err != nil {
-				a.cv.gaugeErr, a.cv.gaugeNotice = err.Error(), false
-				a.cvImgsFetch()
+				if a.cv.imgs != nil && len(a.cv.imgs.Images) == len(prev) {
+					for i, was := range prev {
+						a.cv.imgs.Images[i].Excluded = was
+					}
+				}
+				headline, _ := uxSplitError(err.Error())
+				a.cv.gaugeErr, a.cv.gaugeNotice = headline, false
 				return
 			}
 			a.cv.imgs = res
@@ -82,12 +106,12 @@ func (a *App) cvImgsToggle(key string) {
 		return
 	}
 	excluded := []string{}
-	for i := range a.cv.imgs.Images {
-		g := &a.cv.imgs.Images[i]
+	for _, g := range a.cv.imgs.Images {
+		next := g.Excluded
 		if g.Key == key {
-			g.Excluded = !g.Excluded
+			next = !next
 		}
-		if g.Excluded {
+		if next {
 			excluded = append(excluded, g.Key)
 		}
 	}

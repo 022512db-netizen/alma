@@ -93,7 +93,9 @@ object LiveChunks {
     }
 
     fun worthTranslating(text: String): Boolean {
-        if (text.split("\n").all { error.containsMatchIn(it) }) return false
+        val lines = text.split("\n").filter { it.trim().isNotEmpty() }
+        if (lines.isEmpty()) return false
+        if (lines.all { error.containsMatchIn(it) }) return false
         var prose = text
         for ((re, with) in strips) prose = re.replace(prose, Regex.escapeReplacement(with))
         var letters = 0

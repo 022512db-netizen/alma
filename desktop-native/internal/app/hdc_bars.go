@@ -25,8 +25,9 @@ type hdcPromptSt struct {
 	screen     string
 	showScreen bool
 	screenPres presence
-	chosen     string // the choice just sent, ticked until the agent moves on
-	cmdOpen    string // the command shown whole ("Show all"); another one folds again
+	chosen        string          // the choice just sent, ticked until the agent moves on
+	pendingChecks map[string]bool // optimistic checkbox overrides while toggle RPC is in flight
+	cmdOpen       string          // the command shown whole ("Show all"); another one folds again
 	submitting bool
 	editing    string // the "Type something" row being written in
 	draft      string
@@ -222,6 +223,10 @@ func hdcTick(c *ui.Context, since time.Time) {
 
 // hdcWorkingBar is WorkingBar: Alma typing, what she does, her subagents,
 // how long, Stop — one capsule.
+// hdcStopPatience caps how long the Herdr Stop button stays in "Stopping…"
+// before re-arming so a dropped or ignored Esc never traps the user.
+const hdcStopPatience = 6 * time.Second
+
 func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, activity string, turnStart time.Time, subagents int) {
 	appeared := ps.barSince
 	if appeared.IsZero() {
@@ -233,8 +238,19 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 		start = turnStart
 	}
 	hdcTick(c, start)
+	stopping := !ps.stoppingAt.IsZero()
+	if stopping {
+		if rem := hdcStopPatience - time.Since(ps.stoppingAt); rem <= 0 {
+			ps.stoppingAt = time.Time{}
+			stopping = false
+		} else {
+			c.After(rem)
+		}
+	}
 	label := activity
-	if label == "" {
+	if stopping {
+		label = i18n.T("chat.stopping", "Stopping…")
+	} else if label == "" {
 		label = i18n.T("herdr.pane.working", "Working…")
 	}
 	bar := hdcBar(c, p, "hdc-working", 4.875)
@@ -249,21 +265,39 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 		}
 		mgRoll(c, "sw", hdcStopwatch(time.Since(start)), 12, 1.4, p.MutedForeground) // mg_roll.go: the clock rolls
 		stop := i18n.T("common.stop", "Stop")
-		b := hdcBarGhostBtn(c, p, "stop", stop)
+		if stopping {
+			stop = i18n.T("chat.stopping", "Stopping…")
+		}
+		b := hdcBarGhostBtn(c, p, "stop", stop).Disabled(stopping)
 		b.Children(func() {
-			ui.Box(c).Size(6.5, 6.5).Radius(1.2).Background(p.Foreground)
-			ui.Text(c, stop).FontSize(12).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground) // m2: leading 1.4 (the reference's 16.8)
+			if stopping {
+				hdcSpin(c, 9.75, p.MutedForeground)
+				ui.Text(c, stop).FontSize(12).FontWeight(500).LineHeight(1.4).TextColor(p.MutedForeground)
+			} else {
+				ui.Box(c).Size(6.5, 6.5).Radius(1.2).Background(p.Foreground)
+				ui.Text(c, stop).FontSize(12).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground) // m2: leading 1.4 (the reference's 16.8)
+			}
 		})
-		if b.Clicked() {
+		if b.Clicked() && !stopping {
 			sel := ps.sel
+			ps.stoppingAt = time.Now()
+			a.uxCommitHaptic()
+			c.After(hdcStopPatience)
 			// A run the user stopped comes back read, not as news.
 			if a.hds.reg != nil {
 				a.hds.reg.Activity(sel.HostID).Stopped(sel.Pane.ID)
 			}
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
 				defer cancel()
-				_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, "esc")
+				err := sel.Backend.SendKeys(ctx, sel.Pane.ID, "esc")
+				if err != nil {
+					a.update(func() {
+						ps.stoppingAt = time.Time{}
+						headline, _ := uxSplitError(err.Error())
+						a.showToast(i18n.T("herdr.stop.failed", "Couldn't stop it: {{error}}", "error", headline))
+					})
+				}
 			}()
 		}
 	})
@@ -465,7 +499,7 @@ func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) bool 
 			if pr.prompt == nil || next == nil || !herdr.IsSameQuestion(pr.prompt, next) {
 				// Another question: the keyboard starts at its cursor, and
 				// nothing on it has been chosen yet.
-				pr.kb, pr.chosen = 0, ""
+				pr.kb, pr.chosen, pr.pendingChecks = 0, "", nil
 			}
 			pr.prompt = next
 		}
@@ -510,7 +544,7 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 		}
 		pr.screen = text
 		if !same {
-			pr.prompt, pr.chosen, pr.kb = now, "", 0
+			pr.prompt, pr.chosen, pr.kb, pr.pendingChecks = now, "", 0, nil
 			a.showToast(i18n.T("herdr.prompt.changed", "The question changed on the computer. Nothing was sent."))
 		} else if !herdr.SamePrompt(pr.prompt, now) {
 			pr.prompt = now
@@ -524,12 +558,18 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 
 // hdcPromptPress is press: Enter on row, or the option's number when the
 // cursor can't be seen.
-func hdcPromptPress(ctx context.Context, sel *hdcSel, number string, row int, p *herdr.PendingPrompt) {
+func hdcPromptPress(ctx context.Context, sel *hdcSel, number string, row int, p *herdr.PendingPrompt) error {
 	if steps, ok := p.StepsTo(row); ok {
-		_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
-	} else {
-		_ = sel.Backend.SendText(ctx, sel.Pane.ID, number)
+		return sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
 	}
+	return sel.Backend.SendText(ctx, sel.Pane.ID, number)
+}
+
+func (pr *hdcPromptSt) effectiveChecked(o herdr.PromptOption) bool {
+	if v, ok := pr.pendingChecks[o.Number]; ok {
+		return v
+	}
+	return o.Checked != nil && *o.Checked
 }
 
 func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPrompt, onChat func()) {
@@ -547,43 +587,102 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 		}
 		pr.editing, pr.editFocus = option.Number, false
 	case option.Checked != nil:
-		// A box toggles and the question stays: read it again.
+		// A box toggles optimistically and rolls back if the computer can't be reached.
+		if pr.pendingChecks == nil {
+			pr.pendingChecks = map[string]bool{}
+		}
+		hadPrev, prevVal := false, false
+		if v, ok := pr.pendingChecks[option.Number]; ok {
+			hadPrev, prevVal = true, v
+		}
+		pr.pendingChecks[option.Number] = !pr.effectiveChecked(option)
+		a.uxCommitHaptic()
+		restoreCheck := func(showErr bool) {
+			a.update(func() {
+				if ps.prompt.gen == gen && ps.prompt.pendingChecks != nil {
+					if hadPrev {
+						ps.prompt.pendingChecks[option.Number] = prevVal
+					} else {
+						delete(ps.prompt.pendingChecks, option.Number)
+					}
+				}
+				if showErr {
+					a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
+				}
+			})
+		}
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
 			defer cancel()
 			now := a.hdcPromptConfirm(ctx, ps, gen, seen)
 			if now == nil {
+				restoreCheck(false)
 				return
 			}
 			i := herdr.PromptIndex(index, seen, now)
-			hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now)
+			if err := hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now); err != nil {
+				restoreCheck(true)
+				return
+			}
 			hdcSleep(ctx, 300*time.Millisecond)
 			a.hdcPromptReread(ctx, ps, gen)
+			a.update(func() {
+				if ps.prompt.gen == gen && ps.prompt.pendingChecks != nil {
+					delete(ps.prompt.pendingChecks, option.Number)
+				}
+			})
 		}()
 	default:
+		if pr.chosen != "" {
+			return
+		}
 		pr.chosen = option.Number
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			now := a.hdcPromptConfirm(ctx, ps, gen, seen)
-			if now == nil {
-				return
-			}
-			i := herdr.PromptIndex(index, seen, now)
-			hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now)
-			if strings.HasPrefix(option.Label, "Chat about this") {
-				a.update(onChat)
-				return
-			}
-			// One of a few questions: the agent moves on to the next with
-			// its status unchanged, so nothing else reads the screen again.
-			for _, d := range []time.Duration{300, 700, 1500} {
-				if !hdcSleep(ctx, d*time.Millisecond) {
+		a.uxCommitHaptic()
+		dispatch := func() {
+			go func() {
+				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
+				defer cancel()
+				now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+				if now == nil {
 					return
 				}
-				a.hdcPromptReread(ctx, ps, gen)
-			}
-		}()
+				i := herdr.PromptIndex(index, seen, now)
+				if err := hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now); err != nil {
+					a.update(func() {
+						if ps.prompt.gen == gen && ps.prompt.chosen == option.Number {
+							ps.prompt.chosen = ""
+						}
+						a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
+					})
+					return
+				}
+				if strings.HasPrefix(option.Label, "Chat about this") {
+					a.update(onChat)
+					return
+				}
+				// One of a few questions: the agent moves on to the next with
+				// its status unchanged, so nothing else reads the screen again.
+				for _, d := range []time.Duration{300, 700, 1500} {
+					if !hdcSleep(ctx, d*time.Millisecond) {
+						return
+					}
+					a.hdcPromptReread(ctx, ps, gen)
+				}
+				// Liveness: if the exact same question is still sitting on screen
+				// after all re-reads, release chosen so the user can retry.
+				a.update(func() {
+					p := &ps.prompt
+					if p.gen == gen && p.chosen == option.Number && p.prompt != nil && herdr.IsSameAsk(p.prompt, seen) {
+						p.chosen = ""
+					}
+				})
+			}()
+		}
+		if a.win != nil {
+			time.AfterFunc(uxHitstopDur, dispatch)
+		} else {
+			dispatch()
+		}
 	}
 }
 
@@ -632,7 +731,16 @@ func (a *App) hdcPromptType(ps *hdcPaneSt, text string, index int, seen *herdr.P
 					ps.prompt.chosen = n
 				}
 			})
-			_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, "enter")
+			err = sel.Backend.SendKeys(ctx, sel.Pane.ID, "enter")
+		}
+		if err != nil {
+			a.update(func() {
+				if ps.prompt.gen == gen {
+					ps.prompt.chosen = ""
+				}
+				a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
+			})
+			return
 		}
 		hdcSleep(ctx, 300*time.Millisecond)
 		a.hdcPromptReread(ctx, ps, gen)
@@ -642,21 +750,28 @@ func (a *App) hdcPromptType(ps *hdcPaneSt, text string, index int, seen *herdr.P
 func (a *App) hdcPromptSubmit(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
 	pr := &ps.prompt
 	pr.submitting = true
+	a.uxCommitHaptic()
 	gen, sel := pr.gen, ps.sel
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
 		defer cancel()
 		now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+		var sendErr error
 		if now != nil && now.Submit != nil {
 			if steps, ok := now.StepsTo(now.Submit.Row); ok {
-				_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
-				hdcSleep(ctx, 400*time.Millisecond)
-				a.hdcPromptReread(ctx, ps, gen)
+				sendErr = sel.Backend.SendKeys(ctx, sel.Pane.ID, append(herdr.MoveKeys(steps), "enter")...)
+				if sendErr == nil {
+					hdcSleep(ctx, 400*time.Millisecond)
+					a.hdcPromptReread(ctx, ps, gen)
+				}
 			}
 		}
 		a.update(func() {
 			if ps.prompt.gen == gen {
 				ps.prompt.submitting = false
+			}
+			if sendErr != nil {
+				a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
 			}
 		})
 	}()
@@ -762,7 +877,7 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 		if prompt != nil {
 			ready := false
 			for _, o := range prompt.Options {
-				if o.Checked != nil && *o.Checked {
+				if o.Checked != nil && pr.effectiveChecked(o) {
 					ready = true
 				}
 			}
@@ -828,7 +943,7 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 			ui.Text(c, o.Number).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.6)).Width(11.375).Shrink(0)
 		}
 		if o.Checked != nil {
-			if *o.Checked {
+			if pr.effectiveChecked(o) {
 				ui.Icon(c, hdciSquareCheck).Size(11.375, 11.375).TextColor(p.Primary).Shrink(0)
 			} else {
 				ui.Icon(c, hdciSquare).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)

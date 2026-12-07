@@ -779,7 +779,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         }
         val d = CompletableDeferred<Unit>()
         readyWaiters.add(d)
-        d.await()
+        try {
+            d.await()
+        } finally {
+            readyWaiters.remove(d)
+        }
     }
 
     /** Closes the tunnel for good: later requests fail instead of dialing again. */
@@ -1775,7 +1779,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             Log.relay.error("socket $id open timed out")
             failOpen(id, RelayError.Upstream("The computer did not open the socket in time"))
         }
-        opened.await()
+        try {
+            opened.await()
+        } catch (e: CancellationException) {
+            failOpen(id, e)
+            throw e
+        }
         socket
     }
 

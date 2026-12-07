@@ -6,6 +6,7 @@ package app
 // archives a chat by itself (postmortem/356): idle chats go to sleep.
 
 import (
+	"context"
 	"strconv"
 	"time"
 
@@ -16,12 +17,14 @@ import (
 )
 
 type hdsArchive struct {
-	open    bool
-	pres    presence
-	store   *herdr.Store
-	host    string
-	loading bool
-	loaded  bool
+	open         bool
+	pres         presence
+	store        *herdr.Store
+	loadingStore *herdr.Store
+	seq          int // linearizability fence: drops older reads and blocks resurrection after mutations
+	host         string
+	loading      bool
+	loaded       bool
 	count   int // State.Archived when the list was read
 	tried   int // State.Archived when the row last read the list itself
 	// ws is the workspace the list was opened from: only its chats show.
@@ -105,10 +108,12 @@ func (a *App) hdsArchivePrefetch(sel hdsSel) {
 	s := &a.hds.arch
 	if s.store != sel.Store {
 		s.list, s.loaded, s.err, s.tried = nil, false, "", -1
+		s.loading, s.loadingStore = false, nil
 		s.store, s.host = sel.Store, sel.Host.ID
+		s.seq++
 	}
 	n := sel.State.Archived
-	if s.loading || s.tried == n || (s.loaded && s.count == n) {
+	if (s.loading && s.loadingStore == sel.Store) || s.tried == n || (s.loaded && s.count == n) {
 		return
 	}
 	s.tried = n
@@ -128,19 +133,23 @@ func hdsArchIn(ch herdr.ArchivedChat, w *herdr.Workspace, snap *herdr.Snapshot) 
 func (a *App) hdsArchiveLoad() {
 	s := &a.hds.arch
 	st := s.store
-	if st == nil || s.loading {
+	if st == nil || (s.loading && s.loadingStore == st) {
 		return
 	}
-	s.loading = true
+	s.seq++
+	seq := s.seq
+	s.loading, s.loadingStore = true, st
 	go func() {
-		list, err := st.Archive(a.ctx)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		list, err := st.Archive(ctx)
 		a.update(func() {
-			s.loading = false
-			if s.store != st {
+			if s.seq != seq || s.store != st {
 				return
 			}
+			s.loading, s.loadingStore = false, nil
 			if err != nil {
-				s.err = err.Error()
+				s.err, _ = uxSplitError(err.Error())
 				return
 			}
 			s.err, s.loaded, s.list, s.count = "", true, list, len(list)
@@ -181,14 +190,21 @@ func (a *App) hdsArchiveReopen(ch herdr.ArchivedChat) {
 	a.hdsArchiveBusy(ch.ID, true)
 	s.err = ""
 	go func() {
-		pane, err := st.ReopenArchived(a.ctx, ch.ID)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		pane, err := st.ReopenArchived(ctx, ch.ID)
 		a.update(func() {
 			a.hdsArchiveBusy(ch.ID, false)
 			if err != nil {
-				s.err = i18n.T("herdr.archive.reopenFailed", "Couldn't open it again: {{error}}", "error", err.Error())
+				headline, _ := uxSplitError(err.Error())
+				s.err = i18n.T("herdr.archive.reopenFailed", "Couldn't open it again: {{error}}", "error", headline)
 				return
 			}
-			a.hdsArchiveDrop(ch.ID)
+			if s.store == st {
+				s.seq++
+				s.loading, s.loadingStore = false, nil
+				a.hdsArchiveDrop(ch.ID)
+			}
 			s.open = false
 			a.hdsOpenPane(host, pane)
 		})
@@ -201,16 +217,49 @@ func (a *App) hdsArchiveForget(ch herdr.ArchivedChat) {
 	if st == nil || s.busy[ch.ID] {
 		return
 	}
+	// Optimistic removal with exact rollback snapshot + write-barrier seq so
+	// an older in-flight Archive() fetch cannot resurrect the forgotten item.
+	idx := -1
+	for i, it := range s.list {
+		if it.ID == ch.ID {
+			idx = i
+			break
+		}
+	}
+	s.seq++
+	s.loading, s.loadingStore = false, nil
+	s.err = ""
+	if idx >= 0 {
+		a.hdsArchiveDrop(ch.ID)
+	}
 	a.hdsArchiveBusy(ch.ID, true)
 	go func() {
-		err := st.ForgetArchived(a.ctx, ch.ID)
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		err := st.ForgetArchived(ctx, ch.ID)
 		a.update(func() {
 			a.hdsArchiveBusy(ch.ID, false)
 			if err != nil {
-				s.err = err.Error()
+				if s.store == st && idx >= 0 {
+					present := false
+					for _, it := range s.list {
+						if it.ID == ch.ID {
+							present = true
+							break
+						}
+					}
+					if !present {
+						pos := min(idx, len(s.list))
+						next := make([]herdr.ArchivedChat, 0, len(s.list)+1)
+						next = append(next, s.list[:pos]...)
+						next = append(next, ch)
+						next = append(next, s.list[pos:]...)
+						s.list, s.count = next, len(next)
+					}
+				}
+				s.err, _ = uxSplitError(err.Error())
 				return
 			}
-			a.hdsArchiveDrop(ch.ID)
 		})
 	}()
 }
@@ -306,7 +355,11 @@ func (a *App) hdsArchiveList(c *ui.Context, p *theme.Palette, open bool, w *herd
 	}
 	groups := hdsArchiveGroups(s.list, w, snap)
 	if len(groups) == 0 {
-		g4Sm(c, i18n.T("herdr.archive.empty", "No past chats"), p.MutedForeground).Padding(9.75, 0)
+		msg := i18n.T("herdr.archive.empty", "No past chats")
+		if w != nil && len(s.list) > 0 {
+			msg = i18n.T("herdr.archive.emptyWorkspace", "No past chats in this workspace")
+		}
+		g4Sm(c, msg, p.MutedForeground).Padding(9.75, 0)
 		return
 	}
 	now := time.Now().UnixMilli()

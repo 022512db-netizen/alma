@@ -110,6 +110,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	a.hdcFailureEffect(sel, ps, items) // hdc_failure.go
 	a.hdcXmasEffect(ps, items)         // hdc_xmas.go
 	showsWorking := pane.AgentStatus == "working" || (ps.statusLine != nil && ps.statusLine.Live)
+	if !showsWorking && !ps.stoppingAt.IsZero() {
+		ps.stoppingAt = time.Time{}
+	}
 	activity := ""
 	if ps.statusLine != nil {
 		activity = ps.statusLine.Text
@@ -150,6 +153,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		ps.known = map[string]bool{}
 		ps.arrivedAt = map[string]time.Time{}
 		ps.following, ps.wheelLeft = true, false
+		ps.unseenBelow = 0
 		ps.queuedSeen = false
 	}
 	lastKnown := -1
@@ -164,6 +168,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		id := g[0].ID
 		if hadKnown && i > lastKnown && !ps.known[id] {
 			ps.arrivedAt[id] = now
+			if !ps.atBottom && g[0].Kind != herdr.KindUser {
+				ps.unseenBelow++
+			}
 		}
 		ps.known[id] = true
 	}
@@ -238,6 +245,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		ps.following = near && !ps.wheelLeft
 	}
 	ps.atBottom = near
+	if near {
+		ps.unseenBelow = 0
+	}
 	first := ""
 	if len(items) > 0 {
 		first = items[0].ID
@@ -451,7 +461,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						renderGroup(g)
 					}
 					if wEnd == len(all) {
-						hdcFailureRow(c, p, ps.failure) // hdc_failure.go
+						a.hdcFailureRow(c, p, ps, ps.failure) // hdc_failure.go
 						// What's sent from here and not in the transcript
 						// yet, dimmed (herdr/chat_sending.go).
 						for i := range st.Sending {
@@ -467,7 +477,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				})
 				a.hdcCiteTick(c, ps) // hdc_cite.go
 			})
-			a.hdcToBottom(c, p, ps)
+			a.hdcToBottom(c, p, ps, showsWorking)
 			a.hdcTimeline(c, p, s.store, &st, ps, all, wrap) // hdc_timeline.go
 			a.hdcFindBar(c, p, ps, all)                      // hdc_find.go
 		})
@@ -483,13 +493,16 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	ps.imgList = append(ps.imgList[:0], ps.imgNow...)
 }
 
-// hdcToBottom is the glass circle that takes the reader back to the end.
-func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
+// hdcToBottom is the glass pill/circle that takes the reader back to the end,
+// surfacing quiet monochrome information scent (unseen count or live dot) when
+// new content arrived or the agent is working below.
+func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, working bool) {
 	open := !ps.atBottom
 	if !ps.toBottom.shown(open) {
 		return
 	}
-	wrap := ui.Box(c.Key("hdc-to-bottom")).Absolute().Bottom(9.75).LeftPercent(50).Margin(0, 0, 0, -13)
+	unseen := ps.unseenBelow
+	wrap := ui.Row(c.Key("hdc-to-bottom")).Absolute().Bottom(9.75).Left(0).Right(0).Justify(ui.Center).PassThrough()
 	var v float32
 	if open {
 		v = ps.toBottom.progress(wrap, open, hdcEnterD, hdcEaseOut)
@@ -500,8 +513,20 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 	wrap.Opacity(v).Scale(sc, sc).Translate(0, 6*(1-v))
 	wrap.Children(func() {
 		label := i18n.T("herdr.chat.toBottom", "Scroll to bottom")
-		b := ui.ButtonBase(c.Key("btn")).Size(26, 26).Radius(13).Justify(ui.Center).AlignItems(ui.Center).Label(label).
+		if unseen > 0 {
+			label = i18n.T("chat.followNewMessages", "Jump to {{count}} new", "count", unseen)
+		} else if working {
+			label = i18n.T("chat.followLiveReply", "Follow live reply")
+		}
+		b := ui.ButtonBase(c.Key("btn")).Height(26).Radius(13).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
 			BackdropBlur(12).TransformOrigin(.5, .5)
+		if unseen > 0 {
+			b.Padding(0, 9, 0, 7).Gap(4)
+		} else if working {
+			b.Padding(0, 8, 0, 7).Gap(4)
+		} else {
+			b.Width(26)
+		}
 		bg, hbg, fg, hfg, ring := p.Popover.Alpha(.9), p.Popover, p.MutedForeground, p.Foreground, p.Border.Alpha(.7)
 		shadow := ui.RGBA(0, 0, 0, .12)
 		if p.Dark {
@@ -515,8 +540,20 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 		k := b.AnimateWith(scaleKey{}, 1-.08*boolf(b.Pressed()), 150*time.Millisecond, twEaseOut)
 		b.Scale(k, k)
 		fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
-		b.Children(func() { ui.Icon(c, hdcsArrowDown).Size(15, 15).TextColor(fg) })
+		b.Children(func() {
+			ui.Icon(c, hdcsArrowDown).Size(15, 15).TextColor(fg)
+			if unseen > 0 {
+				badge := strconv.Itoa(unseen)
+				if unseen > 99 {
+					badge = "99+"
+				}
+				ui.Text(c, badge).FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(fg).SingleLine()
+			} else if working {
+				ui.Box(c.Key("live-dot")).Size(5, 5).Radius(2.5).Background(fg.Alpha(.7))
+			}
+		})
 		if b.Clicked() && open {
+			ps.unseenBelow = 0
 			ps.following, ps.wheelLeft = true, false
 			ps.scroll.ScrollTo(0, math.MaxFloat32, ui.Animation{Duration: 320 * time.Millisecond, Ease: hdcEaseOut})
 		}

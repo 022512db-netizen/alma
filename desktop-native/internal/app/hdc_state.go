@@ -29,6 +29,8 @@ type hdcState struct {
 	panes map[string]*hdcPaneSt
 	// drafts: the composer's text and attachments, per host:pane.
 	drafts map[string]*hdcDraft
+	// draftProbe caches disk-checked empty keys so sidebar rows don't re-read prefs every frame.
+	draftProbe map[string]bool
 	// rewind: the Rewind dialog (hdc_rewind.go).
 	rewind hdcRewindSt
 }
@@ -111,8 +113,14 @@ type hdcPaneSt struct {
 	tl        hdcTlSt // hdc_timeline.go
 	turnY     map[string]float32
 	turnIDs   []string
-	toBottom  presence
-	firstID   string
+	toBottom    presence
+	unseenBelow int       // new non-user groups arrived while scrolled away from bottom
+	jumpFlashID string    // row lit with a quiet monochrome impact frame after turn/timeline jump
+	jumpFlashAt time.Time
+	stoppingAt  time.Time // when Stop was clicked in hdcWorkingBar (0-frame Stopping… + patience timer)
+	errOpen     bool      // hdcFailureRow progressive-disclosure state
+	errKey      string
+	firstID     string
 	gen       int
 	anchor    *[2]float32 // MaxY and Y when older history was asked for
 	oldHold   int         // groups of an older page measured out of sight this frame (hdc_layout.go)

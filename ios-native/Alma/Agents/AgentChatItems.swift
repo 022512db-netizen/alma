@@ -1356,14 +1356,69 @@ struct AgentPlanCard: View {
 /// draw a failed reply.
 struct AgentFailureRow: View {
     let failure: ScreenFailure
+    @State private var expanded = false
+    @State private var copied = false
+
+    private var split: ErrorDisclosure.Split {
+        ErrorDisclosure.split(failure.message)
+    }
+
+    private var rawCopy: String {
+        let base = split.detail ?? failure.message
+        if let id = failure.errorID { return "\(base)\nError ID: \(id)" }
+        return base
+    }
 
     var body: some View {
+        let s = split
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive)
             VStack(alignment: .leading, spacing: 4) {
-                Text(failure.message).font(.subheadline).foregroundStyle(.secondary)
+                Text(s.headline).font(.subheadline).foregroundStyle(.secondary)
                 if let id = failure.errorID {
                     Text("Error ID: \(id)").font(.caption.monospaced()).foregroundStyle(Theme.Text.tertiary)
+                }
+                if let detail = s.detail {
+                    HStack(spacing: 12) {
+                        Button {
+                            withAnimation(Motion.snappy) { expanded.toggle() }
+                        } label: {
+                            Text(expanded ? "Hide details ▾" : "Details ▸")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Theme.Text.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        if expanded {
+                            Button {
+                                UIPasteboard.general.string = rawCopy
+                                Haptics.impact(.light)
+                                copied = true
+                                Task {
+                                    try? await Task.sleep(for: .seconds(1.5))
+                                    copied = false
+                                }
+                            } label: {
+                                Text(copied ? "Copied" : "Copy")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Theme.Text.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 2)
+                    if expanded {
+                        Text(detail)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(Theme.Text.secondary)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.Text.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(Theme.Text.primary.opacity(0.1), lineWidth: 0.5)
+                            )
+                            .transition(.opacity)
+                    }
                 }
             }
             .textSelection(.enabled)
@@ -1371,6 +1426,7 @@ struct AgentFailureRow: View {
         }
         .padding(12)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onChange(of: failure.message) { _, _ in expanded = false; copied = false }
         .accessibilityIdentifier("agentScreenFailure")
     }
 }

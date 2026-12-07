@@ -418,6 +418,7 @@ func (a *App) hdcTlTick(c *ui.Context, ps *hdcPaneSt, st *herdr.ChatState, loadO
 		} else {
 			sc.ScrollTo(0, to, ui.Animation{Duration: 240 * time.Millisecond, Ease: hdcEaseInOut})
 		}
+		ps.jumpFlashID, ps.jumpFlashAt = t.jump, time.Now()
 		t.jump, t.glided = "", true
 		c.AnimationFrame()
 		return

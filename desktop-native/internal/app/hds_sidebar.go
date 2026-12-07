@@ -1007,14 +1007,55 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if st.OfflineReason != "" {
 			d += " " + st.OfflineReason + "."
 		}
-		hdsPlaceholder(c, p, i18n.T("herdr.empty.offline", "herdr isn't running"), d, false, nil)
+		var retry func()
+		if sel.Store != nil {
+			retry = func() {
+				if g4Btn(c, p, g4B{v: g4Outline, sm: true, label: i18n.T("common.retry", "Retry")}).Margin(9.75, 0, 0, 0).Clicked() {
+					sel.Store.Kick()
+				}
+			}
+		}
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.offline", "herdr isn't running"), d, false, retry)
 		return
 	}
 	a.hdsNoAgentCard(c, p, sel)
 	snap := st.Snapshot
+	hostKey := ""
+	if sel.Host != nil {
+		hostKey = sel.Host.ID
+	}
 	if len(snap.Workspaces) == 0 && !st.Live {
-		hdsPlaceholder(c, p, i18n.T("herdr.empty.connecting", "Connecting…"), "", true, nil)
+		if a.hds.connSince == nil {
+			a.hds.connSince = map[string]time.Time{}
+		}
+		since, ok := a.hds.connSince[hostKey]
+		if !ok {
+			since = time.Now()
+			a.hds.connSince[hostKey] = since
+		}
+		elapsed := time.Since(since)
+		title := i18n.T("herdr.empty.connecting", "Connecting…")
+		var retry func()
+		if elapsed >= ux4ConnEscalate {
+			secs := strconv.Itoa(int(elapsed / time.Second))
+			title = i18n.T("herdr.empty.connectingElapsed", "Connecting · {{seconds}}s", "seconds", secs)
+			c.After(time.Second)
+			if sel.Store != nil {
+				retry = func() {
+					if g4Btn(c, p, g4B{v: g4Outline, sm: true, label: i18n.T("common.retry", "Retry")}).Margin(9.75, 0, 0, 0).Clicked() {
+						a.hds.connSince[hostKey] = time.Now()
+						sel.Store.Kick()
+					}
+				}
+			}
+		} else {
+			c.After(ux4ConnEscalate - elapsed)
+		}
+		hdsPlaceholder(c, p, title, "", true, retry)
 		return
+	}
+	if a.hds.connSince != nil {
+		delete(a.hds.connSince, hostKey)
 	}
 	if len(snap.Workspaces) == 0 {
 		hdsPlaceholder(c, p, i18n.T("herdr.empty.noWorkspaces", "No workspaces"), i18n.T("herdr.empty.noWorkspacesDetail", "Start one to run an agent in a folder."), false, func() {
@@ -1618,6 +1659,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	if sc = b.AnimateWith(hdsPressKey{}, sc, 150*time.Millisecond, twEaseOut); sc != 1 {
 		b.TransformOrigin(.5, .5).Scale(sc, sc)
 	}
+	if a.hds.deleting[cv.Pane.ID] {
+		b.Opacity(.45).Disabled(true)
+	}
 	agent := cv.Pane.SessionAgent
 	if agent == "" {
 		agent = cv.Pane.Agent
@@ -1681,6 +1725,12 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 					a.hdsOngoingMark(c, p, sel.Host.ID, cv.Pane.ID) // hd_ongoing.go
 				})
 			}
+		}
+		if !active && sel.Host != nil && cv.Pane.ID != "" && a.hdcSt().hasDraft(sel.Host.ID+":"+cv.Pane.ID) {
+			line(ui.Row(c.Key("draft-line")).Shrink(0).AlignItems(ui.Center).Tooltip(i18n.T("sidebar.draft", "Unsent draft"))).Children(func() {
+				ink := p.MutedForeground.Alpha(0.7)
+				lit.lightAll(sbInk{ui.Icon(c, icPencil).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("sidebar.draft", "Unsent draft")), ink})
+			})
 		}
 		if muted {
 			line(ui.Row(c.Key("mute-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
