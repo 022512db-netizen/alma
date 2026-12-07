@@ -93,8 +93,16 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     static let hold: TimeInterval = 0.22
     private weak var scroll: UIScrollView?
     private var press: UILongPressGestureRecognizer?
-    /// The rail's box and the strip a finger takes it by, in the window.
-    var box: CGRect = .zero
+    /// A view laid over the rail's box (`TurnRailAnchor`): touches are
+    /// read in it. The box used to be SwiftUI's `.global` frame, which is
+    /// only read again when SwiftUI lays the rail out; a page UIKit moved
+    /// without resizing it (pushed onto the iPhone Duo's split view, the
+    /// sidebar sliding away) kept the frame it had mid-slide, the strip
+    /// sat off the screen, and no hold on the rail did anything (reported
+    /// by the user on an iPhone Duo).
+    weak var anchor: UIView?
+    /// The rail's size, and the strip a finger takes it by, in its box.
+    var size: CGSize = .zero
     var strip: CGRect = .null
     /// The press, at a place in the rail's box.
     var onPress: ((UIGestureRecognizer.State, CGPoint) -> Void)?
@@ -119,7 +127,8 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        let mine = onPress != nil && !strip.isNull && strip.contains(touch.location(in: nil))
+        guard let anchor, anchor.window != nil else { return false }
+        let mine = onPress != nil && !strip.isNull && strip.contains(touch.location(in: anchor))
         if mine { self.touch = touch }
         return mine
     }
@@ -154,8 +163,7 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         case .ended, .cancelled, .failed: scroll?.panGestureRecognizer.isEnabled = true
         default: break
         }
-        let p = g.location(in: nil)
-        onPress?(g.state, CGPoint(x: p.x - box.minX, y: p.y - box.minY))
+        onPress?(g.state, g.location(in: anchor))
     }
 }
 
@@ -212,16 +220,13 @@ struct TurnRail: View {
             }
             .animation(pick == nil ? Self.leave : Self.enter, value: pick == nil)
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-            grip.box = $0
+        .background { TurnRailAnchor(grip: grip) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: {
+            grip.size = $0
             arm()
         }
         .onChange(of: marks) { arm() }
         .onAppear { arm() }
-        .onDisappear {
-            grip.onPress = nil
-            grip.strip = .null
-        }
         .sensoryFeedback(.selection, trigger: pick) { _, new in new != nil }
         #if DEBUG
         // ALMA_DEV_TURN_RAIL=<index>: the card open on that message;
@@ -423,14 +428,12 @@ struct TurnRail: View {
 
     /// Hands the grip where the strip is and what a press on it does.
     private func arm() {
-        let box = grip.box
-        let local = Self.strip(box.size, count: marks.count)
-        grip.strip = local.isNull ? .null : local.offsetBy(dx: box.minX, dy: box.minY)
+        grip.strip = Self.strip(grip.size, count: marks.count)
         grip.onPress = { state, at in press(state, at) }
     }
 
     private func press(_ state: UIGestureRecognizer.State, _ at: CGPoint) {
-        let rail = railFrame(grip.box.size)
+        let rail = railFrame(grip.size)
         switch state {
         case .began:
             dropped = false
@@ -492,6 +495,36 @@ struct TurnRail: View {
                 let to = d == .increment ? min(now + 1, marks.count - 1) : max(now - 1, 0)
                 if to != now { jump(marks[to].id) }
             }
+    }
+}
+
+/// The rail's box as a UIKit view, for the grip to read touches in.
+private struct TurnRailAnchor: UIViewRepresentable {
+    let grip: TurnRailGrip
+
+    final class Anchor: UIView {
+        weak var grip: TurnRailGrip?
+    }
+
+    func makeUIView(context: Context) -> Anchor {
+        let v = Anchor()
+        v.isUserInteractionEnabled = false
+        v.grip = grip
+        grip.anchor = v
+        return v
+    }
+
+    func updateUIView(_ v: Anchor, context: Context) {
+        v.grip = grip
+        grip.anchor = v
+    }
+
+    /// Gone with its rail: the grip takes no touch until another rail is
+    /// laid out. Only its own: a rail shown again while the last one fades
+    /// out has already handed the grip its own anchor, and a clear on the
+    /// old one's way out left the new one dead.
+    static func dismantleUIView(_ v: Anchor, coordinator: ()) {
+        if let grip = v.grip, grip.anchor === v { grip.anchor = nil }
     }
 }
 
