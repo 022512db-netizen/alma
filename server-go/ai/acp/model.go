@@ -343,8 +343,17 @@ func (m *Model) newClient() *AISDKClient {
 // running call's stream handler.
 func (m *Model) dispatch(notification *jsjson.Object) {
 	m.mu.Lock()
-	obs, em, loading := m.observer, m.emitter, m.loading
+	obs, em, loading, sid := m.observer, m.emitter, m.loading, m.sessionID
 	m.mu.Unlock()
+	// The context the agent holds now, for the turn's usage — the session's
+	// own, not a subagent's (withContextUsed).
+	if used, ok := contextUsedOf(notification); ok && !loading {
+		if n := notification.GetString("sessionId"); n == "" || sid == "" || n == sid {
+			m.stream.mu.Lock()
+			m.stream.contextUsed = used
+			m.stream.mu.Unlock()
+		}
+	}
 	// session/load replays the whole conversation as updates before it
 	// answers (notifications are handled in order): none of it is news.
 	if loading && isReplayUpdate(notification) {
@@ -994,7 +1003,10 @@ func (m *Model) runStream(ctx context.Context, q *partQueue, conn *ClientSideCon
 			return
 		}
 		finish := finishPart(stopReasonToFinish(a.resp))
-		finish.Usage = promptUsage(a.resp)
+		m.stream.mu.Lock()
+		used := m.stream.contextUsed
+		m.stream.mu.Unlock()
+		finish.Usage = withContextUsed(promptUsage(a.resp), used)
 		q.enqueue(finish)
 		q.close()
 		m.Cleanup()

@@ -40,6 +40,9 @@ type streamState struct {
 	// clientToolAbort is set while a doStream prompt runs; resolving it ends
 	// the stream on a client tool.
 	clientToolAbort func()
+	// contextUsed is the agent's latest usage_update.used for the session
+	// (0: none this turn), for the finish's usage (withContextUsed).
+	contextUsed int
 }
 
 func (s *streamState) reset() {
@@ -50,6 +53,7 @@ func (s *streamState) reset() {
 	s.toolOrder = nil
 	s.toolCalls = map[string]*toolCallInfo{}
 	s.clientToolAbort = nil
+	s.contextUsed = 0
 }
 
 func (s *streamState) addTool(id string, info *toolCallInfo) {
@@ -134,6 +138,60 @@ func promptUsage(response *jsjson.Object) *provider.Usage {
 		usage.OutputTokens.Text = &text
 	}
 	return usage
+}
+
+// contextUsedOf is acpContextUsed: `used` of a usage_update notification,
+// the tokens in the agent's context right now.
+func contextUsedOf(notification *jsjson.Object) (int, bool) {
+	update, _ := notification.Get("update")
+	u, _ := update.(*jsjson.Object)
+	if u == nil || u.GetString("sessionUpdate") != "usage_update" {
+		return 0, false
+	}
+	used, ok := usageCount(u, "used")
+	return used, ok && used > 0
+}
+
+// withContextUsed is withContextUsed (electron/acp-usage.ts): the turn's
+// usage measured against the context the agent says it holds. A
+// PromptResponse's usage covers the whole turn — agy adds up the input of
+// every request, so a turn of a dozen tool calls reported 2,086,358 input
+// tokens on a 1,048,576 window and the gauge read 199% (Discord: tangcuyu).
+// Alma's usage is the last request's; the agent's latest used is that. A
+// larger sum is scaled down to it, keeping the cache split.
+func withContextUsed(u *provider.Usage, used int) *provider.Usage {
+	if used <= 0 {
+		return u
+	}
+	if u == nil || u.InputTokens.Total == nil {
+		c := provider.Usage{}
+		if u != nil {
+			c = *u
+		}
+		if c.OutputTokens.Total == nil {
+			out := 0
+			c.OutputTokens.Total = &out
+		}
+		total, noCache, read, write := used, used, 0, 0
+		c.InputTokens = provider.InputTokens{Total: &total, NoCache: &noCache, CacheRead: &read, CacheWrite: &write}
+		return &c
+	}
+	if *u.InputTokens.Total <= used {
+		return u
+	}
+	f := float64(used) / float64(*u.InputTokens.Total)
+	scale := func(p *int) int {
+		if p == nil {
+			return 0
+		}
+		return int(math.Round(float64(*p) * f))
+	}
+	read, write := scale(u.InputTokens.CacheRead), scale(u.InputTokens.CacheWrite)
+	noCache := max(0, used-read-write)
+	total := noCache + read + write
+	c := *u
+	c.InputTokens = provider.InputTokens{Total: &total, NoCache: &noCache, CacheRead: &read, CacheWrite: &write}
+	return &c
 }
 
 // stopReasonToFinish maps a PromptResponse's stopReason.

@@ -17,7 +17,7 @@ import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
-import { guardAcpModel } from './acp-turn-guard';
+import { guardAcpModel, noteAcpSessionUpdate } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
     buildPermissionOutcomeMeta,
@@ -569,6 +569,8 @@ class ACPSessionManager {
                         if (reportedWindow !== null && session.currentModelId) {
                             recordReportedContextWindow(acpContextWindowKey(providerId, session.currentModelId), reportedWindow);
                         }
+                        // The context the agent holds now, for the turn's usage (acp-turn-guard.ts).
+                        noteAcpSessionUpdate(internalModel, params);
                     } catch {
                         /* capture must never break the notification flow */
                     }

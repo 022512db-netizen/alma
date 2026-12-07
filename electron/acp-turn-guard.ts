@@ -19,7 +19,7 @@
  * library's own doStream does the same, and `connectClient` is idempotent).
  */
 
-import { type AcpModelUsage, acpPromptUsage, acpUsageIsEmpty } from './acp-usage';
+import { type AcpModelUsage, acpContextUsed, acpPromptUsage, acpUsageIsEmpty, withContextUsed } from './acp-usage';
 
 export interface AcpTurnHooks {
     onPromptStart?: () => void;
@@ -57,6 +57,8 @@ interface InflightPrompt {
     sessionId: string | null | undefined;
     settled: boolean;
     detachAbort?: () => void;
+    /** Where this prompt's usage goes (null: no doStream asked for it). */
+    usageSlot: UsageSlot | null;
 }
 
 interface GuardState {
@@ -71,6 +73,8 @@ interface GuardState {
 
 interface UsageSlot {
     usage?: AcpModelUsage;
+    /** The agent's latest `usage_update.used` during the prompt. */
+    contextUsed?: number;
 }
 
 const GUARD = Symbol.for('alma.acpTurnGuard');
@@ -134,18 +138,18 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
         } catch (err) {
             promise = Promise.reject(err);
         }
-        const entry: InflightPrompt = { promise, connection, sessionId: params?.sessionId, settled: false };
+        const usageSlot = state.pendingUsage;
+        state.pendingUsage = null;
+        const entry: InflightPrompt = { promise, connection, sessionId: params?.sessionId, settled: false, usageSlot };
         const pending = state.pending;
         state.pending = null;
         state.inflight = entry;
-        const usageSlot = state.pendingUsage;
-        state.pendingUsage = null;
         // Registered before the provider awaits this promise, so the usage is
         // in the slot when the provider enqueues its (countless) finish.
         if (usageSlot) {
             promise.then(
                 response => {
-                    usageSlot.usage = acpPromptUsage(response);
+                    usageSlot.usage = withContextUsed(acpPromptUsage(response), usageSlot.contextUsed);
                 },
                 () => {}
             );
@@ -175,6 +179,19 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
         promise.then(settle, settle);
         return promise;
     };
+}
+
+/**
+ * A session/update reached the client: an in-flight prompt keeps the agent's
+ * latest `usage_update.used` for its finish (acp-usage.ts withContextUsed).
+ * Updates of another session (a subagent's) are not this prompt's context.
+ */
+export function noteAcpSessionUpdate(model: unknown, params: { sessionId?: unknown; update?: unknown } | null | undefined): void {
+    const inflight = stateOf(model)?.inflight;
+    if (!inflight || inflight.settled || !inflight.usageSlot) return;
+    if (typeof params?.sessionId === 'string' && inflight.sessionId && params.sessionId !== inflight.sessionId) return;
+    const used = acpContextUsed(params?.update);
+    if (used !== undefined) inflight.usageSlot.contextUsed = used;
 }
 
 /**

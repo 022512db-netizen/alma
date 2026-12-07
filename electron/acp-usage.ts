@@ -44,6 +44,46 @@ export function acpPromptUsage(response: unknown): AcpModelUsage | undefined {
     };
 }
 
+/**
+ * `used` of an ACP `usage_update`: the tokens in the agent's context right
+ * now. Undefined for any other update, or one without a count.
+ */
+export function acpContextUsed(update: unknown): number | undefined {
+    const u = update as { sessionUpdate?: unknown; used?: unknown } | null | undefined;
+    if (!u || typeof u !== 'object' || u.sessionUpdate !== 'usage_update') return undefined;
+    const used = count(u.used);
+    return used ? used : undefined;
+}
+
+/**
+ * The turn's usage measured against the context the agent says it holds.
+ *
+ * A PromptResponse's usage covers the whole turn: agy (and Claude Code) add
+ * up the input of every model request the turn made, so a turn of a dozen
+ * tool calls reported 2,086,358 input tokens on a 1,048,576 window, and the
+ * gauge read 199% and auto-compacted a conversation that fit (Discord:
+ * tangcuyu). Alma's usage is the last request's, which is what the gauge,
+ * the overflow check and auto-compaction measure; the agent's latest
+ * `usage_update.used` is that. Where the sum is larger, the input counts are
+ * scaled down to it, keeping the cache split; the output stays as reported.
+ */
+export function withContextUsed(usage: AcpModelUsage | undefined, used: number | undefined): AcpModelUsage | undefined {
+    if (!used) return usage;
+    if (!usage) {
+        return {
+            inputTokens: { total: used, noCache: used, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 0, text: undefined, reasoning: undefined },
+        };
+    }
+    const input = usage.inputTokens;
+    if (input.total <= used) return usage;
+    const f = used / input.total;
+    const cacheRead = Math.round(input.cacheRead * f);
+    const cacheWrite = Math.round(input.cacheWrite * f);
+    const noCache = Math.max(0, used - cacheRead - cacheWrite);
+    return { ...usage, inputTokens: { total: noCache + cacheRead + cacheWrite, noCache, cacheRead, cacheWrite } };
+}
+
 /** True when a finish part's usage has no counts (what the provider sends). */
 export function acpUsageIsEmpty(usage: unknown): boolean {
     const u = usage as { inputTokens?: { total?: unknown }; outputTokens?: { total?: unknown } } | null | undefined;

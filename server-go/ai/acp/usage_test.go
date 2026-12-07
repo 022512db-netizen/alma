@@ -41,3 +41,34 @@ func TestPromptUsage(t *testing.T) {
 		t.Fatal("nil response")
 	}
 }
+
+// Discord: tangcuyu — agy's PromptResponse sums every request of the turn
+// (2,086,358 on a 1,048,576 window): the turn measures the latest used.
+func TestWithContextUsed(t *testing.T) {
+	sum := promptUsage(mustObj(t, `{"usage":{"inputTokens":2086358,"outputTokens":9000,"cachedReadTokens":1600000,"totalTokens":2095358}}`))
+	u := withContextUsed(sum, 174000)
+	if iv(u.InputTokens.Total) != 174000 || iv(u.OutputTokens.Total) != 9000 {
+		t.Fatalf("scaled: %+v %+v", u.InputTokens, u.OutputTokens)
+	}
+	if *u.InputTokens.NoCache+*u.InputTokens.CacheRead+*u.InputTokens.CacheWrite != 174000 || *u.InputTokens.CacheRead != 133438 {
+		t.Fatalf("cache split: %+v", u.InputTokens)
+	}
+	if iv(sum.InputTokens.Total) != 2086358 {
+		t.Fatalf("the response's usage was changed in place")
+	}
+	one := promptUsage(mustObj(t, `{"usage":{"inputTokens":80000,"outputTokens":500,"totalTokens":80500}}`))
+	if withContextUsed(one, 90000) != one || withContextUsed(one, 0) != one {
+		t.Fatal("a one-request turn keeps the response's counts")
+	}
+	alone := withContextUsed(emptyUsage(), 42000)
+	if iv(alone.InputTokens.Total) != 42000 || iv(alone.OutputTokens.Total) != 0 {
+		t.Fatalf("used alone: %+v %+v", alone.InputTokens, alone.OutputTokens)
+	}
+	n := mustObj(t, `{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":174000,"size":1048576}}`)
+	if used, ok := contextUsedOf(n); !ok || used != 174000 {
+		t.Fatalf("contextUsedOf = %d %v", used, ok)
+	}
+	if _, ok := contextUsedOf(mustObj(t, `{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk"}}`)); ok {
+		t.Fatal("not a usage_update")
+	}
+}

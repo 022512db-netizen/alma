@@ -5,7 +5,7 @@
  * session/cancel on abort and reports an agent that ignores it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt } from './acp-turn-guard';
+import { cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate } from './acp-turn-guard';
 
 function deferred<T = unknown>() {
     let resolve!: (v: T) => void;
@@ -299,5 +299,64 @@ describe('ACP turn usage (Discord: Xmegz — Claude Code at 0 tokens)', () => {
         guardAcpModel(model, {});
         expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 1 }, outputTokens: { total: 1 } });
         expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 2 }, outputTokens: { total: 2 } });
+    });
+});
+
+describe('ACP turn usage is the context the agent holds (Discord: tangcuyu — agy at 199%)', () => {
+    /** agy: usage_updates during the prompt, then a PromptResponse summing every request of the turn. */
+    function agyModel(updates: Array<{ sessionId: string; used: number }>, usage: Record<string, number>) {
+        const model = streamingModel(null);
+        model.connection = {
+            prompt: async () => {
+                await Promise.resolve();
+                for (const u of updates) noteAcpSessionUpdate(model, { sessionId: u.sessionId, update: { sessionUpdate: 'usage_update', used: u.used, size: 1_048_576 } });
+                return { stopReason: 'end_turn', usage };
+            },
+        };
+        guardAcpModel(model, {});
+        return model;
+    }
+
+    it('a turn of many requests measures the latest used, not their sum', async () => {
+        const model = agyModel(
+            [
+                { sessionId: 's', used: 150_000 },
+                { sessionId: 's', used: 174_000 },
+            ],
+            { inputTokens: 2_086_358, outputTokens: 9_000, cachedReadTokens: 1_600_000, totalTokens: 2_095_358 }
+        );
+        const finish = await finishOf(model);
+        const usage = finish?.usage as { inputTokens: { total: number; noCache: number; cacheRead: number }; outputTokens: { total: number } };
+        expect(usage.inputTokens.total).toBe(174_000);
+        expect(usage.inputTokens.cacheRead).toBe(Math.round(1_600_000 * (174_000 / 2_086_358)));
+        expect(usage.inputTokens.noCache + usage.inputTokens.cacheRead).toBe(174_000);
+        expect(usage.outputTokens.total).toBe(9_000);
+    });
+
+    it('a subagent session’s usage_update is not the turn’s context', async () => {
+        const model = agyModel(
+            [
+                { sessionId: 's', used: 120_000 },
+                { sessionId: 'sub-1', used: 30_000 },
+            ],
+            { inputTokens: 500_000, outputTokens: 2_000, totalTokens: 502_000 }
+        );
+        expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 120_000 } });
+    });
+
+    it('a one-request turn already at its context keeps the response’s counts', async () => {
+        const model = agyModel([{ sessionId: 's', used: 90_000 }], { inputTokens: 80_000, outputTokens: 500, totalTokens: 80_500 });
+        expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 80_000 }, outputTokens: { total: 500 } });
+    });
+
+    it('used alone, with no usage in the response, still measures the context', async () => {
+        const model = agyModel([{ sessionId: 's', used: 42_000 }], {});
+        expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 42_000 }, outputTokens: { total: 0 } });
+    });
+
+    it('an update with no prompt in flight is dropped', async () => {
+        const model = agyModel([], { inputTokens: 1_000, outputTokens: 10, totalTokens: 1_010 });
+        noteAcpSessionUpdate(model, { sessionId: 's', update: { sessionUpdate: 'usage_update', used: 5 } });
+        expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 1_000 } });
     });
 });
