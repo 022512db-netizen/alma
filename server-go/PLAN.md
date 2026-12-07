@@ -22056,3 +22056,43 @@ and private chats. Node no longer starts just because Telegram is on.
   - the group branch in Go (detection, history, passive reactions, voice)
   - Go's own fetch for media
   - /api/groups in Go
+
+## G39b: the Telegram group branch in Go
+
+A group message to Go's own bot no longer starts Node.
+telegrambridge/group.go is handleUpdate's group branch:
+
+- The bot joining a group: the metadata, the System line in the history,
+  and the greeting turn.
+- The owner write to the ledger and the ignore list
+  (~/.config/alma/ignore.json, with its `until`).
+- Mentions, replies to the bot, the name, and our commands (another bot's
+  `/cmd@Other` and unknown commands are not ours).
+- The metadata and, once a session per group, the admins' profiles
+  (getChatAdministrators).
+- The media for the history (groupmedia.go), the history add, link
+  summaries (fetched once in 10 minutes, summarized by the tool model,
+  else title and first words), emotion, passive reactions.
+- Member profiles in ~/.config/alma/people: the file, the avatar once a
+  day, the getChatMember status.
+- Not for the bot: owner_reply / owner_mention for the owner, then the
+  detection queue with the media hints. A directed batch is taken by
+  takeDetectedMedia here, else Node's emitDetected.
+- For the bot: the private path (owned.go addressed) with isGroup, the
+  `[From: name (@u) [id:X] [msg:Y][ BOT]]` prefix and no chat log.
+
+Node still starts for:
+- a group voice note's transcription (goTranscribeGroupVoice)
+- a detection batch with photos (goDecideWithImages)
+- media Go cannot fetch (the whole update goes to Node, as before)
+- a directed batch takeDetectedMedia leaves (goDetected)
+
+With the ledger, group metadata or reactions kept in Node
+(ALMA_NODE_TG_LEDGER, the group or sentiment switches), the update goes
+whole to Node as in G39.
+
+- Left:
+  - group voice transcription in Go (remote whisper)
+  - goDecideWithImages in Go
+  - Go's own fetch for media
+  - /api/groups in Go

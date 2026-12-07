@@ -19,6 +19,8 @@ type Bot struct {
 	// groups is the group metadata, logs and topics (groupmeta.go); nil
 	// when Node keeps them.
 	groups *groupMeta
+
+	deliverHook func(inboundMessage) // tests: onMessage's turns, instead of handleMessage
 	// own is Go's own bot's state (owned.go); nil for a bot Node handed over.
 	own *ownedState
 

@@ -874,6 +874,11 @@ export class TelegramBot {
         return { handled, imagePaths };
     }
 
+    /** go-bridge(tg bot, G39b): a group voice note Go's own bot saved, transcribed into the group's history. */
+    goTranscribeGroupVoice(chatId: number, audioPath: string, senderName: string, messageId: number): Promise<void> {
+        return this.transcribeGroupVoice(chatId, audioPath, senderName, messageId);
+    }
+
     /** go-bridge(tg bot, G39): an update Go's own bot leaves to this headless bot (a group message). */
     goHandleUpdate(update: TelegramUpdate): Promise<void> {
         return this.handleUpdate(update);

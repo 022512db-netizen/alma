@@ -562,6 +562,10 @@ func (b *Bot) flushAlbum(id string, a *album) {
 
 // deliver is onMessage: the `message` op's handler, on its own.
 func (b *Bot) deliver(m inboundMessage) {
+	if b.deliverHook != nil {
+		b.deliverHook(m)
+		return
+	}
 	go func() {
 		defer func() {
 			if p := recover(); p != nil {

@@ -285,6 +285,12 @@ func (b *Bot) processDetection(chatID int64) {
 		b.logf("Conversation continuity: Alma replied <2min ago in %d, treating as directed", chatID)
 	}
 	if directed {
+		// Go's own bot (owned.go): the media and text branches here
+		// (groupmedia.go), the rest in Node's emitDetected.
+		if b.own != nil && b.s.groupMediaInGo() && b.takeDetectedMedia(obj("msg", latest.msg, "senderName", latest.senderName,
+			"replyContext", b.replyContext(get(latest.msg, "reply_to_message")), "token", b.own.token)) {
+			return
+		}
 		if _, err := b.botCall("goDetected", chatID, latest.senderName, latest.msg); err != nil {
 			b.logf("detected message hand-off failed: %v", err)
 		}

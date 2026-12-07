@@ -141,16 +141,16 @@ func TestG39OwnedBot(t *testing.T) {
 	// A bot's DM is refused but not passed on.
 	s.HandleUpdate(OwnedID, up(`{"update_id":4,"message":{"message_id":5,"chat":{"id":9,"type":"private"},"from":{"id":9,"is_bot":true,"first_name":"B"},"text":"spam"}}`))
 
-	// A group message goes to the headless TelegramBot in Node, whole.
+	// A group message is Go's too (group.go), not the headless bot's.
 	s.HandleUpdate(OwnedID, up(`{"update_id":5,"message":{"message_id":6,"chat":{"id":-100,"type":"supergroup"},"from":{"id":8},"text":"hello group"}}`))
-	waitFor(t, "the group update in Node", func() bool {
-		for _, c := range rt.all() {
-			if c == "update" {
-				return true
-			}
-		}
-		return false
+	waitFor(t, "the group message in the history", func() bool {
+		return strings.Contains(jsonx.MarshalString(s.ledger().op(obj("call", "view", "chatId", float64(-100)))), "hello group")
 	})
+	for _, c := range rt.all() {
+		if c == "update" {
+			t.Fatal("the group update went to Node")
+		}
+	}
 	time.Sleep(50 * time.Millisecond)
 	rig.mu.Lock()
 	if len(rig.external) != 1 {

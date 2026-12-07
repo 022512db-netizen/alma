@@ -68,6 +68,9 @@ type ownedState struct {
 	ownerID string          // settings.telegram.ownerId
 	queue   chan any
 	done    chan struct{}
+
+	profiled    map[int64]bool  // profiledGroups (guarded by Bot.mu)
+	fetchedURLs map[string]bool // recentlyFetchedUrls (guarded by Bot.mu)
 }
 
 type ownedRun struct {
@@ -305,7 +308,11 @@ func (b *Bot) ownedUpdate(ctx context.Context, u any) {
 	}
 	chatType := str(get(msg, "chat", "type"))
 	if chatType == "group" || chatType == "supergroup" {
-		b.toNode(u)
+		if !b.groupInGo() {
+			b.toNode(u)
+			return
+		}
+		b.groupMessage(ctx, u, msg)
 		return
 	}
 	b.privateMessage(ctx, u, msg)
@@ -365,7 +372,17 @@ func (b *Bot) privateMessage(ctx context.Context, u, msg any) {
 		}
 		return
 	}
+	b.addressed(ctx, msg, false)
+}
 
+// addressed is handleUpdate past the group branch: a private message, or a
+// group message for the bot (a mention, a reply to it, a command) — the
+// media, the text, then the command or the turn.
+func (b *Bot) addressed(ctx context.Context, msg any, isGroup bool) {
+	from := get(msg, "from")
+	userID := num(get(from, "id"))
+	chatID := num(get(msg, "chat", "id"))
+	username := str(get(from, "username"))
 	replyContext := b.replyContext(get(msg, "reply_to_message"))
 	fwdPrefix := forwardPrefix(msg)
 	token := b.own.token
@@ -376,11 +393,11 @@ func (b *Bot) privateMessage(ctx context.Context, u, msg any) {
 	var imagePaths []string
 	fellBack := false
 	if hasMedia(msg) {
-		body := obj("msg", msg, "isGroup", false, "replyContext", nilIfEmpty(replyContext), "fwdPrefix", nilIfEmpty(fwdPrefix), "token", token)
+		body := obj("msg", msg, "isGroup", isGroup, "replyContext", nilIfEmpty(replyContext), "fwdPrefix", nilIfEmpty(fwdPrefix), "token", token)
 		if b.takeMedia(body) {
 			return
 		}
-		handled, paths := b.mediaFallback(msg, replyContext, fwdPrefix)
+		handled, paths := b.mediaFallback(msg, isGroup, replyContext, fwdPrefix)
 		if handled {
 			return
 		}
@@ -390,7 +407,7 @@ func (b *Bot) privateMessage(ctx context.Context, u, msg any) {
 		home, _ := os.UserHomeDir()
 		p, err := b.replyPhoto(ctx, token, home, id, true)
 		if errors.Is(err, errMediaNode) {
-			_, imagePaths = b.mediaFallback(msg, replyContext, fwdPrefix)
+			_, imagePaths = b.mediaFallback(msg, isGroup, replyContext, fwdPrefix)
 		} else if p != "" {
 			imagePaths = []string{p}
 		}
@@ -415,6 +432,18 @@ func (b *Bot) privateMessage(ctx context.Context, u, msg any) {
 	}
 	messageID := num(get(msg, "message_id"))
 	topicID := num(get(msg, "message_thread_id"))
+	sn := or2(str(get(from, "first_name")), or2(username, strconv.FormatInt(userID, 10)))
+	if isGroup {
+		tag := ""
+		if username != "" {
+			tag = " (@" + username + ")"
+		}
+		botTag := ""
+		if jsTruthy(get(from, "is_bot")) {
+			botTag = " [BOT]"
+		}
+		text = "[From: " + sn + tag + " [id:" + strconv.FormatInt(userID, 10) + "] [msg:" + jsonx.ToString(get(msg, "message_id")) + "]" + botTag + "] " + text
+	}
 	if cmdText := jsonx.TrimJS(raw); strings.HasPrefix(cmdText, "/") {
 		command, args := cmdText[1:], ""
 		if i := strings.Index(cmdText, " "); i > 0 {
@@ -424,12 +453,13 @@ func (b *Bot) privateMessage(ctx context.Context, u, msg any) {
 		go b.fireAndForget(func() { b.handleCommand(chatID, userID, clean, args) })
 		return
 	}
-	text = "[msg:" + strconv.FormatInt(messageID, 10) + "] " + text
-	sn := or2(str(get(from, "first_name")), or2(username, strconv.FormatInt(userID, 10)))
-	b.s.chatLog(obj("chatId", chatID, "from", sn, "text", raw, "isBot", false, "timestamp", float64(nowMS()),
-		"messageId", optF(messageID), "userId", userID, "username", nilIfEmpty(username)))
+	if !isGroup {
+		text = "[msg:" + strconv.FormatInt(messageID, 10) + "] " + text
+		b.s.chatLog(obj("chatId", chatID, "from", sn, "text", raw, "isBot", false, "timestamp", float64(nowMS()),
+			"messageId", optF(messageID), "userId", userID, "username", nilIfEmpty(username)))
+	}
 	m := inboundMessage{chatID: chatID, userID: userID, text: text, username: username, messageID: messageID, imagePaths: imagePaths, topicID: topicID}
-	go b.fireAndForget(func() { b.handleMessage(m) })
+	b.deliver(m)
 }
 
 // fireAndForget is an onMessage / onCommand call.
@@ -442,11 +472,11 @@ func (b *Bot) fireAndForget(fn func()) {
 	fn()
 }
 
-// mediaFallback hands a private message whose media Go could not fetch to
+// mediaFallback hands a message whose media Go could not fetch to
 // Node's media branch (TelegramBot.goMediaFallback): whether it took the
 // message, else the replied-to photo it fetched for the text.
-func (b *Bot) mediaFallback(msg any, replyContext, fwdPrefix string) (bool, []string) {
-	v, err := b.call("media-fallback", obj("msg", msg, "isGroup", false, "replyContext", nilIfEmpty(replyContext), "fwdPrefix", nilIfEmpty(fwdPrefix)))
+func (b *Bot) mediaFallback(msg any, isGroup bool, replyContext, fwdPrefix string) (bool, []string) {
+	v, err := b.call("media-fallback", obj("msg", msg, "isGroup", isGroup, "replyContext", nilIfEmpty(replyContext), "fwdPrefix", nilIfEmpty(fwdPrefix)))
 	if err != nil {
 		b.logf("media in Node failed: %v", err)
 		return false, nil

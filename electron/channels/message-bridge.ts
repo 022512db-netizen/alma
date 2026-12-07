@@ -46,6 +46,8 @@ const GO_BRAIN_BOT_METHODS = new Set([
     'goStickerSet',
     'goIndexStickerSet',
     'goFirstGrapheme',
+    // go-bridge(tg bot, G39b): a group voice note's transcription (local whisper, else OpenAI).
+    'goTranscribeGroupVoice',
 ]);
 
 function debugLog(msg: string, ...args: unknown[]) {
