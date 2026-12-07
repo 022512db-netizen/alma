@@ -19,6 +19,7 @@ const (
 const (
 	vkBack    = 0x08
 	vkReturn  = 0x0D
+	vkSpace   = 0x20
 	vkControl = 0x11
 	keyUp     = 0x0002
 	keyUni    = 0x0004
@@ -74,11 +75,14 @@ func passwordKeys(password string) []key {
 // Unlock types password into Windows' sign-in screen.
 //
 // The curtain (the time and the date) is lifted with Ctrl+Alt+Del, which
-// the service sends, or a key if Ctrl+Alt+Del isn't allowed; the box is
-// cleared and the password typed with secure-only input, so not a key of
-// it can reach the user's desktop if the session unlocked or the box went
-// away meanwhile; Enter submits it, and the session is watched until it
-// unlocks.
+// the service sends, or a key if Ctrl+Alt+Del isn't allowed. Space then
+// closes "The password is incorrect" if a try before left it up (on the
+// box itself it is only a character, cleared next; Enter there would sign
+// in with an empty password, and Esc doesn't close the message). The box
+// is cleared and the password typed with secure-only input, so not a key
+// of it can reach the user's desktop if the session unlocked or the box
+// went away meanwhile; Enter submits it, and the session is watched until
+// it unlocks.
 func (c *Client) Unlock(password string) (string, error) {
 	st, err := c.State()
 	if err != nil {
@@ -97,6 +101,9 @@ func (c *Client) Unlock(password string) (string, error) {
 		}
 		// The box takes the focus a moment after the screen shows.
 		time.Sleep(600 * time.Millisecond)
+	}
+	if err := c.keys(true, tap(vkSpace)); err == nil {
+		time.Sleep(500 * time.Millisecond)
 	}
 	if err := c.keys(true, passwordKeys(password)); err != nil {
 		if errors.Is(err, ErrNotSecure) {
@@ -126,9 +133,11 @@ func (c *Client) Unlock(password string) (string, error) {
 			return Unlocked, nil
 		}
 	}
-	// "The password is incorrect": OK it, so the next try finds the box.
-	// Secure-only: it can't reach an app.
-	_ = c.keys(true, tap(vkReturn))
+	// "The password is incorrect": close it, so the sign-in screen shows
+	// the box again (if it hasn't come up yet, the next try closes it).
+	// Space, not Enter, for if it closed already. Secure-only: it can't
+	// reach an app.
+	_ = c.keys(true, tap(vkSpace))
 	return StillLocked, nil
 }
 
