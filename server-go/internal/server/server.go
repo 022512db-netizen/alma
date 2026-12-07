@@ -1580,6 +1580,16 @@ func New(cfg Config) *Server {
 			DataDir:   s.cfg.DataDir,
 			BaseURL:   func() string { return "http://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) },
 			LocalHTTP: &http.Client{},
+			// G44: /model, while no plugin provider is registered.
+			PluginsEmpty: func() bool {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				return s.Bridge.PluginProvidersEmpty(ctx)
+			},
+			MutateSettings: func(ctx context.Context, fn func(*jsonx.Object) error) error {
+				_, err := s.Settings.Mutate(ctx, fn)
+				return err
+			},
 		})
 	}
 	wx := &weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}

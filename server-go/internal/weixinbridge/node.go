@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -111,6 +112,12 @@ func (b *Bot) turnParts(reqID, text string) (any, error) {
 
 // workspaceFor is getWorkspaceIdForChannel('weixin', conversationId).
 func (b *Bot) workspaceFor(conversationID string) any {
+	if id, ok := b.goWorkspace(conversationID); ok {
+		if id != "" {
+			return id
+		}
+		return nil
+	}
 	v, err := b.call("workspace", obj("conversationId", conversationID))
 	if err != nil {
 		b.logf("workspace: %v", err)
@@ -124,6 +131,9 @@ func (b *Bot) workspaceFor(conversationID string) any {
 
 // updateThread is databaseService.updateThread(threadId, {title?, workspaceId?}).
 func (b *Bot) updateThread(threadID string, title, workspaceID any) error {
+	if err := b.goUpdateThread(threadID, title, workspaceID); !errors.Is(err, chanops.ErrNode) {
+		return err
+	}
 	_, err := b.call("update-thread", obj("threadId", threadID, "title", title, "workspaceId", workspaceID))
 	return err
 }

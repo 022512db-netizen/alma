@@ -22186,3 +22186,22 @@ a known code kept). Every failure is null; a transport Go does not port,
 a bot Node handed over or the channel kept in Node: Node's call.
 buildTurnInput's voice language routing hint (getLanguageName) is built
 in Go too; a language that is not a string still goes to Node.
+
+## G44: WeChat's thread and model calls in Go
+
+The WeChat brain's remaining calls into Node's WeixinBridge (goBridgeCall)
+are answered in Go (weixinbridge/g44.go):
+- workspace: chanops.Workspace('weixin', conversationId) (the bound
+  workspace if it exists, else general.defaultWorkspaceId, else the
+  default workspace, made once).
+- create-thread: chanops.CreateThread; update-thread: one string field
+  (title or workspaceId) through chanops.UpdateThread.
+- model-choices: while Node's plugin provider registry is empty, the
+  enabled database providers (newest first) as provider:model;
+  set-model: weixin.defaultModel through settings.Service.Mutate (no
+  broadcast, as saveSettings).
+A value Go does not read the way Node does (a non-string model, both
+fields at once, weixin a primitive, a models column that is not an array
+of strings), a plugin provider, ALMA_NODE_WX_THREADS=1 /
+ALMA_NODE_WX_MODEL=1, or the channel kept in Node
+(ALMA_NODE_CHANNEL_WEIXIN=1, ALMA_NODE_GEN_OWNER / _REGISTRY): Node's call.

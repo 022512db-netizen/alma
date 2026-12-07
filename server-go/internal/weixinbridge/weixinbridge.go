@@ -74,6 +74,11 @@ type Config struct {
 	HTTP      *http.Client
 	BaseURL   func() string
 	LocalHTTP *http.Client
+	// G44 (g44.go): PluginsEmpty says Node's plugin provider registry is
+	// empty (/model's choices are then the database's); MutateSettings is
+	// settings.Service.Mutate (set-model).
+	PluginsEmpty   func() bool
+	MutateSettings func(ctx context.Context, fn func(*jsonx.Object) error) error
 }
 
 // Service holds the bots Node has handed over, by id.

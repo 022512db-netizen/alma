@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -160,6 +161,9 @@ func (b *Bot) thread(id string) (*threadRow, error) {
 
 // createThread is databaseService.createThread in Node.
 func (b *Bot) createThread(title string, model, workspaceID, parentThreadID any) (string, error) {
+	if id, err := b.goCreateThread(title, model, workspaceID, parentThreadID); !errors.Is(err, chanops.ErrNode) {
+		return id, err
+	}
 	v, err := b.call("create-thread", obj("title", title, "model", model, "workspaceId", workspaceID, "parentThreadId", parentThreadID))
 	if err != nil {
 		return "", err

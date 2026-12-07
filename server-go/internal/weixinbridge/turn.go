@@ -1,6 +1,7 @@
 package weixinbridge
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -475,15 +476,20 @@ func (b *Bot) modelCommand(conv, args string) (string, error) {
 	if !jsonx.Truthy(currentModel(b.settings())) {
 		current = "未设置"
 	}
-	v, err := b.call("model-choices", nil)
-	if err != nil {
-		return "", err
-	}
-	var choices []string
-	if arr, ok := get(v, "choices").([]any); ok {
-		for _, c := range arr {
-			choices = append(choices, str(c))
+	choices, err := b.goModelChoices()
+	if errors.Is(err, errModelNode) {
+		v, err := b.call("model-choices", nil)
+		if err != nil {
+			return "", err
 		}
+		choices = nil
+		if arr, ok := get(v, "choices").([]any); ok {
+			for _, c := range arr {
+				choices = append(choices, str(c))
+			}
+		}
+	} else if err != nil {
+		return "", err
 	}
 	if args == "" {
 		if len(choices) == 0 {
@@ -535,7 +541,11 @@ func (b *Bot) modelCommand(conv, args string) (string, error) {
 			return "找不到模型 \"" + args + "\"，发送 /model 查看列表。", nil
 		}
 	}
-	if _, err := b.call("set-model", obj("model", picked)); err != nil {
+	if err := b.goSetModel(picked); errors.Is(err, errModelNode) {
+		if _, err := b.call("set-model", obj("model", picked)); err != nil {
+			return "", err
+		}
+	} else if err != nil {
 		return "", err
 	}
 	return "✅ 模型已切换为: " + picked, nil
