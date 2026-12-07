@@ -173,7 +173,9 @@ struct ComposerView: View {
     private var attachMenuItems: [AttachMenuItem] {
         var items: [AttachMenuItem] = []
         if personalChat {
-            items.append(AttachMenuItem(title: currentModel?.name ?? String(localized: "Model"), image: "cpu") {
+            // Says what it does, the current model beneath it: a row titled only
+            // with the model's name went unnoticed (Discord: ferock).
+            items.append(AttachMenuItem(title: String(localized: "Change Model"), image: "cpu", subtitle: currentModel?.name) {
                 showModelPicker = true
             })
         }

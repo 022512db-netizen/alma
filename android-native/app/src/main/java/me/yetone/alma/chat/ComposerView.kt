@@ -1351,11 +1351,13 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                         add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
                         if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
                         if (pasteableFiles) add(MenuItem("Paste File", "doc.on.clipboard") { pasteFiles() })
-                        // The main conversation has no title bar: its model is switched here.
+                        // The main conversation has no title bar: its model is switched here,
+                        // under a name that says so, the current model beneath it (a row
+                        // titled only with the model's name went unnoticed; Discord: ferock).
                         if (personalChat) {
                             add(MenuItem.Divider)
                             val current = app.models.firstOrNull { it.id == (model.thread?.model ?: app.selectedModel) }
-                            add(MenuItem(current?.name ?: "Model", "cpu") { showModelPicker = true })
+                            add(MenuItem("Change Model", "cpu", subtitle = current?.name) { showModelPicker = true })
                         }
                     },
                     // Above the button, so the field and what is typed stay in

@@ -5,6 +5,7 @@ import UIKit
 struct AttachMenuItem {
     var title: String
     var image: String
+    var subtitle: String? = nil
     var disabled = false
     /// Starts a group of its own, under a line.
     var startsGroup = false
@@ -50,6 +51,7 @@ struct AttachMenuButton: UIViewRepresentable {
                 if item.startsGroup, !(groups.last?.isEmpty ?? true) { groups.append([]) }
                 let action = UIAction(title: item.title, image: UIImage(systemName: item.image),
                                       attributes: item.disabled ? .disabled : []) { _ in item.action() }
+                action.subtitle = item.subtitle
                 groups[groups.count - 1].append(action)
             }
             if groups.count == 1 { return groups[0] }
