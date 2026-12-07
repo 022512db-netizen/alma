@@ -223,11 +223,14 @@ type App struct {
 	ctxKey   string
 
 	incognito bool
-	mdDark    bool
-	mdPal     *theme.Palette // the palette the window's Markdown was last themed for (w5_codeblock.go)
-	msgUI     msgUIState
-	msgPend   *msgPendState
-	copiedAt  map[string]time.Time
+	// incognitoDefault is chat.incognitoByDefault as home last took it
+	// (nil: not yet): a change, the first read included, sets home's.
+	incognitoDefault *bool
+	mdDark           bool
+	mdPal            *theme.Palette // the palette the window's Markdown was last themed for (w5_codeblock.go)
+	msgUI            msgUIState
+	msgPend          *msgPendState
+	copiedAt         map[string]time.Time
 
 	toolModel              string
 	toolModelKnown         bool

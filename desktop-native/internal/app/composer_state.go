@@ -702,6 +702,7 @@ func (a *App) cmpSetFast(key string, v bool) {
 
 func (a *App) cmpIncognito(key string) bool {
 	if key == "" {
+		a.syncIncognitoDefault()
 		return a.incognito
 	}
 	if d := a.cmpThreadData(key); d != nil {
@@ -711,6 +712,18 @@ func (a *App) cmpIncognito(key string) bool {
 		return t.IsIncognito
 	}
 	return false
+}
+
+// syncIncognitoDefault starts home in incognito when Settings → Chat says
+// new chats are (Discord: Alex): at launch, once the settings are read, and
+// whenever the switch is flipped. The eye still turns it off for one chat.
+func (a *App) syncIncognitoDefault() {
+	v := truthy(a.settingAt("chat.incognitoByDefault"))
+	if a.incognitoDefault != nil && *a.incognitoDefault == v {
+		return
+	}
+	a.incognitoDefault = &v
+	a.setHomeIncognito(v)
 }
 
 // setHomeIncognito sets home's incognito. It is window-wide: a remote

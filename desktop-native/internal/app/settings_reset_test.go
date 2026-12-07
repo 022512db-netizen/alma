@@ -236,6 +236,7 @@ var movedSearchCases = []searchCase{
 	{"reasoning", "chat", "settings-chat-collapse-reasoning", ""},
 	{"suggestions", "chat", "settings-chat-suggestions", ""},
 	{"suggested prompts", "chat", "settings-chat-new-chat-suggestions", ""},
+	{"incognito", "chat", "settings-chat-incognito-default", ""},
 	{"open links", "chat", "settings-chat-open-links", ""},
 	{"tool selection", "chat", "settings-chat-tool-selection", ""},
 	{"skill selection", "chat", "settings-chat-skill-selection", ""},
