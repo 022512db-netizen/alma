@@ -1164,7 +1164,7 @@ func wrap(input line, hang, width int) []string {
 func ScreenBackground(lines [][]AnsiSpan) (bg, fg Color, ok bool) {
 	// Counted in first-seen order, so a tie goes to the first color, as origin's Map.
 	var colors []Color
-	var counts []int
+	var counts, firsts []int
 	rows := 0
 	for _, spans := range lines {
 		if len(spans) == 0 {
@@ -1182,19 +1182,28 @@ func ScreenBackground(lines [][]AnsiSpan) (bg, fg Color, ok bool) {
 		if k == len(colors) {
 			colors = append(colors, b)
 			counts = append(counts, 0)
+			firsts = append(firsts, rows-1)
 		}
 		counts[k]++
 	}
 	if rows < 3 {
 		return Color{}, Color{}, false
 	}
-	n := 0
+	n, first := 0, 0
 	for k, c := range counts {
 		if c > n {
-			bg, n = colors[k], c
+			bg, n, first = colors[k], c, firsts[k]
 		}
 	}
 	if !bg.Set() || float64(n) < float64(rows)*0.6 {
+		return Color{}, Color{}, false
+	}
+	// A screen painted whole is painted from its top (a title bar of its
+	// own color above is allowed). Rows painted only further down are a
+	// program's input box (codex's composer, grown taller by each Ctrl+J
+	// newline) under a short screen, not the screen's own color: taken for
+	// it, it turned the whole view dark (xsw on Discord).
+	if first > 1 {
 		return Color{}, Color{}, false
 	}
 	// Text left in the default color stays readable on the painted screen.

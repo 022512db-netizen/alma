@@ -189,6 +189,19 @@ func TestScreenBackgroundFindsThePaintedScreen(t *testing.T) {
 	}
 }
 
+func TestScreenBackgroundLeavesABottomInputBox(t *testing.T) {
+	// codex's composer, grown by Ctrl+J newlines under a short screen, is
+	// most of the rows read but only at the bottom: not the screen's color.
+	box := func(s string) string { return "\x1b[48;2;46;46;46m" + s + "\x1b[0m" }
+	screen := strings.Join([]string{
+		">_ OpenAI Codex (v0.172.0)", "model: gpt-5.5", "directory: ~/proj", "",
+		box(" "), box("> hello"), box(" "), box(" "), box(" "), box(" "), box(" "),
+	}, "\n")
+	if _, _, ok := ScreenBackground(AnsiLines(screen)); ok {
+		t.Fatal("the bottom input box painted the whole screen")
+	}
+}
+
 func TestScreenBackgroundLeavesPlainShell(t *testing.T) {
 	// A plain shell, and a few highlighted rows, stay on the view's own background.
 	if _, _, ok := ScreenBackground(AnsiLines("$ ls\na b c\n$ ")); ok {

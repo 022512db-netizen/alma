@@ -389,6 +389,12 @@ func (st *hdtScreenState) paintColors(p *theme.Palette) (bg, fg ui.Color, ok boo
 		return ui.Transparent, fg, false
 	}
 	bg, ok = hdtColorOf(p, st.paintBg, ui.Transparent)
+	// A dark grey painted under the light theme is the panel codex shades
+	// when it guesses the terminal is dark: drawn as the light panel, as the
+	// runs on it are, never a whole dark screen around dark text.
+	if panel := hdtLightPanel(p, herdr.AnsiStyle{}, st.paintBg, bg); panel != bg {
+		return panel, fg, ok
+	}
 	if st.paintFg.Set() {
 		fg, _ = hdtColorOf(p, st.paintFg, p.Foreground)
 	}
