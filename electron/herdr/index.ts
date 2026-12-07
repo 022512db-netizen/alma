@@ -61,6 +61,7 @@ import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest } from './sc
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
+import { keepWorkspaceParams } from './keep-workspace';
 import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
 import { PiLiveFollow, piSessionIdOf, readPiPidSession, syncPiLiveExtension } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
@@ -2114,6 +2115,7 @@ export class HerdrService {
             last_active_at: this.lastActive(p),
         });
         try {
+            await this.keepWorkspace(p.tab_id);
             await this.call('tab.close', { tab_id: p.tab_id });
         } catch (err) {
             this.archive.remove(entry.id);
@@ -2125,6 +2127,19 @@ export class HerdrService {
         this.hub.kick();
         this.archiveChanged();
         return entry;
+    }
+
+    /**
+     * Opens a terminal in `tabId`'s workspace when that tab is its last, so
+     * closing it leaves the workspace on the list (keep-workspace.ts).
+     */
+    private async keepWorkspace(tabId: string): Promise<void> {
+        const snap = this.hub.currentSnapshot();
+        const keep = keepWorkspaceParams(snap, tabId, null);
+        if (!keep) return;
+        const folder = listWorkspaces(snap).find(w => w.workspace_id === keep.workspace_id)?.folder;
+        if (folder) keep.cwd = wslFolderHere(folder) ?? folder;
+        await this.call('tab.create', keep);
     }
 
     /**
@@ -2144,6 +2159,7 @@ export class HerdrService {
         const others = (snap?.panes ?? []).filter(q => q.tab_id === p.tab_id && q.pane_id !== paneId);
         this.closing.add(paneId);
         try {
+            if (!others.length) await this.keepWorkspace(p.tab_id);
             await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id });
         } finally {
             setTimeout(() => this.closing.delete(paneId), 30_000).unref();
