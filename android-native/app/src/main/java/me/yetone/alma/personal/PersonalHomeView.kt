@@ -391,8 +391,11 @@ internal fun PersonalHeader(
      */
     fun pat() {
         // The line in the conversation comes at once, whatever she then does.
-        threadId?.let { PersonalPats.add(it) }
         val now = System.currentTimeMillis()
+        threadId?.let { id ->
+            PersonalPats.add(id, java.time.Instant.ofEpochMilli(now))
+            app.api?.let { api -> scope.launch { try { api.pat(id, now) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {} } }
+        }
         if (now - lastPat < 15_000) return
         val api = app.api ?: return
         if (!app.status.isOnline || threadId?.let { PersonalThread.model(app, it).isGenerating } == true) return

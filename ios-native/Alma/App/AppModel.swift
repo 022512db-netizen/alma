@@ -1828,6 +1828,9 @@ final class AppModel {
             // the header's running-tasks list both refetch.
             personalRuns.changed(api: api)
             personalTick &+= 1
+        case "pats_updated":
+            // A pat on her face from another device (PersonalPats).
+            if let tid = e.threadId, let ms = e.data["pats"]?.array?.compactMap(\.double) { PersonalPats.shared.merge(tid, ms: ms) }
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)

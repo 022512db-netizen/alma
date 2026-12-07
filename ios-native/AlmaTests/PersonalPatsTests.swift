@@ -36,4 +36,13 @@ final class PersonalPatsTests: XCTestCase {
         let p = PersonalPats.placed([], pats: [pat(1)])
         XCTAssertEqual(p.tail, [pat(1)])
     }
+
+    func testPatsFromAnotherDeviceJoinThisPhonesOnce() {
+        // The Mac's copy of this phone's pat is a few ms off; another
+        // phone's pat in between is added, in order.
+        let mine = [pat(1), pat(5)]
+        let theirs = [pat(1).addingTimeInterval(0.4), pat(3)]
+        XCTAssertEqual(PersonalPats.joined(mine, theirs), [pat(1), pat(3), pat(5)])
+        XCTAssertEqual(PersonalPats.joined([], theirs), [pat(1).addingTimeInterval(0.4), pat(3)])
+    }
 }

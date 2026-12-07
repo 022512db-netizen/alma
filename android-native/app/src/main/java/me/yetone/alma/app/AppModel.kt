@@ -1771,6 +1771,12 @@ class AppModel {
             "personal_state_changed" -> personalRuns.changed(api)
             // A card moved, a chat it follows changed, a board was added: refetch.
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
+            // A pat on her face from another device (PersonalPats).
+            "pats_updated" -> {
+                val tid = e.threadId
+                val ms = e.data["pats"]?.array?.mapNotNull { it.double }
+                if (tid != null && ms != null) me.yetone.alma.personal.PersonalPats.merge(tid, ms)
+            }
             "workspace_created", "workspace_updated", "workspace_deleted" -> scope.launch { refreshWorkspaces() }
         }
         e.threadId?.let { threadModels[it]?.handle(e) }

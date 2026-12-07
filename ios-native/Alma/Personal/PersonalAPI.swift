@@ -119,6 +119,11 @@ extension AlmaAPI {
         return r.json.flatMap(Routine.init)
     }
 
+    /// A pat on her face, kept on the Mac for the other devices (PersonalPats).
+    func pat(_ threadId: String, at: Date) async throws {
+        _ = try check(await backend.post("/api/threads/\(threadId)/pat", json: .object(["at": .number((at.timeIntervalSince1970 * 1000).rounded())])))
+    }
+
     func runRoutineNow(_ id: String) async throws {
         _ = try check(await backend.post("/api/cron/jobs/\(id)/run", json: .object([:])))
     }

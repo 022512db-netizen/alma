@@ -380,7 +380,11 @@ struct PersonalHomeView: View {
     /// check in"). One at a time: taps while one is starting only get the face.
     private func pat() {
         // The line in the conversation comes at once, whatever she then does.
-        if let threadId { PersonalPats.shared.add(threadId) }
+        if let threadId {
+            let now = Date()
+            PersonalPats.shared.add(threadId, at: now)
+            if let api = app.api { Task { try? await api.pat(threadId, at: now) } }
+        }
         if let lastPat, Date().timeIntervalSince(lastPat) < 15 { return }
         guard app.status.isOnline, let api = app.api, !(threadId.map { PersonalThread.model(app, $0).isGenerating } ?? false) else { return }
         lastPat = Date()

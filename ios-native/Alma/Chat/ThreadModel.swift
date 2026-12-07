@@ -34,7 +34,12 @@ final class ThreadModel {
     private var api: AlmaAPI? { onItsMac ? app.api : nil }
     private var socket: ThreadSocket? { onItsMac ? app.socket : nil }
 
-    private(set) var thread: ChatThread?
+    private(set) var thread: ChatThread? {
+        // The pats the Mac keeps for it (PersonalPats), with each fetch.
+        didSet {
+            if let t = thread, let ms = t.raw["metadata"]?["pats"]?.array?.compactMap(\.double) { PersonalPats.shared.merge(t.id, ms: ms) }
+        }
+    }
     /// Files and changes panel state; lives with the thread so it keeps
     /// its place between opens.
     let workspace: WorkspaceModel

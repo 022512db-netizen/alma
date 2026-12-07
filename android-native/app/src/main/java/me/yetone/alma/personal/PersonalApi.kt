@@ -396,6 +396,11 @@ suspend fun AlmaApi.startThreadLoop(loop: ThreadLoop) {
     check(backend.put("/api/threads/${AlmaApi.encode(loop.threadId)}/loop", JsonValue.of("prompt" to loop.prompt, "intervalMs" to loop.intervalMs)))
 }
 
+/** A pat on her face, kept on the Mac for the other devices (PersonalPats). */
+suspend fun AlmaApi.pat(threadId: String, at: Long) {
+    check(backend.post("/api/threads/$threadId/pat", JsonValue.Obj(mapOf("at" to JsonValue.Num(at.toDouble())))))
+}
+
 suspend fun AlmaApi.runRoutineNow(id: String) {
     check(backend.post("/api/cron/jobs/$id/run", JsonValue.Obj(emptyMap())))
 }

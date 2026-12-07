@@ -38,4 +38,11 @@ class PersonalPatsTest {
     @Test fun noMessagesYetPutsThePatAtTheEnd() {
         assertEquals(listOf(pat(1)), PersonalPats.placed(emptyList(), listOf(pat(1))).tail)
     }
+
+    @Test fun patsFromAnotherDeviceJoinThisPhonesOnce() {
+        val mine = listOf(pat(1), pat(5))
+        val theirs = listOf(pat(1).plusMillis(400), pat(3))
+        assertEquals(listOf(pat(1), pat(3), pat(5)), PersonalPats.joined(mine, theirs))
+        assertEquals(listOf(pat(1).plusMillis(400), pat(3)), PersonalPats.joined(emptyList(), theirs))
+    }
 }

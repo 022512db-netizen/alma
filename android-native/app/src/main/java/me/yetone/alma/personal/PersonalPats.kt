@@ -1,7 +1,9 @@
 // "你拍了拍 Alma": a double tap on her face leaves a small centered line in
 // the conversation, where it happened, as a messenger does (Discord: Alex,
 // "拍一拍alma后立刻在对话中用小字居中显示拍了alma，模仿微信"). The pats are
-// this phone's own, kept per conversation (PersonalPats.swift).
+// kept per conversation on the phone and on the Mac (metadata.pats,
+// POST /api/threads/:id/pat), so a pat on one device shows on the others
+// ("拍了拍alma的小字提醒也要实现多端同步"; PersonalPats.swift).
 
 package me.yetone.alma.personal
 
@@ -41,10 +43,29 @@ object PersonalPats {
         val list = dates(thread)
         val last = list.lastOrNull()
         if (last != null && now.toEpochMilli() - last.toEpochMilli() < 3_000) return
-        val next = (list + now).takeLast(CAP)
-        byThread[thread] = next
+        save(thread, (list + now).takeLast(CAP))
+    }
+
+    /** The pats the Mac keeps for the thread (epoch ms), from another device
+     *  or this one, joined with this phone's: a pat within a moment of one
+     *  already here is that one. */
+    fun merge(thread: String, ms: List<Double>) {
+        if (ms.isEmpty()) return
+        val mine = dates(thread)
+        val next = joined(mine, ms.map { Instant.ofEpochMilli(it.toLong()) })
+        if (next != mine) save(thread, next.takeLast(CAP))
+    }
+
+    fun joined(mine: List<Instant>, theirs: List<Instant>): List<Instant> {
+        val out = mine.sorted().toMutableList()
+        for (d in theirs) if (out.none { kotlin.math.abs(it.toEpochMilli() - d.toEpochMilli()) < 3_000 }) out.add(d)
+        return out.sorted()
+    }
+
+    private fun save(thread: String, list: List<Instant>) {
+        byThread[thread] = list
         version++
-        prefs.edit().putString(thread, next.joinToString(",") { it.toEpochMilli().toString() }).apply()
+        prefs.edit().putString(thread, list.joinToString(",") { it.toEpochMilli().toString() }).apply()
     }
 
     class Placed(val above: Map<String, List<Instant>>, val tail: List<Instant>)

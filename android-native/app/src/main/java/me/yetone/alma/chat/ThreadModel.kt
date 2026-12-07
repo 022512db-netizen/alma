@@ -69,7 +69,15 @@ class ThreadModel private constructor(
     private val cache = ThreadCache.forPairing(pairingId)
 
     var threadId by mutableStateOf(threadId); private set
-    var thread by mutableStateOf<ChatThread?>(null); private set
+    private var threadState by mutableStateOf<ChatThread?>(null)
+    var thread: ChatThread?
+        get() = threadState
+        private set(v) {
+            threadState = v
+            // The pats the Mac keeps for it (PersonalPats), with each fetch.
+            val ms = v?.raw?.get("metadata")?.get("pats")?.array?.mapNotNull { it.double }
+            if (v != null && ms != null) me.yetone.alma.personal.PersonalPats.merge(v.id, ms)
+        }
     val workspace = WorkspaceModel(threadId, app, pairingId)
     var messages by mutableStateOf<List<ChatMessage>>(emptyList()); private set
     /** Each reply's activity segments as the reader folded them, by TurnFold.key: the user message's fold-all sets a whole turn's. */

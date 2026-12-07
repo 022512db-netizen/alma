@@ -1,7 +1,9 @@
 // "你拍了拍 Alma": a double tap on her face leaves a small centered line in
 // the conversation, where it happened, as a messenger does (Discord: Alex,
 // "拍一拍alma后立刻在对话中用小字居中显示拍了alma，模仿微信"). The pats are
-// this phone's own, kept per conversation in UserDefaults.
+// kept per conversation in UserDefaults and on the Mac (metadata.pats,
+// POST /api/threads/:id/pat), so a pat on one phone shows on the others
+// ("拍了拍alma的小字提醒也要实现多端同步").
 
 import SwiftUI
 
@@ -28,6 +30,29 @@ final class PersonalPats {
         if let last = list.last, now.timeIntervalSince(last) < 3 { return }
         list.append(now)
         byThread[thread] = Array(list.suffix(Self.cap))
+        save()
+    }
+
+    /// The pats the Mac keeps for the thread (epoch ms), from another
+    /// device or this one, joined with this phone's: a pat within a moment
+    /// of one already here is that one.
+    func merge(_ thread: String, ms: [Double]) {
+        guard !ms.isEmpty else { return }
+        let joined = Self.joined(byThread[thread] ?? [], ms.map { Date(timeIntervalSince1970: $0 / 1000) })
+        guard joined != byThread[thread] ?? [] else { return }
+        byThread[thread] = Array(joined.suffix(Self.cap))
+        save()
+    }
+
+    nonisolated static func joined(_ mine: [Date], _ theirs: [Date]) -> [Date] {
+        var out = mine.sorted()
+        for d in theirs where !out.contains(where: { abs($0.timeIntervalSince(d)) < 3 }) {
+            out.append(d)
+        }
+        return out.sorted()
+    }
+
+    private func save() {
         UserDefaults.standard.set(byThread.mapValues { $0.map(\.timeIntervalSince1970) }, forKey: Self.key)
     }
 
