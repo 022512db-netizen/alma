@@ -21675,3 +21675,41 @@ subprompt reaches output-available with the sub-agent's answer, no
 "unknown turn" in the log).
 
 Next: the Task itself in Go for a Node-less turn (no wake).
+
+## G32: a Node-less turn's Task in Go (plan)
+
+G31 runs a Node-less turn's Task on Node's tool shell, which wakes Node.
+The Go-driven run (task_run.go) already has two seams to Node:
+`TaskRunBridge` (record, event, call, finish ops) and `TaskEventPusher`
+(the pushed events and the setup). A Node-less run gets Go answers for both
+and its setup from Go, and the Task stays in Go when every part is Go's
+(else G31's shell, as now).
+
+- **a. The records without Node** — Go's copy (tasks.Mirror) is seeded
+  from tasks.json when Node is idle (G22's read, G29's cleanup done), so
+  Adopt and the store write a Node-less run's record; a Node woken while
+  a Go run is live leaves its record alone at the startup cleanup
+  (ALMA_GO_LIVE_TASKS) and the copy keeps Go's keys over Node's snapshot.
+- **b. The setup template in Go** — what go-task-run.ts
+  goTaskSetupTemplate builds for turnprep's "task setup" block: the
+  types' tool sets (catalog keys, native flags), run_script's frame, the
+  token estimate per type (builtin_tool_tokens.json), skills' offer split,
+  compaction, providerOptions, the service-tier header, vision input, the
+  preferred lane, the coder strategy, the step budget. Checked against
+  Node's in bridged turns (a shadow) before a Node-less turn uses it.
+- **c. Node's side of the run in Go** (go-task-run.ts startRun,
+  handleEvent, finishRun, applyRecord; server.ts
+  handleSubagentStreamEvent): subagent_message_added/delta/completed on
+  /ws/threads with the storage truncation, the subagent rows (added, 1 s
+  throttled deltas, completed), the task's messages (notes, tool lines,
+  the failure line), rearview, the background run's tracking and its
+  completion (the parent's resume, as G28b's shell completion), abort.
+  Tracing and usage are Go's already (goFinish).
+- **d. The run's calls** — validate, the Bash gate, the tool result
+  clean: Go's, as the parent Node-less turn's; a tool only Node runs (or
+  run_script) keeps the Task on G31's shell (decided before the run).
+- **e. Wiring** — nativeTask in a Node-less turn: begin and resolve in
+  Go (taskBegin, TaskResolve), the setup (b), the run with (a, c, d).
+  Kill switch ALMA_NODE_NODELESS_TASK=1 (G31's shell).
+
+Order: a, b, c, d, e; each tested alone, the contract test with e.

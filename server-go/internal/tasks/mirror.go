@@ -50,6 +50,9 @@ type Mirror struct {
 	order   []string
 	recs    map[string]*rec
 	changed chan struct{} // closed on every change
+	// own: the runs Go drives alone (own.go); Node's pushes leave their
+	// records as Go keeps them.
+	own map[string]bool
 }
 
 type pushRecord struct {
@@ -98,6 +101,7 @@ func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (m *Mirror) apply(p *push) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	prev := m.recs
 	if p.Snapshot {
 		m.order, m.recs = nil, map[string]*rec{}
 	} else if m.recs == nil {
@@ -105,6 +109,17 @@ func (m *Mirror) apply(p *push) {
 	}
 	for _, pr := range p.Records {
 		if pr.ID == "" {
+			continue
+		}
+		if m.own[pr.ID] {
+			// Go's run (G32a): Node's text is the one it loaded, behind Go's.
+			if cur := m.recs[pr.ID]; cur == nil {
+				if cur = prev[pr.ID]; cur == nil {
+					continue // Go has none: kept below if Go makes it
+				}
+				m.recs[pr.ID] = cur
+				m.order = append(m.order, pr.ID)
+			}
 			continue
 		}
 		cur := m.recs[pr.ID]
@@ -119,17 +134,22 @@ func (m *Mirror) apply(p *push) {
 		}
 	}
 	for id, on := range p.Running {
-		if cur := m.recs[id]; cur != nil {
+		if cur := m.recs[id]; cur != nil && !m.own[id] {
 			cur.running = on
 		}
 	}
 	if p.Snapshot {
+		// Go's runs Node's snapshot lacks (made after it loaded the file)
+		// stay, last as they were made last.
+		for id := range m.own {
+			if m.recs[id] == nil && prev[id] != nil {
+				m.recs[id] = prev[id]
+				m.order = append(m.order, id)
+			}
+		}
 		m.ready = true
 	}
-	if m.changed != nil {
-		close(m.changed)
-		m.changed = nil
-	}
+	m.notify()
 }
 
 // Ready reports whether Node's snapshot arrived: before it the copy is not
@@ -174,7 +194,7 @@ func (m *Mirror) Running(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.recs[id]
-	return r != nil && r.running
+	return r != nil && (r.running || m.own[id])
 }
 
 // WaitAgent is waitForAgent(id, timeout): it returns when the background
@@ -186,7 +206,7 @@ func (m *Mirror) WaitAgent(ctx context.Context, id string, timeout time.Duration
 	for {
 		m.mu.Lock()
 		r := m.recs[id]
-		if r == nil || !r.running {
+		if r == nil || !(r.running || m.own[id]) {
 			m.mu.Unlock()
 			return
 		}

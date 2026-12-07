@@ -472,7 +472,7 @@ func New(cfg Config) *Server {
 		s.nodeBin = "node"
 	}
 	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
-	cfg.Child.MoreEnv = s.herdrNodeEnv // herdr P1c
+	cfg.Child.MoreEnv = s.nodeMoreEnv // herdr P1c, G32a
 	// G29: a start waits for Go's cleanup of tasks.json.
 	cfg.Child.BeforeStart = s.taskSweepWait
 	s.Child = nodechild.New(cfg.Child)

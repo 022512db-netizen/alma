@@ -263,9 +263,12 @@ function loadTasks(): void {
 loadTasks();
 
 // Startup cleanup: mark all running/created tasks as failed
-// (process died on restart, these agents are gone)
+// (process died on restart, these agents are gone). A run the Go server
+// drives alone (G32a, ALMA_GO_LIVE_TASKS) is alive: Node was woken mid-run.
+const goLiveTasks = new Set((process.env.ALMA_GO_LIVE_TASKS ?? '').split(',').filter(Boolean));
 let cleanedCount = 0;
 for (const [, task] of tasks) {
+    if (goLiveTasks.has(task.id)) continue;
     // resumed too: a resumed run is a running one (Discord: SongRenShuo)
     if (task.status === 'running' || task.status === 'created' || task.status === 'resumed') {
         task.status = 'completed';

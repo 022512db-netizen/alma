@@ -212,6 +212,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
 	s.taskCleanup(ctx, db) // G29: taskManager's startup cleanup
+	s.taskSeed()           // G32a: Go's copy of the records
 	s.pluginHostBoot(ctx)  // G23
 	s.selfStartSchedulers(ctx, db)
 	s.lazyBootWork(ctx, db) // email runners, computer-use entry, image probe
