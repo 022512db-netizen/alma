@@ -6170,6 +6170,7 @@
         "rename": {
             "placeholder": "Name",
             "rename": "Rename",
+            "auto": "Name automatically",
             "tabTitle": "Rename tab",
             "sessionTitle": "Session title",
             "workspaceTitle": "Rename workspace"

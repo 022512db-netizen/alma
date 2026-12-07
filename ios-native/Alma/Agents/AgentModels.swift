@@ -205,7 +205,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     }
 
     private static let genericTitleRe = try! NSRegularExpression(
-        pattern: #"^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
+        pattern: #"^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
         options: [.caseInsensitive]
     )
 

@@ -873,4 +873,4 @@ enum class AgentSort(val raw: String) {
 }
 
 private val GENERIC_LABEL = Regex("(?i)^(\\d+|tab \\d+)$")
-private val GENERIC_TITLE = Regex("(?i)^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")
+private val GENERIC_TITLE = Regex("(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")

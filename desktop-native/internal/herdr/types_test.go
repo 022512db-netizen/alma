@@ -229,3 +229,13 @@ func TestConversationTitleSkipsAnAgentNameTitle(t *testing.T) {
 		}
 	}
 }
+
+// A terminal title an agent took from Alma's lead-mode note is not the
+// conversation's topic (Discord: Lifesign).
+func TestConversationTitleSkipsALeadModeNote(t *testing.T) {
+	s := ParseSnapshotJSON([]byte(`{"tabs":[{"tab_id":"t1","workspace_id":"w1","number":4}],
+	"panes":[{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude","terminal_title_stripped":"✳ Lead mode is on for this conversation. You lead…","turn_title":"修复更新下载"}]}`))
+	if got := ConversationTitle(s, s.Panes[0]); got != "修复更新下载" {
+		t.Fatalf("%q", got)
+	}
+}

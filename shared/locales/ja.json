@@ -6107,6 +6107,7 @@
         "rename": {
             "placeholder": "名前",
             "rename": "名前を変更",
+            "auto": "自動で命名",
             "tabTitle": "タブ名を変更",
             "sessionTitle": "セッションのタイトル",
             "workspaceTitle": "ワークスペース名を変更"

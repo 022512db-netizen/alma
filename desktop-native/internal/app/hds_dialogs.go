@@ -142,6 +142,15 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			}
 		})
 		g4DlgFooter(c, func() {
+			// A named tab goes back to the name its agent and its latest
+			// turn give it: the label is cleared (Discord: Lifesign).
+			if pd.kind == "renameTab" && strings.TrimSpace(pd.tab.Label) != "" {
+				if g4Btn(c.Key("hds-rename-auto"), p, g4B{v: g4Ghost, label: i18n.T("herdr.rename.auto", "Name automatically"), disabled: s.renameBusy}).Clicked() {
+					s.renameText = ""
+					submit()
+				}
+				ui.Spacer(c)
+			}
 			if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
 				cancel()
 			}
