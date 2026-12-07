@@ -208,6 +208,7 @@ type Server struct {
 	Copilot    *copilot.Service         // nil while Node owns the Copilot accounts
 	ACP        *acphost.Host            // nil while Node owns the ACP agents (B102)
 	Relay      *mobilerelay.Runtime     // nil while Node owns the mobile relay connection
+	RelaySync  *mobilerelay.Syncer      // G37: the relay settings applied in Go; nil while Node computes them
 	RelayOAuth *mobilerelay.OAuth       // the relay sign-in flow (B80); nil while Node owns it
 	TeamHost   *teamhost.Runtime        // nil while Node owns the team listener and relay
 	Telegram   *telegram.Runtime        // the Telegram wire, poll and settings routes (B19)
@@ -1176,11 +1177,14 @@ func New(cfg Config) *Server {
 		s.Relay = mobilerelay.NewRuntime(mobilerelay.RuntimeConfig{
 			LocalAddr: "127.0.0.1:" + strconv.Itoa(cfg.PublicPort),
 			RelayHTTP: func() *http.Client { return providers.GlobalClient(s.DB) },
-			RT:        s.Bridge.MobileRelayRT,
+			RT:        s.relayRT, // G37: a status report never wakes an idle Node
 			DialNode:  s.dialNodeWS,
 			Questions: s.Questions,
 			Approvals: s.Approvals,
 		})
+		if relaySyncOn(r) {
+			s.RelaySync = s.newRelaySyncer(cfg.PublicPort) // G37: relay.go
+		}
 	}
 	// B19: Node's TelegramBot keeps its brain; its Bot API requests and its
 	// getUpdates poll run here (the wire is served only while the group is on).
@@ -1305,7 +1309,8 @@ func New(cfg Config) *Server {
 			Revoke:  pushSvc.RevokePhone,
 			Removed: s.Bridge.MobilePhoneRemoved,
 		},
-		Firewall: s.Bridge.LanFirewall, // B96
+		Firewall: s.relayFirewall(), // B96 (G37: Go's LAN direct)
+		Sync:     s.relaySyncFunc(), // G37
 	})
 	skillspath.Register(r)
 	pluginspath.Register(r)
@@ -1478,6 +1483,16 @@ func New(cfg Config) *Server {
 				prev(previous, current)
 			}
 			s.recorderSettingsWritten(previous, current)
+		}
+	}
+	if s.RelaySync != nil {
+		// G37: restartSettingsDependents' relay line.
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			s.relaySyncWritten(previous, current)
 		}
 	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
@@ -2037,6 +2052,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.SmallWS.Run(ctx)
 	threads.Run(ctx, s.Registry, s.Threads)
 	go s.Providers.Run(ctx)
+	go s.runRelaySync(ctx) // G37
 	go func() { // the models.dev (and AIHubMix) catalogs, as Node's startup prewarms them
 		if s.goReady(ctx) == nil {
 			s.Caps.Prewarm(ctx)
@@ -2179,7 +2195,12 @@ func (s *Server) stopServices(budget time.Duration) {
 		stop("terminal", s.Terminal.Shutdown)
 	}
 	if s.Relay != nil {
-		stop("relay", s.Relay.Close)
+		stop("relay", func() {
+			if s.RelaySync != nil {
+				s.RelaySync.Close()
+			}
+			s.Relay.Close()
+		})
 	}
 	if s.TeamHost != nil {
 		stop("team", s.TeamHost.Close)

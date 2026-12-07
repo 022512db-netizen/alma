@@ -75,6 +75,9 @@ type Service struct {
 	// Firewall is LAN direct's state for lan-firewall/allow (B96); nil
 	// leaves the route to Node.
 	Firewall FirewallBridge
+	// Sync applies the stored relay settings in Go before a sync answer
+	// (G37, Syncer.Sync); nil while Node computes the config.
+	Sync func(ctx context.Context)
 
 	now  func() time.Time // tests
 	code func() string    // tests
@@ -255,6 +258,11 @@ func (s *Service) live(r *http.Request, sync bool) (*jsonx.Object, error) {
 func (s *Service) liveWith(r *http.Request, sync bool, extra *jsonx.Object) (*jsonx.Object, error) {
 	if s.Live == nil {
 		return nil, errors.New("no bridge")
+	}
+	if sync && s.Sync != nil {
+		sctx, scancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		s.Sync(sctx)
+		scancel()
 	}
 	if s.Relay != nil {
 		if extra == nil {

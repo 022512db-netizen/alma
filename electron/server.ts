@@ -3538,6 +3538,11 @@ delete process.env.ALMA_GO_REARVIEW_URL;
 // it the config instead of dialing the relay here.
 const GO_MOBILE_RELAY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_MOBILE_RELAY_URL) || '';
 delete process.env.ALMA_GO_MOBILE_RELAY_URL;
+// G37: the Go server also reads the relay settings and runs LAN direct
+// (ALMA_NODE_RELAY_SYNC=1 on its side keeps both here); a sync here only
+// asks it to.
+const GO_RELAY_SYNC = !!GO_MOBILE_RELAY_URL && process.env.ALMA_GO_RELAY_SYNC === '1';
+delete process.env.ALMA_GO_RELAY_SYNC;
 // go-bridge(team-host): the Go server owns the team member listener's
 // sockets and the team relay tunnel when it says so (server-go/PLAN.md
 // "B18"); TeamCore then hosts through it and the listener app here serves
@@ -40912,6 +40917,11 @@ ${result.logs}
     private syncMobileRelayFromSettings(): void {
         try {
             setMobileRelayLogDir(path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'logs'));
+            if (GO_RELAY_SYNC && this.mobileRelay instanceof GoMobileRelayLink) {
+                // G37: Go computes the config from the settings and runs LAN direct.
+                this.mobileRelay.sync().catch(error => relayLog('error', 'Failed to sync from settings:', error));
+                return;
+            }
             const cfg = this.readMobileRelaySettings();
             const shouldRun = cfg.enabled && cfg.serverUrl.length > 0 && cfg.connectCode.length > 0;
             // The name is in the key so renaming this computer re-registers under the new one.

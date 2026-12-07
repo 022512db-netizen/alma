@@ -46,6 +46,29 @@ describe('GoMobileRelayLink', () => {
         expect(link.getStatus()).toEqual(connected);
     });
 
+    it('sync asks Go to apply the stored settings, queued behind an apply (G37)', async () => {
+        const calls: unknown[] = [];
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => (release = resolve));
+        const post = vi.fn(async (body: unknown) => {
+            calls.push(body);
+            const { op } = body as { op: string };
+            if (op === 'apply') await gate;
+            return { status: op === 'sync' ? connected : { ...connected, state: 'connecting' } };
+        });
+        const link = new GoMobileRelayLink(post);
+        void link.apply(null);
+        const synced = link.sync();
+        await vi.waitFor(() => expect(calls).toHaveLength(1));
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(calls).toEqual([{ op: 'apply', config: null }]);
+        release();
+        await synced;
+        expect(calls).toEqual([{ op: 'apply', config: null }, { op: 'sync' }]);
+        expect(link.getStatus()).toEqual(connected);
+        await link.settled();
+    });
+
     it('pushes only while connected', async () => {
         const post = vi.fn(async () => ({ status: connected }));
         const link = new GoMobileRelayLink(post);

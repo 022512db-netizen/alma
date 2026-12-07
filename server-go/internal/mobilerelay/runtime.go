@@ -63,12 +63,17 @@ type Runtime struct {
 	notifyMu      sync.Mutex
 	notifyPending bool
 	notifyTimer   *time.Timer
+
+	// G37 (Syncer): LAN direct's candidates are answered here, and Node's
+	// `sync` op runs the Go sync; both nil while Node runs LAN direct.
+	lanJSON func() string
+	onSync  func(ctx context.Context)
 }
 
 // NewRuntime makes an idle runtime.
 func NewRuntime(cfg RuntimeConfig) *Runtime {
 	rt := &Runtime{cfg: cfg}
-	rt.host = &bridgeHost{rt: cfg.RT, dial: cfg.DialNode, questions: cfg.Questions, approvals: cfg.Approvals, local: cfg.LocalAddr}
+	rt.host = &bridgeHost{owner: rt, rt: cfg.RT, dial: cfg.DialNode, questions: cfg.Questions, approvals: cfg.Approvals, local: cfg.LocalAddr}
 	return rt
 }
 
@@ -256,7 +261,8 @@ func (rt *Runtime) pushed(frame *jsonx.Object) {
 }
 
 // ServeNode answers Node's calls (the caller checked the secret):
-// {op:'apply', config} | {op:'push', frame} | {op:'reconnect'} | {op:'status'}.
+// {op:'apply', config} | {op:'push', frame} | {op:'reconnect'} | {op:'status'}
+// | {op:'sync'} (G37).
 func (rt *Runtime) ServeNode(w http.ResponseWriter, r *http.Request) {
 	data, over, err := httpx.ReadBody(r, 8<<20)
 	if err != nil || over {
@@ -279,6 +285,12 @@ func (rt *Runtime) ServeNode(w http.ResponseWriter, r *http.Request) {
 		out.Set("sent", ok && rt.Push(frame))
 	case "reconnect":
 		out.Set("ok", rt.Reconnect())
+	case "sync": // G37: Node's syncMobileRelayFromSettings
+		if rt.onSync == nil {
+			httpx.Error(w, r, 400, "unknown op")
+			return
+		}
+		rt.onSync(context.WithoutCancel(r.Context()))
 	case "status":
 	default:
 		httpx.Error(w, r, 400, "unknown op")
@@ -290,6 +302,7 @@ func (rt *Runtime) ServeNode(w http.ResponseWriter, r *http.Request) {
 
 // bridgeHost answers the tunnels' in-process paths from Node.
 type bridgeHost struct {
+	owner     *Runtime
 	rt        RTFunc
 	dial      func(ctx context.Context, path string) (*websocket.Conn, *http.Response, error)
 	questions *userquestion.Dispatcher
@@ -298,6 +311,9 @@ type bridgeHost struct {
 }
 
 func (h *bridgeHost) LAN(ctx context.Context) (string, error) {
+	if h.owner != nil && h.owner.lanJSON != nil {
+		return h.owner.lanJSON(), nil
+	}
 	if h.rt == nil {
 		return "null", nil
 	}

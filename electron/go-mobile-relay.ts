@@ -85,6 +85,21 @@ export class GoMobileRelayLink {
         return run;
     }
 
+    /**
+     * G37: Go reads the relay settings and applies them (LAN direct too);
+     * queued behind any apply like one. Rejects when Go did not take it.
+     */
+    sync(): Promise<void> {
+        const run = this.pending
+            .catch(() => {})
+            .then(async () => {
+                const out = await this.post({ op: 'sync' });
+                this.setStatus(out?.status);
+            });
+        this.pending = run;
+        return run;
+    }
+
     /** MobileRelayClient.push: sent only while connected; Go sends it on. */
     push(frame: Record<string, unknown>): boolean {
         if (this.status.state !== 'connected') return false;

@@ -94,9 +94,10 @@ const mobilePresenceRecent = 45 * time.Second
 // make Node start something (the relay, the team host): then Node runs.
 func (s *Server) mobileRelayLive(ctx context.Context, sync bool, extra *jsonx.Object) (*jsonx.Object, error) {
 	if live, ok := s.idleRelayLive(ctx, sync, extra); ok {
-		return live, nil
+		return s.relayLiveFirewall(live), nil
 	}
-	return s.Bridge.MobileRelayLive(ctx, sync, extra)
+	live, err := s.Bridge.MobileRelayLive(ctx, sync, extra)
+	return s.relayLiveFirewall(live), err
 }
 
 func (s *Server) idleRelayLive(ctx context.Context, sync bool, extra *jsonx.Object) (*jsonx.Object, bool) {

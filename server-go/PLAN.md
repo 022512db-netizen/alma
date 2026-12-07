@@ -21897,3 +21897,36 @@ idle driver's sources), so an enabled heartbeat no longer starts Node.
 - testdata/g36_tick.json is Node's answer (electron/services/heartbeat-tick.golden.test.ts,
   `G36_GOLDEN_UPDATE=1`); the Go tests replay it.
 - Kill switch ALMA_NODE_GEN_LAZY_HEARTBEATTICK=1.
+
+## G37a: the relay settings sync and LAN direct in Go
+
+Go already ran the relay clients (B17), but Node computed their config from
+the settings (syncMobileRelayFromSettings) and ran LAN direct
+(lan-direct-server.ts), so every relay-dependent answer needed Node. Now
+the Go server reads the settings and applies them (mobilerelay/relaysync.go
+Syncer) and runs LAN direct itself (mobilerelay/landirect.go).
+
+- Syncer.Sync is Node's computation: `mobileRelay || {}`, the legacy URL
+  mapped, the dedup key `[serverUrl, connectCode, registrationKey ?? '',
+  e2e, deviceName, retiredCodes]`, retired codes only for an E2E pairing,
+  logFile userData/logs/mobile-relay.log. It runs at boot (after goReady),
+  after a Go settings write carrying mobileRelay (restartSettingsDependents'
+  relay line), before a mobile-relay live status with sync, and on Node's
+  `{op:'sync'}`. One at a time, reading the row inside the lock.
+- Node under ALMA_GO_RELAY_SYNC=1 (relayChildEnv): its sync only posts
+  `{op:'sync'}` (GoMobileRelayLink.sync, queued like apply) and it starts
+  no LAN direct.
+- LanDirect: tcp/23019 (any port when taken), `/__alma_e2e__` only (plain
+  HTTP: empty 404; other upgrades dropped), 64 MiB frames, 16 sockets
+  (1013), a 20 s ping, 256 KiB backpressure, the same Responder as the
+  relay tunnels with the LAN candidates answered here. lanHosts /
+  tailnetHosts / the virtual-adapter filter / ufw.conf / firewalld / the
+  Windows rule check and the once-per-process stale-rule upgrade with its
+  declined marker are ported with Node's test cases.
+- The B96 firewall bridge (state / set) and the live status' lanFirewall
+  come from Go's LAN direct.
+- A relay status report to an idle Node is dropped (Server.relayRT): it
+  only fed Node's mirror, and Go's boot sync must not wake Node.
+- The mobileRelay boot reason stays (herdr's phone alerts and the push
+  sender still live in Node: G37b/c).
+- Kill switch ALMA_NODE_RELAY_SYNC=1.

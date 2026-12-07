@@ -122,12 +122,7 @@ var goos = runtime.GOOS
 
 // detectWindowsFirewall is detectWindowsFirewall(exe, port).
 func detectWindowsFirewall(ctx context.Context, exe, port string) bool {
-	if goos != "windows" {
-		return false
-	}
-	_, out := runPowerShell(ctx, windowsFirewallCheckScript(exe, port), 30*time.Second)
-	f := strings.Fields(out)
-	return len(f) > 0 && f[len(f)-1] == "blocked"
+	return windowsFirewallState(ctx, exe, port) == "blocked"
 }
 
 // allowThroughWindowsFirewall is allowThroughWindowsFirewall(exe, port).
