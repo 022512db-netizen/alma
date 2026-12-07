@@ -4,6 +4,7 @@
 
 package me.yetone.alma.agents
 
+import me.yetone.alma.chat.holdToTalkZone
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -2556,8 +2557,14 @@ private fun AgentComposer(
     val startDictation = rememberDictationStarter(dictation)
     DisposableEffect(dictation) { onDispose { dictation.cancel() } }
     val dictationIdle = dictation.state == Dictation.State.Idle
+    // The mic is being held: letting go puts the words in the field. A held
+    // mic stays under the finger, or the press is lost.
+    var micHeld by remember { mutableStateOf(false) }
+    var micCancels by remember { mutableStateOf(false) }
+    val micFocus = androidx.compose.ui.platform.LocalFocusManager.current
+    val micCancelPx = with(androidx.compose.ui.platform.LocalDensity.current) { me.yetone.alma.chat.HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx() }
     // An empty composer offers the microphone where Send would be.
-    val showsMic = dictationIdle && !sending && attachments.isEmpty() && text.isBlank()
+    val showsMic = micHeld || (dictationIdle && !sending && attachments.isEmpty() && text.isBlank())
 
     val canSend = !offline && !sending && attachments.all { it.path != null } &&
         (text.trim().isNotEmpty() || attachments.isNotEmpty())
@@ -3072,11 +3079,62 @@ private fun AgentComposer(
                 enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.6f),
                 exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.6f),
             ) {
-                DictateButton(
-                    startDictation,
-                    Modifier.size(40.dp).floatingChrome(CircleShape, tint = Theme.accent),
-                    Theme.Palette.primaryForeground,
-                )
+                // Tap: talk until done is pressed. Hold: talk while held,
+                // and letting go puts the words in the field.
+                Box(Modifier.size(40.dp).semantics { testTag = "agentComposerMic" }) {
+                    DictateButton(
+                        startDictation,
+                        Modifier.size(40.dp).floatingChrome(CircleShape, tint = Theme.accent),
+                        Theme.Palette.primaryForeground,
+                    )
+                    Box(
+                        Modifier.matchParentSize().holdToTalkZone(
+                            onTap = {
+                                Haptics.impact(Haptics.Impact.Light)
+                                micFocus.clearFocus()
+                                startDictation()
+                            },
+                            onBegin = {
+                                if (dictation.isActive || !Dictation.authorized()) {
+                                    // Asks for the microphone; the next hold talks.
+                                    if (!dictation.isActive) startDictation()
+                                    false
+                                } else {
+                                    Haptics.impact(Haptics.Impact.Medium)
+                                    micFocus.clearFocus()
+                                    micHeld = true
+                                    micCancels = false
+                                    dictation.start()
+                                    true
+                                }
+                            },
+                            onMove = { _, dy -> micCancels = dy <= -micCancelPx },
+                            onRelease = {
+                                if (micHeld) {
+                                    micHeld = false
+                                    if (micCancels) {
+                                        dictation.cancel()
+                                    } else {
+                                        scope.launch {
+                                            val words = dictation.finish()
+                                            if (words.isNotEmpty()) {
+                                                Haptics.impact(Haptics.Impact.Light)
+                                                val typed = text.trim()
+                                                text = if (typed.isEmpty()) words else "$typed $words"
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onInterrupted = {
+                                if (micHeld) {
+                                    micHeld = false
+                                    dictation.cancel()
+                                }
+                            },
+                        ),
+                    )
+                }
             }
             if (dictationIdle && !showsMic) {
             // Only while sending: an infinite transition asks for a frame

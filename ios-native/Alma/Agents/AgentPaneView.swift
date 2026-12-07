@@ -3285,6 +3285,8 @@ private struct AgentComposer: View {
     /// The field's width while it shares the row with the buttons.
     @State private var compactFieldWidth: CGFloat = 0
     @State private var dictation = Dictation()
+    /// The mic is being held: letting go puts the words in the field.
+    @State private var micHeld = false
     @State private var restored = false
     @State private var typingModel = false
     @State private var typedModel = ""
@@ -3311,13 +3313,51 @@ private struct AgentComposer: View {
 
     /// An empty composer offers the microphone where Send would be.
     private var showsMic: Bool {
-        dictation.state == .idle && !sending && attachments.isEmpty
+        // A held mic stays under the finger, or the touch is lost.
+        if micHeld { return true }
+        return dictation.state == .idle && !sending && attachments.isEmpty
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var canSend: Bool {
         !offline && !sending && attachments.allSatisfy { $0.path != nil }
             && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+    }
+
+    private func startDictation() {
+        Haptics.impact(.light)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        Task { await dictation.start() }
+    }
+
+    private func holdMic() {
+        Haptics.impact(.medium)
+        micHeld = true
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #if DEBUG
+        if DevFlags.dictationSample { dictation.startSample("明天早上九点提醒我给妈妈打电话", recordingVoice: false); return }
+        #endif
+        Task { await dictation.start() }
+    }
+
+    private func releaseMic(_ outcome: HoldToTalk.Outcome) {
+        guard micHeld else {
+            if outcome == .tap { startDictation() }
+            return
+        }
+        micHeld = false
+        switch outcome {
+        case .tap, .send, .edit:
+            Task {
+                let words = await dictation.finish()
+                guard !words.isEmpty else { return }
+                Haptics.impact(.light)
+                let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                text = typed.isEmpty ? words : typed + " " + words
+            }
+        case .cancel, .tooShort:
+            dictation.cancel()
+        }
     }
 
     /// A draft past one line takes the composer's whole width, the buttons
@@ -3426,6 +3466,10 @@ private struct AgentComposer: View {
                     }, sendSymbol: "checkmark", sendLabel: "Use these words")
                     .floatingChrome(Capsule(), interactive: false)
                     .transition(.opacity)
+                    // It takes the field's slot: as a button it was given its
+                    // ideal width, the whole transcript on one line, and long
+                    // words pushed cancel and done off the screen.
+                    .layoutValue(key: ComposerFieldKey.self, value: true)
                 } else {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
                                        onReturn: { if canSend { submit() } },
@@ -3461,11 +3505,7 @@ private struct AgentComposer: View {
                         .layoutValue(key: ComposerFieldKey.self, value: true)
                 }
                 if showsMic {
-                    Button {
-                        Haptics.impact(.light)
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                        Task { await dictation.start() }
-                    } label: {
+                    Button(action: startDictation) {
                         Image(systemName: "mic.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.Palette.primaryForeground)
@@ -3473,8 +3513,18 @@ private struct AgentComposer: View {
                     }
                     .glassButton(.circle, tint: Theme.accent)
                     .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
+                    // Tap: talk until done is pressed. Hold: talk while
+                    // held, and letting go puts the words in the field.
+                    .overlay {
+                        HoldToTalkZone(onTap: startDictation,
+                                       onHoldBegan: holdMic,
+                                       onMove: { _ in },
+                                       onRelease: releaseMic,
+                                       onInterrupted: { releaseMic(.cancel) })
+                    }
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                     .accessibilityLabel("Dictate")
+                    .accessibilityIdentifier("agentComposerMic")
                 } else if dictation.state == .idle {
                     Button(action: submit) {
                         Image(systemName: "arrow.up")
@@ -4368,7 +4418,7 @@ private extension View {
 }
 
 /// Marks the composer's text field among the row's views.
-private struct ComposerFieldKey: LayoutValueKey {
+struct ComposerFieldKey: LayoutValueKey {
     static let defaultValue = false
 }
 
@@ -4382,7 +4432,7 @@ private struct ComposerFieldKey: LayoutValueKey {
 /// neighbours, and all of them are centred on one line. (A field that
 /// grows taller, at a large text size, takes the buttons' centre line
 /// with it rather than leaving them on its bottom edge.)
-private struct ComposerRowLayout: Layout {
+struct ComposerRowLayout: Layout {
     /// The round buttons' diameter and one line of the field's height:
     /// the sidebar's search field (ListSearch) is as tall, so the two
     /// share a centre line on an iPad.
