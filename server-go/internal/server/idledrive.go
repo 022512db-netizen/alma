@@ -27,6 +27,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/snapshots"
 	"github.com/yetone/alma/server-go/internal/threads"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -160,16 +161,34 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 		}
 	}
 
-	id := fmt.Sprintf("%s:gi%d", in.ThreadID, idleSeq.Add(1))
+	p, drop, why := s.idleRequest(ctx, db, in.ThreadID, e)
+	if why != "" {
+		return "", nil, drop, why
+	}
+
+	// prepareTurn's snapshot: the workspace before the reply, on the user
+	// row (Node's snapshotPromise, awaited before the stream starts).
+	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" {
+		s.idleSnapshot(ctx, *p.WorkspacePath, in.RowID)
+	}
+	return p.TurnID, func() { tr.RunPrepared(p) }, nil, ""
+}
+
+// idleRequest is the request half of the idle build, Node's
+// prepareTurnRequest: the analyses, the prompt, the tools and the composed
+// turn_run for the entered send e. It runs once per attempt: the send's
+// first, and each retry the Node-less shell starts (idleRetry, G25).
+func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend) (p *nodebridge.TurnPrepareResponse, drop func(), why string) {
+	id := fmt.Sprintf("%s:gi%d", threadID, idleSeq.Add(1))
 	drop = func() {
 		s.prepReqs.Take(id)
 		s.prepHeads.Take(id)
 	}
-	fail := func(w string) (string, func(), func(), string) { return "", nil, drop, w }
+	fail := func(w string) (*nodebridge.TurnPrepareResponse, func(), string) { return nil, drop, w }
 	s.noteEntered(id, e)
 
 	// turn_analyses (Node's runPreTurnAnalyses frame), its progress broadcast.
-	a, why := s.analysesInputs(ctx, db, in.ThreadID, e, jsonx.NewObject())
+	a, why := s.analysesInputs(ctx, db, threadID, e, jsonx.NewObject())
 	if why != "" {
 		return fail("analyses: " + why)
 	}
@@ -181,14 +200,14 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 		return fail("no analyses sections")
 	}
 	sec.Set("prepareId", id)
-	sec.Set("threadId", in.ThreadID)
-	s.turnAnalysesDone(id, in.ThreadID, s.Threads.RunAnalyses(in.ThreadID, sec))
+	sec.Set("threadId", threadID)
+	s.turnAnalysesDone(id, threadID, s.Threads.RunAnalyses(threadID, sec))
 
 	// turn_prompt.
-	pb := s.buildPromptBodies(ctx, db, in.ThreadID, id, e, nil)
+	pb := s.buildPromptBodies(ctx, db, threadID, id, e, nil)
 	pf := jsonx.NewObject()
 	pf.Set("prepareId", id)
-	pf.Set("threadId", in.ThreadID)
+	pf.Set("threadId", threadID)
 	for _, k := range promptBodyKeys {
 		b := pb.bodies[k]
 		if b.Why != "" {
@@ -198,7 +217,7 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 			pf.Set(k, b.Value)
 		}
 	}
-	ans := s.turnPromptAnswer(ctx, in.ThreadID, pf)
+	ans := s.turnPromptAnswer(ctx, threadID, pf)
 	for _, k := range threads.TurnPromptSections {
 		if pf.Has(k) {
 			if o, _ := jsonx.AsObject(ans.Val(k)); o == nil || !o.Has("result") {
@@ -208,13 +227,13 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	}
 
 	// turn_tools.
-	bodies, why := s.toolsFrameBodies(ctx, in.ThreadID, id)
+	bodies, why := s.toolsFrameBodies(ctx, threadID, id)
 	if why != "" {
 		return fail("tools: " + why)
 	}
 	tf := jsonx.NewObject()
 	tf.Set("prepareId", id)
-	tf.Set("threadId", in.ThreadID)
+	tf.Set("threadId", threadID)
 	for _, k := range toolsBodyKeys {
 		b := bodies[k]
 		if b.Why != "" {
@@ -229,7 +248,7 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 			return fail("tools " + k + " absent")
 		}
 	}
-	out := s.turnTools.Frame(ctx, in.ThreadID, tf)
+	out := s.turnTools.Frame(ctx, threadID, tf)
 	s.turnToolsGuide(ctx, tf, out)
 	s.turnToolsHead(tf, out)
 	for _, k := range []string{"catalog", "keys", "guide"} {
@@ -242,38 +261,32 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	q := s.prepReqs.Take(id)
 	s.prepHeads.Take(id)
 	if q == nil {
-		return "", nil, nil, "no request build"
+		return nil, nil, "no request build"
 	}
 	if q.HeadWhy != "" {
-		return "", nil, nil, "head: " + q.HeadWhy
+		return nil, nil, "head: " + q.HeadWhy
 	}
 	if q.Compact != nil {
-		q.Insert, q.InsertWhy = s.turnInsertOptions(in.ThreadID, q.RetryOf)
+		q.Insert, q.InsertWhy = s.turnInsertOptions(threadID, q.RetryOf)
 	}
 	if q.RetryKnown {
-		q.Workspace = turnWorkspace(ctx, db, in.ThreadID)
+		q.Workspace = turnWorkspace(ctx, db, threadID)
 	}
 	c := turnprep.Compose(q)
 	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
-		return "", nil, nil, "turn_run: " + strings.Join(gaps, "; ")
+		return nil, nil, "turn_run: " + strings.Join(gaps, "; ")
 	}
-	p := c.P
+	p = c.P
 	p.GoEntered = q.Entered
 	p.GoPrepare.ID = id
 	p.NodeLess = true
-	if p.TurnID == "" || p.ThreadID != in.ThreadID {
-		return "", nil, nil, "turn_run: no turn id"
+	if p.TurnID == "" || p.ThreadID != threadID {
+		return nil, nil, "turn_run: no turn id"
 	}
 	if p.WorkspaceHostID != nil {
-		return "", nil, nil, "turn_run: a remote workspace"
+		return nil, nil, "turn_run: a remote workspace"
 	}
-
-	// prepareTurn's snapshot: the workspace before the reply, on the user
-	// row (Node's snapshotPromise, awaited before the stream starts).
-	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" {
-		s.idleSnapshot(ctx, *p.WorkspacePath, in.RowID)
-	}
-	return p.TurnID, func() { tr.RunPrepared(p) }, nil, ""
+	return p, nil, ""
 }
 
 // idleSnapshot is prepareTurn's pre-generation snapshot, its id stamped

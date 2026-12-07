@@ -101,7 +101,7 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 			req.Written = true
 		}
 	}
-	if t.localNotice != nil {
+	if t.localNotice != nil && !t.localNoticeLate {
 		// G7 (d) step 4 part 2: a Node-less automated turn's failure notice.
 		if ok {
 			t.writeFailureNotice(ctx, t.localNotice)
@@ -114,6 +114,14 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 			log.Printf("[turns] go turn %s: generation_error: %v (Node sends it)", t.p.TurnID, err)
 		} else {
 			req.ErrorSent = true
+		}
+	}
+	if t.localNotice != nil && t.localNoticeLate {
+		// G25: the retry shell's give-up writes its notice after the error.
+		if ok {
+			t.writeFailureNotice(ctx, t.localNotice)
+		} else {
+			localGap(t, "the end state was not written: the automated turn's failure notice is not written")
 		}
 	}
 	if cu := resp.ContextUsage; ok && cu != nil && len(cu.Update) > 0 {

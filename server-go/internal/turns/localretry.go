@@ -1,0 +1,233 @@
+package turns
+
+// G25 (PLAN.md): the retry shell of a Node-less turn (G7 (d)). Node's
+// generateChatResponse runs each attempt as prepareTurnRequest, streamTurn
+// and finalizeTurn / finalizeTurnError inside executeWithRetry; before this
+// an error ended a Node-less turn ("[local-finish] gap: … without the retry
+// shell"). Now Go runs, for a turn whose finish is Go's (localFinish):
+//
+//   - finalizeTurnError's head on every error: fixMessageStuckToolStates on
+//     the attempt's row ("Stream timed out (…)" for the inactivity timeout,
+//     else "Generation failed"; message_updated), and for an empty stream
+//     discardFailedAssistantMessage (message_deleted, then thread_updated);
+//   - the rethrow of an empty stream, the inactivity timeout and a retryable
+//     error, and finalizeTurn's captured stream error when it is retryable
+//     (as an Error: a plain value's formatGenerationError text);
+//   - the shell's catch: no retry for a stopped or taken-over turn; the
+//     empty-stream count (3) and its 500 ms pause; the retry budget, the
+//     backoff and Retry-After; the give-up (the end state, the give-up's
+//     generation_error, then the automated turn's notice);
+//   - after the wait, the stop check (a stop during the backoff is served
+//     as a running Node-less turn's: localstop.go), and the next attempt:
+//     the request built again in Go (Runner.LocalRetry: the server's
+//     idleRequest, prepareTurnRequest's half of the idle build) on the
+//     thread's history as it is now, run as a new turn that takes the
+//     registry's entry over (Runner.RetakeGen: Node's one activeGenerations
+//     entry across attempts).
+//
+// Left as before (the error ends the turn, logged as a gap): the token
+// limit compaction retry and the image / thinking-binding rejection
+// retries.
+//
+// Kill switch ALMA_NODE_LOCAL_RETRY=1 (also ALMA_NODE_TURN_RETRY=1 and
+// ALMA_NODE_TURN_FINISH=1): an error ends the turn, as before.
+
+import (
+	"context"
+	"log"
+	"os"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+func localRetryInGo() bool { return os.Getenv("ALMA_NODE_LOCAL_RETRY") != "1" && retryInGo() }
+
+// localRetryOn: this Node-less turn's retryable failure is retried in Go.
+func (t *turn) localRetryOn() bool {
+	return localRetryInGo() && t.r.LocalRetry != nil && t.r.RetakeGen != nil
+}
+
+// localRetryPlan is the retry the shell decided on: the counts the next
+// attempt goes on from, the wait before it, and the failed attempt's error
+// (a next attempt that cannot be built ends the turn with it).
+type localRetryPlan struct {
+	next nodebridge.TurnRetryState
+	wait time.Duration
+	err  *nodebridge.TurnError
+}
+
+// localAttemptCleanup is finalizeTurnError's head for the attempt's row.
+func (t *turn) localAttemptCleanup(ctx context.Context, storageID string, e *nodebridge.TurnError) {
+	if e == nil || storageID == "" {
+		return
+	}
+	text := "Generation failed"
+	if e.Message == "STREAM_INACTIVITY_TIMEOUT" {
+		text = "Stream timed out (" + describeStreamTimeout(e) + ")"
+	}
+	if f := t.r.FixStuck; f != nil {
+		if row := f(ctx, storageID, text); row != nil {
+			if err := t.r.Threads.Broadcast(ctx, "message_updated", row, nil); err != nil {
+				log.Printf("[local-retry] turn %s: message_updated: %v", t.p.TurnID, err)
+			}
+		}
+	} else {
+		localGap(t, "the attempt's stuck tool states are not fixed")
+	}
+	if e.Message != "LLM_EMPTY_STREAM" {
+		return
+	}
+	if t.p.RetryReplacementStorageID != nil {
+		localGap(t, "the failed replacement is not rolled back")
+		return
+	}
+	d := t.r.DiscardFailed
+	if d == nil {
+		localGap(t, "the empty attempt's row is not discarded")
+		return
+	}
+	th := d(ctx, t.p.ThreadID, storageID)
+	if th == nil {
+		return
+	}
+	del := jsonx.NewObject()
+	del.Set("id", storageID)
+	del.Set("threadId", t.p.ThreadID)
+	if err := t.r.Threads.Broadcast(ctx, "message_deleted", del, nil); err != nil {
+		log.Printf("[local-retry] turn %s: message_deleted: %v", t.p.TurnID, err)
+	}
+	if err := t.r.Threads.Broadcast(ctx, "thread_updated", th, nil); err != nil {
+		log.Printf("[local-retry] turn %s: thread_updated: %v", t.p.TurnID, err)
+	}
+}
+
+// localShell is executeWithRetry's catch for an error finalizeTurnError
+// rethrew (b.Kind set), past its stop check: true = the turn is retried
+// (t.localRetry); false = the shell gave up, and resp carries the end
+// state, the give-up's generation_error and the automated turn's notice.
+func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebridge.TurnFinishResponse) bool {
+	st := t.retryState
+	switch b.Kind {
+	case nodebridge.RetryEmpty:
+		st.Empty++
+		log.Printf("[RETRY] LLM returned empty stream, retry attempt %d/%d", st.Empty, maxEmptyStreamRetries)
+		if st.Empty >= maxEmptyStreamRetries {
+			log.Printf("[RETRY] Max retries (%d) exceeded for empty stream", maxEmptyStreamRetries)
+			t.localGiveUp(e, b.Kind, st.Attempt, resp)
+			return false
+		}
+		t.localRetry = &localRetryPlan{next: st, wait: emptyRetryDelay, err: e}
+		return true
+	default:
+		canRetry := budgetFail(&st)
+		log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)", b.ErrorType, st.Attempt, retryMax, st.Failures)
+		if !canRetry {
+			log.Printf("[RETRY] Retries exhausted (%d in a row, %d this turn) for %s", st.Attempt, st.Failures, b.ErrorType)
+			t.localGiveUp(e, b.Kind, st.Attempt, resp)
+			return false
+		}
+		delay := retryDelayMs(st, b.RetryAfterMs)
+		suffix := ""
+		if b.RetryAfterMs != nil {
+			suffix = " (Retry-After: " + jsMs(*b.RetryAfterMs) + "ms)"
+		}
+		log.Printf("[RETRY] Waiting %sms before retry...%s", jsMs(delay), suffix)
+		next := st
+		// The provider answered before it failed (the row kept parts the
+		// next attempt resumes from): a new streak.
+		next.Progressed = t.wroteParts.Load()
+		t.localRetry = &localRetryPlan{next: next, wait: time.Duration(delay * float64(time.Millisecond)), err: e}
+		return true
+	}
+}
+
+// localGiveUp is the shell's give-up: the end state (activeGenerations
+// delete, isGenerating false, thread_generating), generation_error, then
+// the automated turn's notice (localNoticeLate).
+func (t *turn) localGiveUp(e *nodebridge.TurnError, kind string, streak int, resp *nodebridge.TurnFinishResponse) {
+	resp.EndState = t.localEndStateID()
+	g, why := giveUpPayload(t.p, e, kind, streak)
+	if g == nil {
+		localGap(t, "the give-up's generation_error: "+why)
+		g, _ = t.localErrorPayload(e)
+	}
+	resp.GenerationError = jsonx.Marshal(g)
+	if src := t.localSource(); isAutomatedFailureNoticeSource(src) {
+		text := u16(e.Message)
+		if kind == nodebridge.RetryEmpty {
+			text = u16("The model returned an empty response after multiple retries.")
+		}
+		t.localNotice = failureNoticeText(src, text)
+		t.localNoticeLate = true
+	}
+}
+
+// localCapturedCandidate is finalizeTurn's retryCandidate: the captured
+// error itself, or a plain captured value as new Error(formatGenerationError(v)).
+func localCapturedCandidate(captured *nodebridge.TurnError) *nodebridge.TurnError {
+	if captured != nil && len(captured.Value) > 0 {
+		return &nodebridge.TurnError{Name: "Error", Message: formatCapturedError(captured).String()}
+	}
+	return captured
+}
+
+// continueLocal runs the retry the turn's finish decided on (t.localRetry),
+// after the failed attempt's finish and before it leaves the runner: a stop
+// during the wait finds the turn running (StopLocal) and ends the shell.
+func (r *Runner) continueLocal(t *turn) {
+	plan := t.localRetry
+	threadID, old := t.p.ThreadID, t.p.TurnID
+	timer := time.NewTimer(plan.wait)
+	select {
+	case <-t.ctx.Done():
+		timer.Stop()
+		log.Printf("[RETRY] Generation stopped or superseded during backoff — not retrying (thread: %s)", threadID)
+		return
+	case <-timer.C:
+	}
+	if t.localTakenOver() {
+		log.Printf("[RETRY] Generation stopped or superseded during backoff — not retrying (thread: %s)", threadID)
+		return
+	}
+	np, why := r.LocalRetry(t.ctx, threadID, plan.next)
+	if np == nil {
+		if t.isAborted() || t.localTakenOver() {
+			log.Printf("[RETRY] Generation stopped or superseded during backoff — not retrying (thread: %s)", threadID)
+			return
+		}
+		localGap(t, "the next attempt was not built in Go ("+why+"): the turn ends with its error")
+		t.localEndAfterRetry(plan.err)
+		return
+	}
+	started := r.startClaimed(np, func(newTurn string) bool { return r.claimFor(t, newTurn) })
+	if started {
+		log.Printf("[local-retry] thread %s: go turn %s retried as Node-less turn %s", threadID, old, np.TurnID)
+	} else {
+		log.Printf("[RETRY] Generation stopped or superseded during backoff — not retrying (thread: %s)", threadID)
+	}
+}
+
+// claimFor hands t's generation to its next attempt newTurn, unless a stop
+// aborted t first (under t.mu: a stop after it is newTurn's, StopLocal).
+func (r *Runner) claimFor(t *turn, newTurn string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.aborted || !r.RetakeGen(t.p.ThreadID, t.p.TurnID, newTurn) {
+		return false
+	}
+	t.retakenBy = newTurn
+	return true
+}
+
+// localEndAfterRetry ends a turn whose next attempt could not be built:
+// the error end of its failed attempt.
+func (t *turn) localEndAfterRetry(e *nodebridge.TurnError) {
+	resp := &nodebridge.TurnFinishResponse{OK: true, EndState: t.localEndStateID()}
+	g, _ := t.localErrorPayload(e)
+	resp.GenerationError = jsonx.Marshal(g)
+	t.localNotice, t.localNoticeLate = nil, false
+	t.endGeneration(t.genDeleteByGo())
+	t.writeEndState(resp)
+}

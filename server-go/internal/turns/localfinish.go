@@ -29,12 +29,14 @@ package turns
 // the end state and generation_error on the error path, after the captured
 // branch's generation_error on the other).
 //
+// G25 (localretry.go): the retry shell — finalizeTurnError's cleanup of
+// the attempt's row, the rethrow of a retryable error (and of finalizeTurn's
+// retryable captured error), the backoff and the next attempt.
+//
 // Part 2, left (logged "[local-finish] gap: …", nothing is sent in its place):
-// the retry shell (an error ends the turn; Node's would retry a retryable
-// one), the live compaction's persist, a row with images (no message_updated), a row
-// Go's finalize declined, and the stop of a Node-less turn (the stop path
-// still asks Node). The idle entry does not mark a turn NodeLess until
-// those are Go's or the turn needs none of them (step 5).
+// the token-limit and image / thinking rejection retries (the error ends the
+// turn), a row with images (no message_updated) and a row Go's finalize
+// declined.
 //
 // Kill switch ALMA_NODE_GEN_LOCAL_FINISH=1 (also ALMA_NODE_GEN_LOCAL_BRIDGE
 // and what implies it): TurnFinish is ErrNodeLess, as before.
@@ -178,24 +180,38 @@ func (t *turn) localTurnFinish(ctx context.Context, b localBridge, req nodebridg
 	}
 	o := req.Outcome
 	if o == nil {
-		return t.localErrorEnd(req.Error)
+		return t.localErrorEnd(ctx, req.Error)
 	}
 	t.localProviderMark(o)
 	return t.localSuccess(ctx, o, req.CapturedError)
 }
 
-// localErrorEnd is finalizeTurnError's terminal end (no retry: part 2).
-func (t *turn) localErrorEnd(e *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
+// localErrorEnd is finalizeTurnError, and for the error it rethrows the
+// retry shell's catch (G25, localretry.go).
+func (t *turn) localErrorEnd(ctx context.Context, e *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
 	resp := &nodebridge.TurnFinishResponse{OK: true}
-	t.localNotice = nil
+	t.localNotice, t.localNoticeLate = nil, false
+	retry := t.localRetryOn()
+	if retry {
+		t.localAttemptCleanup(ctx, t.storageID, e)
+	}
 	if t.localTakenOver() {
 		return resp // the thread is a newer turn's: no error over it
+	}
+	if e != nil && e.Name != "AbortError" {
+		if b := classifyRetry(e, time.Now()); b.Kind != "" {
+			if retry {
+				// Retried (t.localRetry), or the give-up resp carries.
+				t.localShell(e, b, resp)
+				return resp
+			}
+			localGap(t, "the error ends the turn without the retry shell")
+		}
 	}
 	resp.EndState = t.localEndStateID()
 	if e == nil || e.Name == "AbortError" {
 		return resp
 	}
-	localGap(t, "the error ends the turn without the retry shell")
 	g, pub := t.localErrorPayload(e)
 	resp.GenerationError = jsonx.Marshal(g)
 	if src := t.localSource(); isAutomatedFailureNoticeSource(src) {
@@ -397,9 +413,24 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 	}
 
 	if captured != nil {
+		// G25: a retryable captured error is thrown for the retry shell
+		// (finalizeTurnError's cleanup, then its catch).
+		cand := localCapturedCandidate(captured)
+		if isRetryableTurnError(cand) {
+			if b := classifyRetry(cand, time.Now()); b.Kind != "" && t.localRetryOn() {
+				log.Printf("[Retry] Captured stream error is retryable, throwing for retry with backoff")
+				t.localAttemptCleanup(ctx, o.MessageStorageID, cand)
+				t.localUsageNow(ctx, resp)
+				resp.Completed = nil
+				if !t.localTakenOver() {
+					t.localShell(cand, b, resp)
+				}
+				return resp
+			}
+			localGap(t, "the captured error ends the turn without the retry shell")
+		}
 		// finalizeTurn's captured branch, before its takeover check: the
 		// formatted error (no providerId, no details), then the notice.
-		localGap(t, "the captured error ends the turn without the retry shell")
 		text := formatCapturedError(captured)
 		g := t.localErrorHead()
 		g.Set("error", text.Value())
@@ -414,6 +445,25 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 		resp.EndState = t.localEndStateID()
 	}
 	return resp
+}
+
+// localUsageNow sends the turn-end context usage at once (a captured error
+// thrown for the retry shell ends the attempt with no end state after it).
+func (t *turn) localUsageNow(ctx context.Context, resp *nodebridge.TurnFinishResponse) {
+	cu := resp.ContextUsage
+	resp.ContextUsage = nil
+	if cu == nil || len(cu.Update) == 0 {
+		return
+	}
+	if err := t.r.Threads.Broadcast(ctx, "context_usage_update", cu.Update, nil); err != nil {
+		log.Printf("[local-finish] turn %s: context_usage_update: %v", t.p.TurnID, err)
+		return
+	}
+	if len(cu.Overflow) > 0 {
+		if err := t.r.Threads.Broadcast(ctx, "context_overflow_detected", cu.Overflow, nil); err != nil {
+			log.Printf("[local-finish] turn %s: context_overflow_detected: %v", t.p.TurnID, err)
+		}
+	}
 }
 
 func (t *turn) localSystemPrompt() string {

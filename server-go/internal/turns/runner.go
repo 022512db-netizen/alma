@@ -156,6 +156,16 @@ type Runner struct {
 	// EndGen (lifecycle endgame F3, gendelete.go): deletes the Go turn's
 	// generation in Go's registry and Node's mirror at its end.
 	EndGen func(threadID, turnID string) bool
+	// G25 (localretry.go): a Node-less turn's retry shell. FixStuck is
+	// fixMessageStuckToolStates (the row for message_updated, or nil);
+	// DiscardFailed is discardFailedAssistantMessage (the thread row for
+	// thread_updated, or nil); LocalRetry builds the next attempt's request
+	// (the server's idleRequest), why when it could not; RetakeGen hands the
+	// thread's generation to the next attempt (genreg.Retake).
+	FixStuck      func(ctx context.Context, rowID, errorText string) *jsonx.Object
+	DiscardFailed func(ctx context.Context, threadID, rowID string) *jsonx.Object
+	LocalRetry    func(ctx context.Context, threadID string, st nodebridge.TurnRetryState) (*nodebridge.TurnPrepareResponse, string)
+	RetakeGen     func(threadID, oldTurn, newTurn string) bool
 	// PushCall (lifecycle endgame F4, finishpush.go): a turn's finish or end
 	// state as a push on the bridge socket (threads.Service.PushTurnCall).
 	PushCall func(ctx context.Context, call string, body, out any) error
@@ -603,6 +613,16 @@ func (r *Runner) RunPrepared(p *nodebridge.TurnPrepareResponse) {
 
 // start runs a turn_run (err: it did not decode).
 func (r *Runner) start(pp *nodebridge.TurnPrepareResponse, err error) {
+	r.startWith(pp, err, nil)
+}
+
+// startClaimed runs a Node-less turn's next attempt (localretry.go) once
+// claim takes the generation for it; false = claim refused, nothing runs.
+func (r *Runner) startClaimed(pp *nodebridge.TurnPrepareResponse, claim func(turnID string) bool) bool {
+	return r.startWith(pp, nil, claim)
+}
+
+func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim func(turnID string) bool) bool {
 	p := *pp
 	if err == nil {
 		// go-bridge(turntools): built-ins Node sent by catalog key.
@@ -632,10 +652,10 @@ func (r *Runner) start(pp *nodebridge.TurnPrepareResponse, err error) {
 	}
 	if err != nil || p.TurnID == "" {
 		log.Printf("[turns] bad turn_run: %v", err)
-		if p.TurnID != "" {
+		if p.TurnID != "" && claim == nil {
 			go r.finishError(p.TurnID, &nodebridge.TurnError{Message: "bad turn_run: " + errString(err), Name: "Error"}, nil)
 		}
-		return
+		return false
 	}
 	if nodebridge.TurnBeginInGo() {
 		stampGenerationRequested(&p, time.Now())
@@ -655,8 +675,20 @@ func (r *Runner) start(pp *nodebridge.TurnPrepareResponse, err error) {
 	}
 	r.turns[p.TurnID] = t
 	r.mu.Unlock()
+	if claim != nil && !claim(p.TurnID) {
+		r.mu.Lock()
+		delete(r.turns, p.TurnID)
+		r.mu.Unlock()
+		cancel()
+		return false
+	}
 	go func() {
 		defer func() {
+			// G25: a Node-less turn's retry, while the failed attempt is
+			// still the runner's (a stop during the backoff finds it).
+			if t.localRetry != nil {
+				r.continueLocal(t)
+			}
 			r.mu.Lock()
 			delete(r.turns, p.TurnID)
 			r.mu.Unlock()
@@ -672,6 +704,7 @@ func (r *Runner) start(pp *nodebridge.TurnPrepareResponse, err error) {
 		}()
 		t.run()
 	}()
+	return true
 }
 
 // Abort stops a turn Node stopped (turn_aborted).
@@ -942,6 +975,15 @@ type turn struct {
 	// localNotice (localfinish.go): a Node-less automated turn's failure
 	// notice, written between its end state and its generation_error.
 	localNotice js16
+	// localNoticeLate (localretry.go): the notice of the retry shell's
+	// give-up, written after its generation_error.
+	localNoticeLate bool
+	// localRetry (localretry.go): the retry the finish decided on, run by
+	// continueLocal before the turn leaves the runner.
+	localRetry *localRetryPlan
+	// retakenBy: the turn that took over the generation as this one's next
+	// attempt (a stop of this turn is that turn's).
+	retakenBy string
 }
 
 func (t *turn) abort() {
@@ -1119,6 +1161,13 @@ func (t *turn) run() {
 	}
 	resp, err := t.turnFinish(ctx, req)
 	t.closeFinalizeWindow()
+	if t.localRetry != nil {
+		// G25: the retry's backoff is a running turn's (Node's controller
+		// reset): a stop claims it and ends the shell (continueLocal).
+		t.mu.Lock()
+		t.finWin, t.finClosed, t.stopClaimed = nil, false, false
+		t.mu.Unlock()
+	}
 	t.checkFinishAnswer(ctx, outcome, capturedErr != nil, resp, err)
 	if err == nil && resp.EndState != "" {
 		t.endGeneration(req.GenDeleteByGo)
@@ -1136,6 +1185,8 @@ func (t *turn) run() {
 		if req.RetryByGo {
 			t.checkRetryBranch(terr, resp)
 		}
+	case t.localRetry != nil:
+		log.Printf("[turns] go turn %s finished: Go retries it locally", p.TurnID)
 	case resp.Retry != "" && resp.RetryID != "":
 		log.Printf("[turns] go turn %s finished: Go retries it (%s)", p.TurnID, resp.Retry)
 		t.checkRetryBranch(terr, resp)

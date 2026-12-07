@@ -14,13 +14,21 @@ func (r *Registry) EndGoTurn(threadID, turnID string) (gid uint64, ok bool) {
 	}
 	r.mu.Lock()
 	e, held := r.m[threadID]
-	ok = held && e.Owner == OwnerGo && e.TurnID == turnID
+	// A stop that named an attempt the retry shell has since retried
+	// (retake.go) ends the attempt that holds the generation now.
+	cur := r.currentLocked(threadID, turnID)
+	ok = held && e.Owner == OwnerGo && e.TurnID == cur
 	if ok {
 		gid = e.Gid
 		r.deleteLocked(threadID)
 	}
 	r.mu.Unlock()
 	if ok {
+		if cur != turnID {
+			log.Printf("[genreg] thread %s: go turn %s (retried as %s) ended in Go (generation %d)", threadID, turnID, cur, gid)
+			r.notify()
+			return gid, ok
+		}
 		log.Printf("[genreg] thread %s: go turn %s ended in Go (generation %d)", threadID, turnID, gid)
 		r.notify()
 	}

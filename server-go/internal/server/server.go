@@ -724,6 +724,8 @@ func New(cfg Config) *Server {
 		// turn served in Go (threads/genctl.go).
 		gen := &genreg.Registry{}
 		tr.OnEnd = gen.EndGo
+		// G25: a Node-less turn's retry keeps the generation.
+		tr.RetakeGen = gen.Retake
 		// B28: the steering queue is the registry's (Node mirrors it).
 		tr.SteerQueue = gen.Steers
 		// B30: and its bodies, which the take carries to Node.
@@ -925,6 +927,9 @@ func New(cfg Config) *Server {
 			tr.PresendPersisted = ths.PresendPersisted      // G7 (d) step 7: a Node-less turn's compaction
 			tr.FinishFacts = s.finishFacts                  // G7 (c)
 			tr.RetryAttempt = s.entered.retake              // G7 (d) step 5
+			tr.LocalRetry = s.idleRetry                     // G25
+			tr.FixStuck = ths.FixStuckToolStates            // G25
+			tr.DiscardFailed = ths.DiscardFailedAssistant   // G25
 			if turnprep.Enabled() { // G7c
 				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) {
 					q := s.prepReqs.Take(p.GoPrepare.ID)

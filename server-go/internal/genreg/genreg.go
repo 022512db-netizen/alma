@@ -61,6 +61,9 @@ type Registry struct {
 	// Node never held their generation or steering queue, so its sync,
 	// clear and bridge-down leave them (and their queues) as they are.
 	local map[string]string
+	// retaken (G25, retake.go): each thread's retried Go turns, old turn id
+	// → the attempt that took the generation over.
+	retaken map[string]map[string]string
 	// writes (B30): Go-side writes in progress per thread (BeginWrite); a
 	// claimed send's forward waits for them (WaitWrites).
 	writes map[string]*writeGate
@@ -194,6 +197,7 @@ func (r *Registry) deleteLocked(threadID string) {
 	delete(r.m, threadID)
 	delete(r.seq, threadID)
 	delete(r.local, threadID)
+	delete(r.retaken, threadID)
 }
 
 // localLocked returns the threads of the Node-less turns still holding

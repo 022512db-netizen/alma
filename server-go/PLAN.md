@@ -21249,3 +21249,46 @@ Drift ported with it (Node at 843b0de34):
   Go ran on a branch keyed the cache by the branch's own id (and
   [GoCompose] flagged providerOptionsInGo). `server.branchRoot` mirrors
   getBranchRoot (32 steps, loop or missing parent stops it).
+
+## G25: the retry shell of a Node-less turn (Node 37077dc7e, 0.4.1783)
+
+Before this an error ended a Node-less turn (G7 (d)) at once, logged as
+"[local-finish] gap: … without the retry shell": a 429, a 503 or an empty
+stream that Node's executeWithRetry would have retried became a
+generation_error. Go now runs the shell for a turn whose finish is Go's
+(turns/localretry.go):
+
+- finalizeTurnError's head on every error: fixMessageStuckToolStates on the
+  attempt's row ("Stream timed out (…)" / "Generation failed",
+  message_updated; threadshttp.FixStuckToolStates) and, for an empty stream,
+  discardFailedAssistantMessage (message_deleted, thread_updated;
+  threadshttp.DiscardFailedAssistant);
+- the rethrow of an empty stream, the inactivity timeout and a retryable
+  error, and finalizeTurn's captured stream error when retryable (a plain
+  value as an Error of its formatted text); the context usage goes out at
+  once, as Node's finalizeTurn sends it before the rethrow;
+- the catch: no retry for a stopped or taken-over turn, the empty-stream
+  count (3, 500 ms), the budget (6 in a row, 24 a turn), the backoff
+  (1 s·2ⁿ, 30 s cap) and Retry-After (60 s cap), the give-up (end state,
+  the give-up's generation_error, then the automated turn's notice);
+- the next attempt: after the wait (a stop during it is the running turn's,
+  StopLocal), `server.idleRetry` builds the request again on the thread as
+  it is now (idleRequest, prepareTurnRequest's half of the idle build) and
+  the runner starts it as a new turn that takes the registry's entry over
+  (`genreg.Retake`, Node's one activeGenerations entry across attempts; a
+  stop of the old turn id reaches the new one). A next attempt that cannot
+  be built ends the turn with the failed attempt's error.
+
+Left as gaps (logged; the error ends the turn): the token-limit compaction
+retry, the image / thinking-binding rejection retries, and the rollback of
+a failed retry replacement (retry/regenerate sends still go to Node).
+Kill switch: `ALMA_NODE_LOCAL_RETRY=1` (also `ALMA_NODE_TURN_RETRY=1`,
+`ALMA_NODE_TURN_FINISH=1`).
+
+Results (mac1): unit tests of turns (TestLocalRetry*, -race), genreg
+(TestRetake*), server, threadshttp, threads and nodebridge green; the new
+lazy-fresh TestCtG25IdleRetry (3×503 then an answer: one 1 s backoff; two
+empty streams then an answer: the empty rows discarded) passes with Node
+never started, as do TestCtG7dIdleTurn, TestCtG19LazyNoNode and, in go
+mode, TestCtLifecycleRetry*, TestCtLifecycleStopDuringRetry,
+TestB5RetryEmptyStreamRollback and TestCtTurnFinalizeGo.

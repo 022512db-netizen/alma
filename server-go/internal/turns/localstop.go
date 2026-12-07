@@ -33,6 +33,11 @@ func (r *Runner) StopLocal(turnID string) bool {
 		return false
 	}
 	t.mu.Lock()
+	if next := t.retakenBy; next != "" {
+		// G25: retried; the stop is the next attempt's.
+		t.mu.Unlock()
+		return r.StopLocal(next)
+	}
 	if t.aborted {
 		t.mu.Unlock()
 		return false
