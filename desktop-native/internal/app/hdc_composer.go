@@ -285,7 +285,7 @@ func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func
 	store, pending := a.hdcSt().store, ""
 	if store != nil && store.Backend == b && store.PaneID == pane && !strings.HasPrefix(strings.TrimSpace(message), "/") {
 		pending = store.Send(message)
-		ps.following = true
+		ps.following, ps.wheelLeft = true, false
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -391,7 +391,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		}
 		ps.suggestion = ""
 		ps.sent++
-		ps.following = true
+		ps.following, ps.wheelLeft = true, false
 	}
 	suggestion := ps.suggestion
 	if pane.AgentStatus == "working" || pane.AgentStatus == "blocked" {

@@ -92,6 +92,7 @@ type hdcPaneSt struct {
 	scroll    ui.ScrollState
 	following bool
 	atBottom  bool
+	wheelLeft bool // a wheel up let go of the end (hdc_chatview.go)
 	// d2: pin to the end only when the content's size changes or following
 	// turns on, as origin's ResizeObserver does: pinning in every frame
 	// (the app setting the offset) stopped a mouse wheel's glide up.

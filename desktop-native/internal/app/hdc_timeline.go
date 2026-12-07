@@ -351,7 +351,7 @@ func (a *App) hdcTlGo(ps *hdcPaneSt, i int) {
 	}
 	if w := t.where[i]; w == hdcTlNewer || w == hdcTlSending {
 		t.jump, t.pin = "", 0
-		ps.following = true
+		ps.following, ps.wheelLeft = true, false
 		ps.scroll.ScrollTo(0, math.MaxFloat32, ui.Animation{Duration: 240 * time.Millisecond, Ease: hdcEaseInOut})
 		a.update(func() {})
 		return
@@ -413,7 +413,7 @@ func (a *App) hdcTlTick(c *ui.Context, ps *hdcPaneSt, st *herdr.ChatState, loadO
 		}
 		ps.following = false
 		if to >= sc.MaxY-1 {
-			ps.following = true
+			ps.following, ps.wheelLeft = true, false
 			sc.ScrollTo(0, math.MaxFloat32, ui.Animation{Duration: 240 * time.Millisecond, Ease: hdcEaseInOut})
 		} else {
 			sc.ScrollTo(0, to, ui.Animation{Duration: 240 * time.Millisecond, Ease: hdcEaseInOut})

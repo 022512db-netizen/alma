@@ -81,7 +81,7 @@ func (a *App) hdcTurnKeys(c *ui.Context, ps *hdcPaneSt) {
 	}
 	anim := ui.Animation{Duration: 240 * time.Millisecond, Ease: hdcEaseInOut}
 	if end {
-		ps.following = true
+		ps.following, ps.wheelLeft = true, false
 		sc.ScrollTo(0, math.MaxFloat32, anim)
 		return
 	}

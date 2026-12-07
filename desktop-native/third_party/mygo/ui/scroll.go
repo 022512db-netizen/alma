@@ -72,6 +72,20 @@ func (s *ScrollState) Wheeling(c *Context) bool {
 	return st != nil && st.wheel != nil
 }
 
+// WheelingUp reports whether the notches of a mouse wheel on their way
+// through the container in c's window take its content up, toward its
+// start (alma patch): an app following the end lets go of it then, even
+// while the view is still within a notch of the end.
+func (s *ScrollState) WheelingUp(c *Context) bool {
+	rt := c.runtime()
+	b := s.Handle.binding(rt, false)
+	if b == nil || b.closed || b.id == 0 {
+		return false
+	}
+	st := rt.states[b.id]
+	return st != nil && st.wheel != nil && st.wheel.y.target < -0.5
+}
+
 // TrackScroll keeps the scrolling of a scroll container (Scroll,
 // ScrollHorizontal, ScrollBoth, List) in *s: the container shows its
 // content from s.X and s.Y, and writes there as the user scrolls it. The

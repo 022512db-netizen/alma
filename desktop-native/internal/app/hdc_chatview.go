@@ -149,7 +149,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		ps.gen = st.Generation
 		ps.known = map[string]bool{}
 		ps.arrivedAt = map[string]time.Time{}
-		ps.following = true
+		ps.following, ps.wheelLeft = true, false
 		ps.queuedSeen = false
 	}
 	lastKnown := -1
@@ -225,8 +225,17 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// A jump (the timeline, a cite, find) lets go of the end before its
 	// glide starts; this frame's near would take it back.
 	wasFollowing := ps.following
+	// A notch of the wheel up lets go of the end at once: within the slack
+	// a streaming reply pinned the view back to the end before the glide
+	// got anywhere, the first notch or two up doing nothing (Discord: zxy,
+	// #902). Held until the reader is back at the very end.
+	if sc.WheelingUp(c) {
+		ps.wheelLeft = true
+	} else if ps.wheelLeft && !sc.Wheeling(c) && sc.MaxY > 0 && sc.Y >= sc.MaxY-0.5 {
+		ps.wheelLeft = false
+	}
 	if !sc.Scrolling() {
-		ps.following = near
+		ps.following = near && !ps.wheelLeft
 	}
 	ps.atBottom = near
 	first := ""
@@ -268,7 +277,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// there stopped the glide, the first notch up doing nothing
 	// (X: @heyedisonwong).
 	atEnd := wasFollowing && !sc.Scrolling() && !sc.Wheeling(c) && sc.MaxY > 0 && sc.Y >= sc.MaxY-0.5 && time.Since(ps.openedAt) > hdcInPlaceHold
-	if ps.following && ps.anchor == nil && (viewH != ps.d2PinMaxY || !ps.d2Pinned || sig != ps.m2Sig || atEnd) {
+	if ps.following && ps.anchor == nil && !sc.Wheeling(c) && (viewH != ps.d2PinMaxY || !ps.d2Pinned || sig != ps.m2Sig || atEnd) {
 		sc.Y = math.MaxFloat32
 	}
 	ps.d2PinMaxY, ps.d2Pinned = viewH, ps.following && ps.anchor == nil // p2: the viewport height
@@ -502,7 +511,7 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 		fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 		b.Children(func() { ui.Icon(c, hdcsArrowDown).Size(15, 15).TextColor(fg) })
 		if b.Clicked() && open {
-			ps.following = true
+			ps.following, ps.wheelLeft = true, false
 			ps.scroll.ScrollTo(0, math.MaxFloat32, ui.Animation{Duration: 320 * time.Millisecond, Ease: hdcEaseOut})
 		}
 	})
