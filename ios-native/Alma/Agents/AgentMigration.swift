@@ -100,7 +100,7 @@ struct HerdrMigration: Equatable {
         if waiting > 0 { return String(localized: "Each moves once it has been idle for a few minutes.") }
         if auto { return nil }
         if started && finished && !skipped.isEmpty { return String(localized: "\(skipped.count) stayed; they can move once they're idle:") }
-        if !started { return String(localized: "Herdr Core fits each terminal to the window. Each chat reopens with its conversation.") }
+        if !started { return String(localized: "Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them.") }
         return nil
     }
 

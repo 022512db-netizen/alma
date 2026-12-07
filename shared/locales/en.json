@@ -6354,7 +6354,7 @@
         },
         "migrate": {
             "prompt": "{{count}} chats are on the old herdr",
-            "why": "Herdr Core fits each terminal to the window. Each chat reopens with its conversation.",
+            "why": "Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them.",
             "start": "Move to Herdr Core",
             "again": "Move the rest",
             "moving": "Moving to Herdr Core… {{done}}/{{total}}",

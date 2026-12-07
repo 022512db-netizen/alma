@@ -6340,7 +6340,7 @@
         },
         "migrate": {
             "prompt": "{{count}} 个对话还在旧版 herdr",
-            "why": "Herdr Core 的终端会撑满窗口。每个对话都会带着原来的会话重新打开。",
+            "why": "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。迁过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。",
             "start": "迁移到 Herdr Core",
             "again": "迁移剩下的",
             "moving": "正在迁移到 Herdr Core… {{done}}/{{total}}",

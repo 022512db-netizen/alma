@@ -6290,7 +6290,7 @@
         },
         "migrate": {
             "prompt": "{{count}} 件のチャットが旧 herdr にあります",
-            "why": "Herdr Core ではターミナルがウィンドウに合わせて広がります。各チャットは会話を引き継いで開き直されます。",
+            "why": "Herdr Core ではターミナルがウィンドウに合わせて広がり、各チャットは会話を引き継いで開き直されます。移したチャットは herdr TUI には出なくなります。ターミナルでは hc を実行して接続します。",
             "start": "Herdr Core に移行",
             "again": "残りを移行",
             "moving": "Herdr Core に移行中… {{done}}/{{total}}",

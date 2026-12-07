@@ -1671,7 +1671,7 @@
 "%lld chats are on the old herdr" = "%lld 个对话还在旧版 herdr";
 "Each moves once it has been idle for a few minutes." = "每个对话空闲几分钟后会自己移过去。";
 "%lld stayed; they can move once they're idle:" = "%lld 个留在原处，空闲后可再迁移：";
-"Herdr Core fits each terminal to the window. Each chat reopens with its conversation." = "Herdr Core 的终端会撑满窗口。每个对话都会带着原来的会话重新打开。";
+"Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them." = "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。迁过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。";
 "Move the rest" = "迁移剩下的";
 "Move to Herdr Core" = "迁移到 Herdr Core";
 "at work" = "正在工作";

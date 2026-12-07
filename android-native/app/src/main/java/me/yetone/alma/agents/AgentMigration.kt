@@ -78,7 +78,7 @@ data class HerdrMigration(
         waiting > 0 -> "Each moves once it has been idle for a few minutes."
         auto -> null
         started && finished && skipped.isNotEmpty() -> "${skipped.size} stayed; they can move once they're idle:"
-        !started -> "Herdr Core fits each terminal to the window. Each chat reopens with its conversation."
+        !started -> "Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them."
         else -> null
     }
 

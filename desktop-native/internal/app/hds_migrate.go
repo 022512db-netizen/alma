@@ -146,10 +146,10 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		case m.Started && m.Finished && len(m.Skipped) > 0:
 			detail = i18n.T("herdr.migrate.left", "{{count}} stayed; they can move once they're idle:", "count", strconv.Itoa(len(m.Skipped)))
 		case !m.Started:
-			detail = i18n.T("herdr.migrate.why", "Herdr Core fits each terminal to the window. Each chat reopens with its conversation.")
+			detail = i18n.T("herdr.migrate.why", "Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them.")
 		}
 		if detail != "" {
-			ui.Text(c, detail).FontSize(textXs).LineHeight(1.5).TextColor(muted).MaxLines(3).Ellipsis("…")
+			ui.Text(c, detail).FontSize(textXs).LineHeight(1.5).TextColor(muted).MaxLines(4).Ellipsis("…")
 		}
 		if !m.Running && !all && (m.Finished || m.Auto) {
 			for i, sk := range left {
