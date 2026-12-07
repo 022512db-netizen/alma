@@ -74,6 +74,17 @@ func (e *tcEditor) open(t *api.CustomTheme) {
 			e.base16 = tcCopyMap(t.Base16)
 		}
 		e.basedOn = t.BasedOn
+		// Simple mode shows the theme's own four colours, never the
+		// defaults. A theme those four don't regenerate (tuned in Advanced)
+		// opens in Advanced, so Simple never stands for colours it isn't.
+		if s, ok := tcSimpleOf(e.base30, e.base16); ok {
+			e.simple = s
+			if !tcGeneratesTheme(s, e.typ, e.base30, e.base16) {
+				e.mode = "advanced"
+			}
+		} else {
+			e.mode = "advanced"
+		}
 	}
 	// The regenerate effect fires on later changes, not on the open.
 	e.sig, e.sigSet = tcEditSig{e.simple, e.typ, e.mode}, true

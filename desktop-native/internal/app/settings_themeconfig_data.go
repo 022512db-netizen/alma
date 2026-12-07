@@ -477,6 +477,35 @@ var tcPresets = []tcPreset{
 
 var tcDefaultSimple = tcSimple{"#1e222a", "#abb2bf", "#61afef", "#98c379"}
 
+// tcSimpleOf reads a saved theme's four simple colours back from the keys
+// tcGenerate writes them to (base_30 black, white, blue, green; base_16
+// base00, base05, base0D, base0B when base_30 lacks one).
+func tcSimpleOf(b30, b16 map[string]string) (tcSimple, bool) {
+	pick := func(k30, k16 string) string {
+		if v := b30[k30]; v != "" {
+			return v
+		}
+		return b16[k16]
+	}
+	s := tcSimple{pick("black", "base00"), pick("white", "base05"), pick("blue", "base0D"), pick("green", "base0B")}
+	return s, s.background != "" && s.foreground != "" && s.accent != "" && s.secondary != ""
+}
+
+// tcGeneratesTheme reports whether Simple mode with s makes exactly the
+// saved scheme, i.e. the theme was made in Simple mode and not tuned since.
+func tcGeneratesTheme(s tcSimple, typ string, b30, b16 map[string]string) bool {
+	g30, g16 := tcGenerate(s, typ)
+	same := func(gen, saved map[string]string) bool {
+		for k, v := range gen {
+			if !strings.EqualFold(v, saved[k]) {
+				return false
+			}
+		}
+		return true
+	}
+	return same(g30, b30) && same(g16, b16)
+}
+
 func tcDefaultBase30() map[string]string {
 	return map[string]string{
 		"white": "#abb2bf", "darker_black": "#1b1f27", "black": "#1e222a", "black2": "#252931",
