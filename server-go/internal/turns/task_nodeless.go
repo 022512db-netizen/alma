@@ -5,10 +5,10 @@ package turns
 // goTaskTemplate), and Node's side of the run is localTaskSide (G32c,
 // G32d). Whether the run can be Go's is decided before the task's record
 // or crew context is written: a run any part of which needs Node (a tool
-// Go does not run, run_script, a model Go does not build, a summary model
-// other than the subagent's, an agent the template does not cover) runs
-// whole on Node's tool shell, as before (G31). ALMA_NODE_NODELESS_TASK=1
-// keeps every Node-less Task there.
+// Go does not run, run_script while the turn's own is not Go's (G33d), a
+// model Go does not build, a summary model other than the subagent's, an
+// agent the template does not cover) runs whole on Node's tool shell, as
+// before (G31). ALMA_NODE_NODELESS_TASK=1 keeps every Node-less Task there.
 
 import (
 	"context"

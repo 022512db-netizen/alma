@@ -14,7 +14,8 @@ package turns
 // (server/g33_ptc.go) and so is the session host; an inner call Go does
 // not run natively goes to Node, whose live tool registry answers it (the
 // turn has no tool snapshot there). ALMA_NODE_NODELESS_RUN_SCRIPT=1 sends
-// it whole to Node's tool shell again (G31).
+// it whole to Node's tool shell again (G31). G33d: so does a Node-less
+// Task's run, with the turn's setup (task_setup.go).
 //
 // Unlike Node: a timeout or a stop kills the sandbox's whole process tree,
 // and a tool timeout (the wrapper's) kills the sandbox too; a spawn that

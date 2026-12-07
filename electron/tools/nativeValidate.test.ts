@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
+import { zodSchema } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
 
 import { askUserQuestionTool } from './askUserQuestion';
@@ -14,6 +15,7 @@ import { globTool } from './glob';
 import { grepTool } from './grep';
 import { killShellTool } from './killShell';
 import { presentationListDesignsTool, presentationListIconsTool, presentationListLayoutsTool, presentationValidateTool } from './presentation';
+import { runScriptInputSchema } from './ptcExecutorTool';
 import { readTool } from './read';
 import { skillTool } from './skill';
 import { slashCommandTool } from './slashCommand';
@@ -61,6 +63,7 @@ const tools = {
     BrowserClick: browserClickTool,
     BrowserType: browserTypeTool,
     BrowserEval: browserEvalTool,
+    run_script: { inputSchema: zodSchema(runScriptInputSchema) },
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {

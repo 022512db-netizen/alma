@@ -55,7 +55,7 @@ export function isPtcDenylisted(name: string): boolean {
     return PTC_TOOL_DENYLIST.has(name);
 }
 
-const runScriptInputSchema = z.object({
+export const runScriptInputSchema = z.object({
     description: z
         .string()
         .min(1)

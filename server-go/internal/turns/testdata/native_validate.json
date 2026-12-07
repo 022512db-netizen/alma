@@ -139,6 +139,12 @@
     ],
     "BrowserEval": [
       "code"
+    ],
+    "run_script": [
+      "description",
+      "code",
+      "language",
+      "timeout_ms"
     ]
   },
   "cases": [
@@ -1849,6 +1855,92 @@
     {
       "tool": "PresentationValidate",
       "input": {},
+      "output": null
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "code": "console.log(1)",
+        "description": "Count lines",
+        "x": 1
+      },
+      "output": {
+        "description": "Count lines",
+        "code": "console.log(1)"
+      }
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "description": "统计",
+        "code": "1",
+        "language": "javascript",
+        "timeout_ms": 600000
+      },
+      "output": {
+        "description": "统计",
+        "code": "1",
+        "language": "javascript",
+        "timeout_ms": 600000
+      }
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "description": "d",
+        "code": "1",
+        "language": "python"
+      },
+      "output": null
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "description": "d",
+        "code": "1",
+        "timeout_ms": 600001
+      },
+      "output": null
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "description": "d",
+        "code": "1",
+        "timeout_ms": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "description": "d",
+        "code": "1",
+        "timeout_ms": 1.5
+      },
+      "output": null
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "description": "",
+        "code": "1"
+      },
+      "output": null
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "description": "d",
+        "code": ""
+      },
+      "output": null
+    },
+    {
+      "tool": "run_script",
+      "input": {
+        "code": "1"
+      },
       "output": null
     }
   ]

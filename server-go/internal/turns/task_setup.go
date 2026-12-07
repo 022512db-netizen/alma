@@ -259,9 +259,14 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 		list = append(list, e)
 		names = append(names, k)
 	}
+	var subRunScript *nodebridge.TurnNativeRunScript
 	if rs := obj(tpl, "runScript"); rs != nil && len(names) > 0 {
+		var native *nodebridge.TurnNativeTool
 		if nodeLess {
-			return t.skipTaskSetup(13) // run_script is Node's PTC session
+			// G33d: the run's run_script is Go's when the turn's is.
+			if native, subRunScript = t.nodeLessSubRunScript(); native == nil {
+				return t.skipTaskSetup(13) // run_script is Node's PTC session
+			}
 		}
 		e := jsjson.NewObject()
 		for _, k := range rs.Keys() {
@@ -273,6 +278,9 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 		}
 		if !e.Has("description") {
 			e.Set("description", ptcDescription(names))
+		}
+		if native != nil {
+			e.Set("native", jsjson.Obj("kind", native.Kind, "safetyMode", native.SafetyMode))
 		}
 		list = append(list, e)
 	}
@@ -309,6 +317,15 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 		req.Set("prompt", p)
 	}
 	req.Set("tools", list)
+	if nt := obj(req, "nativeTools"); nt != nil && subRunScript != nil {
+		rsRaw, err := json.Marshal(subRunScript)
+		if err != nil {
+			return t.skipTaskSetup(10)
+		}
+		nt = nt.Clone()
+		nt.Set("runScript", json.RawMessage(rsRaw))
+		req.Set("nativeTools", nt)
+	}
 	if req.Has("nativeTools") {
 		req.Set("bashContext", jsjson.Obj("threadId", threadID, "messageId", messageID))
 	}
@@ -400,3 +417,27 @@ func (t *turn) taskSetupTemplate(ctx context.Context) json.RawMessage {
 	}
 	return raw
 }
+
+// nodeLessSubRunScript is a Node-less run's run_script (G33d): the turn's
+// own native entry and config when Go runs the turn's run_script (its
+// sandbox setup and session host are Go's), else nil. Node's subagent gets
+// the same executor as the main conversation (injectPtcExecutor), so the
+// run's sandbox is the turn's: its workspace, its API base, its source.
+func (t *turn) nodeLessSubRunScript() (*nodebridge.TurnNativeTool, *nodebridge.TurnNativeRunScript) {
+	nt := t.p.NativeTools
+	if !nodeLessRunScriptInGo() || !nodeLessSubRunScriptInGo() || nt == nil || nt.RunScript == nil || nt.RunScript.PTC == nil ||
+		t.r.PTC == nil || !t.runScriptReady() {
+		return nil, nil
+	}
+	for _, d := range t.p.Tools {
+		if d.Name == "run_script" && d.Native != nil && d.Native.Kind == "run_script" {
+			n := *d.Native
+			rs := *nt.RunScript
+			return &n, &rs
+		}
+	}
+	return nil, nil
+}
+
+// nodeLessSubRunScriptInGo: G33d's switch.
+func nodeLessSubRunScriptInGo() bool { return os.Getenv("ALMA_NODE_NODELESS_SUB_RUN_SCRIPT") != "1" }

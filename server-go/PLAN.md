@@ -21807,5 +21807,16 @@ the subagent's set held run_script.
   ALMA_NODE_NODELESS_RUN_SCRIPT=1 keeps it on the shell. Contract:
   native_runscript_nodeless_test.go (sandbox setup, approval, no Node
   call), native_ptc_test.go, g33_ptc_test.go.
-- **d.** G32e's subagent sets with run_script (needs the setup in the
-  subagent's template).
+- **d. done** — turns/task_setup.go: a Node-less Task whose set holds
+  run_script keeps the run in Go when the turn's own run_script is Go's
+  (same setup, so the run's sandbox is the turn's workspace, API base and
+  source, as Node's injectPtcExecutor gives a subagent the main
+  executor); the run's run_script entry carries the turn's native kind and
+  its nativeTools the runScript setup. turns/subagent.go keeps that native
+  entry for a run with Go's setup and lends the run the turn's Bun and
+  session host. Else the Task falls back whole (skip 13), as before.
+  ALMA_NODE_NODELESS_SUB_RUN_SCRIPT=1 keeps that fallback. Contract:
+  task_nodeless_runscript_test.go. Also: run_script's input is validated
+  in Go (native_validate.go, ptcExecutorTool.ts's runScriptInputSchema in
+  the shared fixture); before, every call, the main turn's too, asked
+  Node's tool shell to validate it and so woke Node.

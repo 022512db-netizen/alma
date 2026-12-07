@@ -117,6 +117,13 @@ func subagentNativeKind(kind string) bool {
 	return false
 }
 
+// subagentRunScript: a run's run_script is Go's only with Go's sandbox
+// setup (a Node-less run, G33d: localTaskSetup sets it); Node's own runs
+// keep it in executeAgent.
+func subagentRunScript(in *SubagentRequest, kind string) bool {
+	return kind == "run_script" && in.NativeTools.RunScript != nil && in.NativeTools.RunScript.PTC != nil
+}
+
 // subagentTransport is how a run talks to Node: events out, calls answered.
 // *subagentRun is the NDJSON stream of /subagent/run (Node's executeAgent
 // drives it); taskRunTransport is a run Go's own Task drives (task_run.go).
@@ -287,6 +294,12 @@ func (b *subagentBridge) TurnToolResult(ctx context.Context, req nodebridge.Turn
 	return &resp, nil
 }
 
+// TurnPTC: a run's run_script session is Go's (ptchost, G33d); Node holds
+// none for it.
+func (b *subagentBridge) TurnPTC(context.Context, nodebridge.TurnPTCRequest) (*nodebridge.TurnPTCResponse, error) {
+	return nil, errors.New("run_script: this run's session is not Node's")
+}
+
 func (b *subagentBridge) TurnFinish(context.Context, nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error) {
 	return &nodebridge.TurnFinishResponse{}, nil
 }
@@ -447,7 +460,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	// Every other tool runs in Node, inside executeAgent's contexts.
 	defs := make([]nodebridge.TurnTool, len(in.Tools))
 	for i, d := range in.Tools {
-		if in.NativeTools == nil || d.Native == nil || !subagentNativeKind(d.Native.Kind) {
+		if in.NativeTools == nil || d.Native == nil || !subagentNativeKind(d.Native.Kind) && !subagentRunScript(in, d.Native.Kind) {
 			d.Native = nil
 		}
 		d.MCP = nil
@@ -455,6 +468,9 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	}
 	parent, _ := r.Bridge.(BashBridge)
 	sub := &Runner{Bridge: &subagentBridge{run: run, parent: parent}, DB: r.DB, Fetch: r.Fetch, Approvals: r.Approvals}
+	if in.NativeTools != nil && in.NativeTools.RunScript != nil {
+		sub.Bun, sub.PTC = r.Bun, r.PTC // G33d: the run's run_script sandbox and session
+	}
 	local := false
 	if l, ok := run.(interface{ nodeLessRun() bool }); ok && l.nodeLessRun() {
 		// G32d: a Node-less run's Bash gate is Go's whole, analysis included.

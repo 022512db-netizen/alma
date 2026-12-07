@@ -63,7 +63,9 @@ func nvDef(f nvField, d any) nvField {
 // nativeSchemas mirror read.ts, write.ts, edit.ts (str_replace), grep.ts,
 // glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts, webSearch.ts,
 // attemptCompletion.ts, generativeUI.ts, skill.ts, toolSearch.ts and
-// slashCommand.ts and askUserQuestion.ts's input schemas, keys in their order.
+// slashCommand.ts and askUserQuestion.ts's input schemas, and
+// ptcExecutorTool.ts's runScriptInputSchema (run_script), keys in their
+// order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
 		nvStr("file_path"),
@@ -122,6 +124,12 @@ var nativeSchemas = map[string][]nvField{
 		nvOpt(nvField{name: "multiline", kind: nvBool}),
 		nvOpt(nvField{name: "head_limit", kind: nvInt, positive: true}),
 		nvDef(nvField{name: "offset", kind: nvInt}, float64(0)),
+	},
+	"run_script": {
+		{name: "description", kind: nvString, minLen: 1},
+		{name: "code", kind: nvString, minLen: 1},
+		nvOpt(nvField{name: "language", kind: nvString, enum: []string{"typescript", "javascript"}}),
+		nvOpt(nvField{name: "timeout_ms", kind: nvInt, positive: true, max: 600_000}),
 	},
 	"Glob": {
 		{name: "pattern", kind: nvString, minLen: 1},
