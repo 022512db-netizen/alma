@@ -123,7 +123,7 @@ func (a *App) ux37Path(t *api.Thread) string {
 
 // ux37SubMenu is the thread menu's Copy submenu.
 func (a *App) ux37SubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, fs func(ui.Element) ui.Element, close func()) {
-	if fs(sbMenuItem(c, p, "cp-conv", luMessageSquare, p.Foreground, i18n.T("sidebar.contextMenu.copyConversation", "Conversation"), p.Foreground, nil)).Clicked() {
+	if fs(sbMenuItem(c, p, "cp-conv", luMessageSquare, p.Foreground, i18n.T("sidebar.contextMenu.copyConversation", "Chat as Markdown"), p.Foreground, nil)).Clicked() {
 		a.ux37CopyConversation(t.ID)
 		close()
 	}

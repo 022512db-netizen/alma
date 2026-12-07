@@ -224,7 +224,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
 	name, tip := persName(), persName()
 	if empty {
-		tip = i18n.T("settings.personal.newMain", "New conversation")
+		tip = i18n.T("settings.personal.newMain", "New chat")
 	}
 	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(4, 8.125).AlignItems(ui.Center).Justify(ui.Center).
 		Margin(0, 0, 6.5, 0).Label(name).Tooltip(tip)

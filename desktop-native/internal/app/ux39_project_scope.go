@@ -154,9 +154,9 @@ func (a *App) ux40NewLabel(t *api.Thread) (string, bool) {
 		return "", false
 	}
 	if ws.IsWorktree && ws.WorktreeBranch != nil && *ws.WorktreeBranch != "" {
-		return i18n.T("sidebar.contextMenu.newThreadOnBranch", "New thread on {{branch}}", "branch", ux40Short(*ws.WorktreeBranch)), true
+		return i18n.T("sidebar.contextMenu.newThreadOnBranch", "New chat on {{branch}}", "branch", ux40Short(*ws.WorktreeBranch)), true
 	}
-	return i18n.T("sidebar.contextMenu.newThreadInProject", "New thread in {{name}}", "name", ux40Short(sbWsName(ws))), true
+	return i18n.T("sidebar.contextMenu.newThreadInProject", "New chat in {{name}}", "name", ux40Short(sbWsName(ws))), true
 }
 
 // ux40NameMax is the most characters of a project or branch name the

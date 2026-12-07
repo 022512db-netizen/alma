@@ -323,7 +323,7 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 	}
 	f.dark = p.Dark
 	a.findUpdate(ts, msgs)
-	a.findBarView(c, p, 52 /* clear of the artifacts rail */, i18n.T("chat.find.placeholder", "Find in thread"), func(d int) { a.findStep(ts, d) })
+	a.findBarView(c, p, 52 /* clear of the artifacts rail */, i18n.T("chat.find.placeholder", "Find in chat"), func(d int) { a.findStep(ts, d) })
 }
 
 // findBarView is the bar itself, right inset from its box's edge; step

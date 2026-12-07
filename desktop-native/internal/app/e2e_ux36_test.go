@@ -84,7 +84,7 @@ func TestE2EUx36MarkUnread(t *testing.T) {
 	}
 	pjSettle(p, t, tt, 400*time.Millisecond)
 	shot(t, tt, "ux37-copy-menu")
-	if err := tt.Click("Conversation"); err != nil {
+	if err := tt.Click("Chat as Markdown"); err != nil {
 		t.Fatal(err)
 	}
 	p.until(t, "copied", 10*time.Second, tt, func() bool { return clip != "" })

@@ -52,7 +52,7 @@ func TestE2EUx43FindItem(t *testing.T) {
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	pjSettle(p, t, tt, 400*time.Millisecond)
 	shot(t, tt, "ux43-1-menu")
-	if err := tt.Click("Find in thread"); err != nil {
+	if err := tt.Click("Find in chat"); err != nil {
 		t.Fatal(err)
 	}
 	p.until(t, "find bar on the thread", 10*time.Second, tt, func() bool { return a.current == other.ID && a.find.open })

@@ -345,11 +345,11 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
-				ui.Text(c, T("settings.personal.main", "Main conversation")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, T("settings.personal.main", "Main chat")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(0)
 				if ov.ThreadID != nil && *ov.ThreadID != "" {
 					ui.Row(c).AlignItems(ui.Center).Gap(sgInlineX).Shrink(0).Children(func() {
 						busy := a.sb.pers.busy
-						if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New conversation"), busy).Shrink(0).Clicked() && !busy {
+						if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New chat"), busy).Shrink(0).Clicked() && !busy {
 							a.persNewMain(true) // d6_persona.go
 						}
 						if d6SmButton(c.Key("d6-open-main"), p, btnOutline, T("settings.personal.openMain", "Open"), false).Shrink(0).Clicked() {
@@ -360,7 +360,7 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 					ui.Text(c, T("settings.personal.noMain", "Not set yet. Open Alma on your phone, or start one from the Personal home.")).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
 					busy := a.sb.pers.busy
-					if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New conversation"), busy).Shrink(0).Clicked() && !busy {
+					if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New chat"), busy).Shrink(0).Clicked() && !busy {
 						a.persNewMain(true)
 					}
 				}

@@ -214,10 +214,10 @@ func TestD6NewMainConversation(t *testing.T) {
 	a.sw.tab, a.settingsTab, a.settingsOpen = "personal", "personal", true
 	st := ui.NewTester(a.SettingsView, 980, 740)
 	frames(st, 40)
-	if !st.HasText("Past conversations") || !st.HasText("Old chat") {
+	if !st.HasText("Past chats") || !st.HasText("Old chat") {
 		t.Fatalf("no past list: %q", st.Texts())
 	}
-	if err := st.Click("New conversation"); err != nil {
+	if err := st.Click("New chat"); err != nil {
 		t.Fatal(err)
 	}
 	frames(st, 20)
@@ -245,12 +245,12 @@ func TestD6NewMainConversation(t *testing.T) {
 	}
 	mt.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
 	frames(mt, 30)
-	if !mt.HasText("New conversation") {
-		t.Fatalf("the card's menu has no New conversation: %q", mt.Texts())
+	if !mt.HasText("New chat") {
+		t.Fatalf("the card's menu has no New chat: %q", mt.Texts())
 	}
-	past, ok := mt.Find("Past conversations")
+	past, ok := mt.Find("Past chats")
 	if !ok {
-		t.Fatalf("the card's menu has no Past conversations: %q", mt.Texts())
+		t.Fatalf("the card's menu has no Past chats: %q", mt.Texts())
 	}
 	mt.Move(past.X+past.W/2, past.Y+past.H/2)
 	frames(mt, 30)

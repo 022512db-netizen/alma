@@ -246,7 +246,7 @@ func TestE2ED6Personal(t *testing.T) {
 		return a.connected && a.settingsTree != nil && page().ov != nil && page().runs != nil && st.HasText("What background runs may do")
 	})
 	settle(500 * time.Millisecond)
-	for _, s := range []string{"Main conversation", "Open", "Daily budget", "Background runs"} {
+	for _, s := range []string{"Main chat", "Open", "Daily budget", "Background runs"} {
 		if !st.HasText(s) {
 			t.Fatalf("page has no %q", s)
 		}

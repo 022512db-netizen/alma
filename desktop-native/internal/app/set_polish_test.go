@@ -46,7 +46,7 @@ func TestKeybindingFieldFitsChord(t *testing.T) {
 	}
 	pageState[kbSState](&sh.a.sw, "kbS").recording = ""
 	sh.frames(5)
-	if f := field("New Chat Thread"); f.W < 104 {
+	if f := field("New Chat"); f.W < 104 {
 		t.Errorf("a short chord's field narrowed to %v", f.W)
 	}
 }

@@ -27,7 +27,7 @@ type kbSConfig struct {
 }
 
 var kbSConfigs = []kbSConfig{
-	{"newChatThread", "newChatThread", "New Chat Thread", "Create a new chat thread", "Cmd+N", "Ctrl+N"},
+	{"newChatThread", "newChatThread", "New Chat", "Create a new chat", "Cmd+N", "Ctrl+N"},
 	{"newChatWithoutProject", "newChatWithoutProject", "New Chat Without Project", "Start a new chat with no project, whatever the default is", "Cmd+Alt+N", "Ctrl+Alt+N"},
 	{"newLocalChat", "newLocalChat", "New Local Chat", "Start a new chat in the open chat's project, on its own checkout rather than a worktree", "Cmd+Shift+N", "Ctrl+Shift+N"},
 	{"newWindow", "newWindow", "New Window", "Open another Alma window, on a new chat", "Cmd+Alt+Shift+N", "Ctrl+Alt+Shift+N"},

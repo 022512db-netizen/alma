@@ -229,7 +229,7 @@ func (a *App) d6PastList(c *ui.Context, p *theme.Palette) {
 	}
 	T := i18n.T
 	ui.Column(c.Key("d6-past")).Gap(sgTextY).Children(func() {
-		d6Xs(c, p, T("settings.personal.past", "Past conversations"))
+		d6Xs(c, p, T("settings.personal.past", "Past chats"))
 		d6Divided(c, p, len(past), func(i int, first bool) {
 			pt := past[i]
 			row := ui.Row(c.Key("d6-past-"+pt.ThreadID)).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgFieldY, 0)
@@ -264,12 +264,12 @@ func (a *App) persMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, item
 		return
 	}
 	a.persPastFetch(false)
-	if item("pnew", luSquarePen, p.Foreground, i18n.T("settings.personal.newMain", "New conversation"), p.Foreground) {
+	if item("pnew", luSquarePen, p.Foreground, i18n.T("settings.personal.newMain", "New chat"), p.Foreground) {
 		a.persNewMain(false)
 		close()
 	}
 	if len(a.sb.pers.past) > 0 {
-		sub("ppast", artGIHistory, i18n.T("settings.personal.past", "Past conversations"))
+		sub("ppast", artGIHistory, i18n.T("settings.personal.past", "Past chats"))
 	}
 	menuSeparator(c, p)
 }

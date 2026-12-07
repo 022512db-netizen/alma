@@ -125,13 +125,13 @@ func (a *App) settingsAppshots(c *ui.Context, p *theme.Palette) {
 			row(1, func() {
 				g4Text(c, T("settings.appshots.whereItLands", "Where it lands"), textSm, 16.25, 500, p.Foreground)
 				g4Rich(c, textXs, 13, p.MutedForeground,
-					"**"+T("settings.appshots.currentThread", "Current thread")+"**", T("settings.appshots.whereDesc1", ""),
-					"**"+T("settings.appshots.newThread", "New thread")+"**", T("settings.appshots.whereDesc2", ""))
+					"**"+T("settings.appshots.currentThread", "Current chat")+"**", T("settings.appshots.whereDesc1", ""),
+					"**"+T("settings.appshots.newThread", "New chat")+"**", T("settings.appshots.whereDesc2", ""))
 			}, func() {
 				ui.Box(c).Width(160).Shrink(0).Children(func() {
 					if v, ok := s.sSelect(c, p, "as-target", target, []selOpt{
-						{"new", T("settings.appshots.newThread", "New thread")},
-						{"current", T("settings.appshots.currentThread", "Current thread")},
+						{"new", T("settings.appshots.newThread", "New chat")},
+						{"current", T("settings.appshots.currentThread", "Current chat")},
 					}); ok {
 						var hk any
 						if stored != "" {

@@ -81,7 +81,7 @@ func TestE2EUx39ProjectScope(t *testing.T) {
 	r, _ = tt.Find("In orbit")
 	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
 	pjSettle(p, t, tt, 400*time.Millisecond)
-	if err := tt.Click("New thread in Orbit"); err != nil {
+	if err := tt.Click("New chat in Orbit"); err != nil {
 		t.Fatal(err)
 	}
 	p.until(t, "new thread in the project", 10*time.Second, tt, func() bool {
