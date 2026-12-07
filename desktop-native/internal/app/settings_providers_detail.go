@@ -83,6 +83,14 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 					provStatusBadge(c, p, prov != nil && prov.Enabled)
 				})
 				ui.Text(c, provT(d.descKey)).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600)
+				if d.id == "magpie" {
+					// the gateway is Magpie's: someone without it gets it from here
+					ui.Row(c.Key("get")).Margin(sgTextY, 0, 0, 0).Children(func() {
+						if provTextLink(c.Key("link"), p, provT("settings.providersUi.getMagpie"), true).Clicked() {
+							openExternal(magpieDownloadURL)
+						}
+					})
+				}
 				if prov != nil {
 					provTestLine(c, p, st, prov.ID)
 				}

@@ -3441,6 +3441,7 @@
             "installNoSetupAfter": "でエージェントを自動取得します。この初回ダウンロードを省くには CLI をグローバルインストール：",
             "apiKey": "API キー",
             "enterApiKeyPlaceholder": "API キーを入力",
+            "getMagpie": "Magpie をダウンロード",
             "getApiKeyFrom": "API キーの取得先：",
             "apiProxyEndpoint": "API プロキシエンドポイント（任意）",
             "copilotProxyHint": "推論リクエスト専用。空欄でデフォルトの GitHub Copilot エンドポイントを使用。",

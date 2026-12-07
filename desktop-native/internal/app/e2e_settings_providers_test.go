@@ -130,4 +130,14 @@ func TestE2ESettingsProviders(t *testing.T) {
 	}
 	settle(800 * time.Millisecond)
 	shot(t, tt, "prov-anthropic")
+
+	// Magpie's card links to where Magpie is downloaded.
+	if r, ok := tt.Find("Magpie"); ok {
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	}
+	settle(800 * time.Millisecond)
+	if _, ok := tt.Find(provT("settings.providersUi.getMagpie")); !ok {
+		t.Fatal("no Get Magpie link on Magpie's card")
+	}
+	shot(t, tt, "prov-magpie")
 }

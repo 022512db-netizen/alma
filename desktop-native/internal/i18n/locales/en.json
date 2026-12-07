@@ -3489,6 +3489,7 @@
             "installNoSetupAfter": "on first use. To skip that one-time download, you can install the CLI globally:",
             "apiKey": "API Key",
             "enterApiKeyPlaceholder": "Enter your API key",
+            "getMagpie": "Get Magpie",
             "getApiKeyFrom": "Get your API key from",
             "apiProxyEndpoint": "API Proxy Endpoint (Optional)",
             "copilotProxyHint": "For inference requests only. Leave empty to use the default GitHub Copilot endpoint.",
