@@ -50,7 +50,7 @@ func (a *App) chatLiveTranslate(c *ui.Context, p *theme.Palette) {
 			src = ltAuto
 		}
 		if dst == "" {
-			dst = "zh-Hans"
+			dst = ltDefaultTarget(a.msgTranslateTarget())
 		}
 		alert := ""
 		if ltSame(src, dst) {

@@ -159,7 +159,8 @@ func (a *App) ltMode() string {
 	return ltOriginal
 }
 
-// ltLangs are the stored source ("auto" by default) and target ("zh-Hans").
+// ltLangs are the stored source ("auto" by default) and target; a target
+// never set follows the text selection's "Translate into" (Discord: humorce).
 func (a *App) ltLangs() (source, target string) {
 	source, _ = a.settingAt("liveTranslation.source").(string)
 	target, _ = a.settingAt("liveTranslation.target").(string)
@@ -167,9 +168,26 @@ func (a *App) ltLangs() (source, target string) {
 		source = ltAuto
 	}
 	if target == "" {
-		target = "zh-Hans"
+		target = ltDefaultTarget(a.msgTranslateTarget())
 	}
 	return source, target
+}
+
+// ltDefaultTarget is live translation's code for a "Translate into" or UI
+// language code (zh-CN, zh-TW, zh, en…); 简体中文 when it has no such target.
+func ltDefaultTarget(lang string) string {
+	switch lang {
+	case "zh", "zh-CN", "zh-Hans":
+		return "zh-Hans"
+	case "zh-TW", "zh-Hant":
+		return "zh-Hant"
+	}
+	for _, o := range ltTargets {
+		if o.value == lang {
+			return lang
+		}
+	}
+	return "zh-Hans"
 }
 
 // ltSame: the source is the target, so there is nothing to translate.
