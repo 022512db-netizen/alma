@@ -7,7 +7,7 @@ allowed-tools:
 
 # herdr: coding work goes to the user's coding agents
 
-Alma is a herdr client. The user's coding agents run in herdr: one **workspace** per project (a folder, usually a git repo), and in it **chats**, each a tab with an agent (Claude Code, Codex or pi). The user follows and answers those chats in Alma, on the Mac and on the phone.
+Alma is a herdr client. The user's coding agents run in herdr: one **workspace** per project (a folder, usually a git repo), and in it **chats**, each a tab with an agent (Claude Code, Codex, pi or agy). The user follows and answers those chats in Alma, on the Mac and on the phone.
 
 So when the user asks you for coding work, don't write the code yourself, and don't dispatch it to a work thread. Hand it to a herdr chat in the right workspace. The chat does the work where the code is, with the user's own agent setup.
 
@@ -47,7 +47,7 @@ alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xm
 ```
 
 - When the user only asks to open a workspace or a chat for a project, with no task yet, leave the task out: `alma herdr new --cwd ~/code/LightHub --title LightHub` opens it with the agent waiting for the user. Find the folder first if they named only the project (`alma herdr workspaces`, then `ls ~`, `ls ~/code`…, or ask).
-- Leave `--agent` out: a new chat opens the coding agent the user picked in Alma's settings (Claude Code when none is picked). Add `--agent claude|codex|pi|agy` only when the user asked for a specific agent for this task.
+- Leave `--agent` out: a new chat opens the coding agent the user picked in Alma's settings; when none is picked, Claude Code, or the agent this computer has (Codex, pi or agy) when it has no Claude Code. Don't add `--agent claude` on your own: the user may not have it. Add `--agent claude|codex|pi|agy` only when the user asked for a specific agent for this task.
 - Leave `--model` out too: the agent starts on its own default. Add `--model <name>` (passed to the agent as its `--model`, e.g. `opus`, `gpt-5.5`) only when the user named a model for this chat. A chat that is already open keeps its model; `send` takes no `--model`.
 - Write the task so it stands on its own. The agent there does not see this conversation. Say what to change, where if you know, the constraints the user gave, and what "done" looks like (tests pass, committed, a PR opened…). Keep the user's own words where they are precise.
 - Send one task per chat. Don't send the same task twice.

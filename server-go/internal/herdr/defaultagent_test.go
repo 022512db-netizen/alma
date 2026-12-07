@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -31,6 +32,9 @@ INSERT INTO providers (id, name, type, acp_command, acp_args) VALUES
 	('numArgs', 'Codex', 'acp', 'codex-acp', '[1]');`
 
 func TestDefaultAgent(t *testing.T) {
+	prev := agentInstalled
+	agentInstalled = func(string) bool { return true }
+	t.Cleanup(func() { agentInstalled = prev })
 	db := routetest.DB(t, defaultAgentSchema)
 	s := &Service{DB: func() *sql.DB { return db }}
 	set := func(data string) {
@@ -76,6 +80,50 @@ func TestDefaultAgent(t *testing.T) {
 	}
 }
 
+// TestDefaultAgentInstalled: with nothing picked, a computer without Claude
+// Code opens the agent it has (Discord: 纷扰).
+func TestDefaultAgentInstalled(t *testing.T) {
+	db := routetest.DB(t, defaultAgentSchema)
+	s := &Service{DB: func() *sql.DB { return db }}
+	prev := agentInstalled
+	t.Cleanup(func() { agentInstalled = prev })
+	only := func(have ...string) func(string) bool {
+		return func(a string) bool { return slices.Contains(have, a) }
+	}
+	set := func(data string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agentInstalled = only("agy")
+	if got := s.defaultAgent(context.Background()); got != "agy" {
+		t.Fatalf("no settings row, only agy: %q", got)
+	}
+	for _, c := range []struct {
+		data string
+		have []string
+		want string
+	}{
+		{`{}`, []string{"agy", "pi", "codex"}, "codex"},
+		{`{"chat":{"coderAgentProviderId":"__auto__"}}`, []string{"agy", "pi"}, "pi"},
+		{`{"chat":{"coderAgentProviderId":"__auto__"}}`, []string{"agy"}, "agy"},
+		{`{"chat":{"coderAgentProviderId":"__auto__"}}`, []string{"claude", "agy"}, "claude"},
+		{`{"chat":{"coderAgentProviderId":"__auto__"}}`, nil, "claude"},
+		{`{"chat":{"coderAgentProviderId":"__claude_code__"}}`, []string{"agy"}, "claude"},
+		{`{"chat":{"coderAgentProviderId":"gemini"}}`, []string{"agy"}, "agy"},
+		{`{"chat":{"coderAgentProviderId":"gone"}}`, []string{"codex"}, "codex"},
+		{`{"chat":{"coderAgentProviderId":"pi"}}`, []string{"agy"}, "pi"},
+		{`{"chat":{"coderAgentProviderId":"badArgs"}}`, []string{"agy"}, "claude"},
+	} {
+		agentInstalled = only(c.have...)
+		set(c.data)
+		if got := s.defaultAgent(context.Background()); got != c.want {
+			t.Errorf("%s with %v: %q, want %q", c.data, c.have, got, c.want)
+		}
+	}
+}
+
 func TestHerdrAgentForAcpCommand(t *testing.T) {
 	for _, c := range []struct {
 		cmd  string
@@ -86,6 +134,7 @@ func TestHerdrAgentForAcpCommand(t *testing.T) {
 		{"npx", []string{"-y", "@zed-industries/codex-acp"}, "codex"},
 		{"acp-extension-claude", nil, "claude"},
 		{"CODEX.EXE", nil, "codex"},
+		{"agy", []string{"acp"}, "agy"},
 		{"gemini", []string{"--experimental-acp"}, ""},
 		{"", nil, ""},
 	} {

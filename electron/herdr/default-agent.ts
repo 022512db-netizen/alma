@@ -4,8 +4,8 @@
  * so the herdr skill and the coder-agent dropdown never disagree. Claude Code
  * when that setting is unset, is Auto/Claude Code/Built-in, or names an agent
  * herdr can't run — or, when this Mac has no `claude` at all, the first of
- * Codex and pi it has (a Codex-only user's new chat opened Claude Code, which
- * isn't there; Discord: lzyleo.).
+ * Codex, pi and agy it has (a Codex-only user's new chat opened Claude Code,
+ * which isn't there; Discord: lzyleo.; agy too, Discord: 纷扰).
  */
 import fs from 'fs';
 import os from 'os';
@@ -34,6 +34,7 @@ export function herdrAgentForAcpCommand(command: string | null | undefined, args
         if (name === 'codex' || name === 'codex-acp') return 'codex';
         if (name === 'claude' || name === 'claude-code-acp' || name === 'acp-extension-claude' || name === 'claude-agent-acp') return 'claude';
         if (name === 'pi' || name === 'pi-acp') return 'pi';
+        if (name === 'agy') return 'agy';
     }
     return null;
 }
@@ -60,11 +61,11 @@ export function defaultHerdrAgent(
     return herdrAgentForAcpCommand(row.acpCommand, row.acpArgs ?? []) ?? installedAgent(installed);
 }
 
-/** Claude Code, unless this Mac lacks it and has Codex or pi. */
+/** Claude Code, unless this Mac lacks it and has Codex, pi or agy. */
 function installedAgent(installed: (agent: TaskAgent) => boolean): TaskAgent {
     try {
         if (installed('claude')) return 'claude';
-        return (['codex', 'pi'] as const).find(a => installed(a)) ?? 'claude';
+        return (['codex', 'pi', 'agy'] as const).find(a => installed(a)) ?? 'claude';
     } catch {
         return 'claude';
     }

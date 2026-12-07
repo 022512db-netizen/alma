@@ -70,6 +70,12 @@ describe('defaultHerdrAgent on a Mac without Claude Code', () => {
         expect(defaultHerdrAgent(undefined, lookup, only('codex', 'pi'))).toBe('codex');
     });
 
+    it('opens agy when it is the only agent here (Discord: 纷扰)', () => {
+        expect(defaultHerdrAgent(undefined, lookup, only('agy'))).toBe('agy');
+        expect(defaultHerdrAgent('__auto__', lookup, only('agy', 'pi'))).toBe('pi');
+        expect(herdrAgentForAcpCommand('agy', ['acp'])).toBe('agy');
+    });
+
     it('keeps Claude Code when it is installed, when nothing is, or when it was picked', () => {
         expect(defaultHerdrAgent('__auto__', lookup, only('claude', 'codex'))).toBe('claude');
         expect(defaultHerdrAgent('__auto__', lookup, only())).toBe('claude');
