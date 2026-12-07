@@ -202,8 +202,11 @@ export class HerdrAgentSetup {
             spec.watch = r.watch?.(this.home);
             if (r.size) spec.size = () => r.size!(this.platform, this.arch);
             await this.installer(spec, p => {
+                // Whole percents: the bar moves no finer, and every change goes out on /ws/herdr.
+                const progress = p.progress === undefined ? undefined : Math.round(p.progress * 100) / 100;
+                if (job.step === p.step && job.progress === progress) return;
                 job.step = p.step;
-                job.progress = p.progress;
+                job.progress = progress;
                 this.onChange();
             });
             const now = await this.installed().catch(() => null);

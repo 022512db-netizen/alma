@@ -280,8 +280,10 @@ export class HerdrCoreSetup {
                     size: () => coreDownloadSize(this.platform, this.arch),
                 },
                 p => {
+                    const progress = p.progress === undefined ? undefined : Math.round(p.progress * 100) / 100;
+                    if (this.step === p.step && this.progress === progress) return;
                     this.step = p.step;
-                    this.progress = p.progress;
+                    this.progress = progress;
                     this.onChange();
                 }
             );
