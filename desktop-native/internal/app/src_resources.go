@@ -85,6 +85,16 @@ var (
 // srcHosts are the hosts srcServerURL names; localhost in any case.
 var srcHosts = [...]string{"localhost", "127.0.0.1", "0.0.0.0"}
 
+// srcLocalHost is h one of srcHosts.
+func srcLocalHost(h string) bool {
+	for _, x := range srcHosts {
+		if strings.EqualFold(h, x) {
+			return true
+		}
+	}
+	return false
+}
+
 // srcHostIndex is where in s, from at on, the first of srcHosts starts,
 // or -1.
 func srcHostIndex(s string, at int) int {
@@ -160,6 +170,26 @@ func srcServerURLs(text string) []string {
 		at = le + 1
 	}
 	return out
+}
+
+// srcEndpointURL is a local address a program talks to rather than a page
+// to open: an MCP server's /mcp or /sse, an API's /api/… or /v1/…, a
+// WebSocket, a health check. An agent wiring up an MCP server printed
+// its address, and the thread's Outputs listed it as a site it had made
+// before it had made anything (Discord: Lifesign).
+func srcEndpointURL(u string) bool {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	path := strings.ToLower(strings.TrimRight(pu.Path, "/"))
+	for _, seg := range strings.Split(path, "/") {
+		switch seg {
+		case "mcp", "sse", "api", "v1", "v2", "ws", "wss", "rpc", "jsonrpc", "graphql", "health", "healthz", "livez", "readyz", "metrics":
+			return true
+		}
+	}
+	return false
 }
 
 // srcToolName is getToolName.
@@ -381,6 +411,9 @@ func (a *App) srcCollectMessage(m *api.Message, ws string) *srcMsgRes {
 				u := strings.TrimRight(mt, ").,")
 				if !srcHTTPScheme.MatchString(u) {
 					u = "http://" + u
+				}
+				if srcEndpointURL(u) {
+					continue
 				}
 				if !dseen[u] {
 					dseen[u] = true
@@ -673,11 +706,17 @@ func (a *App) srcOutputRow(c *ui.Context, p *theme.Palette, key string, r *srcOu
 			sub = filepath.Dir(r.Path)
 		}
 	case srcIsHTTP(target):
+		// A local server is told apart by its port: two of them both
+		// read "127.0.0.1".
+		host := srcHostname(target)
+		if pu, err := url.Parse(target); err == nil && pu.Port() != "" && srcLocalHost(pu.Hostname()) {
+			host = pu.Host
+		}
 		if label == "" {
-			label = srcHostname(target)
+			label = host
 		}
 		if sub == "" {
-			sub = srcHostname(target)
+			sub = target
 		}
 	default:
 		if label == "" {

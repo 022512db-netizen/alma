@@ -128,7 +128,12 @@ type artState struct {
 	mentionsVisible bool
 	// agents: whether the chat started a subagent (dock_agents.go).
 	agentsVisible bool
-	tabList       []artTab // tabs()' slice, kept
+	// boardVisible: an Alma chat shows Boards only when its project has a
+	// board (bd_dock.go artBoardFrame); boardKey is what it was worked
+	// out for.
+	boardVisible bool
+	boardKey     string
+	tabList      []artTab // tabs()' slice, kept
 
 	// files tab (artifacts_files.go / artifacts_preview.go)
 	explorerW         float32

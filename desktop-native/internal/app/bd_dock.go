@@ -83,6 +83,39 @@ func (a *App) bdDockSt() *bdState {
 	return st
 }
 
+// artBoardFrame works out whether an Alma chat's dock shows Boards: only
+// when the chat's project has a board — its own, or the one last picked
+// there. Every Alma chat showed this computer's boards, which are the
+// coding agents' work, and a herdr board beside an Alma chat read as the
+// wrong place to work it (Discord: Lifesign). A herdr chat always shows
+// them.
+func (a *App) artBoardFrame() {
+	s := a.artS()
+	if s.hd || !s.open {
+		return
+	}
+	h := a.bdDockHere(s)
+	if h.ws == "" && h.cwd == "" {
+		s.boardVisible, s.boardKey = false, ""
+		return
+	}
+	st := a.bdDockSt()
+	if !st.probed {
+		a.bdProbeOf(st)
+		s.boardVisible = false
+		return
+	}
+	scope := bdDockScope(false, h)
+	key := scope + "\x00" + strconv.Itoa(len(st.boards))
+	if key == s.boardKey {
+		return
+	}
+	s.boardKey = key
+	var remembered string
+	artPrefGet(bdDockPrefKey(scope), &remembered)
+	s.boardVisible = bdDockPick(st.boards, remembered, h) != ""
+}
+
 // artBoardTab is the dock's Boards tab: the board's switcher, and its
 // cards by column, each one dragged into the composer.
 func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {

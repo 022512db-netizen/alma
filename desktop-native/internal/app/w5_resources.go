@@ -16,6 +16,7 @@ package app
 
 import (
 	"path"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -263,6 +264,16 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 	canReview := ws != ""
 	openInSidebar := func() { a.w5ReviewInSidebar(path, rel, inWs, isDir) }
 	onOpen := openExternally
+	if !canReview && !isDir {
+		// A chat with no folder has no Files tab, but its Outputs tab
+		// previews what it made: the card opened the default app instead
+		// (Discord: Lifesign). Looked up on the click, not every frame.
+		onOpen = func() {
+			if !a.w5OpenInOutputs(path) {
+				openExternally()
+			}
+		}
+	}
 	var onArrow func()
 	if canReview {
 		onOpen, onArrow = openInSidebar, openExternally
@@ -300,6 +311,38 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 				c.WriteClipboard(path)
 			}
 		})
+}
+
+// w5InOutputs is the Outputs tab's name for the file at abs, "" when the
+// tab doesn't list it.
+func (a *App) w5InOutputs(abs string) string {
+	s := a.artS()
+	id := a.artChatThread(s)
+	ts := a.states[id]
+	if id == "" || ts == nil || ts.data == nil {
+		return ""
+	}
+	files, _ := a.artOutputs(s, id, ts.data.Messages)
+	want := filepath.Clean(abs)
+	for _, f := range files {
+		if f.abs != "" && filepath.Clean(f.abs) == want {
+			return f.path
+		}
+	}
+	return ""
+}
+
+// w5OpenInOutputs opens the dock on Outputs with the file at abs picked;
+// false when the tab doesn't list it.
+func (a *App) w5OpenInOutputs(abs string) bool {
+	name := a.w5InOutputs(abs)
+	if name == "" {
+		return false
+	}
+	s := a.artS()
+	s.outputs.task, s.outputs.sel = "", name
+	a.artOpen(artTabOutputs)
+	return true
 }
 
 // w5ReviewInSidebar is openInSidebar: a file previews in the dock's Files

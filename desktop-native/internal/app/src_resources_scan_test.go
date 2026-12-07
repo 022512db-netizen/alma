@@ -86,3 +86,23 @@ func TestSrcResourcesBigOutputs(t *testing.T) {
 		t.Errorf("srcResources over %.1f MB of Bash output took %v", float64(31*len(log))/1e6, took)
 	}
 }
+
+// TestSrcEndpointURL: an MCP server's or an API's address an agent printed
+// is not a site it made (Discord: Lifesign); a dev server's page is.
+func TestSrcEndpointURL(t *testing.T) {
+	for u, want := range map[string]bool{
+		"http://127.0.0.1:8931/mcp":            true,
+		"http://localhost:3845/sse":            true,
+		"http://127.0.0.1:23001/api/health":    true,
+		"http://localhost:8080/v1/models":      true,
+		"http://localhost:9000/healthz":        true,
+		"http://localhost:5173/":               false,
+		"http://localhost:3000":                false,
+		"http://127.0.0.1:8000/docs/index":     false,
+		"http://localhost:4321/blog/mcp-intro": false,
+	} {
+		if got := srcEndpointURL(u); got != want {
+			t.Errorf("srcEndpointURL(%q) = %v, want %v", u, got, want)
+		}
+	}
+}

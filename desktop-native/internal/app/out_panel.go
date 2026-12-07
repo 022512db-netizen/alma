@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -580,6 +582,54 @@ func (a *App) outImage(abs string) ui.ImageSource {
 	return img
 }
 
+var (
+	outHeadsMu sync.Mutex
+	outHeads   = map[string]*string{}
+)
+
+// outTextHead is the start of a local text file the conversation made
+// without a Write (a command wrote it, a reply linked it), read in the
+// background; "" until it is, and for a file that isn't text. Only what
+// Write wrote was shown, so a generated mcp.json previewed as a bare icon
+// (Discord: Lifesign).
+func (a *App) outTextHead(abs string) string {
+	fi, err := os.Stat(abs)
+	if err != nil || fi.IsDir() {
+		return ""
+	}
+	key := abs + "\x00" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+	outHeadsMu.Lock()
+	h, ok := outHeads[key]
+	if !ok {
+		outHeads[key] = nil
+		go func() {
+			text := ""
+			if f, err := os.Open(abs); err == nil {
+				b := make([]byte, 4<<10)
+				n, _ := io.ReadFull(f, b)
+				f.Close()
+				b = b[:n]
+				cut := n == 4<<10
+				for k := 0; k < 3 && cut && len(b) > 0 && !utf8.Valid(b); k++ {
+					b = b[:len(b)-1] // a rune cut where the read stopped
+				}
+				if !bytes.ContainsRune(b, 0) && utf8.Valid(b) {
+					text = string(b)
+				}
+			}
+			outHeadsMu.Lock()
+			outHeads[key] = &text
+			outHeadsMu.Unlock()
+			a.update(func() {})
+		}()
+	}
+	outHeadsMu.Unlock()
+	if h == nil {
+		return ""
+	}
+	return *h
+}
+
 func (a *App) outPreview(c *ui.Context, p *theme.Palette, f outFile, ops outOps) {
 	name := filepath.Base(f.rel)
 	_, kind := outKind(name)
@@ -596,9 +646,13 @@ func (a *App) outPreview(c *ui.Context, p *theme.Palette, f outFile, ops outOps)
 			ui.Box(c.Key("pic")).FillWidth().Height(150).Background(p.Muted.Alpha(.5)).Clip().Children(func() {
 				ui.Image(c.Key(f.abs), img).FillWidth().FillHeight().Fit(ui.Cover)
 			})
-		case f.content != "":
+		case f.content != "" || (kind != 1 && f.abs != "" && a.outTextHead(f.abs) != ""):
+			text := f.content
+			if text == "" {
+				text = a.outTextHead(f.abs)
+			}
 			ui.Box(c.Key("txt")).FillWidth().Height(112).Background(p.Muted.Alpha(.45)).Padding(8.125, 9.75).Clip().Children(func() {
-				ui.Text(c, outHead(f.content, 9)).Font(theme.FontMono).FontSize(9.75).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start)
+				ui.Text(c, outHead(text, 9)).Font(theme.FontMono).FontSize(9.75).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start)
 			})
 		default:
 			// Nothing written to show (a file a reply linked): its icon.

@@ -42,7 +42,8 @@ var artAllTabs = []artTab{
 
 // artTabs is the tab list: mentions only while the composer has something
 // attached (never in a herdr chat), Subagents only once the chat started
-// one (or while it is the tab shown).
+// one, Boards in an Alma chat only when its project has a board (each, or
+// while it is the tab shown).
 func (s *artState) tabs() []artTab {
 	out := s.tabList[:0]
 	for _, t := range artAllTabs {
@@ -50,6 +51,8 @@ func (s *artState) tabs() []artTab {
 		case t.id == artTabMentions && (s.hd || !s.mentionsVisible):
 			continue
 		case t.id == artTabAgents && !s.agentsVisible && s.tab != artTabAgents:
+			continue
+		case t.id == artTabBoard && !s.hd && !s.boardVisible && s.tab != artTabBoard:
 			continue
 		}
 		out = append(out, t)
@@ -170,6 +173,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	a.artPoll()
 	a.artHdFrame()     // hd_art.go
 	a.artAgentsFrame() // dock_agents.go
+	a.artBoardFrame()  // bd_dock.go
 	a.artHdReap()      // hd_art.go
 	a.c1ArtFrame(c)    // c1_art_session.go
 	now := c.Now()
