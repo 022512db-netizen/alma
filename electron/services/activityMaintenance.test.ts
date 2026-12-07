@@ -146,6 +146,60 @@ describe('ActivityRotator event retention (#620)', () => {
         expect(prune).not.toHaveBeenCalled();
         expect(vacuum).not.toHaveBeenCalled();
     });
+
+    it('prunes orphan activity_ocr_fts rows in bounded batches and single-pass session delete', async () => {
+        const { db, store } = openDb('INCREMENTAL');
+        db.exec(`
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE fts_metadata (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE activity_ocr_frames (
+                id TEXT PRIMARY KEY,
+                snapshot_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                char_count INTEGER NOT NULL DEFAULT 0,
+                token_count INTEGER NOT NULL DEFAULT 0,
+                embedding BLOB,
+                embedding_model TEXT,
+                embedding_dim INTEGER,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (snapshot_id) REFERENCES activity_snapshots(id) ON DELETE CASCADE,
+                FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE
+            );
+            CREATE INDEX idx_activity_ocr_frames_session ON activity_ocr_frames(session_id);
+            CREATE VIRTUAL TABLE activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram');
+            INSERT INTO fts_metadata VALUES ('ocr_fts_trigram', '1');
+            INSERT INTO activity_sessions (id, started_at, created_at, updated_at) VALUES ('s1', 1, 1, 1), ('s2', 1, 1, 1);
+            INSERT INTO activity_snapshots (id, session_id, timestamp, file_path, created_at)
+            VALUES ('p1', 's1', 1, '', 1), ('p2', 's2', 1, '', 1), ('p-old', 's2', 1, '', 1);
+        `);
+        const insFrame = db.prepare('INSERT INTO activity_ocr_frames (id, snapshot_id, session_id, text, created_at) VALUES (?, ?, ?, ?, 1)');
+        const insFts = db.prepare('INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)');
+        for (let i = 0; i < 3; i++) {
+            insFrame.run(`s1-${i}`, 'p1', 's1', `session one kubernetes ${i}`);
+            insFts.run(`s1-${i}`, `session one kubernetes ${i}`);
+        }
+        insFrame.run('s2-live', 'p2', 's2', 'session two kubernetes live');
+        insFts.run('s2-live', 'session two kubernetes live');
+        for (let i = 0; i < 6; i++) {
+            insFrame.run(`old-${i}`, 'p-old', 's2', `expired kubernetes snap ${i}`);
+            insFts.run(`old-${i}`, `expired kubernetes snap ${i}`);
+        }
+
+        // Deleting s1 removes its OCR FTS rows immediately while keeping s2 intact.
+        store.deleteSession('s1');
+        expect((db.prepare("SELECT COUNT(*) AS n FROM activity_ocr_fts WHERE frame_id LIKE 's1-%'").get() as any).n).toBe(0);
+
+        // Cascade-deleting snapshot p-old leaves 6 orphan FTS rows until idle maintenance runs.
+        store.deleteSnapshot('p-old');
+        expect((db.prepare('SELECT COUNT(*) AS n FROM activity_ocr_fts').get() as any).n).toBe(7);
+
+        const rotator = new ActivityRotator(store, { ...cfg, ocrFtsPruneBatch: 2, maxOcrFtsPrunePerPass: 4 });
+        expect((await rotator.maintainEvents(Date.now())).ocrFtsPruned).toBe(4);
+        expect((await rotator.maintainEvents(Date.now())).ocrFtsPruned).toBe(2);
+        expect((db.prepare('SELECT group_concat(frame_id) AS ids FROM activity_ocr_fts').get() as any).ids).toBe('s2-live');
+        expect((db.prepare(`SELECT COUNT(*) AS n FROM activity_ocr_fts WHERE activity_ocr_fts MATCH '"kubernetes"'`).get() as any).n).toBe(1);
+    });
 });
 
 describe('ActivityAnalyzer failed-session retry (#620)', () => {

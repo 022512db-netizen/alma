@@ -21,6 +21,7 @@ function fakeStore(snaps: Snap[]) {
         totalStorageBytes: () => 0,
         ensureEventPruneIndex: () => {},
         pruneInputEvents: () => 0,
+        pruneOcrFtsOrphans: () => 0,
         pageStats: () => ({ autoVacuum: 2, freelistPages: 0, pageSize: 4096, pageCount: 1 }),
         incrementalVacuum: () => {},
         databasePath: () => '',

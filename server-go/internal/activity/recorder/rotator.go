@@ -38,11 +38,16 @@ type rotatorConfig struct {
 	warm, cold                                 recompressTarget
 	inputEventRetention                        int64
 	eventPruneBatch, maxEventPrunePerPass      int
+	ocrFtsPruneBatch, maxOcrFtsPrunePerPass    int
 	vacuumPagesPerSlice, maxVacuumSlices       int
 	autoVacuumMigrateMinFreeBytes              int64
 }
 
-const day = 24 * 60 * 60 * 1000
+const (
+	day                          = 24 * 60 * 60 * 1000
+	defaultOcrFtsPruneBatch      = 500
+	defaultMaxOcrFtsPrunePerPass = 5000
+)
 
 // defaultRotatorConfig is DEFAULT_ROTATOR_CONFIG with maxTotalBytes.
 func defaultRotatorConfig(maxTotal float64) rotatorConfig {
@@ -58,6 +63,8 @@ func defaultRotatorConfig(maxTotal float64) rotatorConfig {
 		inputEventRetention:           14 * day,
 		eventPruneBatch:               5000,
 		maxEventPrunePerPass:          200_000,
+		ocrFtsPruneBatch:              defaultOcrFtsPruneBatch,
+		maxOcrFtsPrunePerPass:         defaultMaxOcrFtsPrunePerPass,
 		vacuumPagesPerSlice:           1024,
 		maxVacuumSlices:               256,
 		autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
@@ -411,6 +418,10 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 			break
 		}
 	}
+	ocrPruned, err := r.pruneOcrFtsOrphans(db)
+	if err != nil {
+		return err
+	}
 	stats := func() (av, free, size, count int64) {
 		return pragma(db, "auto_vacuum"), pragma(db, "freelist_count"), pragma(db, "page_size"), pragma(db, "page_count")
 	}
@@ -456,10 +467,52 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 			free = nfree
 		}
 	}
-	if pruned != 0 || pages != 0 {
-		log.Printf("[ActivityRotator] eventsPruned=%d pagesReclaimed=%d", pruned, pages)
+	if pruned != 0 || ocrPruned != 0 || pages != 0 {
+		log.Printf("[ActivityRotator] eventsPruned=%d ocrFtsPruned=%d pagesReclaimed=%d", pruned, ocrPruned, pages)
 	}
 	return nil
+}
+
+// pruneOcrFtsOrphans removes activity_ocr_fts rows whose backing
+// activity_ocr_frames row no longer exists (e.g. after snapshot/session
+// cascade deletes) in bounded batches while idle, before vacuum runs.
+func (r *rotator) pruneOcrFtsOrphans(db *sql.DB) (int, error) {
+	var ready string
+	if err := db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready); err != nil || ready != "1" {
+		return 0, nil
+	}
+	batchSize := r.cfg.ocrFtsPruneBatch
+	if batchSize <= 0 {
+		batchSize = defaultOcrFtsPruneBatch
+	}
+	maxPrune := r.cfg.maxOcrFtsPrunePerPass
+	if maxPrune <= 0 {
+		maxPrune = defaultMaxOcrFtsPrunePerPass
+	}
+	pruned := 0
+	for pruned < maxPrune {
+		if r.isIdle != nil && !r.isIdle() {
+			break
+		}
+		limit := min(batchSize, maxPrune-pruned)
+		res, err := db.Exec(`DELETE FROM activity_ocr_fts WHERE rowid IN (
+                    SELECT idx.rowid FROM activity_ocr_fts idx
+                     LEFT JOIN activity_ocr_frames f ON f.id = idx.frame_id
+                     WHERE f.id IS NULL
+                     LIMIT ?)`, limit)
+		if err != nil {
+			if strings.Contains(err.Error(), "no such table") {
+				return pruned, nil
+			}
+			return pruned, err
+		}
+		n, _ := res.RowsAffected()
+		pruned += int(n)
+		if int(n) < limit {
+			break
+		}
+	}
+	return pruned, nil
 }
 
 // recompressSnapshot is recompressSnapshot: the bytes freed, 0 for none.

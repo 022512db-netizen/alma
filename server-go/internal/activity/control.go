@@ -351,6 +351,28 @@ func deleteRow(ctx context.Context, db *sql.DB, id string) error {
 		return err
 	}
 	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
-	_, err = conn.ExecContext(ctx, `DELETE FROM activity_sessions WHERE id = ?`, id)
-	return err
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
+	var ready string
+	if conn.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
+		var hasFrame int
+		if conn.QueryRowContext(ctx, `SELECT 1 FROM activity_ocr_frames WHERE session_id = ? LIMIT 1`, id).Scan(&hasFrame) == nil {
+			_, _ = conn.ExecContext(ctx, `DELETE FROM activity_ocr_fts WHERE frame_id IN (SELECT id FROM activity_ocr_frames WHERE session_id = ?)`, id)
+		}
+	}
+	if _, err = conn.ExecContext(ctx, `DELETE FROM activity_sessions WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if _, err = conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }

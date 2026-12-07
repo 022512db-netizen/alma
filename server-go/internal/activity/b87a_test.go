@@ -267,6 +267,50 @@ CREATE TABLE activity_events (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, FOR
 	}
 }
 
+func TestDeleteSessionPrunesOcrFts(t *testing.T) {
+	b := setupB87(t)
+	b.db = routetest.DB(t, `
+CREATE TABLE fts_metadata (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE activity_sessions (id TEXT PRIMARY KEY);
+CREATE TABLE activity_snapshots (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE);
+CREATE TABLE activity_ocr_frames (
+	id TEXT PRIMARY KEY,
+	snapshot_id TEXT NOT NULL,
+	session_id TEXT NOT NULL,
+	text TEXT NOT NULL,
+	FOREIGN KEY (snapshot_id) REFERENCES activity_snapshots(id) ON DELETE CASCADE,
+	FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_activity_ocr_frames_session ON activity_ocr_frames(session_id);
+CREATE VIRTUAL TABLE activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram');`)
+	b.exec(t, `INSERT INTO fts_metadata VALUES ('ocr_fts_trigram', '1')`)
+	b.exec(t, `INSERT INTO activity_sessions VALUES ('s1'), ('s2'), ('empty')`)
+	b.exec(t, `INSERT INTO activity_snapshots VALUES ('p1','s1'), ('p2','s2')`)
+	b.exec(t, `INSERT INTO activity_ocr_frames VALUES ('o1','p1','s1','alpha kubernetes cluster'), ('o2','p1','s1','beta deployment pod'), ('o3','p2','s2','gamma kubernetes node')`)
+	b.exec(t, `INSERT INTO activity_ocr_fts (frame_id, text) VALUES ('o1','alpha kubernetes cluster'), ('o2','beta deployment pod'), ('o3','gamma kubernetes node')`)
+
+	if got := b.do(t, "DELETE", "/api/activity-recorder/sessions/s1", "", 200); got != `{"ok":true}` {
+		t.Fatal(got)
+	}
+	if got := b.do(t, "DELETE", "/api/activity-recorder/sessions/empty", "", 200); got != `{"ok":true}` {
+		t.Fatal(got)
+	}
+	var left string
+	if err := b.db.QueryRow(`SELECT COALESCE(group_concat(frame_id), '') FROM activity_ocr_fts`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != "o3" {
+		t.Fatalf("expected only o3 in activity_ocr_fts, got %q", left)
+	}
+	var matched int
+	if err := b.db.QueryRow(`SELECT COUNT(*) FROM activity_ocr_fts WHERE activity_ocr_fts MATCH '"kubernetes"'`).Scan(&matched); err != nil {
+		t.Fatal(err)
+	}
+	if matched != 1 {
+		t.Fatalf("expected 1 match for kubernetes, got %d", matched)
+	}
+}
+
 // weekKeyOf is the JS approximation, W00 included (checked against node).
 func TestWeekKeyOf(t *testing.T) {
 	for in, want := range map[string]string{"2026-01-01": "2026-W00", "2024-12-30": "2025-W00", "2021-01-03": "2020-W52", "2026-11-10": "2026-W45"} {

@@ -105,6 +105,10 @@ export interface RotatorConfig {
     eventPruneBatch: number;
     /** Rows one pass removes at most; the rest wait for the next pass. */
     maxEventPrunePerPass: number;
+    /** Orphan activity_ocr_fts rows removed per batch while idle. */
+    ocrFtsPruneBatch: number;
+    /** Orphan activity_ocr_fts rows removed at most per idle pass. */
+    maxOcrFtsPrunePerPass: number;
     /** Free pages one incremental_vacuum slice returns. */
     vacuumPagesPerSlice: number;
     /** Slices one pass runs at most. */
@@ -129,6 +133,8 @@ export const DEFAULT_ROTATOR_CONFIG: RotatorConfig = {
     inputEventRetentionMs: 14 * 24 * 60 * 60 * 1000, // 14d
     eventPruneBatch: 5000,
     maxEventPrunePerPass: 200_000,
+    ocrFtsPruneBatch: 500,
+    maxOcrFtsPrunePerPass: 5000,
     vacuumPagesPerSlice: 1024, // 4 MB at the default page size
     maxVacuumSlicesPerPass: 256,
     autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
@@ -136,6 +142,7 @@ export const DEFAULT_ROTATOR_CONFIG: RotatorConfig = {
 
 export interface EventMaintenance {
     eventsPruned: number;
+    ocrFtsPruned: number;
     pagesReclaimed: number;
     /** The database was switched from auto_vacuum = NONE this pass. */
     migratedAutoVacuum: boolean;
@@ -279,7 +286,7 @@ export class ActivityRotator {
      */
     async maintainEvents(at = Date.now()): Promise<EventMaintenance> {
         const c = this.config;
-        const out: EventMaintenance = { eventsPruned: 0, pagesReclaimed: 0, migratedAutoVacuum: false };
+        const out: EventMaintenance = { eventsPruned: 0, ocrFtsPruned: 0, pagesReclaimed: 0, migratedAutoVacuum: false };
         this.store.ensureEventPruneIndex();
         const cutoff = at - c.inputEventRetentionMs;
         while (out.eventsPruned < c.maxEventPrunePerPass) {
@@ -288,6 +295,15 @@ export class ActivityRotator {
             if (n < c.eventPruneBatch) break;
             await breathe();
             if (!this.isIdle()) break;
+        }
+        const ocrBatch = c.ocrFtsPruneBatch > 0 ? c.ocrFtsPruneBatch : 500;
+        const ocrMax = c.maxOcrFtsPrunePerPass > 0 ? c.maxOcrFtsPrunePerPass : 5000;
+        while (out.ocrFtsPruned < ocrMax && this.isIdle()) {
+            const limit = Math.min(ocrBatch, ocrMax - out.ocrFtsPruned);
+            const n = this.store.pruneOcrFtsOrphans(limit);
+            out.ocrFtsPruned += n;
+            if (n < limit) break;
+            await breathe();
         }
 
         let stats = this.store.pageStats();
@@ -320,8 +336,8 @@ export class ActivityRotator {
                 stats = next;
             }
         }
-        if (out.eventsPruned || out.pagesReclaimed) {
-            console.log(`[ActivityRotator] eventsPruned=${out.eventsPruned} pagesReclaimed=${out.pagesReclaimed}`);
+        if (out.eventsPruned || out.ocrFtsPruned || out.pagesReclaimed) {
+            console.log(`[ActivityRotator] eventsPruned=${out.eventsPruned} ocrFtsPruned=${out.ocrFtsPruned} pagesReclaimed=${out.pagesReclaimed}`);
         }
         return out;
     }

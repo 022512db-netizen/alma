@@ -446,10 +446,9 @@ export class ActivityStore {
     deleteSession(id: string): void {
         if (this.isOcrFtsReady()) {
             try {
-                const frameIds = this.db.prepare('SELECT id FROM activity_ocr_frames WHERE session_id = ?').all(id) as Array<{ id: string }>;
-                if (frameIds.length > 0) {
-                    const del = this.db.prepare('DELETE FROM activity_ocr_fts WHERE frame_id = ?');
-                    for (const f of frameIds) del.run(f.id);
+                const hasFrame = this.db.prepare('SELECT 1 FROM activity_ocr_frames WHERE session_id = ? LIMIT 1').get(id);
+                if (hasFrame) {
+                    this.db.prepare('DELETE FROM activity_ocr_fts WHERE frame_id IN (SELECT id FROM activity_ocr_frames WHERE session_id = ?)').run(id);
                 }
             } catch {}
         }
@@ -990,6 +989,28 @@ export class ActivityStore {
                      LIMIT ?)`
             )
             .run(before, limit).changes;
+    }
+
+    /**
+     * Removes up to `limit` orphan `activity_ocr_fts` rows whose backing
+     * `activity_ocr_frames` row was deleted (e.g. snapshot cascade deletes).
+     */
+    pruneOcrFtsOrphans(limit: number): number {
+        if (limit <= 0 || !this.isOcrFtsReady()) return 0;
+        try {
+            const res = this.db
+                .prepare(
+                    `DELETE FROM activity_ocr_fts WHERE rowid IN (
+                        SELECT idx.rowid FROM activity_ocr_fts idx
+                         LEFT JOIN activity_ocr_frames f ON f.id = idx.frame_id
+                         WHERE f.id IS NULL
+                         LIMIT ?)`
+                )
+                .run(limit);
+            return Number(res.changes) || 0;
+        } catch {
+            return 0;
+        }
     }
 
     /** The index pruning walks; built on first use, in an idle rotator pass, not at launch. */
