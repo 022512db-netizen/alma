@@ -237,6 +237,7 @@ func withActivationToken(token string, fn func()) {
 			wayland.setStartupID = nil
 		}
 	}
+	defer x11StartupComplete(token)
 	display := gdkDisplayGetDefault()
 	if token == "" || wayland.setStartupID == nil || !gTypeCheckInstanceIsA(display, wayland.displayType()) {
 		fn()

@@ -255,7 +255,7 @@ func (a appController) WithActivationToken(token string, fn func()) { withActiva
 func (a appController) Activate() {
 	for _, w := range a.b.windows {
 		if gtkWidgetGetVisible(w.win) {
-			gtkWindowPresent(w.win)
+			w.present()
 			return
 		}
 	}

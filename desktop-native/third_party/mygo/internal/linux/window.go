@@ -702,7 +702,7 @@ func (w *window) Show() {
 	}
 	w.willShow()
 	gtkWidgetShow(w.win)
-	gtkWindowPresent(w.win)
+	w.present()
 }
 
 func (w *window) ShowInactive() {
@@ -777,7 +777,7 @@ func (w *window) Focus() {
 		w.layerKeyboard(true)
 	}
 	w.willShow() // presenting shows a hidden window
-	gtkWindowPresent(w.win)
+	w.present()
 }
 
 func (w *window) Blur()             {}
