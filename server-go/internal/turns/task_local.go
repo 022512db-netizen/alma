@@ -62,6 +62,11 @@ type localTaskRun struct {
 	goFinish      bool
 	streamErrored bool
 	stopAbort     func() bool
+
+	// request is the setup's SubagentRequest (its compaction gate and model);
+	// lastCompactionStep the step compaction last rewrote (nil: none yet).
+	request            *SubagentRequest
+	lastCompactionStep *int
 }
 
 // abortedReason is String(new AbortController().abort()'s reason): the
@@ -175,6 +180,14 @@ func (b localTaskSide) TurnTaskRun(ctx context.Context, req nodebridge.TurnTaskR
 func (b localTaskSide) setup(taskID string, ev *jsjson.Object) {
 	t := b.t
 	run := &localTaskRun{taskID: taskID, threadID: t.p.ThreadID}
+	if v, ok := ev.Get("request"); ok {
+		if raw, err := jsjson.Marshal(v); err == nil {
+			var in SubagentRequest
+			if json.Unmarshal(raw, &in) == nil {
+				run.request = &in
+			}
+		}
+	}
 	parentMessageID := t.messageStorageID()
 	if run.threadID != "" && parentMessageID != "" {
 		c := subagentStreamCtx{TaskID: taskID, ThreadID: run.threadID, ParentMessageID: parentMessageID,
@@ -473,9 +486,7 @@ func (b localTaskSide) call(ctx context.Context, taskID, op string, raw json.Raw
 		}
 		return taskJSON(jsjson.Obj("error", "unknown bash op "+req.Op)), nil
 	case "compact":
-		// G32d2: the subagent's compaction in Go; until then the step goes
-		// out uncompacted, as Node's does when its compaction fails.
-		return json.RawMessage(`{}`), nil
+		return b.compact(ctx, taskID, raw)
 	}
 	return json.RawMessage(`{}`), nil
 }

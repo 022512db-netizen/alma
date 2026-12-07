@@ -21756,3 +21756,13 @@ Order: a, b, c, d, e; each tested alone, the contract test with e.
   "part" ops (approval-requested/responded, permission-denied + the
   denial's stderr) go as bash_part events to the subagent card
   (broadcastSubagentBashPartUpdate's part_update delta, global seq).
+- **d2. done** — turns/task_local_compact.go is a Node-less run's
+  compact call: createSubagentCompactionStep's step (step 0 and the
+  two-step spacing, decideFull with the run's compactGate, the
+  `[Agent:AutoCompact <id>]` lines) and compactModelMessages as a
+  subagent calls it (wireSafe, target compactionTargetTokenLimit(window,
+  overhead), keep max(keepRecent||4, 2), no archive thread: no clearing,
+  no archive write, refs from the compacted texts, empty active work; the
+  fallback notice, null when not smaller). The summary is the subagent's
+  model (usage-tracked as a tool call); a settings summaryModel that is
+  not the subagent's answers {} — e keeps such a run on G31's shell.

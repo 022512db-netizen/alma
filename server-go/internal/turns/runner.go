@@ -39,6 +39,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/hermes"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -244,6 +245,9 @@ type Runner struct {
 	NodeSummary func(ctx context.Context, id, instructions, prompt, transcript, previousSummary string) (string, error)
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
+	// SubagentSummarize replaces a Node-less subagent's compaction summary
+	// call (tests).
+	SubagentSummarize func(context.Context, compaction.Request) (string, error)
 	// SubagentPrompt (go-bridge(subagent prompt)) builds a subagent run's
 	// system prompt from the request's systemPromptInput
 	// (subagentprompt.Builder); an error keeps Node's systemPrompt. nil:
