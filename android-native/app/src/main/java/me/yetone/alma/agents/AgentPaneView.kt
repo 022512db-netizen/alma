@@ -888,8 +888,13 @@ private fun AgentChatView(
         ?.let { listOfNotNull(it.name, it.summary).filter { s -> s.isNotEmpty() }.joinToString(" ") }
 
     val showsRestart = restart != null && restart.phase != AgentRestart.Phase.Done
-    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson || screenAsks) && answered == null
-    val showsTray = !showsRestart && !showsBanner && (showsWorking || subagents.isNotEmpty())
+    // The chat, from the agent's session file, has the last word: at work on
+    // its next step with no call waiting, it asks nothing, whatever the
+    // screen or an Alma reading it says (HerdrChatItem.busy, X: @Orz_C).
+    val chatBusy = HerdrChatItem.busy(model.items)
+    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson || screenAsks) && !chatBusy && answered == null
+    val showsTray = !showsRestart && !showsBanner &&
+        (showsWorking || subagents.isNotEmpty() || pane.agentStatus == AgentStatus.Blocked && chatBusy)
     val showsStop = showsTray && showsWorking
     Box(
         Modifier.fillMaxSize()

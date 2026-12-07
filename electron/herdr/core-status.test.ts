@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agyAsks, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, pickerOpen, showsChoice, tailLines, waitsOnPerson } from './core-status';
+import { agyAsks, agyTurn, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, pickerOpen, showsChoice, tailLines, transcriptBusy, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -166,6 +166,47 @@ describe('agyAsks', () => {
         expect(agyAsks(j(step(0, 'USER_INPUT'), ask, step(1, 'PLANNER_RESPONSE', { content: 'again' })))).toBe(false);
         // The question asked again on the new branch.
         expect(agyAsks(j(step(0, 'USER_INPUT'), step(1, 'PLANNER_RESPONSE'), step(2, 'GENERIC'), step(1, 'PLANNER_RESPONSE', { tool_calls: [call('ask_question')] })))).toBe(true);
+    });
+});
+
+describe('agyTurn', () => {
+    // As agy 1.5.25 wrote them (trimmed), through one prompt: a command it asked leave to run, then a question.
+    const live = [
+        '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T14:14:52Z","content":"<USER_REQUEST>\\nRun the shell command: touch probe.txt && ls -la . Then ask me a question with the ask_question tool: red or blue?\\n</USER_REQUEST>"}',
+        '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T14:14:52Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\\"touch probe.txt && ls -la .\\"","toolSummary":"\\"Create probe.txt and list files\\""}}]}',
+        '{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-07T14:14:58Z","content":"Command exited with code 0."}',
+        '{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T14:15:06Z","tool_calls":[{"name":"ask_question","args":{"questions":"[{\\"is_multi_select\\":false,\\"options\\":[\\"Red\\",\\"Blue\\"],\\"question\\":\\"Red or blue?\\"}]"}}]}',
+    ];
+
+    it('reads the person\'s message last as agy at work, with nothing to answer (X: @Orz_C)', () => {
+        // "Generating…": the message sent sits above the input box, "esc to cancel" under it.
+        expect(agyTurn(live.slice(0, 1))).toEqual({ state: 'working', toolPending: false });
+    });
+
+    it('has a call waiting while "Run this command?" is up, and a question while ask_question is', () => {
+        expect(agyTurn(live.slice(0, 2))).toEqual({ state: 'working', toolPending: true });
+        // The command ran: agy thinks up its next step.
+        expect(agyTurn(live.slice(0, 3))).toEqual({ state: 'working', toolPending: false });
+        expect(agyTurn(live)).toEqual({ state: 'working', toolPending: true, asks: true });
+    });
+
+    it('ends the turn with a response that calls nothing, or an error', () => {
+        const step = (step_index: number, type: string, more: object = {}) => JSON.stringify({ step_index, type, ...more });
+        expect(agyTurn([...live, step(4, 'GENERIC'), step(5, 'PLANNER_RESPONSE', { content: 'Red it is.' })])).toEqual({ state: 'done', toolPending: false });
+        expect(agyTurn([...live.slice(0, 1), step(1, 'ERROR_MESSAGE', { error: 'API error' })])).toEqual({ state: 'done', toolPending: false });
+        expect(agyTurn([])).toBeNull();
+    });
+});
+
+describe('transcriptBusy', () => {
+    const now = Date.parse('2026-12-07T14:20:00Z');
+    it('holds only for a turn at work with no call waiting, in a transcript written lately', () => {
+        expect(transcriptBusy({ state: 'working', toolPending: false }, now - 5_000, now)).toBe(true);
+        expect(transcriptBusy({ state: 'working', toolPending: true }, now - 5_000, now)).toBe(false);
+        expect(transcriptBusy({ state: 'done', toolPending: false }, now - 5_000, now)).toBe(false);
+        expect(transcriptBusy(null, now, now)).toBe(false);
+        // Untouched for long: maybe no longer the conversation on screen.
+        expect(transcriptBusy({ state: 'working', toolPending: false }, now - 11 * 60_000, now)).toBe(false);
     });
 });
 

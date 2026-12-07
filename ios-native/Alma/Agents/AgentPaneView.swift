@@ -1151,7 +1151,7 @@ private struct AgentChatView: View {
                         // view, the band's safe area, was resized and laid
                         // out again on every frame.
                         .transition(promptEntrance)
-                    } else if showsWorking || !subagents.isEmpty {
+                    } else if showsWorking || !subagents.isEmpty || pane.agentStatus == .blocked && !asking {
                         if planShown, let plan {
                             AgentPlanCard(plan: plan)
                                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -1565,8 +1565,13 @@ private struct AgentChatView: View {
         let insertion: AnyTransition = reduceMotion ? .opacity : .floatUpIn
         return .asymmetric(insertion: insertion.animation(curve), removal: .floatUpOut)
     }
-    /// The agent waits on a question (the prompt card's).
-    private var asking: Bool { pane.agentStatus == .blocked || asksPerson || screenAsks }
+    /// The agent waits on a question (the prompt card's). The chat, from the
+    /// agent's session file, has the last word: at work on its next step
+    /// with no call waiting, it asks nothing, whatever the screen or an Alma
+    /// reading it says (HerdrChatItem.busy, X: @Orz_C).
+    private var asking: Bool {
+        (pane.agentStatus == .blocked || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items)
+    }
 
     /// Reads the screen for a question the agent doesn't report itself
     /// blocked on, as the desktop's hdcScreenAskEffect.

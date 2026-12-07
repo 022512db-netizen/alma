@@ -163,6 +163,22 @@ export function piTurnRuns(turn: Turn | null, writtenAt: number, now: number): b
  * unnoticed until someone looked at the terminal.
  */
 export function agyAsks(lines: string[]): boolean {
+    return agyTurn(lines)?.asks === true;
+}
+
+/**
+ * agy's turn as its transcript tells it. agy writes a step only when it is
+ * done: the person's message, then each response with the calls it makes,
+ * then one GENERIC step per call's result, in the order of the calls. So
+ * a call still waits (it runs, or its approval or question is on screen)
+ * while the latest response has more calls than results after it; with
+ * every call answered, or the person's message last, agy is thinking up
+ * its next step and asks nothing. A response with no calls ends the turn.
+ * Checked live with agy 1.5.25: "Run this command? 1. Yes…" stood with
+ * the run_command response last, and the transcript ended in the person's
+ * message all through "Generating…".
+ */
+export function agyTurn(lines: string[]): Turn | null {
     let results = 0;
     // A rewind starts the steps again from an earlier index: the lines it went back over are abandoned.
     let floor = Infinity;
@@ -176,17 +192,32 @@ export function agyAsks(lines: string[]): boolean {
                 results++;
                 break;
             case 'USER_INPUT':
-            case 'ERROR_MESSAGE':
             case 'CHECKPOINT':
-                return false;
+                return { state: 'working', toolPending: false };
+            case 'ERROR_MESSAGE':
+                return { state: 'done', toolPending: false };
             case 'PLANNER_RESPONSE': {
                 const calls = Array.isArray(e.tool_calls) ? (e.tool_calls as { name?: unknown }[]) : [];
+                if (!calls.length) return { state: 'done', toolPending: false };
+                if (results >= calls.length) return { state: 'working', toolPending: false };
                 const at = calls.findIndex(c => c?.name === 'ask_question');
-                return at >= 0 && results <= at;
+                return { state: 'working', toolPending: true, ...(at >= 0 && results <= at ? { asks: true } : {}) };
             }
         }
     }
-    return false;
+    return null;
+}
+
+/**
+ * Whether a transcript says its agent is at work on its next step, with no
+ * call of its waiting: then nothing on its screen is a question for the
+ * person, whatever a reading of the screen says (agy shows the message sent
+ * last above its input box, with "esc to cancel" under it, X: @Orz_C).
+ * Only a transcript written to lately counts: an old one may not be the
+ * conversation on screen any more.
+ */
+export function transcriptBusy(turn: Turn | null, writtenAt: number, now: number): boolean {
+    return !!turn && turn.state === 'working' && !turn.toolPending && now - writtenAt < 10 * 60_000;
 }
 
 export const TURN_READERS: Record<string, (lines: string[]) => Turn | null> = { claude: claudeTurn, codex: codexTurn, pi: piTurn, omp: piTurn };

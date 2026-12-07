@@ -289,12 +289,16 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	bar := ""
+	busy := herdr.ChatBusy(st.Items, time.Now())
 	switch {
 	case restart != nil && restart.Phase != hdcRestartDone:
 		bar = "restart"
-	case pane.AgentStatus == "blocked" && !ps.boxShows || ps.screenAsk:
+	// The chat, from the agent's session file, has the last word: at work on
+	// its next step with no call waiting, it asks nothing, whatever the
+	// screen or an Alma reading it says (herdr.ChatBusy, X: @Orz_C).
+	case (pane.AgentStatus == "blocked" && !ps.boxShows || ps.screenAsk) && !busy:
 		bar = "prompt"
-	case showsWorking || len(subagents) > 0:
+	case showsWorking || len(subagents) > 0 || pane.AgentStatus == "blocked" && busy:
 		bar = "working"
 	}
 

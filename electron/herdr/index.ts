@@ -21,7 +21,7 @@ import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from '
 import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
-import { agyAsks, claudeTurn, piTurn, piTurnRuns, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { agyTurn, claudeTurn, piTurn, piTurnRuns, tailLines, transcriptBusy, waitsOnPerson, type Turn } from './core-status';
 import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { DEFAULT_AGENT, HerdrAgentSetup } from './agent-setup';
@@ -721,16 +721,21 @@ export class HerdrService {
                     : null;
             // agy's question (its ask_question tool) is in its transcript
             // only; neither herdr knows it (see agyAsks).
-            const agyAsking = this.agyAsksPerson(id, p, agy ?? p.agent_session?.value);
+            const agyNow = this.agyTurnOf(id, p, agy ?? p.agent_session?.value);
+            const agyAsking = agyNow.asks;
+            // A blocked agy whose transcript has it at work on its next step,
+            // no call of its waiting, asks nothing: herdr read its screen
+            // wrong (the message sent last above its input box, X: @Orz_C).
+            const agyBusy = !agyAsking && agyNow.busy && p.agent_status === 'blocked';
             const asks = (claudeAsks || piAsks || agyAsking) && p.agent_status !== 'blocked';
             // herdr may have dropped pi's or omp's own "working" (see piTurnRuns).
-            const runs = !asks && this.piRunsByTranscript(id, p);
+            const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p));
             // What a blocked agent waits for: an answer to its question, or
             // leave to go on. herdr-core panes say so in their snapshot,
             // except for agy's question, which hc doesn't know either.
             const kind = agyAsking
                 ? 'ask'
-                : !isCoreId(id) && (asks || p.agent_status === 'blocked')
+                : !isCoreId(id) && !agyBusy && (asks || p.agent_status === 'blocked')
                   ? claudeAsks
                       ? 'ask'
                       : 'approve'
@@ -1370,6 +1375,12 @@ export class HerdrService {
             send({ paneId: change.pane_id, ...alertText(change, snap, 'Finished', title), actions: 'done' });
             return;
         }
+        // An agy its transcript has at work asks nothing (agyTurnOf).
+        const pane = this.paneSession(change.pane_id);
+        if (pane?.agent === 'agy') {
+            const t = this.agyTurnOf(change.pane_id, pane, this.agy.get(change.pane_id)?.id ?? pane.agent_session?.value);
+            if (!t.asks && t.busy) return;
+        }
         // A yes/no question can be answered from the lock screen.
         const [prompt, title] = await Promise.all([
             this.call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
@@ -1608,40 +1619,42 @@ export class HerdrService {
         return asks;
     }
 
-    /** agy transcripts as last read, by pane, for agyAsksPerson. */
-    private readonly agyTurns = new Map<string, { session: string; file: string | null; at: number; mtime: number; size: number; asks: boolean }>();
+    /** agy transcripts as last read, by pane, for agyTurnOf. */
+    private readonly agyTurns = new Map<string, { session: string; file: string | null; at: number; mtime: number; size: number; turn: Turn | null }>();
 
     /**
-     * Whether an agy pane on this computer waits on an answer to the
-     * question it asked (agyAsks). The transcript is read again only when it
+     * What an agy pane on this computer's transcript says (agyTurn): a
+     * question of its own it waits on, or work on its next step that no
+     * screen asks anything in. The transcript is read again only when it
      * changes; the hub's poll looks every 2 s.
      */
-    private agyAsksPerson(id: string, p: PaneSession, session: string | undefined): boolean {
+    private agyTurnOf(id: string, p: PaneSession, session: string | undefined): { asks: boolean; busy: boolean } {
+        const none = { asks: false, busy: false };
         if (p.agent !== 'agy' || !session || this.remoteAddress(id)) {
             this.agyTurns.delete(id);
-            return false;
+            return none;
         }
         const now = Date.now();
         let e = this.agyTurns.get(id);
         // A conversation's transcript appears with its first step.
         if (!e || e.session !== session || (!e.file && now - e.at > 5_000)) {
-            e = { session, file: findAgyTranscript(session), at: now, mtime: 0, size: -1, asks: false };
+            e = { session, file: findAgyTranscript(session), at: now, mtime: 0, size: -1, turn: null };
             this.agyTurns.set(id, e);
         }
-        if (!e.file) return false;
+        if (!e.file) return none;
         let st: fs.Stats;
         try {
             st = fs.statSync(e.file);
         } catch {
             e.file = null;
-            return false;
+            return none;
         }
         if (st.mtimeMs !== e.mtime || st.size !== e.size) {
             e.mtime = st.mtimeMs;
             e.size = st.size;
-            e.asks = agyAsks(tailLines(e.file));
+            e.turn = agyTurn(tailLines(e.file));
         }
-        return e.asks;
+        return { asks: e.turn?.asks === true, busy: transcriptBusy(e.turn, e.mtime, now) };
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */

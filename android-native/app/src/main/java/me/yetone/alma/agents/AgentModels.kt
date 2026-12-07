@@ -468,6 +468,28 @@ data class HerdrChatItem(
     }
 
     companion object {
+        /** The chat, read from the agent's own session file, has it at work
+         *  on its next step with no call of its waiting: nothing on its
+         *  screen is a question for the person, whatever a reading of the
+         *  screen says, or an Alma that read it (agy shows the message sent
+         *  last above its input box, "esc to cancel" under it: it read as a
+         *  choice, X: @Orz_C). A question, or a leave to run something, is a
+         *  call written before the agent waits. The newest item says: the
+         *  person's message, thinking, or a call with its result → at work;
+         *  a call waiting, an answer, a notice (an interruption), or a chat
+         *  untouched for 10 minutes → it may ask. As the desktop's
+         *  herdr.ChatBusy and iOS's HerdrChatItem.busy. */
+        fun busy(items: List<HerdrChatItem>, now: java.time.Instant = java.time.Instant.now()): Boolean {
+            val it = items.lastOrNull() ?: return false
+            val time = it.time ?: return false
+            if (java.time.Duration.between(time, now).seconds > 600) return false
+            return when (it.kind) {
+                Kind.User, Kind.Thinking -> true
+                Kind.Tool -> it.tool?.done == true
+                else -> false
+            }
+        }
+
         fun from(j: JsonValue): HerdrChatItem? {
             val id = j["id"]?.string ?: return null
             val k = j["kind"]?.string ?: return null
