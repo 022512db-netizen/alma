@@ -148,7 +148,7 @@ func (s *Server) lazyWire() {
 			s.activityFollowWrite(previous, current) // G23
 		}
 		s.herdrSkillsWritten(previous, current) // herdr P1
-		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo()); r != "" {
+		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo()); r != "" {
 			s.need("settings " + r)
 		}
 	}
@@ -251,7 +251,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if s.selfUpdating() {
 		return "self-update"
 	}
-	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo()); r != "" {
+	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo()); r != "" {
 		return r
 	}
 	// initializeActivityRecorder upgrades a stored config in place (G24:
@@ -329,8 +329,9 @@ func activeSwarm(dir string, now time.Time) bool {
 // something at boot or on its write ("" none): the channel bots, the relay,
 // the team host, the activity recorder's auto-start.
 // feishuGo (G21a): the Feishu / Lark bots run in Go, so an enabled one
-// needs no Node.
-func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo bool) string {
+// needs no Node. relayGo (G37c): the relay settings, LAN direct and the
+// phone pushes are Go's, so a paired relay needs no Node either.
+func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo bool) string {
 	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
 	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
 	for _, k := range []string{"telegram", "discord"} {
@@ -349,7 +350,7 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo bool) strin
 			return k
 		}
 	}
-	if o := sec("mobileRelay"); field(o, "enabled") == true {
+	if o := sec("mobileRelay"); !relayGo && field(o, "enabled") == true {
 		url, _ := field(o, "serverUrl").(string)
 		code, _ := field(o, "connectCode").(string)
 		if strings.TrimRight(url, "/") != "" && code != "" {
@@ -578,4 +579,7 @@ func memoryStateInGo() bool {
 func (s *Server) feishuBotGo() bool { return s.FeishuBrain != nil && s.FeishuBrain.BotInGo() }
 
 // discordBotGo is whether the Discord bot is Go's (G21b).
+// relayGo: the relay sync (G37a) and the push sender (G37b) are both Go's.
+func (s *Server) relayGo() bool { return s.RelaySync != nil && s.Push != nil }
+
 func (s *Server) discordBotGo() bool { return s.DiscordBrain != nil && s.DiscordBrain.BotInGo() }

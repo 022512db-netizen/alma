@@ -92,6 +92,8 @@ const mobilePresenceRecent = 45 * time.Second
 // getMobileRelayLiveStatus with no relay client, no LAN direct and no
 // phone presence. A sync is answered too unless the settings it applies
 // make Node start something (the relay, the team host): then Node runs.
+// G37c: with the relay and its pushes Go's (relayGo), a running relay is
+// answered too: Node's link would only mirror the Go runtime's status.
 func (s *Server) mobileRelayLive(ctx context.Context, sync bool, extra *jsonx.Object) (*jsonx.Object, error) {
 	if live, ok := s.idleRelayLive(ctx, sync, extra); ok {
 		return s.relayLiveFirewall(live), nil
@@ -108,18 +110,19 @@ func (s *Server) idleRelayLive(ctx context.Context, sync bool, extra *jsonx.Obje
 	// (a stopped relay can still carry its last error and phone activity).
 	var lastError, connectedAt any
 	var tunnels, relaySeen float64
+	state := any("stopped")
 	if v := field(extra, "relay"); v != nil {
 		rs, ok := jsonx.AsObject(v)
-		if !ok || field(rs, "state") != "stopped" {
+		if !ok || field(rs, "state") != "stopped" && !s.relayGo() {
 			return nil, false
 		}
-		lastError, connectedAt = field(rs, "lastError"), field(rs, "connectedAt")
+		state, lastError, connectedAt = field(rs, "state"), field(rs, "lastError"), field(rs, "connectedAt")
 		tunnels, _ = field(rs, "activeTunnels").(float64)
 		relaySeen, _ = field(rs, "lastPhoneActivityAt").(float64)
 	}
 	if sync {
 		st, err := s.Settings.Stored(ctx)
-		if err != nil || nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo()) != "" {
+		if err != nil || nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo()) != "" {
 			return nil, false
 		}
 	}
@@ -150,7 +153,7 @@ func (s *Server) idleRelayLive(ctx context.Context, sync bool, extra *jsonx.Obje
 	ph.Set("devices", devices)
 	live := jsonx.NewRecord(6)
 	live.Set("autoDeviceName", health.AutoDeviceName())
-	live.Set("state", "stopped")
+	live.Set("state", state)
 	live.Set("lastError", lastError)
 	live.Set("connectedAt", connectedAt)
 	live.Set("phones", ph)

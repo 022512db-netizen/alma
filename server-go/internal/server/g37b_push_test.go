@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
+	"github.com/yetone/alma/server-go/internal/mobilerelay"
 	"github.com/yetone/alma/server-go/internal/nativepower"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -176,5 +177,35 @@ func TestG37bFirstParagraph(t *testing.T) {
 		if got := firstParagraph(in); got != want {
 			t.Errorf("firstParagraph(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// G37c: with the relay and its pushes in Go, the live status of a running
+// relay is answered while Node is idle (Node's link only mirrored it).
+func TestG37cIdleRelayLive(t *testing.T) {
+	s, _, _ := pushServer(t)
+	ctx := context.Background()
+	extra := jsonx.NewObject()
+	rs := jsonx.NewObject()
+	rs.Set("state", "connected")
+	rs.Set("lastError", nil)
+	rs.Set("connectedAt", float64(1000))
+	rs.Set("activeTunnels", float64(1))
+	rs.Set("lastPhoneActivityAt", nil)
+	extra.Set("relay", rs)
+	if _, ok := s.idleRelayLive(ctx, false, extra); ok {
+		t.Fatal("a connected relay answered without Go's sync")
+	}
+	s.RelaySync = &mobilerelay.Syncer{}
+	live, ok := s.idleRelayLive(ctx, false, extra)
+	if !ok {
+		t.Fatal("a connected relay woke Node")
+	}
+	ph, _ := jsonx.AsObject(live.Val("phones"))
+	if live.Val("state") != "connected" || live.Val("connectedAt") != float64(1000) || ph.Val("connectedNow") != true {
+		t.Fatalf("live %s", jsonx.Marshal(live))
+	}
+	if !s.relayGo() {
+		t.Fatal("relayGo")
 	}
 }

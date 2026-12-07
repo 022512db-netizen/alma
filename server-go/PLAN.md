@@ -21963,3 +21963,16 @@ it (kill switch ALMA_NODE_MOBILE_PUSH=1).
   firePhoneQuestionNotification. With Node up, Node sends as before.
 - Left for G37c: herdr's agent pushes (firePhoneAgentNotification, the
   phone-seen state) and the mobileRelay boot reason.
+
+## G37c: a paired relay no longer starts Node at boot
+
+With the relay settings and LAN direct (G37a) and the pushes (G37b) in Go,
+the `mobileRelay` boot reason (nodeServiceReason) had nothing left to start
+in Node: herdr's agent alerts come from Node's hub, which herdr itself
+wakes (herdr P1b), and the phones' requests reach Node on demand through
+the relay's tunnels. nodeServiceReason takes relayGo (RelaySync and Push
+both Go's): then neither a boot nor a settings write wakes Node for the
+relay, and the Remote Access card's live status is answered while Node is
+idle for a running relay too (the Go runtime's state, as Node's link would
+mirror it). Either kill switch (ALMA_NODE_RELAY_SYNC=1,
+ALMA_NODE_MOBILE_PUSH=1) brings the boot reason back.
