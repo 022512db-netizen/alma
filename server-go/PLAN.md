@@ -21574,3 +21574,40 @@ rate limit, Node up, texts, drain, requeue), entry (background-resume).
 
 Still Node's: BashOutput's filter and pr, a background agent's (Task)
 completion, the tasks.json startup cleanup (next).
+
+## G29: taskManager's startup cleanup without Node (Node de2cfbc6d)
+
+A launch that leaves Node idle still had Node's startup cleanup pending:
+a Node starting now marks every running, created or resumed record of
+tasks.json completed with `{success:false, result:'', error:'Process
+terminated on app restart', completedAt}` and persists the file, then
+(settleCutOffCrewRuns, de2cfbc6d) fails every queued or running crew run
+that is not live, with its handoff and mission. Until Node first started,
+such a file made Go's idle agents and run-status reads hand off to Node,
+and the Crew panel counted the cut-off runs as active.
+
+`server.taskCleanup` (g29_taskcleanup.go) does both in lazyBoot, right
+after "[GoLazy] Node not started", holding `s.taskSweep`; nodechild's new
+`Config.BeforeStart` makes a Node start wait for it, so Node loads the
+settled file and finds no row to settle (it logs no second cleanup). Go
+writes every loaded record back (Node keeps them all in memory for its run
+and drops the over-7-day ones only at its next persist), atomically, with
+Node's 2-space indent. A file Go cannot read as JSON.parse would (lone
+surrogates, a null entry, a non-string id, a parse error) is left to Node.
+Kill switch `ALMA_NODE_TASK_CLEANUP=1`.
+
+Drift ported with it: `/api/herdr/setup` while idle carries `installable`
+(108588d27, the kinds agent-setup.ts can install here); the B35 golden
+re-recorded against Node (the resumed task is settled too since de2cfbc6d).
+- Use Herdr off, or Coding Agent set to Built-in (b4dc5e6bf): the herdr
+  and board skills' offer gate (`server.herdrOfferGate`) is off with Use
+  Herdr off (herdrWanted), and the herdr skill's also with
+  `chat.coderAgentProviderId === '__builtin__'`; the personal agent's
+  no-herdr coding line has Node's new text.
+- herdr unit tests: the default-agent schema has providers.key_routes, and
+  the autostart source check reads `&& this.herdrWanted()`.
+
+Tests: `TestG29SettleTaskZombies*`, `TestG29SettleCutOffCrewRuns`;
+contract `TestCtG29TaskCleanup` (fresh lazy: settled in Go, the reads stay
+in Go, the Node woken after answers byte for byte as Go did, one cleanup
+log line; the kill switch wakes Node).

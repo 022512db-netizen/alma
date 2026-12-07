@@ -243,6 +243,7 @@ type Server struct {
 	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
 	compactor  *turns.Runner        // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
 	stopGate   *turns.Runner        // lifecycle C: Node's stop gate (turns.StopGatePath); nil while Node holds the finalize window
+	taskSweep  sync.Mutex           // G29: held while Go settles tasks.json before Node may start
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
@@ -472,6 +473,8 @@ func New(cfg Config) *Server {
 	}
 	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
 	cfg.Child.MoreEnv = s.herdrNodeEnv // herdr P1c
+	// G29: a start waits for Go's cleanup of tasks.json.
+	cfg.Child.BeforeStart = s.taskSweepWait
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)

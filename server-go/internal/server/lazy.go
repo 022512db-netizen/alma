@@ -211,7 +211,8 @@ func (s *Server) lazyBoot(ctx context.Context) {
 		return
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
-	s.pluginHostBoot(ctx) // G23
+	s.taskCleanup(ctx, db) // G29: taskManager's startup cleanup
+	s.pluginHostBoot(ctx)  // G23
 	s.selfStartSchedulers(ctx, db)
 	s.lazyBootWork(ctx, db) // email runners, computer-use entry, image probe
 	// 6c(b) group 3: Node's startup runs mcpClientManager.initialize()

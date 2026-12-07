@@ -105,7 +105,7 @@ func TestCtAgentsB35(t *testing.T) {
 		if !strings.HasPrefix(r.ID, "ct-agent-") {
 			t.Fatalf("a task the suite did not seed: %s", r.ID)
 		}
-		if r.ID == "ct-agent-running" || r.ID == "ct-agent-created" {
+		if r.ID == "ct-agent-resumed" || r.ID == "ct-agent-running" || r.ID == "ct-agent-created" { // de2cfbc6d: resumed too
 			rec.repl = append(rec.repl, r.CompletedAt, "<CLEANED>")
 		}
 	}

@@ -34,6 +34,9 @@ type Config struct {
 	Env    []string // the child's environment (ALMA_LISTEN_PORT is added)
 	// MoreEnv, when set, adds to Env at each start (herdr P1c).
 	MoreEnv func() []string
+	// BeforeStart, when set, runs before each start; the start waits for
+	// it (G29: Go's startup cleanup of tasks.json finishes first).
+	BeforeStart func()
 	// Port is a fixed private port; 0 picks a free one on every start.
 	Port int
 	// Stdout and Stderr receive the child's output (default: ours).
@@ -307,6 +310,9 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 		port = p
 	}
 	args := append([]string{s.cfg.Script}, s.cfg.Args...)
+	if s.cfg.BeforeStart != nil {
+		s.cfg.BeforeStart()
+	}
 	cmd := exec.Command(s.cfg.Node, args...)
 	cmd.Env = append(append([]string{}, s.cfg.Env...), watchdogEnv, "ALMA_LISTEN_PORT="+strconv.Itoa(port))
 	if s.cfg.MoreEnv != nil {
