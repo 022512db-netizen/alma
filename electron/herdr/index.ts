@@ -47,7 +47,7 @@ import { HerdrPins } from './pins';
 import { deleteSessionRecord, hasSessionRecord } from './delete-chat';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
-import { HerdrProjectIcons } from './project-icon';
+import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan, type OngoingDetail } from './keep-going';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
@@ -1761,11 +1761,14 @@ export class HerdrService {
     }
 
     /** localPaneCwds with each pane's workspace: the folders a workspace's logo is looked for in. */
-    localPaneSpaces(): { workspace: string; cwd: string }[] {
+    paneSpaces(): PaneSpace[] {
         const snap = this.hub.currentSnapshot() as { panes?: (PaneSession & { workspace_id?: string })[] } | null;
         return (snap?.panes ?? [])
-            .filter(p => p.cwd && p.workspace_id && !this.remoteAddress(p.pane_id))
-            .map(p => ({ workspace: p.workspace_id as string, cwd: p.cwd as string }));
+            .filter(p => p.cwd && p.workspace_id)
+            .map(p => {
+                const address = this.remoteAddress(p.pane_id);
+                return { workspace: p.workspace_id as string, cwd: p.cwd as string, machine: address ? machineOf(address) : null };
+            });
     }
 
     /** cwdOf for a pane on this machine only. */
@@ -3324,7 +3327,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (on) syncAgentSkills(true);
     }, 0);
     const prs = new HerdrPRs();
-    const projectIcons = new HerdrProjectIcons();
+    // A pane on another of hc's machines: its folder is read there (machine.exec).
+    const projectIcons = new HerdrProjectIcons(undefined, machine => (!machine ? localFiles : svc.core ? machineFiles(svc.core.machineExec, machine) : null));
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
     const openedFile = path.join(options.dataDir, 'opened-workspaces.json');
     servicesOpenedFile = openedFile;
@@ -4075,7 +4079,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // a workspace with no logo left out.
     app.get('/api/herdr/workspace-icons', async (_req: Request, res: Response) => {
         try {
-            res.json({ icons: await projectIcons.forPanes(svc.localPaneSpaces()) });
+            res.json({ icons: await projectIcons.forPanes(svc.paneSpaces()) });
         } catch (err) {
             res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
         }

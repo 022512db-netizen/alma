@@ -4,7 +4,8 @@ import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createCanvas } from '@napi-rs/canvas';
-import { findProjectIcon, HerdrProjectIcons, ICON_PX, rankIconPath, rankIconPaths } from './project-icon';
+import { findProjectIcon, HerdrProjectIcons, ICON_PX, localFiles, machineFiles, rankIconPath, rankIconPaths } from './project-icon';
+import type { MachineExec } from './core-machine';
 
 const best = (files: string[], project = 'app') => rankIconPaths(files, project, 1)[0]?.rel;
 
@@ -128,3 +129,86 @@ describe('HerdrProjectIcons', () => {
         }
     });
 });
+
+describe("a folder on another of hc's machines", () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+        for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+    });
+
+    /** machine.exec, played by a shell here: what it prints, in bytes. */
+    const lines: string[] = [];
+    const exec: MachineExec = async (_machine, line) => {
+        lines.push(line);
+        try {
+            return { code: 0, stdout: execFileSync('sh', ['-c', line], { maxBuffer: 64 * 1024 * 1024 }) };
+        } catch (e) {
+            const err = e as { status?: number; stdout?: Buffer };
+            return { code: err.status ?? 1, stdout: err.stdout ?? Buffer.alloc(0) };
+        }
+    };
+
+    function png(w: number, h: number): Buffer {
+        const c = createCanvas(w, h);
+        const g = c.getContext('2d');
+        g.fillStyle = '#c52';
+        g.fillRect(0, 0, w, h);
+        return c.toBuffer('image/png');
+    }
+
+    function project(files: Record<string, Buffer | string>, gitInit = true): string {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "it's-remote-")));
+        dirs.push(root);
+        for (const [rel, data] of Object.entries(files)) {
+            fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+            fs.writeFileSync(path.join(root, rel), data);
+        }
+        if (gitInit) execFileSync('git', ['init', '-q'], { cwd: root });
+        return root;
+    }
+
+    it('finds the checkout, lists its images and draws the best, all through the shell there', async () => {
+        const root = project({ 'build/icon.png': png(256, 256), 'public/favicon.png': png(16, 16), 'node_modules/x/logo.png': png(64, 64), 'src/a.ts': '' });
+        const files = machineFiles(exec, 'box');
+        expect(await files.root(path.join(root, 'src'))).toBe(root);
+        expect((await files.images(root)).sort()).toEqual(['build/icon.png', 'node_modules/x/logo.png', 'public/favicon.png']);
+        const icon = await findProjectIcon(root, files);
+        expect(icon?.file).toBe('build/icon.png');
+        expect(icon!.png.readUInt32BE(16)).toBe(ICON_PX);
+        // The same as this machine's own look.
+        expect((await findProjectIcon(root, localFiles))?.file).toBe('build/icon.png');
+    });
+
+    it('walks a folder without git, past hidden folders and dependencies', async () => {
+        const root = project({ 'assets/logo.png': png(128, 128), '.cache/icon.png': png(128, 128), 'node_modules/y/icon.png': png(128, 128) }, false);
+        const files = machineFiles(exec, 'box');
+        expect(await files.images(root)).toEqual(['assets/logo.png']);
+        expect((await findProjectIcon(root, files))?.file).toBe('assets/logo.png');
+    });
+
+    it('reads nothing for a folder that is gone, home, or a file too big', async () => {
+        const files = machineFiles(exec, 'box');
+        expect(await files.root('/nonexistent/folder')).toBeNull();
+        const home = execFileSync('sh', ['-c', 'cd && pwd -P']).toString().trim();
+        if (!fs.existsSync(path.join(home, '.git'))) expect(await files.root(home)).toBeNull();
+        expect(await files.read('/nonexistent', 'logo.png')).toBeNull();
+    });
+
+    it("asks each machine about its own folders, and none about a machine it can't read", async () => {
+        const on = (machine: string) => ({ machine, root: async (cwd: string) => cwd, images: async () => [], read: async () => null });
+        const icons = new HerdrProjectIcons(
+            async (root, files) => ({ png: Buffer.from(`${(files as ReturnType<typeof on>).machine}:${root}`), file: 'icon.png' }),
+            m => (m === 'win' ? null : on(m ?? 'here'))
+        );
+        const out = await icons.forPanes([
+            { workspace: 'w1', cwd: '/p/app' },
+            { workspace: 'w2', cwd: '/p/app', machine: 'box' },
+            { workspace: 'w3', cwd: '/p/app', machine: 'win' },
+        ]);
+        const text = (u: string | undefined) => (u ? Buffer.from(u.split(',')[1], 'base64').toString() : undefined);
+        expect(text(out.w1)).toBe('here:/p/app');
+        expect(text(out.w2)).toBe('box:/p/app');
+        expect(out.w3).toBeUndefined();
+    });
+});
+

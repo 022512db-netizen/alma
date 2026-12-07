@@ -11,11 +11,16 @@
 //
 // One look per folder serves every workspace in it and every client asking,
 // kept a while so a sidebar asking every few minutes costs little.
+//
+// A pane on another of herdr-core's machines has its folder on that
+// machine's disk: the same look runs there through hc's `machine.exec`
+// (git ls-files, then the few best candidates' bytes), and the drawing here.
 
 import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { MachineExec } from './core-machine';
 
 /** The edge of the PNG sent: the card's mark is 22–24pt, so 3x and a bit. */
 export const ICON_PX = 96;
@@ -112,6 +117,110 @@ export function rankIconPath(rel: string, project: string): number | null {
     return score;
 }
 
+/** A root that is no project: home, /, or a folder home is in. */
+function tooWide(root: string, home: string | null): boolean {
+    const r = path.posix.normalize(root.replace(/\\/g, '/')).replace(/\/+$/, '') || '/';
+    if (r === '/' || /^[a-z]:$/i.test(r)) return true;
+    if (!home) return false;
+    const h = path.posix.normalize(home.replace(/\\/g, '/')).replace(/\/+$/, '');
+    return r === h || h.startsWith(r + '/');
+}
+
+/** Where a folder's files are read: this machine's disk, or another's through hc. */
+export interface ProjectFiles {
+    /** The checkout a folder is in, else the folder itself; null for home or /. */
+    root(cwd: string): Promise<string | null>;
+    /** The image files under a root, relative and `/`-separated. */
+    images(root: string): Promise<string[]>;
+    /** A file's bytes; null when it can't be read or is too big. */
+    read(root: string, rel: string): Promise<Buffer | null>;
+}
+
+const MAX_BYTES = 8 * 1024 * 1024;
+const IMAGE_GLOBS = ['*.png', '*.svg', '*.ico', '*.jpg', '*.jpeg', '*.webp', '*.PNG', '*.SVG'];
+
+/** This machine's folders. */
+export const localFiles: ProjectFiles = {
+    async root(cwd) {
+        const top = (await git(['rev-parse', '--show-toplevel'], cwd))?.trim();
+        const root = path.resolve(top || cwd);
+        return tooWide(root, path.resolve(os.homedir())) ? null : root;
+    },
+    async images(root) {
+        const listed = await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...IMAGE_GLOBS], root);
+        if (listed != null) return listed.split('\0').filter(Boolean);
+        const out: string[] = [];
+        const walk = (dir: string, rel: string, depth: number) => {
+            if (out.length > 4000 || depth > 4) return;
+            let entries: fs.Dirent[];
+            try {
+                entries = fs.readdirSync(dir, { withFileTypes: true });
+            } catch {
+                return;
+            }
+            for (const e of entries) {
+                const r = rel ? `${rel}/${e.name}` : e.name;
+                if (e.isDirectory()) {
+                    if (!SKIP_DIR.test(e.name.toLowerCase()) && !e.name.startsWith('.')) walk(path.join(dir, e.name), r, depth + 1);
+                } else if (e.isFile() && IMAGE.test(e.name)) out.push(r);
+            }
+        };
+        walk(root, '', 0);
+        return out;
+    },
+    async read(root, rel) {
+        const file = path.join(root, rel);
+        try {
+            const st = fs.statSync(file);
+            if (!st.isFile() || st.size === 0 || st.size > MAX_BYTES) return null;
+            return fs.readFileSync(file);
+        } catch {
+            return null;
+        }
+    },
+};
+
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * Another machine's folders, read through hc's `machine.exec` (a POSIX
+ * shell there): one line finds the checkout, one lists its images, one
+ * reads each candidate drawn.
+ */
+export function machineFiles(exec: MachineExec, machine: string): ProjectFiles {
+    return {
+        async root(cwd) {
+            const r = await exec(machine, `cd ${shq(cwd)} 2>/dev/null || exit 3; printf 'H %s\\n' "$HOME"; t=$(git rev-parse --show-toplevel 2>/dev/null) || t=$(pwd -P); printf 'R %s\\n' "$t"`, 15);
+            if (r.code !== 0) return null;
+            const text = r.stdout.toString('utf8');
+            const root = /^R (.+)$/m.exec(text)?.[1]?.trim();
+            const home = /^H (.*)$/m.exec(text)?.[1]?.trim() || null;
+            return root && !tooWide(root, home) ? root : null;
+        },
+        async images(root) {
+            const globs = IMAGE_GLOBS.map(shq).join(' ');
+            const names = IMAGE_GLOBS.map(g => `-name ${shq(g)}`).join(' -o ');
+            // git's list, else a shallow find that leaves out hidden folders and dependencies.
+            const line =
+                `cd ${shq(root)} 2>/dev/null || exit 3; ` +
+                `git ls-files -z --cached --others --exclude-standard -- ${globs} 2>/dev/null || ` +
+                `find . -maxdepth 5 \\( -name node_modules -o -name '.*' ! -name . \\) -prune -o -type f \\( ${names} \\) -print0 2>/dev/null | head -c 1048576`;
+            const r = await exec(machine, line, 20);
+            if (r.code !== 0 && !r.stdout.length) return [];
+            return r.stdout
+                .toString('utf8')
+                .split('\0')
+                .map(f => f.replace(/^\.\//, ''))
+                .filter(Boolean);
+        },
+        async read(root, rel) {
+            const f = shq(`${root.replace(/\/+$/, '')}/${rel}`);
+            const r = await exec(machine, `[ -f ${f} ] && [ $(wc -c < ${f}) -le ${MAX_BYTES} ] || exit 3; cat ${f}`, 20);
+            return r.code === 0 && r.stdout.length ? r.stdout : null;
+        },
+    };
+}
+
 /** Runs git in a folder; null when it fails. */
 function git(args: string[], cwd: string): Promise<string | null> {
     return new Promise(resolve => {
@@ -121,37 +230,9 @@ function git(args: string[], cwd: string): Promise<string | null> {
     });
 }
 
-/** The checkout a folder is in, else the folder itself (never home or /). */
-export async function projectRoot(cwd: string): Promise<string | null> {
-    const top = (await git(['rev-parse', '--show-toplevel'], cwd))?.trim();
-    const root = path.resolve(top || cwd);
-    const home = path.resolve(os.homedir());
-    if (root === home || root === path.parse(root).root || home.startsWith(root + path.sep)) return null;
-    return root;
-}
-
-/** The image files of a folder: git's, else a shallow walk. */
-async function imageFiles(root: string): Promise<string[]> {
-    const listed = await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.png', '*.svg', '*.ico', '*.jpg', '*.jpeg', '*.webp', '*.PNG', '*.SVG'], root);
-    if (listed != null) return listed.split('\0').filter(Boolean);
-    const out: string[] = [];
-    const walk = (dir: string, rel: string, depth: number) => {
-        if (out.length > 4000 || depth > 4) return;
-        let entries: fs.Dirent[];
-        try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
-        } catch {
-            return;
-        }
-        for (const e of entries) {
-            const r = rel ? `${rel}/${e.name}` : e.name;
-            if (e.isDirectory()) {
-                if (!SKIP_DIR.test(e.name.toLowerCase()) && !e.name.startsWith('.')) walk(path.join(dir, e.name), r, depth + 1);
-            } else if (e.isFile() && IMAGE.test(e.name)) out.push(r);
-        }
-    };
-    walk(root, '', 0);
-    return out;
+/** The checkout a folder on this machine is in, else the folder itself (never home or /). */
+export function projectRoot(cwd: string): Promise<string | null> {
+    return localFiles.root(cwd);
 }
 
 /** The paths most likely the logo, best first. */
@@ -199,18 +280,11 @@ interface Drawn {
 }
 
 /** A candidate decoded and drawn into a square; its score moved by what it looks like. */
-async function draw(root: string, c: IconCandidate): Promise<Drawn | null> {
+async function draw(files: ProjectFiles, root: string, c: IconCandidate): Promise<Drawn | null> {
     const lib = await canvas();
     if (!lib) return null;
-    const file = path.join(root, c.rel);
-    let bytes: Buffer;
-    try {
-        const st = fs.statSync(file);
-        if (!st.isFile() || st.size === 0 || st.size > 8 * 1024 * 1024) return null;
-        bytes = fs.readFileSync(file);
-    } catch {
-        return null;
-    }
+    let bytes = await files.read(root, c.rel).catch(() => null);
+    if (!bytes) return null;
     if (c.rel.toLowerCase().endsWith('.ico')) bytes = icoPNG(bytes) ?? bytes;
     let img: Awaited<ReturnType<CanvasLib['loadImage']>>;
     try {
@@ -268,14 +342,13 @@ async function draw(root: string, c: IconCandidate): Promise<Drawn | null> {
 }
 
 /** A folder's logo as a small PNG, and the file it came from; null for none. */
-export async function findProjectIcon(root: string): Promise<{ png: Buffer; file: string } | null> {
-    const files = await imageFiles(root);
-    const ranked = rankIconPaths(files, path.basename(root));
+export async function findProjectIcon(root: string, files: ProjectFiles = localFiles): Promise<{ png: Buffer; file: string } | null> {
+    const ranked = rankIconPaths(await files.images(root), path.posix.basename(root.replace(/\\/g, '/').replace(/\/+$/, '')));
     let best: (Drawn & { rel: string }) | null = null;
     for (const c of ranked) {
         // The rest can't beat the best even with every bonus.
         if (best && c.score + 2 < best.score) break;
-        const d = await draw(root, c);
+        const d = await draw(files, root, c);
         if (d && (!best || d.score > best.score)) best = { ...d, rel: c.rel };
     }
     return best ? { png: best.png, file: best.rel } : null;
@@ -288,26 +361,42 @@ interface Kept {
 
 const KEEP_MS = 10 * 60_000;
 
+/** A pane's folder: on this machine (machine null), or on another of hc's. */
+export interface PaneSpace {
+    workspace: string;
+    cwd: string;
+    machine?: string | null;
+}
+
 /** Every workspace's logo, one look per folder, kept KEEP_MS. */
 export class HerdrProjectIcons {
     private byRoot = new Map<string, Kept>();
     private rootOf = new Map<string, { at: number; root: Promise<string | null> }>();
 
-    constructor(private readonly find = findProjectIcon) {}
+    /**
+     * `filesOn` gives where a machine's folders are read (null: this one);
+     * null when that machine can't be read.
+     */
+    constructor(
+        private readonly find: (root: string, files: ProjectFiles) => Promise<{ png: Buffer; file: string } | null> = findProjectIcon,
+        private readonly filesOn: (machine: string | null) => ProjectFiles | null = m => (m ? null : localFiles)
+    ) {}
 
-    private root(cwd: string): Promise<string | null> {
-        const kept = this.rootOf.get(cwd);
+    private root(files: ProjectFiles, machine: string, cwd: string): Promise<string | null> {
+        const key = `${machine}\0${cwd}`;
+        const kept = this.rootOf.get(key);
         if (kept && Date.now() - kept.at < KEEP_MS) return kept.root;
-        const root = projectRoot(cwd).catch(() => null);
-        this.rootOf.set(cwd, { at: Date.now(), root });
+        const root = files.root(cwd).catch(() => null);
+        this.rootOf.set(key, { at: Date.now(), root });
         return root;
     }
 
-    private icon(root: string): Kept['icon'] {
-        const kept = this.byRoot.get(root);
+    private icon(files: ProjectFiles, machine: string, root: string): Kept['icon'] {
+        const key = `${machine}\0${root}`;
+        const kept = this.byRoot.get(key);
         if (kept && Date.now() - kept.at < KEEP_MS) return kept.icon;
-        const icon = this.find(root).catch(() => null);
-        this.byRoot.set(root, { at: Date.now(), icon });
+        const icon = this.find(root, files).catch(() => null);
+        this.byRoot.set(key, { at: Date.now(), icon });
         return icon;
     }
 
@@ -315,22 +404,30 @@ export class HerdrProjectIcons {
      * Each workspace's logo as a data: URL, by workspace id. A workspace's
      * folder is the checkout most of its panes are in.
      */
-    async forPanes(panes: { workspace: string; cwd: string }[]): Promise<Record<string, string>> {
-        const roots = new Map<string, Map<string, number>>();
+    async forPanes(panes: PaneSpace[]): Promise<Record<string, string>> {
+        const roots = new Map<string, Map<string, { n: number; machine: string; files: ProjectFiles; root: string }>>();
+        const filesBy = new Map<string, ProjectFiles | null>();
         await Promise.all(
             panes.map(async p => {
-                const root = await this.root(p.cwd);
+                const machine = p.machine ?? '';
+                if (!filesBy.has(machine)) filesBy.set(machine, this.filesOn(p.machine || null));
+                const files = filesBy.get(machine);
+                if (!files) return;
+                const root = await this.root(files, machine, p.cwd);
                 if (!root) return;
-                const counts = roots.get(p.workspace) ?? new Map<string, number>();
-                counts.set(root, (counts.get(root) ?? 0) + 1);
+                const counts = roots.get(p.workspace) ?? new Map();
+                const key = `${machine}\0${root}`;
+                const c = counts.get(key) ?? { n: 0, machine, files, root };
+                c.n++;
+                counts.set(key, c);
                 roots.set(p.workspace, counts);
             })
         );
         const out: Record<string, string> = {};
         await Promise.all(
             [...roots].map(async ([ws, counts]) => {
-                const root = [...counts].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0]?.[0];
-                const icon = root ? await this.icon(root) : null;
+                const top = [...counts.values()].sort((a, b) => b.n - a.n || a.root.length - b.root.length)[0];
+                const icon = top ? await this.icon(top.files, top.machine, top.root) : null;
                 if (icon) out[ws] = `data:image/png;base64,${icon.png.toString('base64')}`;
             })
         );

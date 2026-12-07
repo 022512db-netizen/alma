@@ -552,6 +552,11 @@ export class HerdrCoreSource {
         return { code: r?.code ?? null, stdout: Buffer.from(r?.stdout ?? '', 'base64') };
     };
 
+    /** Runs a shell line on another machine through hc (a project's logo is read there this way). */
+    get machineExec(): MachineExec {
+        return this.execOn;
+    }
+
     private machine(name: string): RemoteMachine {
         let m = this.machines.get(name);
         if (!m) {
