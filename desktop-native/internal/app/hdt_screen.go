@@ -181,6 +181,29 @@ func hdtColorOf(p *theme.Palette, c herdr.Color, def ui.Color) (ui.Color, bool) 
 	return def, false
 }
 
+// hdtLightPanel is a run's background in a light theme. A program that
+// guessed the terminal was dark (codex shades its composer and approval
+// panel from the background OSC 11 reports, and herdr reports none, or a
+// dark one) paints a dark grey panel under text it leaves in the default
+// color, which the light theme draws dark: dark on dark. Such a panel, a
+// dark and nearly grey background under text in a theme color, is drawn as
+// the light theme's own panel instead (xsw on Discord). A dark background
+// under text the program colored itself is its own choice and stays.
+func hdtLightPanel(p *theme.Palette, style herdr.AnsiStyle, bgc herdr.Color, bg ui.Color) ui.Color {
+	if p.Dark || bgc.Kind != herdr.ColorRGB || style.Inverse {
+		return bg
+	}
+	if fg := style.Fg; fg.Kind == herdr.ColorRGB {
+		return bg
+	}
+	hi := max(bgc.R, bgc.G, bgc.B)
+	lo := min(bgc.R, bgc.G, bgc.B)
+	if hi > 96 || hi-lo > 24 {
+		return bg
+	}
+	return p.Background.Mix(p.Foreground, 0.06)
+}
+
 // hdtSel is a selection in rows and runes.
 type hdtSel struct {
 	on, dragging bool
@@ -225,6 +248,9 @@ func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, 
 				continue
 			}
 			if bg, ok := hdtColorOf(p, bgc, ui.Transparent); ok {
+				if def == p.Foreground {
+					bg = hdtLightPanel(p, ru.style, bgc, bg)
+				}
 				if op > 0 {
 					bg = bg.Alpha(op)
 				}

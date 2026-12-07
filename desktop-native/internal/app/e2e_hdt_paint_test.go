@@ -78,3 +78,45 @@ func TestE2EHdtScreenPaintFillsView(t *testing.T) {
 		}
 	}
 }
+
+// xsw on Discord: codex, believing the terminal dark, shades its approval
+// panel dark grey under text in the default color; a light theme draws that
+// panel light, so the text reads; a dark theme keeps codex's grey.
+func TestE2EHdtCodexPanelLight(t *testing.T) {
+	panel := ui.RGB(59, 63, 70)
+	p := "\x1b[48;2;59;63;70m"
+	screen := strings.Join([]string{
+		"$ codex",
+		"",
+		p + "                                                            \x1b[0m",
+		p + "  Would you like to run the following command?              \x1b[0m",
+		p + "  \x1b[2mEnvironment: local\x1b[22m                                        \x1b[0m",
+		p + "                                                            \x1b[0m",
+		"\x1b[44m› 1. Yes, proceed (y)\x1b[0m",
+		"  2. No, and tell Codex what to do differently (esc)",
+	}, "\n")
+	e := hdtPaintSetup(t, screen)
+	for _, scheme := range []string{"light", "dark"} {
+		e.a.themeSetting = scheme
+		e.tt.SetDark(scheme == "dark")
+		e.ready(t)
+		e.tt.Move(2, 2)
+		hdtSettle(e.p, e.tt, 400*time.Millisecond)
+		img := e.tt.Image()
+		b := img.Bounds()
+		found := 0
+		for y := b.Min.Y; y < b.Max.Y; y += 2 {
+			for x := b.Min.X; x < b.Max.X; x += 2 {
+				r, g, bl, _ := img.At(x, y).RGBA()
+				d := func(a uint32, b uint8) bool { return max(int(a>>8)-int(b), int(b)-int(a>>8)) <= 6 }
+				if d(r, panel.R) && d(g, panel.G) && d(bl, panel.B) {
+					found++
+				}
+			}
+		}
+		if dark := scheme == "dark"; dark != (found > 100) {
+			t.Errorf("%s: %d pixels of codex's dark panel", scheme, found)
+		}
+		shot(t, e.tt, "hdt-codex-panel-"+scheme)
+	}
+}
