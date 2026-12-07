@@ -205,15 +205,24 @@ private struct BarSlotRoom: UIViewRepresentable {
         /// ends (a shimmer above) must not keep the phone measuring.
         private var settleBudget = 60
         private var logged = 0
+        private var healLogged = 0
+        private var healQueued = false
+        private var lastHeal: HealKey?
         /// Each clipping layer's height at the last measure, and ours: one
         /// that changes by just what we did is sized by us.
         private var seen: [ObjectIdentifier: CGFloat] = [:]
         private var ownHeight: CGFloat?
         private var follows: Set<ObjectIdentifier> = []
 
+        private struct HealKey: Equatable {
+            let barW: Int
+            let avail: Int
+            let wantW: Int
+        }
+
         override init(frame: CGRect) {
             super.init(frame: frame)
-            registerForTraitChanges([UITraitVerticalSizeClass.self, UITraitHorizontalSizeClass.self]) { (probe: Probe, _: UITraitCollection) in
+            registerForTraitChanges([UITraitVerticalSizeClass.self, UITraitHorizontalSizeClass.self, UITraitPreferredContentSizeCategory.self]) { (probe: Probe, _: UITraitCollection) in
                 probe.measure()
             }
         }
@@ -306,6 +315,12 @@ private struct BarSlotRoom: UIViewRepresentable {
             } else if !animating {
                 settleBudget = 60
             }
+            // Horizontal bar growth leaves vertical `SlotRoom` unchanged, so
+            // check for a stuck narrow `navigationItem.titleView` before the
+            // vertical early return.
+            if transitionCoordinator == nil, !animating {
+                scheduleTitleViewHeal()
+            }
             guard last != value else { return }
             last = value
             if case .clipped(let h) = value.kind, h < TitleCapsuleHeight.full + 2 * TitleCapsuleHeight.clearance || value.hugged, logged < 6 {
@@ -395,6 +410,124 @@ private struct BarSlotRoom: UIViewRepresentable {
         private static func name(of layer: CALayer) -> String {
             if let view = layer.delegate as? UIView { return "\(type(of: view))" }
             return "\(type(of: layer))"
+        }
+
+        private func scheduleTitleViewHeal() {
+            guard !healQueued else { return }
+            healQueued = true
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.healQueued = false
+                    self.healTitleViewIfStuck()
+                }
+            }
+        }
+
+        /// iOS 26/27 puts `ToolbarItem(placement: .principal)` in
+        /// `navigationItem.titleView` (`UIKitBarItemHost`) with
+        /// `translatesAutoresizingMaskIntoConstraints = true`. UIKit wraps it
+        /// in `_UITAMICAdaptorView` with an active `width == <frame.width>`
+        /// constraint. After any brief narrow pass (a push, Duo fold/split
+        /// resize, or before buttons move to the right rail), that narrow width
+        /// sticks even once the bar has room — until a later title change
+        /// alters the ideal width. Even when `.fixedSize` visually widens the
+        /// capsule past it, the narrow title control still drops taps at the
+        /// capsule's edges.
+        private func healTitleViewIfStuck() {
+            guard let window, transitionCoordinator == nil else { return }
+            guard let bar = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UINavigationBar }).first else { return }
+            guard let item = bar.topItem, let tv = item.titleView,
+                  isDescendant(of: tv), tv.translatesAutoresizingMaskIntoConstraints else { return }
+            guard bar.bounds.width > 0, tv.bounds.width > 0 else { return }
+            guard let avail = Self.availableTitleWidth(in: bar, item: item, titleView: tv, window: window),
+                  avail > tv.bounds.width + 1 else {
+                lastHeal = nil
+                return
+            }
+            let queryH = bar.bounds.height > 0 ? bar.bounds.height : CGFloat.greatestFiniteMagnitude
+            let target = tv.sizeThatFits(CGSize(width: avail, height: queryH))
+            let wantW = ceil(min(target.width, avail))
+            guard wantW > tv.bounds.width + 1 else {
+                lastHeal = nil
+                return
+            }
+            let key = HealKey(barW: Int(bar.bounds.width.rounded()), avail: Int(avail.rounded()), wantW: Int(wantW.rounded()))
+            guard lastHeal != key else { return }
+            lastHeal = key
+            let oldW = Int(tv.bounds.width.rounded())
+            let wantH: CGFloat = if tv.bounds.height > 0 {
+                (last?.kind == .free && target.height > tv.bounds.height + 1) ? ceil(target.height) : tv.bounds.height
+            } else {
+                ceil(target.height)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            tv.frame.size = CGSize(width: wantW, height: wantH)
+            tv.invalidateIntrinsicContentSize()
+            bar.setNeedsLayout()
+            bar.layoutIfNeeded()
+            CATransaction.commit()
+            if healLogged < 6 {
+                healLogged += 1
+                Log.view.info("title capsule: widened stuck titleView \(oldW)pt -> \(Int(tv.bounds.width.rounded()))pt (avail \(Int(avail))pt, bar \(Int(bar.bounds.width))pt)")
+            }
+        }
+
+        /// Horizontal width free for `titleView` inside `bar`, ignoring items
+        /// stacked down iPhone Duo's vertical right rail.
+        private static func availableTitleWidth(in bar: UINavigationBar, item: UINavigationItem, titleView: UIView, window: UIWindow) -> CGFloat? {
+            let winInsets = window.safeAreaInsets
+            let barRight = bar.convert(bar.bounds, to: window).maxX
+            var onRail = winInsets.right > 40 && winInsets.left < 1
+                && barRight >= window.bounds.width - winInsets.right - 1
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["ALMA_DEV_RAIL"] != nil {
+                onRail = winInsets.right > 40 && barRight >= window.bounds.width - winInsets.right - 1
+            }
+            #endif
+            let railStartInWindow = window.bounds.maxX - winInsets.right
+            let railOverlap = onRail ? max(0, barRight - railStartInWindow) : 0
+            let rightBound = bar.bounds.maxX - max(bar.layoutMargins.right, railOverlap)
+
+            let leading = item.leadingItemGroups.flatMap(\.barButtonItems) + (item.leftBarButtonItems ?? [])
+            let trailing = item.trailingItemGroups.flatMap(\.barButtonItems) + (item.rightBarButtonItems ?? [])
+            let titleRect = titleView.convert(titleView.bounds, to: bar)
+            func sameRow(_ items: [UIBarButtonItem]) -> [CGRect] {
+                items.filter { !$0.isHidden }
+                    .compactMap { $0.frame(in: bar) }
+                    .filter {
+                        !$0.isNull && !$0.isEmpty && $0.origin != .zero
+                            && $0.minY < titleRect.maxY && $0.maxY > titleRect.minY
+                            && $0.minX < rightBound
+                    }
+            }
+            let leadingFrames = sameRow(leading)
+            let trailingFrames = sameRow(trailing)
+            // On a horizontal bar, if visible buttons have no valid frame yet
+            // (unlaid out or folded into overflow), wait rather than widening
+            // across them. On a Duo rail they sit down the side, not on this row.
+            if !onRail {
+                if leading.contains(where: hasVisibleContent), leadingFrames.isEmpty { return nil }
+                if trailing.contains(where: hasVisibleContent), trailingFrames.isEmpty { return nil }
+            }
+            let leftItemMax = leadingFrames.map(\.maxX).max()
+            let backRight: CGFloat = (!onRail && bar.backItem != nil && !item.hidesBackButton) ? bar.layoutMargins.left + 44 : 0
+            let leftEdge = max(bar.layoutMargins.left, leftItemMax ?? 0, backRight)
+            let rightItemMin = trailingFrames.map(\.minX).min()
+            let rightEdge = min(rightBound, rightItemMin ?? rightBound)
+            let leftGap: CGFloat = (leftItemMax != nil || backRight > 0) ? 16 : 8
+            let rightGap: CGFloat = rightItemMin != nil ? 16 : 8
+            let gap = (rightEdge - leftEdge - leftGap - rightGap).rounded(.down)
+            return gap > 0 ? gap : nil
+        }
+
+        private static func hasVisibleContent(_ item: UIBarButtonItem) -> Bool {
+            guard !item.isHidden else { return false }
+            if let view = item.customView {
+                return !view.isHidden && view.bounds.width > 0.5 && view.bounds.height > 0.5
+            }
+            return item.image != nil || item.menu != nil || item.title?.isEmpty == false
         }
     }
 }

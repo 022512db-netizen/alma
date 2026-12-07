@@ -15,7 +15,10 @@ struct AgentPaneView: View {
     /// side): room for the menu's actions as buttons of their own.
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The navigation bar stands along the window's right edge (iPhone Duo).
-    @State private var rail = false
+    /// Seeded from the active window so frame 0 on a Duo rail does not build
+    /// the horizontal 4-button toolbar and pin the title slot narrow before
+    /// `RailProbe`'s async check reports.
+    @State private var rail = RailProbe.windowHasRail
     /// Over Alma's home on a phone the bar is hidden and the header is the
     /// page's own, as on the list it was pushed from (HeaderInPage).
     @Environment(\.chatHeaderInPage) private var chatHeaderInPage
@@ -122,7 +125,9 @@ struct AgentPaneView: View {
             .background(Theme.Surface.background.ignoresSafeArea())
             .modifier(RailTitleStrip(on: rail))
             .background(RailProbe(rail: $rail))
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                if $0 > 0 { pageWidth = $0 }
+            }
             .navigationTitle(agents.snapshot.name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
             .modifier(PRMergeDialog(agents: agents, merging: $merging))
@@ -466,17 +471,18 @@ extension AgentPaneView {
     }
 
     /// The bar's title. Along a Duo's rail the strip on top holds nothing
-    /// else, yet beside the herdr sidebar its slot came out ~108pt: the
-    /// name cut to "Alma U…" and the workspace dropped, over a strip with
-    /// room to spare (reported by the user on an iPhone Duo). There the
-    /// capsule takes its own width, up to the page's, whatever the slot.
-    @ViewBuilder
+    /// else, yet its slot can start narrow (~69–108pt) — cutting the name to
+    /// a couple of letters and dropping token words over an empty strip until
+    /// a later title change re-measures the bar. In rail mode the capsule
+    /// always takes its natural width up to the page's (even before
+    /// `pageWidth` is measured), keeping one `CapsuleMenuButton` identity
+    /// across rail transitions so measured slot height is never lost.
     private func railTitle(_ agents: AgentsModel, _ pane: HerdrPane) -> some View {
-        if rail, pageWidth > 0 {
-            principal(agents, pane, room: max(160, pageWidth - 48))
-                .fixedSize(horizontal: true, vertical: false)
-        } else {
-            principal(agents, pane)
+        let room: CGFloat? = rail
+            ? (pageWidth > 0 ? max(160, pageWidth - 48) : RailProbe.fallbackRailTitleRoom)
+            : nil
+        return HorizontalFixed(on: rail) {
+            principal(agents, pane, room: room)
         }
     }
 
@@ -568,6 +574,24 @@ extension AgentPaneView {
     }
 }
 
+/// Proposes unconstrained width when `on` (like `.fixedSize(horizontal: true,
+/// vertical: false)`), without branching into a second structural identity that
+/// tears down `CapsuleMenuButton` and resets `TitleCapsule`'s measured room.
+struct HorizontalFixed: Layout {
+    let on: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        return child.sizeThatFits(ProposedViewSize(width: on ? nil : proposal.width, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let p = ProposedViewSize(width: on ? nil : bounds.width, height: bounds.height)
+        child.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: p)
+    }
+}
+
 /// With the bar along the side (iPhone Duo), what stays on top is a strip
 /// 82pt tall holding only the title, and no inset or title shrinks it. So
 /// the strip's backdrop goes and a soft edge stands in for it. The chat
@@ -628,22 +652,34 @@ struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
         b.host.rootView = label
         b.accessibilityLabel = name
         b.menu = menu
-        b.invalidateIntrinsicContentSize()
+        b.syncNaturalSize()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView b: Button, context: Context) -> CGSize? {
-        b.host.sizeThatFits(in: CGSize(width: proposal.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+        b.measuredSize(maxWidth: proposal.width)
+    }
+
+    final class SizingHost: UIHostingController<Label> {
+        var onLayout: (() -> Void)?
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            onLayout?()
+        }
     }
 
     final class Button: UIButton {
-        let host: UIHostingController<Label>
+        let host: SizingHost
+        private var lastNatural: CGSize = .zero
+        private var preferredSizeWatch: NSKeyValueObservation?
+        private var invalidationQueued = false
 
         init(label: Label) {
-            host = UIHostingController(rootView: label)
+            host = SizingHost(rootView: label)
             super.init(frame: .zero)
             host.view.backgroundColor = .clear
             host.safeAreaRegions = []
-            host.sizingOptions = [.intrinsicContentSize]
+            host.sizingOptions = [.intrinsicContentSize, .preferredContentSize]
             host.view.isUserInteractionEnabled = false
             host.view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(host.view)
@@ -656,11 +692,64 @@ struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
             showsMenuAsPrimaryAction = true
             isAccessibilityElement = true
             accessibilityTraits = .button
+            host.onLayout = { [weak self] in self?.checkNaturalSize() }
+            preferredSizeWatch = host.observe(\.preferredContentSize, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.checkNaturalSize() }
+            }
+            registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (button: Button, _: UITraitCollection) in
+                button.checkNaturalSize()
+            }
         }
 
         required init?(coder: NSCoder) { fatalError() }
 
-        override var intrinsicContentSize: CGSize { host.view.intrinsicContentSize }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { checkNaturalSize() }
+        }
+
+        func measuredSize(maxWidth: CGFloat?) -> CGSize {
+            let cap = maxWidth ?? .greatestFiniteMagnitude
+            let size = host.sizeThatFits(in: CGSize(width: cap, height: .greatestFiniteMagnitude))
+            if maxWidth == nil { lastNatural = size }
+            return size
+        }
+
+        func syncNaturalSize() {
+            lastNatural = measuredSize(maxWidth: nil)
+            invalidateIntrinsicContentSize()
+        }
+
+        /// Internal SwiftUI state inside `host` (e.g. `TitleCapsule`'s `@State room`
+        /// changing once `BarSlotRoom` measures `.free`) invalidates `host.view`
+        /// without invoking `updateUIView`. Propagate size changes up to SwiftUI
+        /// and UIKit so the capsule never stays frozen at its initial compact size.
+        private func checkNaturalSize() {
+            let now = host.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+            guard abs(now.width - lastNatural.width) > 0.5 || abs(now.height - lastNatural.height) > 0.5 else { return }
+            lastNatural = now
+            guard !invalidationQueued else { return }
+            invalidationQueued = true
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.invalidationQueued = false
+                    self.invalidateIntrinsicContentSize()
+                    self.superview?.invalidateIntrinsicContentSize()
+                    self.setNeedsLayout()
+                    self.superview?.setNeedsLayout()
+                }
+            }
+        }
+
+        /// Always report the label's unconstrained natural size: `host.view.intrinsicContentSize`
+        /// collapses to `host.view.bounds.width` after any narrow layout pass, which
+        /// poisoned `UIKitBarItemHost` and left the title stuck narrow after widening.
+        override var intrinsicContentSize: CGSize { measuredSize(maxWidth: nil) }
+
+        override func sizeThatFits(_ size: CGSize) -> CGSize {
+            measuredSize(maxWidth: size.width > 0 && size.width.isFinite ? size.width : nil)
+        }
 
         override var isHighlighted: Bool {
             didSet {
@@ -4288,6 +4377,39 @@ private struct AgentComposer: View {
 /// reaches over to it.
 struct RailProbe: UIViewRepresentable {
     @Binding var rail: Bool
+
+    /// Whether the active window currently stands the navigation bar down its
+    /// right edge. Safe for seeding detail/full-width pages (`AgentPaneView`)
+    /// on frame 0 before `Probe` attaches; `Probe` still owns live updates.
+    @MainActor
+    static var windowHasRail: Bool {
+        guard let window = activeWindow else { return false }
+        let insets = window.safeAreaInsets
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ALMA_DEV_RAIL"] != nil {
+            return insets.right > 40
+        }
+        #endif
+        return insets.right > 40 && insets.left < 1
+    }
+
+    /// Conservative title width cap on a right-rail page before
+    /// `onGeometryChange` delivers the pane's exact width.
+    @MainActor
+    static var fallbackRailTitleRoom: CGFloat {
+        guard let window = activeWindow else { return 280 }
+        let usable = window.bounds.width - window.safeAreaInsets.right
+        guard usable > 0 else { return 280 }
+        return min(320, max(160, usable - 48))
+    }
+
+    @MainActor
+    private static var activeWindow: UIWindow? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        return windows.first(where: \.isKeyWindow) ?? windows.first
+    }
 
     func makeUIView(context: Context) -> Probe {
         let view = Probe()
