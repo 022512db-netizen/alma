@@ -494,6 +494,33 @@ describe('agy sessions', () => {
         expect(changes).toBe(3);
     });
 
+    it('keeps one look and one timer when a change calls panes back at once', async () => {
+        let looks = 0;
+        let inFlight = 0;
+        let most = 0;
+        let n = 0;
+        const s: AgySessions = new AgySessions(
+            // The hub redecorates the snapshot, which hands the agy panes back.
+            () => s.panes([{ id: 'p1' }]),
+            async () => {
+                looks++;
+                most = Math.max(most, ++inFlight);
+                await new Promise(r => setTimeout(r, 1));
+                inFlight--;
+                return look([['p1', `c${n++}`]]);
+            },
+            5,
+            () => []
+        );
+        s.panes([{ id: 'p1' }]);
+        await new Promise(r => setTimeout(r, 120));
+        s.panes([]);
+        expect(most).toBe(1);
+        // A chain that split on each change would have made thousands by now.
+        expect(looks).toBeLessThan(40);
+        expect(looks).toBeGreaterThan(3);
+    });
+
     it("falls back to the folder for a pane whose process wasn't found, and leaves a found one alone", async () => {
         const a = tmp();
         const other = '11111111-2222-3333-4444-555555555555';

@@ -261,6 +261,10 @@ export function agyLookFromLogs(panes: Map<string, AgyProcess[]>, roots: string[
     return out;
 }
 
+/** The agys found by the locks they hold, whatever their process is called, and when they were looked for. */
+const lockScan = { at: 0, pids: new Set<string>() };
+const LOCK_SCAN_MS = 60_000;
+
 /**
  * The running agy processes in herdr panes: pane → conversation. macOS and
  * Linux by the lock each holds; Windows by each one's log, given the
@@ -307,12 +311,19 @@ export async function agyConversations(processes?: () => Map<string, AgyProcess[
         }
         return out;
     }
-    // Whoever holds a lock is an agy, whatever its process is called.
-    const locks = presenceLocks(agyDataDirs());
-    const lsof = locks.length ? await stdout('lsof', ['-Fpn', '--', ...locks]) : '';
-    const held = parseLsofPresence(lsof);
-    for (const pid of held.keys()) pids.add(pid);
+    // Whoever holds a lock is an agy, whatever its process is called. Asking
+    // lsof who holds every lock makes it go through every process on the
+    // Mac, and dead agys leave their locks behind: that is done once a
+    // minute, and each look in between asks only of the agys known.
+    const now = Date.now();
+    if (now - lockScan.at > LOCK_SCAN_MS) {
+        lockScan.at = now;
+        const locks = presenceLocks(agyDataDirs());
+        lockScan.pids = new Set(locks.length ? parseLsofPresence(await stdout('lsof', ['-Fpn', '--', ...locks])).keys() : []);
+    }
+    for (const pid of lockScan.pids) pids.add(pid);
     if (pids.size === 0) return out;
+    const held = parseLsofPresence(await stdout('lsof', ['-a', '-p', [...pids].join(','), '-d', '0-999', '-Fpn']));
     const panes = parseAgyPs(await stdout('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', [...pids].join(',')]));
     for (const [pid, pane] of panes) {
         out.panes.add(pane);
@@ -515,22 +526,41 @@ export class AgySessions {
         if (!this.timer && !this.running) void this.tick();
     }
 
+    /**
+     * One look, then the next one timed. Only ever one look in flight and
+     * one timer: `changed` redecorates the snapshot, which calls `panes`
+     * back at once, and with `running` already cleared there that started a
+     * second chain each time a pane moved, until dozens of ps and lsof ran
+     * at once and a Mac's load went past 400 (Discord: wf2311).
+     */
     private async tick(): Promise<void> {
+        if (this.running) return;
+        if (this.timer) clearTimeout(this.timer);
         this.timer = null;
         if (this.wanted.length === 0) return;
         this.running = true;
-        let next: Map<string, AgyFound>;
         try {
-            next = this.resolve(await this.look());
-        } catch {
-            next = this.map;
+            let next: Map<string, AgyFound>;
+            try {
+                next = this.resolve(await this.look());
+            } catch {
+                next = this.map;
+            }
+            // The panes went while looking: panes([]) has cleared the map already.
+            if (this.wanted.length === 0) return;
+            const same = next.size === this.map.size && [...next].every(([k, v]) => this.map.get(k)?.id === v.id && this.map.get(k)?.sure === v.sure);
+            this.map = next;
+            if (!same) {
+                try {
+                    this.changed();
+                } catch (err) {
+                    console.warn(`[herdr] agy sessions: ${err}`);
+                }
+            }
         } finally {
             this.running = false;
         }
-        const same = next.size === this.map.size && [...next].every(([k, v]) => this.map.get(k)?.id === v.id && this.map.get(k)?.sure === v.sure);
-        this.map = next;
-        if (!same) this.changed();
-        if (this.wanted.length) {
+        if (this.wanted.length && !this.timer) {
             this.timer = setTimeout(() => void this.tick(), this.everyMs);
             this.timer.unref?.();
         }
