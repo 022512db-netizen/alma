@@ -66,6 +66,9 @@ type Service struct {
 	Wake func(ctx context.Context) error
 	// Idle reports a lazy Node child not asked for yet.
 	Idle func() bool
+	// Start (G45) is set when Go owns the bot's lifecycle and Node makes no
+	// WeixinBridge: the login's 'start' is this, and no op reaches Node.
+	Start func()
 
 	mu         sync.Mutex
 	inProgress bool
@@ -369,6 +372,11 @@ func (s *Service) wait(gen int) {
 		failures = 0
 		if status == "confirmed" {
 			log.Printf("[WeixinBridge] Login confirmed, starting bot")
+			if s.Start != nil && s.Bot != nil {
+				s.Start()
+				s.Bot.Adopt()
+				return
+			}
 			if !s.up() && s.Wake != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				err := s.Wake(ctx)
@@ -395,7 +403,7 @@ func (s *Service) wait(gen int) {
 func (s *Service) qrcode(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	o := jsonx.NewObject()
 	var loggedIn bool
-	if s.Bot != nil && s.Idle != nil && s.Idle() && s.Wake != nil {
+	if s.Bot != nil && (s.Start != nil || s.Idle != nil && s.Idle() && s.Wake != nil) {
 		// The bot is Go's and Node idle: Node's 'prepare' would only make
 		// its bridge object, which 'start' makes (after the wake) anyway.
 		loggedIn = s.Bot.Prepare()
@@ -451,6 +459,8 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	o.Set("ok", true)
 	var hadBot bool
 	switch {
+	case s.Start != nil && s.Bot != nil:
+		hadBot = s.Bot.Logout() // G45: Node has no bridge
 	case s.up():
 		ans, err := s.op(r.Context(), "logout")
 		if err != nil {

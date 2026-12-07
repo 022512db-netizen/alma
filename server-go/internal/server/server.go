@@ -1590,7 +1590,19 @@ func New(cfg Config) *Server {
 				_, err := s.Settings.Mutate(ctx, fn)
 				return err
 			},
+			// G45: the bot's lifecycle too; Node makes no WeixinBridge.
+			Owned: weixinOwned(r),
 		})
+		if s.WeixinBrain.Owned() {
+			// G45: restartSettingsDependents' WeChat line.
+			prev := s.Settings.AfterWrite
+			s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+				if prev != nil {
+					prev(previous, current)
+				}
+				s.WeixinBrain.SettingsWritten(previous, current)
+			}
+		}
 	}
 	wx := &weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}
 	if s.WeixinBrain != nil && s.WeixinBrain.BotInGo() {
@@ -1598,6 +1610,9 @@ func New(cfg Config) *Server {
 		// Kill switch ALMA_NODE_GEN_LAZY_WEIXINQR=1.
 		wx.Idle = func() bool { return s.idleFor("WEIXINQR") }
 		wx.Wake = s.needWait("weixin start")
+		if s.WeixinBrain.Owned() {
+			wx.Start = s.WeixinBrain.LoginStart // G45: no Node
+		}
 	}
 	wx.Register(r)
 	ptcstats.Register(r)
@@ -2192,6 +2207,13 @@ func (s *Server) Run(ctx context.Context) error {
 		go func() { // G39: the boot's initializeTelegramBot
 			if s.goReady(ctx) == nil {
 				s.TelegramBrain.Boot()
+			}
+		}()
+	}
+	if s.weixinBotGo() {
+		go func() { // G45: the boot's initializeWeixinBot
+			if s.goReady(ctx) == nil {
+				s.WeixinBrain.Boot()
 			}
 		}()
 	}

@@ -3617,6 +3617,12 @@ const GO_WEIXIN_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_WEIXIN_URL) || ''
 delete process.env.ALMA_GO_WEIXIN_URL;
 goWeixinBrain.use(GO_WEIXIN_URL, GO_BRIDGE_SECRET, !!GO_WEIXIN_URL && process.env.ALMA_GO_WEIXIN_BRAIN === '1');
 delete process.env.ALMA_GO_WEIXIN_BRAIN;
+// go-bridge(weixin bot, G45): the WeChat bot's lifecycle runs in Go too
+// (server-go/internal/weixinbridge/owned.go): this process makes no
+// WeixinBridge; Go's calls it cannot serve itself reach a headless one.
+const GO_WEIXIN_OWNED = process.env.ALMA_GO_WEIXIN_OWNED === '1';
+delete process.env.ALMA_GO_WEIXIN_OWNED;
+const goWeixinOwned = () => GO_WEIXIN_OWNED && process.env.ALMA_GO_WEIXIN_BOT === '1' && goWeixinBrain.enabled();
 // go-bridge(crystal): the Go server owns 结晶 — its routes and the turn-end
 // extractor — when it says so (server-go/PLAN.md "B21"). The turn end is
 // then handed to it, and it asks back here for the thread's user turns, the
@@ -20152,6 +20158,16 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         // end go-bridge(feishu brain)
         // go-bridge(weixin brain): the Go WeChat brain's calls into its bot here.
+        if (goWeixinOwned()) {
+            // G45: Go's own bot ("go-weixin") has no bridge here; a headless
+            // WeixinBridge (never started) answers what it asks.
+            let headlessWeixin: WeixinBridge | undefined;
+            goWeixinBrain.setFallback(id => {
+                if (id !== 'go-weixin') return undefined;
+                const weixin = parseStoredSettings(databaseService.getSettings()).weixin;
+                return (headlessWeixin ??= new WeixinBridge({ enabled: true, defaultModel: weixin?.defaultModel }, this.port));
+            });
+        }
         this.app.post('/__alma_go/weixin-rt', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
@@ -41566,6 +41582,7 @@ ${result.logs}
 
     // ── WeChat (微信) Bot ─────────────────────────────
     private initializeWeixinBot(): void {
+        if (goWeixinOwned()) return; // G45: Go's (weixinbridge/owned.go)
         try {
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;
@@ -41589,6 +41606,7 @@ ${result.logs}
     }
 
     async restartWeixinBot(): Promise<void> {
+        if (goWeixinOwned()) return; // G45: Go restarts it
         if (this.weixinBridge) {
             await this.weixinBridge.stop();
             this.weixinBridge = null;

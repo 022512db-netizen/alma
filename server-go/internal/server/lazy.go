@@ -148,7 +148,7 @@ func (s *Server) lazyWire() {
 			s.activityFollowWrite(previous, current) // G23
 		}
 		s.herdrSkillsWritten(previous, current) // herdr P1
-		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo()); r != "" {
+		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo()); r != "" {
 			s.need("settings " + r)
 		}
 	}
@@ -252,7 +252,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if s.selfUpdating() {
 		return "self-update"
 	}
-	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo()); r != "" {
+	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo(), s.weixinBotGo()); r != "" {
 		return r
 	}
 	// initializeActivityRecorder upgrades a stored config in place (G24:
@@ -331,8 +331,9 @@ func activeSwarm(dir string, now time.Time) bool {
 // the team host, the activity recorder's auto-start.
 // feishuGo (G21a): the Feishu / Lark bots run in Go, so an enabled one
 // needs no Node. relayGo (G37c): the relay settings, LAN direct and the
-// phone pushes are Go's, so a paired relay needs no Node either.
-func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, telegramGo bool) string {
+// phone pushes are Go's, so a paired relay needs no Node either. weixinGo
+// (G45): the WeChat bot is Go's.
+func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, telegramGo, weixinGo bool) string {
 	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
 	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
 	for _, k := range []string{"telegram", "discord"} {
@@ -347,8 +348,8 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, t
 		}
 	}
 	for _, k := range []string{"feishu", "lark", "weixin"} {
-		if feishuGo && k != "weixin" {
-			continue
+		if feishuGo && k != "weixin" || weixinGo && k == "weixin" {
+			continue // G21a / G45: the bot is Go's
 		}
 		if on(sec(k), "enabled") {
 			return k

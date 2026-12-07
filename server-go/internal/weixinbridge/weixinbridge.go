@@ -79,6 +79,9 @@ type Config struct {
 	// settings.Service.Mutate (set-model).
 	PluginsEmpty   func() bool
 	MutateSettings func(ctx context.Context, fn func(*jsonx.Object) error) error
+	// Owned (G45, owned.go): the bot's lifecycle is Go's too; Node makes
+	// no WeixinBridge.
+	Owned bool
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -93,6 +96,8 @@ type Service struct {
 	nodeBridge bool
 	pending    map[string]*pendingReply
 	reqSeq     int
+
+	life sync.Mutex // owned: one start / stop at a time (owned.go)
 }
 
 func New(cfg Config) *Service {
@@ -124,41 +129,9 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	id := str(body.Val("id"))
 	switch op := str(body.Val("op")); op {
 	case "start":
-		// Node runs one WeixinBridge: a bot registered under another id is
-		// one a Node child that went away never stopped. It would keep its
-		// socket, and the replies of the turns it started would go to a
-		// handler that no longer exists; the new bot takes those turns over.
-		b := newBot(s, id)
-		s.mu.Lock()
-		var olds []*Bot
-		for oid, o := range s.bots {
-			olds = append(olds, o)
-			delete(s.bots, oid)
-		}
-		s.bots[id] = b
-		s.mu.Unlock()
-		for _, o := range olds {
-			b.adopt(o)
-			o.stop()
-		}
-		b.start()
-		if s.cfg.BotInGo {
-			// WeixinBridge.start: the bot, and its poll when logged in.
-			if t := s.ensureTransport(); t.UserLoggedIn() {
-				t.Start()
-			}
-		}
+		s.startBot(id)
 	case "stop":
-		s.mu.Lock()
-		b := s.bots[id]
-		delete(s.bots, id)
-		s.mu.Unlock()
-		if b != nil {
-			b.stop()
-		}
-		if s.cfg.BotInGo {
-			s.dropTransport()
-		}
+		s.stopBot(id)
 	case "message":
 		b := s.bot(id)
 		if b == nil {
@@ -194,6 +167,49 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
+// startBot is the brain's 'start' (ensureGoBrain): the bot under id, and
+// (BotInGo) the transport, polling when logged in.
+func (s *Service) startBot(id string) {
+	// One WeixinBridge runs: a bot registered under another id is one a
+	// Node child that went away never stopped. It would keep its socket,
+	// and the replies of the turns it started would go to a handler that no
+	// longer exists; the new bot takes those turns over.
+	b := newBot(s, id)
+	s.mu.Lock()
+	var olds []*Bot
+	for oid, o := range s.bots {
+		olds = append(olds, o)
+		delete(s.bots, oid)
+	}
+	s.bots[id] = b
+	s.mu.Unlock()
+	for _, o := range olds {
+		b.adopt(o)
+		o.stop()
+	}
+	b.start()
+	if s.cfg.BotInGo {
+		// WeixinBridge.start: the bot, and its poll when logged in.
+		if t := s.ensureTransport(); t.UserLoggedIn() {
+			t.Start()
+		}
+	}
+}
+
+// stopBot is the brain's 'stop': the bot under id, and the transport.
+func (s *Service) stopBot(id string) {
+	s.mu.Lock()
+	b := s.bots[id]
+	delete(s.bots, id)
+	s.mu.Unlock()
+	if b != nil {
+		b.stop()
+	}
+	if s.cfg.BotInGo {
+		s.dropTransport()
+	}
 }
 
 // Close stops every bot (server shutdown).

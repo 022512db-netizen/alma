@@ -22205,3 +22205,30 @@ fields at once, weixin a primitive, a models column that is not an array
 of strings), a plugin provider, ALMA_NODE_WX_THREADS=1 /
 ALMA_NODE_WX_MODEL=1, or the channel kept in Node
 (ALMA_NODE_CHANNEL_WEIXIN=1, ALMA_NODE_GEN_OWNER / _REGISTRY): Node's call.
+
+## G45: the WeChat bot's lifecycle in Go
+
+Until now Node made the WeixinBridge (initializeWeixinBot at boot,
+restartWeixinBot on a settings write, the QR login's 'start') and only then
+handed the bot to Go's brain, so an enabled WeChat woke Node at boot
+(nodeServiceReason "weixin"). Now Go owns it (weixinbridge/owned.go):
+
+- Boot: after goReady, settings.weixin.enabled starts the bot under the
+  brain id "go-weixin" (the ServeNode 'start', now startBot).
+- SettingsWritten (Settings.AfterWrite, chained): a truthy weixin section
+  that changed restarts it (Close, then initialize), as Node's
+  channelSettingsChanged('weixin').
+- The QR login (internal/weixin, Service.Start): qrcode prepares the Go bot,
+  the confirmed scan runs LoginStart + Adopt, logout is the bot's; no op
+  reaches Node, up or not.
+- nodeServiceReason skips "weixin" (weixinGo), so WeChat alone no longer
+  starts Node.
+- Node (ALMA_GO_WEIXIN_OWNED=1): initializeWeixinBot / restartWeixinBot do
+  nothing; goWeixinBrain.setFallback gives "go-weixin" a headless
+  WeixinBridge (never started) for what Go still asks of Node (a plugin
+  provider's /model, values Go does not read as Node does), Node waking for
+  it through nodeAddr.
+
+Kill switch: ALMA_NODE_WX_BOT=1 (the lifecycle back in Node, the transport
+Go's); ALMA_NODE_WEIXIN=1 and the channel switches keep everything in Node
+as before.

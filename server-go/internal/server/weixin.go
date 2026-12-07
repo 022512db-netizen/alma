@@ -21,7 +21,7 @@ import (
 func weixinChildEnv(env []string, r *router.Registry, port int) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, weixinbridge.EnvURL+"=") && !strings.HasPrefix(kv, weixinbridge.EnvBrain+"=") && !strings.HasPrefix(kv, weixinbridge.EnvBot+"=") {
+		if !strings.HasPrefix(kv, weixinbridge.EnvURL+"=") && !strings.HasPrefix(kv, weixinbridge.EnvBrain+"=") && !strings.HasPrefix(kv, weixinbridge.EnvBot+"=") && !strings.HasPrefix(kv, weixinbridge.EnvOwned+"=") {
 			out = append(out, kv)
 		}
 	}
@@ -29,6 +29,9 @@ func weixinChildEnv(env []string, r *router.Registry, port int) []string {
 		out = append(out, weixinbridge.EnvURL+"=http://127.0.0.1:"+strconv.Itoa(port), weixinbridge.EnvBrain+"=1")
 		if weixinBotInGo(r) {
 			out = append(out, weixinbridge.EnvBot+"=1")
+		}
+		if weixinOwned(r) {
+			out = append(out, weixinbridge.EnvOwned+"=1")
 		}
 	}
 	return out
@@ -40,6 +43,15 @@ func weixinChildEnv(env []string, r *router.Registry, port int) []string {
 func weixinBotInGo(r *router.Registry) bool {
 	return r.Enabled(weixin.Group) && weixinbridge.Enabled() && !cronops.NodeChannel("WEIXIN")
 }
+
+// weixinOwned (G45): the bot's lifecycle is Go's too (weixinbridge
+// owned.go): Node makes no WeixinBridge, unless ALMA_NODE_WX_BOT=1.
+func weixinOwned(r *router.Registry) bool {
+	return weixinBotInGo(r) && weixinbridge.OwnedEnabled()
+}
+
+// weixinBotGo is whether Go owns the WeChat bot outright (G45).
+func (s *Server) weixinBotGo() bool { return s.WeixinBrain != nil && s.WeixinBrain.Owned() }
 
 // chatSendWeixin is chatsend.Service.Weixin: the Go WeixinBot's send, or
 // Node's while it holds the bot.

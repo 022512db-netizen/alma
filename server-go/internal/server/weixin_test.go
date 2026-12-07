@@ -12,11 +12,19 @@ func TestWeixinChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_CHANNEL_WEIXIN", "")
 	t.Setenv("ALMA_NODE_GEN_OWNER", "")
 	t.Setenv("ALMA_NODE_GEN_REGISTRY", "")
-	env := []string{"A=1", "ALMA_GO_WEIXIN_URL=http://stale", "ALMA_GO_WEIXIN_BRAIN=1", "ALMA_GO_WEIXIN_BOT=1"}
-	// G13b: the brain and the WeixinBot transport are Go's.
-	if got := weixinChildEnv(env, router.New(""), 23001); !reflect.DeepEqual(got, []string{"A=1", "ALMA_GO_WEIXIN_URL=http://127.0.0.1:23001", "ALMA_GO_WEIXIN_BRAIN=1", "ALMA_GO_WEIXIN_BOT=1"}) {
+	t.Setenv("ALMA_NODE_WX_BOT", "")
+	env := []string{"A=1", "ALMA_GO_WEIXIN_URL=http://stale", "ALMA_GO_WEIXIN_BRAIN=1", "ALMA_GO_WEIXIN_BOT=1", "ALMA_GO_WEIXIN_OWNED=1"}
+	// G13b: the brain and the WeixinBot transport are Go's; G45: the
+	// bot's lifecycle too.
+	if got := weixinChildEnv(env, router.New(""), 23001); !reflect.DeepEqual(got, []string{"A=1", "ALMA_GO_WEIXIN_URL=http://127.0.0.1:23001", "ALMA_GO_WEIXIN_BRAIN=1", "ALMA_GO_WEIXIN_BOT=1", "ALMA_GO_WEIXIN_OWNED=1"}) {
 		t.Fatalf("on: %v", got)
 	}
+	// G45's kill switch: the lifecycle is Node's, the transport Go's.
+	t.Setenv("ALMA_NODE_WX_BOT", "1")
+	if got := weixinChildEnv(env, router.New(""), 23001); !reflect.DeepEqual(got, []string{"A=1", "ALMA_GO_WEIXIN_URL=http://127.0.0.1:23001", "ALMA_GO_WEIXIN_BRAIN=1", "ALMA_GO_WEIXIN_BOT=1"}) {
+		t.Fatalf("Node's lifecycle: %v", got)
+	}
+	t.Setenv("ALMA_NODE_WX_BOT", "")
 	if got := weixinChildEnv(env, router.New("-weixin"), 23001); !reflect.DeepEqual(got, []string{"A=1"}) {
 		t.Fatalf("off: %v", got)
 	}
