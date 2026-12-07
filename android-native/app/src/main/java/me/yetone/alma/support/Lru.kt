@@ -11,6 +11,8 @@ class Lru<K : Any, V : Any>(private val max: Int) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
     }
 
+    fun get(key: K): V? = synchronized(map) { map[key] }
+
     fun getOrPut(key: K, make: () -> V): V {
         synchronized(map) { map[key]?.let { return it } }
         val v = make()

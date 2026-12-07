@@ -902,9 +902,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             const quality = rtcConnected ? JPEG_RTC_QUALITY : Math.min(JPEG_QUALITY, tier.quality);
             let frame: IabFrame;
             if (windowId !== undefined && !locked && !ownScreen) {
-                const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: maxWidth, quality }, { signal: session.signal });
-                const buf = await fs.readFile(r.path);
-                frame = { data: buf.toString('base64'), width: r.width, height: r.height };
+                const r = await computerUseManager.shotWindow(
+                    { out: tmpPath, window_id: windowId, max_width: maxWidth, quality, inline: true },
+                    { signal: session.signal }
+                );
+                const data = r.data ?? (await fs.readFile(r.path)).toString('base64');
+                frame = { data, width: r.width, height: r.height };
                 noteWindow(r.window);
                 // A window's shot never has the cursor in it.
                 noteShotCursor(true);
@@ -918,11 +921,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (ownScreen.honorsCursor) noteShotCursor(true);
             } else {
                 const r = await computerUseManager.shotDisplay(
-                    { out: tmpPath, max_width: maxWidth, quality, display_id: displayId, shows_cursor: cursorPlan().shotCursor },
+                    { out: tmpPath, max_width: maxWidth, quality, display_id: displayId, shows_cursor: cursorPlan().shotCursor, inline: true },
                     { signal: session.signal }
                 );
-                const buf = await fs.readFile(r.path);
-                frame = { data: buf.toString('base64'), width: r.width, height: r.height };
+                const data = r.data ?? (await fs.readFile(r.path)).toString('base64');
+                frame = { data, width: r.width, height: r.height };
                 // An older helper (or the lock screen's capture) never says: the cursor is in.
                 noteShotCursor(typeof r.shows_cursor === 'boolean');
             }

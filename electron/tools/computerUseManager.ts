@@ -221,6 +221,8 @@ export interface ShotWindowResult {
     path: string;
     width: number;
     height: number;
+    /** Base64 JPEG returned in memory when requested with `inline: true` (absent on older helpers). */
+    data?: string;
     window: { x: number; y: number; width: number; height: number; app: string; title: string; bundleId?: string; displayId: number };
 }
 
@@ -542,7 +544,7 @@ class ComputerUseManager {
 
     /** One window alone as a JPEG, and where it sits now (remote control of a single window). */
     async shotWindow(
-        args: { out: string; window_id: number; max_width?: number; quality?: number },
+        args: { out: string; window_id: number; max_width?: number; quality?: number; inline?: boolean },
         opts: { signal?: AbortSignal } = {}
     ): Promise<ShotWindowResult> {
         return this.call('shot_window', args, SHOT_TIMEOUT_MS, opts.signal) as Promise<ShotWindowResult>;
@@ -605,13 +607,16 @@ class ComputerUseManager {
             shows_cursor?: boolean;
             /** One WindowServer copy of the display instead of a ScreenCaptureKit stream per picture (no cursor); for the Activity Recorder. */
             one_shot?: boolean;
+            /** Return base64 JPEG in `data` without writing `out` to disk (falls back to `out` on older helpers). */
+            inline?: boolean;
         },
         opts: { signal?: AbortSignal } = {}
-    ): Promise<{ path: string; width: number; height: number; cursor?: { x: number; y: number }; shows_cursor?: boolean }> {
+    ): Promise<{ path: string; width: number; height: number; data?: string; cursor?: { x: number; y: number }; shows_cursor?: boolean }> {
         return this.call('shot_display', args, SHOT_TIMEOUT_MS, opts.signal) as Promise<{
             path: string;
             width: number;
             height: number;
+            data?: string;
             cursor?: { x: number; y: number };
             /** Whether the picture has the Mac's cursor in it; absent from a helper that cannot leave it out. */
             shows_cursor?: boolean;

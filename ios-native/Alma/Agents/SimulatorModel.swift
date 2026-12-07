@@ -75,7 +75,7 @@ final class SimulatorLiveModel {
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
     @ObservationIgnored private var decoding = false
-    @ObservationIgnored private var pendingFrame: Data?
+    @ObservationIgnored private var pendingFrame: String?
     @ObservationIgnored private var framesThisSecond = 0
     @ObservationIgnored private var fpsTimer: Task<Void, Never>?
     @ObservationIgnored private var lastMoveAt: TimeInterval = 0
@@ -178,8 +178,8 @@ final class SimulatorLiveModel {
                 screenSize = CGSize(width: w, height: h)
             }
         case "frame":
-            guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
-            enqueue(data)
+            guard let b64 = json["data"]?.string, !b64.isEmpty else { return }
+            enqueue(b64)
         case "rtc_offer":
             guard let sdp = json["sdp"]?.string, let rtc else { return }
             rtc.accept(offer: sdp, iceServers: json["iceServers"], relayOnly: DevFlags.rtcRelayOnly)
@@ -252,18 +252,18 @@ final class SimulatorLiveModel {
 
     // MARK: - Frames
 
-    private func enqueue(_ data: Data) {
-        pendingFrame = data
+    private func enqueue(_ base64: String) {
+        pendingFrame = base64
         guard !decoding else { return }
         decoding = true
         Task { await drainFrames() }
     }
 
     private func drainFrames() async {
-        while let data = pendingFrame {
+        while let b64 = pendingFrame {
             pendingFrame = nil
             let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                guard let img = UIImage(data: data) else { return nil }
+                guard let data = Data(base64Encoded: b64), let img = UIImage(data: data) else { return nil }
                 return img.preparingForDisplay() ?? img
             }.value
             if let image {

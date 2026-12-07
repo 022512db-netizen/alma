@@ -74,7 +74,7 @@ final class BrowserLiveModel {
     @ObservationIgnored private var decoding = false
     @ObservationIgnored private var pendingFrame: PendingFrame?
     private struct PendingFrame {
-        let data: Data
+        let base64: String
         let size: CGSize
         let scrolled: Int?
         let sy: CGFloat?
@@ -228,13 +228,13 @@ final class BrowserLiveModel {
         case "frame":
             // Taken in: the next one can come (ack=1; an older computer ignores it).
             if connectedFor?.hasPrefix("/ws/chrome") == true, let seq = json["seq"]?.double, seq > 0 { sendOnSocket(["type": "frame_ack", "seq": .number(seq)]) }
-            guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
+            guard let b64 = json["data"]?.string, !b64.isEmpty else { return }
             let size = CGSize(width: json["width"]?.double ?? 0, height: json["height"]?.double ?? 0)
             if !bound {
                 bound = true
                 requestRTC()
             }
-            enqueue(PendingFrame(data: data, size: size, scrolled: json["scrolled"]?.double.map { Int($0) }, sy: json["sy"]?.double.map { CGFloat($0) }))
+            enqueue(PendingFrame(base64: b64, size: size, scrolled: json["scrolled"]?.double.map { Int($0) }, sy: json["sy"]?.double.map { CGFloat($0) }))
         case "scrolled":
             if let id = json["id"]?.double { pageScroll.scrolled(Int(id)) }
         case "extent":
@@ -343,9 +343,9 @@ final class BrowserLiveModel {
     private func drainFrames() async {
         while let f = pendingFrame {
             pendingFrame = nil
-            let data = f.data
+            let b64 = f.base64
             let decoded = await Task.detached(priority: .userInitiated) { () -> (UIImage, (top: UIColor, bottom: UIColor)?)? in
-                guard let img = UIImage(data: data) else { return nil }
+                guard let data = Data(base64Encoded: b64), let img = UIImage(data: data) else { return nil }
                 let ready = img.preparingForDisplay() ?? img
                 return (ready, FrameEdges.of(ready))
             }.value

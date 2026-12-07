@@ -854,6 +854,11 @@ private struct AgentChatView: View {
         private var lastPaneID: String = ""
         private var cached: Result?
 
+        func cachedCites(items: [HerdrChatItem], paneID: String) -> [String: Cite]? {
+            guard let cached, lastSending.isEmpty, paneID == lastPaneID, items == lastItems else { return nil }
+            return cached.cites
+        }
+
         func compute(
             items: [HerdrChatItem],
             sending: [HerdrChatItem],
@@ -2043,7 +2048,10 @@ private struct AgentChatView: View {
     private func refind(queryChanged: Bool) {
         guard finding else { return }
         let prev = currentFind
-        findHits = AgentFind.hits(findQuery, in: model.items, cites: HerdrQuote.cites(in: Array(model.items), paneID: model.paneID), cache: findCache)
+        let items = Array(model.items)
+        let cites = derivedCache.cachedCites(items: items, paneID: model.paneID)
+            ?? HerdrQuote.cites(in: items, paneID: model.paneID)
+        findHits = AgentFind.hits(findQuery, in: model.items, cites: cites, cache: findCache)
         if !queryChanged, let prev {
             if let i = findHits.firstIndex(where: { $0.item == prev.item && $0.line == prev.line && $0.occ == prev.occ })
                 ?? findHits.lastIndex(where: { $0.item == prev.item }) {

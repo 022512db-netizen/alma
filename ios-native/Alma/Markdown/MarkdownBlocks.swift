@@ -292,45 +292,103 @@ enum MarkdownSplitter {
 /// hook there, so before parsing the edge punctuation steps outside the
 /// markers, which makes the run flank legally. Code spans are left alone.
 enum CJKStrong {
-    nonisolated(unsafe) private static let run = /\*\*([^\n*`]+?)\*\*/
-
+    /// Single-pass UTF-8 byte scanner equivalent to `/\*\*([^\n*`]+?)\*\*/` over
+    /// even backtick segments. Scans raw ASCII bytes (`0x60`, `0x2A`, `0x0A` never
+    /// occur inside multi-byte UTF-8 sequences) to bypass per-character ICU grapheme
+    /// segmentation, and returns `text` untouched with zero allocations when no
+    /// flanking punctuation needs adjustment.
     static func rescue(_ text: String) -> String {
-        guard text.contains("**") else { return text }
-        // Even segments are outside code spans.
-        return text.split(separator: "`", omittingEmptySubsequences: false).enumerated()
-            .map { $0.offset.isMultiple(of: 2) ? fix(String($0.element)) : String($0.element) }
-            .joined(separator: "`")
+        let utf8 = text.utf8
+        guard utf8.count >= 5 else { return text }
+        let end = utf8.endIndex
+        var out: String?
+        var emitCursor = utf8.startIndex
+        var inCode = false
+        var segStart = utf8.startIndex
+        var i = utf8.startIndex
+
+        while i < end {
+            let b = utf8[i]
+            if b == 0x60 { // '`'
+                inCode.toggle()
+                i = utf8.index(after: i)
+                if !inCode { segStart = i }
+                continue
+            }
+            if !inCode && b == 0x2A { // '*'
+                let n1 = utf8.index(after: i)
+                if n1 < end && utf8[n1] == 0x2A {
+                    let openStart = i
+                    let innerStart = utf8.index(after: n1)
+                    var j = innerStart
+                    var closed = false
+                    while j < end {
+                        let bj = utf8[j]
+                        if bj == 0x0A || bj == 0x60 { // '\n' or '`'
+                            i = j
+                            break
+                        }
+                        if bj == 0x2A { // '*'
+                            let j1 = utf8.index(after: j)
+                            if j > innerStart && j1 < end && utf8[j1] == 0x2A {
+                                closed = true
+                                let closeEnd = utf8.index(after: j1)
+                                var inner = text[innerStart..<j]
+                                if let f = inner.first, let l = inner.last, !f.isWhitespace, !l.isWhitespace {
+                                    let before: Character? = openStart > segStart ? text[text.index(before: openStart)] : nil
+                                    let after: Character? = (closeEnd < end && utf8[closeEnd] != 0x60) ? text[closeEnd] : nil
+                                    var lead = Substring("")
+                                    var trail = Substring("")
+                                    if isPunct(inner.last), isLetter(after) {
+                                        let cut = inner.lastIndex(where: { !isPunct($0) }).map { inner.index(after: $0) } ?? inner.startIndex
+                                        trail = inner[cut...]
+                                        inner = inner[..<cut]
+                                    }
+                                    if isPunct(inner.first), isLetter(before) {
+                                        let cut = inner.firstIndex(where: { !isPunct($0) }) ?? inner.endIndex
+                                        lead = inner[..<cut]
+                                        inner = inner[cut...]
+                                    }
+                                    if (!lead.isEmpty || !trail.isEmpty), !inner.isEmpty,
+                                       inner.first?.isWhitespace == false, inner.last?.isWhitespace == false {
+                                        if out == nil {
+                                            var buf = ""
+                                            buf.reserveCapacity(utf8.count)
+                                            out = buf
+                                        }
+                                        out!.append(contentsOf: text[emitCursor..<openStart])
+                                        out!.append(contentsOf: lead)
+                                        out!.append("**")
+                                        out!.append(contentsOf: inner)
+                                        out!.append("**")
+                                        out!.append(contentsOf: trail)
+                                        emitCursor = closeEnd
+                                    }
+                                }
+                                i = closeEnd
+                            } else if j == innerStart {
+                                i = n1
+                            } else {
+                                i = j1
+                            }
+                            break
+                        }
+                        j = utf8.index(after: j)
+                    }
+                    if !closed && j >= end { break }
+                    continue
+                }
+            }
+            i = utf8.index(after: i)
+        }
+
+        guard var result = out else { return text }
+        result.append(contentsOf: text[emitCursor...])
+        return result
     }
 
     private static func isPunct(_ c: Character?) -> Bool { c.map { $0.isPunctuation || $0.isSymbol } ?? false }
     private static func isLetter(_ c: Character?) -> Bool { c.map { !$0.isWhitespace && !isPunct($0) } ?? false }
-
-    private static func fix(_ s: String) -> String {
-        guard s.contains("**") else { return s }
-        var out = ""
-        var cursor = s.startIndex
-        for m in s.matches(of: run) {
-            var inner = Substring(m.output.1)
-            guard let f = inner.first, let l = inner.last, !f.isWhitespace, !l.isWhitespace else { continue }
-            let before = m.range.lowerBound > s.startIndex ? s[s.index(before: m.range.lowerBound)] : nil
-            let after = m.range.upperBound < s.endIndex ? s[m.range.upperBound] : nil
-            var lead = Substring(""), trail = Substring("")
-            if isPunct(inner.last), isLetter(after) {
-                let cut = inner.lastIndex(where: { !isPunct($0) }).map { inner.index(after: $0) } ?? inner.startIndex
-                trail = inner[cut...]; inner = inner[..<cut]
-            }
-            if isPunct(inner.first), isLetter(before) {
-                let cut = inner.firstIndex(where: { !isPunct($0) }) ?? inner.endIndex
-                lead = inner[..<cut]; inner = inner[cut...]
-            }
-            guard !lead.isEmpty || !trail.isEmpty, !inner.isEmpty, inner.first?.isWhitespace == false, inner.last?.isWhitespace == false else { continue }
-            out += s[cursor..<m.range.lowerBound]
-            out += lead + "**" + inner + "**" + trail
-            cursor = m.range.upperBound
-        }
-        out += s[cursor...]
-        return out
-    }
 }
 
 /// Parsed markdown, kept between renders. A long conversation realizes

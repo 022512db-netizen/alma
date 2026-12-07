@@ -97,7 +97,7 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                     const item = getPipItem(itemId);
                     const bundle = item?.targetBundle;
                     const pid = item?.targetPid;
-                    let shot: { width: number; height: number; cursor?: { x: number; y: number } } | null = null;
+                    let shot: { width: number; height: number; data?: string; cursor?: { x: number; y: number } } | null = null;
                     if (bundle || typeof pid === 'number') {
                         try {
                             shot = await computerUseManager.shot({
@@ -118,6 +118,7 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                             out: outPath,
                             max_width: COMPUTER_MAX_WIDTH,
                             quality: COMPUTER_QUALITY,
+                            inline: true,
                             ...(typeof displayId === 'number' ? { display_id: displayId } : {}),
                         });
                     }
@@ -128,7 +129,7 @@ export function ensureComputerPump(itemId: string, displayId?: number): void {
                     // The agent's pointer is drawn INSIDE this panel rather than
                     // on the user's desktop — see ActionCursor.swift.
                     pump.cursor = shot.cursor;
-                    pump.latest = (await fs.promises.readFile(outPath)).toString('base64');
+                    pump.latest = shot.data ?? (await fs.promises.readFile(outPath)).toString('base64');
                     pump.failures = 0;
                 } catch (err) {
                     // A capture can fail transiently (screen locked, permission

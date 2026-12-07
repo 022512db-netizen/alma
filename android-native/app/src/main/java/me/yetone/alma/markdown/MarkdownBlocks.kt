@@ -388,12 +388,88 @@ object MarkdownSplitter {
  * Code spans are left alone.
  */
 object CJKStrong {
-    private val run = Regex("""\*\*([^\n*`]+?)\*\*""")
-
+    /** Single-pass scanner equivalent to regex `\*\*([^\n*`]+?)\*\*` over even
+     *  backtick segments; returns `text` untouched with zero allocations when
+     *  no flanking punctuation needs adjustment. */
     fun rescue(text: String): String {
-        if (!text.contains("**")) return text
-        // Even segments are outside code spans.
-        return text.split("`").mapIndexed { i, s -> if (i % 2 == 0) fix(s) else s }.joinToString("`")
+        val len = text.length
+        if (len < 5 || text.indexOf("**") < 0) return text
+        var out: StringBuilder? = null
+        var emitCursor = 0
+        var inCode = false
+        var segStart = 0
+        var i = 0
+        while (i < len) {
+            val ch = text[i]
+            if (ch == '`') {
+                inCode = !inCode
+                i += 1
+                if (!inCode) segStart = i
+                continue
+            }
+            if (!inCode && ch == '*' && i + 1 < len && text[i + 1] == '*') {
+                val openStart = i
+                val innerStart = i + 2
+                var j = innerStart
+                var closed = false
+                while (j < len) {
+                    val cj = text[j]
+                    if (cj == '\n' || cj == '`') {
+                        i = j
+                        break
+                    }
+                    if (cj == '*') {
+                        if (j > innerStart && j + 1 < len && text[j + 1] == '*') {
+                            closed = true
+                            val closeEnd = j + 2
+                            val f = text[innerStart]
+                            val l = text[j - 1]
+                            if (!f.isWhitespace() && !l.isWhitespace()) {
+                                val before = if (openStart > segStart) text[openStart - 1] else null
+                                val after = if (closeEnd < len && text[closeEnd] != '`') text[closeEnd] else null
+                                var inStart = innerStart
+                                var inEnd = j
+                                if (isPunct(text[inEnd - 1]) && isLetter(after)) {
+                                    var cut = inEnd
+                                    while (cut > inStart && isPunct(text[cut - 1])) cut -= 1
+                                    inEnd = cut
+                                }
+                                if (inStart < inEnd && isPunct(text[inStart]) && isLetter(before)) {
+                                    var cut = inStart
+                                    while (cut < inEnd && isPunct(text[cut])) cut += 1
+                                    inStart = cut
+                                }
+                                if ((inStart > innerStart || inEnd < j) && inStart < inEnd &&
+                                    !text[inStart].isWhitespace() && !text[inEnd - 1].isWhitespace()
+                                ) {
+                                    val sb = out ?: StringBuilder(len).also { out = it }
+                                    sb.append(text, emitCursor, openStart)
+                                    if (inStart > innerStart) sb.append(text, innerStart, inStart)
+                                    sb.append("**")
+                                    sb.append(text, inStart, inEnd)
+                                    sb.append("**")
+                                    if (inEnd < j) sb.append(text, inEnd, j)
+                                    emitCursor = closeEnd
+                                }
+                            }
+                            i = closeEnd
+                        } else if (j == innerStart) {
+                            i = openStart + 1
+                        } else {
+                            i = j + 1
+                        }
+                        break
+                    }
+                    j += 1
+                }
+                if (!closed && j >= len) break
+                continue
+            }
+            i += 1
+        }
+        val sb = out ?: return text
+        sb.append(text, emitCursor, len)
+        return sb.toString()
     }
 
     private fun isPunct(c: Char?): Boolean {
@@ -408,38 +484,6 @@ object CJKStrong {
     }
 
     private fun isLetter(c: Char?): Boolean = c != null && !c.isWhitespace() && !isPunct(c)
-
-    private fun fix(s: String): String {
-        if (!s.contains("**")) return s
-        val out = StringBuilder()
-        var cursor = 0
-        for (m in run.findAll(s)) {
-            var inner = m.groupValues[1]
-            val f = inner.firstOrNull()
-            val l = inner.lastOrNull()
-            if (f == null || l == null || f.isWhitespace() || l.isWhitespace()) continue
-            val before = if (m.range.first > 0) s[m.range.first - 1] else null
-            val after = if (m.range.last + 1 < s.length) s[m.range.last + 1] else null
-            var lead = ""
-            var trail = ""
-            if (isPunct(inner.lastOrNull()) && isLetter(after)) {
-                val idx = inner.indexOfLast { !isPunct(it) }
-                val cut = if (idx >= 0) idx + 1 else 0
-                trail = inner.substring(cut); inner = inner.substring(0, cut)
-            }
-            if (isPunct(inner.firstOrNull()) && isLetter(before)) {
-                val idx = inner.indexOfFirst { !isPunct(it) }
-                val cut = if (idx >= 0) idx else inner.length
-                lead = inner.substring(0, cut); inner = inner.substring(cut)
-            }
-            if ((lead.isEmpty() && trail.isEmpty()) || inner.isEmpty() || inner.first().isWhitespace() || inner.last().isWhitespace()) continue
-            out.append(s, cursor, m.range.first)
-            out.append(lead).append("**").append(inner).append("**").append(trail)
-            cursor = m.range.last + 1
-        }
-        out.append(s.substring(cursor))
-        return out.toString()
-    }
 }
 
 /** Parses shared by every row that shows the same text (see support/Lru.kt). */
@@ -450,6 +494,8 @@ private object MdCache {
 
     fun blocks(text: String) = split.getOrPut(text) { MarkdownSplitter.split(text) }
     fun doc(text: String) = docs.getOrPut(text) { MarkdownParse.parse(text) }
+    fun peekHighlighted(text: String, language: String, dark: Boolean) =
+        code.get(Triple(text, language, dark))
     fun highlighted(text: String, language: String, dark: Boolean) =
         code.getOrPut(Triple(text, language, dark)) { Highlighter.attributed(expandTabs(text), language, dark) }
 }
@@ -1085,8 +1131,26 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean) {
         Text(expandTabs(code), fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
     } else {
         val dark = LocalDark.current
-        val s = remember(code, language, dark) { MdCache.highlighted(code, language, dark) }
-        Text(s, fit, style = IosFont.code, softWrap = false)
+        val cached = remember(code, language, dark) { MdCache.peekHighlighted(code, language, dark) }
+        if (cached != null) {
+            Text(cached, fit, style = IosFont.code, softWrap = false)
+        } else if (code.length <= 256) {
+            val s = remember(code, language, dark) { MdCache.highlighted(code, language, dark) }
+            Text(s, fit, style = IosFont.code, softWrap = false)
+        } else {
+            val asyncStyled by androidx.compose.runtime.produceState<androidx.compose.ui.text.AnnotatedString?>(null, code, language, dark) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    MdCache.highlighted(code, language, dark)
+                }
+            }
+            val s = asyncStyled
+            if (s != null) {
+                Text(s, fit, style = IosFont.code, softWrap = false)
+            } else {
+                val plain = remember(code) { expandTabs(code) }
+                Text(plain, fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false)
+            }
+        }
     }
 }
 

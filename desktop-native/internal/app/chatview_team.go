@@ -44,6 +44,9 @@ var (
 // when the messages change, never per frame.
 type cvTeamRow struct {
 	id, slot          string
+	slotKey           string
+	rowKey            string
+	dayKey            string
 	head              bool
 	day               string
 	time              string
@@ -58,6 +61,27 @@ type cvTeamRow struct {
 	repliedQuote      bool
 	msg               *api.CVTeamMessage
 	streamingEligible bool
+}
+
+func (r *cvTeamRow) cachedSlotKey() string {
+	if r.slotKey == "" {
+		r.slotKey = "tm-slot-" + r.id
+	}
+	return r.slotKey
+}
+
+func (r *cvTeamRow) cachedRowKey() string {
+	if r.rowKey == "" {
+		r.rowKey = "row-" + r.id
+	}
+	return r.rowKey
+}
+
+func (r *cvTeamRow) cachedDayKey() string {
+	if r.dayKey == "" {
+		r.dayKey = "day-" + r.id
+	}
+	return r.dayKey
 }
 
 // cvTeamHit is a search hit, its snippet split around the match.
@@ -180,15 +204,21 @@ type cvTeamState struct {
 	cull cvTeamCull
 }
 
+const cvTeamCullMargin float32 = 200
+
 type cvTeamCull struct {
 	w             float32
 	dark          bool
 	x2gen         int
 	first         string
 	on            bool
+	fast          bool // true when every row has a valid cached height (collapse offscreen runs into spacers)
 	rowsY, lo, hi float32
 	sel           ui.Rect
 	hasSel        bool
+	heights       []float32
+	ids           []string
+	textLens      []int
 }
 
 var cvTeamStates = map[*App]*cvTeamState{}
@@ -1513,15 +1543,59 @@ func (a *App) cvTeamMessages(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 				if st.loadErr != "" {
 					ui.Text(c, st.loadErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Padding(19.5, 0).Wrap()
 				}
-				for i := range st.rows {
-					r := &st.rows[i]
-					slot := ui.Column(c.Key("tm-slot-" + r.id)).Shrink(0)
-					if cvTeamCullStub(st, r, slot) {
-						continue
+				if st.cull.fast {
+					// Collapse contiguous offscreen rows into single spacer boxes
+					// instead of emitting O(N) keyed slot columns & closures per frame.
+					var spacer float32
+					spacerIdx := 0
+					flushSpacer := func() {
+						if spacer > 0 {
+							ui.Box(c.Key(spacerIdx)).Height(spacer).Shrink(0)
+							spacer = 0
+							spacerIdx++
+						}
 					}
-					slot.Children(func() {
-						a.cvTeamRow(c, p, st, r)
-					})
+					y := float32(6.5) // matches col top padding
+					cu := &st.cull
+					for i := range st.rows {
+						r := &st.rows[i]
+						h := cu.heights[i]
+						vis := r.streamingEligible || st.flash == r.slot ||
+							(y+h >= cu.lo && y <= cu.hi) ||
+							(cu.hasSel && cu.rowsY+y < cu.sel.Y+cu.sel.H && cu.sel.Y < cu.rowsY+y+h)
+						if !vis {
+							spacer += h
+							y += h
+							continue
+						}
+						flushSpacer()
+						slot := ui.Column(c.Key(r.cachedSlotKey())).Shrink(0)
+						if b := slot.LayoutBounds(); b.H > 0 {
+							cu.heights[i] = b.H
+						}
+						slot.Children(func() {
+							a.cvTeamRow(c, p, st, r)
+						})
+						y += h
+					}
+					flushSpacer()
+				} else {
+					cu := &st.cull
+					for i := range st.rows {
+						r := &st.rows[i]
+						slot := ui.Column(c.Key(r.cachedSlotKey())).Shrink(0)
+						if b := slot.LayoutBounds(); b.H > 0 && i < len(cu.heights) {
+							cu.heights[i] = b.H
+							cu.ids[i] = r.id
+							cu.textLens[i] = len(r.text)
+						}
+						if cvTeamCullStub(st, r, slot) {
+							continue
+						}
+						slot.Children(func() {
+							a.cvTeamRow(c, p, st, r)
+						})
+					}
 				}
 				if pending {
 					ui.Row(c).Margin(9.75, 0, 0, 0).Padding(3.25, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
@@ -1541,14 +1615,56 @@ func cvTeamCullBegin(c *ui.Context, p *theme.Palette, st *cvTeamState, rows ui.E
 	cu := &st.cull
 	rb := rows.LayoutBounds()
 	view := st.scroll.Bounds(c)
+	n := len(st.rows)
 	same := rb.W == cu.w && p.Dark == cu.dark && st.x2gen == cu.x2gen && first == cu.first
-	cu.on = same && rb.W > 0 && view.H > 0 && !st.scroll.Scrolling() && st.highlight == ""
+	if !same {
+		cu.heights = cu.heights[:0]
+		cu.ids = cu.ids[:0]
+		cu.textLens = cu.textLens[:0]
+	}
+	if cap(cu.heights) < n {
+		cu.heights = append(make([]float32, 0, n), cu.heights...)
+		cu.ids = append(make([]string, 0, n), cu.ids...)
+		cu.textLens = append(make([]int, 0, n), cu.textLens...)
+	}
+	oldLen := len(cu.heights)
+	if oldLen < n {
+		cu.heights = cu.heights[:n]
+		cu.ids = cu.ids[:n]
+		cu.textLens = cu.textLens[:n]
+		for i := oldLen; i < n; i++ {
+			cu.heights[i] = 0
+			cu.ids[i] = ""
+			cu.textLens[i] = -1
+		}
+	} else if oldLen > n {
+		cu.heights = cu.heights[:n]
+		cu.ids = cu.ids[:n]
+		cu.textLens = cu.textLens[:n]
+	}
 	cu.w, cu.dark, cu.x2gen, cu.first = rb.W, p.Dark, st.x2gen, first
+	cu.on = same && rb.W > 0 && view.H > 0 && st.highlight == ""
+	cu.fast = false
 	if !cu.on {
 		return
 	}
+	allMeasured := st.loadErr == "" && n > 0
+	if allMeasured {
+		for i := range st.rows {
+			r := &st.rows[i]
+			if cu.heights[i] <= 0 || cu.ids[i] != r.id || cu.textLens[i] != len(r.text) {
+				cu.heights[i] = 0
+				allMeasured = false
+			}
+		}
+	}
+	cu.fast = allMeasured
+	if !cu.fast && st.scroll.Scrolling() {
+		cu.on = false
+		return
+	}
 	top := min(st.scroll.Y, st.scroll.MaxY)
-	m := max(view.H, hdcCullMargin)
+	m := cvTeamCullMargin
 	cu.rowsY, cu.lo, cu.hi = rb.Y, top-m, top+view.H+m
 	ts, ok := c.TextSelection()
 	cu.sel, cu.hasSel = ts.Rect, ok
@@ -1607,13 +1723,13 @@ func (st *cvTeamState) almaSilenced() bool {
 func (a *App) cvTeamRow(c *ui.Context, p *theme.Palette, st *cvTeamState, r *cvTeamRow) {
 	T := i18n.T
 	if r.day != "" {
-		ui.Row(c.Key("day-"+r.id)).Padding(13, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key(r.cachedDayKey())).Padding(13, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Height(1).Grow(1).Background(p.Border.Alpha(0.6))
 			ui.Text(c, r.day).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground)
 			ui.Box(c).Height(1).Grow(1).Background(p.Border.Alpha(0.6))
 		})
 	}
-	row := ui.Row(c.Key("row-"+r.id)).Margin(0, -9.75).Padding(1.625, 9.75).Gap(9.75).Radius(8.125).AlignItems(ui.Start)
+	row := ui.Row(c.Key(r.cachedRowKey())).Margin(0, -9.75).Padding(1.625, 9.75).Gap(9.75).Radius(8.125).AlignItems(ui.Start)
 	if r.head {
 		row.Margin(9.75, -9.75, 0, -9.75).Padding(3.25, 9.75)
 	}
@@ -1650,8 +1766,10 @@ func (a *App) cvTeamRow(c *ui.Context, p *theme.Palette, st *cvTeamState, r *cvT
 			case r.head:
 				a.teamAvatar(c, &st.ts, r.name, r.avatar, 28)
 			default:
-				ui.Text(c, r.time).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).TextAlign(ui.End).
-					Padding(1.625, 0, 0, 0).Opacity(showOp).MaxLines(1)
+				if showOp > 0 {
+					ui.Text(c, r.time).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).TextAlign(ui.End).
+						Padding(1.625, 0, 0, 0).Opacity(showOp).MaxLines(1)
+				}
 			}
 		})
 		body := ui.Column(c.Key(st.sel.keyOf(r))).Grow(1).Shrink(1).MinWidth(0).Selectable()

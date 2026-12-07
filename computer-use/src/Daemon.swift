@@ -1216,10 +1216,13 @@ final class Daemon {
             let showsCursor = req.args.bool("shows_cursor") ?? true
             // The recorder's pictures: one WindowServer copy, no SCStream.
             let oneShot = req.args.bool("one_shot") ?? false
+            // Inline JPEG skips atomic temp-file write/fsync + Node readFile on live streams.
+            let inline = req.args.bool("inline") ?? false
             let result = try runAsync {
-                try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality, showsCursor: showsCursor, oneShot: oneShot)
+                try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality, showsCursor: showsCursor, oneShot: oneShot, inline: inline)
             }
             var reply: [String: Any] = ["path": result.path, "width": result.width, "height": result.height]
+            if let jpegData = result.jpegData { reply["data"] = jpegData.base64EncodedString() }
             // Said only when honoured, so the server knows this helper can
             // leave the cursor out (an older one never says).
             if let shown = result.showsCursor { reply["shows_cursor"] = shown }
@@ -1409,13 +1412,16 @@ final class Daemon {
             guard let w = RemoteWindows.find(wid) else {
                 throw CUError.internalError("window_closed: the window is no longer on screen")
             }
-            let r = try RemoteWindows.capture(wid, outputPath: out, maxWidth: req.args.int("max_width"), quality: req.args.double("quality") ?? 0.6)
-            return [
+            let inline = req.args.bool("inline") ?? false
+            let r = try RemoteWindows.capture(wid, outputPath: out, maxWidth: req.args.int("max_width"), quality: req.args.double("quality") ?? 0.6, inline: inline)
+            var outMap: [String: Any] = [
                 "path": r.path, "width": r.width, "height": r.height,
                 "window": ["x": w.bounds.minX, "y": w.bounds.minY, "width": w.bounds.width, "height": w.bounds.height,
                            "app": w.app, "title": w.title, "bundleId": w.bundleId as Any?,
                            "displayId": Int(RemoteWindows.displayID(for: w.bounds))] as [String: Any?],
             ]
+            if let jpegData = r.jpegData { outMap["data"] = jpegData.base64EncodedString() }
+            return outMap
 
         case "focus_window":
             let wid = CGWindowID(try requireInt(req, "window_id"))

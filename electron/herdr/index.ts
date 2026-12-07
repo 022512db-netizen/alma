@@ -89,7 +89,6 @@ import {
     findClaudeSubagent,
     settleBackgroundSubagents,
     findClaudeTranscript,
-    claudeProcessConfigDirs,
     claudeProcessConfigDirsAsync,
     findCodexTranscript,
     findPiTranscript,
@@ -1007,7 +1006,12 @@ export class HerdrService {
      */
     private claudeConfigDirsNow(): string[] {
         if (!this.claudeDirsCache) {
-            this.claudeDirsCache = { at: Date.now(), dirs: claudeConfigDirs(os.homedir(), claudeProcessConfigDirs()) };
+            // Serve default config dirs immediately and warm process-level dirs off-loop.
+            this.claudeDirsCache = { at: Date.now(), dirs: claudeConfigDirs(os.homedir(), []) };
+            void claudeProcessConfigDirsAsync().then(
+                dirs => (this.claudeDirsCache = { at: Date.now(), dirs: claudeConfigDirs(os.homedir(), dirs) }),
+                () => {}
+            );
         } else if (Date.now() - this.claudeDirsCache.at > 30_000) {
             this.claudeDirsCache.at = Date.now(); // one refresh at a time
             void claudeProcessConfigDirsAsync().then(

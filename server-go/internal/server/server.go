@@ -2021,6 +2021,23 @@ func (s *Server) Run(ctx context.Context) error {
 			s.Caps.Prewarm(ctx)
 		}
 	}()
+	if startup.InGo() && os.Getenv("ALMA_NO_BG_FTS_INDEX") != "1" {
+		go func() {
+			if s.goReady(ctx) != nil {
+				return
+			}
+			// Yield briefly after listen so first paint and immediate UI reads
+			// never contend with one-time FTS5 map/trigram backfills.
+			timer := time.NewTimer(2 * time.Second)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			startup.RunDeferredFTSIndexes(ctx, s.DB())
+		}()
+	}
 	if s.Registry.Enabled(refs.Group) {
 		go s.Refs.RunScratchClock(ctx, s.goReady, 0)
 	}

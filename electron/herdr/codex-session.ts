@@ -1084,7 +1084,16 @@ let sharedProcs: { at: number; list: CodexProcess[]; refreshing: boolean } | nul
 export function codexProcessesNow(): CodexProcess[] {
     if (process.platform !== 'darwin') return codexProcesses();
     if (!sharedProcs) {
-        sharedProcs = { at: Date.now(), list: codexProcesses(), refreshing: false };
+        // Avoid blocking the Node event loop with sync pgrep/lsof/ps on cold miss.
+        const initial = { at: Date.now(), list: [] as CodexProcess[], refreshing: true };
+        sharedProcs = initial;
+        codexProcessesAsync().then(
+            list => (sharedProcs = { at: Date.now(), list, refreshing: false }),
+            () => {
+                initial.at = Date.now();
+                initial.refreshing = false;
+            }
+        );
     } else if (Date.now() - sharedProcs.at > PROCESS_TTL_MS && !sharedProcs.refreshing) {
         const s = sharedProcs;
         s.refreshing = true;

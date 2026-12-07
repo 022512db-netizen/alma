@@ -463,7 +463,7 @@ final class ScreenLiveModel: Identifiable {
     /// once it is back.
     @ObservationIgnored private var windowsPending = false
     @ObservationIgnored private var decoding = false
-    @ObservationIgnored private var pendingFrame: Data?
+    @ObservationIgnored private var pendingFrame: String?
     @ObservationIgnored private var pendingSeq: Int?
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
     @ObservationIgnored private var lastFrameAt: Date?
@@ -1626,10 +1626,10 @@ final class ScreenLiveModel: Identifiable {
             if bound { syncMacChrome() }
             if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }
         case "frame":
-            guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
+            guard let b64 = json["data"]?.string, !b64.isEmpty else { return }
             if !bound { bound = true; requestRTC() }
             if unlockAtComputer { unlockAtComputer = false; typeToUnlock = false }
-            enqueue(data, seq: json["seq"]?.double.map { Int($0) })
+            enqueue(b64, seq: json["seq"]?.double.map { Int($0) })
         case "viewport":
             if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
                 displaySize = CGSize(width: w, height: h)
@@ -2170,8 +2170,8 @@ final class ScreenLiveModel: Identifiable {
 
     // MARK: - Frames
 
-    private func enqueue(_ data: Data, seq: Int? = nil) {
-        pendingFrame = data
+    private func enqueue(_ base64: String, seq: Int? = nil) {
+        pendingFrame = base64
         pendingSeq = seq
         guard !decoding else { return }
         decoding = true
@@ -2179,11 +2179,11 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func drainFrames() async {
-        while let data = pendingFrame {
+        while let b64 = pendingFrame {
             pendingFrame = nil
             let seq = pendingSeq
             let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                guard let img = UIImage(data: data) else { return nil }
+                guard let data = Data(base64Encoded: b64), let img = UIImage(data: data) else { return nil }
                 return img.preparingForDisplay() ?? img
             }.value
             if let image {

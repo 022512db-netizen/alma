@@ -1356,7 +1356,8 @@ private fun AgentTranscript(
     fun refind(queryChanged: Boolean) {
         if (!find.open) return
         val prev = find.current
-        val hits = AgentFind.hits(find.query, model.items, HerdrQuote.cites(model.items, model.paneID), find.cache)
+        val findCites = if (model.sending.isEmpty()) cites else HerdrQuote.cites(model.items, model.paneID)
+        val hits = AgentFind.hits(find.query, model.items, findCites, find.cache)
         find.hits = hits
         if (!queryChanged && prev != null) {
             val i = hits.indexOfFirst { it.item == prev.item && it.line == prev.line && it.occ == prev.occ }.takeIf { it >= 0 }

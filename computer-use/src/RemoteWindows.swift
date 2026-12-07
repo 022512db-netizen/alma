@@ -125,15 +125,14 @@ enum RemoteWindows {
     // MARK: - Capture
 
     /// The window alone (occluding windows left out), as a JPEG file.
-    static func capture(_ id: CGWindowID, outputPath: String, maxWidth: Int?, quality: Double) throws -> Capture.Result {
+    static func capture(_ id: CGWindowID, outputPath: String, maxWidth: Int?, quality: Double, inline: Bool = false) throws -> Capture.Result {
         guard let image = windowImage(id, best: true) else {
             // Still listed but no pixels: Screen Recording, not a closed window.
             if find(id) != nil { throw CUError.internalError("The window could not be captured (is Screen Recording allowed?)") }
             throw CUError.internalError("window_closed: the window is no longer on screen")
         }
         let scaled = maxWidth.map { scale(image, maxWidth: $0) } ?? image
-        try Capture.writeJPEG(scaled, to: outputPath, quality: quality)
-        return Capture.Result(path: outputPath, width: scaled.width, height: scaled.height)
+        return try Capture.finishJPEG(scaled, outputPath: outputPath, quality: quality, inline: inline)
     }
 
     private static func windowImage(_ id: CGWindowID, best: Bool) -> CGImage? {

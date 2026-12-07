@@ -3,7 +3,9 @@ import CoreGraphics
 import CoreMedia
 import CoreVideo
 import Foundation
+import ImageIO
 import ScreenCaptureKit
+import UniformTypeIdentifiers
 
 /// Screenshots via ScreenCaptureKit.
 ///
@@ -149,6 +151,8 @@ enum Capture {
         /// Whether the Mac's cursor is drawn in the picture, when the
         /// capture decided it (nil: as it always was).
         var showsCursor: Bool? = nil
+        /// In-memory JPEG bytes when `inline: true` skips disk write/read.
+        var jpegData: Data? = nil
     }
 
     /// Synchronous one-shot capture via `CGWindowListCreateImage`. Returns
@@ -265,38 +269,37 @@ enum Capture {
     /// Mac, that cost WindowServer ~100 ms of CPU a picture against ~28 ms
     /// for the one-shot copy, and a user saw WindowServer at 60–300% with
     /// the recorder's stream churn in its log. The copy has no cursor in it.
-    static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool = true, oneShot: Bool = false) async throws -> Result {
+    static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool = true, oneShot: Bool = false, inline: Bool = false) async throws -> Result {
         // Without Screen Recording the one-shot copy is the wallpaper alone,
         // not an error; ScreenCaptureKit below says what is missing.
         if oneShot, CGPreflightScreenCaptureAccess(),
-           let r = try? captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+           let r = try? captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
         {
-            return Result(path: r.path, width: r.width, height: r.height, showsCursor: false)
+            return Result(path: r.path, width: r.width, height: r.height, showsCursor: false, jpegData: r.jpegData)
         }
         // A locked Mac lists no displays to ScreenCaptureKit; the legacy
         // display capture still sees the lock screen, so the phone keeps
         // a picture to unlock from.
         if LockScreen.isLocked {
-            return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+            return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
         }
         do {
-            return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, showsCursor: showsCursor)
+            return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, showsCursor: showsCursor, inline: inline)
         } catch {
             // The session can lock between the check and the capture.
             if LockScreen.isLocked {
-                return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality)
+                return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
             }
             throw error
         }
     }
 
-    private static func captureLegacy(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) throws -> Result {
+    private static func captureLegacy(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, inline: Bool = false) throws -> Result {
         let image = try LockScreen.captureDisplay(displayID: displayID, maxWidth: maxWidth)
-        try writeJPEG(image, to: outputPath, quality: quality)
-        return Result(path: outputPath, width: image.width, height: image.height)
+        return try finishJPEG(image, outputPath: outputPath, quality: quality, inline: inline)
     }
 
-    private static func captureDisplaySCK(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool) async throws -> Result {
+    private static func captureDisplaySCK(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool, inline: Bool = false) async throws -> Result {
         let display = try await ShareableContentCache.shared.display(id: displayID)
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
@@ -319,8 +322,7 @@ enum Capture {
             if let liveImg = await LiveDisplayStream.shared.grab(
                 display: display, width: targetW, height: targetH, showsCursor: showsCursor
             ) {
-                try writeJPEG(liveImg, to: outputPath, quality: quality)
-                return Result(path: outputPath, width: liveImg.width, height: liveImg.height, showsCursor: showsCursor)
+                return try finishJPEG(liveImg, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
             }
         }
         config.width = targetW
@@ -343,8 +345,7 @@ enum Capture {
             throw error
         }
 
-        try writeJPEG(image, to: outputPath, quality: quality)
-        return Result(path: outputPath, width: image.width, height: image.height, showsCursor: showsCursor)
+        return try finishJPEG(image, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
     }
 
 /// Persistent single-display `SCStream` frame grabber for continuous remote
@@ -568,17 +569,35 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
         throw CUError.internalError("SCScreenshotManager requires macOS 14+. Please update macOS.")
     }
 
-    static func writeJPEG(_ image: CGImage, to path: String, quality: Double = 0.85) throws {
-        let url = URL(fileURLWithPath: path)
-        // Ensure the parent directory exists.
+    /// Encodes a CGImage directly to JPEG bytes via ImageIO (thread-safe, avoids
+    /// NSBitmapImageRep's AppKit pixel copy).
+    static func encodeJPEGData(_ image: CGImage, quality: Double = 0.85) throws -> Data {
+        let clamped = max(0.1, min(1.0, quality))
+        let buf = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(buf as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw CUError.internalError("Failed to create JPEG destination.")
+        }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: clamped] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            throw CUError.internalError("Failed to encode JPEG.")
+        }
+        return buf as Data
+    }
+
+    static func finishJPEG(_ image: CGImage, outputPath: String, quality: Double = 0.85, showsCursor: Bool? = nil, inline: Bool = false) throws -> Result {
+        let data = try encodeJPEGData(image, quality: quality)
+        if inline && ProcessInfo.processInfo.environment["ALMA_CU_NO_INLINE_SHOT"] != "1" {
+            return Result(path: outputPath, width: image.width, height: image.height, showsCursor: showsCursor, jpegData: data)
+        }
+        let url = URL(fileURLWithPath: outputPath)
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        let bitmap = NSBitmapImageRep(cgImage: image)
-        let clamped = max(0.1, min(1.0, quality))
-        guard let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: clamped]) else {
-            throw CUError.internalError("Failed to encode JPEG.")
-        }
         try data.write(to: url, options: .atomic)
+        return Result(path: outputPath, width: image.width, height: image.height, showsCursor: showsCursor)
+    }
+
+    static func writeJPEG(_ image: CGImage, to path: String, quality: Double = 0.85) throws {
+        _ = try finishJPEG(image, outputPath: path, quality: quality, inline: false)
     }
 }

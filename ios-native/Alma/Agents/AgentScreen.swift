@@ -7,7 +7,7 @@ import SwiftUI
 /// Turns terminal output with SGR escapes into styled text. Other escape
 /// sequences (cursor moves, OSC titles) are dropped.
 enum ANSIText {
-    private struct Style: Equatable {
+    private struct Style: Hashable {
         var fg: Color?
         var bg: Color?
         var bold = false
@@ -25,98 +25,222 @@ enum ANSIText {
     /// foreground and background (the Terminal colour scheme in Settings);
     /// without one they follow the app's own theme.
     static func parse(_ input: String, kern: ((Character) -> CGFloat)? = nil, scheme: TerminalScheme? = nil) -> AttributedString {
-        var out = AttributedString()
+        let utf8 = input.utf8
+        guard !utf8.isEmpty else { return AttributedString() }
+        let hasEscOrCR = utf8.withContiguousStorageIfAvailable { buf -> Bool in
+            for b in buf where b == 0x1B || b == 0x0D { return true }
+            return false
+        } ?? (utf8.contains(0x1B) || utf8.contains(0x0D))
+        if !hasEscOrCR {
+            return kern.map { cellAligned(input, kern: $0) } ?? AttributedString(input)
+        }
+
+        let defaultFg = scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary
+        let defaultBg = scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background
+        let defaultDimFg = scheme.map { Color(uiColor: $0.foregroundColor).opacity(0.6) } ?? Theme.Text.secondary
+
+        // Pass 1: strip escapes into one contiguous String while recording
+        // styled Unicode-scalar ranges and deduplicated AttributeContainers.
+        // Avoids hundreds of AttributedString allocations & run-table merges
+        // (uses `unicodeScalars` rather than iOS 26-only `AttributedString.utf8`).
+        var stripped = ""
+        stripped.reserveCapacity(utf8.count)
+        struct StyledRun { let lo: Int; let hi: Int; let styleId: Int }
+        var runs: [StyledRun] = []
+        runs.reserveCapacity(64)
+        var styleAttrs: [AttributeContainer] = [AttributeContainer()]
+        var styleMap: [Style: Int] = [Style(): 0]
         var style = Style()
-        var run = ""
-        let scalars = Array(input.unicodeScalars)
-        var i = 0
+        var curStyleId = 0
+        var codes: [Int] = []
+        codes.reserveCapacity(8)
+
+        let end = utf8.endIndex
+        let markBytes = Array(TerminalCursor.markBody.utf8)
+        var runStart = utf8.startIndex
+        var i = utf8.startIndex
+        var scalarPos = 0
         /// Past the cursor's mark: the next character is the cursor's cell.
         var cursorNext = false
 
-        func flush() {
-            guard !run.isEmpty else { return }
-            var piece = kern.map { cellAligned(run, kern: $0) } ?? AttributedString(run)
+        @inline(__always) func syncStyleId() {
+            if let existing = styleMap[style] {
+                curStyleId = existing
+                return
+            }
+            var a = AttributeContainer()
             var fg = style.fg
             var bg = style.bg
             if style.inverse {
-                (fg, bg) = (bg ?? scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background,
-                            fg ?? scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary)
+                (fg, bg) = (bg ?? defaultBg, fg ?? defaultFg)
             }
             if style.cursor {
                 // A block in the text's colour, the character in the
                 // screen's, as a terminal draws it.
-                (fg, bg) = (scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background,
-                            scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary)
+                (fg, bg) = (defaultBg, defaultFg)
             }
-            if let fg { piece.foregroundColor = style.dim ? fg.opacity(0.6) : fg }
-            else if style.dim { piece.foregroundColor = scheme.map { Color(uiColor: $0.foregroundColor).opacity(0.6) } ?? Theme.Text.secondary }
-            if let bg { piece.backgroundColor = bg }
-            if style.bold { piece.inlinePresentationIntent = .stronglyEmphasized }
-            if style.italic { piece.inlinePresentationIntent = (piece.inlinePresentationIntent ?? []).union(.emphasized) }
-            if style.underline { piece.underlineStyle = .single }
-            out += piece
-            run = ""
+            if let fg { a.foregroundColor = style.dim ? fg.opacity(0.6) : fg }
+            else if style.dim { a.foregroundColor = defaultDimFg }
+            if let bg { a.backgroundColor = bg }
+            if style.bold { a.inlinePresentationIntent = .stronglyEmphasized }
+            if style.italic { a.inlinePresentationIntent = (a.inlinePresentationIntent ?? []).union(.emphasized) }
+            if style.underline { a.underlineStyle = .single }
+            let id = styleAttrs.count
+            styleAttrs.append(a)
+            styleMap[style] = id
+            curStyleId = id
         }
 
-        while i < scalars.count {
-            let c = scalars[i]
-            if c == "\u{1B}", i + 1 < scalars.count {
-                let next = scalars[i + 1]
-                if next == "[" {
-                    var j = i + 2
-                    var params = ""
-                    while j < scalars.count, !(0x40...0x7E).contains(scalars[j].value) {
-                        params.unicodeScalars.append(scalars[j])
-                        j += 1
+        func flushSlice(_ lo: String.UTF8View.Index, _ hi: String.UTF8View.Index) {
+            guard lo < hi else { return }
+            let slice = input[lo..<hi]
+            stripped.append(contentsOf: slice)
+            var sLen = 0
+            for b in utf8[lo..<hi] where (b & 0xC0) != 0x80 { sLen += 1 }
+            if curStyleId != 0 {
+                if let last = runs.last, last.styleId == curStyleId && last.hi == scalarPos {
+                    runs[runs.count - 1] = StyledRun(lo: last.lo, hi: scalarPos + sLen, styleId: curStyleId)
+                } else {
+                    runs.append(StyledRun(lo: scalarPos, hi: scalarPos + sLen, styleId: curStyleId))
+                }
+            }
+            scalarPos += sLen
+        }
+
+        while i < end {
+            let b = utf8[i]
+            if b == 0x1B {
+                let nextIdx = utf8.index(after: i)
+                if nextIdx < end {
+                    let next = utf8[nextIdx]
+                    if next == 0x5B { // '[' CSI
+                        var j = utf8.index(after: nextIdx)
+                        let paramStart = j
+                        while j < end && !(0x40...0x7E).contains(utf8[j]) {
+                            j = utf8.index(after: j)
+                        }
+                        flushSlice(runStart, i)
+                        if j < end && utf8[j] == 0x6D { // 'm' SGR
+                            parseSGRCodes(utf8[paramStart..<j], into: &codes)
+                            applyCodes(codes, to: &style, scheme: scheme)
+                            syncStyleId()
+                        }
+                        i = j < end ? utf8.index(after: j) : end
+                        runStart = i
+                        continue
                     }
-                    if j < scalars.count, scalars[j] == "m" {
-                        flush()
-                        apply(params, to: &style, scheme: scheme)
+                    if next == 0x5D { // ']' OSC
+                        flushSlice(runStart, i)
+                        var j = utf8.index(after: nextIdx)
+                        let bodyStart = j
+                        while j < end {
+                            let bj = utf8[j]
+                            if bj == 0x07 { break }
+                            if bj == 0x1B {
+                                let j1 = utf8.index(after: j)
+                                if j1 < end && utf8[j1] == 0x5C { break }
+                            }
+                            j = utf8.index(after: j)
+                        }
+                        if utf8[bodyStart..<j].elementsEqual(markBytes) {
+                            cursorNext = true
+                        }
+                        if j < end {
+                            let isBel = utf8[j] == 0x07
+                            j = utf8.index(after: j)
+                            if !isBel && j < end { j = utf8.index(after: j) }
+                        }
+                        i = j
+                        runStart = i
+                        continue
                     }
-                    i = j + 1
+                    flushSlice(runStart, i)
+                    i = utf8.index(after: nextIdx)
+                    runStart = i
                     continue
                 }
-                if next == "]" {
-                    // OSC: skip to BEL or ST.
-                    var j = i + 2
-                    while j < scalars.count, scalars[j] != "\u{07}", !(scalars[j] == "\u{1B}" && j + 1 < scalars.count && scalars[j + 1] == "\\") { j += 1 }
-                    if j - (i + 2) == TerminalCursor.markBody.unicodeScalars.count,
-                       String(String.UnicodeScalarView(scalars[(i + 2)..<j])) == TerminalCursor.markBody {
-                        cursorNext = true
-                    }
-                    i = j < scalars.count && scalars[j] == "\u{07}" ? j + 1 : j + 2
-                    continue
-                }
-                i += 2
+            }
+            if b == 0x0D { // '\r'
+                flushSlice(runStart, i)
+                i = utf8.index(after: i)
+                runStart = i
                 continue
             }
-            if c == "\r" { i += 1; continue }
-            if c == "\n" { cursorNext = false }
+            if b == 0x0A { cursorNext = false }
             if cursorNext {
                 // The cursor's cell: a run of its own (a wide or combined
                 // character takes all its scalars).
                 cursorNext = false
-                flush()
-                style.cursor = true
-                var cell = String(Character(c))
-                i += 1
-                while i < scalars.count, scalars[i] != "\u{1B}", scalars[i] != "\n" {
-                    var more = cell
-                    more.unicodeScalars.append(scalars[i])
-                    guard more.count == 1 else { break }
-                    cell = more
-                    i += 1
+                flushSlice(runStart, i)
+                let cellStart = i
+                let chEnd = input.index(after: i)
+                // Stop before an embedded ESC or LF if somehow combined.
+                var k = utf8.index(after: i)
+                while k < chEnd && utf8[k] != 0x1B && utf8[k] != 0x0A {
+                    k = utf8.index(after: k)
                 }
-                run = cell
-                flush()
+                let prevStyleId = curStyleId
+                style.cursor = true
+                syncStyleId()
+                flushSlice(cellStart, k)
                 style.cursor = false
+                curStyleId = prevStyleId
+                i = k
+                runStart = i
                 continue
             }
-            run.unicodeScalars.append(c)
-            i += 1
+            i = utf8.index(after: i)
         }
-        flush()
+        flushSlice(runStart, end)
+
+        // Pass 2: build one AttributedString and paint style runs in place.
+        var out = kern.map { cellAligned(stripped, kern: $0) } ?? AttributedString(stripped)
+        if !runs.isEmpty {
+            var curIdx = out.unicodeScalars.startIndex
+            var curScalar = 0
+            if kern != nil {
+                for r in runs {
+                    let sIdx = out.unicodeScalars.index(curIdx, offsetBy: r.lo - curScalar)
+                    let eIdx = out.unicodeScalars.index(sIdx, offsetBy: r.hi - r.lo)
+                    out[sIdx..<eIdx].mergeAttributes(styleAttrs[r.styleId], mergePolicy: .keepNew)
+                    curIdx = eIdx
+                    curScalar = r.hi
+                }
+            } else {
+                for r in runs {
+                    let sIdx = out.unicodeScalars.index(curIdx, offsetBy: r.lo - curScalar)
+                    let eIdx = out.unicodeScalars.index(sIdx, offsetBy: r.hi - r.lo)
+                    out[sIdx..<eIdx].setAttributes(styleAttrs[r.styleId])
+                    curIdx = eIdx
+                    curScalar = r.hi
+                }
+            }
+        }
         return out
+    }
+
+    private static func parseSGRCodes(_ slice: Substring.UTF8View, into codes: inout [Int]) {
+        codes.removeAll(keepingCapacity: true)
+        if slice.isEmpty {
+            codes.append(0)
+            return
+        }
+        var val = 0
+        var valid = true
+        for b in slice {
+            if b == 0x3B { // ';'
+                codes.append(valid ? val : 0)
+                val = 0
+                valid = true
+            } else if b >= 0x30 && b <= 0x39 {
+                if valid {
+                    val = val &* 10 &+ Int(b - 0x30)
+                }
+            } else {
+                valid = false
+            }
+        }
+        codes.append(valid ? val : 0)
     }
 
     /// The text without any escape sequences (direct scalar pass — avoids
@@ -156,25 +280,38 @@ enum ANSIText {
     /// A run split so each character that is wider or narrower in the font
     /// than its cells carries the kerning that makes up the difference.
     private static func cellAligned(_ run: String, kern: (Character) -> CGFloat) -> AttributedString {
-        var out = AttributedString()
-        var plain = ""
-        for ch in run {
-            let k = ch.isASCII ? 0 : kern(ch)
-            if abs(k) < 0.01 {
-                plain.append(ch)
-                continue
+        let utf8 = run.utf8
+        let allASCII = utf8.withContiguousStorageIfAvailable { buf -> Bool in
+            for b in buf where b >= 0x80 { return false }
+            return true
+        } ?? utf8.allSatisfy { $0 < 0x80 }
+        var out = AttributedString(run)
+        if allASCII { return out }
+        var i = run.startIndex
+        var curOut = out.unicodeScalars.startIndex
+        var curScalar = 0
+        var scalarOff = 0
+        while i < run.endIndex {
+            let next = run.index(after: i)
+            var sLen = 0
+            for b in utf8[i..<next] where (b & 0xC0) != 0x80 { sLen += 1 }
+            if utf8[i] >= 0x80 {
+                let k = kern(run[i])
+                if abs(k) >= 0.01 {
+                    let sIdx = out.unicodeScalars.index(curOut, offsetBy: scalarOff - curScalar)
+                    let eIdx = out.unicodeScalars.index(sIdx, offsetBy: sLen)
+                    out[sIdx..<eIdx].swiftUI.kern = k
+                    curOut = eIdx
+                    curScalar = scalarOff + sLen
+                }
             }
-            if !plain.isEmpty { out += AttributedString(plain); plain = "" }
-            var piece = AttributedString(String(ch))
-            piece.swiftUI.kern = k
-            out += piece
+            scalarOff += sLen
+            i = next
         }
-        if !plain.isEmpty { out += AttributedString(plain) }
         return out
     }
 
-    private static func apply(_ params: String, to s: inout Style, scheme: TerminalScheme?) {
-        let codes = params.isEmpty ? [0] : params.split(separator: ";", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
+    private static func applyCodes(_ codes: [Int], to s: inout Style, scheme: TerminalScheme?) {
         var k = 0
         while k < codes.count {
             let c = codes[k]

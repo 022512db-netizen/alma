@@ -1,6 +1,7 @@
 // Line-level diff for the Changes view. Common prefix/suffix are peeled
-// off first, then an LCS over what is left; very large middles fall back
-// to "all removed, all added" rather than a multi-second table.
+// off first, then Myers O((N+M)D) shortest-edit-script over what is left;
+// diffs exceeding MAX_EDIT_DISTANCE edits fall back to "all removed, all
+// added" so memory stays bounded on completely unrelated huge files.
 
 package me.yetone.alma.artifacts
 
@@ -36,12 +37,82 @@ object LineDiff {
     data class Counts(val added: Int, val removed: Int)
 
     fun counts(old: String, new: String): Counts {
-        var added = 0
-        var removed = 0
-        for (l in diff(old, new)) {
-            if (l.op == Op.Insert) added += 1 else if (l.op == Op.Delete) removed += 1
+        val a = lines(old)
+        val b = lines(new)
+        var pre = 0
+        while (pre < a.size && pre < b.size && a[pre] == b[pre]) pre += 1
+        var suf = 0
+        while (suf < a.size - pre && suf < b.size - pre && a[a.size - 1 - suf] == b[b.size - 1 - suf]) suf += 1
+        val ma = a.subList(pre, a.size - suf)
+        val mb = b.subList(pre, b.size - suf)
+        if (ma.isEmpty()) return Counts(mb.size, 0)
+        if (mb.isEmpty()) return Counts(0, ma.size)
+        val d = myersDistance(ma, mb)
+        if (d >= 0) {
+            val added = (d + mb.size - ma.size) / 2
+            return Counts(added, d - added)
         }
-        return Counts(added, removed)
+        return Counts(mb.size, ma.size)
+    }
+
+    private fun intern(a: List<String>, b: List<String>): Pair<IntArray, IntArray> {
+        val n = a.size
+        val m = b.size
+        val map = HashMap<String, Int>(n + (m ushr 2) + 16)
+        val idA = IntArray(n)
+        val idB = IntArray(m)
+        var nextId = 1
+        for (i in 0 until n) {
+            val s = a[i]
+            val existing = map[s]
+            if (existing != null) {
+                idA[i] = existing
+            } else {
+                map[s] = nextId
+                idA[i] = nextId
+                nextId += 1
+            }
+        }
+        for (i in 0 until m) {
+            val s = b[i]
+            val existing = map[s]
+            if (existing != null) {
+                idB[i] = existing
+            } else {
+                map[s] = nextId
+                idB[i] = nextId
+                nextId += 1
+            }
+        }
+        return idA to idB
+    }
+
+    private fun myersDistance(a: List<String>, b: List<String>): Int {
+        val n = a.size
+        val m = b.size
+        val (idA, idB) = intern(a, b)
+        val maxD = minOf(n + m, MAX_EDIT_DISTANCE)
+        val offset = maxD
+        val v = IntArray(2 * maxD + 1)
+        for (d in 0..maxD) {
+            var k = -d
+            while (k <= d) {
+                var x = if (k == -d || (k != d && v[offset + k - 1] < v[offset + k + 1])) {
+                    v[offset + k + 1]
+                } else {
+                    v[offset + k - 1] + 1
+                }
+                var y = x - k
+                while (x < n && y < m && idA[x] == idB[y]) {
+                    x += 1
+                    y += 1
+                }
+                v[offset + k] = x
+                if (x >= n && y >= m) return d
+                k += 2
+            }
+        }
+        return -1
     }
 
     fun diff(old: String, new: String): List<Line> {
@@ -77,36 +148,105 @@ object LineDiff {
         return out
     }
 
+    /** Bounds Myers edit-distance search so worst-case trace memory stays <= ~16 MB
+     *  even on unrelated 50k-line files, while diffs with <= 2,048 edited lines run
+     *  in O((N+M)D) instead of O(N*M). */
+    private const val MAX_EDIT_DISTANCE = 2048
+
     private fun middle(a: List<String>, b: List<String>): List<Pair<Op, String>> {
         if (a.isEmpty()) return b.map { Op.Insert to it }
         if (b.isEmpty()) return a.map { Op.Delete to it }
         val n = a.size
         val m = b.size
-        if (n.toLong() * m > 4_000_000L) {
+        val (idA, idB) = intern(a, b)
+        val maxD = minOf(n + m, MAX_EDIT_DISTANCE)
+        val offset = maxD
+        val v = IntArray(2 * maxD + 1)
+        val trace = ArrayList<IntArray>(minOf(maxD + 1, 64))
+        var foundD = -1
+
+        for (d in 0..maxD) {
+            trace.add(v.copyOfRange(offset - d, offset + d + 1))
+            var k = -d
+            while (k <= d) {
+                var x = if (k == -d || (k != d && v[offset + k - 1] < v[offset + k + 1])) {
+                    v[offset + k + 1] // down (insert from b)
+                } else {
+                    v[offset + k - 1] + 1 // right (delete from a)
+                }
+                var y = x - k
+                while (x < n && y < m && idA[x] == idB[y]) {
+                    x += 1
+                    y += 1
+                }
+                v[offset + k] = x
+                if (x >= n && y >= m) {
+                    foundD = d
+                    break
+                }
+                k += 2
+            }
+            if (foundD >= 0) break
+        }
+
+        if (foundD < 0) {
             return a.map { Op.Delete to it } + b.map { Op.Insert to it }
         }
-        // lcs[i][j] = LCS length of a[i...] and b[j...]
-        val w = m + 1
-        val lcs = IntArray((n + 1) * w)
-        for (i in n - 1 downTo 0) {
-            for (j in m - 1 downTo 0) {
-                lcs[i * w + j] = if (a[i] == b[j]) lcs[(i + 1) * w + j + 1] + 1 else maxOf(lcs[(i + 1) * w + j], lcs[i * w + j + 1])
+
+        val revOps = ByteArray(n + m)
+        val revIdx = IntArray(n + m)
+        var revLen = 0
+        var x = n
+        var y = m
+        for (d in foundD downTo 1) {
+            val snap = trace[d]
+            val k = x - y
+            val prevK = if (k == -d || (k != d && snap[d + k - 1] < snap[d + k + 1])) k + 1 else k - 1
+            val prevX = snap[d + prevK]
+            val prevY = prevX - prevK
+            while (x > prevX && y > prevY) {
+                x -= 1
+                y -= 1
+                revOps[revLen] = 0
+                revIdx[revLen] = x
+                revLen += 1
             }
-        }
-        val out = ArrayList<Pair<Op, String>>()
-        var i = 0
-        var j = 0
-        while (i < n && j < m) {
-            if (a[i] == b[j]) {
-                out.add(Op.Equal to a[i]); i += 1; j += 1
-            } else if (lcs[(i + 1) * w + j] >= lcs[i * w + j + 1]) {
-                out.add(Op.Delete to a[i]); i += 1
+            if (x == prevX) {
+                y -= 1
+                revOps[revLen] = 1
+                revIdx[revLen] = y
+                revLen += 1
             } else {
-                out.add(Op.Insert to b[j]); j += 1
+                x -= 1
+                revOps[revLen] = 2
+                revIdx[revLen] = x
+                revLen += 1
             }
         }
-        while (i < n) { out.add(Op.Delete to a[i]); i += 1 }
-        while (j < m) { out.add(Op.Insert to b[j]); j += 1 }
+        while (x > 0 && y > 0) {
+            x -= 1
+            y -= 1
+            revOps[revLen] = 0
+            revIdx[revLen] = x
+            revLen += 1
+        }
+
+        // Emit forward, grouping deletions before insertions within each hunk.
+        val out = ArrayList<Pair<Op, String>>(revLen)
+        val dels = ArrayList<Pair<Op, String>>()
+        val adds = ArrayList<Pair<Op, String>>()
+        fun flush() {
+            if (dels.isNotEmpty()) { out.addAll(dels); dels.clear() }
+            if (adds.isNotEmpty()) { out.addAll(adds); adds.clear() }
+        }
+        for (i in revLen - 1 downTo 0) {
+            when (revOps[i].toInt()) {
+                0 -> { flush(); out.add(Op.Equal to a[revIdx[i]]) }
+                2 -> dels.add(Op.Delete to a[revIdx[i]])
+                else -> adds.add(Op.Insert to b[revIdx[i]])
+            }
+        }
+        flush()
         return out
     }
 
