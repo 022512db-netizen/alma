@@ -17,7 +17,9 @@ import (
 // turn whose model starts a run_in_background Bash runs it in Go, and
 // Node stays down while the shell runs (run-status reads it as
 // background-shell from Go) and while its completion waits out the
-// debounce (resume-pending). The resume then resumes the thread. Run
+// debounce (resume-pending). Go then runs the background-resume turn
+// itself, so Node never starts (with ALMA_NODE_BG_RESUME_TURN=1 Node's
+// flush resumes the thread instead). Run
 // alone, on a fresh server:
 //
 //	ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 CT_RUN='^TestCtG28bIdleBgShell$' sh server-go/scripts/contract.sh go
@@ -74,7 +76,7 @@ func TestCtG28bIdleBgShell(t *testing.T) {
 	eventually(t, 10*time.Second, "resume pending", func() bool { return reasons() == `["resume-pending"]` })
 	g21NoNode(t, logPath, "the background shell's completion")
 
-	// The resume (Node's flush for now) resumes the thread.
+	// The resume turn resumes the thread.
 	var note string
 	eventually(t, 90*time.Second, "resumed reply", func() bool {
 		note = ""
@@ -91,5 +93,8 @@ func TestCtG28bIdleBgShell(t *testing.T) {
 	})
 	if !strings.Contains(note, `"`+cmd[:40]) || !strings.Contains(note, "succeeded") || !strings.Contains(note, "ct-g28b-bg-out") {
 		t.Fatalf("resume note %q", note)
+	}
+	if os.Getenv("ALMA_NODE_BG_RESUME_TURN") != "1" {
+		g21NoNode(t, logPath, "the background-resume turn")
 	}
 }

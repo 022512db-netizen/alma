@@ -88,9 +88,10 @@ type entryInputs struct {
 // what the turn's source names (the row's origin and participation, the
 // history section's source, the personal context, the native tools' and
 // the finish's), none of a channel's (its legacy context, its section, its
-// effort) nor background-resume's. thread-send (G27 slice 5) is alma
-// thread send's turn (server/threadsend.go), its note an ephemeral context.
-var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true}
+// effort). thread-send (G27 slice 5) is alma thread send's turn
+// (server/threadsend.go), its note an ephemeral context; background-resume
+// (G28b) is flushBgResume's (server/g28_bgresume.go).
+var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -375,6 +376,11 @@ func entryMetadataWhy(raw json.RawMessage) string {
 		case "almaGoalTurn", "goalCondition":
 			// G27 slice 2: a goal turn's marks (startGoalTurn /
 			// continueGoal), stored as sent.
+		case "source":
+			// G28b: flushBgResume's mark, stored as sent.
+			if md.Val(k) != "background-resume" {
+				return "source not background-resume"
+			}
 		case "automated":
 			// G27 slice 5: alma thread send's mark, stored as sent
 			// (isUserParticipation reads it).

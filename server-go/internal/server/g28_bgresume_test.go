@@ -207,3 +207,69 @@ func TestG28BgResumeNodeUp(t *testing.T) {
 		t.Fatalf("handover handed %v", f.toNode)
 	}
 }
+
+func TestG28BgResumeTexts(t *testing.T) {
+	items := []bgCompletion{
+		{Kind: "shell", ID: "b1", Label: "make test", OK: true, Summary: "PASS"},
+		{Kind: "agent", ID: "t2", Label: "review", OK: false},
+	}
+	lines := "  • [shell] \"make test\" (id: b1) ✅ succeeded; read full output with BashOutput — last output: PASS\n" +
+		"  • [agent] \"review\" (id: t2) ❌ failed; read full output with TaskOutput"
+	if got := bgCompletionLines(items); got != lines {
+		t.Fatalf("lines:\n%s\nwant:\n%s", got, lines)
+	}
+	want := "<system-reminder>A background task you started has finished while you were idle:\n" + lines + "\n\n" +
+		"Retrieve its full output (BashOutput for background shells, TaskOutput for background agents) and continue the original task to completion. " +
+		"If everything the user asked for is now done, report the final result; otherwise keep working.</system-reminder>"
+	if got := bgResumeText(items); got != want {
+		t.Fatalf("resume text:\n%s", got)
+	}
+	if got := bgFoldText(items[:1]); got[:len("<system-reminder>Background task(s) started earlier")] != "<system-reminder>Background task(s) started earlier" {
+		t.Fatalf("fold text: %s", got)
+	}
+}
+
+func TestG28BgResumeDrainForUserTurn(t *testing.T) {
+	f := newBgFake()
+	f.inGo = true
+	f.b.op(bgDone("b1", nil))
+	f.b.op(bgDone("b2", nil))
+	items := f.b.peek("th")
+	if len(items) != 2 || f.b.pendingResumes("th") != 3 {
+		t.Fatalf("peek %d, pending %d", len(items), f.b.pendingResumes("th"))
+	}
+	// A third one lands while the user's turn is built: it stays pending.
+	f.b.op(bgDone("b3", nil))
+	f.b.drain("th", items)
+	if got := f.b.peek("th"); len(got) != 1 || got[0].ID != "b3" {
+		t.Fatalf("after drain: %+v", got)
+	}
+	// Drained ids are consumed: a late duplicate does not resume.
+	f.b.op(bgDone("b1", nil))
+	f.fire(t, bgDebounce)
+	if !reflect.DeepEqual(f.resumed, [][]string{{"b3"}}) {
+		t.Fatalf("resumed %v", f.resumed)
+	}
+	// All drained: the scheduled flush goes too.
+	f.b.op(bgDone("b4", nil))
+	f.b.drain("th", f.b.peek("th"))
+	if f.b.pendingResumes("th") != 0 || !f.timers[len(f.timers)-1].stopped {
+		t.Fatalf("pending %d", f.b.pendingResumes("th"))
+	}
+}
+
+func TestG28BgResumeRequeue(t *testing.T) {
+	f := newBgFake()
+	f.b.op(bgDone("b1", nil))
+	items := f.b.peek("th")
+	f.b.mu.Lock()
+	delete(f.b.pending, "th")
+	delete(f.b.timers, "th")
+	f.b.mu.Unlock()
+	f.b.requeue("th", items)
+	f.inGo = true
+	f.fire(t, bgDeferEvery)
+	if !reflect.DeepEqual(f.resumed, [][]string{{"b1"}}) {
+		t.Fatalf("resumed %v", f.resumed)
+	}
+}

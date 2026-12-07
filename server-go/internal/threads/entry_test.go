@@ -276,6 +276,8 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","userMessageMetadata":{"automated":true,"fromThreadId":"f"},"ephemeralContext":"<system-notice>x</system-notice>"}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","userMessageMetadata":{"automated":true,"fromThreadId":7}}}`, "message metadata: fromThreadId not a string"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","ephemeralContext":{"a":1}}}`, "ephemeral turn"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"background-resume","userMessageMetadata":{"source":"background-resume","automated":true}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"background-resume","userMessageMetadata":{"source":"cron"}}}`, "message metadata: source not background-resume"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","ephemeralModel":"p:x"}}`, "ephemeral turn"},
 		// G27 slice 4: a QuickChat send (the idle driver renders its context).
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"hummingbirdContext":{"frontApp":{"appName":"A"}}}}`, ""},

@@ -43,7 +43,9 @@ const borrowedClockSlack = 5 * time.Second
 // against Node's text tells).
 func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, hasText bool, source, base string) (string, string) {
 	e := base
-	if hasText {
+	// generateChatResponse folds the notice into a turn of a user message
+	// that is not background-resume's.
+	if hasText && source != "background-resume" {
 		// Node's fold-in catches a failed read and goes on without it.
 		if notice, err := harnessNotice(ctx, db, threadID); err == nil && notice != "" {
 			if e != "" {

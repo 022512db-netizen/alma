@@ -242,6 +242,13 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 		log.Printf("[GoIdle] thread %s: %s turn inherits the last interactive turn's settings", in.ThreadID, e.Source())
 		s.entered.retarget(in.ThreadID, e)
 	}
+	// G28b: completions pending for the thread join a user's send
+	// (drainBgCompletionsForUserTurn), taken once the turn is Go's.
+	eph := e.Ephemeral
+	foldTaken := s.bgFold(in.ThreadID, &e)
+	if e.Ephemeral != eph {
+		s.entered.retarget(in.ThreadID, e)
+	}
 
 	// generateChatResponse's getThreadWithMessages after the user row: a
 	// thread without _activePathRebuilt (every new chat) takes the one-time
@@ -299,6 +306,7 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" {
 		s.idleSnapshot(ctx, *p.WorkspacePath, in.RowID)
 	}
+	foldTaken()
 	return p.TurnID, func() { tr.RunPrepared(p) }, nil, ""
 }
 

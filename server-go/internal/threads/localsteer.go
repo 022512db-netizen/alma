@@ -62,6 +62,14 @@ func (s *Service) localSteer(msg []byte) bool {
 		s.sends.take(key, cid)
 	}
 	served, why := s.serveSteerInGo(f, turnID)
+	if !served && why == "bg-resume" {
+		// G28b: generateChatResponse's stop of a background-resume turn a
+		// user message lands on; the send then takes the thread as a
+		// fresh turn (the idle driver, whose entry waits for the stopped
+		// turn's finish).
+		log.Printf("[BGResume] user message arrived during a background-resume turn; stopping the automated turn for thread %s", f.Data.ThreadID)
+		s.localStopTurn(f.Data.ThreadID)
+	}
 	if !served {
 		if keyed {
 			s.sends.claimEnded(cid, "not sent")
