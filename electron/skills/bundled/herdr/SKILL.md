@@ -128,7 +128,7 @@ You don't need to close chats to free memory. A chat `alma herdr new` opened wit
 
 ```bash
 alma herdr run --pane w2:p9 "pnpm test" --wait 20   # types it, presses Enter, prints the screen after 20s
-alma herdr read --pane w2:p9 --lines 200            # its screen, and 200 lines of history above it
+alma herdr read --pane w2:p9 --lines 40             # its last 40 lines (history too); no --lines: its screen
 alma herdr keys --pane w2:p9 ctrl+c                 # stop what runs there
 ```
 

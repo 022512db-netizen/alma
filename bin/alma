@@ -827,7 +827,7 @@ Usage:
   alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
   alma herdr run --pane P "<cmd>" [--wait S]   Type a command into a pane's terminal and press Enter (a shell with no agent too)
   alma herdr keys --pane P <key>...    Press keys in a pane (ctrl+c, enter, escape, up, tab)
-  alma herdr read --pane P [--lines N] A pane's screen, and N lines of history above it
+  alma herdr read --pane P [--lines N] A pane's screen; --lines: its last N lines instead (history too)
       [--project NAME|ID]              Put the threads that look at its stops in this Alma project
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
@@ -6488,7 +6488,7 @@ Environment:
             const usage = {
                 run: 'Usage: alma herdr run --pane <pane id> "<command>" [--no-enter] [--wait <seconds>]   (type into the pane\'s terminal, then Enter)',
                 keys: 'Usage: alma herdr keys --pane <pane id> <key>...   (e.g. ctrl+c, enter, escape, up, tab)',
-                read: 'Usage: alma herdr read --pane <pane id> [--lines <n>]   (its screen, and n lines of history above it)',
+                read: 'Usage: alma herdr read --pane <pane id> [--lines <n>]   (its screen; --lines: its last n lines, history too)',
             }[sub];
             const text = words.join(' ');
             if (!pane || (sub === 'run' && !text.trim()) || (sub === 'keys' && !words.length)) {
@@ -6504,9 +6504,14 @@ Environment:
                 return o?.result;
             };
             const read = async () => {
+                // --lines N: the pane's last N lines, screen and history together, as
+                // tail -n reads. pane.read's lines are history above the whole screen,
+                // so `--lines 1` printed a full screen, and an agent watching a run
+                // that way filled its context with screens (X: @shenggxhz).
                 const n = lines === undefined ? 0 : Math.max(0, Math.floor(Number(lines)) || 0);
                 const r = await rpc('pane.read', n ? { source: 'recent', lines: n } : { source: 'visible' });
-                const out = String(r?.read?.text ?? '').replace(/\s+$/, '');
+                let out = String(r?.read?.text ?? '').replace(/\s+$/, '');
+                if (n) out = out.split('\n').slice(-n).join('\n');
                 if (out) console.log(out);
             };
             if (sub === 'read') return read();
