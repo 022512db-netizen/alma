@@ -2,9 +2,11 @@
 
 package app
 
-// The herdr sidebar with Herdr Core not installed: it offers to install
-// it, says so while the host's Alma installs and starts it, and shows the
-// agents once herdr answers.
+// The herdr sidebar with Herdr Core not installed: opening it sets up
+// Herdr Core and Claude Code by itself, shows each step's progress, says
+// in plain words what went wrong with a way to try again, copy the details
+// and report it, and shows the agents once herdr answers, with the coding
+// agent still installing above them.
 
 import (
 	"context"
@@ -24,24 +26,31 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// hdsSetupFake is a host whose herdr is offline until /api/herdr/setup/install.
+// hdsSetupFake is a host whose herdr is offline until the test says;
+// setup is what /ws/herdr sends as its setup, onboard counts the requests.
 type hdsSetupFake struct {
-	mu        sync.Mutex
-	phase     string // missing, installing, online
-	installed chan struct{}
-	conns     []func(any)
+	mu      sync.Mutex
+	online  bool
+	setup   map[string]any
+	onboard chan struct{}
+	release chan struct{}
+	conns   []func(any)
 }
 
 func (f *hdsSetupFake) message() []any {
-	if f.phase == "online" {
-		return []any{map[string]any{"type": "herdr", "online": true}, map[string]any{"type": "snapshot", "snapshot": hdsFixture("idle")}}
+	if f.online {
+		m := map[string]any{"type": "herdr", "online": true}
+		if f.setup != nil {
+			m["setup"] = f.setup
+		}
+		return []any{m, map[string]any{"type": "snapshot", "snapshot": hdsFixture("idle")}}
 	}
-	return []any{map[string]any{"type": "herdr", "online": false, "reason": "No herdr socket", "setup": map[string]any{"phase": f.phase}}}
+	return []any{map[string]any{"type": "herdr", "online": false, "reason": "No herdr socket", "setup": f.setup}}
 }
 
-func (f *hdsSetupFake) set(phase string) {
+func (f *hdsSetupFake) set(online bool, setup map[string]any) {
 	f.mu.Lock()
-	f.phase = phase
+	f.online, f.setup = online, setup
 	msgs, conns := f.message(), append([]func(any){}, f.conns...)
 	f.mu.Unlock()
 	for _, send := range conns {
@@ -62,14 +71,19 @@ func (f *hdsSetupFake) serve(t *testing.T) string {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/info"):
 			f.mu.Lock()
-			on := f.phase == "online"
+			on := f.online
 			f.mu.Unlock()
 			js(w, map[string]any{"online": on})
-		case strings.HasSuffix(r.URL.Path, "/setup/install"):
-			close(f.installed)
-			f.set("installing")
-			// Released by the test once it has seen "installing".
-			<-r.Context().Done()
+		case strings.HasSuffix(r.URL.Path, "/setup/onboard"):
+			f.onboard <- struct{}{}
+			// Answered once the test has walked through the steps.
+			select {
+			case <-f.release:
+			case <-r.Context().Done():
+			}
+			js(w, map[string]any{"online": false})
+		case strings.HasSuffix(r.URL.Path, "/agents"):
+			js(w, map[string]any{"installed": nil, "installable": []any{"claude", "codex", "opencode", "amp", "agy"}})
 		case strings.HasSuffix(r.URL.Path, "/mutes"):
 			js(w, map[string]any{"workspaces": []any{}, "tabs": []any{}})
 		default:
@@ -131,7 +145,7 @@ func hdsSetupE2E(t *testing.T, dark bool) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f := &hdsSetupFake{phase: "missing", installed: make(chan struct{})}
+	f := &hdsSetupFake{setup: map[string]any{"phase": "missing"}, onboard: make(chan struct{}, 4), release: make(chan struct{}, 4)}
 	fake := f.serve(t)
 
 	p := &pump{ch: make(chan func(), 4096)}
@@ -150,29 +164,76 @@ func hdsSetupE2E(t *testing.T, dark bool) {
 		t.Fatal(err)
 	}
 	away := func() { tt.Move(900, 780) }
-	away()
-	e.idle(800 * time.Millisecond)
-	if !tt.HasText("Herdr Core isn't installed") || !tt.HasText("Install Herdr Core") {
-		t.Fatalf("no install offer; texts %q", tt.Texts())
+	asked := func(what string) {
+		t.Helper()
+		select {
+		case <-f.onboard:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s didn't ask the host to set up", what)
+		}
 	}
-	shot(t, tt, scheme+"-setup-1-missing")
+	// Opening the agents is enough: nothing to click.
+	asked("opening the agents")
+	claude := func(phase string, extra map[string]any) []any {
+		m := map[string]any{"kind": "claude", "name": "Claude Code", "phase": phase}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return []any{m}
+	}
+	f.set(false, map[string]any{"phase": "installing", "step": "download", "progress": 0.42, "agents": claude("installing", map[string]any{"step": "download"})})
+	e.wait(t, "downloading", func() bool {
+		tt.Frame()
+		return tt.HasText("Setting things up…") && tt.HasText("Herdr Core") && tt.HasText("42%") && tt.HasText("Claude Code")
+	})
+	away()
+	e.idle(400 * time.Millisecond)
+	shot(t, tt, scheme+"-setup-1-downloading")
 
-	if err := tt.Click("Install Herdr Core"); err != nil {
+	// It fails: the reason in plain words, the installer's output folded.
+	f.set(false, map[string]any{"phase": "missing", "error": "cannot reach releases.herdr.dev: ENOTFOUND", "code": "network",
+		"log": "$ sh install.sh\nhc: download failed: https://releases.herdr.dev/core/hc.tar.gz"})
+	f.release <- struct{}{}
+	e.wait(t, "failure", func() bool {
+		tt.Frame()
+		return tt.HasText("Couldn't reach the download server") && tt.HasText("Try again") && tt.HasText("Copy details") && tt.HasText("Report")
+	})
+	if tt.HasText("hc: download failed: https://releases.herdr.dev/core/hc.tar.gz") {
+		t.Fatal("the installer's output shows before Details is opened")
+	}
+	if err := tt.Click("Details"); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-f.installed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the button didn't ask the host to install")
-	}
-	e.wait(t, "installing", func() bool { tt.Frame(); return tt.HasText("Installing Herdr Core…") })
+	e.wait(t, "details", func() bool {
+		tt.Frame()
+		return tt.HasText("hc: download failed: https://releases.herdr.dev/core/hc.tar.gz")
+	})
 	away()
-	e.idle(300 * time.Millisecond)
-	shot(t, tt, scheme+"-setup-2-installing")
+	e.idle(400 * time.Millisecond)
+	shot(t, tt, scheme+"-setup-2-failed")
+	report := hdsOnboardReport(a.hdsSelected(), hdsObRow{name: "Herdr Core", step: "download", code: "network", err: "cannot reach releases.herdr.dev: ENOTFOUND", log: "hc: download failed"})
+	if !strings.Contains(report, "Error [network]: cannot reach releases.herdr.dev: ENOTFOUND") || !strings.Contains(report, "--- installer output ---") {
+		t.Fatalf("report = %q", report)
+	}
 
-	f.set("online")
-	e.wait(t, "agents", func() bool { tt.Frame(); return tt.HasText("Refactor the hosts list") })
+	// Try again: herdr comes up, Claude Code still installing above the agents.
+	if err := tt.Click("Try again"); err != nil {
+		t.Fatal(err)
+	}
+	asked("Try again")
+	f.set(true, map[string]any{"phase": "stopped", "agents": claude("installing", map[string]any{"step": "install"})})
+	e.wait(t, "agents with Claude Code installing", func() bool {
+		tt.Frame()
+		return tt.HasText("Refactor the hosts list") && tt.HasText("Installing coding agents…") && tt.HasText("Claude Code")
+	})
+	away()
+	e.idle(400 * time.Millisecond)
+	shot(t, tt, scheme+"-setup-3-agent-installing")
+
+	f.set(true, map[string]any{"phase": "stopped", "agents": claude("installed", nil)})
+	f.release <- struct{}{}
+	e.wait(t, "done", func() bool { tt.Frame(); return !tt.HasText("Installing coding agents…") })
 	away()
 	e.idle(800 * time.Millisecond)
-	shot(t, tt, scheme+"-setup-3-online")
+	shot(t, tt, scheme+"-setup-4-online")
 }

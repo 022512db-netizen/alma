@@ -2,6 +2,8 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { AgentInstallState } from './agent-setup';
+import { contentLength, fetchJson, InstallError, runInstaller, type InstallErrorCode, type Installer, type InstallStep } from './installer';
 
 /**
  * Herdr Core on this computer: whether it is installed, and installing and
@@ -30,6 +32,18 @@ export interface HerdrSetupState {
     phase: HerdrSetupPhase;
     /** What went wrong with the last install or start. */
     error?: string;
+    /** What kind of failure `error` is (installer.ts), for the apps to word. */
+    code?: InstallErrorCode;
+    /** The failed run's output, for "Copy details" and a bug report. */
+    log?: string;
+    /** Where an install stands: downloading (with progress), installing, starting. */
+    step?: InstallStep;
+    /** 0..1 while the download's size is known. */
+    progress?: number;
+    /** The coding agents being installed or just installed (agent-setup.ts). */
+    agents?: AgentInstallState[];
+    /** The agents Alma can install on this computer. */
+    installable?: string[];
 }
 
 /** How long a started core counts as starting while its socket comes up. */
@@ -54,9 +68,29 @@ export interface CoreSetupOptions {
     env?: NodeJS.ProcessEnv;
     exists?: (file: string) => boolean;
     run?: Run;
+    /** Runs the official install script (installer.ts). */
+    installer?: Installer;
     /** Asks for the state to be sent again. */
     onChange?: () => void;
 }
+
+/** Herdr Core's release target for this computer (its install scripts' names). */
+export function coreTarget(platform: NodeJS.Platform, arch: string): string | null {
+    if (!coreSupported(platform, arch)) return null;
+    const os = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : 'linux';
+    return `${os}-${arch === 'arm64' ? 'aarch64' : 'x86_64'}`;
+}
+
+/** The size of the Herdr Core download for this computer, or null. */
+async function coreDownloadSize(platform: NodeJS.Platform, arch: string): Promise<number | null> {
+    const target = coreTarget(platform, arch);
+    if (!target) return null;
+    const m = (await fetchJson(`${CORE_RELEASES}/core/latest.json`)) as { targets?: Record<string, { url?: string }> } | null;
+    const url = m?.targets?.[target]?.url;
+    return typeof url === 'string' && /^https:\/\//.test(url) ? contentLength(url) : null;
+}
+
+const CORE_RELEASES = 'https://releases.herdr.dev';
 
 const defaultRun: Run = (file, args, opts) =>
     new Promise((resolve, reject) => {
@@ -173,9 +207,14 @@ export class HerdrCoreSetup {
     private readonly env: NodeJS.ProcessEnv;
     private readonly exists: (file: string) => boolean;
     private readonly run: Run;
+    private readonly installer: Installer;
     private readonly onChange: () => void;
     private busy: 'installing' | 'starting' | null = null;
     private error: string | undefined;
+    private errorCode: InstallErrorCode | undefined;
+    private errorLog: string | undefined;
+    private step: InstallStep | undefined;
+    private progress: number | undefined;
     private pending: Promise<boolean> | null = null;
     private binaryCache: { at: number; file: string | null } | null = null;
     /** When the core last started: until herdr answers, it is still starting. */
@@ -189,6 +228,7 @@ export class HerdrCoreSetup {
         this.env = opts.env ?? coreEnv(process.env, this.platform);
         this.exists = opts.exists ?? (f => fs.existsSync(f));
         this.run = opts.run ?? defaultRun;
+        this.installer = opts.installer ?? runInstaller;
         this.onChange = opts.onChange ?? (() => {});
     }
 
@@ -205,7 +245,18 @@ export class HerdrCoreSetup {
         const starting = !this.busy && !this.error && Date.now() - this.startedAt < START_GRACE_MS;
         const phase: HerdrSetupPhase =
             this.busy ?? (starting ? 'starting' : this.binary() ? 'stopped' : coreSupported(this.platform, this.arch) ? 'missing' : 'unsupported');
-        return this.error && !this.busy ? { phase, error: this.error } : { phase };
+        if (this.error && !this.busy) {
+            const out: HerdrSetupState = { phase, error: this.error };
+            if (this.errorCode) out.code = this.errorCode;
+            if (this.errorLog) out.log = this.errorLog;
+            return out;
+        }
+        if (this.busy && this.step) {
+            const out: HerdrSetupState = { phase, step: this.step };
+            if (this.progress !== undefined) out.progress = Math.round(this.progress * 1000) / 1000;
+            return out;
+        }
+        return { phase };
     }
 
     /** Installs Herdr Core with its own script, then starts it. */
@@ -217,19 +268,30 @@ export class HerdrCoreSetup {
             return Promise.resolve(false);
         }
         return this.track('installing', async () => {
-            if (this.platform === 'win32') {
-                await this.run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `irm ${INSTALL_PS1} | iex`], {
-                    timeout: 5 * 60_000,
+            this.step = 'download';
+            this.progress = undefined;
+            await this.installer(
+                {
+                    name: 'Herdr Core',
+                    script: this.platform === 'win32' ? INSTALL_PS1 : INSTALL_SH,
+                    shell: this.platform === 'win32' ? 'ps1' : 'sh',
                     env: this.env,
-                });
-            } else {
-                await this.run('/bin/sh', ['-c', `curl -fsSL ${INSTALL_SH} | sh`], { timeout: 5 * 60_000, env: this.env });
-            }
+                    timeoutMs: 5 * 60_000,
+                    size: () => coreDownloadSize(this.platform, this.arch),
+                },
+                p => {
+                    this.step = p.step;
+                    this.progress = p.progress;
+                    this.onChange();
+                }
+            );
             this.binaryCache = null;
             const bin = this.binary();
-            if (!bin) throw new Error('the installer finished, but herdr-core is not where it said');
+            if (!bin) throw new InstallError('the installer finished, but herdr-core is not where it said', 'failed', '');
             // The install scripts don't start the core.
             this.busy = 'starting';
+            this.step = 'start';
+            this.progress = undefined;
             this.onChange();
             await this.startWith(bin);
         });
@@ -273,6 +335,10 @@ export class HerdrCoreSetup {
     private track(phase: 'installing' | 'starting', work: () => Promise<void>): Promise<boolean> {
         this.busy = phase;
         this.error = undefined;
+        this.errorCode = undefined;
+        this.errorLog = undefined;
+        this.step = phase === 'starting' ? 'start' : 'download';
+        this.progress = undefined;
         this.onChange();
         this.pending = work().then(
             () => {
@@ -285,6 +351,8 @@ export class HerdrCoreSetup {
             },
             (err: unknown) => {
                 this.error = err instanceof Error ? err.message : String(err);
+                this.errorCode = err instanceof InstallError ? err.code : phase === 'starting' ? 'failed' : undefined;
+                this.errorLog = err instanceof InstallError && err.log ? err.log : undefined;
                 console.warn(`[herdr] Herdr Core ${phase === 'installing' ? 'install' : 'start'} failed:`, this.error);
                 return false;
             }
@@ -292,6 +360,8 @@ export class HerdrCoreSetup {
         return this.pending.finally(() => {
             this.busy = null;
             this.pending = null;
+            this.step = undefined;
+            this.progress = undefined;
             this.onChange();
         });
     }

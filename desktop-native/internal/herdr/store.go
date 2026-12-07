@@ -205,6 +205,79 @@ type Setup struct {
 	Phase SetupPhase
 	// Error is what went wrong with the last install or start.
 	Error string
+	// Code is what kind of failure Error is: network, region, checksum,
+	// disk, permission, timeout, unsupported, needs or failed.
+	Code string
+	// Log is the installer's output, for a failure's report.
+	Log string
+	// Step is where an install stands: download, install or start.
+	Step string
+	// Progress is the download's fraction (0–1); -1 when unknown.
+	Progress float64
+	// Agents are the coding agents the host's Alma is installing, or
+	// installed or failed to in this run (onboard); sent online too.
+	Agents []AgentInstall
+	// Installable are the agents the host's Alma can install; nil from an
+	// older one, which can't.
+	Installable []AgentKind
+}
+
+// AgentInstall is one coding agent being installed on a host.
+type AgentInstall struct {
+	Kind AgentKind
+	Name string
+	// Phase is queued, installing, installed or failed.
+	Phase    string
+	Step     string
+	Progress float64
+	Error    string
+	Code     string
+	Log      string
+}
+
+// Busy is whether the install waits or runs.
+func (j AgentInstall) Busy() bool { return j.Phase == "queued" || j.Phase == "installing" }
+
+// AgentsBusy is whether any agent install waits or runs.
+func (s Setup) AgentsBusy() bool {
+	for _, j := range s.Agents {
+		if j.Busy() {
+			return true
+		}
+	}
+	return false
+}
+
+func jprogress(m map[string]any) float64 {
+	if v, ok := m["progress"].(float64); ok {
+		return v
+	}
+	return -1
+}
+
+// parseSetup reads /ws/herdr's and the setup routes' setup state.
+func parseSetup(m map[string]any) Setup {
+	str := func(k string) string { v, _ := m[k].(string); return v }
+	st := Setup{Phase: SetupPhase(str("phase")), Error: str("error"), Code: str("code"), Log: str("log"), Step: str("step"), Progress: jprogress(m)}
+	if l, ok := m["agents"].([]any); ok {
+		for _, x := range l {
+			j := jobj(x)
+			g := func(k string) string { v, _ := j[k].(string); return v }
+			if g("kind") == "" {
+				continue
+			}
+			st.Agents = append(st.Agents, AgentInstall{Kind: AgentKind(g("kind")), Name: g("name"), Phase: g("phase"), Step: g("step"), Progress: jprogress(j), Error: g("error"), Code: g("code"), Log: g("log")})
+		}
+	}
+	if l, ok := m["installable"].([]any); ok {
+		st.Installable = []AgentKind{}
+		for _, x := range l {
+			if k, ok := x.(string); ok && k != "" {
+				st.Installable = append(st.Installable, AgentKind(k))
+			}
+		}
+	}
+	return st
 }
 
 // State is one host's agents (AgentsState). A State and everything in it is
@@ -241,6 +314,10 @@ type State struct {
 	// /api/herdr/agents); nil when it can't tell or is an older Alma, and
 	// the menus list every kind.
 	Installed []AgentKind
+	// Installable is what /api/herdr/agents says the host's Alma can
+	// install; nil from an older one. Non-nil with Installed nil: the host
+	// has no coding agent.
+	Installable []AgentKind
 	// Migration is where moving the old herdr's chats into Herdr Core
 	// stands (migrate.go); Moves maps each pane that moved to its new one.
 	Migration Migration
@@ -509,10 +586,25 @@ func (s *Store) apply(j map[string]any) {
 			reason = r
 		}
 		var setup Setup
-		if m, ok := j["setup"].(map[string]any); ok && !online {
-			ph, _ := m["phase"].(string)
-			msg, _ := m["error"].(string)
-			setup = Setup{Phase: SetupPhase(ph), Error: msg}
+		if m, ok := j["setup"].(map[string]any); ok {
+			setup = parseSetup(m)
+			if online {
+				// Online, only the agents being installed count.
+				setup = Setup{Agents: setup.Agents, Installable: setup.Installable}
+			}
+		}
+		// An agent just installed: the New Tab menus list it.
+		newly := false
+		before := s.State().Setup.Agents
+		for _, j := range setup.Agents {
+			if j.Phase != "installed" {
+				continue
+			}
+			was := false
+			for _, b := range before {
+				was = was || (b.Kind == j.Kind && b.Phase == "installed")
+			}
+			newly = newly || !was
 		}
 		s.update(func(st *State) {
 			st.Connected = true
@@ -531,6 +623,9 @@ func (s *Store) apply(j map[string]any) {
 				st.Live = true
 			}
 		})
+		if newly {
+			s.RefreshAgents()
+		}
 	case "pins":
 		s.takePins(j)
 	case "archived":
@@ -587,14 +682,64 @@ func (s *Store) StartCore(ctx context.Context) error {
 	return s.setupCall(ctx, "/api/herdr/setup/start")
 }
 
+// Onboard asks the host's Alma to set up everything a first look at the
+// agents needs: Herdr Core installed and started, and the coding agents
+// given (nil: Claude Code, when the host has none) installed. Progress and
+// failures come back over /ws/herdr as State.Setup. An older Alma, which
+// can't, gets Herdr Core's install alone.
+func (s *Store) Onboard(ctx context.Context, agents []AgentKind) error {
+	body := map[string]any{}
+	if agents != nil {
+		body["agents"] = agents
+	}
+	err := s.setupCallWith(ctx, "/api/herdr/setup/onboard", body, 20*time.Minute)
+	if e, ok := err.(*setupHTTPError); ok && e.status == http.StatusNotFound {
+		return s.InstallCore(ctx)
+	}
+	if err == nil {
+		s.RefreshAgents()
+	}
+	return err
+}
+
+// InstallAgent asks the host's Alma to install a coding agent with its
+// vendor's installer; progress comes back over /ws/herdr.
+func (s *Store) InstallAgent(ctx context.Context, kind AgentKind) error {
+	err := s.setupCallWith(ctx, "/api/herdr/agents/install", map[string]any{"kind": kind}, 15*time.Minute)
+	s.RefreshAgents()
+	return err
+}
+
+// DismissAgentInstall takes a finished or failed install off the list.
+func (s *Store) DismissAgentInstall(ctx context.Context, kind AgentKind) error {
+	_, err := s.Backend.Post(ctx, "/api/herdr/agents/dismiss", map[string]any{"kind": kind})
+	return err
+}
+
+// setupHTTPError is a setup route's failure answer.
+type setupHTTPError struct {
+	status int
+	msg    string
+}
+
+func (e *setupHTTPError) Error() string { return e.msg }
+
 func (s *Store) setupCall(ctx context.Context, path string) error {
+	err := s.setupCallWith(ctx, path, map[string]any{}, 6*time.Minute)
+	if e, ok := err.(*setupHTTPError); ok {
+		return &AgentError{e.msg}
+	}
+	return err
+}
+
+func (s *Store) setupCallWith(ctx context.Context, path string, body map[string]any, timeout time.Duration) error {
 	// An install downloads Herdr Core: longer than the API's usual minute.
 	b := *s.Backend
-	b.HTTP = &http.Client{Timeout: 6 * time.Minute}
+	b.HTTP = &http.Client{Timeout: timeout}
 	if s.Backend.HTTP != nil {
 		b.HTTP.Transport = s.Backend.HTTP.Transport
 	}
-	r, err := b.Post(ctx, path, map[string]any{})
+	r, err := b.Post(ctx, path, body)
 	if err != nil {
 		return err
 	}
@@ -606,7 +751,7 @@ func (s *Store) setupCall(ctx context.Context, path string) error {
 		if msg == "" {
 			msg = fmt.Sprintf("The computer answered with HTTP %d.", r.Status)
 		}
-		return &AgentError{msg}
+		return &setupHTTPError{status: r.Status, msg: msg}
 	}
 	return nil
 }
@@ -1048,7 +1193,19 @@ func (s *Store) takeAgents(v any) {
 			kinds = nil
 		}
 	}
-	s.update(func(st *State) { st.Installed = kinds })
+	var can []AgentKind
+	if l, ok := jobj(v)["installable"].([]any); ok {
+		can = []AgentKind{}
+		for _, x := range l {
+			if k, ok := x.(string); ok && k != "" {
+				can = append(can, AgentKind(k))
+			}
+		}
+	}
+	s.update(func(st *State) {
+		st.Installed = kinds
+		st.Installable = can
+	})
 }
 
 // RefreshAgents reads the installed agents again, for a New Tab menu just

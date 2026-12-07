@@ -24,7 +24,8 @@ import { machineOf } from './core-machine';
 import { agyAsks, claudeTurn, piTurn, piTurnRuns, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
-import { HerdrCoreSetup } from './core-setup';
+import { DEFAULT_AGENT, HerdrAgentSetup } from './agent-setup';
+import { coreEnv, HerdrCoreSetup, type HerdrSetupState } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-session';
@@ -36,7 +37,7 @@ import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTrans
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
-import { installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
+import { forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
@@ -505,6 +506,9 @@ export class HerdrService {
     readonly hub: HerdrHub;
     /** Installing and starting Herdr Core; null under a test's named herdr session. */
     readonly setup: HerdrCoreSetup | null;
+    /** Coding agents Alma installs for the user (agent-setup.ts): null in a session. */
+    readonly agentSetup: HerdrAgentSetup | null;
+    private onboarding: Promise<boolean> | null = null;
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
     readonly pins: HerdrPins;
@@ -642,7 +646,18 @@ export class HerdrService {
                       this.announceMigrate();
                   },
               });
-        if (this.setup) this.hub.setSetup(() => this.setup!.state());
+        this.agentSetup = session
+            ? null
+            : new HerdrAgentSetup({
+                  env: coreEnv(process.env),
+                  installed: () => {
+                      forgetInstalledAgents();
+                      return installedAgentKinds();
+                  },
+                  onInstalled: () => forgetInstalledAgents(),
+                  onChange: () => this.hub.announce(),
+              });
+        if (this.setup) this.hub.setSetup(() => this.setupState());
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.checkpoints = new HerdrCheckpoints(path.join(options.dataDir, 'checkpoints'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
@@ -794,6 +809,46 @@ export class HerdrService {
         if (!this.setup?.binary()) return false;
         if (!(await this.setup.start())) return false;
         return this.waitOnline();
+    }
+
+    /** Herdr Core's setup with the agents being installed, as /ws/herdr and the setup routes send it. */
+    setupState(): HerdrSetupState {
+        const st: HerdrSetupState = this.setup?.state() ?? { phase: 'unsupported' };
+        if (!this.agentSetup) return st;
+        const agents = this.agentSetup.states();
+        return { ...st, ...(agents.length ? { agents } : {}), installable: this.agentSetup.installable() };
+    }
+
+    /**
+     * Everything a first look at the agents needs, for someone who has
+     * never set any of it up: Herdr Core installed and started, and the
+     * coding agents asked for (by default Claude Code, when the computer
+     * has none) installed beside it with their own installers. The two go
+     * at once; the agents one after another. True when all of it worked.
+     */
+    onboard(agents?: string[]): Promise<boolean> {
+        if (this.onboarding) return this.onboarding;
+        this.onboarding = (async () => {
+            const have = await installedAgentKinds().catch(() => null);
+            const asked = agents ?? (have?.length ? [] : [DEFAULT_AGENT]);
+            const wanted = asked.filter(k => !have?.includes(k) && !!this.agentSetup?.recipe(k));
+            this.agentSetup?.queue(wanted);
+            const core = (async () => {
+                if (this.hub.isOnline() || (await this.hub.check())) return true;
+                if (!this.setup) return false;
+                return this.setup.binary() ? this.ensureOnline() : (await this.setup.install()) && (await this.waitOnline());
+            })();
+            const tools = (async () => {
+                let ok = true;
+                for (const kind of wanted) ok = (await this.agentSetup!.install(kind)) && ok;
+                return ok;
+            })();
+            const [coreOk, toolsOk] = await Promise.all([core, tools]);
+            return coreOk && toolsOk;
+        })().finally(() => {
+            this.onboarding = null;
+        });
+        return this.onboarding;
     }
 
     /** Waits up to 15s for herdr to answer, after Herdr Core was started or installed. */
@@ -2993,7 +3048,7 @@ export function herdrB88ForGo() {
         /** Herdr Core's setup (B100): null in a session without one. */
         setup: svc.setup
             ? {
-                  state: () => svc.setup!.state(),
+                  state: () => svc.setupState(),
                   install: async () => (await svc.setup!.install()) && (await svc.waitOnline()),
                   start: () => svc.ensureOnline(),
               }
@@ -3205,6 +3260,36 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!svc.setup) return res.status(400).json({ error: { code: 'unsupported', message: 'not available in this session' } });
         const ok = await svc.ensureOnline();
         res.status(ok ? 200 : 502).json({ online: svc.hub.isOnline(), ...svc.setup.state() });
+    });
+
+    // A first look at the agents on a computer with nothing set up:
+    // Herdr Core and a coding agent, installed and started in one go
+    // (onboard). Progress and failures go out on /ws/herdr as `setup`.
+    // {agents?: [kind…]}: the agents to install; by default Claude Code
+    // when the computer has none.
+    app.post('/api/herdr/setup/onboard', async (req: Request, res: Response) => {
+        if (!svc.setup || !svc.agentSetup) return res.status(400).json({ error: { code: 'unsupported', message: 'not available in this session' } });
+        const raw = (req.body as { agents?: unknown } | undefined)?.agents;
+        const agents = Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : undefined;
+        const ok = await svc.onboard(agents);
+        res.status(ok ? 200 : 502).json({ online: svc.hub.isOnline(), ...svc.setupState() });
+    });
+
+    // One coding agent installed with its vendor's installer (agent-setup.ts),
+    // or a finished/failed one taken off the list (dismiss).
+    app.post('/api/herdr/agents/install', async (req: Request, res: Response) => {
+        if (!svc.agentSetup) return res.status(400).json({ error: { code: 'unsupported', message: 'not available in this session' } });
+        const kind = String((req.body as { kind?: unknown } | undefined)?.kind ?? '');
+        if (!svc.agentSetup.recipe(kind)) return res.status(400).json({ error: { code: 'unsupported', message: `Alma can't install "${kind}" on this computer` } });
+        const ok = await svc.agentSetup.install(kind);
+        const state = svc.agentSetup.states().find(s => s.kind === kind);
+        res.status(ok ? 200 : 502).json({ ok, agent: state });
+    });
+
+    app.post('/api/herdr/agents/dismiss', (req: Request, res: Response) => {
+        if (!svc.agentSetup) return res.status(400).json({ error: { code: 'unsupported', message: 'not available in this session' } });
+        svc.agentSetup.dismiss(String((req.body as { kind?: unknown } | undefined)?.kind ?? ''));
+        res.json({ ok: true });
     });
 
     // Archived chats (archive.ts): tabs the user archived, kept to open
@@ -3828,7 +3913,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             const inWsl = await installedAgentKindsInWsl(distro);
             if (inWsl) return res.json({ installed: inWsl, wsl: distro });
         }
-        res.json({ installed: await installedAgentKinds() });
+        res.json({ installed: await installedAgentKinds(), ...(svc.agentSetup ? { installable: svc.agentSetup.installable() } : {}) });
     });
 
     // The agent's own slash commands and skills on this computer, for the

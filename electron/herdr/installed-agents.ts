@@ -145,3 +145,9 @@ export function installedAgentKinds(now: number = Date.now()): Promise<string[] 
         });
     return pending;
 }
+
+/** Forgets what was found, so the next look sees an agent installed just now. */
+export function forgetInstalledAgents(): void {
+    cached = null;
+    pending = null;
+}

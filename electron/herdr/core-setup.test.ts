@@ -1,6 +1,7 @@
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
-import { coreBinaryCandidates, coreEnv, coreSupported, HerdrCoreSetup, INSTALL_PS1, INSTALL_SH, readableError, type Run } from './core-setup';
+import { coreBinaryCandidates, coreEnv, coreSupported, coreTarget, HerdrCoreSetup, INSTALL_PS1, INSTALL_SH, readableError, type Run } from './core-setup';
+import { InstallError, type Installer } from './installer';
 
 const HOME = '/Users/u';
 const BIN = path.join(HOME, '.local', 'bin', 'herdr-core');
@@ -89,7 +90,7 @@ describe('Herdr Core setup', () => {
             },
         });
         expect(await s.start()).toBe(false);
-        expect(s.state()).toEqual({ phase: 'stopped', error: 'no core for you' });
+        expect(s.state()).toEqual({ phase: 'stopped', error: 'no core for you', code: 'failed' });
         fail = false;
         expect(await s.start()).toBe(true);
         expect(s.state()).toEqual({ phase: 'starting' });
@@ -111,12 +112,15 @@ describe('Herdr Core setup', () => {
     });
 
     it('installs with the official script, then starts the core, saying where it is at each step', async () => {
-        const phases: string[] = [];
+        const steps: string[] = [];
         const holder: { s?: HerdrCoreSetup } = {};
         const files = new Set<string>();
-        const run = vi.fn(async (file: string) => {
-            if (file === '/bin/sh') files.add(BIN);
-            return { stdout: '', stderr: '' };
+        const run = vi.fn<Run>(async () => ({ stdout: '', stderr: '' }));
+        const installer = vi.fn<Installer>(async (_spec, onProgress) => {
+            onProgress({ step: 'download', progress: 0.5 });
+            onProgress({ step: 'install', progress: 1 });
+            files.add(BIN);
+            return { log: '' };
         });
         holder.s = new HerdrCoreSetup({
             platform: 'linux',
@@ -125,58 +129,74 @@ describe('Herdr Core setup', () => {
             env: { SHELL: '/bin/bash' },
             exists: f => files.has(f),
             run,
-            onChange: () => phases.push(holder.s!.state().phase),
+            installer,
+            onChange: () => {
+                const st = holder.s!.state();
+                steps.push(`${st.phase}${st.step ? ':' + st.step : ''}${st.progress !== undefined ? ':' + st.progress : ''}`);
+            },
         });
         expect(await holder.s.install()).toBe(true);
-        expect(run.mock.calls[0]).toEqual(['/bin/sh', ['-c', `curl -fsSL ${INSTALL_SH} | sh`], expect.anything()]);
-        expect(run.mock.calls[1][0]).toBe('/bin/bash');
-        expect(phases).toEqual(['installing', 'starting', 'starting']);
+        expect(installer.mock.calls[0][0]).toMatchObject({ script: INSTALL_SH, shell: 'sh' });
+        expect(run.mock.calls[0][0]).toBe('/bin/bash');
+        expect(steps).toEqual(['installing:download', 'installing:download:0.5', 'installing:install:1', 'starting:start', 'starting']);
     });
 
     it('installs on Windows with the PowerShell script', async () => {
         const local = 'C:\\Users\\u\\AppData\\Local';
         const exe = `${local}\\Programs\\herdr-core\\herdr-core.exe`;
         const files = new Set<string>();
-        const run = vi.fn(async (file: string) => {
-            if (file === 'powershell.exe') files.add(exe);
-            return { stdout: '', stderr: '' };
+        const run = vi.fn<Run>(async () => ({ stdout: '', stderr: '' }));
+        const installer = vi.fn<Installer>(async () => {
+            files.add(exe);
+            return { log: '' };
         });
-        const s = new HerdrCoreSetup({ platform: 'win32', arch: 'x64', home: 'C:\\Users\\u', env: { LOCALAPPDATA: local }, exists: f => files.has(f), run });
+        const s = new HerdrCoreSetup({ platform: 'win32', arch: 'x64', home: 'C:\\Users\\u', env: { LOCALAPPDATA: local }, exists: f => files.has(f), run, installer });
         expect(await s.install()).toBe(true);
-        expect(run.mock.calls[0][1]).toContain(`irm ${INSTALL_PS1} | iex`);
-        expect(run.mock.calls[1]).toEqual([exe, ['server', 'start'], expect.anything()]);
+        expect(installer.mock.calls[0][0]).toMatchObject({ script: INSTALL_PS1, shell: 'ps1' });
+        expect(run.mock.calls[0]).toEqual([exe, ['server', 'start'], expect.anything()]);
     });
 
     it('runs one install at a time', async () => {
         let finish: () => void = () => {};
-        const { s, run, files } = setup({
-            run: (file: string) =>
+        const files = new Set<string>();
+        const installer = vi.fn<Installer>(
+            () =>
                 new Promise(resolve => {
-                    if (file === '/bin/sh') {
-                        finish = () => {
-                            files.add(BIN);
-                            resolve({ stdout: '', stderr: '' });
-                        };
-                    } else resolve({ stdout: '', stderr: '' });
-                }),
-        });
+                    finish = () => {
+                        files.add(BIN);
+                        resolve({ log: '' });
+                    };
+                })
+        );
+        const s = new HerdrCoreSetup({ platform: 'darwin', arch: 'arm64', home: HOME, env: { SHELL: '/bin/zsh' }, exists: f => files.has(f), run: async () => ({ stdout: '', stderr: '' }), installer });
         const a = s.install();
         const b = s.install();
-        expect(s.state().phase).toBe('installing');
+        expect(s.state()).toEqual({ phase: 'installing', step: 'download' });
         finish();
         expect(await a).toBe(true);
         expect(await b).toBe(true);
-        expect(run.mock.calls.filter(c => c[0] === '/bin/sh')).toHaveLength(1);
+        expect(installer).toHaveBeenCalledTimes(1);
     });
 
-    it('reports a failed install', async () => {
-        const { s } = setup({
-            run: async () => {
-                throw new Error('curl: (6) Could not resolve host');
-            },
+    it('reports a failed install with what kind of failure it was and the whole output', async () => {
+        const installer = vi.fn<Installer>(async () => {
+            throw new InstallError('cannot reach releases.herdr.dev: ENOTFOUND', 'network', '$ curl -fsSL …\ncannot reach releases.herdr.dev: ENOTFOUND');
         });
+        const s = new HerdrCoreSetup({ platform: 'darwin', arch: 'arm64', home: HOME, env: {}, exists: () => false, run: async () => ({ stdout: '', stderr: '' }), installer });
         expect(await s.install()).toBe(false);
-        expect(s.state()).toEqual({ phase: 'missing', error: 'curl: (6) Could not resolve host' });
+        expect(s.state()).toEqual({
+            phase: 'missing',
+            error: 'cannot reach releases.herdr.dev: ENOTFOUND',
+            code: 'network',
+            log: '$ curl -fsSL …\ncannot reach releases.herdr.dev: ENOTFOUND',
+        });
+    });
+
+    it('names its release target the way the install scripts do', () => {
+        expect(coreTarget('darwin', 'arm64')).toBe('macos-aarch64');
+        expect(coreTarget('linux', 'x64')).toBe('linux-x86_64');
+        expect(coreTarget('win32', 'x64')).toBe('windows-x86_64');
+        expect(coreTarget('win32', 'arm64')).toBeNull();
     });
 
     describe('a core that outlived its login session', () => {
@@ -247,7 +267,7 @@ describe('coreEnv', () => {
     it('starts the core on Windows without the runtime on its PATH', async () => {
         const exe = 'C:\\Users\\u\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe';
         const app = 'C:\\Alma';
-        const run = vi.fn(async () => ({ stdout: '', stderr: '' }));
+        const run = vi.fn<Run>(async () => ({ stdout: '', stderr: '' }));
         const s = new HerdrCoreSetup({
             platform: 'win32',
             arch: 'x64',

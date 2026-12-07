@@ -479,7 +479,9 @@ export class HerdrHub {
     }
 
     private herdrMessage(): HerdrHubMessage {
-        const setup = this.online ? undefined : this.setup?.();
+        const all = this.setup?.();
+        // Online, only coding agents being installed are worth sending.
+        const setup = !this.online ? all : all?.agents?.length ? { phase: all.phase, agents: all.agents, installable: all.installable } : undefined;
         return { type: 'herdr', online: this.online, reason: this.offlineReason, ...(setup ? { setup } : {}) };
     }
 

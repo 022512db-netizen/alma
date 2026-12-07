@@ -5,24 +5,87 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 )
 
 func TestSetupFromHerdrMessage(t *testing.T) {
 	s := NewStore(BackendFor(LocalHostID, "http://127.0.0.1:1", ""))
 	s.apply(map[string]any{"type": "herdr", "online": false, "reason": "No herdr socket", "setup": map[string]any{"phase": "missing", "error": "curl: (6)"}})
-	if got := s.State().Setup; got != (Setup{Phase: SetupMissing, Error: "curl: (6)"}) {
+	if got := s.State().Setup; !reflect.DeepEqual(got, Setup{Phase: SetupMissing, Error: "curl: (6)", Progress: -1}) {
 		t.Fatalf("setup = %+v", got)
 	}
 	// Online: whatever setup said before is over.
 	s.apply(map[string]any{"type": "herdr", "online": true})
-	if got := s.State().Setup; got != (Setup{}) {
+	if got := s.State().Setup; !reflect.DeepEqual(got, Setup{}) {
 		t.Fatalf("setup online = %+v", got)
 	}
 	// An older Alma says nothing about setup.
 	s.apply(map[string]any{"type": "herdr", "online": false})
-	if got := s.State().Setup; got != (Setup{}) {
+	if got := s.State().Setup; !reflect.DeepEqual(got, Setup{}) {
 		t.Fatalf("setup from an older Alma = %+v", got)
+	}
+}
+
+// An install under way: its step and progress, the agents beside it, and
+// a failure's kind and output for the report. Online, the agents stay.
+func TestSetupProgressAndAgents(t *testing.T) {
+	s := NewStore(BackendFor(LocalHostID, "http://127.0.0.1:1", ""))
+	s.apply(map[string]any{"type": "herdr", "online": false, "setup": map[string]any{
+		"phase": "installing", "step": "download", "progress": 0.42,
+		"agents":      []any{map[string]any{"kind": "claude", "name": "Claude Code", "phase": "queued"}},
+		"installable": []any{"claude", "codex"},
+	}})
+	st := s.State().Setup
+	if st.Phase != SetupInstalling || st.Step != "download" || st.Progress != 0.42 || !st.AgentsBusy() {
+		t.Fatalf("installing = %+v", st)
+	}
+	if !reflect.DeepEqual(st.Installable, []AgentKind{"claude", "codex"}) {
+		t.Fatalf("installable = %v", st.Installable)
+	}
+	s.apply(map[string]any{"type": "herdr", "online": true, "setup": map[string]any{
+		"phase": "stopped",
+		"agents": []any{map[string]any{"kind": "claude", "name": "Claude Code", "phase": "failed", "error": "Failed to get a valid version",
+			"code": "region", "log": "line"}},
+	}})
+	st = s.State().Setup
+	if st.Phase != "" || len(st.Agents) != 1 || st.Agents[0].Code != "region" || st.Agents[0].Log != "line" || st.Agents[0].Progress != -1 || st.AgentsBusy() {
+		t.Fatalf("online = %+v", st)
+	}
+}
+
+// Onboard against an older Alma, which has no onboard route: Herdr Core's
+// install alone.
+func TestOnboardFallsBackToInstall(t *testing.T) {
+	var paths []string
+	var body map[string]any
+	newer := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path == "/api/herdr/setup/onboard" {
+			if !newer {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"online": true})
+	}))
+	defer srv.Close()
+	s := NewStore(BackendFor(LocalHostID, srv.URL, ""))
+	if err := s.Onboard(context.Background(), []AgentKind{"codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body, map[string]any{"agents": []any{"codex"}}) {
+		t.Fatalf("body = %v", body)
+	}
+	newer = false
+	paths = nil
+	if err := s.Onboard(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) < 2 || paths[0] != "/api/herdr/setup/onboard" || paths[1] != "/api/herdr/setup/install" {
+		t.Fatalf("paths = %v", paths)
 	}
 }
 

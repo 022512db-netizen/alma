@@ -71,6 +71,8 @@ type hdsDrag struct {
 }
 
 type hdsState struct {
+	// ob is the agents' setup card (hds_onboard.go).
+	ob hdsOnboardState
 	// migrateClosed: the hosts whose note about moving into Herdr Core
 	// the user closed (hds_migrate.go), read once from the prefs.
 	migrateClosed map[string]bool
