@@ -2207,31 +2207,32 @@ struct StatusAccessory: View {
     }
 }
 
-/// A drop of ink that buds off droplets and takes them back, each on its
-/// own unhurried rhythm, so it never quite repeats.
+/// An agent at work, as on the desktop (desktop-native hds_working.go): a
+/// 3×3 matrix of fine dots with a soft band of light drifting through it on
+/// the diagonal, top-left to bottom-right, over and over. It only fades (no
+/// turning, no travel), so it stays quiet in a list where many agents work
+/// at once, and every instance runs on the wall clock, so a column of
+/// working rows breathes in step.
 struct AgentWorkingIndicator: View {
-    var size: CGFloat = 18
+    var size: CGFloat = 14
     /// A fixed moment instead of the clock, for rendering stills.
     var time: Double?
-    /// Visual effects off (or Reduce Motion): one still drop, budding.
+    /// Visual effects off (or Reduce Motion): one still frame, the band on
+    /// the middle diagonal.
     @PlainEffects private var plain
 
-    // phase, drift speed, bud rhythm and size of each droplet; the rhythms
-    // share no common period
-    private static let droplets: [(phase: Double, drift: Double, bud: Double, r: Double)] = [
-        (0.0, 0.37, 0.55, 1.7), (2.3, -0.29, 0.43, 1.35), (4.1, 0.47, 0.71, 1.05),
-    ]
+    /// One pass of the light through the matrix.
+    static let period = 1.6
 
     var body: some View {
         if let time {
             canvas(time)
         } else if plain {
-            canvas(1.2)
+            canvas(2.0 / 7 * Self.period)
         } else {
-            // 15 fps: three blurs and an alpha cut per frame, for each agent
-            // that works, often for hours.
-            TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
-                canvas(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
+            // 25 fps, the desktop's clock: nine fills a frame.
+            TimelineView(.animation(minimumInterval: 1.0 / 25)) { context in
+                canvas(context.date.timeIntervalSinceReferenceDate)
             }
         }
     }
@@ -2242,31 +2243,31 @@ struct AgentWorkingIndicator: View {
             .accessibilityLabel("Working")
     }
 
-    private static func draw(_ ctx: inout GraphicsContext, _ box: CGSize, _ t: Double) {
-        let u = box.width / 18
-        let c = CGPoint(x: box.width / 2, y: box.height / 2)
-        func disc(_ x: Double, _ y: Double, _ r: Double) -> Path {
-            Path(ellipseIn: CGRect(x: c.x + (x - r) * u, y: c.y + (y - r) * u, width: 2 * r * u, height: 2 * r * u))
+    /// Each dot's light (0–1) at phase `ph` (0–1): a Gaussian band whose
+    /// centre goes round a loop of seven diagonals, five of them the
+    /// matrix's and the rest a rest beyond its corner, so the light leaves
+    /// at the bottom right as it comes back in at the top left with no jump.
+    nonisolated static func levels(_ ph: Double) -> [Double] {
+        let span = 7.0, sigma = 0.95
+        let x = ph * span
+        return (0..<9).map { i in
+            let k = Double(i / 3 + i % 3) // its diagonal, 0–4
+            let d = (k - x + span * 1.5).truncatingRemainder(dividingBy: span) - span / 2
+            return exp(-d * d / (2 * sigma * sigma))
         }
-        // Blur, then cut at half alpha, so nearby discs flow into one
-        // surface; the last soft blur keeps that edge from stepping.
-        ctx.addFilter(.blur(radius: 0.22 * u))
-        ctx.addFilter(.alphaThreshold(min: 0.5, color: Theme.Text.secondary))
-        ctx.addFilter(.blur(radius: 1.0 * u))
-        ctx.drawLayer { layer in
-            let white = GraphicsContext.Shading.color(.white)
-            let mx = 0.8 * sin(0.47 * t), my = 0.7 * sin(0.61 * t + 1)
-            layer.fill(disc(mx, my, 2.6 + 0.25 * sin(0.9 * t)), with: white)
-            for d in droplets {
-                // Lingers at either end: sits inside the drop, then pulls a
-                // neck out, pinches off, drifts, and is drawn back.
-                let s = 0.5 + 0.5 * sin(d.bud * t + d.phase)
-                let out = s * s * (3 - 2 * s)
-                let reach = 1.5 + 4.6 * out * (0.88 + 0.12 * sin(0.29 * t + d.phase))
-                let a = d.phase + d.drift * t + 0.7 * sin(0.37 * t + d.phase)
-                let r = d.r * (1 - 0.2 * out)
-                layer.fill(disc(mx + cos(a) * reach, my + sin(a) * reach, r), with: white)
-            }
+    }
+
+    private static func draw(_ ctx: inout GraphicsContext, _ box: CGSize, _ t: Double) {
+        let ph = t.truncatingRemainder(dividingBy: period) / period
+        // Dots of a sixth of the box on a pitch of three eighths.
+        let dot = box.width / 6, pitch = box.width * 3 / 8
+        let x0 = (box.width - 2 * pitch - dot) / 2, y0 = (box.height - 2 * pitch - dot) / 2
+        for (i, v) in levels(ph).enumerated() {
+            let d = dot * (1 + 0.2 * v)
+            let cx = x0 + CGFloat(i % 3) * pitch + dot / 2
+            let cy = y0 + CGFloat(i / 3) * pitch + dot / 2
+            ctx.fill(Path(ellipseIn: CGRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d)),
+                     with: .color(Theme.Text.secondary.opacity(0.2 + 0.8 * v)))
         }
     }
 }

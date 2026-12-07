@@ -529,7 +529,7 @@ struct BoardChatLine: View {
     @ViewBuilder
     private func indicator(_ state: BoardChatState) -> some View {
         switch state {
-        case .working: AgentWorkingIndicator(size: 14)
+        case .working: AgentWorkingIndicator(size: 12)
         case .waiting: AgentStatusDot(status: .blocked)
         case .stopped: AgentStatusDot(status: .done)
         case .closed: Image(systemName: "xmark.circle").font(.caption)

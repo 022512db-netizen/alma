@@ -44,8 +44,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -1975,35 +1973,65 @@ fun StatusAccessory(status: AgentStatus, note: RowNote? = null) {
 }
 
 /**
- * A drop of ink that buds off droplets and takes them back, each on its own
- * unhurried rhythm, so it never quite repeats. iOS's pipeline, run on the
- * CPU over a bitmap of a few dozen pixels: draw the discs, blur them, cut at
- * half alpha (so nearby discs flow into one surface and a far droplet fades
- * out), then soften that edge a little so it doesn't step.
+ * An agent at work, as on the desktop (desktop-native hds_working.go) and
+ * iOS: a 3×3 matrix of fine dots with a soft band of light drifting through
+ * it on the diagonal, top-left to bottom-right, over and over. It only fades
+ * (no turning, no travel), so it stays quiet in a list where many agents
+ * work at once, and every instance reads the same frame clock, so a column of
+ * working rows breathes in step.
  */
 @Composable
-fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 18.dp, time: Double? = null) {
-    // Visual effects off (or Remove animations): one still drop, budding.
+fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 14.dp, time: Double? = null) {
+    // Visual effects off (or Remove animations): one still frame, the band
+    // on the middle diagonal.
     val plain = me.yetone.alma.design.plainEffects
-    // TimelineView(.animation): seconds since an arbitrary origin.
     val clock by produceState(0.0, time, plain) {
         if (time != null || plain) return@produceState
-        val start = withFrameNanos { it }
-        // 15 fps: three blurs and an alpha cut per frame, for each agent
-        // that works, often for hours. Woken for each of those frames only,
-        // not every vsync in between.
+        // 25 fps, the desktop's clock. Frame times share one monotonic
+        // origin, so every indicator is at the same phase.
         while (true) {
-            val t = withFrameNanos { it }
-            value = ((t - start) / 1e9) % 3600
-            kotlinx.coroutines.delay(1000L / 15 - 4)
+            value = withFrameNanos { it } / 1e9
+            kotlinx.coroutines.delay(1000L / 25 - 4)
         }
     }
     val ink = Theme.Text.secondary
-    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }.coerceAtLeast(1)
-    val canvas = remember(px) { InkCanvas(px) }
     androidx.compose.foundation.Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
-        canvas.render(time ?: (if (plain) 1.2 else clock), ink)
-        drawImage(canvas.image)
+        val t = time ?: (if (plain) 2.0 / 7 * WORKING_PERIOD else clock)
+        val ph = (t % WORKING_PERIOD) / WORKING_PERIOD
+        // Dots of a sixth of the box on a pitch of three eighths.
+        val w = this.size.width
+        val dot = w / 6
+        val pitch = w * 3 / 8
+        val x0 = (w - 2 * pitch - dot) / 2
+        val y0 = (this.size.height - 2 * pitch - dot) / 2
+        workingLevels(ph).forEachIndexed { i, v ->
+            val d = dot * (1 + .2f * v)
+            drawCircle(
+                ink.copy(alpha = ink.alpha * (.2f + .8f * v)),
+                radius = d / 2,
+                center = androidx.compose.ui.geometry.Offset(x0 + (i % 3) * pitch + dot / 2, y0 + (i / 3) * pitch + dot / 2),
+            )
+        }
+    }
+}
+
+/** One pass of the light through the matrix, in seconds. */
+private const val WORKING_PERIOD = 1.6
+
+/**
+ * Each dot's light (0–1) at phase [ph] (0–1): a Gaussian band whose centre
+ * goes round a loop of seven diagonals, five of them the matrix's and the
+ * rest a rest beyond its corner, so the light leaves at the bottom right as
+ * it comes back in at the top left with no jump.
+ */
+internal fun workingLevels(ph: Double): FloatArray {
+    val span = 7.0
+    val sigma = 0.95
+    val x = ph * span
+    return FloatArray(9) { i ->
+        val k = (i / 3 + i % 3).toDouble() // its diagonal, 0–4
+        val d = (k - x + span * 1.5).mod(span) - span / 2
+        kotlin.math.exp(-d * d / (2 * sigma * sigma)).toFloat()
     }
 }
 
@@ -2014,95 +2042,11 @@ fun InkStills() {
         Modifier.fillMaxSize().background(Theme.Surface.background).padding(top = 80.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        for (row in listOf(listOf(0.0, 3.0, 7.0), listOf(12.0, 20.0, 33.0))) {
+        for (row in listOf(listOf(0.0, 0.2, 0.4), listOf(0.6, 0.9, 1.2))) {
             androidx.compose.foundation.layout.Row { for (t in row) AgentWorkingIndicator(96.dp, t) }
         }
     }
 }
-
-private class InkCanvas(val px: Int) {
-    private val bitmap = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
-    val image = bitmap.asImageBitmap()
-    private val pixels = IntArray(px * px)
-    private val a = FloatArray(px * px)
-    private val b = FloatArray(px * px)
-    private val u = px / 18f
-    private val fine = kernel(0.22f * u)
-    private val soft = kernel(1.0f * u)
-
-    fun render(t: Double, ink: Color) {
-        val discs = inkDiscs(t)
-        val c = px / 2f
-        for (y in 0 until px) for (x in 0 until px) {
-            val qx = (x + 0.5f - c) / u
-            val qy = (y + 0.5f - c) / u
-            var m = 0f
-            for (k in discs.indices step 3) {
-                val d = kotlin.math.hypot(qx - discs[k].toFloat(), qy - discs[k + 1].toFloat())
-                m = maxOf(m, ((discs[k + 2].toFloat() - d) * u + 0.5f).coerceIn(0f, 1f))
-            }
-            a[y * px + x] = m
-        }
-        // GraphicsContext applies filters innermost-last: iOS adds blur(0.22),
-        // threshold, blur(1.0), so the drawing meets the 1.0 blur first.
-        // Measured against SwiftUI's own render: 0.2% mean alpha error.
-        blur(a, soft)
-        for (i in a.indices) a[i] = if (a[i] >= 0.5f) 1f else 0f
-        blur(a, fine)
-        val rgb = ink.copy(alpha = 1f).toArgb() and 0xFFFFFF
-        for (i in a.indices) pixels[i] = ((a[i] * ink.alpha * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24) or rgb
-        bitmap.setPixels(pixels, 0, px, 0, 0, px, px)
-    }
-
-    /** A separable Gaussian, in place; outside the box is clear. */
-    private fun blur(m: FloatArray, k: FloatArray) {
-        val r = k.size / 2
-        for (y in 0 until px) for (x in 0 until px) {
-            var s = 0f
-            for (i in -r..r) { val xx = x + i; if (xx in 0 until px) s += m[y * px + xx] * k[i + r] }
-            b[y * px + x] = s
-        }
-        for (y in 0 until px) for (x in 0 until px) {
-            var s = 0f
-            for (i in -r..r) { val yy = y + i; if (yy in 0 until px) s += b[yy * px + x] * k[i + r] }
-            m[y * px + x] = s
-        }
-    }
-
-    private fun kernel(sigma: Float): FloatArray {
-        val r = kotlin.math.ceil(3 * sigma).toInt().coerceAtLeast(1)
-        val k = FloatArray(2 * r + 1) { i -> kotlin.math.exp(-((i - r) * (i - r)) / (2 * sigma * sigma)) }
-        val sum = k.sum()
-        return FloatArray(k.size) { k[it] / sum }
-    }
-}
-
-/** Centre x, y and radius of each disc at `t`, in the 18-point box. */
-private fun inkDiscs(t: Double): DoubleArray {
-    val out = DoubleArray(3 * (1 + INK_DROPLETS.size))
-    val mx = 0.8 * kotlin.math.sin(0.47 * t)
-    val my = 0.7 * kotlin.math.sin(0.61 * t + 1)
-    out[0] = mx; out[1] = my; out[2] = 2.6 + 0.25 * kotlin.math.sin(0.9 * t)
-    INK_DROPLETS.forEachIndexed { i, (phase, drift, bud, r) ->
-        // Lingers at either end: sits inside the drop, then pulls a neck
-        // out, pinches off, drifts, and is drawn back.
-        val s = 0.5 + 0.5 * kotlin.math.sin(bud * t + phase)
-        val o = s * s * (3 - 2 * s)
-        val reach = 1.5 + 4.6 * o * (0.88 + 0.12 * kotlin.math.sin(0.29 * t + phase))
-        val a = phase + drift * t + 0.7 * kotlin.math.sin(0.37 * t + phase)
-        out[3 + 3 * i] = mx + kotlin.math.cos(a) * reach
-        out[4 + 3 * i] = my + kotlin.math.sin(a) * reach
-        out[5 + 3 * i] = r * (1 - 0.2 * o)
-    }
-    return out
-}
-
-/** Phase, drift speed, bud rhythm and size of each droplet; the rhythms share no common period. */
-private val INK_DROPLETS = listOf(
-    listOf(0.0, 0.37, 0.55, 1.7), listOf(2.3, -0.29, 0.43, 1.35), listOf(4.1, 0.47, 0.71, 1.05),
-).map { (a, b, c, d) -> InkDroplet(a, b, c, d) }
-
-private data class InkDroplet(val phase: Double, val drift: Double, val bud: Double, val r: Double)
 
 /** The panes of a tab with more than one. */
 @Composable

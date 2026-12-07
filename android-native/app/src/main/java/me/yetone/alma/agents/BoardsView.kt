@@ -802,7 +802,7 @@ private fun chatColor(s: BoardChatStatus): Color = when (s) {
 @Composable
 private fun ChatStatusMark(s: BoardChatStatus) {
     when (s) {
-        BoardChatStatus.Working -> AgentWorkingIndicator(13.dp)
+        BoardChatStatus.Working -> AgentWorkingIndicator(12.dp)
         BoardChatStatus.Blocked -> AgentStatusDot(AgentStatus.Blocked)
         BoardChatStatus.Done, BoardChatStatus.Idle -> AgentStatusDot(AgentStatus.Done)
         BoardChatStatus.Gone -> Box(Modifier.size(7.dp).border(1.dp, Theme.Text.tertiary, CircleShape))
