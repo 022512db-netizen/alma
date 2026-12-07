@@ -536,20 +536,20 @@ func artDiffLineRows(c *ui.Context, p *theme.Palette, lines []artDiffLine, hl ..
 		switch l.kind {
 		case artGAdd:
 			prefix = "+"
+			// The commit view's tint (artifacts_git_detail.go): 0.04–0.06
+			// read as no tint at all next to it (Discord: xsw).
+			row.Background(artGEmerald500.Alpha(0.1))
 			if dark {
-				row.Background(artGEmerald500.Alpha(0.06))
 				pfg, tfg = artGEmerald500.Alpha(0.6), artGEmerald400.Alpha(0.7)
 			} else {
-				row.Background(artGEmerald500.Alpha(0.04))
 				pfg, tfg = artGEmerald600.Alpha(0.6), artGEmerald700.Alpha(0.8)
 			}
 		case artGDel:
 			prefix = "-"
+			row.Background(artGRose500.Alpha(0.1))
 			if dark {
-				row.Background(artGRose500.Alpha(0.06))
 				pfg, tfg = artGRose500.Alpha(0.6), artGRose400.Alpha(0.7)
 			} else {
-				row.Background(artGRose500.Alpha(0.04))
 				pfg, tfg = artGRose600.Alpha(0.6), artGRose700.Alpha(0.8)
 			}
 		}
