@@ -969,7 +969,11 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 				rows++
 			}
 			rail := p.Border
-			ui.Column(c.Key(itoa(d.idx))).Margin(12, 0, 0, 0).Children(func() {
+			// Many options ran the card past the window's bottom, Submit and
+			// Next with it (Discord: minori): the options scroll inside what
+			// the window leaves over the title bar, the composer and the
+			// card's own head and foot.
+			ui.Scroll(c.Key("qopts"+itoa(d.idx))).Margin(12, 0, 0, 0).MaxHeight(msgQOptsMaxH(c)).Shrink(1).MinHeight(0).Children(func() {
 				for n, o := range cur.Options {
 					checked := false
 					for _, l := range d.sel[d.idx] {
@@ -1020,6 +1024,17 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 			}
 		})
 	})
+}
+
+// msgQOptsMaxH is how tall the options may stand: the window less the
+// title bar, the composer, the card's head, question and foot, and a band
+// of the conversation; never below a few rows.
+func msgQOptsMaxH(c *ui.Context) float32 {
+	_, wh := c.Size()
+	if wh <= 0 {
+		return 320
+	}
+	return max(132, wh-430)
 }
 
 // msgQRailRow is one option on the rail: the thin line down the left
