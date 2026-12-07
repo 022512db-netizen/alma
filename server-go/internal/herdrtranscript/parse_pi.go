@@ -33,6 +33,20 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 			p.push(&Item{ID: uuid(), Kind: "notice", Time: time(), Text: "Context compacted"})
 			return
 		}
+		if get(e, "type") == "custom_message" {
+			if truthy(get(e, "display")) {
+				var out []string
+				for _, b := range blocksOf(get(e, "content")) {
+					if get(b, "type") == "text" {
+						out = append(out, nz(get(b, "text"), ""))
+					}
+				}
+				if text := trim(join(out, "\n")); text != "" {
+					p.push(&Item{ID: uuid(), Kind: "notice", Time: time(), Text: truncate(text, 2000)})
+				}
+			}
+			return
+		}
 		var m any
 		if get(e, "type") == "message" {
 			m = get(e, "message")

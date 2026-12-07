@@ -1,9 +1,22 @@
 import fs from 'fs';
+import net from 'net';
 import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PI_LIVE_EXTENSION, PI_LIVE_EXTENSION_NAME, PiLiveFollow, piLiveDir, piSessionIdOf, syncPiLiveExtension } from './pi-live';
+import {
+    PI_LIVE_EXTENSION,
+    PI_LIVE_EXTENSION_NAME,
+    PiLiveFollow,
+    piExtLabel,
+    piExtPidOf,
+    piLiveDir,
+    piSessionIdOf,
+    piSessionsDir,
+    pruneDeadPiSessions,
+    readPiPidSession,
+    syncPiLiveExtension,
+} from './pi-live';
 
 const dirs: string[] = [];
 function home(): string {
@@ -89,6 +102,125 @@ describe('pi live extension', () => {
         );
         expect(piSessionIdOf('/h/s.jsonl')).toBeNull();
     });
+
+    it('writes pi-sessions/<pid>.json, labels herdr-core over HC_TERMINAL_SOCKET, and cleans up on shutdown', async () => {
+        const h = home();
+        const sockPath = path.join(h, 'hc.sock');
+        const rpcCalls: unknown[] = [];
+        const srv = net.createServer(conn => {
+            let buf = '';
+            conn.on('data', chunk => {
+                buf += chunk.toString('utf8');
+                const nl = buf.indexOf('\n');
+                if (nl >= 0) {
+                    rpcCalls.push(JSON.parse(buf.slice(0, nl)));
+                    conn.end('{"jsonrpc":"2.0","id":"1","result":{"ok":true}}\n');
+                }
+            });
+        });
+        await new Promise<void>(resolve => srv.listen(sockPath, resolve));
+        const saved = {
+            HOME: process.env.HOME,
+            HERDR_ENV: process.env.HERDR_ENV,
+            HC_TERMINAL_ID: process.env.HC_TERMINAL_ID,
+            HC_TERMINAL_SOCKET: process.env.HC_TERMINAL_SOCKET,
+        };
+        process.env.HOME = h;
+        delete process.env.HERDR_ENV;
+        process.env.HC_TERMINAL_ID = 't8y';
+        process.env.HC_TERMINAL_SOCKET = sockPath;
+        try {
+            const file = path.join(h, 'alma-live-bind.mjs');
+            fs.writeFileSync(file, PI_LIVE_EXTENSION);
+            const mod = await import(/* @vite-ignore */ `${pathToFileURL(file).href}?t=${Date.now()}`);
+            const on = new Map<string, (event: unknown, ctx: unknown) => void>();
+            mod.default({ on: (name: string, fn: (event: unknown, ctx: unknown) => void) => on.set(name, fn) });
+            // Non-TUI (headless/rpc) must not write a session binding or label the pane.
+            on.get('session_start')?.({}, { mode: 'rpc', sessionManager: { getSessionId: () => 'headless-1' } });
+            expect(readPiPidSession(process.pid, { home: h })).toBeNull();
+
+            let sid = '01a24b25-15e8-7607-952d-7150c2dead53';
+            const ctx = {
+                mode: 'tui',
+                sessionManager: {
+                    getSessionId: () => sid,
+                    getSessionFile: () => `/u/.pi/agent/sessions/--a--/2026_${sid}.jsonl`,
+                    getCwd: () => '/u/a',
+                },
+            };
+            on.get('session_start')?.({}, ctx);
+            const bound = readPiPidSession(process.pid, { home: h, terminalId: 't8y' });
+            expect(bound).toMatchObject({ pid: process.pid, sessionId: sid, terminalId: 't8y', cwd: '/u/a' });
+            expect(readPiPidSession(process.pid, { home: h, terminalId: 't99' })).toBeNull();
+            expect(readPiPidSession(process.pid, { home: h, startedAt: Date.now() + 120_000 })).toBeNull();
+
+            await new Promise(r => setTimeout(r, 80));
+            expect(rpcCalls).toEqual([
+                expect.objectContaining({
+                    method: 'terminal.label',
+                    params: {
+                        terminal: 't8y',
+                        labels: {
+                            'alma.session': `pi:id:${sid}`,
+                            'alma.session.by': piExtLabel(process.pid),
+                        },
+                    },
+                }),
+            ]);
+
+            // Session switch noticed on agent_start updates both file and label.
+            sid = '01a250c0-90e7-72c6-9bad-9a7c788c088e';
+            on.get('agent_start')?.({}, ctx);
+            expect(readPiPidSession(process.pid, { home: h, terminalId: 't8y' })?.sessionId).toBe(sid);
+
+            // Non-assistant message_end must NOT clear the in-flight assistant live snapshot;
+            // assistant message_end flushes the final snapshot; turn_end/tool_execution_start clears it.
+            on.get('message_update')?.({ message: { role: 'assistant', timestamp: 42, content: [{ type: 'text', text: 'part' }] } }, ctx);
+            await new Promise(r => setTimeout(r, 180));
+            const liveFile = path.join(piLiveDir(h), `${sid}.json`);
+            expect(JSON.parse(fs.readFileSync(liveFile, 'utf8')).message.content[0].text).toBe('part');
+            on.get('message_end')?.({ message: { role: 'user', timestamp: 41, content: 'hi' } }, ctx);
+            expect(fs.existsSync(liveFile)).toBe(true);
+            on.get('message_end')?.({ message: { role: 'assistant', timestamp: 42, content: [{ type: 'text', text: 'final answer' }] } }, ctx);
+            expect(JSON.parse(fs.readFileSync(liveFile, 'utf8')).message.content[0].text).toBe('final answer');
+            on.get('tool_execution_start')?.({}, ctx);
+            expect(fs.existsSync(liveFile)).toBe(false);
+
+            on.get('session_shutdown')?.({}, ctx);
+            expect(readPiPidSession(process.pid, { home: h })).toBeNull();
+        } finally {
+            await new Promise<void>(resolve => srv.close(() => resolve()));
+            for (const [k, v] of Object.entries(saved)) {
+                if (v === undefined) delete process.env[k];
+                else process.env[k] = v;
+            }
+        }
+    });
+
+    it('parses pi-ext pid labels and prunes only stale dead-pid session files', () => {
+        expect(piExtPidOf('pi-ext:12345')).toBe(12345);
+        expect(piExtPidOf('pi-ext:0')).toBeNull();
+        expect(piExtPidOf('codex-3')).toBeNull();
+        const h = home();
+        const dir = piSessionsDir(h);
+        fs.mkdirSync(dir, { recursive: true });
+        const now = 1_800_000_000_000;
+        const oldDead = path.join(dir, '111.json');
+        const oldAlive = path.join(dir, '222.json');
+        const freshDead = path.join(dir, '333.json');
+        for (const [f, age] of [
+            [oldDead, 48 * 3600_000],
+            [oldAlive, 48 * 3600_000],
+            [freshDead, 60_000],
+        ] as const) {
+            fs.writeFileSync(f, '{}');
+            fs.utimesSync(f, (now - age) / 1000, (now - age) / 1000);
+        }
+        pruneDeadPiSessions(h, now, pid => pid === 222);
+        expect(fs.existsSync(oldDead)).toBe(false);
+        expect(fs.existsSync(oldAlive)).toBe(true);
+        expect(fs.existsSync(freshDead)).toBe(true);
+    });
 });
 
 describe('PiLiveFollow', () => {
@@ -127,5 +259,21 @@ describe('PiLiveFollow', () => {
         fs.writeFileSync(session, JSON.stringify({ type: 'message', id: 'a', message: { role: 'assistant', timestamp: 7, content: [] } }) + '\n');
         writeLive(h, 's1', { role: 'assistant', timestamp: 7, content: 'stale' }, 1_000_000);
         expect(new PiLiveFollow(session, 's1', h).next(parse)).toBeNull();
+    });
+
+    it('detects same-millisecond updates whose size changed and skips finished messages behind a >1 MB toolResult', () => {
+        const h = home();
+        const session = path.join(h, 'x_s1.jsonl');
+        const assistantLine = JSON.stringify({ type: 'message', id: 'a', message: { role: 'assistant', timestamp: 77, content: [] } });
+        const bigToolLine = JSON.stringify({ type: 'message', id: 'r', message: { role: 'toolResult', content: [{ type: 'text', text: 'x'.repeat(2 * 1024 * 1024) }] } });
+        fs.writeFileSync(session, `${assistantLine}\n${bigToolLine}\n`);
+        writeLive(h, 's1', { role: 'assistant', timestamp: 77, content: 'stale' }, 1_000_000);
+        const f = new PiLiveFollow(session, 's1', h);
+        expect(f.next(parse)).toBeNull();
+        // Same mtime, larger payload -> must still deliver.
+        writeLive(h, 's1', { role: 'assistant', timestamp: 88, content: 'a' }, 2_000_000);
+        expect(f.next(parse)).toEqual(['"a"']);
+        writeLive(h, 's1', { role: 'assistant', timestamp: 88, content: 'abcd' }, 2_000_000);
+        expect(f.next(parse)).toEqual(['"abcd"']);
     });
 });

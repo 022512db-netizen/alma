@@ -12,6 +12,7 @@ import {
 } from './codex-session';
 import { AGY_COMMAND, presenceConversation } from './agy-session';
 import { isPiAgent, ompSessionDirName, piResumes, piSessionDirName, piSessionFileName } from './pi-session';
+import { parsePiPidSession, piExtLabel } from './pi-live';
 
 /**
  * herdr-core's other machines, as Alma reads them.
@@ -70,6 +71,7 @@ const SYNC_MS = 800;
  *   C\t<pid>\t<config dir>\t<sessions/<pid>.json>     a Claude's session file
  *   real <dir> / tmp <dir>                            home's and the temp folder's real paths (omp names folders by them)
  *   E <pid> <etime>                                   how long a pi/omp process has run
+ *   I\t<pid>\t<pi-sessions/<pid>.json>                a pi process's alma-live.ts session file
  *   S <mtime s> <size> <path>                         a recent pi/omp session file
  *   A <pid> <command line and environment>            an agy process
  *   K <pid> <mtime s> <path>                          a presence lock an agy process holds
@@ -77,7 +79,9 @@ const SYNC_MS = 800;
 export function lookScript(claudePids: number[], piPids: number[] = [], agy = false): string {
     const ok = (pids: number[]) => pids.filter(p => Number.isInteger(p) && p > 0);
     const claude = ok(claudePids).join(' ');
-    const pi = ok(piPids).join(',');
+    const piList = ok(piPids);
+    const pi = piList.join(',');
+    const piSpace = piList.join(' ');
     return `export LC_ALL=C
 echo "now $(date +%s)"
 echo "home $HOME"
@@ -87,6 +91,10 @@ ${
         ? `echo "real $(cd "$HOME" 2>/dev/null && pwd -P)"
 echo "tmp $(cd "\${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)"
 ps -o pid=,etime= -p ${pi} 2>/dev/null | sed 's/^ */E /'
+for p in ${piSpace}; do
+  f="$HOME/.cache/alma/pi-sessions/$p.json"
+  [ -r "$f" ] && printf 'I\\t%s\\t%s\\n' "$p" "$(tr '\\r\\n' '  ' < "$f" 2>/dev/null)"
+done
 for d in "$HOME/.pi/agent/sessions" "$HOME/.omp/agent/sessions"; do
   [ -d "$d" ] || continue
   if [ "$os" = Darwin ]; then
@@ -175,6 +183,8 @@ export interface MachineLook {
     tmp: string;
     /** When each pi/omp process asked about started, on the machine's clock. */
     piStarts: Map<number, number>;
+    /** Each pi process's session reported by alma-live.ts on the machine, by pid. */
+    piSessions: Map<number, { id: string; terminalId: string | null; at: number }>;
     /** pi/omp session files, on the machine's clock. */
     piFiles: Map<string, { mtimeMs: number; size: number }>;
     /** Each terminal (this hc's address) an agy process runs in → the conversation it has open, and the app data folder it is in. */
@@ -193,6 +203,8 @@ export interface RemotePiPane {
     agent_session?: { value?: string } | null;
     /** The session Alma started this pi on (a sleeping chat woken), which its command line no longer says. */
     launched?: string | null;
+    /** Authoritative session id reported by alma-live.ts for this foreground pid. */
+    ext?: string | null;
 }
 
 /** `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; null when it isn't that. */
@@ -219,6 +231,7 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
     let realHome = '';
     let tmp = '';
     const piAges = new Map<number, number>();
+    const piSessions = new Map<number, { id: string; terminalId: string | null; at: number }>();
     const piFiles = new Map<string, { mtimeMs: number; size: number }>();
     const agyPids = new Map<string, string>();
     const agyLocks: { pid: string; at: number; file: string }[] = [];
@@ -251,6 +264,13 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
         else if (line.startsWith('F ')) {
             const m = /^F (\d+) (\d+) (.+)$/.exec(line);
             if (m) files.set(m[3], { mtimeMs: Number(m[1]) * 1000, size: Number(m[2]) });
+        } else if (line.startsWith('I\t')) {
+            const first = line.indexOf('\t', 2);
+            if (first > 2) {
+                const pid = Number(line.slice(2, first));
+                const parsed = parsePiPidSession(line.slice(first + 1), pid, remoteNow);
+                if (parsed) piSessions.set(pid, { id: parsed.sessionId, terminalId: parsed.terminalId, at: parsed.at });
+            }
         } else if (line.startsWith('C\t')) {
             const [, pid, dir, json] = line.split('\t');
             try {
@@ -300,6 +320,7 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
         realHome,
         tmp,
         piStarts,
+        piSessions,
         piFiles,
         agy: new Map([...agy].map(([a, v]) => [a, { id: v.id, root: v.root }])),
         agyPanes: new Set(agyPids.values()),
@@ -410,6 +431,16 @@ export class RemoteMachine {
         return this.look?.claude.get(pid) ?? null;
     }
 
+    /** The session a remote pi process reported via alma-live.ts, validated against terminal id and pid start time. */
+    piSession(pid: number, localTerminalId?: string): string | null {
+        const s = this.look?.piSessions.get(pid);
+        if (!s) return null;
+        if (localTerminalId && s.terminalId && s.terminalId !== localTerminalId) return null;
+        const start = this.look?.piStarts.get(pid);
+        if (start !== undefined && s.at < start - 60_000) return null;
+        return s.id;
+    }
+
     /** The conversation the agy in a terminal (this hc's address) has open, from the last look. */
     agySession(address: string): string | null {
         return this.look?.agy.get(address)?.id ?? null;
@@ -429,7 +460,7 @@ export class RemoteMachine {
      * in a folder, each in one begun as it started, or later and not as the
      * other did.
      */
-    piFind(panes: RemotePiPane[], heldBy: (kind: string, id: string) => string | undefined = () => undefined): { paneId: string; value: string }[] {
+    piFind(panes: RemotePiPane[], heldBy: (kind: string, id: string) => string | undefined = () => undefined): { paneId: string; value: string; by?: string }[] {
         const look = this.look;
         const mine = panes.filter(p => isPiAgent(p.agent) && p.cwd);
         for (const id of this.piSeen.keys()) if (!mine.some(p => p.pane_id === id)) this.piSeen.delete(id);
@@ -453,34 +484,70 @@ export class RemoteMachine {
         };
         const startOf = (p: RemotePiPane) => (p.pid && look.piStarts.get(p.pid)) || null;
         for (const p of mine) if (!this.piSeen.has(p.pane_id)) this.piSeen.set(p.pane_id, now);
-        const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
-        const out: { paneId: string; value: string }[] = [];
+        const out: { paneId: string; value: string; by?: string }[] = [];
+        const extByPane = new Map<string, string>();
         for (const p of mine) {
+            if (kindOf(p) !== 'pi' || !p.pid) continue;
+            const localId = p.pane_id.includes('/') ? p.pane_id.slice(p.pane_id.indexOf('/') + 1) : p.pane_id;
+            const ext = p.ext || this.piSession(p.pid, localId);
+            if (!ext) continue;
+            extByPane.set(p.pane_id, ext);
+            if (p.agent_session?.value !== ext) out.push({ paneId: p.pane_id, value: `pi:id:${ext}`, by: piExtLabel(p.pid) });
+        }
+        const claimed = new Set(panes.map(p => extByPane.get(p.pane_id) ?? p.agent_session?.value).filter(Boolean));
+        const ownerOfFor = (group: RemotePiPane[], at: number) => {
+            let owner: { pane: RemotePiPane; start: number } | null = null;
+            for (const q of group) {
+                const s = startOf(q);
+                if (s !== null && s - PI_START_SLACK_MS <= at && at <= s + PI_BOOT_MS && (!owner || s > owner.start)) owner = { pane: q, start: s };
+            }
+            return owner?.pane ?? null;
+        };
+        // Pre-pass: yield guessed labels owned by another live pi pane's boot.
+        const stolen = new Set<string>();
+        for (const p of mine) {
+            if (extByPane.has(p.pane_id)) continue;
+            const had = p.agent_session?.value || undefined;
+            if (!had || p.launched === had) continue;
+            const group = mine.filter(q => q.cwd === p.cwd && kindOf(q) === kindOf(p));
+            if (group.length < 2) continue;
+            const hadFile = filesIn(dirOf(p)).find(f => f.id === had);
+            if (!hadFile) continue;
+            const owner = ownerOfFor(group, hadFile.at);
+            if (!owner || owner === p) continue;
+            const ownerExt = extByPane.get(owner.pane_id);
+            if (ownerExt && ownerExt !== had) continue;
+            const myStart = startOf(p);
+            const iCouldOwn = myStart !== null && myStart - PI_START_SLACK_MS <= hadFile.at && hadFile.at <= myStart + PI_BOOT_MS;
+            if (!iCouldOwn) {
+                stolen.add(p.pane_id);
+                claimed.delete(had);
+            }
+        }
+        for (const p of mine) {
+            if (extByPane.has(p.pane_id)) continue;
             const dir = dirOf(p);
             const files = filesIn(dir);
-            const had = p.agent_session?.value || undefined;
+            const originalHad = p.agent_session?.value || undefined;
+            const had = stolen.has(p.pane_id) ? undefined : originalHad;
             const others = mine.filter(q => q !== p && q.cwd === p.cwd && kindOf(q) === kindOf(p));
             const start = startOf(p);
             const since = start !== null ? start - PI_START_SLACK_MS : this.piSeen.get(p.pane_id)! - 60_000;
             const resumes = piResumes(p.argv);
             // The pane whose pi started last before a session began, within its boot.
-            const ownerOf = (at: number) => {
-                let owner: { pane: RemotePiPane; start: number } | null = null;
-                for (const q of [p, ...others]) {
-                    const s = startOf(q);
-                    if (s !== null && s - PI_START_SLACK_MS <= at && at <= s + PI_BOOT_MS && (!owner || s > owner.start)) owner = { pane: q, start: s };
-                }
-                return owner?.pane ?? null;
-            };
+            const ownerOf = (at: number) => ownerOfFor([p, ...others], at);
+            const hadFile = had ? files.find(f => f.id === had) : undefined;
             // A pi that has a session moves on only to one of its own: not one
             // another pane was in, though that pane has closed or its pi quit
             // (alone in the folder then, it took that talk as its `/new`), nor,
             // unless it began as this pi started, one not written to since
-            // Alma has been watching (an earlier pi's, after a restart).
+            // Alma has been watching (an earlier pi's, after a restart), nor
+            // one begun before `had` itself was last written to.
             const foreign = (f: { id: string; at: number; mtime: number }) => {
                 if (!had || f.id === had) return false;
                 const holder = heldBy(kindOf(p), f.id);
                 if (holder !== undefined) return holder !== p.pane_id;
+                if (hadFile && f.at < hadFile.mtime - PI_START_SLACK_MS) return true;
                 return ownerOf(f.at) !== p && f.at < watched && f.mtime < watched;
             };
             const free = files.filter(f => f.id === had || (!claimed.has(f.id) && !foreign(f)));
@@ -491,17 +558,16 @@ export class RemoteMachine {
                 const later = free.filter(f => f.at > from && f.at >= since && (!others.length || (ownerOf(f.at) ?? p) === p));
                 const id = later.reduce<(typeof later)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null)?.id ?? p.launched;
                 claimed.add(id);
-                if (id !== had) out.push({ paneId: p.pane_id, value: `${kindOf(p)}:id:${id}` });
+                if (id !== originalHad) out.push({ paneId: p.pane_id, value: `${kindOf(p)}:id:${id}` });
                 continue;
             }
             const fits = others.length
                 ? free.filter(f => f.at >= since && (ownerOf(f.at) ?? p) === p)
                 : free.filter(f => resumes || start === null || f.at >= since || f.mtime >= since);
             const pick = fits.reduce<(typeof fits)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null);
-            const hadFile = had ? files.find(f => f.id === had) : undefined;
             const id = pick?.id ?? (hadFile && (resumes || start === null || hadFile.mtime >= since || hadFile.at >= since) ? had : undefined);
             if (id) claimed.add(id);
-            if (id === had) continue;
+            if (id === originalHad) continue;
             out.push({ paneId: p.pane_id, value: id ? `${kindOf(p)}:id:${id}` : '' });
         }
         return out;

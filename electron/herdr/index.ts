@@ -62,7 +62,7 @@ import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
-import { PiLiveFollow, piSessionIdOf, syncPiLiveExtension } from './pi-live';
+import { PiLiveFollow, piSessionIdOf, readPiPidSession, syncPiLiveExtension } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import { LEAD_SKILL, LEAD_SKILL_NAME } from '../lead/skill';
 import { probeCodexNoDaemon } from './codex-no-daemon';
@@ -1592,7 +1592,16 @@ export class HerdrService {
             let changed = false;
             const seen = new Set<string>();
             for (const [paneId, fg] of pids) {
-                const found = heldPiSession(fg.flatMap(pid => open.get(pid) ?? []));
+                const termId = isCoreId(paneId) ? fromCoreId(paneId) : paneId;
+                let found: { id: string; file: string } | null = null;
+                for (const pid of fg) {
+                    const ext = readPiPidSession(pid, { terminalId: termId });
+                    if (ext) {
+                        found = { id: ext.sessionId, file: ext.sessionFile ?? '' };
+                        break;
+                    }
+                }
+                found ??= heldPiSession(fg.flatMap(pid => open.get(pid) ?? []));
                 if (!found) continue;
                 seen.add(paneId);
                 if (this.heldPi.get(paneId)?.id !== found.id) {
@@ -4389,7 +4398,10 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
         if (transcript.format !== 'claude') return;
         for (const item of items) if (item.tool?.background && !item.tool.done) agents.set(item.tool.id, item);
     };
-    // Seed recent tool calls so results that arrive later find their call.
+    const piLive = piLiveFollowFor(transcript);
+    // Seed recent tool calls so results that arrive later find their call, and
+    // mark finished pi messages so a stale pi-live file never replays them even
+    // past TAIL_BYTES (e.g. after a multi-MB screenshot toolResult).
     if (offset > 0) {
         try {
             const seed = transcript.readBefore(offset, 40).items;
@@ -4397,6 +4409,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
                 if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
             }
             watchAgents(seed);
+            piLive?.finished(seed);
         } catch {
             /* the stream still works, results just show as new calls */
         }
@@ -4489,7 +4502,6 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             /* read on the first tick */
         }
     }
-    const piLive = piLiveFollowFor(transcript);
     const timer = setInterval(() => {
         // An agent on another machine: its copy here is brought up to date for the next tick.
         void svc.prepareTranscript(pane);
@@ -4544,6 +4556,13 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     // once it knows this Mac ticks, and a link lost before the first tick
     // used to leave it waiting on a stream that would never speak again.
     send({ type: 'tick', end: offset });
+    // Push any in-flight pi reply immediately instead of waiting STREAM_POLL_MS.
+    try {
+        const initialLive = piLive?.next(m => transcript.parsePiLive(m));
+        if (initialLive) send({ type: 'items', items: initialLive, end: offset });
+    } catch {
+        /* the next tick retries */
+    }
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
         clearInterval(timer);

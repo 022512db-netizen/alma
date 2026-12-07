@@ -290,6 +290,49 @@ describe('herdr-core machines', () => {
         expect(machine.piFind([pi])).toEqual([{ paneId: 'box/t1', value: `pi:id:${later}` }]);
     });
 
+    it('reads remote pi-sessions/<pid>.json via lookScript and self-heals a stolen remote session', async () => {
+        const script = lookScript([], [41, 42]);
+        expect(script).toContain('.cache/alma/pi-sessions/$p.json');
+        const at = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
+        const t = 1_800_000_000_000;
+        const piDir = '/home/u/.pi/agent/sessions/--srv-app--';
+        const s1 = '01a1dd56-0000-7000-8000-0000000000e1';
+        const s2 = '01a1dd56-0000-7000-8000-0000000000e2';
+        const look = [
+            `now ${t / 1000}`,
+            'home /home/u',
+            'real /home/u',
+            'tmp /tmp',
+            'E 41 01:00:00',
+            'E 42 00:10',
+            `I\t41\t${JSON.stringify({ v: 1, pid: 41, sessionId: s1, terminalId: 't1', at: t - 3_500_000 })}`,
+            `S ${(t - 5_000) / 1000} 10 ${piDir}/${at(t - 86_400_000)}_${s1}.jsonl`,
+            `S ${(t - 2_000) / 1000} 10 ${piDir}/${at(t - 9_000)}_${s2}.jsonl`,
+        ].join('\n');
+        const { exec } = fakeMachine(new Map(), () => look);
+        const machine = new RemoteMachine('box', exec, dir, () => t);
+        await machine.refresh([], [41, 42]);
+        expect(machine.piSession(41, 't1')).toBe(s1);
+        expect(machine.piSession(41, 't9')).toBeNull();
+        const p1 = { pane_id: 'box/t1', agent: 'pi', cwd: '/srv/app', pid: 41, argv: ['pi'], agent_session: { value: s2 } };
+        const p2 = { pane_id: 'box/t2', agent: 'pi', cwd: '/srv/app', pid: 42, argv: ['pi'], agent_session: null };
+        expect(machine.piFind([p1, p2])).toEqual([
+            { paneId: 'box/t1', value: `pi:id:${s1}`, by: 'pi-ext:41' },
+            { paneId: 'box/t2', value: `pi:id:${s2}` },
+        ]);
+        // Without extension on pid 41, stolen label s2 (owned by pid 42's boot) is still yielded to p2.
+        const lookNoExt = look
+            .split('\n')
+            .filter(l => !l.startsWith('I\t'))
+            .join('\n');
+        const m2 = new RemoteMachine('box', fakeMachine(new Map(), () => lookNoExt).exec, dir, () => t);
+        await m2.refresh([], [41, 42]);
+        expect(m2.piFind([p1, p2])).toEqual([
+            { paneId: 'box/t1', value: '' },
+            { paneId: 'box/t2', value: `pi:id:${s2}` },
+        ]);
+    });
+
     it('says so when hc cannot run anything on the machine', async () => {
         const machine = new RemoteMachine('win', async () => ({ code: 1, stdout: Buffer.from("'export' is not recognized") }), dir);
         await machine.refresh();

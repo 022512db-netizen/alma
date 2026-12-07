@@ -178,6 +178,26 @@ describe('pi sessions', () => {
         expect(tools[2]).toMatchObject({ name: 'Read', result: 'one\ntwo', done: true });
     });
 
+    it('reads top-level custom_message entries with display: true and skips hidden ones', () => {
+        const t = writeSession(
+            JSON.stringify({ type: 'custom_message', id: 'cm1', parentId: null, timestamp: '2026-10-29T01:00:00.000Z', customType: 'ext', content: 'Extension note', display: true }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'cm2',
+                parentId: 'cm1',
+                timestamp: '2026-10-29T01:00:01.000Z',
+                customType: 'ext',
+                content: [{ type: 'text', text: 'Line 1' }, { type: 'text', text: 'Line 2' }],
+                display: true,
+            }),
+            JSON.stringify({ type: 'custom_message', id: 'cm3', parentId: 'cm2', timestamp: '2026-10-29T01:00:02.000Z', customType: 'ext', content: 'Hidden', display: false })
+        );
+        expect(t.readBefore(-1, 20).items).toEqual([
+            { id: 'cm1', kind: 'notice', time: '2026-10-29T01:00:00.000Z', text: 'Extension note' },
+            { id: 'cm2', kind: 'notice', time: '2026-10-29T01:00:01.000Z', text: 'Line 1\nLine 2' },
+        ]);
+    });
+
     it('finds the session file by path or by ID, only under pi sessions', () => {
         const home = tmp();
         const dir = path.join(home, '.pi', 'agent', 'sessions', '--Users-me-proj--');

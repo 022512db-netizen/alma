@@ -1,6 +1,9 @@
 package herdrtranscript
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -38,5 +41,32 @@ func TestFirstChunk(t *testing.T) {
 		if got := firstChunk(want); got != chunk {
 			t.Errorf("%d: %d", want, got)
 		}
+	}
+}
+
+func TestParsePiCustomMessage(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "s.jsonl")
+	lines := strings.Join([]string{
+		`{"type":"custom_message","id":"cm1","parentId":null,"timestamp":"2026-10-29T01:00:00.000Z","customType":"ext","content":"Extension note","display":true}`,
+		`{"type":"custom_message","id":"cm2","parentId":"cm1","timestamp":"2026-10-29T01:00:01.000Z","customType":"ext","content":[{"type":"text","text":"Line 1"},{"type":"text","text":"Line 2"}],"display":true}`,
+		`{"type":"custom_message","id":"cm3","parentId":"cm2","timestamp":"2026-10-29T01:00:02.000Z","customType":"ext","content":"Hidden","display":false}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(file, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := &Transcript{Path: file, Format: Pi}
+	page, err := tr.ReadBefore(-1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 {
+		t.Fatalf("got %d items, want 2: %+v", len(page.Items), page.Items)
+	}
+	if page.Items[0].ID != "cm1" || page.Items[0].Kind != "notice" || page.Items[0].Text != "Extension note" {
+		t.Fatalf("item[0] = %+v", page.Items[0])
+	}
+	if page.Items[1].ID != "cm2" || page.Items[1].Kind != "notice" || page.Items[1].Text != "Line 1\nLine 2" {
+		t.Fatalf("item[1] = %+v", page.Items[1])
 	}
 }

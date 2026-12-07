@@ -615,7 +615,7 @@ export class HerdrTranscript {
             if (nl < 0) nl = buf.length;
             const line = buf.subarray(pos, nl);
             pos = nl + 1;
-            let e: { type?: string; id?: string; timestamp?: string; message?: PiMessage };
+            let e: { type?: string; id?: string; timestamp?: string; display?: boolean; content?: string | PiContent[]; message?: PiMessage };
             try {
                 e = JSON.parse(line.toString('utf8'));
             } catch {
@@ -625,6 +625,18 @@ export class HerdrTranscript {
             const time = e?.timestamp || undefined;
             if (e?.type === 'compaction') {
                 out.push({ id: uuid, kind: 'notice', time, text: 'Context compacted' });
+                continue;
+            }
+            if (e?.type === 'custom_message') {
+                if (e.display) {
+                    const blocks: PiContent[] = typeof e.content === 'string' ? [{ type: 'text', text: e.content }] : Array.isArray(e.content) ? e.content : [];
+                    const text = blocks
+                        .filter(b => b?.type === 'text')
+                        .map(b => b.text ?? '')
+                        .join('\n')
+                        .trim();
+                    if (text) out.push({ id: uuid, kind: 'notice', time, text: truncate(text, 2000) });
+                }
                 continue;
             }
             const m = e?.type === 'message' ? e.message : undefined;

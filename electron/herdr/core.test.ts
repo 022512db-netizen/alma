@@ -1622,6 +1622,114 @@ describe('HerdrCoreSource', () => {
             expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'old-one' });
             expect(labels()).toEqual([]);
         });
+
+        it('trusts alma-live.ts pi-sessions/<pid>.json for multiple pis in one folder, even woken on old sessions with plain argv', async () => {
+            const sessDir = path.join(dir, '.cache', 'alma', 'pi-sessions');
+            fs.mkdirSync(sessDir, { recursive: true });
+            const now = Date.now();
+            write(now - 86_400_000, 'ui-ux-old', now - 3_600_000);
+            write(now - 72_000_000, 'x100-old', now - 3_600_000);
+            write(now - 60_000, 'tab-136', now - 10_000);
+            fs.writeFileSync(path.join(sessDir, '7101.json'), JSON.stringify({ v: 1, pid: 7101, sessionId: 'ui-ux-old', terminalId: 't8y', at: now }));
+            fs.writeFileSync(path.join(sessDir, '7102.json'), JSON.stringify({ v: 1, pid: 7102, sessionId: 'x100-old', terminalId: 't98', at: now }));
+            fs.writeFileSync(path.join(sessDir, '7103.json'), JSON.stringify({ v: 1, pid: 7103, sessionId: 'tab-136', terminalId: 't9p', at: now }));
+            const starts = (source as unknown as { piStarts: Map<number, number | null> }).piStarts;
+            starts.set(7101, now - 1_000);
+            starts.set(7102, now - 2_000);
+            starts.set(7103, now - 60_000);
+            core.terminals.set('t8y', term('t8y', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 7101, name: 'node', argv: ['pi', '', '', ''], cwd: '/work/app' } }));
+            // Even when t98 previously had a wrong guessed label, pi-sessions/<pid>.json overrides it.
+            core.terminals.set(
+                't98',
+                term('t98', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:tab-136' },
+                    foreground: { pid: 7102, name: 'node', argv: ['pi', '', '', ''], cwd: '/work/app' },
+                })
+            );
+            core.terminals.set('t9p', term('t9p', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 7103, name: 'node', argv: ['pi', ''], cwd: '/work/app' } }));
+            core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+            // Even if screen text looks like `/new`, the extension's authoritative binding wins.
+            core.readText = afterNew;
+            const snap = await source.snapshot();
+            const byId = Object.fromEntries((snap.panes as { pane_id: string; agent_session?: { value?: string } }[]).map(p => [p.pane_id, p.agent_session?.value]));
+            expect(byId).toEqual({ 'hc:t8y': 'ui-ux-old', 'hc:t98': 'x100-old', 'hc:t9p': 'tab-136' });
+            await expect
+                .poll(() => core.terminals.get('t8y')?.labels)
+                .toMatchObject({ 'alma.session': 'pi:id:ui-ux-old', 'alma.session.by': 'pi-ext:7101' });
+            // A nested pi with a different pid writing to t8y's terminal label cannot hijack foreground pid 7101.
+            core.terminals.get('t8y')!.labels = { 'herdr.space': 'sp1', 'alma.session': 'pi:id:nested-child', 'alma.session.by': 'pi-ext:9999' };
+            const snap2 = await source.snapshot();
+            expect((snap2.panes as { pane_id: string; agent_session?: { value?: string } }[]).find(p => p.pane_id === 'hc:t8y')?.agent_session?.value).toBe('ui-ux-old');
+        });
+
+        it('self-heals when an older pi stole a session begun right as another pi booted (no extension)', async () => {
+            const now = Date.now();
+            const t98Start = now - 4_200_000;
+            const t9pStart = now - 600_000;
+            write(now - 86_400_000, 'x100-real', now - 10_000);
+            write(t9pStart + 1_000, 'tab136-real', now - 5_000);
+            const starts = (source as unknown as { piStarts: Map<number, number | null> }).piStarts;
+            starts.set(68838, t98Start);
+            starts.set(16037, t9pStart);
+            core.terminals.set(
+                't98',
+                term('t98', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:tab136-real' },
+                    foreground: { pid: 68838, name: 'node', argv: ['pi'], cwd: '/work/app' },
+                })
+            );
+            core.terminals.set(
+                't9p',
+                term('t9p', {
+                    labels: { 'herdr.space': 'sp1' },
+                    foreground: { pid: 16037, name: 'node', argv: ['pi'], cwd: '/work/app' },
+                })
+            );
+            core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+            const snap = await source.snapshot();
+            const byId = Object.fromEntries((snap.panes as { pane_id: string; agent_session?: { value?: string } | null }[]).map(p => [p.pane_id, p.agent_session?.value ?? null]));
+            expect(byId['hc:t9p']).toBe('tab136-real');
+            expect(byId['hc:t98']).toBeNull();
+        });
+
+        it('does not move a labelled pi to another session begun before its own session was last written', async () => {
+            const now = Date.now();
+            write(now - 3_600_000, 'mine', now - 5_000);
+            write(now - 120_000, 'other-pis', now - 2_000);
+            const starts = (source as unknown as { piStarts: Map<number, number | null> }).piStarts;
+            starts.set(4242, now - 600_000);
+            core.terminals.set(
+                't1',
+                term('t1', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:mine' },
+                    foreground: { pid: 4242, name: 'pi', argv: ['pi'], cwd: '/work/app' },
+                })
+            );
+            core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'mine' });
+            expect(labels()).toEqual([]);
+        });
+
+        it('persists label and normalizes --session file path on wake without spamming terminal.label', async () => {
+            const file = path.join(sessions(), '2026-11-19T10-00-00-000Z_unwritten.jsonl');
+            core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 10, name: 'zsh', argv: ['-zsh'], cwd: '/work/app' } }));
+            core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
+            core.readText = 'me@mac app % ';
+            await expect(source.call('agent.start', { kind: 'pi', pane_id: 'hc:t1', args: ['--session', file], timeout_ms: 250 }, 5_000)).rejects.toThrow(/didn't start/);
+            await expect.poll(() => core.terminals.get('t1')?.labels?.['alma.session']).toBe('pi:id:unwritten');
+            const callsAfterStart = labels().length;
+            (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(4444, Date.now() - 500);
+            core.terminals.set(
+                't1',
+                term('t1', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:unwritten' },
+                    foreground: { pid: 4444, name: 'pi', argv: ['pi'], cwd: '/work/app' },
+                })
+            );
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'unwritten' });
+            expect(await session()).toEqual({ agent: 'pi', kind: 'id', value: 'unwritten' });
+            expect(labels().length).toBe(callsAfterStart);
+        });
     });
 
     describe('an omp that takes up another session (Discord: SayaGoodBye)', () => {

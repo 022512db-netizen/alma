@@ -30,11 +30,14 @@ import {
     piResumes,
     piScreenShowsNewSession,
     piSessionBeganAt,
+    piSessionFileName,
     piSessionIn,
     piSessionsIn,
     piSessionTouchedSince,
     piSessionWrittenAt,
+    type PiAgent,
 } from './pi-session';
+import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
 import { TURN_READERS, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
@@ -400,6 +403,11 @@ export class HerdrCoreSource {
     private piLeft = new Map<string, { pid: number | null; id: string; from: number }>();
     /** When pi processes began, by pid; null while asking or when ps can't say. */
     private piStarts = new Map<number, number | null>();
+    /** pi pids whose initial `askStart` shell call has not returned yet. */
+    private piStartsPending = new Set<number>();
+    /** Previous guessed session of a pi pane that moved on, restored if the new session turns out to belong to another pi. */
+    private piPrev = new Map<string, { pid: number | null; id: string }>();
+    private piPruned = false;
     /**
      * The session a pi or omp was started on here (`agent.start` with
      * `--session <id>`: a sleeping chat woken, a restart), by pane: the pid it
@@ -643,6 +651,18 @@ export class HerdrCoreSource {
             const id = this.machines.get(machine)?.agySession(t.address);
             if (id) return { agent: 'agy', kind: 'id', value: id };
         }
+        if (agent === 'pi' && machine) {
+            // The session the remote pi TUI extension wrote for its pid.
+            const pid = t.foreground?.pid ?? t.pid ?? 0;
+            const localId = t.address.slice(machine.length + 1);
+            const id = this.machines.get(machine)?.piSession(pid, localId);
+            if (id) return { agent: 'pi', kind: 'id', value: id };
+        }
+        if (agent === 'pi' && !machine) {
+            // The session alma-live.ts wrote for this foreground pi pid.
+            const ext = this.piPidSession(t, this.piPidOf(t, agent));
+            if (ext) return { agent: 'pi', kind: 'id', value: ext.sessionId };
+        }
         if (agent === 'claude') {
             const file = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
             const named = file ? this.claudeShown(t.address, file) : this.claudeFound.get(t.address);
@@ -656,6 +676,42 @@ export class HerdrCoreSource {
         // An omp (oh-my-pi) session is a pi session file: the chat reads it
         // as pi's, and phones that open pi's chats open it without an update.
         return { agent: m[1] === 'omp' ? 'pi' : m[1], kind: m[2], value: m[3] };
+    }
+
+    private piPidOf(t: CoreTerminal, agent: string | null): number | null {
+        const under = isPiAgent(agent) && this.shellHidesChildren && isShell(t) ? this.agentUnderShell(t) : null;
+        return under?.pid ?? t.foreground?.pid ?? null;
+    }
+
+    private piPidSession(t: CoreTerminal, pid: number | null): PiPidSession | null {
+        if (!pid || machineOf(t.address)) return null;
+        if (!this.piPruned) {
+            this.piPruned = true;
+            pruneDeadPiSessions(this.home);
+        }
+        return readPiPidSession(pid, {
+            home: this.home,
+            terminalId: t.address,
+            startedAt: this.piStarts.get(pid) ?? this.processes.get(pid)?.start ?? null,
+        });
+    }
+
+    /** Authoritative session id for a pi terminal when alma-live.ts reported it for the current foreground pid. */
+    private piExtSession(t: CoreTerminal, agent: string | null, pid: number | null): string | null {
+        if (agent !== 'pi' || !pid) return null;
+        const machine = machineOf(t.address);
+        if (machine) {
+            const fromFile = this.machines.get(machine)?.piSession(pid, t.address.slice(machine.length + 1));
+            if (fromFile) return fromFile;
+        } else {
+            const fromFile = this.piPidSession(t, pid);
+            if (fromFile) return fromFile.sessionId;
+        }
+        if (t.labels?.[FOUND_BY_LABEL] === piExtLabel(pid)) {
+            const m = /^pi:id:(.+)$/.exec(t.labels?.[SESSION_LABEL] ?? '');
+            if (m) return m[1];
+        }
+        return null;
     }
 
     /**
@@ -1126,6 +1182,8 @@ export class HerdrCoreSource {
                 agent_session: session,
                 agent_status: t.status?.state ?? null,
                 launched: isPiAgent(agent) ? this.piLaunchedAs(t.address, pid, session?.value) : null,
+                ext: this.piExtSession(t, agent, pid),
+                terminal: t,
             };
         };
         // Each machine's terminals are matched with its own processes and
@@ -1148,30 +1206,61 @@ export class HerdrCoreSource {
             if (m) this.piHolders.set(`${machineOf(t.address) ?? ''}|${m[1]}:${m[2]}`, t.address);
         }
         const heldBy = (machine: string, kind: string, id: string) => this.piHolders.get(`${machine}|${kind}:${id}`);
-        const found: { address: string; value: string; codex?: true }[] = this.codex
+        const found: { address: string; value: string; by?: string }[] = this.codex
             .find(panes, undefined, undefined, held(live))
-            .map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true }));
+            .map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}`, by: FOUND_BY }));
         for (const [name, machine] of this.machines) {
             if (!machine.looked) continue;
             const mine = all.filter(t => machineOf(t.address) === name);
             const theirs = mine.map(paneOf);
-            for (const f of machine.codex.find(theirs, undefined, undefined, held(mine))) found.push({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true });
-            // A pi's or omp's, from that machine's session files.
-            for (const f of machine.piFind(theirs, (kind, id) => heldBy(name, kind, id))) found.push({ address: f.paneId, value: f.value });
+            for (const f of machine.codex.find(theirs, undefined, undefined, held(mine))) found.push({ address: f.paneId, value: `codex:id:${f.sessionId}`, by: FOUND_BY });
+            // A pi's or omp's, from that machine's session files (and alma-live.ts when present).
+            const remoteUpdated = new Set<string>();
+            for (const f of machine.piFind(theirs, (kind, id) => heldBy(name, kind, id))) {
+                found.push({ address: f.paneId, value: f.value, ...(f.by ? { by: f.by } : {}) });
+                remoteUpdated.add(f.paneId);
+            }
+            for (const p of theirs) {
+                if (!p.ext || !p.pid || remoteUpdated.has(p.pane_id)) continue;
+                const value = `pi:id:${p.ext}`;
+                const by = piExtLabel(p.pid);
+                if (p.terminal.labels?.[SESSION_LABEL] !== value || p.terminal.labels?.[FOUND_BY_LABEL] !== by) {
+                    found.push({ address: p.pane_id, value, by });
+                }
+            }
         }
 
         const now = Date.now();
-        // A pi's label is only Alma's guess, so it is looked at again: a pi
-        // seen before it wrote its session file (pi writes none until the
-        // first message) was given an older session in its folder, and kept
-        // it, so the chat never showed what it said.
+        // A pi's label is only Alma's guess unless alma-live.ts reported it for
+        // the foreground pid, so unverified labels are looked at again.
         const piPanes = panes.filter(p => isPiAgent(p.agent) && p.cwd);
         if (this.piWatchFrom === null) this.piWatchFrom = now;
         for (const id of this.pi.keys()) if (!piPanes.some(p => p.pane_id === id)) this.pi.delete(id);
-        for (const pid of this.piStarts.keys()) if (!piPanes.some(p => p.pid === pid)) this.piStarts.delete(pid);
+        for (const pid of this.piStarts.keys()) {
+            if (!piPanes.some(p => p.pid === pid)) {
+                this.piStarts.delete(pid);
+                this.piStartsPending.delete(pid);
+            }
+        }
         for (const id of this.piScreens.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piScreens.delete(id);
         for (const id of this.piLeft.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piLeft.delete(id);
-        const claimed = new Set(panes.map(p => p.agent_session?.value).filter(Boolean));
+        for (const id of this.piPrev.keys()) if (!piPanes.some(p => p.pane_id === id)) this.piPrev.delete(id);
+        for (const p of piPanes) {
+            if (!this.pi.has(p.pane_id)) this.pi.set(p.pane_id, now);
+            if (p.pid && !this.piStarts.has(p.pid)) this.askStart(p.pid);
+        }
+        const extByPane = new Map<string, string>();
+        for (const p of piPanes) {
+            if (!p.ext || !p.pid) continue;
+            extByPane.set(p.pane_id, p.ext);
+            const value = `pi:id:${p.ext}`;
+            const by = piExtLabel(p.pid);
+            if (p.terminal.labels?.[SESSION_LABEL] !== value || p.terminal.labels?.[FOUND_BY_LABEL] !== by) {
+                found.push({ address: p.pane_id, value, by });
+            }
+            this.piPrev.delete(p.pane_id);
+        }
+        const claimed = new Set(panes.map(p => extByPane.get(p.pane_id) ?? p.agent_session?.value).filter(Boolean));
         // With two pis in a folder, a session begun as one of them started
         // is that one's: the other, seen first, took it, so one chat showed
         // the other's talk and the other's stayed empty (X: Anthony25794594).
@@ -1185,17 +1274,42 @@ export class HerdrCoreSource {
             }
             return owner?.pane_id ?? null;
         };
+        // Pre-pass: yield any guessed label whose session file began right as
+        // another live pi pane booted (e.g. stolen during a boot tick before
+        // that peer appeared or its `ps` start returned), so the real owner
+        // can reclaim its session on the same snapshot.
+        const stolen = new Set<string>();
         for (const p of piPanes) {
+            if (extByPane.has(p.pane_id)) continue;
             const kind = p.agent === 'omp' ? 'omp' : 'pi';
-            let had = p.agent_session?.value;
-            if (!this.pi.has(p.pane_id)) this.pi.set(p.pane_id, now);
-            if (p.pid && !this.piStarts.has(p.pid)) this.askStart(p.pid);
+            const had = p.agent_session?.value;
+            if (!had) continue;
+            if (piArgvSession(p.argv) || p.launched === had) continue;
+            const hadBegan = piSessionBeganAt(this.home, p.cwd!, had, kind);
+            if (hadBegan === null) continue;
+            const owner = ownerOf(p.cwd!, kind, hadBegan);
+            if (!owner || owner === p.pane_id) continue;
+            const ownerExt = extByPane.get(owner);
+            if (ownerExt && ownerExt !== had) continue;
+            const myStart = startOf(p);
+            const iCouldOwn = myStart !== null && myStart - PI_START_SLACK_MS <= hadBegan && hadBegan <= myStart + PI_BOOT_MS;
+            if (!iCouldOwn) {
+                stolen.add(p.pane_id);
+                claimed.delete(had);
+            }
+        }
+        for (const p of piPanes) {
+            if (extByPane.has(p.pane_id)) continue;
+            const kind = p.agent === 'omp' ? 'omp' : 'pi';
+            const originalHad = p.agent_session?.value;
+            let had = originalHad;
             // pi names its session file for when it began, which is when its
             // process did. Lacking that, when Alma first saw it: right only
             // for a pi Alma was already watching start.
             const start = (p.pid && this.piStarts.get(p.pid)) || null;
             const began = start || this.pi.get(p.pane_id)!;
-            const alone = piPanes.filter(q => q.cwd === p.cwd).length === 1;
+            const peers = piPanes.filter(q => q.cwd === p.cwd && (q.agent === 'omp' ? 'omp' : 'pi') === kind);
+            const alone = peers.length === 1;
             // A pi run with `--session <file>` is in that session, written yet
             // or not, until it begins a later one (`/new`), looked for below.
             // One Alma started on a session is too: its command line reads
@@ -1207,10 +1321,28 @@ export class HerdrCoreSource {
                 const value = `${kind}:id:${named.id}`;
                 const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;
                 claimed.add(named.id);
-                if (had === value ? hadBegan === null : hadBegan === null || hadBegan < named.at) {
-                    if (had !== value) found.push({ address: p.pane_id, value });
+                if (had === named.id ? hadBegan === null : hadBegan === null || hadBegan < named.at) {
+                    if (had !== named.id) found.push({ address: p.pane_id, value });
                     continue;
                 }
+            }
+            let drop = false;
+            if (stolen.has(p.pane_id)) {
+                const prev = this.piPrev.get(p.pane_id);
+                if (prev && prev.pid === p.pid && prev.id !== had && !claimed.has(prev.id) && piSessionBeganAt(this.home, p.cwd!, prev.id, kind) !== null) {
+                    claimed.add(prev.id);
+                    found.push({ address: p.pane_id, value: `${kind}:id:${prev.id}` });
+                    this.piPrev.delete(p.pane_id);
+                    continue;
+                }
+                had = undefined;
+                drop = true;
+            }
+            // Wait for a peer pi's initial `ps` start time before speculating
+            // in a shared folder, so we don't steal a session it just opened.
+            if (!alone && peers.some(q => q.pane_id !== p.pane_id && q.pid && this.piStartsPending.has(q.pid))) {
+                if (drop) found.push({ address: p.pane_id, value: '' });
+                continue;
             }
             // A pi run anew in the pane (not `pi -c`) is in no session begun
             // before it until it writes one: the label an earlier pi left,
@@ -1224,7 +1356,6 @@ export class HerdrCoreSource {
             const seen = this.pi.get(p.pane_id)!;
             const known = start ?? (this.piWatchFrom !== null && seen > this.piWatchFrom ? seen - 60_000 : null);
             const ownSince = known && !piResumes(p.argv) && !launched ? known - PI_START_SLACK_MS : null;
-            let drop = false;
             if (had && ownSince !== null && !piSessionTouchedSince(this.home, p.cwd!, had, ownSince, kind)) {
                 had = undefined;
                 drop = true;
@@ -1288,12 +1419,15 @@ export class HerdrCoreSource {
             // all along took the closed one's talk as its `/new`, and its chat
             // showed another pi's. Nor, unless it began as this pi started,
             // one not written to since Alma has been watching: after a restart
-            // that is an earlier pi's, not a `/new` of this one.
+            // that is an earlier pi's, not a `/new` of this one. Nor one begun
+            // before `had` itself was last written to (this pi was still using `had`).
             if (had || left) {
                 const watched = this.piWatchFrom! - PI_START_SLACK_MS;
+                const hadWritten = had && !left ? piSessionWrittenAt(this.home, p.cwd!, had, kind) : null;
                 for (const f of piSessionsIn(this.home, p.cwd!, kind)) {
                     const holder = heldBy('', kind, f.id);
                     if (holder !== undefined && holder !== p.pane_id) notOwn.add(f.id);
+                    else if (hadWritten !== null && f.at < hadWritten - PI_START_SLACK_MS) notOwn.add(f.id);
                     else if (ownerOf(p.cwd!, kind, f.at) !== p.pane_id && !piSessionTouchedSince(this.home, p.cwd!, f.id, watched, kind)) notOwn.add(f.id);
                 }
             }
@@ -1310,6 +1444,7 @@ export class HerdrCoreSource {
                           kind
                       );
             if (id) {
+                if (originalHad && originalHad !== id && !left && !drop) this.piPrev.set(p.pane_id, { pid: p.pid, id: originalHad });
                 claimed.add(id);
                 found.push({ address: p.pane_id, value: `${kind}:id:${id}` });
             } else if (drop) {
@@ -1317,13 +1452,15 @@ export class HerdrCoreSource {
             }
         }
 
-        for (const { address, value, codex } of found) {
+        for (const { address, value, by } of found) {
             const t = all.find(x => x.address === address);
-            const labels: Record<string, string> = codex ? { [SESSION_LABEL]: value, [FOUND_BY_LABEL]: FOUND_BY } : { [SESSION_LABEL]: value };
+            const labels: Record<string, string> = by !== undefined ? { [SESSION_LABEL]: value, [FOUND_BY_LABEL]: by } : { [SESSION_LABEL]: value };
+            if (by === undefined && t?.labels?.[FOUND_BY_LABEL]?.startsWith('pi-ext:')) labels[FOUND_BY_LABEL] = '';
             if (t) {
                 // An empty value takes the label off, in hc as here.
                 t.labels = { ...t.labels, ...labels };
                 if (!value) delete t.labels[SESSION_LABEL];
+                if (labels[FOUND_BY_LABEL] === '') delete t.labels[FOUND_BY_LABEL];
             }
             this.client.call('terminal.label', { terminal: address, labels }, 2_000).catch(() => {});
         }
@@ -1543,15 +1680,18 @@ export class HerdrCoreSource {
         const listed = this.processes.get(pid)?.start;
         this.piStarts.set(pid, listed || null);
         if (listed) return;
+        this.piStartsPending.add(pid);
         if (this.shellHidesChildren) {
             const script = `[int64]((Get-Date) - (Get-Process -Id ${pid} -ErrorAction Stop).StartTime).TotalMilliseconds`;
             execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 10_000, windowsHide: true }, (err, out) => {
+                this.piStartsPending.delete(pid);
                 const age = err ? NaN : Number(String(out).trim());
                 if (this.piStarts.has(pid)) this.piStarts.set(pid, Number.isFinite(age) && age >= 0 ? Date.now() - age : null);
             });
             return;
         }
         execFile('ps', ['-o', 'etime=', '-p', String(pid)], { timeout: 2_000 }, (err, out) => {
+            this.piStartsPending.delete(pid);
             const age = err ? null : parseEtime(String(out));
             if (this.piStarts.has(pid)) this.piStarts.set(pid, age === null ? null : Date.now() - age);
         });
@@ -2043,9 +2183,14 @@ export class HerdrCoreSource {
         if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell`);
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
         await this.waitForShellPrompt(pane);
-        const session = isPiAgent(kind) ? args[args.indexOf('--session') + 1] : undefined;
-        if (session && args.includes('--session')) this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });
-        else this.piLaunched.delete(pane);
+        const session = isPiAgent(kind) ? launchedPiSession(kind, args) : null;
+        if (session) {
+            this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });
+            const labelValue = `${kind}:id:${session}`;
+            if (t.labels?.[SESSION_LABEL] !== labelValue) {
+                this.client.call('terminal.label', { terminal: pane, labels: { [SESSION_LABEL]: labelValue } }, 2_000).catch(() => {});
+            }
+        } else this.piLaunched.delete(pane);
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
 
@@ -2105,6 +2250,22 @@ export function isCoreCall(params: unknown, started: (name: string) => boolean =
 }
 
 export { isCoreId };
+
+/** The session id in a pi/omp `agent.start` arg list (`--session`, plus `--resume` for omp), normalizing session file paths to their id. */
+function launchedPiSession(kind: PiAgent, args: readonly string[]): string | null {
+    const flags = kind === 'omp' ? ['--session', '--resume'] : ['--session'];
+    for (let i = 0; i < args.length; i++) {
+        const w = args[i];
+        const eq = w.indexOf('=');
+        const flag = eq >= 0 ? w.slice(0, eq) : w;
+        if (!flags.includes(flag)) continue;
+        const raw = eq >= 0 ? w.slice(eq + 1) : args[i + 1];
+        if (!raw || raw.startsWith('-')) return null;
+        const base = raw.split(/[/\\]/).pop() ?? raw;
+        return piSessionFileName(base)?.id ?? raw;
+    }
+    return null;
+}
 
 /** The Claude session a terminal's labels keep from an earlier look, with the process it was found under. */
 function labelledClaude(t: CoreTerminal): { fg: number; id: string } | null {
