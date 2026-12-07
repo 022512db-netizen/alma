@@ -128,3 +128,21 @@ func TestRecordAcceptance(t *testing.T) {
 		t.Fatal("no data directory: nothing")
 	}
 }
+
+// LimitKey is contextLimitKey: provider:model, the model id alone when the
+// provider is unknown (Discord: kenton).
+func TestLimitKey(t *testing.T) {
+	if got := LimitKey("workbuddy", "deepseek-v4.1-flash"); got != "workbuddy:deepseek-v4.1-flash" {
+		t.Fatal(got)
+	}
+	if got := LimitKey("", "m"); got != "m" {
+		t.Fatal(got)
+	}
+	dir := t.TempDir()
+	if _, err := RecordRejection(dir, LimitKey("gateway", "m"), 100000, 1); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := EffectiveContextWindow(ObservedLimits(dir), LimitKey("workbuddy", "m"), 1000000); w != 1000000 {
+		t.Fatalf("another provider's refusal clamped this one to %v", w)
+	}
+}

@@ -401,6 +401,7 @@ import {
 } from './plugin-provider-capability-overrides';
 import { getEffectiveToolModel, getMemoryToolModel, getSkillToolModel } from './tool-model';
 import {
+    contextLimitKey,
     effectiveContextWindow,
     isContextWindowError,
     opaqueRejectionTokens,
@@ -16756,7 +16757,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const conversationParsed =
                 (requestedModel ? parseModelString(requestedModel) : null) ?? (thread.model ? parseModelString(thread.model) : null) ?? summaryParsed;
             const modelCapabilities = await resolveModelCapabilities(conversationParsed.providerId, conversationParsed.modelId, { forApiResponse: false });
-            const contextWindow = effectiveContextWindow(conversationParsed.modelId, modelCapabilities.contextWindow);
+            const contextWindow = effectiveContextWindow(contextLimitKey(conversationParsed.providerId, conversationParsed.modelId), modelCapabilities.contextWindow);
 
             // Get workspace path from thread
             const workspace = thread.workspaceId ? databaseService.getAllWorkspaces().find(w => w.id === thread.workspaceId) : undefined;
@@ -17768,7 +17769,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // then clamped by observed provider rejections (effectiveContextWindow) so the
             // gauge measures against the window the provider actually accepts.
             const capabilities = await resolveModelCapabilities(parsed.providerId, parsed.modelId, { forApiResponse: false });
-            const contextWindow = effectiveContextWindow(parsed.modelId, capabilities.contextWindow);
+            const contextWindow = effectiveContextWindow(contextLimitKey(parsed.providerId, parsed.modelId), capabilities.contextWindow);
 
             // Filter messages to match what will actually be sent to the LLM
             // (ONE shared rulebook: compaction-view.ts).
@@ -18914,7 +18915,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     if (isContextWindowError(msg)) {
                         const rejected = parseRejectedTokens(msg);
                         if (rejected) {
-                            recordRejection(prepared.modelId, rejected);
+                            recordRejection(contextLimitKey(prepared.providerId, prepared.modelId), rejected);
                             console.warn(`[AutoCompact] ${prepared.modelId} rejected ${rejected} tokens — clamping its context window below that from now on`);
                         }
                     }
@@ -18926,7 +18927,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             },
             recordContextRejection: (prepared, rejected) => {
                 try {
-                    recordRejection(prepared.modelId, rejected);
+                    recordRejection(contextLimitKey(prepared.providerId, prepared.modelId), rejected);
                     console.warn(`[AutoCompact] ${prepared.modelId} rejected ${rejected} tokens — clamping its context window below that from now on`);
                 } catch {
                     // Never let bookkeeping break error handling.
@@ -20315,7 +20316,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         const modelId = typeof b.modelId === 'string' ? b.modelId : '';
                         const capabilities = await resolveModelCapabilities(providerId, modelId, { forApiResponse: false });
                         return res.json({
-                            contextWindow: effectiveContextWindow(modelId, capabilities.contextWindow),
+                            contextWindow: effectiveContextWindow(contextLimitKey(providerId, modelId), capabilities.contextWindow),
                             fixedOverhead: this.fixedOverheadFor(threadId),
                             wireRatio: this.wireRatioFor(threadId),
                             hostZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -27731,7 +27732,7 @@ ${memoryList}`;
             // measurement win, which is the whole reason auto-compaction
             // could sail past 1.1M tokens on a model whose plugin claimed
             // far more than the endpoint accepts.
-            contextWindow = effectiveContextWindow(modelId, modelCapabilities.contextWindow);
+            contextWindow = effectiveContextWindow(contextLimitKey(providerId, modelId), modelCapabilities.contextWindow);
             autoCompactMaxOutputTokens = modelCapabilities.maxOutputTokens;
 
             // Pre-initialize summary model for potential use in prepareStep.
@@ -29230,7 +29231,7 @@ ${memoryList}`;
         // compares the two, so they must be like quantities.
         if (totalUsage?.inputTokens) {
             recordAcceptance(
-                modelId,
+                contextLimitKey(providerId, modelId),
                 computeTotalContextTokens(totalUsage.inputTokens, totalUsage.outputTokens ?? 0, totalUsage.inputTokenDetails?.cacheReadTokens ?? 0)
             );
         }
@@ -29428,7 +29429,7 @@ ${memoryList}`;
             .then((caps): TurnContextUsage => {
                 // Clamp by observed provider rejections — the user-facing gauge must
                 // measure against the window the provider actually accepts.
-                const contextWindow = effectiveContextWindow(modelId, caps.contextWindow);
+                const contextWindow = effectiveContextWindow(contextLimitKey(providerId, modelId), caps.contextWindow);
 
                 // Filter out compacted messages for accurate estimation
                 // (ONE shared rulebook: compaction-view.ts).
@@ -30513,7 +30514,7 @@ ${memoryList}`;
                         if (isContextWindowError(msg)) {
                             const rejected = parseRejectedTokens(msg);
                             if (rejected) {
-                                recordRejection(modelId, rejected);
+                                recordRejection(contextLimitKey(providerId, modelId), rejected);
                                 console.warn(`[AutoCompact] ${modelId} rejected ${rejected} tokens — clamping its context window below that from now on`);
                             }
                         }
@@ -32203,7 +32204,7 @@ ${memoryList}`;
                         const parsedForBound = parseModelString(model);
                         const opaque = isTokenLimitErrorNarrow(original) ? null : this.opaqueOversizeTokens(original, turn);
                         if (opaque !== null && parsedForBound) {
-                            recordRejection(parsedForBound.modelId, opaque);
+                            recordRejection(contextLimitKey(parsedForBound.providerId, parsedForBound.modelId), opaque);
                             console.warn(
                                 `[AutoCompact] ${parsedForBound.modelId} refused a ~${opaque}-token request without a reason — treating it as the context limit and clamping below it`
                             );
@@ -32247,7 +32248,7 @@ ${memoryList}`;
                             // clamps by observed rejections — recovering from a token-limit error
                             // against a window the provider just rejected would loop forever.
                             const modelCapabilities = await resolveModelCapabilities(parsedModel.providerId, parsedModel.modelId);
-                            const contextWindow = effectiveContextWindow(parsedModel.modelId, modelCapabilities.contextWindow);
+                            const contextWindow = effectiveContextWindow(contextLimitKey(parsedModel.providerId, parsedModel.modelId), modelCapabilities.contextWindow);
 
                             if (!contextWindow || contextWindow <= 0) {
                                 console.log('[TokenLimit] Cannot determine context window, cannot compact');

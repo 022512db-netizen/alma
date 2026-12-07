@@ -291,7 +291,7 @@ func (b localBridge) TurnValidate(ctx context.Context, req nodebridge.TurnValida
 // Node-less turn (Node's ran at onError, before the finish): Go writes the
 // context-limit ledger.
 func (t *turn) recordRejectionLocal(rejected float64) {
-	changed, err := turnprep.RecordRejection(t.r.DataDir, t.p.ModelID, rejected, time.Now().UnixMilli())
+	changed, err := turnprep.RecordRejection(t.r.DataDir, turnprep.LimitKey(t.p.ProviderID, t.p.ModelID), rejected, time.Now().UnixMilli())
 	switch {
 	case err != nil:
 		log.Printf("[local-bridge] turn %s: context-limits.json: %v", t.p.TurnID, err)
@@ -315,7 +315,7 @@ func (t *turn) startRejectionShadow(rejected float64) *rejectionShadow {
 	if rejected <= 0 || t.nodeLess() || !localBridgeInGo() || t.r.DataDir == "" || t.p.ModelID == "" {
 		return nil
 	}
-	want, changes := turnprep.ExpectRejection(t.r.DataDir, t.p.ModelID, rejected)
+	want, changes := turnprep.ExpectRejection(t.r.DataDir, turnprep.LimitKey(t.p.ProviderID, t.p.ModelID), rejected)
 	return &rejectionShadow{t: t, rejected: rejected, want: want, changes: changes}
 }
 
@@ -323,7 +323,7 @@ func (s *rejectionShadow) check(err error) {
 	if s == nil || err != nil {
 		return
 	}
-	got, _ := turnprep.RejectionAt(s.t.r.DataDir, s.t.p.ModelID)
+	got, _ := turnprep.RejectionAt(s.t.r.DataDir, turnprep.LimitKey(s.t.p.ProviderID, s.t.p.ModelID))
 	if got == s.want {
 		log.Printf("[GoLimits] turn %s: context rejection %s agrees with Node (%s, changed=%v)", s.t.p.TurnID,
 			jsjson.FormatNumber(s.rejected), jsjson.FormatNumber(got), s.changes)

@@ -76,7 +76,7 @@ func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelI
 			return nil, "maxOutputTokens"
 		}
 	}
-	window, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), modelID, declared)
+	window, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(providerID, modelID), declared)
 	if !ok {
 		return nil, "observed context limits"
 	}

@@ -71,7 +71,7 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, 
 			return c
 		}
 	}
-	w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), modelID, declared)
+	w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(providerID, modelID), declared)
 	if !ok {
 		c.WindowWhy = "an observed limit JavaScript reads otherwise"
 		return c

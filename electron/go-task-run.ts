@@ -58,7 +58,7 @@ import { recordAuxUsage } from './usage-tracking';
 import { getReasoningProviderOptions, mergeProviderOptions } from './reasoning-provider-options';
 import type { JSONObject } from '@ai-sdk/provider';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
-import { effectiveContextWindow } from './contextLimits';
+import { contextLimitKey, effectiveContextWindow } from './contextLimits';
 import { estimateTokensFromText } from './token-counter';
 import { resolveAutoCompactSettings } from '../shared/lib/autoCompactDefaults';
 import { createSubagentCompactionStep } from './tools/subagentCompaction';
@@ -234,7 +234,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
             const autoCompactSettings = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
             if (!autoCompactSettings.enabled) return null;
             const capabilities = await resolveModelCapabilitiesFromString(executionModelString ?? execModelId ?? '');
-            const contextWindow = effectiveContextWindow(execModelId ?? '', capabilities.contextWindow);
+            const contextWindow = effectiveContextWindow(contextLimitKey(parsedExec.providerId, execModelId ?? ''), capabilities.contextWindow);
             const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
             const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
             const toolDefinitionTokens = estimateTokensFromText(JSON.stringify(tools));
@@ -430,7 +430,7 @@ export async function goTaskSetupTemplate(threadId: string): Promise<Body | null
     const compactFor = (modelId: string): Body | undefined =>
         capabilities
             ? {
-                  contextWindow: effectiveContextWindow(modelId, capabilities.contextWindow),
+                  contextWindow: effectiveContextWindow(contextLimitKey(parsedExec.providerId, modelId), capabilities.contextWindow),
                   ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
                   threshold: autoCompact.threshold,
                   ...(typeof autoCompact.keepRecentMessages === 'number' ? { keepRecent: autoCompact.keepRecentMessages } : {}),

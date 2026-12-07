@@ -313,7 +313,7 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 			cache = *u.cacheRead
 		}
 		total := computeTotalContextTokens(*u.in, out, cache)
-		if _, err := turnprep.RecordAcceptance(t.r.DataDir, p.ModelID, total, time.Now().UnixMilli()); err != nil {
+		if _, err := turnprep.RecordAcceptance(t.r.DataDir, turnprep.LimitKey(p.ProviderID, p.ModelID), total, time.Now().UnixMilli()); err != nil {
 			log.Printf("[local-finish] turn %s: context-limits.json: %v", p.TurnID, err)
 		}
 	}

@@ -83,7 +83,7 @@ import { getReasoningProviderOptions, mergeProviderOptions } from '../reasoning-
 import type { JSONObject } from '@ai-sdk/provider';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from '../resolve-model-capabilities';
-import { effectiveContextWindow } from '../contextLimits';
+import { contextLimitKey, effectiveContextWindow } from '../contextLimits';
 import { estimateTokensFromText } from '../token-counter';
 import { resolveAutoCompactSettings } from '../../shared/lib/autoCompactDefaults';
 import { createSubagentCompactionStep } from './subagentCompaction';
@@ -1956,7 +1956,10 @@ async function executeAgentRun(
                 const autoCompactSettings = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
                 if (!autoCompactSettings.enabled) return null;
                 const capabilities = await resolveModelCapabilitiesFromString(executionModelString ?? execModelId ?? '');
-                const contextWindow = effectiveContextWindow(execModelId ?? '', capabilities.contextWindow);
+                const contextWindow = effectiveContextWindow(
+                    contextLimitKey(executionModelString ? parseModelString(executionModelString)?.providerId : undefined, execModelId ?? ''),
+                    capabilities.contextWindow
+                );
                 const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
                 const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
                 return createSubagentCompactionStep({

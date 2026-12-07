@@ -16,6 +16,16 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+// LimitKey is contextLimits.ts contextLimitKey: a learned limit belongs to
+// one provider's endpoint, so the store is keyed provider:model, not by the
+// model id alone (Discord: kenton).
+func LimitKey(providerID, modelID string) string {
+	if providerID != "" && modelID != "" {
+		return providerID + ":" + modelID
+	}
+	return modelID
+}
+
 // limitsStore is initContextLimits' store: the file's entries whose
 // rejectedAt is a number, in the file's order (an unreadable file is empty).
 func limitsStore(dataDir string) *jsonx.Object {

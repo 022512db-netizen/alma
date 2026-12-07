@@ -12,6 +12,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
     __resetContextLimits,
+    contextLimitKey,
     effectiveContextWindow,
     getObservedLimit,
     IMPLAUSIBLE_WINDOW,
@@ -142,5 +143,23 @@ describe('opaqueRejectionTokens', () => {
         expect(effectiveContextWindow(model, 1_050_000)).toBe(1_050_000);
         recordRejection(model, opaqueRejectionTokens(284_000)!);
         expect(effectiveContextWindow(model, 1_050_000)).toBe(Math.floor(284_000 * REJECTION_SAFETY));
+    });
+});
+
+describe('a learned limit belongs to one provider (Discord: kenton)', () => {
+    it("one provider's refusal does not clamp the same model on another", () => {
+        recordRejection(contextLimitKey('gateway', 'deepseek-v4.1-flash'), 100_000);
+        expect(effectiveContextWindow(contextLimitKey('gateway', 'deepseek-v4.1-flash'), 1_000_000)).toBe(85_000);
+        expect(effectiveContextWindow(contextLimitKey('workbuddy', 'deepseek-v4.1-flash'), 1_000_000)).toBe(1_000_000);
+    });
+
+    it('a bound stored under the bare model id (before provider keys) no longer applies', () => {
+        recordRejection('deepseek-v4.1-flash', 100_000);
+        expect(effectiveContextWindow(contextLimitKey('workbuddy', 'deepseek-v4.1-flash'), 1_000_000)).toBe(1_000_000);
+    });
+
+    it('falls back to the model id when the provider is unknown', () => {
+        expect(contextLimitKey(undefined, 'm')).toBe('m');
+        expect(contextLimitKey('p', 'm')).toBe('p:m');
     });
 });

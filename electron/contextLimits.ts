@@ -44,6 +44,18 @@ export const REJECTION_SAFETY = 0.85;
  */
 export const IMPLAUSIBLE_WINDOW = 16_000_000;
 
+/**
+ * The key a learned limit is stored under: the provider and the model. A
+ * refusal is a measurement of one provider's endpoint, so it must not clamp
+ * the same model id served by another provider. Keyed by model id alone, a
+ * 100k refusal elsewhere showed a 1M DeepSeek model as an 85k window
+ * (Discord: kenton). Entries from before (bare model ids) no longer apply;
+ * a provider that really refuses relearns its bound on the next refusal.
+ */
+export function contextLimitKey(providerId: string | null | undefined, modelId: string): string {
+    return providerId && modelId ? `${providerId}:${modelId}` : modelId;
+}
+
 const store = new Map<string, ObservedLimit>();
 let storePath: string | null = null;
 

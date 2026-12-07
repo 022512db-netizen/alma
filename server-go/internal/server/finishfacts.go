@@ -76,7 +76,7 @@ func (s *Server) finishFacts(ctx context.Context, p *nodebridge.TurnPrepareRespo
 				return f
 			}
 		}
-		w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), p.ModelID, declared)
+		w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(p.ProviderID, p.ModelID), declared)
 		if !ok {
 			f.WindowWhy = "an observed limit JavaScript reads otherwise"
 			break
