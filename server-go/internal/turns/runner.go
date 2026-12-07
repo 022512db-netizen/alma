@@ -142,6 +142,9 @@ type Runner struct {
 	// notices in Go while Node is idle ("done", "consumed", "shell-start",
 	// "shell-end"): true = Go took the op, false = Node's, as before.
 	BgShells func(req nodebridge.TurnBashRequest) bool
+	// BashPR (G30), when set, is the Bash tool's PR detection in Go
+	// (workspaces.DetectPR): true = done, false = the "pr" op goes to Node.
+	BashPR func(ctx context.Context, req nodebridge.TurnBashRequest) bool
 	// SteerBodies (B30), when set, is the registry's queue and its bodies
 	// from one read (genreg.SteerSnapshot): the take carries both, and Node
 	// folds Go's bodies.

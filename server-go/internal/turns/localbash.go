@@ -9,7 +9,7 @@ package turns
 // row (a send-photo for the thread is Node's, B97). "gate" is Node's
 // (bashGate runs the whole call on Node instead). The background shells'
 // notices are Go's while Node is idle (G28b, Runner.BgShells); the other
-// host ops (filter, pr) wake Node and run there.
+// host ops wake Node and run there: a filter or pr Go left (G30).
 
 import (
 	"context"

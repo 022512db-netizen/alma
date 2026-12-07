@@ -562,6 +562,13 @@ func New(cfg Config) *Server {
 		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
 		tr.NeedNode = s.Child.Need
 		s.wireBgResume(tr) // G28b
+		// G30: the Bash tool's PR detection in Go.
+		if workspaces.DetectPREnabled() {
+			tr.BashPR = func(ctx context.Context, req nodebridge.TurnBashRequest) bool {
+				db := s.DB()
+				return db != nil && workspaces.DetectPR(ctx, db, req.Stdout, req.Stderr, req.Cwd, req.ThreadID)
+			}
+		}
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
 		// go-bridge(row-reindex): the settle-time search reindex in Go.

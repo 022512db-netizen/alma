@@ -178,6 +178,9 @@ func TestNativeBashBackgroundKillAndFilter(t *testing.T) {
 	if got := strings.Join(r.Keys(), ","); got != want || r.GetString("stdout") != "beta" {
 		t.Fatalf("%s", jsjson.MarshalString(r))
 	}
+	if ops := b.opsOf("filter"); len(ops) != 0 {
+		t.Errorf("G30: the filter went to Node: %v", ops)
+	}
 	k, err := runNative(t, tr, "KillShell", bashIn("shell_id", id))
 	if err != nil {
 		t.Fatal(err)

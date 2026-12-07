@@ -1305,7 +1305,19 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 	// No PR detection in a remote workspace: gh would run locally against a local cwd.
 	if remote == nil && res.exitCode == 0 && prURLRe.MatchString(res.stdout+"\n"+res.stderr) {
-		bashNotify(b, nodebridge.TurnBashRequest{Op: "pr", Stdout: res.stdout, Stderr: res.stderr, Cwd: root, ThreadID: envThread})
+		req := nodebridge.TurnBashRequest{Op: "pr", Stdout: res.stdout, Stderr: res.stderr, Cwd: root, ThreadID: envThread}
+		if h := t.r.BashPR; h != nil {
+			// G30: Go detects and persists it; what Go leaves goes to Node.
+			go func() {
+				c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				if !h(c, req) {
+					bashNotify(b, req)
+				}
+			}()
+		} else {
+			bashNotify(b, req)
+		}
 	}
 	stdout, outElided := clipOutputForModel(res.stdout)
 	stderr, errElided := clipOutputForModel(res.stderr)
@@ -1365,19 +1377,23 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 	snap := s.snapshot()
 	outText, errText := snap.stdout, snap.stderr
 	if filter := in.GetString("filter"); filter != "" {
-		c, cancel := context.WithTimeout(ctx, bridgeCallTimeout)
-		resp, err := b.TurnBash(c, nodebridge.TurnBashRequest{Op: "filter", Filter: filter, Texts: []string{outText, errText}})
-		cancel()
-		if err != nil {
-			return nil, errNativeFallback
+		if texts, ok := bashFilterGo(filter, outText, errText); ok {
+			outText, errText = texts[0], texts[1] // G30: Go's, no Node
+		} else {
+			c, cancel := context.WithTimeout(ctx, bridgeCallTimeout)
+			resp, err := b.TurnBash(c, nodebridge.TurnBashRequest{Op: "filter", Filter: filter, Texts: []string{outText, errText}})
+			cancel()
+			if err != nil {
+				return nil, errNativeFallback
+			}
+			if resp.Error != "" {
+				return nil, &nativeToolError{Msg: resp.Error}
+			}
+			if len(resp.Texts) != 2 {
+				return nil, errNativeFallback
+			}
+			outText, errText = resp.Texts[0], resp.Texts[1]
 		}
-		if resp.Error != "" {
-			return nil, &nativeToolError{Msg: resp.Error}
-		}
-		if len(resp.Texts) != 2 {
-			return nil, errNativeFallback
-		}
-		outText, errText = resp.Texts[0], resp.Texts[1]
 	}
 	prepare := func(raw string, overflowed bool, stream string) (string, bool) {
 		clipped, elided := clipOutputForModel(raw)

@@ -21611,3 +21611,41 @@ Tests: `TestG29SettleTaskZombies*`, `TestG29SettleCutOffCrewRuns`;
 contract `TestCtG29TaskCleanup` (fresh lazy: settled in Go, the reads stay
 in Go, the Node woken after answers byte for byte as Go did, one cleanup
 log line; the kill switch wakes Node).
+
+## G30: BashOutput's filter and the Bash tool's PR detection without Node (Node 23454cad0)
+
+A Node-less turn's BashOutput with a `filter`, and a Bash call whose
+output names a GitHub pull request, woke Node for one host op each.
+
+- **filter** (`turns/bash_filter.go`): Node keeps the lines
+  `new RegExp(filter, 'i')` tests true on. Go translates the JS source
+  (no u flag, Annex B) to RE2: ASCII letters as `[xX]` (RE2's (?i) would
+  also fold ſ and K), classes as explicit ASCII sets folded by case plus
+  \d \w \D \W and JS's \s / \S sets, `.` without \n \r U+2028 U+2029,
+  `[]` matches nothing, `[^]` anything, `\b` in a class is backspace,
+  letter identity escapes are the letter (`\q`, `\Q`, `\e`), a brace that
+  is no quantifier is a literal. Node's, and so Node's error text:
+  lookarounds, named groups and `(?` other than `(?:`, backreferences and
+  legacy octal, \u \c \k, \x past ASCII, non-ASCII pattern characters, a
+  quantifier with nothing to repeat or after another, a range with a class
+  escape end, anything RE2 refuses (counts past 1000). Texts: invalid UTF-8
+  is Node's (JSON hands it U+FFFDs), and an astral character when the
+  pattern can match a non-ASCII one (`.`, a negated class, \S \W \D: two
+  code units to JS). Kill switch ALMA_NODE_BASH_FILTER=1.
+- **pr** (`workspaces/prdetect.go`, Runner.BashPR):
+  detectAndPersistPRFromOutput in Go, off the turn: thread → workspace,
+  only a worktree with a branch whose prNumber is not the number, gh
+  `pr view n --json …` in the Bash call's cwd, pr_number / pr_url /
+  pr_state / pr_base_branch and updated_at written (updateWorkspace does
+  not broadcast), the same `[Bash PR Detection]` log lines. Node's: Windows,
+  a number past 2^53, a stored prNumber of another type, a relative or
+  missing cwd, gh lookup quirks, gh output parsePRJSON defers. Kill switch
+  ALMA_NODE_BASH_PR=1.
+
+Tests: `TestBashFilterGo` (the pattern table against V8 where node is on
+PATH; the Node-only list; astral, invalid UTF-8, kill switch),
+`TestNativeBashBackgroundKillAndFilter` asserts no filter op reaches Node,
+`TestDetectPR` (fake gh on PATH: skips, cwd, the row, Node's cases).
+
+Still Node's: a background agent's (Task) completion, channel sources,
+the macOS focused-window probe, heartbeat.
