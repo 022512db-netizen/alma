@@ -55,6 +55,13 @@ describe('screenCaptureWouldPrompt', () => {
         // A leftover signature without a Wayland display is not Hyprland's session.
         expect(screenCaptureWouldPrompt('linux', { XDG_SESSION_TYPE: 'wayland', HYPRLAND_INSTANCE_SIGNATURE: 'abc' })).toBe(true);
     });
+
+    it('grabs silently on any compositor that offers wlr-screencopy (niri, river; Discord: lantian_x)', () => {
+        const wl = { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-1' };
+        expect(screenCaptureWouldPrompt('linux', { ...wl, NIRI_SOCKET: '/run/user/1000/niri.sock' }, true)).toBe(false);
+        expect(screenCaptureWouldPrompt('linux', wl, true)).toBe(false);
+        expect(screenCaptureWouldPrompt('linux', { ...wl, NIRI_SOCKET: '/run/user/1000/niri.sock' }, false)).toBe(true);
+    });
 });
 
 describe('shouldAutoStartActivityRecorder', () => {

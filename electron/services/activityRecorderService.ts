@@ -27,7 +27,7 @@
 import { execFile, spawn, ChildProcess } from 'child_process';
 import { desktopCapturer, nativeImage, powerMonitor, screen as electronScreen } from '../headless/electron-shim';
 import { hasNativeHost, nativeScreenShot } from '../window-capture-native-host';
-import { wlrootsActiveWindow, wlrootsCompositor, wlrootsScreenShot } from '../screen-linux';
+import { probeWaylandScreencopy, waylandScreencopy, wlrootsActiveWindow, wlrootsCompositor, wlrootsScreenShot } from '../screen-linux';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -555,7 +555,12 @@ export class ActivityRecorderService {
         // Linux/Wayland: desktopCapturer.getSources() cannot grab silently —
         // every capture opens the xdg-desktop-portal "Share screen" picker.
         // A timer-driven recorder would spam that dialog, so refuse to run.
-        if (screenCaptureWouldPrompt()) {
+        // Ask the compositor whether grim can grab here before deciding.
+        if (process.platform === 'linux' && process.env.WAYLAND_DISPLAY && waylandScreencopy() === null) {
+            void probeWaylandScreencopy().then(() => this.start());
+            return;
+        }
+        if (screenCaptureWouldPrompt(process.platform, process.env, waylandScreencopy() === true)) {
             console.warn('[ActivityRecorder] Not starting: Wayland session detected — screen capture requires an interactive portal dialog per grab.');
             return;
         }

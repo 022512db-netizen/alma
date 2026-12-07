@@ -6,7 +6,7 @@ vi.mock('./headless/electron-shim', async () => ({ app: {}, desktopCapturer: {},
 /** A w×h JPEG of one grey level. */
 const jpeg = (width: number, height: number, level: number) => Buffer.from(jpegJs.encode({ data: Buffer.alloc(width * height * 4, level), width, height }, 90).data);
 
-const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, waylandGrimArgs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
+const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseNiriFocusedWindow, parseNiriOutputs, parseSwayFocused, parseSwayOutputs, waylandGrimArgs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
     await import('./screen-linux');
 
 describe('the lock screen (KDE, GNOME)', () => {
@@ -527,6 +527,33 @@ describe('the focused window on wlroots (activity recorder, Discord: Alex)', () 
         expect(wlrootsCompositor({ WAYLAND_DISPLAY: 'wayland-1', SWAYSOCK: '/s' })).toBe('sway');
         expect(wlrootsCompositor({ WAYLAND_DISPLAY: 'wayland-0' })).toBeNull();
         expect(wlrootsCompositor({ HYPRLAND_INSTANCE_SIGNATURE: 'x' })).toBeNull();
+    });
+
+    it('takes any compositor that offers wlr-screencopy, by asking it, not by its name (Discord: lantian_x)', () => {
+        const wl = { WAYLAND_DISPLAY: 'wayland-1' };
+        expect(wlrootsCompositor({ ...wl, NIRI_SOCKET: '/n' }, true)).toBe('niri');
+        expect(wlrootsCompositor(wl, true)).toBe('wlroots');
+        // GNOME/KDE: no screencopy, the portal asks.
+        expect(wlrootsCompositor({ ...wl, NIRI_SOCKET: '/n' }, false)).toBeNull();
+        expect(wlrootsCompositor(wl, null)).toBeNull();
+        expect(wlrootsCompositor({}, true)).toBeNull();
+    });
+
+    it('reads niri msg --json focused-window and outputs', () => {
+        expect(parseNiriFocusedWindow(JSON.stringify({ id: 3, title: 'nvim', app_id: 'kitty', pid: 9, workspace_id: 1, is_focused: true }))).toEqual({
+            appName: 'kitty',
+            title: 'nvim',
+        });
+        expect(parseNiriFocusedWindow('null')).toBeNull();
+        const outputs = JSON.stringify({
+            'eDP-1': { name: 'eDP-1', make: 'BOE', model: '0x0BCA', current_mode: 0, logical: { x: 0, y: 0, width: 1600, height: 1000, scale: 1.6, transform: 'Normal' } },
+            'HDMI-A-1': { name: 'HDMI-A-1', make: 'Dell', model: 'U2723QE', current_mode: 1, logical: { x: 1600, y: 0, width: 2560, height: 1440, scale: 1.5, transform: 'Normal' } },
+            'DP-2': { name: 'DP-2', make: 'Unknown', model: 'Unknown', current_mode: null, logical: null },
+        });
+        expect(parseNiriOutputs(outputs, 'HDMI-A-1')).toEqual([
+            { name: 'eDP-1', description: 'BOE 0x0BCA', x: 0, y: 0, width: 1600, height: 1000, scale: 1.6, focused: false },
+            { name: 'HDMI-A-1', description: 'Dell U2723QE', x: 1600, y: 0, width: 2560, height: 1440, scale: 1.5, focused: true },
+        ]);
     });
 
     it('reads hyprctl -j activewindow', () => {

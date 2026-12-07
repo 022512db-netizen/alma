@@ -20,7 +20,7 @@ import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
 import { openPortalScreen, type PortalOptions, type PortalScreen } from './screen-portal';
 import { nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
-import { connectVirtualPointer, type VirtualPointer } from './wayland-pointer';
+import { connectVirtualPointer, waylandGlobals, type VirtualPointer } from './wayland-pointer';
 
 /** Wheel pixels per xdotool wheel click. */
 const WHEEL_STEP_PX = 40;
@@ -182,6 +182,34 @@ export function parseSwayOutputs(json: string): CompositorOutput[] {
                 focused: o.focused === true,
                 // Sway 1.8+ says `power`; older ones `dpms`.
                 dpms: typeof o.power === 'boolean' ? o.power : typeof o.dpms === 'boolean' ? o.dpms : undefined,
+            };
+        });
+}
+
+/**
+ * `niri msg --json outputs` (an object by connector name) with the focused
+ * output's name from `niri msg --json focused-output`. x/y/width/height are
+ * the logical layout's; an output that is off has no `logical`.
+ */
+export function parseNiriOutputs(json: string, focusedName?: string | null): CompositorOutput[] {
+    const all: unknown = JSON.parse(json);
+    if (!all || typeof all !== 'object') return [];
+    const list = (Array.isArray(all) ? all : Object.values(all)) as Array<Record<string, any>>;
+    return list
+        .filter(o => o && typeof o === 'object' && typeof o.name === 'string' && o.logical && typeof o.logical === 'object')
+        .map(o => {
+            const l = o.logical;
+            const description = [o.make, o.model].filter((v: unknown) => typeof v === 'string' && v && v !== 'Unknown').join(' ') || undefined;
+            const scale = Number(l.scale) > 0 ? Number(l.scale) : undefined;
+            return {
+                name: o.name,
+                description,
+                x: Number(l.x) || 0,
+                y: Number(l.y) || 0,
+                width: Number(l.width) || 0,
+                height: Number(l.height) || 0,
+                ...(scale !== undefined ? { scale } : {}),
+                focused: !!focusedName && o.name === focusedName,
             };
         });
 }
@@ -479,6 +507,15 @@ function compositorOutputs(): Promise<CompositorOutput[] | null> {
     };
     if (process.env.HYPRLAND_INSTANCE_SIGNATURE) return read('hyprctl', ['-j', 'monitors'], parseHyprMonitors);
     if (process.env.SWAYSOCK) return read('swaymsg', ['-r', '-t', 'get_outputs'], parseSwayOutputs);
+    if (process.env.NIRI_SOCKET) {
+        return readTool('niri', ['msg', '--json', 'focused-output']).then(f => {
+            let focused: string | null = null;
+            try {
+                focused = f ? (JSON.parse(f)?.name ?? null) : null;
+            } catch {}
+            return read('niri', ['msg', '--json', 'outputs'], json => parseNiriOutputs(json, focused));
+        });
+    }
     return Promise.resolve(null);
 }
 
@@ -488,11 +525,33 @@ function compositorOutputs(): Promise<CompositorOutput[] | null> {
  * at the computer. The activity recorder used X11 for both there, which
  * sees no Wayland window (Discord: Alex).
  */
-export function wlrootsCompositor(env: Record<string, string | undefined> = process.env): 'hyprland' | 'sway' | null {
+export function wlrootsCompositor(
+    env: Record<string, string | undefined> = process.env,
+    screencopy: boolean | null = waylandScreencopy()
+): 'hyprland' | 'sway' | 'niri' | 'wlroots' | null {
     if (!env.WAYLAND_DISPLAY) return null;
     if (env.HYPRLAND_INSTANCE_SIGNATURE) return 'hyprland';
     if (env.SWAYSOCK) return 'sway';
+    // Any other compositor that offers wlr-screencopy (niri, river, labwc,
+    // Wayfire…): grim grabs there too, found by asking the compositor
+    // rather than by its name (Discord: lantian_x).
+    if (screencopy) return env.NIRI_SOCKET ? 'niri' : 'wlroots';
     return null;
+}
+
+let screencopyProbe: boolean | null = null;
+
+/** Whether the compositor offers wlr-screencopy, once probeWaylandScreencopy has asked; null before. */
+export function waylandScreencopy(): boolean | null {
+    return screencopyProbe;
+}
+
+/** Asks the compositor (once) whether it offers wlr-screencopy. */
+export async function probeWaylandScreencopy(): Promise<boolean> {
+    if (screencopyProbe !== null) return screencopyProbe;
+    const globals = await waylandGlobals().catch(() => null);
+    screencopyProbe = !!globals?.has('zwlr_screencopy_manager_v1');
+    return screencopyProbe;
 }
 
 /** The focused window as the compositor names it: its app (class / app_id) and title. */
@@ -531,7 +590,18 @@ export function parseSwayFocused(json: string): ActiveWindow | null {
     return { appName: app, title: typeof n.name === 'string' ? n.name : '' };
 }
 
-/** The focused window on Hyprland or Sway; null when unknown or nothing has focus. */
+/** `niri msg --json focused-window`: `null` when nothing has focus. */
+export function parseNiriFocusedWindow(json: string): ActiveWindow | null {
+    const w: unknown = JSON.parse(json);
+    if (!w || typeof w !== 'object') return null;
+    const { app_id: appId, title } = w as Record<string, unknown>;
+    const app = typeof appId === 'string' ? appId : '';
+    const t = typeof title === 'string' ? title : '';
+    if (!app && !t) return null;
+    return { appName: app || t, title: t };
+}
+
+/** The focused window on Hyprland, Sway or niri; null when unknown or nothing has focus. */
 export async function wlrootsActiveWindow(env: Record<string, string | undefined> = process.env): Promise<ActiveWindow | null> {
     const which = wlrootsCompositor(env);
     const [tool, args, parse] =
@@ -539,7 +609,9 @@ export async function wlrootsActiveWindow(env: Record<string, string | undefined
             ? (['hyprctl', ['-j', 'activewindow'], parseHyprActiveWindow] as const)
             : which === 'sway'
               ? (['swaymsg', ['-r', '-t', 'get_tree'], parseSwayFocused] as const)
-              : [null, null, null];
+              : which === 'niri'
+                ? (['niri', ['msg', '--json', 'focused-window'], parseNiriFocusedWindow] as const)
+                : [null, null, null];
     if (!tool) return null;
     const out = await readTool(tool, [...args]);
     if (out === null) return null;

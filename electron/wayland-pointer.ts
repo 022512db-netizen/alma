@@ -70,6 +70,57 @@ export function waylandSocketPath(): string | null {
     return dir ? path.join(dir, name) : null;
 }
 
+/**
+ * The interfaces the compositor offers (wl_registry globals), e.g.
+ * zwlr_screencopy_manager_v1 where grim can grab the screen without asking.
+ * Rejects when there is no Wayland display or it does not answer.
+ */
+export function waylandGlobals(socketPath = waylandSocketPath()): Promise<Set<string>> {
+    if (!socketPath) return Promise.reject(new Error('WAYLAND_DISPLAY is not set'));
+    return new Promise((resolve, reject) => {
+        const sock = net.createConnection(socketPath);
+        const REGISTRY = 2;
+        const CALLBACK = 3;
+        const found = new Set<string>();
+        let inbuf = Buffer.alloc(0);
+        let settled = false;
+        const done = (e: Error | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            sock.destroy();
+            if (e) reject(e);
+            else resolve(found);
+        };
+        const timer = setTimeout(() => done(new Error('The Wayland compositor did not answer')), 3_000);
+        sock.on('error', done);
+        sock.on('connect', () => {
+            sock.write(message(1, DISPLAY_GET_REGISTRY, [{ u: REGISTRY }]));
+            sock.write(message(1, DISPLAY_SYNC, [{ u: CALLBACK }]));
+        });
+        sock.on('data', (chunk: Buffer) => {
+            inbuf = Buffer.concat([inbuf, chunk]);
+            while (inbuf.length >= 8) {
+                const object = inbuf.readUInt32LE(0);
+                const word = inbuf.readUInt32LE(4);
+                const size = word >>> 16;
+                const opcode = word & 0xffff;
+                if (size < 8 || inbuf.length < size) break;
+                const body = inbuf.subarray(8, size);
+                inbuf = inbuf.subarray(size);
+                if (object === REGISTRY && opcode === 0) {
+                    const len = body.readUInt32LE(4);
+                    found.add(body.subarray(8, 8 + len - 1).toString());
+                } else if (object === CALLBACK && opcode === 0) {
+                    done(null);
+                    return;
+                }
+            }
+        });
+        sock.on('close', () => done(new Error('The Wayland connection closed')));
+    });
+}
+
 /** Connects and binds the virtual pointer; rejects when the compositor has none (GNOME, KDE). */
 export function connectVirtualPointer(): Promise<VirtualPointer> {
     const socketPath = waylandSocketPath();
