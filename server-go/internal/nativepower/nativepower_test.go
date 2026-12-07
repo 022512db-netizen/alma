@@ -151,3 +151,52 @@ func TestObserveAndGrants(t *testing.T) {
 		t.Fatal(events)
 	}
 }
+
+// G37b: userIsAtDesk() on the shim's view of the feed, Node up or idle.
+func TestAtDesk(t *testing.T) {
+	now := time.Unix(1000, 0)
+	idle := true
+	s := &Service{
+		Idle:      func() bool { return idle },
+		WaitReady: func(context.Context) error { return nil },
+		Forward:   func(context.Context, []byte) error { return nil },
+		Now:       func() time.Time { return now },
+	}
+	post := func(body string) {
+		r := httptest.NewRequest(http.MethodPost, Path, strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:5"
+		r.Header.Set("Content-Type", "application/json")
+		_ = s.post(httptest.NewRecorder(), r, []byte(body), false)
+	}
+	if !s.AtDesk() {
+		t.Fatal("no feed yet: getSystemIdleTime() is 0")
+	}
+	post(`{"idleSeconds":30}`)
+	now = now.Add(29_999 * time.Millisecond) // floor(59.999) = 59
+	if !s.AtDesk() {
+		t.Fatal("59 s idle")
+	}
+	now = now.Add(time.Millisecond)
+	if s.AtDesk() {
+		t.Fatal("60 s idle, unfocused")
+	}
+	post(`{"focused":true}`)
+	if !s.AtDesk() {
+		t.Fatal("an Alma window in front: five minutes")
+	}
+	s.Resync() // handed to Node: still the shim's view
+	idle = false
+	now = now.Add(240 * time.Second)
+	if s.AtDesk() {
+		t.Fatal("300 s idle, focused")
+	}
+	post(`{"idleSeconds":1,"focused":false}`) // Node up: seen on the way through
+	if !s.AtDesk() {
+		t.Fatal("feed with Node up not seen")
+	}
+	post(`{"idleSeconds":-1,"focused":true}`) // a bad field stops the read
+	now = now.Add(70 * time.Second)
+	if s.AtDesk() {
+		t.Fatal("focus after a bad idle value was taken")
+	}
+}

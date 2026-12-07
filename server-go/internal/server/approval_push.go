@@ -50,7 +50,7 @@ func (s *Server) pushApproval(req *jsonx.Object) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := s.Bridge.MobileQuestion(ctx, threadID, requestID, title, what); err != nil {
+		if err := s.phoneQuestion(ctx, threadID, requestID, title, what); err != nil {
 			log.Printf("[ToolApproval] phone push failed: %v", err)
 		}
 	}()

@@ -21930,3 +21930,36 @@ Syncer) and runs LAN direct itself (mobilerelay/landirect.go).
 - The mobileRelay boot reason stays (herdr's phone alerts and the push
   sender still live in Node: G37b/c).
 - Kill switch ALMA_NODE_RELAY_SYNC=1.
+
+## G37b: the phone pushes in Go
+
+The push sender (MobilePushService.notify / handleResult) was Node's, so a
+reply or a question card raised while Node was idle woke Node just to send
+one relay frame, and every `pushed` answer from the relay went to Node.
+Now mobilepush/push.go Sender builds the frames and server/push.go wires
+it (kill switch ALMA_NODE_MOBILE_PUSH=1).
+
+- Sender.Notify is notify: title 80 / body 180 (clamp: whitespace
+  collapsed, UTF-16 cut, '…'; a cut pair's lone first half is dropped,
+  where Node sends "\ud83d"), collapseId `kind:threadId` cut to 64, the
+  aps + alma payload (mac = mobilePairingKey of the stored connect code),
+  the body cut to 100 over 3500 bytes, Android's flat data map, frame id
+  `p<n>-<base36 ms>`. Goldens shared with electron/mobile-push.golden.test.ts.
+- Sender.HandleResult is handleResult: the hourly unsupported warning; 410,
+  a dead APNs reason on 400, an FCM token's 404 / UNREGISTERED /
+  SENDER_ID_MISMATCH delete the row. RuntimeConfig.Pushed takes every
+  `pushed` frame (Node's pushes too: same socket, same table).
+- The push status (go-bridge(mobile-push)) is answered here: ready, and
+  push-capable while Go's relay socket is connected (it was "never" while
+  Node was idle).
+- nativepower.Service.AtDesk is userIsAtDesk() on the shim's view of the
+  feed (idle seconds + elapsed, floored; 0 before a feed; 60 s, 300 s with
+  an Alma window focused), kept across hand-offs like the grants.
+- While Node is idle: replyNotify does fireBackgroundReplyNotification's
+  phone part (channel_mappings skip, overview or the reply's first
+  paragraph clamped to 110, thread title or 'Alma'); a personal agent with
+  a state.json (repeatOf / ownsNotification) and a message column that is
+  not JSON stay Node's. Question and approval cards do
+  firePhoneQuestionNotification. With Node up, Node sends as before.
+- Left for G37c: herdr's agent pushes (firePhoneAgentNotification, the
+  phone-seen state) and the mobileRelay boot reason.

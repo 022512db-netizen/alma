@@ -179,6 +179,13 @@ func readConfig(st *jsonx.Object) (config, bool) {
 	return c, true
 }
 
+// ConnectCode is readMobileRelaySettings().connectCode: the stored pairing
+// code, "" for none (G37b: the push's `mac`).
+func ConnectCode(st *jsonx.Object) string {
+	c, _ := readConfig(st)
+	return c.connectCode
+}
+
 var base64URLChars = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
 
 // accountEmail is the best-effort JWT payload decode of the status route.

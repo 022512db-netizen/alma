@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -15,7 +16,7 @@ const replyNotifyWait = 2 * time.Minute
 // replyNotify is a Node-less turn's fireBackgroundReplyNotification (G7 (d)
 // step 4): what the headless server delivers of it is the phone push, so
 // with no phone paired there is nothing to send and Node stays down;
-// otherwise Node is woken for it (the push is Node's until step 5).
+// otherwise Go sends it while Node is idle (G37b), or Node is woken for it.
 func (s *Server) replyNotify(threadID, messageID, overview string) {
 	if s.Threads == nil {
 		return
@@ -34,6 +35,16 @@ func (s *Server) replyNotify(threadID, messageID, overview string) {
 		}
 		if len(phones) == 0 {
 			return
+		}
+		// G37b: built and sent here while Node is idle (push.go).
+		if s.goPushes() {
+			err := s.replyNotifyGo(ctx, db, threadID, messageID, overview)
+			if !errors.Is(err, errReplyNotifyNode) {
+				if err != nil {
+					log.Printf("[notifications] thread %s: reply notification: %v", threadID, err)
+				}
+				return
+			}
 		}
 		if err := s.needWait("reply notify")(ctx); err != nil {
 			log.Printf("[notifications] thread %s: reply notification: Node: %v", threadID, err)

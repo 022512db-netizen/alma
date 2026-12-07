@@ -52,7 +52,7 @@ func (s *Server) pushQuestion(ev []byte) {
 	question, _ := first.Val("question").(string)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := s.Bridge.MobileQuestion(ctx, threadID, requestID, header, question); err != nil {
+	if err := s.phoneQuestion(ctx, threadID, requestID, header, question); err != nil {
 		log.Printf("[QuestionNotification] phone push failed: %v", err)
 	}
 }

@@ -62,6 +62,12 @@ type Service struct {
 	// The grants as the shim holds them (nativeScreenAccess,
 	// nativeAccessibility): never handed off, Node up or idle (G24).
 	seenScreen, seenAX *bool
+	// The idle time and focus as the shim holds them, likewise (G37b:
+	// AtDesk): kept across hand-offs, Node up or idle.
+	seenIdle    float64
+	seenIdleAt  time.Time
+	hasSeenIdle bool
+	seenFocused bool
 }
 
 // Grants is the shim's systemPreferences: getMediaAccessStatus('screen')
@@ -89,9 +95,14 @@ func (s *Service) observeLocked(in *jsonx.Object) string {
 		s.seenAX = &t
 	}
 	if v, ok := in.Get("idleSeconds"); ok {
-		if f, isNum := v.(float64); !isNum || math.IsInf(f, 0) || math.IsNaN(f) || f < 0 {
+		f, isNum := v.(float64)
+		if !isNum || math.IsInf(f, 0) || math.IsNaN(f) || f < 0 {
 			return ""
 		}
+		s.seenIdle, s.seenIdleAt, s.hasSeenIdle = f, s.now(), true
+	}
+	if v, ok := in.Get("focused"); ok {
+		s.seenFocused = v == true
 	}
 	if e, ok := in.Val("event").(string); ok && powerEvents[e] {
 		return e
@@ -109,6 +120,24 @@ func (s *Service) now() time.Time {
 		return s.Now()
 	}
 	return time.Now()
+}
+
+// AtDesk is userIsAtDesk() in electron/server.ts on the shim's view of the
+// feed (G37b): the Mac was touched within a minute, five while an Alma
+// window is in front. getSystemIdleTime is 0 before the first feed, so a
+// Mac that never sent one counts as at the desk.
+func (s *Service) AtDesk() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idle := 0.0
+	if s.hasSeenIdle {
+		idle = math.Floor(s.seenIdle + float64(s.now().Sub(s.seenIdleAt).Milliseconds())/1000)
+	}
+	limit := 60.0
+	if s.seenFocused {
+		limit = 300
+	}
+	return idle < limit
 }
 
 func isLoopback(remoteAddr string) bool {

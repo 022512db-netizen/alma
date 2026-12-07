@@ -45,7 +45,10 @@ type RuntimeConfig struct {
 	Questions *userquestion.Dispatcher
 	// Approvals is the Go tool-approval dispatcher, likewise.
 	Approvals *toolapproval.Dispatcher
-	timing    *timing
+	// Pushed takes the relay's answers to push frames (G37b: Go's
+	// mobilepush.Sender); nil hands them to Node's mobilePush.
+	Pushed func(frame *jsonx.Object)
+	timing *timing
 }
 
 // Runtime is the set of relay clients.
@@ -247,6 +250,10 @@ func (rt *Runtime) notify() {
 
 // pushed hands a `pushed` frame to Node's mobilePush.
 func (rt *Runtime) pushed(frame *jsonx.Object) {
+	if rt.cfg.Pushed != nil {
+		rt.cfg.Pushed(frame)
+		return
+	}
 	if rt.cfg.RT == nil {
 		return
 	}

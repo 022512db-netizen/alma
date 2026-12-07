@@ -209,6 +209,7 @@ type Server struct {
 	ACP        *acphost.Host            // nil while Node owns the ACP agents (B102)
 	Relay      *mobilerelay.Runtime     // nil while Node owns the mobile relay connection
 	RelaySync  *mobilerelay.Syncer      // G37: the relay settings applied in Go; nil while Node computes them
+	Push       *mobilepush.Sender       // G37b: the phone pushes Go sends (push.go); nil while they are Node's
 	RelayOAuth *mobilerelay.OAuth       // the relay sign-in flow (B80); nil while Node owns it
 	TeamHost   *teamhost.Runtime        // nil while Node owns the team listener and relay
 	Telegram   *telegram.Runtime        // the Telegram wire, poll and settings routes (B19)
@@ -1174,6 +1175,11 @@ func New(cfg Config) *Server {
 	if r.Enabled(mobilerelay.Group) {
 		// B17: the relay socket, its reconnects and the tunnels run here;
 		// phone requests come back in on the public port.
+		var pushed func(*jsonx.Object)
+		if goPushOn(r) {
+			s.Push = s.newPushSender() // G37b: push.go
+			pushed = s.pushedFrame
+		}
 		s.Relay = mobilerelay.NewRuntime(mobilerelay.RuntimeConfig{
 			LocalAddr: "127.0.0.1:" + strconv.Itoa(cfg.PublicPort),
 			RelayHTTP: func() *http.Client { return providers.GlobalClient(s.DB) },
@@ -1181,6 +1187,7 @@ func New(cfg Config) *Server {
 			DialNode:  s.dialNodeWS,
 			Questions: s.Questions,
 			Approvals: s.Approvals,
+			Pushed:    pushed,
 		})
 		if relaySyncOn(r) {
 			s.RelaySync = s.newRelaySyncer(cfg.PublicPort) // G37: relay.go
@@ -1298,10 +1305,7 @@ func New(cfg Config) *Server {
 			},
 		})
 	}
-	pushSvc := &mobilepush.Service{DB: s.DB, Status: func(ctx context.Context) (mobilepush.Status, error) {
-		ready, capable, err := s.Bridge.MobilePushStatus(ctx)
-		return mobilepush.Status{Ready: ready, PushCapable: capable}, err
-	}}
+	pushSvc := &mobilepush.Service{DB: s.DB, Status: s.pushStatus} // G37b
 	s.registerLazyIdle(r) // G19b: the PiP routes while Node is idle
 	mobilerelay.Register(r, &mobilerelay.Service{Settings: s.Settings, Live: s.mobileRelayLive, Relay: s.Relay, OAuth: s.RelayOAuth,
 		Phones: &mobilerelay.Phones{ // B82

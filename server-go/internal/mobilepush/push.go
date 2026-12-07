@@ -1,0 +1,266 @@
+package mobilepush
+
+// G37b: MobilePushService.notify / handleResult in Go. The Go server sends
+// a phone push through its own relay runtime while the lazy Node child is
+// idle (a reply, a question card), and handles every `pushed` answer the
+// relay sends back: dead tokens are dropped from mobile_push_devices.
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"log"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// Sound is MOBILE_PUSH_SOUND, Alma's chime in the iOS app bundle.
+const Sound = "alma-chime.wav"
+
+const (
+	titleMax = 80
+	bodyMax  = 180
+	// payloadMax is PAYLOAD_MAX_BYTES: APNs refuses over 4 KiB.
+	payloadMax = 3500
+)
+
+// Content is MobilePushContent.
+type Content struct {
+	ThreadID string
+	Title    string
+	Body     string
+	Kind     string // reply | question | agent
+	// Data is extra keys the phone reads on tap, in order.
+	Data [][2]string
+	// Category is a notification category (its buttons); "" for none.
+	Category string
+}
+
+// PairingKey is mobilePairingKey: the first 16 hex digits of the trimmed
+// connect code's SHA-256, "" for none.
+func PairingKey(connectCode string) string {
+	code := jsonx.TrimJS(connectCode)
+	if code == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(code))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// Sender is the Go half of MobilePushService: notify and handleResult.
+type Sender struct {
+	DB func() *sql.DB
+	// Send hands a frame to the live relay client (false: none).
+	Send func(frame *jsonx.Object) bool
+	// PairingKey names this Mac to the phone ("" for none).
+	PairingKey func() string
+	// Now is the clock (tests).
+	Now func() time.Time
+
+	mu              sync.Mutex
+	counter         int
+	lastUnsupported time.Time
+}
+
+func (s *Sender) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Sender) frameID() string {
+	s.mu.Lock()
+	s.counter++
+	n := s.counter
+	s.mu.Unlock()
+	return "p" + strconv.Itoa(n) + "-" + strconv.FormatInt(s.now().UnixMilli(), 36)
+}
+
+// HasDevices is `hasDevices`: at least one row.
+func HasDevices(ctx context.Context, db *sql.DB) (bool, error) {
+	var one int
+	err := db.QueryRowContext(ctx, `SELECT 1 FROM mobile_push_devices LIMIT 1`).Scan(&one)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// cut is clamp() for a notification: never fails. A cut through a
+// surrogate pair drops its lone first half (Node sends it as "\ud83d").
+func cut(text string, max int) string {
+	t, _ := clamp(text, 1<<30) // whitespace collapsed and trimmed, never cut
+	u := utf16.Encode([]rune(t))
+	if len(u) <= max {
+		return t
+	}
+	c := u[:max-1]
+	if last := c[len(c)-1]; last >= 0xd800 && last < 0xdc00 {
+		c = c[:len(c)-1]
+	}
+	return strings.TrimRightFunc(string(utf16.Decode(c)), jsonx.IsJSSpace) + "…"
+}
+
+// Notify is MobilePushService.notify: one notification per registered
+// phone. The frame that went out, or nil when nothing was sent (no phones,
+// an empty body, no relay socket).
+func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
+	db := s.DB()
+	if db == nil {
+		return nil, nil
+	}
+	devs, err := devices(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	if len(devs) == 0 {
+		return nil, nil
+	}
+	title := cut(c.Title, titleMax)
+	if title == "" {
+		title = "Alma"
+	}
+	body := cut(c.Body, bodyMax)
+	if body == "" {
+		return nil, nil
+	}
+	collapseID := c.Kind + ":" + c.ThreadID
+	if u := utf16.Encode([]rune(collapseID)); len(u) > 64 {
+		collapseID = string(utf16.Decode(u[:64]))
+	}
+	mac := ""
+	if s.PairingKey != nil {
+		mac = s.PairingKey()
+	}
+
+	alert := jsonx.NewRecord(2)
+	alert.Set("title", title)
+	alert.Set("body", body)
+	aps := jsonx.NewRecord(4)
+	aps.Set("alert", alert)
+	aps.Set("sound", Sound)
+	aps.Set("thread-id", c.ThreadID)
+	if c.Category != "" {
+		aps.Set("category", c.Category)
+	}
+	alma := jsonx.NewRecord(3 + len(c.Data))
+	alma.Set("kind", c.Kind)
+	alma.Set("threadId", c.ThreadID)
+	if mac != "" {
+		alma.Set("mac", mac)
+	}
+	for _, kv := range c.Data {
+		alma.Set(kv[0], kv[1])
+	}
+	payload := jsonx.NewRecord(2)
+	payload.Set("aps", aps)
+	payload.Set("alma", alma)
+	if len(jsonx.Marshal(payload)) > payloadMax {
+		body = cut(body, 100)
+		alert.Set("body", body)
+	}
+	// FCM data messages are flat string maps: the alert, the category, then
+	// the keys the iOS app reads under `alma`.
+	data := jsonx.NewRecord(3 + alma.Len())
+	data.Set("title", title)
+	data.Set("body", body)
+	if c.Category != "" {
+		data.Set("category", c.Category)
+	}
+	for _, k := range alma.Keys() {
+		v, _ := alma.Val(k).(string)
+		data.Set(k, v)
+	}
+	android := jsonx.NewRecord(1)
+	android.Set("data", data)
+
+	notes := make([]any, 0, len(devs))
+	for _, d := range devs {
+		n := jsonx.NewRecord(5)
+		n.Set("token", d.token)
+		n.Set("environment", d.environment)
+		if d.platform == "android" {
+			n.Set("platform", "android")
+			n.Set("collapseId", collapseID)
+			n.Set("payload", android)
+		} else {
+			n.Set("collapseId", collapseID)
+			n.Set("payload", payload)
+		}
+		notes = append(notes, n)
+	}
+	frame := jsonx.NewRecord(3)
+	frame.Set("t", "push")
+	frame.Set("id", s.frameID())
+	frame.Set("notifications", notes)
+	if s.Send == nil || !s.Send(frame) {
+		return nil, nil
+	}
+	return frame, nil
+}
+
+var (
+	deadAPNs = map[string]bool{"BadDeviceToken": true, "Unregistered": true, "DeviceTokenNotForTopic": true}
+	deadFCM  = map[string]bool{"UNREGISTERED": true, "SENDER_ID_MISMATCH": true}
+)
+
+// HandleResult is MobilePushService.handleResult: the relay's answer to a
+// push frame; tokens APNs or FCM will never deliver to again are dropped.
+func (s *Sender) HandleResult(ctx context.Context, frame *jsonx.Object) {
+	if frame == nil {
+		return
+	}
+	if jsonx.Truthy(frame.Val("unsupported")) {
+		s.mu.Lock()
+		now := s.now()
+		warn := now.Sub(s.lastUnsupported) > time.Hour
+		if warn {
+			s.lastUnsupported = now
+		}
+		s.mu.Unlock()
+		if warn {
+			log.Printf("[MobilePush] The relay has no APNs key configured; phone notifications are not delivered")
+		}
+		return
+	}
+	results, _ := frame.Val("results").([]any)
+	for _, v := range results {
+		r, ok := jsonx.AsObject(v)
+		if !ok {
+			continue
+		}
+		raw, _ := r.Val("token").(string)
+		token := normaliseToken(raw)
+		if token == "" {
+			continue
+		}
+		status, _ := r.Val("status").(float64)
+		reason, _ := r.Val("reason").(string)
+		dead := status == 410 ||
+			(status == 400 && deadAPNs[reason]) ||
+			(!apnsRe.MatchString(token) && (status == 404 || deadFCM[reason]))
+		switch {
+		case dead:
+			if db := s.DB(); db != nil {
+				if _, err := db.ExecContext(ctx, `DELETE FROM mobile_push_devices WHERE token = ?`, token); err != nil {
+					log.Printf("[MobilePush] Failed to drop a dead device token: %v", err)
+					continue
+				}
+			}
+			why := reason
+			if why == "" {
+				why = jsonx.FormatNumber(status)
+			}
+			log.Printf("[MobilePush] Dropped dead device token { reason: %s }", why)
+		case status != 200:
+			log.Printf("[MobilePush] Push service rejected a notification { status: %s, reason: %s }", jsonx.FormatNumber(status), reason)
+		}
+	}
+}
