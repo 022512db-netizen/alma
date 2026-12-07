@@ -42,54 +42,10 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		connecting()
 		return
 	}
-	route := a.cvRoute()
-	routeHost, paneID, screen := hdsRouteOf(route)
-	hosts := s.reg.State()
-	hostKnown := false
-	for _, h := range hosts.Hosts {
-		if h.ID == routeHost {
-			hostKnown = true
-		}
-	}
-
-	// The route names the computer: follow it when the route changes, not
-	// when the selection does.
-	if routeHost == "" {
-		s.followed = ""
-	} else if hosts.Ready && s.followed != routeHost && hostKnown {
-		s.followed = routeHost
-		s.reg.Select(routeHost)
-		a.rcFollow(routeHost)
-		hosts = s.reg.State()
-	}
-
-	sel := a.hdsSelected()
+	rv := a.hdsFollowRoute()
+	route, routeHost, paneID, screen := rv.route, rv.routeHost, rv.paneID, rv.screen
+	hosts, hostKnown, sel, pane := rv.hosts, rv.hostKnown, rv.sel, rv.pane
 	a.hdsDirectToast(sel)
-
-	// The pane as last seen: kept while the link is down or herdr restarts.
-	var live *herdr.Pane
-	if sel.Store != nil && paneID != "" {
-		live = sel.State.Snapshot.FindPane(paneID)
-	}
-	if live != nil && sel.Host != nil {
-		cp := *live
-		s.held, s.heldHost = &cp, sel.Host.ID
-		if s.fresh.ID == live.ID {
-			s.fresh = herdr.Pane{} // listed now
-		}
-	}
-	pane := live
-	if pane == nil && sel.Store != nil && !(sel.State.Connected && sel.State.HerdrOnline) && s.held != nil && s.held.ID == paneID {
-		pane = s.held
-	}
-	if pane == nil && sel.Store != nil && sel.Host != nil {
-		pane = a.hdsFresh(sel.Host.ID, paneID)
-	}
-	if pane != nil {
-		s.shownPane = pane.ID
-	} else {
-		s.shownPane = ""
-	}
 
 	// No conversation chosen: open the one on top, in the project the
 	// sidebar shows.
@@ -168,4 +124,74 @@ func (a *App) hdsDirectToast(sel hdsSel) {
 		a.pushToast(toastPlain, i18n.T("herdr.route.directToast", "On your local Wi-Fi"),
 			i18n.T("herdr.route.directToastDetail", "Straight to your computer. Faster and smoother."))
 	}
+}
+
+// hdsRouteView is the route read against the computers and their panes.
+type hdsRouteView struct {
+	route             string
+	routeHost, paneID string
+	screen, hostKnown bool
+	hosts             herdr.HostsState
+	sel               hdsSel
+	pane              *herdr.Pane
+}
+
+// hdsFollowRoute points the selection at the route's computer and pane.
+// The page does it as it draws; with the dock filling the window the page
+// is not drawn, and a chat picked in the sidebar left the dock's terminal,
+// Outputs and the floating composer on the chat before (Discord: xsw).
+func (a *App) hdsFollowRoute() hdsRouteView {
+	s := &a.hds
+	if s.reg == nil {
+		s.shownPane = ""
+		return hdsRouteView{}
+	}
+	route := a.cvRoute()
+	routeHost, paneID, screen := hdsRouteOf(route)
+	hosts := s.reg.State()
+	hostKnown := false
+	for _, h := range hosts.Hosts {
+		if h.ID == routeHost {
+			hostKnown = true
+		}
+	}
+
+	// The route names the computer: follow it when the route changes, not
+	// when the selection does.
+	if routeHost == "" {
+		s.followed = ""
+	} else if hosts.Ready && s.followed != routeHost && hostKnown {
+		s.followed = routeHost
+		s.reg.Select(routeHost)
+		a.rcFollow(routeHost)
+		hosts = s.reg.State()
+	}
+
+	sel := a.hdsSelected()
+
+	// The pane as last seen: kept while the link is down or herdr restarts.
+	var live *herdr.Pane
+	if sel.Store != nil && paneID != "" {
+		live = sel.State.Snapshot.FindPane(paneID)
+	}
+	if live != nil && sel.Host != nil {
+		cp := *live
+		s.held, s.heldHost = &cp, sel.Host.ID
+		if s.fresh.ID == live.ID {
+			s.fresh = herdr.Pane{} // listed now
+		}
+	}
+	pane := live
+	if pane == nil && sel.Store != nil && !(sel.State.Connected && sel.State.HerdrOnline) && s.held != nil && s.held.ID == paneID {
+		pane = s.held
+	}
+	if pane == nil && sel.Store != nil && sel.Host != nil {
+		pane = a.hdsFresh(sel.Host.ID, paneID)
+	}
+	if pane != nil {
+		s.shownPane = pane.ID
+	} else {
+		s.shownPane = ""
+	}
+	return hdsRouteView{route: route, routeHost: routeHost, paneID: paneID, screen: screen, hostKnown: hostKnown, hosts: hosts, sel: sel, pane: pane}
 }

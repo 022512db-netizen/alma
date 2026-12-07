@@ -162,6 +162,7 @@ func (a *App) hdcFillFrame() {
 	if !a.artHdMode() {
 		return
 	}
+	a.hdsFollowRoute() // hds_page.go: a chat picked in the sidebar
 	sel := a.hdcSelection()
 	if sel == nil || sel.Backend == nil {
 		return
@@ -169,4 +170,3 @@ func (a *App) hdcFillFrame() {
 	a.hdcSync(sel)
 	a.hdcSeen(sel)
 }
-
