@@ -34,6 +34,7 @@ import express from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { webWasmHandler } from './web-wasm';
 import crypto from 'crypto';
 import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName, stableDeviceId } from './mobile-identity';
 import imageSize from 'image-size';
@@ -10117,26 +10118,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Sent from root, like express.static: a web dir under a dot
             // folder (~/.something/web) is not refused as a dotfile, and a
             // failure falls through to the plain file without these headers.
-            this.app.get(/^\/[\w.-]+\.wasm$/, (req, res, next) => {
-                const gz = path.basename(req.path) + '.gz';
-                if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) || !fs.existsSync(path.join(webDir, gz))) return next();
-                res.sendFile(
-                    gz,
-                    {
-                        root: webDir,
-                        acceptRanges: false,
-                        headers: {
-                            'Content-Type': 'application/wasm',
-                            'Content-Encoding': 'gzip',
-                            Vary: 'Accept-Encoding',
-                            'Cache-Control': 'public, max-age=31536000, immutable',
-                        },
-                    },
-                    (err) => {
-                        if (err && !res.headersSent) next();
-                    },
-                );
-            });
+            this.app.get(/^\/[\w.-]+\.wasm$/, webWasmHandler(webDir));
             this.app.use(
                 express.static(webDir, {
                     index: 'index.html',

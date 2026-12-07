@@ -214,7 +214,7 @@ func (p *packer) zipApp(dir, zipPath string) error {
 				_, err = w.Write([]byte(filepath.ToSlash(target)))
 				return err
 			}
-			h.Method = zip.Deflate
+			h.Method = zipMethod(path)
 			w, err := zw.CreateHeader(h)
 			if err != nil {
 				return err
@@ -235,6 +235,16 @@ func (p *packer) zipApp(dir, zipPath string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// zipMethod deflates a file unless it is compressed already: deflating a
+// .gz again saves nothing and costs the time.
+func zipMethod(path string) uint16 {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".gz", ".br", ".zst", ".xz", ".bz2", ".zip", ".7z":
+		return zip.Store
+	}
+	return zip.Deflate
 }
 
 func sha512File(path string) (string, int64, error) {

@@ -22,8 +22,8 @@ const webAssets = "resources/web"
 
 // buildWeb builds the site into dir: index.html, Go's loader and the app's
 // WebAssembly, both named by their content so the server may let browsers
-// keep them (the page itself is never cached), the wasm also gzipped for
-// the server to send as is, and the PWA files.
+// keep them (the page itself is never cached), the wasm only gzipped (the
+// server sends it as is), and the PWA files.
 func buildWeb(wt, dir, version string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
@@ -67,8 +67,10 @@ func buildWeb(wt, dir, version string) error {
 	if err := zw.Close(); err != nil {
 		return err
 	}
+	// The gzipped copy alone: the server sends it as is, or unzips it for
+	// a browser that takes no gzip. The plain one was another 42 MB in
+	// every update, the wasm changing with every release (Discord: tangcuyu).
 	files := map[string][]byte{
-		wasmName:         wasm,
 		wasmName + ".gz": gz.Bytes(),
 		loaderName:       loader,
 		"index.html":     []byte(webPage(wasmName, loaderName)),
