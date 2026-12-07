@@ -473,6 +473,8 @@ object LanProbe {
         class Failed(val why: String) : Outcome<Nothing>()
     }
 
+    private val errnoRe = Regex("""\b(E[A-Z]{3,})\b""")
+
     /** A probe failure in a few words: the errno when there is one. */
     fun describe(e: Throwable, timeoutMs: Long): String = when (e) {
         is SocketTimeoutException -> "no answer in ${timeoutMs}ms"
@@ -480,7 +482,7 @@ object LanProbe {
         is SecurityException -> "not allowed (${e.message ?: "SecurityException"})"
         else -> {
             val m = e.message.orEmpty()
-            val errno = Regex("""\b(E[A-Z]{3,})\b""").find(m)?.groupValues?.get(1)
+            val errno = errnoRe.find(m)?.groupValues?.get(1)
             errno ?: m.ifEmpty { e.javaClass.simpleName }
         }
     }

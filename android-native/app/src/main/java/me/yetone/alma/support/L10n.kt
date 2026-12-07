@@ -63,12 +63,14 @@ object L10n {
         t
     }
 
+    private val blockCommentRe = Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL)
+
     internal class Table {
         private val exact = HashMap<String, String>()
         private val patterns = ArrayList<Pair<Regex, String>>()
 
         fun load(src: String) {
-            val body = src.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+            val body = src.replace(blockCommentRe, "")
             for (m in ENTRY.findAll(body)) add(unescape(m.groupValues[1]), unescape(m.groupValues[2]))
         }
 

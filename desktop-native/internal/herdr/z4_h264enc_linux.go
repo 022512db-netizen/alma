@@ -44,9 +44,15 @@ var z4AVE struct {
 	utilVersion  func() uint32
 	logSetLevel  func(level int32)
 
-	codec    uintptr
-	x264     bool
-	pictType uintptr // AVFrame.pict_type's offset
+	candidates []z4AVCandidate
+	failMu     sync.Mutex
+	disabled   map[string]bool
+	pictType   uintptr // AVFrame.pict_type's offset
+}
+
+type z4AVCandidate struct {
+	name  string
+	codec uintptr
 }
 
 // AVFrame and AVPacket offsets beyond rtc_av_linux.go's.
@@ -61,8 +67,12 @@ func init() {
 		if z4LoadAVE() != nil {
 			return nil
 		}
-		if z4AVE.x264 {
-			return []string{"high", "main", "baseline"}
+		z4AVE.failMu.Lock()
+		defer z4AVE.failMu.Unlock()
+		for _, c := range z4AVE.candidates {
+			if !z4AVE.disabled[c.name] && z4AVSupportsHighProfile(c.name) {
+				return []string{"high", "main", "baseline"}
+			}
 		}
 		return []string{"baseline"}
 	}
@@ -118,15 +128,20 @@ func z4LoadAVE() error {
 			return
 		}
 		v.logSetLevel(-8) // AV_LOG_QUIET
-		// ALMA_Z4_AV_ENCODER=libopenh264 skips libx264 (for testing the
-		// fallback on a machine that has both).
-		if os.Getenv("ALMA_Z4_AV_ENCODER") != "libopenh264" {
-			v.codec = v.findEncoder("libx264")
+		v.disabled = map[string]bool{}
+		// Probe ABI-safe hardware H.264 encoders (h264_nvenc, h264_amf,
+		// h264_v4l2m2m) before software libx264 -> libopenh264. Runtime open2
+		// failures (e.g. compiled into ffmpeg with no GPU present) automatically
+		// disable that candidate and fall through to the next one.
+		// ALMA_NO_LINUX_HW_ENCODER=1 disables HW probing; ALMA_Z4_AV_ENCODER picks one.
+		order := z4AVEncoderOrder(os.Getenv("ALMA_Z4_AV_ENCODER"), os.Getenv("ALMA_NO_LINUX_HW_ENCODER") == "1")
+		for _, name := range order {
+			if c := v.findEncoder(name); c != 0 {
+				v.candidates = append(v.candidates, z4AVCandidate{name: name, codec: c})
+			}
 		}
-		if v.codec != 0 {
-			v.x264 = true
-		} else if v.codec = v.findEncoder("libopenh264"); v.codec == 0 {
-			v.err = errors.New("libavcodec has no H.264 encoder (libx264 or libopenh264)")
+		if len(v.candidates) == 0 {
+			v.err = errors.New("libavcodec has no H.264 encoder (h264_nvenc, h264_amf, h264_v4l2m2m, libx264, or libopenh264)")
 			return
 		}
 		// AVFrame: …, format, [key_frame until libavutil 60], pict_type.
@@ -141,6 +156,7 @@ func z4LoadAVE() error {
 type z4AVEncoder struct {
 	mu         sync.Mutex
 	ctx        uintptr
+	codecName  string
 	frame, pkt uintptr
 	w, h       int
 	out        Z4H264Out
@@ -186,40 +202,83 @@ func z4NewAVE(w, h int, profile string, bps int, out Z4H264Out) (Z4H264, error) 
 	return e, nil
 }
 
-// open makes and opens the codec context at bps.
+// open tries candidate codecs in priority order and opens the first one whose
+// avcodec_open2 succeeds, memoizing runtime failures (e.g. no GPU driver).
 func (e *z4AVEncoder) open(bps int) error {
 	v := &z4AVE
 	w, h, profile := e.w, e.h, e.profile
-	if e.ctx = v.allocContext(v.codec); e.ctx == 0 {
-		return errors.New("avcodec_alloc_context3 failed")
-	}
-	e.want, e.reopened = 0, time.Now()
-	set := func(name, val string) { v.optSet(e.ctx, name, val, 1 /* AV_OPT_SEARCH_CHILDREN */) }
-	set("video_size", strconv.Itoa(w)+"x"+strconv.Itoa(h))
-	set("pixel_format", "yuv420p")
-	// z4ToYUV writes BT.601 video range; tag VUI so >720p decoders don't guess BT.709.
-	set("color_range", "tv")
-	set("colorspace", "smpte170m")
-	// A 30 fps time base; pictures come at most that often.
-	set("time_base", "1/30")
-	set("bf", "0")
-	set("g", "600")
-	e.rate(bps)
-	if v.x264 {
-		set("preset", "veryfast")
-		set("tune", "zerolatency")
-		if profile == "high" || profile == "main" || profile == "baseline" {
-			set("profile", profile)
+	var lastErr error
+	for _, cand := range v.candidates {
+		v.failMu.Lock()
+		skip := v.disabled[cand.name]
+		v.failMu.Unlock()
+		if skip {
+			continue
 		}
-		set("forced-idr", "1")
-	} else {
-		set("allow_skip_frames", "0")
+		ctx := v.allocContext(cand.codec)
+		if ctx == 0 {
+			lastErr = errors.New("avcodec_alloc_context3 failed")
+			continue
+		}
+		e.ctx = ctx
+		e.want, e.reopened = 0, time.Now()
+		set := func(name, val string) { v.optSet(ctx, name, val, 1 /* AV_OPT_SEARCH_CHILDREN */) }
+		set("video_size", strconv.Itoa(w)+"x"+strconv.Itoa(h))
+		set("pixel_format", "yuv420p")
+		// z4ToYUV writes BT.601 video range; tag VUI so >720p decoders don't guess BT.709.
+		set("color_range", "tv")
+		set("colorspace", "smpte170m")
+		// A 30 fps time base; pictures come at most that often.
+		set("time_base", "1/30")
+		set("bf", "0")
+		set("g", "600")
+		e.rate(bps)
+		switch cand.name {
+		case "h264_nvenc":
+			set("preset", "p1")
+			set("tune", "ull")
+			set("zerolatency", "1")
+			set("rc", "cbr")
+			set("forced-idr", "1")
+			if profile == "high" || profile == "main" || profile == "baseline" {
+				set("profile", profile)
+			}
+		case "h264_amf":
+			set("usage", "ultralowlatency")
+			set("quality", "speed")
+			set("rc", "cbr")
+			if profile == "high" || profile == "main" || profile == "baseline" {
+				set("profile", profile)
+			}
+		case "libx264":
+			set("preset", "veryfast")
+			set("tune", "zerolatency")
+			if profile == "high" || profile == "main" || profile == "baseline" {
+				set("profile", profile)
+			}
+			set("forced-idr", "1")
+		case "libopenh264":
+			set("allow_skip_frames", "0")
+		}
+		if st := v.open2(ctx, cand.codec, 0); st < 0 {
+			v.freeContext(&e.ctx)
+			lastErr = fmt.Errorf("avcodec_open2(%s): %d", cand.name, st)
+			// Only permanently disable hardware encoders on probe failure so a
+			// software fallback can still recover if options change.
+			if cand.name != "libx264" && cand.name != "libopenh264" {
+				v.failMu.Lock()
+				v.disabled[cand.name] = true
+				v.failMu.Unlock()
+			}
+			continue
+		}
+		e.codecName = cand.name
+		return nil
 	}
-	if st := v.open2(e.ctx, v.codec, 0); st < 0 {
-		v.freeContext(&e.ctx)
-		return fmt.Errorf("avcodec_open2: %d", st)
+	if lastErr != nil {
+		return lastErr
 	}
-	return nil
+	return errors.New("libavcodec: no working H.264 encoder")
 }
 
 // rate sets the bitrate options (read again by libx264 on every frame).
@@ -241,7 +300,7 @@ func (e *z4AVEncoder) SetBitrate(bps int) {
 	if e.ctx == 0 || bps <= 0 || bps == e.bps {
 		return
 	}
-	if z4AVE.x264 {
+	if e.codecName != "libopenh264" {
 		e.rate(bps)
 		return
 	}
@@ -271,7 +330,7 @@ func (e *z4AVEncoder) Encode(img *image.RGBA, ts time.Duration, key bool) error 
 	if img.Rect.Dx() < e.w || img.Rect.Dy() < e.h {
 		return fmt.Errorf("libavcodec: picture %v smaller than %dx%d", img.Rect, e.w, e.h)
 	}
-	if !v.x264 && z4AVReopenDue(e.bps, e.want, time.Since(e.reopened)) {
+	if e.codecName == "libopenh264" && z4AVReopenDue(e.bps, e.want, time.Since(e.reopened)) {
 		want := e.want
 		v.freeContext(&e.ctx)
 		if err := e.open(want); err != nil {

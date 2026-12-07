@@ -4343,7 +4343,21 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
         return true;
     };
     // With ?delta=1 snapshots after the first go out as what changed (./snapshotDelta.ts).
-    const send: (message: HerdrHubMessage) => void = deltas ? snapshotSender(sendJson) : message => void sendJson(message);
+    // For non-delta clients, deduplicate consecutive identical snapshot JSON payloads per socket.
+    let lastSnapshotHash: string | null = null;
+    const sendDeduped = (message: HerdrHubMessage): void => {
+        if (message.type === 'snapshot' && process.env.ALMA_NO_WS_SNAPSHOT_DEDUP !== '1') {
+            if (ws.readyState !== ws.OPEN || ws.bufferedAmount >= 4 * 1024 * 1024) return;
+            const raw = JSON.stringify(message);
+            const hash = crypto.createHash('sha256').update(raw).digest('base64');
+            if (hash === lastSnapshotHash) return;
+            lastSnapshotHash = hash;
+            ws.send(raw);
+            return;
+        }
+        void sendJson(message);
+    };
+    const send: (message: HerdrHubMessage) => void = deltas ? snapshotSender(sendJson) : sendDeduped;
     const { initial, leave } = svc.hub.join(send);
     initial.forEach(send);
     send({ type: 'pins', tabs: svc.pins.list() });

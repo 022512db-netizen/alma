@@ -202,6 +202,8 @@ actor RelayTunnel {
     /// How long a planned close reads as "switching" (see `isSwitchingRoute`).
     static let routeSwitchWindow: Duration = .seconds(8)
     static let routeSwitchReason = "Switching connection route"
+    /// Max time a retired link stays alive to drain in-flight HTTP responses on route switch.
+    static let retiredDrainTimeout: Duration = .seconds(30)
 
     // Suspension
 
@@ -316,6 +318,21 @@ actor RelayTunnel {
     private var uploads: [String: Int] = [:]
     /// An upload waiting for room in its window.
     private var uploadWaiters: [String: CheckedContinuation<Void, Never>] = [:]
+    /// Retired links draining in-flight HTTP calls after a make-before-break route switch.
+    private var retiredLinks: [UUID: RetiredLink] = [:]
+
+    private struct RetiredLink {
+        let task: URLSessionWebSocketTask
+        let session: URLSession
+        var send: AeadStream
+        var recv: AeadStream
+        let responseWindow: Bool
+        let strictOrder: Bool
+        var responseAcks: ResponseAcks
+        var calls: [String: HTTPCall]
+        var loop: Task<Void, Never>?
+        var timer: Task<Void, Never>?
+    }
 
     private struct HTTPCall {
         var head: CheckedContinuation<RelayResponseHead, Error>?
@@ -783,6 +800,9 @@ actor RelayTunnel {
     }
 
     func close() {
+        for id in Array(retiredLinks.keys) {
+            finishRetiredLink(id, reason: "Client disconnected")
+        }
         teardown(reason: "Client disconnected", cause: .client)
     }
 
@@ -870,6 +890,198 @@ actor RelayTunnel {
         installedAt = nil
         setRoute(nil)
         setState(.closed(reason))
+    }
+
+    /// Make-before-break route switch: detaches the current socket and already-sent
+    /// HTTP calls into a background drain loop (capped at `retiredDrainTimeout`) so
+    /// the new link installs immediately without dropping active HTTP responses.
+    private func retireCurrentLink(reason: String, cause: LinkDropCause) {
+        guard let oldTask = task, let oldSession = session, let oldSend = sendStream, let oldRecv = recvStream else {
+            teardown(reason: reason, cause: cause)
+            return
+        }
+        var draining: [String: HTTPCall] = [:]
+        for (id, call) in httpCalls {
+            if call.wrote {
+                draining[id] = call
+            } else {
+                let err = RelayError.unsent(reason)
+                call.head?.resume(throwing: err)
+                call.body.finish(throwing: err)
+            }
+        }
+        guard !draining.isEmpty else {
+            teardown(reason: reason, cause: cause)
+            return
+        }
+        let lived = installedAt.map { ContinuousClock.now - $0 }
+        let dropped = LinkDrop(
+            at: Date(),
+            cause: cause,
+            detail: "\(reason) (draining \(draining.count) request(s))",
+            route: route?.rawValue ?? "none",
+            lived: lived.map { Double($0.components.seconds) + Double($0.components.attoseconds) / 1e18 },
+            network: (network.current ?? lastNetwork)?.description ?? "unknown"
+        )
+        if lived != nil { drops.record(dropped) }
+        epoch += 1
+        dialing.values.forEach { $0.cancel() }
+        dialing = [:]
+        receiveLoop?.cancel()
+        receiveLoop = nil
+        heartbeat?.cancel()
+        heartbeat = nil
+        lanUpgrade?.cancel()
+        lanUpgrade = nil
+        relayCheck?.cancel()
+        relayCheck = nil
+        onTailnet = false
+        directRTTs = []
+        let rid = UUID()
+        retiredLinks[rid] = RetiredLink(
+            task: oldTask,
+            session: oldSession,
+            send: oldSend,
+            recv: oldRecv,
+            responseWindow: responseWindow,
+            strictOrder: strictOrder,
+            responseAcks: responseAcks,
+            calls: draining
+        )
+        task = nil
+        session = nil
+        sendStream = nil
+        recvStream = nil
+        binaryFrames = false
+        streamedBodies = false
+        responseWindow = false
+        strictOrder = false
+        compressFrames = false
+        responseAcks = ResponseAcks()
+        uploads = [:]
+        let pendingUploads = uploadWaiters
+        uploadWaiters = [:]
+        pendingUploads.values.forEach { $0.resume() }
+        let waiters = readyWaiters
+        readyWaiters = [:]
+        waiters.values.forEach { $0.resume(throwing: RelayError.closed(reason)) }
+        httpCalls = [:]
+        Log.relay.info("tunnel retire [\(cause.rawValue)] \(dropped.route), up \(lived.map { "\($0.ms)" } ?? "-"): draining \(draining.count) request(s), closing \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
+        for (_, c) in pendingOpens { c.resume(throwing: RelayError.closed(reason)) }
+        pendingOpens = [:]
+        for (_, s) in sockets { s._finish() }
+        sockets = [:]
+        installedAt = nil
+        setRoute(nil)
+        setState(.closed(reason))
+
+        retiredLinks[rid]?.timer = Task { [weak self] in
+            await Self.sleepAwake(for: Self.retiredDrainTimeout)
+            await self?.finishRetiredLink(rid, reason: reason)
+        }
+        retiredLinks[rid]?.loop = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let message = try await oldTask.receive()
+                    guard let self else { break }
+                    let keepGoing = await self.handleRetired(rid, message: message, reason: reason)
+                    if !keepGoing { break }
+                } catch {
+                    break
+                }
+            }
+            await self?.finishRetiredLink(rid, reason: reason)
+        }
+    }
+
+    private func sendRetired(_ rid: UUID, frame: [String: Any]) {
+        guard var retired = retiredLinks[rid] else { return }
+        let plaintext = InnerFrame.encode(frame, binary: false)
+        guard let sealed = try? retired.send.seal(plaintext) else { return }
+        retiredLinks[rid] = retired
+        retired.task.send(.data(sealed)) { _ in }
+    }
+
+    private func handleRetired(_ rid: UUID, message: URLSessionWebSocketTask.Message, reason: String) -> Bool {
+        guard var retired = retiredLinks[rid] else { return false }
+        guard case .data(let data) = message else { return true }
+        let plaintext: Data?
+        do {
+            plaintext = try retired.strictOrder ? retired.recv.openInOrder(data) : retired.recv.open(data)
+        } catch {
+            return false
+        }
+        guard let plaintext else {
+            retiredLinks[rid] = retired
+            return true
+        }
+        guard let frame = try? InnerFrame.decode(plaintext), let t = frame["t"] as? String else {
+            return false
+        }
+        if t == "sync" {
+            retiredLinks[rid] = retired
+            sendRetired(rid, frame: ["t": "synced"])
+            return true
+        }
+        guard let id = frame["id"].map({ String(describing: $0) }) else {
+            retiredLinks[rid] = retired
+            return true
+        }
+        var ackBytes: Int?
+        switch t {
+        case "hres":
+            if var call = retired.calls[id] {
+                let status = (frame["status"] as? Int) ?? 200
+                var headers: [String: String] = [:]
+                if let h = frame["headers"] as? [String: Any] {
+                    for (k, v) in h { headers[k.lowercased()] = String(describing: v) }
+                }
+                call.head?.resume(returning: RelayResponseHead(status: status, headers: headers))
+                call.head = nil
+                retired.calls[id] = call
+            }
+        case "hchunk":
+            if let bytes = frame["b"] as? Data {
+                if retired.responseWindow { ackBytes = retired.responseAcks.received(bytes.count) }
+                retired.calls[id]?.body.yield(bytes)
+            }
+        case "hend":
+            if retired.responseWindow { ackBytes = retired.responseAcks.flush() }
+            if let call = retired.calls.removeValue(forKey: id) {
+                call.head?.resume(throwing: RelayError.upstream("Upstream ended before response head"))
+                call.body.finish()
+            }
+        case "herr":
+            if retired.responseWindow { ackBytes = retired.responseAcks.flush() }
+            if let call = retired.calls.removeValue(forKey: id) {
+                let msg = frame["message"] as? String ?? "Upstream error"
+                call.head?.resume(throwing: RelayError.upstream(msg))
+                call.body.finish(throwing: RelayError.upstream(msg))
+            }
+        default:
+            break
+        }
+        let empty = retired.calls.isEmpty
+        retiredLinks[rid] = retired
+        if let ackBytes { sendRetired(rid, frame: ["t": "hrack", "n": ackBytes]) }
+        if empty {
+            finishRetiredLink(rid, reason: reason)
+            return false
+        }
+        return true
+    }
+
+    private func finishRetiredLink(_ rid: UUID, reason: String) {
+        guard let retired = retiredLinks.removeValue(forKey: rid) else { return }
+        retired.loop?.cancel()
+        retired.timer?.cancel()
+        retired.task.cancel(with: .normalClosure, reason: nil)
+        retired.session.invalidateAndCancel()
+        for (_, call) in retired.calls {
+            let err = RelayError.closed(reason)
+            call.head?.resume(throwing: err)
+            call.body.finish(throwing: err)
+        }
     }
 
     // MARK: Dial
@@ -1255,14 +1467,21 @@ actor RelayTunnel {
             link.cancel()
             return
         }
-        guard await waitForSwitchWindow(epoch: myEpoch, on: .relay) else {
-            Log.relay.info("direct check (\(trigger)): reachable via \(host), but the tunnel stayed busy; staying on the relay for now")
-            link.cancel()
-            return
+        let canRetireImmediately = epoch == myEpoch && state == .ready && route == .relay && !uploading && pendingOpens.isEmpty
+        if !canRetireImmediately {
+            guard await waitForSwitchWindow(epoch: myEpoch, on: .relay) else {
+                Log.relay.info("direct check (\(trigger)): reachable via \(host), but the tunnel stayed busy; staying on the relay for now")
+                link.cancel()
+                return
+            }
         }
         Log.relay.info("route: relay → direct via \(host):\(candidates.port) (\(trigger))")
         routeSwitch.mark(for: Self.routeSwitchWindow)
-        teardown(reason: Self.routeSwitchReason, cause: .routeSwitch)
+        if !httpCalls.isEmpty && !uploading {
+            retireCurrentLink(reason: Self.routeSwitchReason, cause: .routeSwitch)
+        } else {
+            teardown(reason: Self.routeSwitchReason, cause: .routeSwitch)
+        }
         install(link)
     }
 
@@ -1341,14 +1560,21 @@ actor RelayTunnel {
             return
         }
         tailnetSlow[net.key] = .now
-        guard await waitForSwitchWindow(epoch: myEpoch, on: .direct) else {
-            Log.relay.info("relay check: the relay is faster, but the tunnel stayed busy; staying on the tailnet for now")
-            link.cancel()
-            return
+        let canRetireImmediately = epoch == myEpoch && state == .ready && route == .direct && !uploading && pendingOpens.isEmpty
+        if !canRetireImmediately {
+            guard await waitForSwitchWindow(epoch: myEpoch, on: .direct) else {
+                Log.relay.info("relay check: the relay is faster, but the tunnel stayed busy; staying on the tailnet for now")
+                link.cancel()
+                return
+            }
         }
         Log.relay.info("route: tailnet → relay (tailnet \(directRTT), relay \(link.rtt))")
         routeSwitch.mark(for: Self.routeSwitchWindow)
-        teardown(reason: Self.routeSwitchReason, cause: .routeSwitch)
+        if !httpCalls.isEmpty && !uploading {
+            retireCurrentLink(reason: Self.routeSwitchReason, cause: .routeSwitch)
+        } else {
+            teardown(reason: Self.routeSwitchReason, cause: .routeSwitch)
+        }
         install(link)
     }
 
@@ -1881,9 +2107,22 @@ actor RelayTunnel {
     }
 
     private func timeOutHead(_ id: String) {
-        guard let call = httpCalls[id], call.head != nil else { return }
-        Log.relay.error("request \(id) timed out waiting for the Mac")
-        failCall(id, RelayError.upstream(String(localized: "The computer did not respond in time")))
+        if let call = httpCalls[id], call.head != nil {
+            Log.relay.error("request \(id) timed out waiting for the Mac")
+            failCall(id, RelayError.upstream(String(localized: "The computer did not respond in time")))
+            return
+        }
+        for (rid, var retired) in retiredLinks {
+            guard let call = retired.calls[id], call.head != nil else { continue }
+            Log.relay.error("retired request \(id) timed out waiting for the Mac")
+            retired.calls.removeValue(forKey: id)
+            let err = RelayError.upstream(String(localized: "The computer did not respond in time"))
+            call.head?.resume(throwing: err)
+            call.body.finish(throwing: err)
+            retiredLinks[rid] = retired
+            if retired.calls.isEmpty { finishRetiredLink(rid, reason: Self.routeSwitchReason) }
+            return
+        }
     }
 
     private func failCall(_ id: String, _ error: Error) {
@@ -1895,15 +2134,36 @@ actor RelayTunnel {
 
     /// The caller was cancelled while it waited for the head.
     private func abandon(_ id: String) async {
-        guard let call = httpCalls[id], call.head != nil else { return }
-        failCall(id, CancellationError())
-        try? await sendFrame(["t": "hcancel", "id": id])
+        if let call = httpCalls[id], call.head != nil {
+            failCall(id, CancellationError())
+            try? await sendFrame(["t": "hcancel", "id": id])
+            return
+        }
+        for (rid, var retired) in retiredLinks {
+            guard let call = retired.calls[id], call.head != nil else { continue }
+            retired.calls.removeValue(forKey: id)
+            call.head?.resume(throwing: CancellationError())
+            call.body.finish(throwing: CancellationError())
+            retiredLinks[rid] = retired
+            sendRetired(rid, frame: ["t": "hcancel", "id": id])
+            if retired.calls.isEmpty { finishRetiredLink(rid, reason: Self.routeSwitchReason) }
+            return
+        }
     }
 
     private func cancelRequest(_ id: String) async {
-        guard httpCalls.removeValue(forKey: id) != nil else { return }
-        wakeUpload(id)
-        try? await sendFrame(["t": "hcancel", "id": id])
+        if httpCalls.removeValue(forKey: id) != nil {
+            wakeUpload(id)
+            try? await sendFrame(["t": "hcancel", "id": id])
+            return
+        }
+        for (rid, var retired) in retiredLinks {
+            guard retired.calls.removeValue(forKey: id) != nil else { continue }
+            retiredLinks[rid] = retired
+            sendRetired(rid, frame: ["t": "hcancel", "id": id])
+            if retired.calls.isEmpty { finishRetiredLink(rid, reason: Self.routeSwitchReason) }
+            return
+        }
     }
 
     // MARK: WebSocket

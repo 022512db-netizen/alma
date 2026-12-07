@@ -20,6 +20,7 @@ import me.yetone.alma.support.JsonValue
  */
 object InnerFrame {
     const val BINARY_FIELD = "bin"
+    const val STREAMED_BODIES_FIELD = "sb"
     const val COMPRESS_FIELD = "gz"
     const val COMPRESS_MIN_BYTES = 1024
     const val COMPRESS_MIN_SAVINGS = 64

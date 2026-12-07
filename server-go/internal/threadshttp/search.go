@@ -322,19 +322,39 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 			return id, true
 		}
 
-		ftsSQL := `
+		var contentlessFlag string
+		contentless := tx.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'`).Scan(&contentlessFlag) == nil && contentlessFlag == "1"
+
+		var ftsSQL string
+		args := []any{ftsQuery}
+		if contentless {
+			ftsSQL = `
+            SELECT m.thread_id, m.message_id
+            FROM messages_fts
+            JOIN messages_fts_map m ON m.fts_rowid = messages_fts.rowid
+            WHERE messages_fts MATCH ?`
+			if scoped {
+				ftsSQL += ` AND m.thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)`
+				args = append(args, workspaceID)
+			}
+			ftsSQL += `
+            ORDER BY messages_fts.rank
+            LIMIT 1000
+        `
+		} else {
+			ftsSQL = `
             SELECT thread_id, message_id
             FROM messages_fts
             WHERE messages_fts MATCH ?`
-		args := []any{ftsQuery}
-		if scoped {
-			ftsSQL += ` AND thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)`
-			args = append(args, workspaceID)
-		}
-		ftsSQL += `
+			if scoped {
+				ftsSQL += ` AND thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)`
+				args = append(args, workspaceID)
+			}
+			ftsSQL += `
             ORDER BY rank
             LIMIT 1000
         `
+		}
 		rows, err := tx.Query(ftsSQL, args...)
 		if err != nil {
 			return err

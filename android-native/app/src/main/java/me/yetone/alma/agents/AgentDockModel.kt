@@ -51,8 +51,10 @@ object AgentDockPaths {
      *  desktop shows for the chat, and the other way round. */
     fun terminalThread(pane: String): String = "hd:local:$pane"
 
+    private val winDriveRe = Regex("^[A-Za-z]:[\\\\/]")
+
     fun isAbsolute(p: String): Boolean =
-        p.startsWith("/") || p.startsWith("~/") || Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(p)
+        p.startsWith("/") || p.startsWith("~/") || winDriveRe.containsMatchIn(p)
 
     /** `p` as a path on the computer: absolute as it is, `~/…` in the home
      *  the folder sits in, any other against the chat's folder. */

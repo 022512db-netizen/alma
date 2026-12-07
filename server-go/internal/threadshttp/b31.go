@@ -213,7 +213,15 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool
 		usedFtsMap := false
 		var ftsMapReady string
 		if err := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&ftsMapReady); err == nil && ftsMapReady == "1" {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?) AND thread_id = ?`, id, id); err == nil {
+			var clFlag string
+			contentless := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'`).Scan(&clFlag) == nil && clFlag == "1"
+			var derr error
+			if contentless {
+				_, derr = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?)`, id)
+			} else {
+				_, derr = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?) AND thread_id = ?`, id, id)
+			}
+			if derr == nil {
 				_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE thread_id = ?`, id)
 				usedFtsMap = true
 			}
@@ -403,9 +411,16 @@ func (s *Service) goalSetGo(w http.ResponseWriter, r *http.Request, threadID str
 func deleteMessageFTS(ctx context.Context, tx dbtx, id string) {
 	var ftsMapReady string
 	if err := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&ftsMapReady); err == nil && ftsMapReady == "1" {
+		var clFlag string
+		contentless := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'`).Scan(&clFlag) == nil && clFlag == "1"
 		var mapped int64
 		err := tx.QueryRowContext(ctx, `SELECT fts_rowid FROM messages_fts_map WHERE message_id = ?`, id).Scan(&mapped)
 		if err == nil {
+			if contentless {
+				_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = ?`, mapped)
+				_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, id)
+				return
+			}
 			res, derr := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = ? AND message_id = ?`, mapped, id)
 			_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, id)
 			if derr == nil {
@@ -414,6 +429,9 @@ func deleteMessageFTS(ctx context.Context, tx dbtx, id string) {
 				}
 			}
 		} else if errors.Is(err, sql.ErrNoRows) {
+			return
+		}
+		if contentless {
 			return
 		}
 	}

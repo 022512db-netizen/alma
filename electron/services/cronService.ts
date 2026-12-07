@@ -472,17 +472,60 @@ export class CronService {
         fs.mkdirSync(CRON_DIR, { recursive: true });
     }
 
+    private jobsWriteChain: Promise<void> = Promise.resolve();
+    private jobsPendingPayload: string | null = null;
+    private jobsWriteScheduled = false;
+
     private saveJobsSync(): void {
-        this.ensureDir();
-        fs.writeFileSync(JOBS_FILE, JSON.stringify(this.jobs, null, 2), 'utf-8');
+        const payload = JSON.stringify(this.jobs, null, 2);
+        let fsp: typeof fs.promises | undefined;
+        if (process.env.ALMA_SYNC_CRON_WRITE !== '1') {
+            try {
+                fsp = fs.promises;
+            } catch {
+                fsp = undefined;
+            }
+        }
+        if (!fsp || typeof fsp.writeFile !== 'function' || typeof fsp.rename !== 'function') {
+            this.ensureDir();
+            fs.writeFileSync(JOBS_FILE, payload, 'utf-8');
+            this.notifyStateChanged();
+            return;
+        }
+        const promises = fsp;
+        this.jobsPendingPayload = payload;
+        if (!this.jobsWriteScheduled) {
+            this.jobsWriteScheduled = true;
+            this.jobsWriteChain = this.jobsWriteChain.then(async () => {
+                try {
+                    while (this.jobsPendingPayload !== null) {
+                        const data = this.jobsPendingPayload;
+                        this.jobsPendingPayload = null;
+                        const tmp = `${JOBS_FILE}.${process.pid}.tmp`;
+                        try {
+                            await promises.mkdir(CRON_DIR, { recursive: true });
+                            await promises.writeFile(tmp, data, 'utf-8');
+                            await promises.rename(tmp, JOBS_FILE);
+                        } catch (err) {
+                            console.error('[CronService] Failed to persist jobs.json:', err);
+                        }
+                    }
+                } finally {
+                    this.jobsWriteScheduled = false;
+                }
+            });
+        }
         this.notifyStateChanged();
     }
 
     /**
      * Re-read jobs.json from disk so the in-memory array reflects external changes.
      * Called before every mutation to prevent overwriting jobs added by other processes.
+     * Skipped while our own coalesced async write is pending/in-flight so stale disk
+     * bytes cannot clobber newer in-memory mutations.
      */
     private reloadJobsFromFile(): void {
+        if (this.jobsWriteScheduled || this.jobsPendingPayload !== null) return;
         if (fs.existsSync(JOBS_FILE)) {
             try {
                 this.jobs = JSON.parse(fs.readFileSync(JOBS_FILE, 'utf-8'));

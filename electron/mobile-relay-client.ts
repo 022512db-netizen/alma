@@ -78,6 +78,11 @@ export interface MobileRelayStatus {
 
 const RECONNECT_MIN_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
+/** First redial delay when a previously healthy session (>= HEALTHY_SESSION_MS) drops with active phone tunnels. */
+const FAST_PARKED_RECONNECT_MS = 75;
+const HEALTHY_SESSION_MS = 5_000;
+/** Start a second staggered WS dial before `register` if the first hasn't opened yet (mirrors Go mobilerelay dialHedge). */
+const DIAL_HEDGE_MS = 3_500;
 /**
  * Nothing on the Cloudflare relay pings the agent, so a connection that died
  * silently (sleep, a network switch, a proxy or NAT dropping it while idle)
@@ -213,6 +218,9 @@ export class MobileRelayClient {
     private stopped = true;
     private reconnectTimer: NodeJS.Timeout | null = null;
     private registerTimer: NodeJS.Timeout | null = null;
+    private hedgeTimer: NodeJS.Timeout | null = null;
+    private hedgeWs: WebSocket | null = null;
+    private dialGen = 0;
     private reconnectDelay = RECONNECT_MIN_MS;
     private heartbeatTimer: NodeJS.Timeout | null = null;
     private watchdogTimer: NodeJS.Timeout | null = null;
@@ -299,6 +307,8 @@ export class MobileRelayClient {
         this.stopped = false;
         this.startWatchdog();
         this.stopHeartbeat();
+        this.clearDialHedge();
+        this.dialGen++;
         if (this.ws) {
             const ws = this.ws;
             this.ws = null;
@@ -317,6 +327,8 @@ export class MobileRelayClient {
         this.stopped = true;
         this.stopHeartbeat();
         this.clearRegisterTimer();
+        this.clearDialHedge();
+        this.dialGen++;
         if (this.watchdogTimer) {
             clearInterval(this.watchdogTimer);
             this.watchdogTimer = null;
@@ -364,11 +376,29 @@ export class MobileRelayClient {
         return createHash('sha256').update(this.config.connectCode).digest('hex');
     }
 
+    private clearDialHedge(): void {
+        if (this.hedgeTimer) {
+            clearTimeout(this.hedgeTimer);
+            this.hedgeTimer = null;
+        }
+        if (this.hedgeWs) {
+            const stale = this.hedgeWs;
+            this.hedgeWs = null;
+            try {
+                stale.terminate();
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+
     private openSocket(tokenHash: string): void {
         if (this.stopped) return;
+        this.clearDialHedge();
+        const gen = ++this.dialGen;
         const base = this.config.serverUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
-        let ws: WebSocket;
-        try {
+        const target = `${base}/agent?th=${tokenHash}`;
+        const createSocket = (): WebSocket => {
             // ?th= lets path-routed relays (the Cloudflare Workers edition)
             // pick the right tunnel before the register frame arrives. The
             // Node edition ignores it.
@@ -376,71 +406,163 @@ export class MobileRelayClient {
             // like every other outbound request, or a proxied machine never
             // connects.
             const agent = getProxyNodeAgent(`${base}/agent`);
-            ws = new WebSocket(`${base}/agent?th=${tokenHash}`, { maxPayload: 256 * 1024 * 1024, ...(agent ? { agent } : {}) });
+            return new WebSocket(target, { maxPayload: 256 * 1024 * 1024, ...(agent ? { agent } : {}) });
+        };
+
+        let primary: WebSocket;
+        try {
+            primary = createSocket();
         } catch (error) {
             this.onDisconnect(error instanceof Error ? error.message : String(error));
             return;
         }
-        this.ws = ws;
+        this.ws = primary;
         this.proto = 1;
         this.streamWindow = Infinity;
         let timedOut = false;
+        let opened = false;
+        const inFlight = new Set<WebSocket>([primary]);
         this.clearRegisterTimer();
         this.registerTimer = setTimeout(() => {
             this.registerTimer = null;
-            if (this.ws !== ws) return;
+            if (this.dialGen !== gen) return;
             timedOut = true;
             relayLog('warn', REGISTER_TIMEOUT_MESSAGE);
+            this.clearDialHedge();
             // terminate() fires 'close', which schedules the reconnect.
-            ws.terminate();
+            for (const s of [...inFlight]) {
+                try {
+                    s.terminate();
+                } catch {
+                    /* ignore */
+                }
+            }
+            if (this.ws && !inFlight.has(this.ws)) {
+                try {
+                    this.ws.terminate();
+                } catch {
+                    /* ignore */
+                }
+            }
         }, REGISTER_TIMEOUT_MS);
         this.registerTimer.unref?.();
 
-        ws.on('open', () => {
-            this.startHeartbeat(ws);
-            this.send({
-                t: 'register',
-                tokenHash,
-                name: this.config.deviceName || 'Alma Desktop',
-                key: this.config.registrationKey || undefined,
-                proto: RELAY_PROTOCOL,
+        const attach = (ws: WebSocket, isHedge: boolean) => {
+            ws.on('open', () => {
+                if (this.stopped || this.dialGen !== gen || opened) {
+                    inFlight.delete(ws);
+                    try {
+                        ws.close(1000, 'Hedge lost');
+                    } catch {
+                        /* ignore */
+                    }
+                    return;
+                }
+                opened = true;
+                this.hedgeWs = null;
+                this.ws = ws;
+                if (this.hedgeTimer) {
+                    clearTimeout(this.hedgeTimer);
+                    this.hedgeTimer = null;
+                }
+                for (const other of [...inFlight]) {
+                    if (other !== ws) {
+                        inFlight.delete(other);
+                        try {
+                            other.terminate();
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+                if (isHedge) {
+                    relayLog('log', 'hedged relay dial opened first; using second socket');
+                }
+                this.startHeartbeat(ws);
+                this.send({
+                    t: 'register',
+                    tokenHash,
+                    name: this.config.deviceName || 'Alma Desktop',
+                    key: this.config.registrationKey || undefined,
+                    proto: RELAY_PROTOCOL,
+                });
             });
-        });
 
-        ws.on('message', (data, isBinary) => {
-            if (isBinary) {
-                const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
-                this.handleBinaryFrame(bytes);
-                return;
-            }
-            let frame: Record<string, unknown>;
-            try {
-                frame = JSON.parse(data.toString());
-            } catch {
-                return;
-            }
-            this.handleFrame(frame as { t: string } & Record<string, unknown>);
-        });
+            ws.on('message', (data, isBinary) => {
+                if (this.ws !== ws) return;
+                if (isBinary) {
+                    const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
+                    this.handleBinaryFrame(bytes);
+                    return;
+                }
+                let frame: Record<string, unknown>;
+                try {
+                    frame = JSON.parse(data.toString());
+                } catch {
+                    return;
+                }
+                this.handleFrame(frame as { t: string } & Record<string, unknown>);
+            });
 
-        ws.on('close', (code, reason) => {
-            if (this.ws !== ws) return;
-            this.ws = null;
-            this.stopHeartbeat();
-            this.clearRegisterTimer();
-            if (code === RELAY_CLOSE_REPLACED) {
-                this.onReplaced();
-                return;
-            }
-            if (timedOut) {
-                this.onDisconnect(REGISTER_TIMEOUT_MESSAGE);
-                return;
-            }
-            this.onDisconnect(code === 1000 ? null : `Relay connection closed (${code}${reason?.length ? `: ${reason}` : ''})`);
-        });
+            ws.on('close', (code, reason) => {
+                inFlight.delete(ws);
+                if (this.hedgeWs === ws) this.hedgeWs = null;
+                if (this.dialGen !== gen) return;
+                if (!opened) {
+                    if (inFlight.size > 0) return; // sibling dial still attempting
+                    if (this.hedgeTimer) {
+                        clearTimeout(this.hedgeTimer);
+                        this.hedgeTimer = null;
+                    }
+                    this.ws = null;
+                    this.stopHeartbeat();
+                    this.clearRegisterTimer();
+                    if (timedOut) {
+                        this.onDisconnect(REGISTER_TIMEOUT_MESSAGE);
+                        return;
+                    }
+                    this.onDisconnect(code === 1000 ? null : `Relay connection closed (${code}${reason?.length ? `: ${reason}` : ''})`);
+                    return;
+                }
+                if (this.ws !== ws) return;
+                this.ws = null;
+                this.stopHeartbeat();
+                this.clearRegisterTimer();
+                if (code === RELAY_CLOSE_REPLACED) {
+                    this.onReplaced();
+                    return;
+                }
+                if (timedOut) {
+                    this.onDisconnect(REGISTER_TIMEOUT_MESSAGE);
+                    return;
+                }
+                this.onDisconnect(code === 1000 ? null : `Relay connection closed (${code}${reason?.length ? `: ${reason}` : ''})`);
+            });
 
-        ws.on('error', error => {
-            this.lastError = error instanceof Error ? error.message : String(error);
-        });
+            ws.on('error', error => {
+                if (this.dialGen !== gen) return;
+                if (opened && this.ws !== ws) return;
+                this.lastError = error instanceof Error ? error.message : String(error);
+            });
+        };
+
+        attach(primary, false);
+
+        if (process.env.ALMA_NO_RELAY_DIAL_HEDGE !== '1') {
+            this.hedgeTimer = setTimeout(() => {
+                this.hedgeTimer = null;
+                if (this.stopped || this.dialGen !== gen || opened || timedOut) return;
+                try {
+                    const second = createSocket();
+                    this.hedgeWs = second;
+                    inFlight.add(second);
+                    attach(second, true);
+                } catch {
+                    /* keep waiting on primary */
+                }
+            }, DIAL_HEDGE_MS);
+            this.hedgeTimer.unref?.();
+        }
     }
 
     private startHeartbeat(ws: WebSocket): void {
@@ -505,6 +627,9 @@ export class MobileRelayClient {
     }
 
     private onDisconnect(error: string | null): void {
+        const hadActiveTunnels = this.e2eResponders.size > 0;
+        const wasHealthy = this.connectedAt !== null && Date.now() - this.connectedAt >= HEALTHY_SESSION_MS;
+        this.clearDialHedge();
         this.teardownTunnels();
         this.connectedAt = null;
         if (error) {
@@ -516,11 +641,15 @@ export class MobileRelayClient {
             return;
         }
         if (this.state !== 'error') this.setState('connecting');
+        const fast = hadActiveTunnels && wasHealthy && process.env.ALMA_NO_RELAY_FAST_RECONNECT !== '1';
+        const delay = fast ? Math.min(this.reconnectDelay, FAST_PARKED_RECONNECT_MS) : this.reconnectDelay;
         this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
             this.connect();
-        }, this.reconnectDelay);
-        this.reconnectDelay = Math.min(this.reconnectDelay * 2, RECONNECT_MAX_MS);
+        }, delay);
+        this.reconnectDelay = fast
+            ? Math.max(FAST_PARKED_RECONNECT_MS * 2, RECONNECT_MIN_MS / 2)
+            : Math.min(this.reconnectDelay * 2, RECONNECT_MAX_MS);
     }
 
     private tunnelAge(id: string): string {

@@ -34,7 +34,7 @@ func (m *migrator) createFtsTable() {
 			if m.ftsVersion() < 6 {
 				needsRecreate = true
 				m.must(`DROP TABLE IF EXISTS messages_fts`)
-				_, _ = m.conn.ExecContext(m.ctx, `DELETE FROM fts_metadata WHERE key = 'fts_map_v1'`)
+				_, _ = m.conn.ExecContext(m.ctx, `DELETE FROM fts_metadata WHERE key IN ('fts_map_v1', 'messages_fts_contentless')`)
 				_, _ = m.conn.ExecContext(m.ctx, `DELETE FROM messages_fts_map`)
 				m.log("Dropping old FTS table for recreation with jieba segmentation")
 			}
@@ -103,8 +103,9 @@ func (m *migrator) purgeRecoveryFromFts() {
 	}
 	rows.Close()
 	for _, id := range drop {
-		m.must(`DELETE FROM messages_fts WHERE message_id = ?`, id)
-		_, _ = m.conn.ExecContext(m.ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, id)
+		if err := msgindex.DeleteFTS(m.ctx, m.conn, id); err != nil {
+			panic(migErr{err})
+		}
 	}
 	if len(drop) > 0 {
 		m.log(fmt.Sprintf("removed %d startup-recovery message(s) from the search index", len(drop)))
@@ -142,7 +143,14 @@ func (m *migrator) rebuildFtsIndex() bool {
 	m.must(`BEGIN`)
 	leave := false
 	err = m.run(func() {
-		m.must(`DELETE FROM messages_fts`)
+		var clFlag string
+		if m.conn.QueryRowContext(m.ctx, `SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'`).Scan(&clFlag) == nil && clFlag == "1" {
+			m.must(`DROP TABLE IF EXISTS messages_fts`)
+			m.must(`CREATE VIRTUAL TABLE messages_fts USING fts5(message_id UNINDEXED, thread_id UNINDEXED, content)`)
+			_, _ = m.conn.ExecContext(m.ctx, `DELETE FROM fts_metadata WHERE key = 'messages_fts_contentless'`)
+		} else {
+			m.must(`DELETE FROM messages_fts`)
+		}
 		_, _ = m.conn.ExecContext(m.ctx, `DELETE FROM fts_metadata WHERE key = 'fts_map_v1'`)
 		_, _ = m.conn.ExecContext(m.ctx, `DELETE FROM messages_fts_map`)
 		for _, r := range ids {

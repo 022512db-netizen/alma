@@ -1416,6 +1416,7 @@ func (c *Client) openHTTPRequestLocked(req *jsonx.Object) func() {
 		}
 		defer resp.Body.Close()
 		c.send(frameOf("t", "hres", "id", rawID, "status", float64(resp.StatusCode), "headers", responseHeaders(resp.Header)))
+		c.traffic.httpReq(method, path)
 		buf := make([]byte, chunkSize)
 		for {
 			n, rerr := resp.Body.Read(buf)
@@ -1433,7 +1434,7 @@ func (c *Client) openHTTPRequestLocked(req *jsonx.Object) func() {
 				if live {
 					c.sendHTTPChunkLocked(rawID, append([]byte(nil), buf[:n]...))
 				}
-				c.traffic.http(method, path, n)
+				c.traffic.httpChunk(method, path, n)
 				c.mu.Unlock()
 				if !live {
 					return

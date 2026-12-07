@@ -84,7 +84,7 @@
  */
 
 import { desktopCapturer, powerSaveBlocker, screen, systemPreferences } from './headless/electron-shim';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -476,16 +476,23 @@ function pickDisplay(list: ScreenDisplay[], requested?: number): ScreenDisplay |
 
 /** The desktopCapturer source for a display — only when the app already holds Screen Recording (asking prompts on the user's screen). */
 async function displaySource(display: ReturnType<typeof displayInfo>, edge: number): Promise<RtcDisplaySource | undefined> {
-    // Windows: the native app grabs the monitor itself and feeds the encoder
-    // (sl_wincapture_windows.go), instead of the JPEG pump's 8 pictures a
-    // second (X: @Tomyu_2034). An older app lists no screens: the pump stays.
-    if (process.platform !== 'darwin' && process.platform !== 'win32') return undefined;
+    // Windows (sl_wincapture_windows.go) and Linux Wayland wlroots
+    // (sl_wlcapture_linux.go): the native app grabs the monitor directly and
+    // feeds the encoder instead of the screenshot JPEG pump. On X11/GNOME/KDE
+    // or older apps, getSources returns [] and the screenshot pump stays.
+    if (process.platform !== 'darwin' && process.platform !== 'win32' && process.platform !== 'linux') return undefined;
+    if (process.platform === 'linux' && process.env.ALMA_NO_LINUX_NATIVE_CAPTURE === '1') return undefined;
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
     // Just made: the capture finds it by its id before the source list does.
     if (phoneDisplays.isPhoneDisplay(display.id)) return { kind: 'display', id: `screen:${display.id}:0`, maxWidth: edge, maxHeight: edge };
     try {
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
-        const match = sources.find(s => s.display_id === String(display.id)) ?? sources[0];
+        const match =
+            sources.find(s => s.display_id === String(display.id)) ??
+            (process.platform === 'linux' && display.name
+                ? sources.find(s => s.name === display.name || s.name.startsWith(`${display.name} `))
+                : undefined) ??
+            sources[0];
         if (!match) return undefined;
         return { kind: 'display', id: match.id, maxWidth: edge, maxHeight: edge };
     } catch (e) {
@@ -671,6 +678,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let windowInfo: { app: string; title: string; bundleId?: string; width: number; height: number; displayId: number } | null = null;
     let windowsListing = false;
     let lightListing = false; // the orb's list, apart: it never holds back the picker's
+    let lastLightWindowsHash: string | null = null;
     // "Fit to phone screen": the display made at the phone's shape while it
     // is shown, why the last ask failed, and what showed before it.
     let phoneShown: VirtualDisplayInfo | null = null;
@@ -834,6 +842,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 return;
             }
             const windows = rows.map(w => ({ ...w, width: Math.round(w.width), height: Math.round(w.height) }));
+            if (light && options.bin && process.env.ALMA_NO_SCREEN_WINDOWS_DEDUP !== '1') {
+                const hash = createHash('sha256').update(JSON.stringify(windows)).digest('base64');
+                if (hash === lastLightWindowsHash) {
+                    send({ type: 'windows', light: true, unchanged: true });
+                    return;
+                }
+                lastLightWindowsHash = hash;
+            } else if (!light) {
+                lastLightWindowsHash = null;
+            }
             send({ type: 'windows', windows, ...(light ? { light: true } : {}) });
         } catch (e) {
             send({ type: 'windows', windows: [], error: e instanceof Error ? e.message : String(e), ...(light ? { light: true } : {}) });

@@ -68,4 +68,26 @@ func TestNilTrafficMeter(t *testing.T) {
 	var m *trafficMeter
 	m.socket("/ws/threads", []byte("{}"), true)
 	m.http("GET", "/x", 1)
+	m.httpReq("GET", "/x")
+	m.httpChunk("GET", "/x", 1)
+}
+
+func TestTrafficMeterCountsHTTPPerRequestNotPerChunk(t *testing.T) {
+	var lines []string
+	m := newTrafficMeter(func(_ string, parts ...string) { lines = append(lines, strings.Join(parts, " ")) })
+	now := time.Unix(2000, 0)
+	m.now = func() time.Time { return now }
+
+	m.httpReq("GET", "/api/threads/abc123def456")
+	for i := 0; i < 20; i++ {
+		m.httpChunk("GET", "/api/threads/abc123def456", 32*1024)
+	}
+	now = now.Add(60 * time.Second)
+	m.httpReq("GET", "/api/health")
+	if len(lines) != 1 {
+		t.Fatalf("expected 1 line, got %v", lines)
+	}
+	if !strings.Contains(lines[0], "GET /api/threads/:id 640 KB ×1") {
+		t.Fatalf("expected 640 KB ×1 (per request, not ×20 chunks), got %q", lines[0])
+	}
 }

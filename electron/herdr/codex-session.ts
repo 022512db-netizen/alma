@@ -1053,9 +1053,9 @@ export function codexProcesses(): CodexProcess[] {
     return out;
 }
 
-/** codexProcesses on macOS without blocking: pgrep, lsof and ps each take seconds on a loaded Mac. */
+/** codexProcesses without blocking: pgrep, lsof, ps (macOS) and /proc (Linux). */
 export async function codexProcessesAsync(): Promise<CodexProcess[]> {
-    if (process.platform !== 'darwin') return codexProcesses();
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return [];
     // ps and lsof exit non-zero when one PID is gone or has nothing to list, yet print the rest.
     const run = (cmd: string, args: string[]) =>
         new Promise<string>(resolve =>
@@ -1063,26 +1063,65 @@ export async function codexProcessesAsync(): Promise<CodexProcess[]> {
         );
     const pids = (await run('pgrep', ['codex'])).split('\n').filter(Boolean);
     if (pids.length === 0) return [];
-    const [lsof, ps] = await Promise.all([
-        run('lsof', ['-a', '-p', pids.join(','), '-d', '0-999', '-Fpn']),
-        run('ps', ['-ww', '-E', '-o', 'pid=,lstart=,command=', '-p', pids.join(',')]),
-    ]);
-    const procs = parseCodexPs(ps, parseLsofRollouts(lsof));
-    noteCodexHomes(procs);
-    return procs;
+    if (process.platform === 'darwin') {
+        const [lsof, ps] = await Promise.all([
+            run('lsof', ['-a', '-p', pids.join(','), '-d', '0-999', '-Fpn']),
+            run('ps', ['-ww', '-E', '-o', 'pid=,lstart=,command=', '-p', pids.join(',')]),
+        ]);
+        const procs = parseCodexPs(ps, parseLsofRollouts(lsof));
+        noteCodexHomes(procs);
+        return procs;
+    }
+    const fsp = fs.promises;
+    let boot = NaN;
+    try {
+        const statText = await fsp.readFile('/proc/stat', 'utf8');
+        const line = statText.split('\n').find(l => l.startsWith('btime '));
+        boot = Number(line?.split(' ')[1]) * 1000;
+    } catch {
+        return [];
+    }
+    const tick = 100; // USER_HZ on every Linux that matters
+    const rollouts = new Map<string, string>();
+    const out: CodexProcess[] = [];
+    await Promise.all(
+        pids.map(async pid => {
+            try {
+                const fds = await fsp.readdir(`/proc/${pid}/fd`).catch(() => [] as string[]);
+                for (const fd of fds) {
+                    const target = await fsp.readlink(`/proc/${pid}/fd/${fd}`).catch(() => '');
+                    if (target && isRollout(target)) setNewer(rollouts, pid, target);
+                }
+                const [envRaw, cmdRaw, stat] = await Promise.all([
+                    fsp.readFile(`/proc/${pid}/environ`, 'utf8'),
+                    fsp.readFile(`/proc/${pid}/cmdline`, 'utf8'),
+                    fsp.readFile(`/proc/${pid}/stat`, 'utf8'),
+                ]);
+                const env = envRaw.split('\0');
+                const argv = cmdRaw.split('\0').filter(Boolean);
+                const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+                const started = boot + (Number(fields[19]) / tick) * 1000;
+                const command = [...argv, ...env].join(' ');
+                const parsed = parseCodexCommand(command) ?? parseCodexDaemon(command);
+                if (Number.isFinite(started) && parsed) out.push(withRollout({ ...parsed, started }, rollouts.get(pid)));
+            } catch {
+                /* gone, or not ours */
+            }
+        })
+    );
+    noteCodexHomes(out);
+    return out;
 }
 
 let sharedProcs: { at: number; list: CodexProcess[]; refreshing: boolean } | null = null;
 
 /**
- * The Codex processes for the finders' synchronous lookups. On macOS the
- * look runs inline only once; after that it is the last one, refreshed in
- * the background once stale: run inline every five seconds by each finder,
- * pgrep + lsof + ps held the server's event loop for seconds at a time on a
- * loaded Mac, and every request (the phone's chats too) waited behind it.
+ * The Codex processes for the finders' synchronous lookups. Refreshed in the
+ * background once stale on macOS and Linux so pgrep/lsof/ps or /proc scans
+ * never stall the Node event loop.
  */
 export function codexProcessesNow(): CodexProcess[] {
-    if (process.platform !== 'darwin') return codexProcesses();
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return [];
     if (!sharedProcs) {
         // Avoid blocking the Node event loop with sync pgrep/lsof/ps on cold miss.
         const initial = { at: Date.now(), list: [] as CodexProcess[], refreshing: true };

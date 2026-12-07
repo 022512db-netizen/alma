@@ -67,12 +67,14 @@ enum class AgentTimeSection(val title: String, val foldKey: String) {
             }
         }
 
+        private val yearStripRe = Regex("^y+[^A-Za-z']*|[^A-Za-z']*y+$")
+
         /** The locale's short date with the year taken out: "M/d", "dd/MM",
          *  Chinese "M月d日". */
         internal fun monthDayPattern(locale: Locale): String {
             if (locale.language == "zh" || locale.language == "ja") return "M月d日"
             val full = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale)
-            val stripped = full.replace(Regex("^y+[^A-Za-z']*|[^A-Za-z']*y+$"), "").trim()
+            val stripped = full.replace(yearStripRe, "").trim()
             return stripped.ifEmpty { "M/d" }
         }
     }

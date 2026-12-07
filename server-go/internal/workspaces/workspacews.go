@@ -2,6 +2,7 @@ package workspaces
 
 import (
 	"context"
+	"crypto/sha256"
 	"log"
 	"net/http"
 	"os"
@@ -117,11 +118,13 @@ type workspaceConn struct {
 	client   *wshub.Client
 	sub      *fswatch.Sub
 
-	mu      sync.Mutex
-	hidden  bool
-	timer   *time.Timer
-	queue   []bool // each asked-for tree's showHiddenFiles
-	closed  bool
+	mu           sync.Mutex
+	hidden       bool
+	timer        *time.Timer
+	queue        []bool // each asked-for tree's showHiddenFiles
+	hasTreeHash  bool
+	lastTreeHash [32]byte
+	closed       bool
 	wake    chan struct{}
 	stop    chan struct{}
 	stopped sync.WaitGroup
@@ -169,7 +172,16 @@ func (wc *workspaceConn) builder() {
 				log.Printf("[Workspace WS] Failed to build file tree: %s cannot be read", wc.path)
 				continue
 			}
-			wc.client.Send([]byte(jsonx.MarshalString(obj("type", "file_tree_sync", "files", files))))
+			payload := []byte(jsonx.MarshalString(obj("type", "file_tree_sync", "files", files)))
+			if os.Getenv("ALMA_NO_WS_TREE_DEDUP") != "1" {
+				sum := sha256.Sum256(payload)
+				if wc.hasTreeHash && wc.lastTreeHash == sum {
+					continue
+				}
+				wc.lastTreeHash = sum
+				wc.hasTreeHash = true
+			}
+			wc.client.Send(payload)
 		}
 	}
 }

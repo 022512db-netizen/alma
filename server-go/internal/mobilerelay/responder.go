@@ -473,6 +473,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 					resHeaders.Delete("content-length")
 					resHeaders.Delete("content-encoding")
 					r.send(frameOf("t", "hres", "id", rawID, "status", float64(http.StatusNotModified), "headers", resHeaders))
+					r.cfg.Traffic.httpReq(method, path)
 					r.send(frameOf("t", "hend", "id", rawID))
 					return
 				}
@@ -487,6 +488,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 			resBody = io.NopCloser(bytes.NewReader(raw))
 		}
 		r.send(frameOf("t", "hres", "id", rawID, "status", float64(status), "headers", resHeaders))
+		r.cfg.Traffic.httpReq(method, path)
 		buf := make([]byte, chunkSize)
 		for {
 			n, rerr := resBody.Read(buf)
@@ -505,7 +507,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 				}
 				r.mu.Unlock()
 				r.session.SendFrame(frameOf("t", "hchunk", "id", rawID, "b", append([]byte(nil), buf[:n]...)))
-				r.cfg.Traffic.http(method, path, n)
+				r.cfg.Traffic.httpChunk(method, path, n)
 			}
 			if rerr == io.EOF {
 				break

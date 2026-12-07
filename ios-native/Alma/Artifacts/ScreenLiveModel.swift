@@ -1061,9 +1061,15 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func receiveWindows(_ json: JSONValue) {
+        let light = json["light"]?.bool == true
+        if light && json["unchanged"]?.bool == true {
+            Task { @MainActor [weak self] in
+                self?.orbListsSeen += 1
+            }
+            return
+        }
         let list = json["windows"]?.array ?? []
         let error = json["error"]?.string
-        let light = json["light"]?.bool == true
         Task { @MainActor [weak self] in
             let choices = await Task.detached(priority: .userInitiated) {
                 list.compactMap(ScreenWindowChoice.init(decoding:))

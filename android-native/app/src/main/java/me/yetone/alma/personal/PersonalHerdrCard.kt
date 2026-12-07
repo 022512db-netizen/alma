@@ -63,10 +63,12 @@ data class HerdrChatMade(val paneID: String, val agent: String, val workspace: S
          * doesn't already say it. The name is what tells a project apart; the
          * path above it (`~/workspace/projects/`) is the same on every card.
          */
+        private val homeDirRe = Regex("/(Users|home)/[^/]+")
+
         fun folder(cwd: String?, workspace: String): String? {
             var c = cwd?.takeIf { it.isNotEmpty() } ?: return null
             while (c.length > 1 && c.endsWith("/")) c = c.dropLast(1)
-            val home = c == "~" || Regex("/(Users|home)/[^/]+").matches(c)
+            val home = c == "~" || homeDirRe.matches(c)
             val name = if (c == "/") "/" else if (home) "~" else c.substringAfterLast('/')
             return if (name.equals(workspace, ignoreCase = true)) null else name
         }

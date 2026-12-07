@@ -290,342 +290,322 @@ struct ComposerView: View {
     private var sendSize: CGFloat { pieces ? Self.pieceSize : tools ? ComposerTools.sendSize : 36 }
     private var plusSize: CGFloat { tools && !pieces ? ComposerTools.size : sendSize }
 
-    var body: some View {
-        VStack(spacing: 8) {
-            if let editing = model.editing {
-                EditingStrip(text: ComposerReferences.unmaterialize(editing.text).text) { cancelEdit() }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let reply = model.replying {
-                ReplyStrip(reply: reply) { cancelReply() }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            if let compaction = model.compaction {
-                CompactionStrip(state: compaction)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            ForEach(model.queued) { q in
-                QueuedStrip(text: q.text.isEmpty ? String(localized: "Attachment") : q.text, sendNow: {
-                    Haptics.impact(.light)
-                    Task { await model.sendQueued(q.id) }
-                }, remove: {
-                    Haptics.selection()
-                    withAnimation(Motion.snappy) { model.unqueue(q.id) }
-                })
+    @ViewBuilder
+    private var composerTopStrips: some View {
+        if let editing = model.editing {
+            EditingStrip(text: ComposerReferences.unmaterialize(editing.text).text) { cancelEdit() }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            switch trigger {
-            case .slash(let query, _):
-                SlashMenu(query: query, skills: skills, prompts: prompts, selectedSkillIds: Set(model.skillIds), canCompact: model.messages.count > 1,
-                          onSkill: pickSkill, onPrompt: pickPrompt, onCompact: runCompact)
-                    .padding(.top, 6)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            case .at(let query, _):
-                let scope = ReferenceScope(query: query, kinds: kinds)
-                ReferencePanel(query: scope.text, kinds: kinds, activeKind: scope.kind, results: results, searching: searching,
-                               onKind: pickKind, onClearKind: clearKind, onPick: pickReference)
-                    .padding(.top, 6)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            case nil:
-                EmptyView()
-            }
-            if !attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(attachments) { a in
-                            AttachmentThumb(attachment: a, open: open(a)) { remove(a) }
-                        }
+        } else if let reply = model.replying {
+            ReplyStrip(reply: reply) { cancelReply() }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        if let compaction = model.compaction {
+            CompactionStrip(state: compaction)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        ForEach(model.queued) { q in
+            QueuedStrip(text: q.text.isEmpty ? String(localized: "Attachment") : q.text, sendNow: {
+                Haptics.impact(.light)
+                Task { await model.sendQueued(q.id) }
+            }, remove: {
+                Haptics.selection()
+                withAnimation(Motion.snappy) { model.unqueue(q.id) }
+            })
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        switch trigger {
+        case .slash(let query, _):
+            SlashMenu(query: query, skills: skills, prompts: prompts, selectedSkillIds: Set(model.skillIds), canCompact: model.messages.count > 1,
+                      onSkill: pickSkill, onPrompt: pickPrompt, onCompact: runCompact)
+                .padding(.top, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        case .at(let query, _):
+            let scope = ReferenceScope(query: query, kinds: kinds)
+            ReferencePanel(query: scope.text, kinds: kinds, activeKind: scope.kind, results: results, searching: searching,
+                           onKind: pickKind, onClearKind: clearKind, onPick: pickReference)
+                .padding(.top, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        case nil:
+            EmptyView()
+        }
+        if !attachments.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(attachments) { a in
+                        AttachmentThumb(attachment: a, open: open(a)) { remove(a) }
                     }
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.top, 4)
                 }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.top, 4)
             }
-            if let holdNote, hold == nil {
-                Text(holdNote)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.Personal.muted)
-                    .transition(.opacity)
-            }
-            // One glass capsule: the field, then + and send inside it.
-            // Text that wraps turns it into a card: the field across the
-            // whole width, + and send on a row under it.
-            ComposerBarLayout(card: card, spacing: pieces ? Self.pieceGap : 2) {
-                // A ZStack, not a Group: a Group hands its modifiers to each
-                // branch, and the press zone would be rebuilt (losing the
-                // touch) the moment the field turns into the strip.
-                ZStack(alignment: .leading) {
-                if tapDictating {
-                    // Tapped: the words gather here, then go into the field
-                    // to read over and send.
-                    DictationPill(dictation: dictation, onSend: { words in
-                        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        setText(typed.isEmpty ? words : typed + " " + words)
-                        if handsFree {
-                            handsFree = false
-                            sendSpoken()
-                        } else {
-                            focused = true
-                        }
-                    }, sendSymbol: handsFree ? "arrow.up" : "checkmark", sendLabel: handsFree ? "Send" : "Use these words", plain: true)
-                } else {
-                    // Held, the field stays (hidden) under the strip: the
-                    // focused field's long press must keep its view.
-                    // The model lives in the title; the field is just a field.
-                    // At rest the empty field says it can be held (WeChat's
-                    // 「按住 说话」); with the keyboard up it is a plain field.
-                    // Drawn here: a focused field keeps the prompt it had.
-                    TextField("", text: $text, axis: .vertical)
-                        .lineLimit(1...6)
-                        .font(.message)
-                        .foregroundStyle(Theme.Personal.ink)
-                        .focused($focused)
-                        .background(FieldEditingProbe(editing: $editing))
-                        // Return on a hardware keyboard sends, as on a Mac;
-                        // Shift-Return breaks the line. The on-screen keyboard
-                        // types no key presses. Return while an input method
-                        // composes (pinyin's "hello") commits the word as typed:
-                        // left to SwiftUI, the field ended editing and the word
-                        // and the cursor were gone.
-                        // Esc on a hardware keyboard drops the reply, as on the Mac.
-                        .onKeyPress(.escape) {
-                            if trigger != nil {
-                                closeTrigger()
-                                return .handled
-                            }
-                            guard model.replying != nil, model.editing == nil else { return .ignored }
-                            cancelReply()
+        }
+        if let holdNote, hold == nil {
+            Text(holdNote)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.Personal.muted)
+                .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder
+    private var composerFieldCapsule: some View {
+        ZStack(alignment: .leading) {
+            if tapDictating {
+                DictationPill(dictation: dictation, onSend: { words in
+                    let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    setText(typed.isEmpty ? words : typed + " " + words)
+                    if handsFree {
+                        handsFree = false
+                        sendSpoken()
+                    } else {
+                        focused = true
+                    }
+                }, sendSymbol: handsFree ? "arrow.up" : "checkmark", sendLabel: handsFree ? "Send" : "Use these words", plain: true)
+            } else {
+                TextField("", text: $text, axis: .vertical)
+                    .lineLimit(1...6)
+                    .font(.message)
+                    .foregroundStyle(Theme.Personal.ink)
+                    .focused($focused)
+                    .background(FieldEditingProbe(editing: $editing))
+                    .onKeyPress(.escape) {
+                        if trigger != nil {
+                            closeTrigger()
                             return .handled
                         }
-                        .onKeyPress(.return, phases: .down) { press in
-                            guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
-                            // iPadOS 27 ends editing a beat after the commit
-                            // (pseudoyu: the word lands, the cursor doesn't);
-                            // FocusState hears of it and takes it back.
-                            holdFocusUntil = Date().addingTimeInterval(0.6)
-                            if TextComposition.isComposing {
-                                TextComposition.commitComposition()
-                                return .handled
-                            }
-                            TextComposition.keepEditing()
-                            if press.modifiers.contains(.shift) {
-                                TextComposition.insertNewline()
-                                return .handled
-                            }
-                            // Never Stop: an empty field's Return does nothing.
-                            if canSend { primaryAction(byKey: true) }
+                        guard model.replying != nil, model.editing == nil else { return .ignored }
+                        cancelReply()
+                        return .handled
+                    }
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
+                        holdFocusUntil = Date().addingTimeInterval(0.6)
+                        if TextComposition.isComposing {
+                            TextComposition.commitComposition()
                             return .handled
                         }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
-                        .padding(.leading, pieces ? 14 : card ? 12 : 4)
-                        .padding(.trailing, (pieces ? 10 : 0) + (micShown ? Self.micWidth : 0))
-                        .padding(.vertical, 7)
-                        .frame(minHeight: 36)
-                        .accessibilityAction(named: "Dictate", startTapDictation)
-                        .accessibilityLabel(model.editing != nil ? "Edit message" : "Message Alma")
-                        .accessibilityIdentifier("composerField")
-                        .overlay(alignment: .topLeading) {
-                            if text.isEmpty {
-                                Text(model.editing != nil ? String(localized: "Edit message") : placeholder ?? (holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma")))
-                                    .font(.message)
-                                    .foregroundStyle(Color(uiColor: .placeholderText))
-                                    .lineLimit(1)
-                                    .padding(.leading, pieces ? 14 : card ? 12 : 4)
-                                    .padding(.vertical, 7)
-                                    .allowsHitTesting(false)
-                                    #if DEBUG
-                                    .accessibilityIdentifier("composerPlaceholder")
-                                    #else
-                                    .accessibilityHidden(true)
-                                    #endif
-                            }
+                        TextComposition.keepEditing()
+                        if press.modifiers.contains(.shift) {
+                            TextComposition.insertNewline()
+                            return .handled
                         }
-                        .opacity(hold == nil ? 1 : 0)
-                        .allowsHitTesting(hold == nil)
-                        .accessibilityHidden(hold != nil)
-                    if let hold {
-                        HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdAim.cancels, sending: hold == .sending)
+                        if canSend { primaryAction(byKey: true) }
+                        return .handled
                     }
-                }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: pieces ? Self.pieceSize : nil)
-                .overlay(alignment: .bottomTrailing) { if micShown { fieldMic } }
-                .overlay {
-                    if holdZone {
-                        HoldToTalkZone(onTap: { focused = true },
-                                       onHoldBegan: { beginHold(byZone: true) },
-                                       onMove: aimHold,
-                                       onRelease: endHold,
-                                       onInterrupted: interruptHold)
-                    }
-                }
-                .background {
-                    // A quick swipe up or down brings back what was sent (ComposerHistory).
-                    HistorySwipe(enabled: hold == nil && !tapDictating && model.editing == nil, onSwipe: recallHistory)
-                }
-                .background {
-                    // Keyboard up: a long press on the field talks too.
-                    FocusedFieldHold(enabled: focusedHold,
-                                     onBegan: { beginHold(byZone: false) },
-                                     onMove: aimHold,
-                                     onEnded: endHold,
-                                     onCancelled: interruptHold)
-                }
-                // The field's own capsule of glass. Its touches sit inside
-                // it, so the interactive glass feels the press.
-                .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen, on: pieces)
-                #if DEBUG
-                // For PlusMenuRowTapUITests: the field's glass is still while the menu is open.
-                .overlay { if attachMenuOpen { Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityIdentifier("attachMenuOpen") } }
-                #endif
-
-                if hold == nil && !tapDictating {
-                    Image(systemName: "plus")
-                        .font(.system(size: 19, weight: .regular))
-                        .foregroundStyle(Theme.Personal.ink)
-                        .frame(width: plusSize, height: plusSize)
-                        // The press of `.pressable`, told by the button over it.
-                        .scaleEffect(plusPressed && !reduceMotion ? 0.96 : 1)
-                        .opacity(plusPressed ? 0.85 : 1)
-                        .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.snappy, value: plusPressed)
-                        .accessibilityHidden(true)
-                        .overlay {
-                            AttachMenuButton(label: String(localized: "Attach"), items: { attachMenuItems },
-                                             open: $attachMenuOpen, pressed: $plusPressed)
-                        }
-                        .composerGlassPiece(Circle(), id: "plus", in: glassSpace, on: pieces)
-                    .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
-                }
-
-                if tools && hold == nil && !tapDictating {
-                    toolsRow
-                }
-
-                // Send stays in the bar (Discord: Alex): dimmed while there is
-                // nothing to send, and held it offers the quick phrases.
-                let sends = hold == nil && !tapDictating
-                ZStack(alignment: .trailing) {
-                    if sends {
-                        if model.isGenerating && canSend && !personalChat && model.editing == nil {
-                            // A tap still steers the running reply; held, the
-                            // message can wait for the reply to end instead.
-                            Menu {
-                                Button { primaryAction() } label: { Label("Send Now", systemImage: "arrow.up") }
-                                Button { queueDraft() } label: { Label("Send After This Reply", systemImage: "clock") }
-                            } label: {
-                                Image(systemName: "arrow.up")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Theme.Personal.onPrimary)
-                                    .frame(width: sendSize, height: sendSize)
-                                    .background(pieces ? Color.clear : Theme.Personal.primary, in: Circle())
-                                    .contentShape(Circle())
-                            } primaryAction: {
-                                primaryAction()
-                            }
-                            .accessibilityLabel("Send to the running reply")
-                            .accessibilityIdentifier("composerSend")
-                            .transition(.scale(scale: 0.6).combined(with: .opacity))
-                        } else {
-                            let _ = stopGuardTick
-                            let stopping = stopGuard.isStopping(isGenerating: model.isGenerating)
-                            let guarded = !showsStop && stopGuard.isTapGuarded(isGenerating: model.isGenerating)
-                            let live = (canSend && !guarded) || (showsStop && !stopping)
-                            PhraseSendButton(phrases: canSend || model.editing != nil ? [] : quickPhrases,
-                                             onTap: {
-                                                 if stopping || guarded { return }
-                                                 if live { primaryAction() } else { focused = true }
-                                             },
-                                             onPhrase: sendPhrase,
-                                             size: sendSize) {
-                                Group {
-                                    if stopping {
-                                        ProgressView().controlSize(.mini)
-                                            .tint(Theme.Personal.onPrimary)
-                                    } else {
-                                        Image(systemName: showsStop ? "stop.fill" : "arrow.up")
-                                            .font(.system(size: 15, weight: .bold))
-                                            .foregroundStyle(live || tools ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4))
-                                            .contentTransition(.symbolEffect(.replace))
-                                    }
-                                }
-                                .frame(width: sendSize, height: sendSize)
-                                // In the tools row send is always filled, the one
-                                // solid piece there, dimmed while there is nothing to send.
-                                .background(pieces ? Color.clear : (live || stopping) ? Theme.Personal.primary.opacity(stopping ? 0.65 : 1)
-                                            : tools ? Theme.Personal.primary.opacity(0.35) : Theme.Personal.ink.opacity(0.07), in: Circle())
-                                .contentShape(Circle())
-                            }
-                            .accessibilityLabel(stopping ? "Stopping…" : showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
-                            .accessibilityIdentifier("composerSend")
-                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
+                    .padding(.leading, pieces ? 14 : card ? 12 : 4)
+                    .padding(.trailing, (pieces ? 10 : 0) + (micShown ? Self.micWidth : 0))
+                    .padding(.vertical, 7)
+                    .frame(minHeight: 36)
+                    .accessibilityAction(named: "Dictate", startTapDictation)
+                    .accessibilityLabel(model.editing != nil ? "Edit message" : "Message Alma")
+                    .accessibilityIdentifier("composerField")
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            let hint = model.editing != nil
+                                ? String(localized: "Edit message")
+                                : placeholder ?? (holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
+                            Text(hint)
+                                .font(.message)
+                                .foregroundStyle(Color(uiColor: .placeholderText))
+                                .lineLimit(1)
+                                .padding(.leading, pieces ? 14 : card ? 12 : 4)
+                                .padding(.vertical, 7)
+                                .allowsHitTesting(false)
+                                #if DEBUG
+                                .accessibilityIdentifier("composerPlaceholder")
+                                #else
+                                .accessibilityHidden(true)
+                                #endif
                         }
                     }
+                    .opacity(hold == nil ? 1 : 0)
+                    .allowsHitTesting(hold == nil)
+                    .accessibilityHidden(hold != nil)
+                if let hold {
+                    HoldToTalkStrip(dictation: dictation, startedAt: holdStartedAt, cancelArmed: holdAim.cancels, sending: hold == .sending)
                 }
-                .frame(width: sends ? sendSize : 0, alignment: .trailing)
-                // Send's circle: filled while there is something to send.
-                .composerGlassPiece(Circle(), id: "send", in: glassSpace,
-                                    tint: canSend || showsStop ? Theme.Personal.primary : nil, on: pieces && sends)
             }
-            // The pieces blend here: +, the field and send. The card's
-            // glass below holds them as its content, outside it: glass
-            // under a container draws over what is not its own content,
-            // and glass nested in another's content no longer blends.
-            .composerGlassContainer(spacing: Self.blend)
-            .padding(pieces ? 0 : 8)
-            .frame(minHeight: pieces ? Self.pieceSize : 52)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
-            .overlay(alignment: .top) {
-                // Held: the WeChat card, in the glass's upper part. A
-                // zero-height frame on the top edge, the card hanging up
-                // from it; it is uncovered as the glass grows.
-                ZStack(alignment: .bottom) {
-                    if let hold {
-                        HoldToTalkCard(dictation: dictation, aim: holdAim, sending: hold == .sending,
-                                       onCancel: { endHold(.cancel) }, onEdit: editHold)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                                withAnimation(Motion.snappy) { holdCardHeight = h }
-                            }
-                            .transition(.opacity)
-                    }
-                }
-                .frame(height: holdLift, alignment: .bottom)
-                .clipped()
-                .frame(height: 0, alignment: .bottom)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: pieces ? Self.pieceSize : nil)
+        .overlay(alignment: .bottomTrailing) { if micShown { fieldMic } }
+        .overlay {
+            if holdZone {
+                HoldToTalkZone(onTap: { focused = true },
+                               onHoldBegan: { beginHold(byZone: true) },
+                               onMove: aimHold,
+                               onRelease: endHold,
+                               onInterrupted: interruptHold)
             }
-            // One glass for the field and, while held, the card above:
-            // it grows up from the field's top edge without moving the
-            // field or the list. Nothing tints the field's part of it
-            // (nor the whole, slid up to cancel): card and field read as
-            // one continuous pane, the rim the only seam.
-            // As pieces (iOS 26.1+) it is off: the field, + and send wear
-            // their own.
-            .padding(.top, holdLift)
-            .composerGlassPiece(RoundedRectangle(cornerRadius: barRadius, style: .continuous),
-                                id: "bar", in: glassSpace, on: !pieces)
-            .padding(.top, -holdLift)
-            .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
-            .onTapGesture { focused = true }
+        }
+        .background {
+            HistorySwipe(enabled: hold == nil && !tapDictating && model.editing == nil, onSwipe: recallHistory)
+        }
+        .background {
+            FocusedFieldHold(enabled: focusedHold,
+                             onBegan: { beginHold(byZone: false) },
+                             onMove: aimHold,
+                             onEnded: endHold,
+                             onCancelled: interruptHold)
+        }
+        .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen, on: pieces)
+        #if DEBUG
+        .overlay { if attachMenuOpen { Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityIdentifier("attachMenuOpen") } }
+        #endif
+    }
+
+    @ViewBuilder
+    private var composerPlusButton: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 19, weight: .regular))
+            .foregroundStyle(Theme.Personal.ink)
+            .frame(width: plusSize, height: plusSize)
+            .scaleEffect(plusPressed && !reduceMotion ? 0.96 : 1)
+            .opacity(plusPressed ? 0.85 : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.snappy, value: plusPressed)
+            .accessibilityHidden(true)
             .overlay {
-                // A dragged photo or file is about to land here.
-                RoundedRectangle(cornerRadius: barRadius, style: .continuous)
-                    .strokeBorder(Theme.accent, lineWidth: 1.5)
-                    .opacity(dropTargeted ? 1 : 0)
-                    .allowsHitTesting(false)
+                AttachMenuButton(label: String(localized: "Attach"), items: { attachMenuItems },
+                                 open: $attachMenuOpen, pressed: $plusPressed)
             }
-            .animation(Motion.snappy, value: dropTargeted)
-            // Out, not in-out: a send collapses the card as the field clears
-            // (an in-out start barely moved it for the first 100ms, a tall
-            // empty card), and typing grows it as you type.
-            .animation(reduceMotion ? .easeOut(duration: 0.15) : .timingCurve(0.23, 1, 0.32, 1, duration: 0.28), value: card)
-            .animation(Motion.snappy, value: hold)
-            .animation(Motion.snappy, value: holdAim)
-            .animation(Motion.snappy, value: tapDictating)
-            .animation(Motion.snappy, value: canSend)
-            .animation(Motion.snappy, value: model.isGenerating)
-            .animation(Motion.snappy, value: model.queued)
-            .padding(.horizontal, Theme.Spacing.gutter)
-            .padding(.bottom, bottomGap)
-            .padding(.top, attachments.isEmpty && model.editing == nil && model.replying == nil ? 6 : 0)
+            .composerGlassPiece(Circle(), id: "plus", in: glassSpace, on: pieces)
+            .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+    }
+
+    @ViewBuilder
+    private var composerSendSlot: some View {
+        let sends = hold == nil && !tapDictating
+        ZStack(alignment: .trailing) {
+            if sends {
+                if model.isGenerating && canSend && !personalChat && model.editing == nil {
+                    Menu {
+                        Button { primaryAction() } label: { Label("Send Now", systemImage: "arrow.up") }
+                        Button { queueDraft() } label: { Label("Send After This Reply", systemImage: "clock") }
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.Personal.onPrimary)
+                            .frame(width: sendSize, height: sendSize)
+                            .background(pieces ? Color.clear : Theme.Personal.primary, in: Circle())
+                            .contentShape(Circle())
+                    } primaryAction: {
+                        primaryAction()
+                    }
+                    .accessibilityLabel("Send to the running reply")
+                    .accessibilityIdentifier("composerSend")
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else {
+                    let _ = stopGuardTick
+                    let stopping = stopGuard.isStopping(isGenerating: model.isGenerating)
+                    let guarded = !showsStop && stopGuard.isTapGuarded(isGenerating: model.isGenerating)
+                    let live = (canSend && !guarded) || (showsStop && !stopping)
+                    let sendBg: Color = pieces
+                        ? Color.clear
+                        : (live || stopping)
+                            ? Theme.Personal.primary.opacity(stopping ? 0.65 : 1)
+                            : tools
+                                ? Theme.Personal.primary.opacity(0.35)
+                                : Theme.Personal.ink.opacity(0.07)
+                    let sendFg: Color = (live || tools) ? Theme.Personal.onPrimary : Theme.Personal.ink.opacity(0.4)
+                    let sendLabel = stopping ? "Stopping…" : showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send"
+                    PhraseSendButton(phrases: canSend || model.editing != nil ? [] : quickPhrases,
+                                     onTap: {
+                                         if stopping || guarded { return }
+                                         if live { primaryAction() } else { focused = true }
+                                     },
+                                     onPhrase: sendPhrase,
+                                     size: sendSize) {
+                        Group {
+                            if stopping {
+                                ProgressView().controlSize(.mini)
+                                    .tint(Theme.Personal.onPrimary)
+                            } else {
+                                Image(systemName: showsStop ? "stop.fill" : "arrow.up")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(sendFg)
+                                    .contentTransition(.symbolEffect(.replace))
+                            }
+                        }
+                        .frame(width: sendSize, height: sendSize)
+                        .background(sendBg, in: Circle())
+                        .contentShape(Circle())
+                    }
+                    .accessibilityLabel(sendLabel)
+                    .accessibilityIdentifier("composerSend")
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+        }
+        .frame(width: sends ? sendSize : 0, alignment: .trailing)
+        .composerGlassPiece(Circle(), id: "send", in: glassSpace,
+                            tint: canSend || showsStop ? Theme.Personal.primary : nil, on: pieces && sends)
+    }
+
+    @ViewBuilder
+    private var composerBar: some View {
+        ComposerBarLayout(card: card, spacing: pieces ? Self.pieceGap : 2) {
+            composerFieldCapsule
+
+            if hold == nil && !tapDictating {
+                composerPlusButton
+            }
+
+            if tools && hold == nil && !tapDictating {
+                toolsRow
+            }
+
+            composerSendSlot
+        }
+        .composerGlassContainer(spacing: Self.blend)
+        .padding(pieces ? 0 : 8)
+        .frame(minHeight: pieces ? Self.pieceSize : 52)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        .overlay(alignment: .top) {
+            ZStack(alignment: .bottom) {
+                if let hold {
+                    HoldToTalkCard(dictation: dictation, aim: holdAim, sending: hold == .sending,
+                                   onCancel: { endHold(.cancel) }, onEdit: editHold)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            withAnimation(Motion.snappy) { holdCardHeight = h }
+                        }
+                        .transition(.opacity)
+                }
+            }
+            .frame(height: holdLift, alignment: .bottom)
+            .clipped()
+            .frame(height: 0, alignment: .bottom)
+        }
+        .padding(.top, holdLift)
+        .composerGlassPiece(RoundedRectangle(cornerRadius: barRadius, style: .continuous),
+                            id: "bar", in: glassSpace, on: !pieces)
+        .padding(.top, -holdLift)
+        .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
+        .onTapGesture { focused = true }
+        .overlay {
+            RoundedRectangle(cornerRadius: barRadius, style: .continuous)
+                .strokeBorder(Theme.accent, lineWidth: 1.5)
+                .opacity(dropTargeted ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .animation(Motion.snappy, value: dropTargeted)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .timingCurve(0.23, 1, 0.32, 1, duration: 0.28), value: card)
+        .animation(Motion.snappy, value: hold)
+        .animation(Motion.snappy, value: holdAim)
+        .animation(Motion.snappy, value: tapDictating)
+        .animation(Motion.snappy, value: canSend)
+        .animation(Motion.snappy, value: model.isGenerating)
+        .animation(Motion.snappy, value: model.queued)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.bottom, bottomGap)
+        .padding(.top, attachments.isEmpty && model.editing == nil && model.replying == nil ? 6 : 0)
+    }
+
+    private var composerAnimatedContent: some View {
+        VStack(spacing: 8) {
+            composerTopStrips
+            composerBar
         }
         .animation(Motion.snappy, value: model.editing)
         .animation(Motion.snappy, value: model.replying)
@@ -650,15 +630,16 @@ struct ComposerView: View {
         .onChange(of: text.isEmpty) { _, empty in
             if empty { heldWords = false }
         }
-        // A tap in the conversation (or a swipe down) puts the keyboard
-        // away; the `/` or `@` list goes with it.
         .onChange(of: focused) { _, now in
             if !now { closeTrigger() }
         }
         .onChange(of: hold == nil) { _, ended in
-            // The next hold grows from the field again, not from this one's height.
             if ended { holdCardHeight = 0 }
         }
+    }
+
+    private var composerWithPickers: some View {
+        composerAnimatedContent
         .onChange(of: text) { _, new in
             if let sent = justSent {
                 switch sent.judge(new) {
@@ -708,6 +689,10 @@ struct ComposerView: View {
         .alert("Couldn't attach", isPresented: Binding(get: { attachError != nil }, set: { if !$0 { attachError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(attachError ?? "") }
+    }
+
+    private var composerStateObservers: some View {
+        composerWithPickers
         .onChange(of: model.editing) { _, editing in
             // Entering edit mode moves the message into the field.
             if let editing {
@@ -770,6 +755,49 @@ struct ComposerView: View {
             // Speech ready before the field is held.
             Dictation.prewarm()
         }
+    }
+
+    #if DEBUG
+    @MainActor
+    private func runDebugStartupTask() async {
+        if !DevFlags.holdSample.isEmpty {
+            try? await Task.sleep(for: .seconds(2))
+            holdStartedAt = Date().addingTimeInterval(-3)
+            holdAim = switch DevFlags.holdSample {
+            case "cancel": .slideCancel
+            case "cancelButton": .cancelButton
+            case "editButton": .editButton
+            default: .none
+            }
+            hold = .recording
+            dictation.startSample(DevFlags.holdText.isEmpty ? "明天早上九点提醒我给妈妈打电话" : DevFlags.holdText, recordingVoice: recordsVoice)
+            if DevFlags.holdSample == "release" {
+                try? await Task.sleep(for: .seconds(4))
+                endHold(.send)
+            }
+        }
+        for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains(where: { $0.filename == url.lastPathComponent }) {
+            add(fileAt: url)
+        }
+        if attachments.isEmpty, !DevFlags.dropFiles.isEmpty {
+            let providers: [NSItemProvider] = DevFlags.dropFiles.compactMap { url in
+                guard let p = NSItemProvider(contentsOf: url) else { return nil }
+                p.suggestedName = url.deletingPathExtension().lastPathComponent
+                return p
+            }
+            _ = accept(providers)
+        }
+        if !DevFlags.autoSendText.isEmpty {
+            try? await Task.sleep(for: .seconds(3))
+            text = DevFlags.autoSendText
+            if DevFlags.autoSendTyped { try? await Task.sleep(for: .seconds(1.2)) }
+            primaryAction(spoken: DevFlags.autoSendSpoken)
+        }
+    }
+    #endif
+
+    var body: some View {
+        composerStateObservers
         // A shortcut opened Alma's conversation: listen, or send its words.
         .onAppear { takeIntent() }
         .onChange(of: app.composerIntent) { _, _ in takeIntent() }
@@ -779,30 +807,7 @@ struct ComposerView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in readPasteboard() }
         .task {
             #if DEBUG
-            if !DevFlags.holdSample.isEmpty {
-                try? await Task.sleep(for: .seconds(2))
-                holdStartedAt = Date().addingTimeInterval(-3)
-                holdAim = switch DevFlags.holdSample {
-                case "cancel": .slideCancel
-                case "cancelButton": .cancelButton
-                case "editButton": .editButton
-                default: .none
-                }
-                hold = .recording
-                dictation.startSample(DevFlags.holdText.isEmpty ? "明天早上九点提醒我给妈妈打电话" : DevFlags.holdText, recordingVoice: recordsVoice)
-                if DevFlags.holdSample == "release" {
-                    try? await Task.sleep(for: .seconds(4))
-                    endHold(.send)
-                }
-            }
-            for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains { $0.filename == url.lastPathComponent } { add(fileAt: url) }
-            if attachments.isEmpty, !DevFlags.dropFiles.isEmpty { _ = accept(DevFlags.dropFiles.compactMap { url in NSItemProvider(contentsOf: url).map { $0.suggestedName = url.deletingPathExtension().lastPathComponent; return $0 } }) }
-            if !DevFlags.autoSendText.isEmpty {
-                try? await Task.sleep(for: .seconds(3))
-                text = DevFlags.autoSendText
-                if DevFlags.autoSendTyped { try? await Task.sleep(for: .seconds(1.2)) }
-                primaryAction(spoken: DevFlags.autoSendSpoken)
-            }
+            await runDebugStartupTask()
             #endif
         }
     }

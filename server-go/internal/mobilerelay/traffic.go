@@ -51,15 +51,36 @@ func (m *trafficMeter) socket(path string, data []byte, text bool) {
 	m.add(key, len(data))
 }
 
-// http counts response body bytes of a request to a phone.
+// http counts one response and its body bytes to a phone.
 func (m *trafficMeter) http(method, path string, n int) {
 	if m == nil {
 		return
 	}
-	m.add(method+" "+trafficPath(path), n)
+	m.addCount(method+" "+trafficPath(path), n, 1)
+}
+
+// httpReq counts one HTTP response (called once on hres) without adding body
+// bytes, paired with httpChunk so ×N reflects requests instead of 32 KB chunks.
+func (m *trafficMeter) httpReq(method, path string) {
+	if m == nil {
+		return
+	}
+	m.addCount(method+" "+trafficPath(path), 0, 1)
+}
+
+// httpChunk adds response body bytes for a request already counted by httpReq.
+func (m *trafficMeter) httpChunk(method, path string, n int) {
+	if m == nil || n <= 0 {
+		return
+	}
+	m.addCount(method+" "+trafficPath(path), n, 0)
 }
 
 func (m *trafficMeter) add(key string, n int) {
+	m.addCount(key, n, 1)
+}
+
+func (m *trafficMeter) addCount(key string, n int, msgs int64) {
 	m.mu.Lock()
 	now := m.now()
 	if m.start.IsZero() {
@@ -76,7 +97,7 @@ func (m *trafficMeter) add(key string, n int) {
 		m.by[key] = c
 	}
 	c.bytes += int64(n)
-	c.msgs++
+	c.msgs += msgs
 	m.total += int64(n)
 	m.mu.Unlock()
 	if line != "" && m.log != nil {

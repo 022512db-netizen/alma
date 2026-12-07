@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -89,12 +91,28 @@ func RunDeferredFTSIndexes(ctx context.Context, db *sql.DB) {
 	if ctx.Err() != nil {
 		return
 	}
+	var reclaimed bool
+	if migrated, err := EnsureMessagesFtsContentless(ctx, db); err != nil {
+		if ctx.Err() == nil {
+			log.Printf("[alma-server] messages_fts contentless upgrade failed: %v", err)
+		}
+	} else if migrated > 0 {
+		log.Printf("[alma-server] messages_fts contentless ready (%d rows migrated)", migrated)
+		reclaimed = true
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	if indexed, err := EnsureActivityOcrFts(ctx, db); err != nil {
 		if ctx.Err() == nil {
 			log.Printf("[alma-server] activity_ocr_fts setup failed: %v", err)
 		}
 	} else if indexed > 0 {
 		log.Printf("[alma-server] activity_ocr_fts trigram ready (%d frames indexed)", indexed)
+		reclaimed = true
+	}
+	if reclaimed && ctx.Err() == nil {
+		reclaimIncrementalFreelist(ctx, db)
 	}
 	if ctx.Err() != nil {
 		return
@@ -113,11 +131,45 @@ func tableExists(ctx context.Context, db *sql.DB, name string) bool {
 	return db.QueryRowContext(ctx, `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1`, name).Scan(&one) == nil
 }
 
+// reclaimIncrementalFreelist returns freed pages to the OS in bounded slices
+// after a one-time FTS shadow-table migration when auto_vacuum = INCREMENTAL (2).
+func reclaimIncrementalFreelist(ctx context.Context, db *sql.DB) {
+	var mode int
+	if db.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&mode) != nil || mode != 2 {
+		return
+	}
+	for i := 0; i < 128 && ctx.Err() == nil; i++ {
+		var free int
+		if db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&free) != nil || free <= 0 {
+			return
+		}
+		if _, err := db.ExecContext(ctx, `PRAGMA incremental_vacuum(1024)`); err != nil {
+			return
+		}
+		timer := time.NewTimer(ftsOrphanReapYield)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func ftsMetaValue(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, key string) string {
+	var v string
+	if q.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = ?`, key).Scan(&v) == nil {
+		return v
+	}
+	return ""
+}
+
 func ftsMetaReady(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, key string) bool {
-	var v string
-	return q.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = ?`, key).Scan(&v) == nil && v == "1"
+	return ftsMetaValue(ctx, q, key) == "1"
 }
 
 type orphanFtsRow struct {
@@ -140,7 +192,7 @@ func EnsureMessagesFtsMap(ctx context.Context, db *sql.DB) (FtsMapResult, error)
 	if !tableExists(ctx, db, "messages_fts") || !tableExists(ctx, db, "chat_messages") || !tableExists(ctx, db, "fts_metadata") {
 		return out, nil
 	}
-	if ftsMetaReady(ctx, db, "fts_map_v1") {
+	if ftsMetaReady(ctx, db, "fts_map_v1") || ftsMetaReady(ctx, db, "messages_fts_contentless") {
 		return out, nil
 	}
 	if _, err := db.ExecContext(ctx, `
@@ -150,6 +202,7 @@ func EnsureMessagesFtsMap(ctx context.Context, db *sql.DB) (FtsMapResult, error)
 			fts_rowid INTEGER NOT NULL
 		);
 		CREATE INDEX IF NOT EXISTS idx_messages_fts_map_thread ON messages_fts_map(thread_id);
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_fts_map_rowid ON messages_fts_map(fts_rowid);
 	`); err != nil {
 		return out, err
 	}
@@ -365,18 +418,27 @@ func reapOrphanBatch(ctx context.Context, conn *sql.Conn, batch []orphanFtsRow) 
 	return deleted, nil
 }
 
-// EnsureActivityOcrFts creates and populates the deferred trigram FTS5 index
-// over activity_ocr_frames(text) when fts_metadata.key = 'ocr_fts_trigram' is
-// not yet '1'.
-func EnsureActivityOcrFts(ctx context.Context, db *sql.DB) (int, error) {
-	if !tableExists(ctx, db, "activity_ocr_frames") || !tableExists(ctx, db, "fts_metadata") {
+// EnsureMessagesFtsContentless upgrades messages_fts from storing a full
+// duplicate tokenized copy in messages_fts_content (~53 MiB on real DBs) to
+// SQLite FTS5 content='', contentless_delete=1. Every fts_rowid is preserved
+// identically without re-running jieba tokenization; searches and deletes join
+// against messages_fts_map via UNIQUE INDEX idx_messages_fts_map_rowid.
+// Set ALMA_NO_MESSAGES_FTS_CONTENTLESS=1 to skip upgrading.
+func EnsureMessagesFtsContentless(ctx context.Context, db *sql.DB) (int, error) {
+	if os.Getenv("ALMA_NO_MESSAGES_FTS_CONTENTLESS") == "1" {
 		return 0, nil
 	}
-	if ftsMetaReady(ctx, db, "ocr_fts_trigram") {
+	if !tableExists(ctx, db, "messages_fts") || !tableExists(ctx, db, "messages_fts_map") || !tableExists(ctx, db, "fts_metadata") {
 		return 0, nil
 	}
-	if _, err := db.ExecContext(ctx, `CREATE VIRTUAL TABLE IF NOT EXISTS activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram')`); err != nil {
+	if !ftsMetaReady(ctx, db, "fts_map_v1") {
+		return 0, nil
+	}
+	if _, err := db.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_fts_map_rowid ON messages_fts_map(fts_rowid)`); err != nil {
 		return 0, err
+	}
+	if ftsMetaReady(ctx, db, "messages_fts_contentless") {
+		return 0, nil
 	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -394,17 +456,167 @@ func EnsureActivityOcrFts(ctx context.Context, db *sql.DB) (int, error) {
 		}
 	}()
 
-	if ftsMetaReady(ctx, conn, "ocr_fts_trigram") {
+	if !ftsMetaReady(ctx, conn, "fts_map_v1") || ftsMetaReady(ctx, conn, "messages_fts_contentless") {
 		return 0, nil
 	}
-	if _, err := conn.ExecContext(ctx, `DELETE FROM activity_ocr_fts`); err != nil {
+	var createSQL string
+	if err := conn.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'`).Scan(&createSQL); err != nil {
 		return 0, err
 	}
-	res, err := conn.ExecContext(ctx, `INSERT INTO activity_ocr_fts (frame_id, text) SELECT id, text FROM activity_ocr_frames WHERE text != ''`)
+	if strings.Contains(strings.ToLower(createSQL), "content=''") {
+		if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('messages_fts_contentless', '1')`); err != nil {
+			return 0, err
+		}
+		if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+			return 0, err
+		}
+		committed = true
+		return 0, nil
+	}
+	if _, err := conn.ExecContext(ctx, `DROP TABLE IF EXISTS messages_fts_new`); err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, `CREATE VIRTUAL TABLE messages_fts_new USING fts5(message_id UNINDEXED, thread_id UNINDEXED, content, content='', contentless_delete=1)`); err != nil {
+		return 0, err
+	}
+	res, err := conn.ExecContext(ctx, `
+		INSERT INTO messages_fts_new(rowid, message_id, thread_id, content)
+		SELECT f.rowid, m.message_id, m.thread_id, f.content
+		FROM messages_fts f
+		JOIN messages_fts_map m ON m.fts_rowid = f.rowid
+	`)
 	if err != nil {
 		return 0, err
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '1')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `DROP TABLE messages_fts`); err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, `ALTER TABLE messages_fts_new RENAME TO messages_fts`); err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('messages_fts_contentless', '1')`); err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return 0, err
+	}
+	committed = true
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// EnsureActivityOcrFts creates or upgrades the deferred trigram FTS5 index
+// over activity_ocr_frames(text). By default uses external-content FTS5
+// (ocr_fts_trigram = '2', content='activity_ocr_frames', content_rowid='rowid')
+// maintained by SQLite triggers (including ON DELETE CASCADE), eliminating the
+// duplicate activity_ocr_fts_content shadow table (~16.4 MiB on real DBs).
+// Set ALMA_NO_OCR_FTS_EXT_CONTENT=1 to keep/create standalone v1 ('1').
+func EnsureActivityOcrFts(ctx context.Context, db *sql.DB) (int, error) {
+	if !tableExists(ctx, db, "activity_ocr_frames") || !tableExists(ctx, db, "fts_metadata") {
+		return 0, nil
+	}
+	noExt := os.Getenv("ALMA_NO_OCR_FTS_EXT_CONTENT") == "1"
+	hasV2 := func(q interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}) bool {
+		if ftsMetaValue(ctx, q, "ocr_fts_trigram") != "2" {
+			return false
+		}
+		var cnt int
+		return q.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('trg_activity_ocr_fts_ai','trg_activity_ocr_fts_ad','trg_activity_ocr_fts_au')`).Scan(&cnt) == nil && cnt == 3
+	}
+	if noExt {
+		v := ftsMetaValue(ctx, db, "ocr_fts_trigram")
+		if v == "1" || v == "2" {
+			return 0, nil
+		}
+		if _, err := db.ExecContext(ctx, `CREATE VIRTUAL TABLE IF NOT EXISTS activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram')`); err != nil {
+			return 0, err
+		}
+	} else if hasV2(db) {
+		return 0, nil
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return 0, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
+
+	if noExt {
+		v := ftsMetaValue(ctx, conn, "ocr_fts_trigram")
+		if v == "1" || v == "2" {
+			return 0, nil
+		}
+		if _, err := conn.ExecContext(ctx, `DELETE FROM activity_ocr_fts`); err != nil {
+			return 0, err
+		}
+		res, err := conn.ExecContext(ctx, `INSERT INTO activity_ocr_fts (frame_id, text) SELECT id, text FROM activity_ocr_frames WHERE text != ''`)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '1')`); err != nil {
+			return 0, err
+		}
+		if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+			return 0, err
+		}
+		committed = true
+		n, _ := res.RowsAffected()
+		return int(n), nil
+	}
+
+	if hasV2(conn) {
+		return 0, nil
+	}
+	ddl := []string{
+		`DROP TRIGGER IF EXISTS trg_activity_ocr_fts_ai`,
+		`DROP TRIGGER IF EXISTS trg_activity_ocr_fts_ad`,
+		`DROP TRIGGER IF EXISTS trg_activity_ocr_fts_au`,
+		`DROP TABLE IF EXISTS activity_ocr_fts`,
+		`CREATE VIRTUAL TABLE activity_ocr_fts USING fts5(text, content='activity_ocr_frames', content_rowid='rowid', tokenize='trigram')`,
+		`CREATE TRIGGER trg_activity_ocr_fts_ai
+		 AFTER INSERT ON activity_ocr_frames
+		 WHEN COALESCE(NEW.text, '') != ''
+		 BEGIN
+		   INSERT INTO activity_ocr_fts(rowid, text) VALUES (NEW.rowid, NEW.text);
+		 END`,
+		`CREATE TRIGGER trg_activity_ocr_fts_ad
+		 AFTER DELETE ON activity_ocr_frames
+		 WHEN COALESCE(OLD.text, '') != ''
+		 BEGIN
+		   INSERT INTO activity_ocr_fts(activity_ocr_fts, rowid, text) VALUES ('delete', OLD.rowid, OLD.text);
+		 END`,
+		`CREATE TRIGGER trg_activity_ocr_fts_au
+		 AFTER UPDATE OF text ON activity_ocr_frames
+		 WHEN COALESCE(OLD.text, '') != COALESCE(NEW.text, '')
+		 BEGIN
+		   INSERT INTO activity_ocr_fts(activity_ocr_fts, rowid, text)
+		   SELECT 'delete', OLD.rowid, OLD.text WHERE COALESCE(OLD.text, '') != '';
+		   INSERT INTO activity_ocr_fts(rowid, text)
+		   SELECT NEW.rowid, NEW.text WHERE COALESCE(NEW.text, '') != '';
+		 END`,
+	}
+	for _, s := range ddl {
+		if _, err := conn.ExecContext(ctx, s); err != nil {
+			return 0, err
+		}
+	}
+	res, err := conn.ExecContext(ctx, `INSERT INTO activity_ocr_fts(rowid, text) SELECT rowid, text FROM activity_ocr_frames WHERE COALESCE(text, '') != ''`)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '2')`); err != nil {
 		return 0, err
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {

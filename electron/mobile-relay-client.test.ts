@@ -241,19 +241,22 @@ describe('MobileRelayClient replaced by another desktop', () => {
         const ws = sockets[0];
         expect(client.getStatus().state).toBe('connecting');
         // Neither 'open' nor 'error' ever comes: a proxy that swallows the connection.
+        // At 3.5 s a hedged second socket joins; at 20 s both time out before registering.
         await vi.advanceTimersByTimeAsync(20_000);
         expect(ws.terminated).toBe(true);
+        expect(sockets).toHaveLength(2);
+        expect(sockets[1].terminated).toBe(true);
         expect(client.getStatus()).toMatchObject({ state: 'error', lastError: REGISTER_TIMEOUT_MESSAGE });
         await vi.advanceTimersByTimeAsync(1_000);
         await flush();
-        expect(sockets).toHaveLength(2);
+        expect(sockets).toHaveLength(3);
         expect(client.getStatus()).toMatchObject({ state: 'error', lastError: REGISTER_TIMEOUT_MESSAGE });
-        sockets[1].emit('open');
-        sockets[1].emit('message', JSON.stringify({ t: 'registered' }));
+        sockets[2].emit('open');
+        sockets[2].emit('message', JSON.stringify({ t: 'registered' }));
         expect(client.getStatus()).toMatchObject({ state: 'connected', lastError: null });
         // A registered socket is not timed out later.
         await vi.advanceTimersByTimeAsync(20_000);
-        expect(sockets[1].terminated).toBe(false);
+        expect(sockets[2].terminated).toBe(false);
         client.stop();
     });
 
@@ -275,20 +278,73 @@ describe('MobileRelayClient replaced by another desktop', () => {
         client.start();
         await flush();
         // Lose the register timer: neither 'open', 'error' nor the timeout ever fires.
+        // Primary + 3.5 s hedge = 2 sockets until the watchdog redials at 75 s.
         (client as unknown as { clearRegisterTimer(): void }).clearRegisterTimer();
         await vi.advanceTimersByTimeAsync(60_000);
-        expect(sockets).toHaveLength(1);
+        expect(sockets).toHaveLength(2);
         expect(client.getStatus().state).toBe('connecting');
         await vi.advanceTimersByTimeAsync(15_000);
         await flush();
-        expect(sockets).toHaveLength(2);
-        sockets[1].ping = () => sockets[1].emit('pong');
-        sockets[1].emit('open');
-        sockets[1].emit('message', JSON.stringify({ t: 'registered' }));
+        expect(sockets).toHaveLength(3);
+        sockets[2].ping = () => sockets[2].emit('pong');
+        sockets[2].emit('open');
+        sockets[2].emit('message', JSON.stringify({ t: 'registered' }));
         expect(client.getStatus().state).toBe('connected');
         // A registered connection is left alone.
         await vi.advanceTimersByTimeAsync(120_000);
+        expect(sockets).toHaveLength(3);
+        client.stop();
+    });
+
+    it('hedges a stalled dial after 3.5s, drops loser before register, and honors ALMA_NO_RELAY_DIAL_HEDGE=1', async () => {
+        const client = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false });
+        client.start();
+        await flush();
+        expect(sockets).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(3_500);
         expect(sockets).toHaveLength(2);
+        // Second (hedged) socket wins before first opens; primary is terminated without registering.
+        sockets[1].emit('open');
+        expect(sockets[0].terminated).toBe(true);
+        expect(sockets[0].sent).toHaveLength(0);
+        expect(sockets[1].sent.some(s => String(s).includes('"register"'))).toBe(true);
+        sockets[1].emit('message', JSON.stringify({ t: 'registered' }));
+        expect(client.getStatus().state).toBe('connected');
+        client.stop();
+
+        // Rollback knob disables hedged dial.
+        const prev = process.env.ALMA_NO_RELAY_DIAL_HEDGE;
+        process.env.ALMA_NO_RELAY_DIAL_HEDGE = '1';
+        try {
+            const before = sockets.length;
+            const c2 = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false });
+            c2.start();
+            await flush();
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(sockets.length - before).toBe(1);
+            c2.stop();
+        } finally {
+            if (prev === undefined) delete process.env.ALMA_NO_RELAY_DIAL_HEDGE;
+            else process.env.ALMA_NO_RELAY_DIAL_HEDGE = prev;
+        }
+    });
+
+    it('reconnects in 75ms when a healthy session drops with active phone tunnels', async () => {
+        const client = new MobileRelayClient({ serverUrl: 'https://relay.test', connectCode: 'code', localPort: 1, e2eEncryption: false });
+        client.start();
+        await flush();
+        sockets[0].ping = () => sockets[0].emit('pong');
+        sockets[0].emit('open');
+        sockets[0].emit('message', JSON.stringify({ t: 'registered' }));
+        // Stay healthy for >= 5 s with an active E2E responder map entry.
+        await vi.advanceTimersByTimeAsync(6_000);
+        const responders = (client as unknown as { e2eResponders: Map<string, { destroy(): void }> }).e2eResponders;
+        responders.set('phone-1', { destroy() {} });
+        const before = sockets.length;
+        sockets[0].emit('close', 1006, Buffer.from(''));
+        await vi.advanceTimersByTimeAsync(75);
+        await flush();
+        expect(sockets.length).toBe(before + 1);
         client.stop();
     });
 

@@ -44,9 +44,12 @@ object HtmlPreview {
         "if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}" +
         "m.setAttribute('content','width=1280');})();"
 
+    private val androidUaRe = Regex("\\([^)]*Android[^)]*\\)")
+    private val winDriveSlashRe = Regex("^[A-Za-z]:/")
+
     /** A desktop browser's user agent from the WebView's own: no "Mobile", no Android device. */
     fun desktopUserAgent(ua: String): String =
-        ua.replace(Regex("\\([^)]*Android[^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile", "")
+        ua.replace(androidUaRe, "(X11; Linux x86_64)").replace(" Mobile", "")
 
     const val HOST = "alma-workspace.local"
 
@@ -61,7 +64,7 @@ object HtmlPreview {
      */
     fun absolutePath(url: Uri): String? {
         val rel = workspacePath(url) ?: return null
-        return if (Regex("^[A-Za-z]:/").containsMatchIn(rel)) rel else "/$rel"
+        return if (winDriveSlashRe.containsMatchIn(rel)) rel else "/$rel"
     }
 
     /**

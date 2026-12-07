@@ -2949,8 +2949,9 @@ export class DatabaseService {
                     needsRecreate = true;
                     this.sqlite.exec('DROP TABLE IF EXISTS messages_fts');
                     this.ftsMapReadyCache = false;
+                    this.ftsContentlessCache = false;
                     try {
-                        this.sqlite.prepare("DELETE FROM fts_metadata WHERE key = 'fts_map_v1'").run();
+                        this.sqlite.prepare("DELETE FROM fts_metadata WHERE key IN ('fts_map_v1', 'messages_fts_contentless')").run();
                         this.sqlite.exec('DELETE FROM messages_fts_map');
                     } catch {}
                     console.log('Dropping old FTS table for recreation with jieba segmentation');
@@ -3054,7 +3055,22 @@ export class DatabaseService {
             const tx = this.sqlite.transaction(() => {
                 // Clear existing FTS data and keep messages_fts_map synchronized
                 // so future rowid deletes cannot hit reassigned FTS5 rowids.
-                this.sqlite!.exec('DELETE FROM messages_fts');
+                if (!putMap && this.isFtsContentless()) {
+                    this.sqlite!.exec('DROP TABLE IF EXISTS messages_fts');
+                    this.sqlite!.exec(`
+                        CREATE VIRTUAL TABLE messages_fts USING fts5(
+                            message_id UNINDEXED,
+                            thread_id UNINDEXED,
+                            content
+                        )
+                    `);
+                    this.ftsContentlessCache = false;
+                    try {
+                        this.sqlite!.prepare("DELETE FROM fts_metadata WHERE key = 'messages_fts_contentless'").run();
+                    } catch {}
+                } else {
+                    this.sqlite!.exec('DELETE FROM messages_fts');
+                }
                 this.ftsRowids.clear();
                 if (putMap) {
                     this.sqlite!.exec('DELETE FROM messages_fts_map');
@@ -3138,6 +3154,8 @@ export class DatabaseService {
     private ftsRowids = new Map<string, number>();
     private static readonly FTS_ROWID_CACHE_MAX = 50_000;
     private ftsMapReadyCache: boolean | null = null;
+    private ftsContentlessCache: boolean | null = null;
+    private threadTitleFtsReadyCache: boolean | null = null;
 
     private isFtsMapReady(): boolean {
         if (this.ftsMapReadyCache === true) return true;
@@ -3146,6 +3164,37 @@ export class DatabaseService {
             const row = this.sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'").get() as { value?: string } | undefined;
             if (row?.value === '1') {
                 this.ftsMapReadyCache = true;
+                return true;
+            }
+        } catch {}
+        return false;
+    }
+
+    private isFtsContentless(): boolean {
+        if (this.ftsContentlessCache === true) return true;
+        if (!this.sqlite) return false;
+        try {
+            const row = this.sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'").get() as
+                | { value?: string }
+                | undefined;
+            if (row?.value === '1') {
+                this.ftsContentlessCache = true;
+                return true;
+            }
+        } catch {}
+        return false;
+    }
+
+    private isThreadTitleFtsReady(): boolean {
+        if (process.env.ALMA_NO_THREAD_TITLE_FTS === '1') return false;
+        if (this.threadTitleFtsReadyCache === true) return true;
+        if (!this.sqlite) return false;
+        try {
+            const row = this.sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'threads_title_fts_trigram'").get() as
+                | { value?: string }
+                | undefined;
+            if (row?.value === '1') {
+                this.threadTitleFtsReadyCache = true;
                 return true;
             }
         } catch {}
@@ -3170,6 +3219,18 @@ export class DatabaseService {
 
     private deleteFtsRowForMessage(messageId: string): void {
         if (!this.sqlite) return;
+        if (this.isFtsContentless()) {
+            this.ftsRowids.delete(messageId);
+            if (!this.isFtsMapReady()) return;
+            const mapped = this.sqlite.prepare('SELECT fts_rowid FROM messages_fts_map WHERE message_id = ?').get(messageId) as
+                | { fts_rowid?: number }
+                | undefined;
+            if (mapped?.fts_rowid != null) {
+                this.sqlite.prepare('DELETE FROM messages_fts WHERE rowid = ?').run(mapped.fts_rowid);
+                this.sqlite.prepare('DELETE FROM messages_fts_map WHERE message_id = ?').run(messageId);
+            }
+            return;
+        }
         const cachedRowid = this.ftsRowids.get(messageId);
         if (cachedRowid !== undefined) {
             this.ftsRowids.delete(messageId);
@@ -3333,9 +3394,13 @@ export class DatabaseService {
                         fts_rowid: number;
                     }>;
                     if (rows.length > 0) {
-                        const delFts = this.sqlite.prepare('DELETE FROM messages_fts WHERE rowid = ? AND thread_id = ?');
+                        const contentless = this.isFtsContentless();
+                        const delFts = contentless
+                            ? this.sqlite.prepare('DELETE FROM messages_fts WHERE rowid = ?')
+                            : this.sqlite.prepare('DELETE FROM messages_fts WHERE rowid = ? AND thread_id = ?');
                         for (const r of rows) {
-                            delFts.run(r.fts_rowid, threadId);
+                            if (contentless) delFts.run(r.fts_rowid);
+                            else delFts.run(r.fts_rowid, threadId);
                             this.ftsRowids.delete(r.message_id);
                         }
                         this.sqlite.prepare('DELETE FROM messages_fts_map WHERE thread_id = ?').run(threadId);
@@ -5721,8 +5786,9 @@ export class DatabaseService {
                 fts_rowid INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_messages_fts_map_thread ON messages_fts_map(thread_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_fts_map_rowid ON messages_fts_map(fts_rowid);
         `);
-        if (this.isFtsMapReady()) {
+        if (this.isFtsMapReady() || this.isFtsContentless()) {
             return { mapped: 0, orphansReaped: 0 };
         }
         const liveIds = new Set<string>();
@@ -5769,25 +5835,133 @@ export class DatabaseService {
     }
 
     /**
-     * Deferred trigram FTS5 index over `activity_ocr_frames(text)` so substring
-     * `LIKE '%...%'` OCR keyword search uses FTS5 (~200x-500x) instead of scanning
-     * 40+ MB of OCR rows + temp B-tree sorting.
+     * Deferred upgrade of `messages_fts` to `content='', contentless_delete=1`
+     * (~53 MiB saved by eliminating `messages_fts_content`). Preserves every
+     * `fts_rowid` identically without re-running jieba tokenization; searches
+     * and deletes join via `idx_messages_fts_map_rowid`.
+     * Set `ALMA_NO_MESSAGES_FTS_CONTENTLESS=1` to skip upgrading.
+     */
+    ensureMessagesFtsContentless(): number {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        if (process.env.ALMA_NO_MESSAGES_FTS_CONTENTLESS === '1') return 0;
+        const sqlite = this.sqlite;
+        if (!this.isFtsMapReady()) return 0;
+        sqlite.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_fts_map_rowid ON messages_fts_map(fts_rowid)`);
+        if (this.isFtsContentless()) return 0;
+        const tbl = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'").get() as
+            | { sql?: string }
+            | undefined;
+        if (!tbl?.sql) return 0;
+        if (tbl.sql.toLowerCase().includes("content=''")) {
+            sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('messages_fts_contentless', '1')").run();
+            this.ftsContentlessCache = true;
+            return 0;
+        }
+        let migrated = 0;
+        sqlite.transaction(() => {
+            const check = sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'").get() as
+                | { value?: string }
+                | undefined;
+            if (check?.value === '1') return;
+            sqlite.exec('DROP TABLE IF EXISTS messages_fts_new');
+            sqlite.exec(`
+                CREATE VIRTUAL TABLE messages_fts_new USING fts5(
+                    message_id UNINDEXED,
+                    thread_id UNINDEXED,
+                    content,
+                    content='',
+                    contentless_delete=1
+                )
+            `);
+            const res = sqlite
+                .prepare(
+                    `INSERT INTO messages_fts_new(rowid, message_id, thread_id, content)
+                     SELECT f.rowid, m.message_id, m.thread_id, f.content
+                     FROM messages_fts f
+                     JOIN messages_fts_map m ON m.fts_rowid = f.rowid`
+                )
+                .run();
+            sqlite.exec('DROP TABLE messages_fts');
+            sqlite.exec('ALTER TABLE messages_fts_new RENAME TO messages_fts');
+            sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('messages_fts_contentless', '1')").run();
+            migrated = Number(res.changes) || 0;
+        })();
+        this.ftsContentlessCache = true;
+        return migrated;
+    }
+
+    /**
+     * Deferred trigram FTS5 index over `activity_ocr_frames(text)`.
+     * Defaults to external-content (`ocr_fts_trigram = '2'`, trigger-synced)
+     * to eliminate `activity_ocr_fts_content` (~16.4 MiB on real DBs).
+     * Set `ALMA_NO_OCR_FTS_EXT_CONTENT=1` to keep/create standalone v1 (`'1'`).
      */
     ensureActivityOcrFts(): number {
         if (!this.sqlite) throw new Error('Database not initialized');
         const sqlite = this.sqlite;
         sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_session_created ON activity_ocr_frames(session_id, created_at)`);
         const done = sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'").get() as { value?: string } | undefined;
-        if (done?.value === '1') return 0;
-        sqlite.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram')`);
-        const rows = sqlite.prepare("SELECT id, text FROM activity_ocr_frames WHERE text != ''").all() as Array<{ id: string; text: string }>;
-        const ins = sqlite.prepare('INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)');
+        if (process.env.ALMA_NO_OCR_FTS_EXT_CONTENT === '1') {
+            if (done?.value === '1' || done?.value === '2') return 0;
+            sqlite.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram')`);
+            const rows = sqlite.prepare("SELECT id, text FROM activity_ocr_frames WHERE text != ''").all() as Array<{ id: string; text: string }>;
+            const ins = sqlite.prepare('INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)');
+            sqlite.transaction(() => {
+                sqlite.prepare('DELETE FROM activity_ocr_fts').run();
+                for (const r of rows) ins.run(r.id, r.text);
+                sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '1')").run();
+            })();
+            return rows.length;
+        }
+        const trigCount = sqlite
+            .prepare(
+                `SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'trigger'
+                 AND name IN ('trg_activity_ocr_fts_ai','trg_activity_ocr_fts_ad','trg_activity_ocr_fts_au')`
+            )
+            .get() as { c?: number } | undefined;
+        if (done?.value === '2' && trigCount?.c === 3) return 0;
+        let indexed = 0;
         sqlite.transaction(() => {
-            sqlite.prepare('DELETE FROM activity_ocr_fts').run();
-            for (const r of rows) ins.run(r.id, r.text);
-            sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '1')").run();
+            sqlite.exec(`
+                DROP TRIGGER IF EXISTS trg_activity_ocr_fts_ai;
+                DROP TRIGGER IF EXISTS trg_activity_ocr_fts_ad;
+                DROP TRIGGER IF EXISTS trg_activity_ocr_fts_au;
+                DROP TABLE IF EXISTS activity_ocr_fts;
+                CREATE VIRTUAL TABLE activity_ocr_fts USING fts5(
+                    text,
+                    content='activity_ocr_frames',
+                    content_rowid='rowid',
+                    tokenize='trigram'
+                );
+                CREATE TRIGGER trg_activity_ocr_fts_ai
+                AFTER INSERT ON activity_ocr_frames
+                WHEN COALESCE(NEW.text, '') != ''
+                BEGIN
+                    INSERT INTO activity_ocr_fts(rowid, text) VALUES (NEW.rowid, NEW.text);
+                END;
+                CREATE TRIGGER trg_activity_ocr_fts_ad
+                AFTER DELETE ON activity_ocr_frames
+                WHEN COALESCE(OLD.text, '') != ''
+                BEGIN
+                    INSERT INTO activity_ocr_fts(activity_ocr_fts, rowid, text) VALUES ('delete', OLD.rowid, OLD.text);
+                END;
+                CREATE TRIGGER trg_activity_ocr_fts_au
+                AFTER UPDATE OF text ON activity_ocr_frames
+                WHEN COALESCE(OLD.text, '') != COALESCE(NEW.text, '')
+                BEGIN
+                    INSERT INTO activity_ocr_fts(activity_ocr_fts, rowid, text)
+                    SELECT 'delete', OLD.rowid, OLD.text WHERE COALESCE(OLD.text, '') != '';
+                    INSERT INTO activity_ocr_fts(rowid, text)
+                    SELECT NEW.rowid, NEW.text WHERE COALESCE(NEW.text, '') != '';
+                END;
+            `);
+            const res = sqlite
+                .prepare("INSERT INTO activity_ocr_fts(rowid, text) SELECT rowid, text FROM activity_ocr_frames WHERE COALESCE(text, '') != ''")
+                .run();
+            sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '2')").run();
+            indexed = Number(res.changes) || 0;
         })();
-        return rows.length;
+        return indexed;
     }
 
     /**
@@ -7569,16 +7743,25 @@ export class DatabaseService {
         // 100 title candidates, and a project's own match went unfound
         // (Discord: Been).
         const scoped = options?.workspaceId !== undefined;
-        const ftsResults = this.sqlite
-            .prepare(
-                `
+        const contentless = this.isFtsContentless();
+        const ftsSql = contentless
+            ? `
+            SELECT m.thread_id, m.message_id
+            FROM messages_fts
+            JOIN messages_fts_map m ON m.fts_rowid = messages_fts.rowid
+            WHERE messages_fts MATCH ?${scoped ? ' AND m.thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)' : ''}
+            ORDER BY messages_fts.rank
+            LIMIT 1000
+        `
+            : `
             SELECT thread_id, message_id
             FROM messages_fts
             WHERE messages_fts MATCH ?${scoped ? ' AND thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)' : ''}
             ORDER BY rank
             LIMIT 1000
-        `
-            )
+        `;
+        const ftsResults = this.sqlite
+            .prepare(ftsSql)
             .all(...(scoped ? [ftsQuery, options!.workspaceId] : [ftsQuery])) as { thread_id: string; message_id: string }[];
 
         // Group matches by thread and count
@@ -7590,17 +7773,39 @@ export class DatabaseService {
             threadMatches.get(row.thread_id)!.add(row.message_id);
         }
 
-        // Also search thread titles (using LIKE for simplicity)
+        // Also search thread titles — use deferred trigram FTS5 when ready (>= 3 codepoints, no LIKE wildcards)
         const normalizedQuery = query.toLowerCase();
-        const titleMatches = this.sqlite
-            .prepare(
-                `
+        const useTitleFts =
+            Array.from(normalizedQuery).length >= 3 &&
+            !normalizedQuery.includes('%') &&
+            !normalizedQuery.includes('_') &&
+            this.isThreadTitleFtsReady();
+        const titleMatches = (
+            useTitleFts
+                ? this.sqlite
+                      .prepare(
+                          `
+            SELECT t.id FROM chat_threads_title_fts f
+            JOIN chat_threads t ON t.rowid = f.rowid
+            WHERE chat_threads_title_fts MATCH ? AND LOWER(t.title) LIKE ?${scoped ? ' AND t.workspace_id = ?' : ''}
+            LIMIT 100
+        `
+                      )
+                      .all(
+                          ...(scoped
+                              ? [`"${normalizedQuery.replace(/"/g, '""')}"`, `%${normalizedQuery}%`, options!.workspaceId]
+                              : [`"${normalizedQuery.replace(/"/g, '""')}"`, `%${normalizedQuery}%`])
+                      )
+                : this.sqlite
+                      .prepare(
+                          `
             SELECT id FROM chat_threads
             WHERE LOWER(title) LIKE ?${scoped ? ' AND workspace_id = ?' : ''}
             LIMIT 100
         `
-            )
-            .all(...(scoped ? [`%${normalizedQuery}%`, options!.workspaceId] : [`%${normalizedQuery}%`])) as { id: string }[];
+                      )
+                      .all(...(scoped ? [`%${normalizedQuery}%`, options!.workspaceId] : [`%${normalizedQuery}%`]))
+        ) as { id: string }[];
 
         for (const row of titleMatches) {
             if (!threadMatches.has(row.id)) {

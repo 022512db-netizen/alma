@@ -604,8 +604,10 @@ data class HerdrAgentSettings(
             return HerdrAgentSettings(j?.get("model")?.string, j?.get("effort")?.string, known = j != null, aliases = aliases, configured = configured, defaultModel = config?.get("default")?.string)
         }
 
+        private val claudeModelRe = Regex("""claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?""")
+
         fun displayName(model: String): String {
-            val m = Regex("""claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?""").matchEntire(model) ?: return model
+            val m = claudeModelRe.matchEntire(model) ?: return model
             val g = m.groupValues
             val version = listOf(g[2], g[3]).filter { it.isNotEmpty() }.joinToString(".")
             return g[1].replaceFirstChar { it.uppercase() } + " " + version + (if (g[4].isEmpty()) "" else " (1M)")

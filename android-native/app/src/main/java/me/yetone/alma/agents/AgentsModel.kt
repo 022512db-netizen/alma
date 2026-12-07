@@ -1833,7 +1833,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
     }
 
-    private fun normalized(s: String): String = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+    private val wsSplitRe = Regex("\\s+")
+
+    private fun normalized(s: String): String = s.split(wsSplitRe).filter { it.isNotEmpty() }.joinToString(" ")
 
     private fun replace(all: List<HerdrChatItem>) {
         val seen = HashSet<String>()

@@ -23329,14 +23329,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // Track showHiddenFiles setting for this connection
                 let showHiddenFiles = false;
 
-                // Helper to build and send file tree
+                // Helper to build and send file tree (hash-deduplicated per socket unless ALMA_NO_WS_TREE_DEDUP=1)
+                let lastTreeHash: string | null = null;
                 const sendFileTree = async () => {
                     try {
                         const files = await remoteHostService.runWithWorkspaceHost(workspace.path, workspace.remoteHostId, () =>
                             buildFileTreeShared(workspace.path, { showHiddenFiles })
                         );
                         if (ws.readyState === WebSocket.OPEN) {
-                            ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
+                            const payload = JSON.stringify({ type: 'file_tree_sync', files });
+                            if (process.env.ALMA_NO_WS_TREE_DEDUP !== '1') {
+                                const hash = crypto.createHash('sha256').update(payload).digest('base64');
+                                if (hash === lastTreeHash) return;
+                                lastTreeHash = hash;
+                            }
+                            ws.send(payload);
                         }
                     } catch (error) {
                         console.error('[Workspace WS] Failed to build file tree:', error);
@@ -34850,6 +34857,14 @@ ${memoryList}`;
                                 }
                             } catch (e) {
                                 console.warn('[DB] messages_fts_map setup failed:', e);
+                            }
+                            try {
+                                const migrated = databaseService.ensureMessagesFtsContentless();
+                                if (migrated > 0) {
+                                    console.log(`[DB] messages_fts contentless ready (${migrated} rows migrated)`);
+                                }
+                            } catch (e) {
+                                console.warn('[DB] messages_fts contentless setup failed:', e);
                             }
                             try {
                                 databaseService.ensureActivityOcrFts();

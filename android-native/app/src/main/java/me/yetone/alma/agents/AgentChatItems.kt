@@ -559,11 +559,12 @@ class SlashCommand private constructor(val text: String, val name: String, val a
      *  which would set up a second schedule beside the one already running. */
     val runNow: String? get() {
         if (name != "/loop") return null
-        val task = args.replaceFirst(Regex("""^\d+\s*[smhd](?:\s+|$)"""), "").trim()
+        val task = args.replaceFirst(loopIntervalPattern, "").trim()
         return task.ifEmpty { null }
     }
 
     companion object {
+        private val loopIntervalPattern = Regex("""^\d+\s*[smhd](?:\s+|$)""")
         private val pattern = Regex("""^(/[A-Za-z][\w:.\-]*)(?:\s+([\s\S]*))?$""")
 
         fun parse(text: String): SlashCommand? {

@@ -731,6 +731,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             // snapshots and icons already here kept; the picker's own ask
             // goes on waiting.
             if (json["error"]?.string != null) return
+            if (json["unchanged"]?.bool == true) {
+                orbListsSeen++
+                return
+            }
             app.scope.launch {
                 val list = withContext(Dispatchers.Default) {
                     json["windows"]?.array.orEmpty().mapNotNull(ScreenWindowChoice::decode)

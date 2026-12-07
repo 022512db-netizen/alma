@@ -536,10 +536,14 @@ func (s *Service) keyword(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	usedFts := false
 	if !strings.Contains(text, "_") && len([]rune(text)) >= 3 {
 		var ready string
-		if db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
+		if db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && (ready == "2" || ready == "1") {
 			ftsQuery := `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
+			joinCond := `f.id = idx.frame_id`
+			if ready == "2" {
+				joinCond = `f.rowid = idx.rowid`
+			}
 			if r, err := queryRows(db, `SELECT f.id, f.session_id, f.snapshot_id, f.text, f.created_at FROM activity_ocr_fts idx
-				JOIN activity_ocr_frames f ON f.id = idx.frame_id
+				JOIN activity_ocr_frames f ON `+joinCond+`
 				WHERE activity_ocr_fts MATCH ?
 				ORDER BY f.created_at DESC LIMIT ?`, ftsQuery, clamped); err == nil {
 				rows = r

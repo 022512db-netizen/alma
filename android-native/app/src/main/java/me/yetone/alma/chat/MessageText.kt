@@ -174,10 +174,15 @@ object MessageText {
         return null
     }
 
+    private val extractTagRegexes = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val stripTagRegexes = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+
     /** Cut every `<tag …>…</tag>` block out, keeping its body as a note. */
     private fun extract(tag: String, text: String, kind: Note.Kind, notes: MutableList<Note>): String {
         if (!text.contains("<$tag")) return text
-        val re = Regex("""\s*<""" + tag + """\b[^>]*>([\s\S]*?)</""" + tag + """>\s*""")
+        val re = extractTagRegexes.computeIfAbsent(tag) { t ->
+            Regex("""\s*<""" + t + """\b[^>]*>([\s\S]*?)</""" + t + """>\s*""")
+        }
         val result = StringBuilder()
         var cursor = 0
         for (m in re.findAll(text)) {
@@ -193,7 +198,9 @@ object MessageText {
 
     private fun strip(tag: String, text: String): String {
         if (!text.contains("<$tag")) return text
-        val re = Regex("""\s*<""" + tag + """\b[^>]*>[\s\S]*?</""" + tag + """>\s*""")
+        val re = stripTagRegexes.computeIfAbsent(tag) { t ->
+            Regex("""\s*<""" + t + """\b[^>]*>[\s\S]*?</""" + t + """>\s*""")
+        }
         return re.replace(text, "\n")
     }
 

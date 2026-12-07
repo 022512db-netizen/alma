@@ -154,6 +154,11 @@ func ftsMapReady(ctx context.Context, db Execer) bool {
 	return db.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&v) == nil && v == "1"
 }
 
+func ftsContentless(ctx context.Context, db Execer) bool {
+	var v string
+	return db.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'`).Scan(&v) == nil && v == "1"
+}
+
 // DeleteFTS removes messageID from messages_fts (and messages_fts_map when
 // backfilled) via O(log N) rowid lookup, falling back to an UNINDEXED scan if
 // the persistent map is not yet ready.
@@ -162,6 +167,23 @@ func DeleteFTS(ctx context.Context, db Execer, messageID string) error {
 }
 
 func deleteFTSWithMap(ctx context.Context, db Execer, messageID string, mapReady bool) error {
+	if ftsContentless(ctx, db) {
+		_, _ = lookupFTSRowid(db, messageID) // clear any stale in-memory entry
+		if !mapReady {
+			return nil
+		}
+		var mapped int64
+		err := db.QueryRowContext(ctx, `SELECT fts_rowid FROM messages_fts_map WHERE message_id = ?`, messageID).Scan(&mapped)
+		if err == nil {
+			if _, err := db.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid = ?`, mapped); err != nil {
+				return err
+			}
+			_, _ = db.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE message_id = ?`, messageID)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		return nil
+	}
 	deleted := false
 	if rowid, hit := lookupFTSRowid(db, messageID); hit {
 		var got string

@@ -1215,10 +1215,11 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         return a to b
     }
 
+    private val linkUrlRe = Regex("""(https?|file)://[^\s<>"'`]+""")
+
     private fun linkAt(col: Int, ext: Int): String? {
         val text = emulator.screen.getSelectedText(0, ext, cols - 1, ext) ?: return null
-        val re = Regex("""(https?|file)://[^\s<>"'`]+""")
-        for (m in re.findAll(text)) {
+        for (m in linkUrlRe.findAll(text)) {
             if (col in m.range) return m.value.trimEnd('.', ',', ')', ']', ';', ':')
         }
         return null

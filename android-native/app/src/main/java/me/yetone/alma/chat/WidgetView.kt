@@ -249,10 +249,12 @@ internal const val widgetTouch = """
 })();
 """
 
+private val headTagRe = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
+
 /** WKUserScript(.atDocumentStart): the bridge goes in front of the document's own scripts. */
 private fun withBridge(document: String): String {
     val tag = "<script>$widgetBridge</script><script>$widgetTouch</script>"
-    val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(document)
+    val head = headTagRe.find(document)
     return if (head != null) document.substring(0, head.range.last + 1) + tag + document.substring(head.range.last + 1) else tag + document
 }
 

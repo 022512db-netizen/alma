@@ -446,22 +446,23 @@ export class ActivityStore {
         this.db.prepare('UPDATE activity_sessions SET storage_tier = ?, updated_at = ? WHERE id = ?').run(tier, now(), id);
     }
 
-    private ocrFtsReadyCache: boolean | null = null;
+    private ocrFtsV2Cache = false;
 
-    private isOcrFtsReady(): boolean {
-        if (this.ocrFtsReadyCache === true) return true;
+    private ocrFtsVersion(): '0' | '1' | '2' {
+        if (this.ocrFtsV2Cache) return '2';
         try {
             const row = this.db.prepare("SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'").get() as { value?: string } | undefined;
-            if (row?.value === '1') {
-                this.ocrFtsReadyCache = true;
-                return true;
+            if (row?.value === '2') {
+                this.ocrFtsV2Cache = true;
+                return '2';
             }
+            if (row?.value === '1') return '1';
         } catch {}
-        return false;
+        return '0';
     }
 
     deleteSession(id: string): void {
-        if (this.isOcrFtsReady()) {
+        if (this.ocrFtsVersion() === '1') {
             try {
                 const hasFrame = this.db.prepare('SELECT 1 FROM activity_ocr_frames WHERE session_id = ? LIMIT 1').get(id);
                 if (hasFrame) {
@@ -774,7 +775,7 @@ export class ActivityStore {
                  VALUES (?, ?, ?, ?, ?, ?, ?)`
             )
             .run(id, params.snapshotId, params.sessionId, params.text, charCount, tokenCount, t);
-        if (params.text && this.isOcrFtsReady()) {
+        if (params.text && this.ocrFtsVersion() === '1') {
             try {
                 this.db.prepare('INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)').run(id, params.text);
             } catch {}
@@ -886,15 +887,17 @@ export class ActivityStore {
         const clamped = Math.min(Math.max(limit, 1), 500);
         // Fast path: trigram FTS5 index (INDEX 0:M2, ~0.3 ms vs ~105 ms full scan + temp B-tree).
         // SQLite trigram requires >= 3 codepoints and matches literal `_` (whereas LIKE treats `_` as wildcard).
-        if (!keyword.includes('_') && Array.from(keyword).length >= 3 && this.isOcrFtsReady()) {
+        const ftsVer = !keyword.includes('_') && Array.from(keyword).length >= 3 ? this.ocrFtsVersion() : '0';
+        if (ftsVer === '2' || ftsVer === '1') {
             try {
                 const ftsQuery = `"${keyword.replace(/"/g, '""')}"`;
+                const joinCond = ftsVer === '2' ? 'f.rowid = idx.rowid' : 'f.id = idx.frame_id';
                 const rows = this.db
                     .prepare(
                         `SELECT f.id, f.snapshot_id, f.session_id, f.text, f.char_count, f.token_count,
                                 f.embedding_model, f.embedding_dim, f.created_at
                          FROM activity_ocr_fts idx
-                         JOIN activity_ocr_frames f ON f.id = idx.frame_id
+                         JOIN activity_ocr_frames f ON ${joinCond}
                          WHERE activity_ocr_fts MATCH ?
                          ORDER BY f.created_at DESC
                          LIMIT ?`
@@ -1120,7 +1123,7 @@ export class ActivityStore {
      * `activity_ocr_frames` row was deleted (e.g. snapshot cascade deletes).
      */
     pruneOcrFtsOrphans(limit: number): number {
-        if (limit <= 0 || !this.isOcrFtsReady()) return 0;
+        if (limit <= 0 || this.ocrFtsVersion() !== '1') return 0;
         try {
             const res = this.db
                 .prepare(

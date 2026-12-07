@@ -928,6 +928,71 @@ struct ScreenStage: View {
         return CGRect(x: room.midX - v.width / 2, y: room.midY - v.height / 2, width: v.width, height: v.height)
     }
 
+    @ViewBuilder
+    private func stageCanvas(fit: CGSize, viewport: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            layers
+                .frame(width: Self.whole(fit.width * zoom.scale, displayScale),
+                       height: Self.whole(fit.height * zoom.scale, displayScale))
+                .offset(x: zoom.offset.width, y: zoom.offset.height)
+            if live.mouseMode, live.phoneDrawsPointer {
+                ScreenCursor(live: live, fit: fit, zoom: zoom, front: tellsCanvas)
+            }
+            if !tapMarks.isEmpty, live.displaySize.width > 0 {
+                let kx = fit.width / live.displaySize.width * zoom.scale
+                let ky: CGFloat? = live.displaySize.height > 0 ? fit.height / live.displaySize.height * zoom.scale : nil
+                ScreenTapMarks(marks: tapMarks, k: kx, ky: ky, offset: zoom.offset)
+                    .frame(width: viewport.width, height: viewport.height)
+            }
+        }
+        .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func stageTouchOverlay(roomSize: CGSize, fit: CGSize, viewport: CGSize, top: CGFloat, covered: CGFloat, side: CGFloat) -> some View {
+        let origin = Self.boxOrigin(viewport, room: roomSize, top: top)
+        ZStack(alignment: .topLeading) {
+            #if DEBUG
+            if origin.x > 60 {
+                Color.black.opacity(0.01)
+                    .frame(width: origin.x, height: viewport.height)
+                    .offset(y: origin.y)
+                    .accessibilityElement()
+                    .accessibilityLabel(Text(verbatim: "margin"))
+                    .accessibilityIdentifier("screen.debugMargin")
+                    .allowsHitTesting(false)
+            }
+            VStack {
+                Text(verbatim: "clicks \(live.debugClicks)").accessibilityIdentifier("screen.debugClicks")
+                Text(verbatim: "scrolls \(live.debugScrolls)").accessibilityIdentifier("screen.debugScrolls")
+                if tellsCanvas {
+                    Text(verbatim: "click \(live.debugLastClick)").accessibilityIdentifier("screen.debugLastClick")
+                }
+            }
+            .font(.system(size: 4)).opacity(0.01).allowsHitTesting(false)
+            #endif
+            PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, origin: origin,
+                             covered: covered, longPress: true, pointer: live.mouseMode ? { live.cursor } : nil,
+                             tapDrag: true, mouse: true, anchorDrag: true, perAxis: true, onEvent: handle)
+            if live.mouseMode, live.bound, fit.width > 0 {
+                ScreenScrollStrip(live: live, k: live.displaySize.width / fit.width / zoom.scale)
+                    .frame(height: max(min(viewport.height - covered, roomSize.height - origin.y), 0))
+                    .offset(x: Self.stripX(room: roomSize.width, side: side), y: max(origin.y, 0))
+            }
+        }
+        .frame(width: roomSize.width, height: roomSize.height, alignment: .topLeading)
+    }
+
+    #if DEBUG
+    private func stageDebugValue(roomSize: CGSize, laid: CGSize, fit: CGSize, viewport: CGSize) -> String {
+        let zoomStr = String(format: "%.3f", zoom.scale)
+        let aspectStr = String(format: "%.4f", aspect)
+        let canvasTag = tellsCanvas ? " tells canvas" : ""
+        return "video link \(live.debugVideoLinks) room \(VideoLog.text(roomSize)) laid \(VideoLog.text(laid)) fit \(VideoLog.text(fit)) viewport \(VideoLog.text(viewport)) zoom \(zoomStr) aspect \(aspectStr)\(canvasTag)"
+    }
+    #endif
+
     var body: some View {
         if interactive {
             // The stage owns the whole room. At 1× the picture sits in the
@@ -955,25 +1020,7 @@ struct ScreenStage: View {
                                     scale: zoom.scale)
                 let fit = g.fit
                 let viewport = g.viewport
-                ZStack(alignment: .topLeading) {
-                    layers
-                        .frame(width: Self.whole(fit.width * zoom.scale, displayScale),
-                               height: Self.whole(fit.height * zoom.scale, displayScale))
-                        .offset(x: zoom.offset.width, y: zoom.offset.height)
-                    if live.mouseMode, live.phoneDrawsPointer {
-                        ScreenCursor(live: live, fit: fit, zoom: zoom, front: tellsCanvas)
-                    }
-                    if !tapMarks.isEmpty, live.displaySize.width > 0 {
-                        ScreenTapMarks(marks: tapMarks, k: fit.width / live.displaySize.width * zoom.scale,
-                                       ky: live.displaySize.height > 0 ? fit.height / live.displaySize.height * zoom.scale : nil, offset: zoom.offset)
-                            .frame(width: viewport.width, height: viewport.height)
-                    }
-                }
-                // Top-leading, never the default centre: the ZStack is as big
-                // as the magnified page, and centring it in the box would hide
-                // half the overflow above the top with no way to drag it down.
-                .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
-                .clipped()
+                stageCanvas(fit: fit, viewport: viewport)
                 .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil && !live.unlockAtComputer).padding(.top, 10) }
                 .overlay(alignment: .topLeading) {
                     ScreenMinimap(live: live, zoom: zoom, fit: fit, viewport: viewport)
@@ -989,7 +1036,7 @@ struct ScreenStage: View {
                 .accessibilityLabel("Computer screen")
                 .accessibilityIdentifier("screen.stage")
                 #if DEBUG
-                .accessibilityValue("video link \(live.debugVideoLinks) room \(VideoLog.text(room.size)) laid \(VideoLog.text(g.room)) fit \(VideoLog.text(fit)) viewport \(VideoLog.text(viewport)) zoom \(String(format: "%.3f", zoom.scale)) aspect \(String(format: "%.4f", aspect))\(tellsCanvas ? " tells canvas" : "")")
+                .accessibilityValue(stageDebugValue(roomSize: room.size, laid: g.room, fit: fit, viewport: viewport))
                 #endif
                 .frame(width: g.room.width, height: g.room.height)
                 .offset(y: -g.lift)
@@ -1020,45 +1067,7 @@ struct ScreenStage: View {
                 // that black is most of the screen sideways: a pinch landing
                 // on it, or on it and the picture, did nothing (Discord: Been).
                 .overlay(alignment: .topLeading) {
-                    let origin = Self.boxOrigin(viewport, room: room.size, top: g.top)
-                    ZStack(alignment: .topLeading) {
-                        #if DEBUG
-                        // The black left of a narrow picture, for a UI test
-                        // to pinch on; touches go through to the surface.
-                        if origin.x > 60 {
-                            Color.black.opacity(0.01)
-                                .frame(width: origin.x, height: viewport.height)
-                                .offset(y: origin.y)
-                                .accessibilityElement()
-                                .accessibilityLabel(Text(verbatim: "margin"))
-                                .accessibilityIdentifier("screen.debugMargin")
-                                .allowsHitTesting(false)
-                        }
-                        // What was sent, readable on the full page too (the
-                        // root's copies are under its cover there).
-                        VStack {
-                            Text(verbatim: "clicks \(live.debugClicks)").accessibilityIdentifier("screen.debugClicks")
-                            Text(verbatim: "scrolls \(live.debugScrolls)").accessibilityIdentifier("screen.debugScrolls")
-                            if tellsCanvas {
-                                Text(verbatim: "click \(live.debugLastClick)").accessibilityIdentifier("screen.debugLastClick")
-                            }
-                        }
-                        .font(.system(size: 4)).opacity(0.01).allowsHitTesting(false)
-                        #endif
-                        PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, origin: origin,
-                                         covered: g.covered, longPress: true, pointer: live.mouseMode ? { live.cursor } : nil,
-                                         tapDrag: true, mouse: true, anchorDrag: true, perAxis: true, onEvent: handle)
-                        if live.mouseMode, live.bound, fit.width > 0 {
-                            // Along the screen's right edge, where the thumb
-                            // looks for it, beside the box above the
-                            // keyboard: at the edge of a narrow window's
-                            // picture it sat mid-screen, unseen at rest.
-                            ScreenScrollStrip(live: live, k: live.displaySize.width / fit.width / zoom.scale)
-                                .frame(height: max(min(viewport.height - g.covered, room.size.height - origin.y), 0))
-                                .offset(x: Self.stripX(room: room.size.width, side: side), y: max(origin.y, 0))
-                        }
-                    }
-                    .frame(width: room.size.width, height: room.size.height, alignment: .topLeading)
+                    stageTouchOverlay(roomSize: room.size, fit: fit, viewport: viewport, top: g.top, covered: g.covered, side: side)
                 }
                 .onChange(of: inner, initial: true) { [open, side, top] _, size in
                     let turned = steady != .zero && size.width != steady.width

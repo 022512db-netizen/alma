@@ -195,6 +195,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** The Mac agreed to binary inner frames (`bin: 1`): payloads go raw after
      *  the 5-byte binary header instead of Base64URL-inside-JSON. */
     private var binaryFrames = false
+    /** The Mac accepts streamed request bodies (`sb: 1`): bodies above
+     *  [STREAM_BODY_THRESHOLD] travel as `hbody` chunks paced by `hack`. */
+    private var streamedBodies = false
     /** The Mac agreed to raw-deflate compressed binary `wmsg` text frames (`gz: 1`). */
     private var compressFrames = false
     private var responseAcks = ResponseAcks()
@@ -206,10 +209,39 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private val httpCalls = mutableMapOf<String, HttpCall>()
     private val sockets = mutableMapOf<String, TunneledSocket>()
     private val pendingOpens = mutableMapOf<String, CompletableDeferred<Unit>>()
+    /** Streamed uploads in flight: request id → body bytes the Mac has acknowledged. */
+    private val uploads = mutableMapOf<String, Int>()
+    /** An upload waiting for room in its window. */
+    private val uploadWaiters = mutableMapOf<String, CompletableDeferred<Unit>>()
+    /** Old links kept open briefly on route switch so in-flight HTTP responses drain without dropping. */
+    private val retiredLinks = mutableSetOf<RetiredLink>()
     private var probing = false
 
     /** `wrote`: the `hreq` frame went to the socket, so the Mac may have it. */
     private class HttpCall(var head: CompletableDeferred<RelayResponseHead>?, val body: Channel<ByteArray>, var wrote: Boolean = false)
+
+    private class RetiredLink(
+        val ws: WsLink,
+        val send: AeadStream,
+        val recv: AeadStream,
+        val responseWindow: Boolean,
+        val strictOrder: Boolean,
+        val responseAcks: ResponseAcks,
+        val calls: MutableMap<String, HttpCall>,
+        var job: Job? = null,
+    ) {
+        fun closeAll(reason: String) {
+            job?.cancel()
+            job = null
+            ws.cancel()
+            for (call in calls.values) {
+                val err = RelayError.Closed(reason)
+                call.head?.completeExceptionally(err)
+                call.body.close(err)
+            }
+            calls.clear()
+        }
+    }
 
     companion object {
         const val HEARTBEAT_INTERVAL = 20_000L
@@ -313,6 +345,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
         const val ROUTE_SWITCH_WINDOW = 8_000L
         const val ROUTE_SWITCH_REASON = "Switching connection route"
+        /** Max time a retired link stays alive to finish draining in-flight HTTP calls on route switch. */
+        const val RETIRED_DRAIN_TIMEOUT = 30_000L
+        /** Request bodies strictly larger than this stream as `hbody` chunks when `sb: 1` is negotiated. */
+        const val STREAM_BODY_THRESHOLD = 256 * 1024
+        const val BODY_CHUNK_BYTES = 64 * 1024
+        const val BODY_WINDOW_BYTES = 1024 * 1024
 
         // Suspension
 
@@ -796,6 +834,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     suspend fun close() = withContext(actor) {
         shutDown = true
         RoutePreference.removeListener(preferenceListener)
+        retiredLinks.toList().forEach { it.closeAll("Client disconnected") }
+        retiredLinks.clear()
         teardown("Client disconnected", LinkDropCause.Client)
         // Its two ConnectivityManager callbacks stayed registered after every
         // computer switch, forget and closed peer tunnel; Android allows an
@@ -873,8 +913,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         responseWindow = false
         strictOrder = false
         binaryFrames = false
+        streamedBodies = false
         compressFrames = false
         responseAcks = ResponseAcks()
+        uploads.clear()
+        val pendingUploads = uploadWaiters.values.toList()
+        uploadWaiters.clear()
+        pendingUploads.forEach { it.complete(Unit) }
         val waiters = readyWaiters.toList()
         readyWaiters.clear()
         waiters.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
@@ -898,10 +943,174 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         setState(TunnelState.Closed(reason))
     }
 
+    /**
+     * Make-before-break route switch: detaches the current socket and any
+     * already-sent HTTP calls into a short-lived [RetiredLink] collector (up to
+     * [RETIRED_DRAIN_TIMEOUT]) so the new link installs immediately with zero
+     * wait and in-flight HTTP responses finish without dropping. WebSockets and
+     * unsent requests close immediately so they reopen on the faster road.
+     */
+    private fun retireCurrentLink(reason: String, cause: LinkDropCause) {
+        val oldWs = link
+        val oldSend = sendStream
+        val oldRecv = recvStream
+        val draining = mutableMapOf<String, HttpCall>()
+        for ((id, call) in httpCalls) {
+            if (call.wrote) draining[id] = call
+            else {
+                val err = RelayError.Unsent(reason)
+                call.head?.completeExceptionally(err)
+                call.body.close(err)
+            }
+        }
+        if (oldWs == null || oldSend == null || oldRecv == null || draining.isEmpty()) {
+            teardown(reason, cause)
+            return
+        }
+        val lived = installedAt?.let { now() - it }
+        val dropped = LinkDrop(
+            at = System.currentTimeMillis(),
+            cause = cause,
+            detail = "$reason (draining ${draining.size} request(s))",
+            route = route?.name?.lowercase() ?: "none",
+            lived = lived?.let { it / 1000.0 },
+            network = (network.current ?: lastNetwork)?.toString() ?: "unknown",
+        )
+        if (lived != null) drops.record(dropped)
+        epoch += 1
+        dialing.toList().forEach { it.cancel() }; dialing.clear()
+        receiveLoop?.cancel(); receiveLoop = null
+        heartbeat?.cancel(); heartbeat = null
+        lanUpgrade?.cancel(); lanUpgrade = null
+        relayCheck?.cancel(); relayCheck = null
+        onTailnet = false
+        directNetwork = null
+        directRtts = emptyList()
+        val retired = RetiredLink(oldWs, oldSend, oldRecv, responseWindow, strictOrder, responseAcks, draining)
+        link = null
+        sendStream = null
+        recvStream = null
+        responseWindow = false
+        strictOrder = false
+        binaryFrames = false
+        streamedBodies = false
+        compressFrames = false
+        responseAcks = ResponseAcks()
+        uploads.clear()
+        val pendingUploads = uploadWaiters.values.toList()
+        uploadWaiters.clear()
+        pendingUploads.forEach { it.complete(Unit) }
+        val waiters = readyWaiters.toList()
+        readyWaiters.clear()
+        waiters.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
+        httpCalls.clear()
+        Log.relay.info("tunnel retire [${cause.wire}] ${dropped.route}, up ${lived?.let { "${it}ms" } ?: "-"}: draining ${draining.size} request(s), closing ${pendingOpens.size} pending opens, ${sockets.size} sockets")
+        pendingOpens.values.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
+        pendingOpens.clear()
+        sockets.values.forEach { it.finish() }
+        sockets.clear()
+        installedAt = null
+        setRoute(null)
+        setState(TunnelState.Closed(reason))
+
+        retiredLinks.add(retired)
+        val timeoutJob = scope.launch {
+            sleepAwake(RETIRED_DRAIN_TIMEOUT)
+            if (retiredLinks.remove(retired)) {
+                Log.relay.info("retired link drain timed out with ${retired.calls.size} request(s) left")
+                retired.closeAll(reason)
+            }
+        }
+        retired.job = scope.launch {
+            try {
+                for (m in retired.ws.incoming) {
+                    if (m is WsIn.Closed) break
+                    if (m !is WsIn.Binary) continue
+                    val plaintext = try {
+                        if (retired.strictOrder) retired.recv.openInOrder(m.data) else retired.recv.open(m.data)
+                    } catch (_: Throwable) {
+                        break
+                    } ?: continue
+                    val decoded = try { InnerFrame.decode(plaintext) } catch (_: Throwable) { break } ?: continue
+                    val frame = decoded.header
+                    val t = frame["t"]?.string ?: continue
+                    if (t == "sync") {
+                        runCatching { retired.ws.sendBinary(retired.send.seal(JsonValue.of("t" to "synced").encoded())) }
+                        continue
+                    }
+                    val idv = frame["id"] ?: continue
+                    val id = idv.string ?: idv.long?.toString() ?: continue
+                    when (t) {
+                        "hres" -> {
+                            val call = retired.calls[id] ?: continue
+                            val status = frame["status"]?.int ?: 200
+                            val headers = frame["headers"]?.obj?.entries?.associate { (k, v) -> k.lowercase() to (v.string ?: v.text) } ?: emptyMap()
+                            call.head?.complete(RelayResponseHead(status, headers))
+                            call.head = null
+                        }
+                        "hchunk" -> {
+                            val bytes = decoded.bytes ?: frame["b"]?.string?.let { Base64URL.decode(it) } ?: continue
+                            if (retired.responseWindow) {
+                                retired.responseAcks.received(bytes.size)?.let { n ->
+                                    runCatching { retired.ws.sendBinary(retired.send.seal(JsonValue.of("t" to "hrack", "n" to n).encoded())) }
+                                }
+                            }
+                            retired.calls[id]?.body?.trySend(bytes)
+                        }
+                        "hend" -> {
+                            if (retired.responseWindow) {
+                                retired.responseAcks.flush()?.let { n ->
+                                    runCatching { retired.ws.sendBinary(retired.send.seal(JsonValue.of("t" to "hrack", "n" to n).encoded())) }
+                                }
+                            }
+                            val call = retired.calls.remove(id)
+                            call?.head?.completeExceptionally(RelayError.Upstream("Upstream ended before response head"))
+                            call?.body?.close()
+                            if (retired.calls.isEmpty()) break
+                        }
+                        "herr" -> {
+                            if (retired.responseWindow) {
+                                retired.responseAcks.flush()?.let { n ->
+                                    runCatching { retired.ws.sendBinary(retired.send.seal(JsonValue.of("t" to "hrack", "n" to n).encoded())) }
+                                }
+                            }
+                            val call = retired.calls.remove(id)
+                            val msg = frame["message"]?.string ?: "Upstream error"
+                            call?.head?.completeExceptionally(RelayError.Upstream(msg))
+                            call?.body?.close(RelayError.Upstream(msg))
+                            if (retired.calls.isEmpty()) break
+                        }
+                    }
+                }
+            } finally {
+                timeoutJob.cancel()
+                retiredLinks.remove(retired)
+                retired.ws.cancel()
+                for (call in retired.calls.values) {
+                    val err = RelayError.Closed(reason)
+                    call.head?.completeExceptionally(err)
+                    call.body.close(err)
+                }
+                retired.calls.clear()
+            }
+        }
+    }
+
     // MARK: Dial
 
     /** `rttMs`: from sending our hello to the Mac's, one round trip to the Mac. */
-    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val strictOrder: Boolean, val binaryFrames: Boolean, val compressFrames: Boolean, val rttMs: Long) {
+    private class Link(
+        val ws: WsLink,
+        val route: TunnelRoute,
+        val send: AeadStream,
+        val recv: AeadStream,
+        val responseWindow: Boolean,
+        val strictOrder: Boolean,
+        val binaryFrames: Boolean,
+        val streamedBodies: Boolean,
+        val compressFrames: Boolean,
+        val rttMs: Long,
+    ) {
         /** Dialled to the Mac's tailnet address. */
         var tailnet = false
         /** The network a direct link's socket is bound to. */
@@ -970,7 +1179,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val kp = RelayCrypto.generateKeyPair()
                 val myPub = RelayCrypto.rawPublicKey(kp)
                 val myNonce = RelayCrypto.randomNonce16()
-                // `rw`: offer the response window; `so`: strict order; `bin`: binary inner frames.
+                // `rw`: offer the response window; `so`: strict order; `bin`: binary inner frames; `sb`: streamed request bodies.
                 val hi = JsonValue.of(
                     "t" to "hi",
                     "epk" to Base64URL.encode(myPub),
@@ -978,6 +1187,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                     RESPONSE_WINDOW_FIELD to 1,
                     STRICT_ORDER_FIELD to 1,
                     InnerFrame.BINARY_FIELD to 1,
+                    InnerFrame.STREAMED_BODIES_FIELD to 1,
                     InnerFrame.COMPRESS_FIELD to 1,
                 )
                 if (!ws.sendText(hi.text)) throw DialError.Unreachable(null, Exception("send failed"))
@@ -1016,8 +1226,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             val windowed = obj[RESPONSE_WINDOW_FIELD]?.int == 1
                             val strict = obj[STRICT_ORDER_FIELD]?.int == 1
                             val binary = obj[InnerFrame.BINARY_FIELD]?.int == 1
+                            val streamed = obj[InnerFrame.STREAMED_BODIES_FIELD]?.int == 1
                             val compress = binary && obj[InnerFrame.COMPRESS_FIELD]?.int == 1
-                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, strict, binary, compress, rtt).also {
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, strict, binary, streamed, compress, rtt).also {
                                 if (route == TunnelRoute.Direct) it.network = net?.network
                             }
                         }
@@ -1076,6 +1287,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         strictOrder = l.strictOrder
         replayedFrames = 0
         binaryFrames = l.binaryFrames
+        streamedBodies = l.streamedBodies
         compressFrames = l.compressFrames
         responseAcks = ResponseAcks()
         lastProgress = now()
@@ -1232,14 +1444,19 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 l.ws.cancel()
                 return
             }
-            if (!waitForSwitchWindow(myEpoch, TunnelRoute.Relay)) {
+            val canRetireImmediately = epoch == myEpoch && state == TunnelState.Ready && route == TunnelRoute.Relay && !uploading && pendingOpens.isEmpty()
+            if (!canRetireImmediately && !waitForSwitchWindow(myEpoch, TunnelRoute.Relay)) {
                 Log.relay.info("direct check ($trigger): reachable via $host, but the tunnel stayed busy; staying on the relay for now")
                 l.ws.cancel()
                 return
             }
             Log.relay.info("route: relay → direct via $host:${candidates.port} ($trigger)")
             routeSwitch.mark(ROUTE_SWITCH_WINDOW)
-            teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
+            if (httpCalls.isNotEmpty() && !uploading) {
+                retireCurrentLink(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
+            } else {
+                teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
+            }
             install(l)
         } finally {
             tryingDirect = false
@@ -1307,14 +1524,19 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 return
             }
             tailnetSlow[net.key] = now()
-            if (!waitForSwitchWindow(myEpoch, TunnelRoute.Direct)) {
+            val canRetireImmediately = epoch == myEpoch && state == TunnelState.Ready && route == TunnelRoute.Direct && !uploading && pendingOpens.isEmpty()
+            if (!canRetireImmediately && !waitForSwitchWindow(myEpoch, TunnelRoute.Direct)) {
                 Log.relay.info("relay check: the relay is faster, but the tunnel stayed busy; staying on the tailnet for now")
                 l.ws.cancel()
                 return
             }
             Log.relay.info("route: tailnet → relay (tailnet ${directRtt}ms, relay ${l.rttMs}ms)")
             routeSwitch.mark(ROUTE_SWITCH_WINDOW)
-            teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
+            if (httpCalls.isNotEmpty() && !uploading) {
+                retireCurrentLink(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
+            } else {
+                teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
+            }
             install(l)
         } finally {
             tryingDirect = false
@@ -1566,7 +1788,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         }
     }
 
-    private val uploading: Boolean get() = lastBulkSend?.let { now() - it < SEND_GRACE } ?: false
+    private val uploading: Boolean get() = uploads.isNotEmpty() || (lastBulkSend?.let { now() - it < SEND_GRACE } ?: false)
 
     private suspend fun probeIfStalled(id: String, sent: Long) {
         if (state != TunnelState.Ready || httpCalls[id]?.head == null || lastProgress >= sent || uploading || probing) return
@@ -1650,13 +1872,22 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 if (responseWindow) acknowledge(responseAcks.received(bytes.size))
                 httpCalls[id]?.body?.trySend(bytes)
             }
+            "hack" -> {
+                val acked = uploads[id] ?: return
+                val n = frame["n"]?.int ?: return
+                if (n <= 0) return
+                uploads[id] = acked + n
+                uploadWaiters.remove(id)?.complete(Unit)
+            }
             "hend" -> {
+                wakeUpload(id)
                 if (responseWindow) acknowledge(responseAcks.flush())
                 val call = httpCalls.remove(id) ?: return
                 call.head?.completeExceptionally(RelayError.Upstream("Upstream ended before response head"))
                 call.body.close()
             }
             "herr" -> {
+                wakeUpload(id)
                 if (responseWindow) acknowledge(responseAcks.flush())
                 val call = httpCalls.remove(id) ?: return
                 val msg = frame["message"]?.string ?: "Upstream error"
@@ -1725,16 +1956,44 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         counter += 1
         val id = "h$counter"
         val m = method.uppercase()
-        val pairs = listOf<Pair<String, Any?>>("t" to "hreq", "id" to id, "method" to m, "path" to path, "headers" to headers)
-        val reqBytes = if (body != null && m != "GET" && m != "HEAD") body else null
-        val encoded = InnerFrame.encode(pairs, binary = binaryFrames, bytes = reqBytes)
+        val rawBody = if (body != null && m != "GET" && m != "HEAD") body else null
+        val streamed: ByteArray?
+        val pairs = ArrayList<Pair<String, Any?>>(6)
+        pairs.add("t" to "hreq")
+        pairs.add("id" to id)
+        pairs.add("method" to m)
+        pairs.add("path" to path)
+        pairs.add("headers" to headers)
+        val inlineBytes: ByteArray?
+        if (rawBody != null && streamedBodies && rawBody.size > STREAM_BODY_THRESHOLD) {
+            pairs.add("stream" to true)
+            streamed = rawBody
+            inlineBytes = null
+        } else {
+            streamed = null
+            inlineBytes = rawBody
+        }
+        val encoded = InnerFrame.encode(pairs, binary = binaryFrames, bytes = inlineBytes)
         val sent = now()
         val head = CompletableDeferred<RelayResponseHead>()
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         httpCalls[id] = HttpCall(head, chunks)
+        val myEpoch = epoch
         try {
             sendEncodedLocked(encoded)
             httpCalls[id]?.wrote = true
+            if (streamed != null) {
+                uploads[id] = 0
+                scope.launch {
+                    try {
+                        uploadBody(id, streamed, myEpoch)
+                    } catch (_: CancellationException) {
+                        // Cancelled cleanly.
+                    } catch (e: Throwable) {
+                        failCall(id, e)
+                    }
+                }
+            }
         } catch (e: Throwable) {
             failCall(id, RelayError.Unsent(e.message ?: "Not connected"))
         }
@@ -1743,7 +2002,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             probeIfStalled(id, sent)
         }
         scope.launch {
-            sleepAwake(headTimeout(encoded.size))
+            sleepAwake(headTimeout(encoded.size + (streamed?.size ?: 0)))
             timeOutHead(id)
         }
         val h = try {
@@ -1755,22 +2014,77 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         return h to TunnelBody(chunks) { scope.launch { cancelRequest(id) } }
     }
 
+    /** Send a streamed body after its `hreq`: `hbody` chunks paced by `hack` up to [BODY_WINDOW_BYTES], then `hreqend`. */
+    private suspend fun uploadBody(id: String, body: ByteArray, myEpoch: Int) {
+        try {
+            var offset = 0
+            while (offset < body.size) {
+                val end = minOf(offset + BODY_CHUNK_BYTES, body.size)
+                while (true) {
+                    val acked = uploads[id] ?: return
+                    if (epoch != myEpoch || httpCalls[id] == null) return
+                    if (end - acked <= BODY_WINDOW_BYTES) break
+                    val waiter = CompletableDeferred<Unit>()
+                    uploadWaiters[id] = waiter
+                    waiter.await()
+                }
+                if (epoch != myEpoch || httpCalls[id] == null || uploads[id] == null) return
+                val slice = body.copyOfRange(offset, end)
+                sendEncodedLocked(InnerFrame.encode(listOf("t" to "hbody", "id" to id), binary = binaryFrames, bytes = slice))
+                offset = end
+            }
+            if (epoch != myEpoch || httpCalls[id] == null) return
+            sendEncodedLocked(JsonValue.of("t" to "hreqend", "id" to id).encoded())
+        } finally {
+            uploads.remove(id)
+            uploadWaiters.remove(id)?.complete(Unit)
+        }
+    }
+
+    private fun wakeUpload(id: String) {
+        uploads.remove(id)
+        uploadWaiters.remove(id)?.complete(Unit)
+    }
+
     private fun timeOutHead(id: String) {
-        val call = httpCalls[id] ?: return
-        if (call.head == null) return
-        Log.relay.error("request $id timed out waiting for the Mac")
-        failCall(id, RelayError.Upstream("The computer did not respond in time"))
+        val call = httpCalls[id]
+        if (call != null) {
+            if (call.head == null) return
+            Log.relay.error("request $id timed out waiting for the Mac")
+            failCall(id, RelayError.Upstream("The computer did not respond in time"))
+            return
+        }
+        val retired = retiredLinks.firstOrNull { it.calls[id]?.head != null } ?: return
+        Log.relay.error("retired request $id timed out waiting for the Mac")
+        val rc = retired.calls.remove(id) ?: return
+        val err = RelayError.Upstream("The computer did not respond in time")
+        rc.head?.completeExceptionally(err)
+        rc.body.close(err)
+        if (retired.calls.isEmpty()) {
+            retiredLinks.remove(retired)
+            retired.closeAll(ROUTE_SWITCH_REASON)
+        }
     }
 
     private fun failCall(id: String, error: Throwable) {
         val call = httpCalls.remove(id) ?: return
+        wakeUpload(id)
         call.head?.completeExceptionally(error)
         call.body.close(error)
     }
 
     private fun cancelRequest(id: String) {
-        if (httpCalls.remove(id) == null) return
-        runCatching { sendEncodedLocked(JsonValue.of("t" to "hcancel", "id" to id).encoded()) }
+        if (httpCalls.remove(id) != null) {
+            wakeUpload(id)
+            runCatching { sendEncodedLocked(JsonValue.of("t" to "hcancel", "id" to id).encoded()) }
+            return
+        }
+        val retired = retiredLinks.firstOrNull { it.calls.remove(id) != null } ?: return
+        runCatching { retired.ws.sendBinary(retired.send.seal(JsonValue.of("t" to "hcancel", "id" to id).encoded())) }
+        if (retired.calls.isEmpty()) {
+            retiredLinks.remove(retired)
+            retired.closeAll(ROUTE_SWITCH_REASON)
+        }
     }
 
     // MARK: WebSocket
