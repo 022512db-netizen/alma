@@ -22232,3 +22232,24 @@ handed the bot to Go's brain, so an enabled WeChat woke Node at boot
 Kill switch: ALMA_NODE_WX_BOT=1 (the lifecycle back in Node, the transport
 Go's); ALMA_NODE_WEIXIN=1 and the channel switches keep everything in Node
 as before.
+
+## G46: /ws/plugins while Node is idle
+
+The native desktop probes GET /api/plugins/ui-host at launch (Go answers it
+while no plugin is enabled, G22) and then keeps /ws/plugins open. That
+socket was Node's alone, so the proxy started Node for it on every launch,
+plugins or none: the "no Node without a plugin" rule broke one second after
+the window opened.
+
+While Node is idle there is no plugin host and nothing activated, so Go
+takes the socket (`g46_pluginsws.go`, ahead of the G23 unknown-socket rule)
+and says what a fresh host says on connect (attachPluginUIHostSocket):
+`plugin_ui_hello {version: 2}`, then the hello providers' frames, of which
+only the status bar has one (`plugin_statusbar_update {items: []}`). What
+the client sends (a respond, a cancel) settles nothing, as
+respondPluginUI with no such request. Once Node is ready Go closes the
+socket with 1012; the client reconnects (api.Socket, 1 s) and reaches
+Node's host, which then holds the activated plugins' status bar and
+requests. A revoked device is Node's (close 4403), as before.
+
+Kill switch ALMA_NODE_GEN_LAZY_PLUGINSWS=1.

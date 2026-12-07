@@ -2811,6 +2811,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			rt.Handler.ServeHTTP(w, r)
 			return
 		}
+		if s.pluginsSocketIdle(w, r) { // G46: the plugin UI host while Node is idle
+			return
+		}
 		if s.nodeUnknownSocket(w, r) { // G23: no Node handler takes it
 			return
 		}
