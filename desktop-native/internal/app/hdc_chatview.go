@@ -292,7 +292,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	switch {
 	case restart != nil && restart.Phase != hdcRestartDone:
 		bar = "restart"
-	case pane.AgentStatus == "blocked" || ps.screenAsk:
+	case pane.AgentStatus == "blocked" && !ps.boxShows || ps.screenAsk:
 		bar = "prompt"
 	case showsWorking || len(subagents) > 0:
 		bar = "working"

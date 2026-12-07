@@ -17,12 +17,37 @@ import (
 func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 	pane := sel.Pane
 	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
+	b, id := sel.Backend, pane.ID
+	if pane.Agent == "agy" && pane.AgentStatus == "blocked" {
+		// Blocked while its input box is up: an Alma on another computer
+		// from before the agy fix judged it (herdr.InputBoxShows).
+		ps.screenAsk = false
+		ps.effect("screen-ask", dep, func(ctx context.Context) {
+			for ctx.Err() == nil {
+				box := false
+				if screen, err := b.Screen(ctx, id, false); err == nil {
+					box = herdr.InputBoxShows(screen)
+				} else if ctx.Err() != nil {
+					return
+				}
+				a.update(func() {
+					if ctx.Err() == nil && ps.boxShows != box {
+						ps.boxShows = box
+					}
+				})
+				if !hdcSleep(ctx, 1500*time.Millisecond) {
+					return
+				}
+			}
+		})
+		return
+	}
+	ps.boxShows = false
 	if pane.Agent == "" || pane.AgentStatus == "blocked" {
 		ps.screenAsk = false
 		ps.effect("screen-ask", dep, func(context.Context) {})
 		return
 	}
-	b, id := sel.Backend, pane.ID
 	ps.effect("screen-ask", dep, func(ctx context.Context) {
 		for ctx.Err() == nil {
 			ask := false

@@ -170,6 +170,9 @@ type hdcPaneSt struct {
 	// screenAsk: a question on the pane's screen the agent doesn't report
 	// itself blocked on (hdc_screenask.go).
 	screenAsk bool
+	// boxShows: an agy said blocked shows its input box, so nothing waits
+	// on the person (hdc_screenask.go).
+	boxShows bool
 	// focusComposer: PromptBanner's onChat; the composer takes focus.
 	focusComposer bool
 	// newUntil, newShown: a pane Alma just made (n3b_screen.go) opens on

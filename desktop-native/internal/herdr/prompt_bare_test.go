@@ -163,6 +163,28 @@ func TestParsePromptAgyWorkingSentMessage(t *testing.T) {
 	}
 }
 
+// agy at work shows its input box, which no dialog leaves up; its pickers
+// take the box's place.
+func TestInputBoxShowsAgy(t *testing.T) {
+	rule := strings.Repeat("─", 60)
+	working := strings.Join([]string{"> 测试12345， 忽略这条消息", "", "⣿ Working...", rule, ">", rule, "esc to cancel     auto · Gemini 4 Neon · high"}, "\n")
+	if !InputBoxShows(working) {
+		t.Fatal("agy at work: input box not seen")
+	}
+	if !InputBoxShows(strings.Join([]string{"⣿ Working...", rule, "> ", rule + " esc to cancel"}, "\n")) {
+		t.Fatal("agy at work, keys on the box's edge: input box not seen")
+	}
+	if InputBoxShows(agyModelScreen) {
+		t.Fatal("agy's /model picker read as its input box")
+	}
+	if InputBoxShows(" Allow this?\n → Yes\n   No\n\n enter select · esc cancel") {
+		t.Fatal("a dialog read as an input box")
+	}
+	if InputBoxShows(strings.Join([]string{rule, ">", rule}, "\n")) {
+		t.Fatal("no keys under it: nothing to tell")
+	}
+}
+
 // A numbered question whose keys offer Esc can be dismissed from the banner.
 func TestParsePromptNumberedCancel(t *testing.T) {
 	p := ParsePrompt(" Which one?\n\n ❯ 1. Red\n   2. Blue\n\n Enter to select · Esc to cancel\n")

@@ -42,6 +42,17 @@ func ScreenDialog(screen string) bool {
 	return h >= 0 && !underInputBox(lines, h)
 }
 
+// InputBoxShows: the screen ends in the agent's input box, its keys under
+// it ("esc to cancel" while agy works), so no dialog is up: one takes the
+// input box's place. An Alma on another computer that predates the agy fix
+// still calls agy at work blocked, and the banner came up with nothing to
+// answer (X: @Orz_C).
+func InputBoxShows(screen string) bool {
+	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
+	h := hintRow(lines)
+	return h >= 0 && underInputBox(lines, h)
+}
+
 // isRule: a line of a box's horizontal edge, nothing else.
 func isRule(t string) bool {
 	return utf8.RuneCountInString(t) >= 3 && allIn(t, "─━═")
