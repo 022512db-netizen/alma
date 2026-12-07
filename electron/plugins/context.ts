@@ -8,6 +8,7 @@ import type { ToolResultSafetyMode } from '../tools/toolResultCleaner';
 import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 import { statusBarManager } from './statusBarManager';
+import { createFileStorage } from './fileStorage';
 import { providerRegistry } from './providerRegistry';
 import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
 import { addPluginUIHelloProvider, sendToPluginUIHost, setPluginUIProgressCanceller, setPluginUIResponder, type PluginUIFrame } from './uiHost';
@@ -1040,47 +1041,6 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
         warn: (message, ...args) => console.warn(`[Plugin:${plugin.id}]`, message, ...args),
         error: (message, ...args) => console.error(`[Plugin:${plugin.id}]`, message, ...args),
         debug: (message, ...args) => console.debug(`[Plugin:${plugin.id}]`, message, ...args),
-    };
-
-    // Create file-based storage
-    const createFileStorage = (basePath: string): Storage => {
-        const dataFile = path.join(basePath, 'storage.json');
-        let cache: Record<string, unknown> = {};
-
-        // Load existing data
-        if (fs.existsSync(dataFile)) {
-            try {
-                cache = JSON.parse(fs.readFileSync(dataFile, 'utf-8'));
-            } catch {
-                cache = {};
-            }
-        }
-
-        const save = () => {
-            fs.writeFileSync(dataFile, JSON.stringify(cache, null, 2));
-        };
-
-        return {
-            async get<T>(key: string, defaultValue?: T): Promise<T | undefined> {
-                const value = cache[key];
-                return (value !== undefined ? value : defaultValue) as T;
-            },
-            async set(key: string, value: unknown): Promise<void> {
-                cache[key] = value;
-                save();
-            },
-            async delete(key: string): Promise<void> {
-                delete cache[key];
-                save();
-            },
-            async keys(): Promise<string[]> {
-                return Object.keys(cache);
-            },
-            async clear(): Promise<void> {
-                cache = {};
-                save();
-            },
-        };
     };
 
     // Secret storage encrypted at rest with Electron's safeStorage (Keychain
