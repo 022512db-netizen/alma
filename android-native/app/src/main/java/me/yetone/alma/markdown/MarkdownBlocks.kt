@@ -1027,7 +1027,12 @@ private fun MdTable(table: TableBlock) {
 // MARK: - Code
 
 @Composable
-fun CodeBlockView(source: String, streaming: Boolean = false) {
+fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean = true) {
+    // A finished mermaid fence is drawn as its diagram (MermaidBlock.kt).
+    if (diagram && !streaming && isMermaidFence(source)) {
+        MermaidBlockView(source, remember(source) { parseFence(source) }.second)
+        return
+    }
     var copied by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()

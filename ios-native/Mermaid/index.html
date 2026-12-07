@@ -5,7 +5,7 @@
 <meta name="viewport" id="vp" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
   html, body { margin: 0; padding: 0; background: transparent; -webkit-tap-highlight-color: transparent; }
-  body { font-family: -apple-system, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  body { font-family: -apple-system, system-ui, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
   #out { display: flex; justify-content: center; padding: 12px; box-sizing: border-box; }
   #out svg { display: block; height: auto; }
   body.fit #out svg { max-width: 100% !important; }
@@ -18,7 +18,13 @@
 <div id="out"></div>
 <script>
 (function () {
-  var post = function (m) { try { window.webkit.messageHandlers.mermaid.postMessage(m); } catch (e) {} };
+  // iOS: a WKScriptMessageHandler; Android: a JavascriptInterface taking JSON.
+  var post = function (m) {
+    try {
+      if (window.AlmaMermaid) window.AlmaMermaid.postMessage(JSON.stringify(m));
+      else window.webkit.messageHandlers.mermaid.postMessage(m);
+    } catch (e) {}
+  };
   var cfg = window.__almaMermaid || { code: '', dark: false, full: false };
   document.body.className = cfg.full ? 'full' : 'fit';
   if (cfg.full) {
@@ -29,7 +35,7 @@
     startOnLoad: false,
     securityLevel: 'strict',
     theme: cfg.dark ? 'dark' : 'default',
-    themeVariables: { fontFamily: '-apple-system, system-ui, sans-serif', background: 'transparent' },
+    themeVariables: { fontFamily: '-apple-system, system-ui, Roboto, sans-serif', background: 'transparent' },
     flowchart: { useMaxWidth: !cfg.full, htmlLabels: true },
     sequence: { useMaxWidth: !cfg.full },
   });

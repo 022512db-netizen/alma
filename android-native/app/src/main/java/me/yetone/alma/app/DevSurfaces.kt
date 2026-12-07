@@ -149,6 +149,7 @@ private fun DevMessageSurfaces(screen: String) {
             }
         }
         if (screen == "msgcodeurl") DevCodeUrlChat()
+        if (screen == "msgmermaid") DevMermaidChat()
         if (screen == "msgpreview") {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -179,6 +180,27 @@ private fun DevCodeUrlChat() {
             me.yetone.alma.support.JsonValue.of(
                 "id" to "a1", "kind" to "assistant",
                 "text" to "已启动，在手机上打开：\n\n- `http://10.0.0.111:8788/`\n- `http://my.local:8788/`\n- 或者 `my.local:8788`，本机是 `localhost:3000`\n\n不会变成链接的：`curl http://x`、`~/path/to/file`、`*:8788`、`0.0.0.0:8788`、`app.py:3`。",
+            ),
+        ).mapNotNull { me.yetone.alma.agents.HerdrChatItem.from(it) }
+    }
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        items.forEach { me.yetone.alma.agents.AgentChatItemView(it) }
+    }
+}
+
+/** An answer drawing a mermaid flowchart with CJK labels
+ *  (ALMA_DEV_SCREEN=msgmermaid). iOS's ALMA_DEV_HERDR_MERMAID chat. */
+@Composable
+private fun DevMermaidChat() {
+    val items = remember {
+        listOf(
+            me.yetone.alma.support.JsonValue.of("id" to "u1", "kind" to "user", "text" to "画一下网关和控制面的关系"),
+            me.yetone.alma.support.JsonValue.of(
+                "id" to "a1", "kind" to "assistant",
+                "text" to "架构如下：\n\n```mermaid\nflowchart TB\n  C[下游客户端] --> G[nv-model-gateway<br/>无状态数据面]\n  G --> DC[data-center<br/>控制面]\n  G --> R[(调度 Redis)]\n  DC --> PG[(PostgreSQL)]\n  DC --> R\n  subgraph 日志\n    K[CKafka] --> CLS[CLS 实时检索]\n  end\n  G -.-> K\n```\n\n网关只读投影，控制面唯一写方。",
             ),
         ).mapNotNull { me.yetone.alma.agents.HerdrChatItem.from(it) }
     }
