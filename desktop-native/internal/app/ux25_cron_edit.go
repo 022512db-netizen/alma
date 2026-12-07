@@ -27,6 +27,10 @@ type cronForm struct {
 	clock        string // daily, weekdays: "09:00"
 	at           string // once: "2026-12-04 09:00", local time
 	expr         string // cron: five fields
+	// switchable is a job that has a conversation to post its result in
+	// (a main-session job, or one that was); post says whether it does. Off
+	// runs it on its own: the result stays in its run history (Discord: QC).
+	switchable, post, posted bool
 }
 
 const cronAtLayout = "2006-01-02 15:04"
@@ -48,6 +52,9 @@ func cronNewForm(now time.Time) cronForm {
 func cronFormFor(j api.CronJob, now time.Time) cronForm {
 	f := cronNewForm(now)
 	f.name, f.prompt = j.Name, j.Payload.AgentTurn
+	f.post = j.ExecutionMode == "main"
+	f.posted = f.post
+	f.switchable = f.post || j.Payload.ThreadID != ""
 	if f.prompt == "" && j.Payload.SystemEvent != "" {
 		f.prompt, f.promptKey = j.Payload.SystemEvent, "systemEvent"
 	}
@@ -182,6 +189,12 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 		key = "agentTurn"
 	}
 	delete(b, "executionMode")
+	if f.switchable && f.post != f.posted {
+		b["executionMode"] = "isolated"
+		if f.post {
+			b["executionMode"] = "main"
+		}
+	}
 	b["payload"] = map[string]any{key: strings.TrimSpace(f.prompt)}
 	return b, true
 }
@@ -306,6 +319,15 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 			mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
 				g4Input(c.Key("cron-ed-name"), p, &f.name, cronAutoName(f.prompt))
 			})
+			if f.switchable {
+				label := T("settings.cron.postToThread", "Post the result in the conversation")
+				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
+					g4Text(c, label, textSm, 16.25, 500, p.Foreground).Shrink(1).MinWidth(0)
+					if sSwitch(c.Key("cron-ed-post"), p, label, f.post) && open {
+						f.post = !f.post
+					}
+				})
+			}
 		})
 		g4AlertFooter(c, func() {
 			if g4Btn(c.Key("cron-ed-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {

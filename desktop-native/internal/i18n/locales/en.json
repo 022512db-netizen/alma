@@ -2703,6 +2703,7 @@
             "emptyHint": "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\".",
             "deleteTitle": "Delete this scheduled task?",
             "deleteDesc": "It won't run again. Threads it already wrote stay.",
+            "postToThread": "Post the result in the conversation",
             "move": "Move to another conversation",
             "moveEmpty": "No conversations",
             "moveSearch": "Search conversations",
