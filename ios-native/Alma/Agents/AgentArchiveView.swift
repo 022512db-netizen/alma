@@ -53,7 +53,7 @@ struct HerdrArchivedChat: Identifiable, Equatable {
 
     /// The agents whose sessions open again, and so can be archived.
     static func canArchive(_ agent: String?) -> Bool {
-        ["claude", "codex", "pi", "omp"].contains(agent ?? "")
+        ["claude", "codex", "pi", "omp", "agy"].contains(agent ?? "")
     }
 }
 

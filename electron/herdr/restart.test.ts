@@ -185,3 +185,35 @@ describe('sleepAgent / startSession', () => {
         await expect(sleepAgent(deps, 'p1')).rejects.toMatchObject({ code: 'no_agent_session' });
     });
 });
+
+describe('agy (#901)', () => {
+    it('keeps its flags without the conversation or a first prompt', () => {
+        expect(keptFlags('agy', ['/Users/x/.local/bin/agy', '--model', 'gemini-3-pro', '--add-dir', '/a', '/b', '-r', 'old', '-i', 'hi', '--dangerously-skip-permissions'])).toEqual([
+            '--model',
+            'gemini-3-pro',
+            '--add-dir',
+            '/a',
+            '/b',
+            '--dangerously-skip-permissions',
+        ]);
+        expect(keptFlags('agy', ['antigravity-cli', '--effort', 'high', '--conversation', 'c1', '-c'])).toEqual(['--effort', 'high']);
+        expect(resumeArgs('agy', ['--effort', 'high'], 'c2')).toEqual(['--effort', 'high', '--resume', 'c2']);
+    });
+
+    it("sleeps on the conversation agy's lock names, not herdr's stale one", async () => {
+        const { deps, calls } = fakePane({ agent: 'agy', session: 'stale', argv: ['agy', '--model', 'm'] });
+        deps.sessionOf = (id, agent) => (id === 'p1' && agent === 'agy' ? 'live' : undefined);
+        let seen: unknown;
+        const launch = await sleepAgent(deps, 'p1', l => (seen = l));
+        expect(launch).toEqual({ agent: 'agy', session: 'live', flags: ['--model', 'm'], cwd: '/proj' });
+        expect(seen).toMatchObject({ agent_session: { agent: 'agy', kind: 'id', value: 'live' } });
+        await startSession(deps, 'p1', launch);
+        expect(calls.find(c => c.method === 'agent.start')?.params).toMatchObject({ kind: 'agy', args: ['--model', 'm', '--resume', 'live'] });
+    });
+
+    it('sleeps an agy that herdr knows no session of', async () => {
+        const { deps } = fakePane({ agent: 'agy', session: '', argv: ['agy'] });
+        deps.sessionOf = () => 'c9';
+        expect((await sleepAgent(deps, 'p1')).session).toBe('c9');
+    });
+});

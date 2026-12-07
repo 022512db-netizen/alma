@@ -2013,12 +2013,18 @@ export class HerdrService {
         return claimSweep(path.join(this.sharedDir, 'sweep.json'), { pid: process.pid, primary: !process.env.ALMA_DATA_DIR }, Date.now(), pidAlive);
     }
 
+    /** The conversation a pane's agy holds now, from its lock (see agy-session.ts). */
+    agySessionOf(paneId: string): string | undefined {
+        return this.agy.get(paneId)?.id;
+    }
+
     private directDeps(): RestartDeps {
         return {
             call: (m, p, t) => this.callDirect(m, p, t),
             kill: (pid, signal) => process.kill(pid, signal),
             sleep: ms => new Promise(r => setTimeout(r, ms)),
             log: m => console.log(`[herdr] ${m}`),
+            sessionOf: id => this.agySessionOf(id),
         };
     }
 
@@ -2683,6 +2689,7 @@ export class HerdrService {
             kill: (pid, signal) => process.kill(pid, signal),
             sleep: ms => new Promise(r => setTimeout(r, ms)),
             log,
+            sessionOf: id => this.agySessionOf(id),
         };
         this.restarting.add(paneId);
         let launch: Awaited<ReturnType<typeof sleepAgent>>;
@@ -3597,6 +3604,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     kill: (pid, signal) => process.kill(pid, signal),
                     sleep: ms => new Promise(r => setTimeout(r, ms)),
                     log: m => console.log(`[herdr] ${m}`),
+                    sessionOf: id => svc.agySessionOf(id),
                 },
                 pane,
                 thenPrompt

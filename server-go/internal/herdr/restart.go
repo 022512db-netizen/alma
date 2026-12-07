@@ -56,7 +56,18 @@ var restartFlags = map[string]flagTable{
 		dropBool:  []string{"-c", "--continue", "--no-session", "-p", "--print", "--from-claude", "--from-codex"},
 		dropValue: []string{"--restore", "--goal", "--export", "--alias"},
 	},
+	// agy opens a conversation again with --resume <id> (#901).
+	"agy": {
+		value:     []string{"--agent", "--effort", "--mode", "--model", "--project", "--settings", "--log-file", "--input-format", "--output-format", "--json-schema", "--print-timeout"},
+		variadic:  []string{"--add-dir"},
+		boolean:   []string{"--dangerously-skip-permissions", "--sandbox", "--remote-agent", "--remote-control", "--disable-slash-commands"},
+		dropBool:  []string{"-c", "--continue", "-p", "--print", "--prompt", "--new-project"},
+		dropValue: []string{"--conversation", "-i", "--prompt-interactive"},
+	},
 }
+
+// programNames are the names an agent's program goes by.
+var programNames = map[string][]string{"agy": {"agy", "antigravity", "antigravity-cli"}}
 
 func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
 
@@ -65,8 +76,12 @@ func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
 func keptFlags(agent string, argv []string) []string {
 	t := restartFlags[agent]
 	self := -1
+	names, ok := programNames[agent]
+	if !ok {
+		names = []string{agent}
+	}
 	for i, a := range argv {
-		if a[strings.LastIndexByte(a, '/')+1:] == agent {
+		if slices.Contains(names, a[strings.LastIndexByte(a, '/')+1:]) {
 			self = i
 			break
 		}
@@ -342,7 +357,10 @@ func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
 	if pane.agent != nil && *pane.agent == "omp" {
 		agentPtr = pane.agent
 	}
-	if agentPtr == nil || !isResumable(*agentPtr) {
+	// agy's live conversation is read from its lock by the Node server
+	// (agy-session.ts); herdr's own report of it can be stale, so this port
+	// doesn't restart agy.
+	if agentPtr == nil || !isResumable(*agentPtr) || *agentPtr == "agy" {
 		name := "this agent"
 		if agentPtr != nil {
 			name = *agentPtr

@@ -6,10 +6,11 @@
  */
 import { HerdrRpcError } from './client';
 
-export type ResumableAgent = 'claude' | 'codex' | 'pi' | 'omp';
+export type ResumableAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'agy';
 
+/** agy opens a conversation again with `--resume <id>`, so its chats sleep and archive too (#901). */
 export function isResumable(agent: string | null | undefined): agent is ResumableAgent {
-    return agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'omp';
+    return agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'omp' || agent === 'agy';
 }
 
 interface FlagTable {
@@ -149,7 +150,30 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
         dropBool: ['-c', '--continue', '--no-session', '-p', '--print', '--from-claude', '--from-codex'],
         dropValue: ['--restore', '--goal', '--export', '--alias'],
     },
+    agy: {
+        value: [
+            '--agent',
+            '--effort',
+            '--mode',
+            '--model',
+            '--project',
+            '--settings',
+            '--log-file',
+            '--input-format',
+            '--output-format',
+            '--json-schema',
+            '--print-timeout',
+        ],
+        variadic: ['--add-dir'],
+        bool: ['--dangerously-skip-permissions', '--sandbox', '--remote-agent', '--remote-control', '--disable-slash-commands'],
+        // --new-project would make another project; -i's prompt is in the conversation already.
+        dropBool: ['-c', '--continue', '-p', '--print', '--prompt', '--new-project'],
+        dropValue: ['--conversation', '-i', '--prompt-interactive'],
+    },
 };
+
+/** The names an agent's program goes by (agy's: agy, antigravity, antigravity-cli). */
+const PROGRAM_NAMES: Partial<Record<ResumableAgent, string[]>> = { agy: ['agy', 'antigravity', 'antigravity-cli'] };
 
 /**
  * The flags to start the agent with again, from the command line it was
@@ -159,7 +183,8 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
 export function keptFlags(agent: ResumableAgent, argv: string[]): string[] {
     const t = FLAGS[agent];
     // `node /path/to/pi …` as well as `claude …`: start after the agent itself.
-    const self = argv.findIndex(a => (a.split('/').pop() ?? '') === agent);
+    const names = PROGRAM_NAMES[agent] ?? [agent];
+    const self = argv.findIndex(a => names.includes(a.split('/').pop() ?? ''));
     const words = self >= 0 ? argv.slice(self + 1) : [];
     const out: string[] = [];
     const isFlag = (w: string) => w.startsWith('-') && w !== '-';
@@ -222,6 +247,13 @@ export interface RestartDeps {
     kill(pid: number, signal: NodeJS.Signals): void;
     sleep(ms: number): Promise<void>;
     log?(message: string): void;
+    /** The session a pane's agent holds when herdr's own is missing or stale (agy's, from its lock). */
+    sessionOf?(paneId: string, agent: string | undefined): string | undefined;
+}
+
+/** The session to open again: what the server knows of agy's, else herdr's. */
+function sessionIn(deps: RestartDeps, pane: PaneInfo, agent: string | undefined): string | undefined {
+    return (agent === 'agy' ? deps.sessionOf?.(pane.pane_id, agent) : undefined) ?? pane.agent_session?.value;
 }
 
 export interface RestartResult {
@@ -246,7 +278,7 @@ export async function restartAgent(deps: RestartDeps, paneId: string, thenPrompt
     if (!pane) throw new HerdrRpcError('pane_not_found', 'no such pane');
     // omp's session file goes out as pi's (ompSessionAsPi); omp opens it.
     const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? undefined);
-    const session = pane.agent_session?.value;
+    const session = sessionIn(deps, pane, agent);
     if (!isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
     if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
 
@@ -317,14 +349,14 @@ export async function sleepAgent(
     const pane = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
     if (!pane) throw new HerdrRpcError('pane_not_found', 'no such pane');
     const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? undefined);
-    const session = pane.agent_session?.value;
+    const session = sessionIn(deps, pane, agent);
     if (!pane.agent || !isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be opened again later`);
     if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
     const proc = await processInfo(deps, paneId);
     const group = proc?.foreground_process_group_id;
     const leader = proc?.foreground_processes?.find(p => p.pid === group);
     const launch: PaneLaunch = { agent, session, flags: keptFlags(agent, leader?.argv ?? []), cwd: leader?.cwd || pane.foreground_cwd || null };
-    before?.({ ...launch, agent_session: { ...pane.agent_session, value: session } });
+    before?.({ ...launch, agent_session: { ...(agent === 'agy' ? { agent: 'agy', kind: 'id' } : pane.agent_session), value: session } });
     if (group && group !== proc?.shell_pid) await quit(deps, paneId, group, proc?.shell_pid);
     return launch;
 }

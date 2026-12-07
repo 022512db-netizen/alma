@@ -304,7 +304,7 @@ describe('migrate', () => {
                 { pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', cwd: '/a', agent: 'claude', agent_status: 'working', session: 's1' },
                 { pane_id: 'w1:p2', tab_id: 'w1:t2', workspace_id: 'w1', cwd: '/a', agent: 'codex', agent_status: 'blocked', session: 's2' },
                 { pane_id: 'w1:p3', tab_id: 'w1:t3', workspace_id: 'w1', cwd: '/a', program: true },
-                { pane_id: 'w1:p4', tab_id: 'w1:t4', workspace_id: 'w1', cwd: '/a', agent: 'agy', agent_status: 'idle', session: 'x' },
+                { pane_id: 'w1:p4', tab_id: 'w1:t4', workspace_id: 'w1', cwd: '/a', agent: 'gemini', agent_status: 'idle', session: 'x' },
                 { pane_id: 'w1:p5', tab_id: 'w1:t5', workspace_id: 'w1', cwd: '/a', agent: 'pi', agent_status: 'done', session: '/s.jsonl' },
             ],
         });

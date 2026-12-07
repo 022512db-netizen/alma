@@ -79,7 +79,7 @@ data class HerdrArchive(val chats: List<ArchivedChat>) {
         }
 
         /** The agents whose sessions open again, so their chats can be archived. */
-        val AGENTS = setOf("claude", "codex", "pi", "omp")
+        val AGENTS = setOf("claude", "codex", "pi", "omp", "agy")
 
         /** The pane a tab is archived by: its agent's, when that agent's
          *  session can be opened again. */

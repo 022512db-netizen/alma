@@ -95,13 +95,15 @@ describe('pickSleepable', () => {
                 pane('focused', { focused: true }),
                 pane('shell', { agent: null }),
                 pane('agy', { agent: 'agy', agent_session: { agent: 'agy', value: 'x' } }),
+                pane('gemini', { agent: 'gemini', agent_session: { agent: 'gemini', value: 'x' } }),
                 pane('nosession', { agent_session: null }),
                 pane('asleep', { sleeping: true }),
                 pane('split1', { tab_id: 'ts' }),
                 pane('split2', { tab_id: 'ts' }),
             ],
         };
-        expect(pickSleepable(snap, policy()).map(c => c.pane.pane_id)).toEqual(['older', 'a']);
+        // agy opens its conversation again with --resume (#901); gemini can't.
+        expect(pickSleepable(snap, policy()).map(c => c.pane.pane_id)).toEqual(['older', 'a', 'agy']);
         expect(pickSleepable(snap, policy({ perSweep: 1 })).map(c => c.pane.pane_id)).toEqual(['older']);
     });
 
