@@ -342,7 +342,7 @@ func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []h
 				continue
 			}
 			if msgFileKind(abs) == "image" {
-				a.hdcImage(c, p, ps, abs, 260, ui.Rect{})
+				a.hdcImageCol(c, p, ps, abs, 260)
 				continue
 			}
 			if ps.sel.Remote {

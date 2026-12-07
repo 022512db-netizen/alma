@@ -265,6 +265,18 @@ const hdcImgMaxPx = 2400
 // scrolls in, if any (zero: none): a picture wider than the strip keeps
 // its Annotate pill in the part that shows.
 func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32, vp ui.Rect) {
+	a.hdcImageIn(c, p, ps, src, maxH, vp, false)
+}
+
+// hdcImageCol is hdcImage for a picture stacked in a column (a message,
+// a reply, a sent file): never wider than the column, scaled down whole —
+// a wide screenshot 220 tall would otherwise run out past the chat's left
+// edge.
+func (a *App) hdcImageCol(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32) {
+	a.hdcImageIn(c, p, ps, src, maxH, ui.Rect{}, true)
+}
+
+func (a *App) hdcImageIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32, vp ui.Rect, fit bool) {
 	url := hdcImageURL(ps.sel.Backend, src)
 	if !ps.sel.Remote {
 		url = hdcImageVersioned(url, src, hdcHome())
@@ -283,9 +295,15 @@ func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src strin
 		h = min(maxH, pic.h)
 		w = h * pic.w / pic.h
 	}
-	box.Width(w).Height(h).Cursor(ui.CursorZoomIn)
+	box.Width(w).Cursor(ui.CursorZoomIn)
 	if pic.src != nil {
 		box.AspectRatio(w / h)
+	}
+	if fit && pic.src != nil {
+		// The height follows the capped width through the aspect ratio.
+		box.MaxWidthPercent(100)
+	} else {
+		box.Height(h)
 	}
 	hovered := box.Hovered()
 	box.Children(func() {
@@ -419,7 +437,7 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 	hov := col.Hovered()
 	col.Children(func() {
 		for _, src := range images {
-			a.hdcImage(c, p, ps, src, 220, ui.Rect{})
+			a.hdcImageCol(c, p, ps, src, 220)
 		}
 		if text != "" {
 			md := a.hdcMarkdown(p)
@@ -521,7 +539,7 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 			hdcReplyMD(c, shown, &md.reply, live)
 		}
 		for _, src := range herdr.ImagePathsIn(text) {
-			a.hdcImage(c, p, ps, src, 260, ui.Rect{})
+			a.hdcImageCol(c, p, ps, src, 260)
 		}
 		a.hdcFileCards(c, p, ps, text) // hdc_filecards.go
 		a.hdcXmasStocking(c, ps, id)   // hdc_xmas.go
