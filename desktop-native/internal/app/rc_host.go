@@ -53,6 +53,12 @@ type rcState struct {
 	// rcPendingMax passes), so a first pick never flashes an empty chat.
 	pending   string
 	pendingAt time.Time
+	// stay: the pick came from the Herdr side (rcFollow), so committing
+	// it keeps the window where it is rather than turning to the Alma side.
+	stay bool
+	// aligned: the two remembered picks (this one and Herdr's, kept apart
+	// before one computer served both sides) were made one, once.
+	aligned bool
 
 	// On a remote chat: the host's own sidebar settings (rcHostUIKeys of
 	// its settings.ui), read when its chat connects. Its sidebar reads
@@ -153,12 +159,39 @@ func (a *App) rcHost(id string) *herdr.Host {
 
 // rcSelect shows the computer id's chat on the Alma side (LocalHostID or
 // "" for this one).
-func (a *App) rcSelect(id string) {
+func (a *App) rcSelect(id string) { a.rcPick(id, false) }
+
+// rcFollow is a computer picked on the Herdr side: the window has one
+// computer, so the Alma side turns to it too, without leaving Herdr —
+// the computer and the side are picked apart (X: @Orz_C: picking Alma
+// showed 这台 Mac and Herdr the mac-mini, each side with its own pick).
+func (a *App) rcFollow(id string) {
+	r := a.rcRoot()
+	if r.rc.parent != nil || !r.rc.loaded {
+		return
+	}
+	if id == herdr.LocalHostID {
+		id = ""
+	}
+	if id == r.rc.sel && r.rc.pending == "" {
+		return
+	}
+	if id == "" && r.gd1IsClientOnly() {
+		return // no chat of its own here: Alma keeps the computer it shows
+	}
+	if id != "" && r.rcHost(id) == nil {
+		return
+	}
+	r.rcPick(id, true)
+}
+
+func (a *App) rcPick(id string, stay bool) {
 	r := a.rcRoot()
 	if id == herdr.LocalHostID {
 		id = ""
 	}
 	r.rc.menu = false
+	r.rc.stay = stay
 	if id == "" && r.gd1IsClientOnly() {
 		// Client-only has no chat of its own: this computer's is Run
 		// Alma locally (gd1_launch.go), as the Hosts menu offers.
@@ -206,9 +239,21 @@ func (a *App) rcCommit(id string) {
 	} else {
 		artPrefSet(rcSelectedKey, id)
 	}
-	if r.hdsOn() {
+	// One computer for the window: Herdr shows the one Alma does.
+	hid := id
+	if hid == "" {
+		hid = herdr.LocalHostID
+	}
+	if reg := r.hds.reg; reg != nil && reg.State().Selected != hid {
+		if h, _, _ := hdsRouteOf(r.hds.lastAgents); h != "" && h != hid {
+			r.hds.lastAgents = "" // the other computer's pane
+		}
+		reg.Select(hid)
+	}
+	if r.hdsOn() && !r.rc.stay {
 		r.navigate(r.hdsSidePath(false))
 	}
+	r.rc.stay = false
 	if r.win != nil {
 		r.win.Invalidate()
 	}
@@ -304,6 +349,12 @@ func (a *App) rcSync() {
 			a.rcCommit(id)
 		}
 	}
+	if !a.rc.aligned && a.rc.loaded && a.rc.pending == "" {
+		if st := a.rcHosts(); st.Ready {
+			a.rc.aligned = true
+			a.rcAlign(st)
+		}
+	}
 	if len(a.rc.kids) == 0 && a.rc.sel == "" {
 		return
 	}
@@ -319,6 +370,29 @@ func (a *App) rcSync() {
 	if a.rc.sel != "" && a.rcHost(a.rc.sel) == nil {
 		a.rc.sel = ""
 	}
+}
+
+// rcAlign makes the remembered picks of the two sides one computer: the
+// side on screen keeps its own, the other turns to it.
+func (a *App) rcAlign(st herdr.HostsState) {
+	alma := a.rc.sel
+	if alma == "" {
+		alma = herdr.LocalHostID
+	}
+	if st.Selected == "" || st.Selected == alma {
+		return
+	}
+	if a.hdsOn() {
+		a.rcFollow(st.Selected)
+		return
+	}
+	if alma != herdr.LocalHostID && a.rcHost(alma) == nil {
+		return // gone: rcSync falls back to this computer
+	}
+	if h, _, _ := hdsRouteOf(a.hds.lastAgents); h != "" && h != alma {
+		a.hds.lastAgents = ""
+	}
+	a.hds.reg.Select(alma)
 }
 
 // rcConnect is Connect for a remote chat: only the chat's own sync, the

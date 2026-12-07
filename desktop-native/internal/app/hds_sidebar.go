@@ -301,6 +301,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdsHostMenu(c, p, b, sel)
 		a.hdmManage(c, p, "hds", sel.Hosts.Hosts, func(id string) {
 			s.reg.Select(id)
+			a.rcFollow(id)
 			a.navigate("/agents")
 		})
 		a.hdsRemoteDesktopKey(c, sel)
@@ -657,6 +658,7 @@ func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			if b.Clicked() && s.hostMenu {
 				s.hostMenu = false
 				s.reg.Select(h.ID)
+				a.rcFollow(h.ID)
 				a.navigate("/agents")
 			}
 		}

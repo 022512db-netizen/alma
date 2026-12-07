@@ -59,6 +59,7 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	} else if hosts.Ready && s.followed != routeHost && hostKnown {
 		s.followed = routeHost
 		s.reg.Select(routeHost)
+		a.rcFollow(routeHost)
 		hosts = s.reg.State()
 	}
 

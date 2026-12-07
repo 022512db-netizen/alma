@@ -87,6 +87,7 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 				if reg != nil {
 					reg.Select(h.ID)
 				}
+				a.rcFollow(h.ID)
 				a.navigate("/agents")
 			})
 		}()
