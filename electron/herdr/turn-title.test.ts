@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import type { HerdrChatItem } from './transcript';
-import { cleanTitle, grounded, latestTurn, PaneTurnTitles, TurnTitles } from './turn-title';
+import { askTitle, cleanTitle, grounded, latestTurn, PaneTurnTitles, TurnTitles } from './turn-title';
 
 const user = (id: string, text: string): HerdrChatItem => ({ id, kind: 'user', text });
 const said = (id: string, text: string): HerdrChatItem => ({ id, kind: 'assistant', text });
@@ -19,16 +19,25 @@ describe('latestTurn', () => {
             said('a2', '看一下'),
             said('a3', '已修好'),
         ]);
-        expect(turn).toEqual({ id: 'u2', text: 'User: 修一下通知标题\n\nAgent: 已修好' });
+        expect(turn).toEqual({ id: 'u2', text: 'User: 修一下通知标题\n\nAgent: 已修好', asked: '修一下通知标题' });
     });
 
     it('joins messages sent in a row and keys the turn by the first', () => {
         const turn = latestTurn([said('a0', 'hi'), user('u1', 'fix the build'), user('u2', 'and the tests')]);
-        expect(turn).toEqual({ id: 'u1', text: 'User: fix the build\n\nand the tests' });
+        expect(turn).toEqual({ id: 'u1', text: 'User: fix the build\n\nand the tests', asked: 'fix the build\n\nand the tests' });
     });
 
     it('is null without a user message', () => {
         expect(latestTurn([said('a1', 'hello')])).toBeNull();
+    });
+});
+
+describe('askTitle', () => {
+    it("names a turn after the user's ask when no model does", () => {
+        expect(askTitle('修一下 **通知** 标题\n细节如下')).toBe('修一下 通知 标题');
+        expect(askTitle('/compact\nthen fix the login bug')).toBe('then fix the login bug');
+        expect(askTitle('/compact')).toBeNull();
+        expect(askTitle('a'.repeat(50))).toBe(`${'a'.repeat(40)}…`);
     });
 });
 

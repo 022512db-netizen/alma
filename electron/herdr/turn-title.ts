@@ -32,6 +32,8 @@ export interface LatestTurn {
     /** The user message that began the turn: the cache key. */
     id: string;
     text: string;
+    /** What the user asked in it, as they wrote it. */
+    asked: string;
 }
 
 /** The latest turn in `items`: its user message and the agent's last words after it. */
@@ -57,7 +59,25 @@ export function latestTurn(items: HerdrChatItem[]): LatestTurn | null {
             .find(i => i.kind === 'assistant' && i.text?.trim())
             ?.text?.trim() ?? '';
     const text = [`User: ${clip(asked, USER_CHARS)}`, reply ? `Agent: ${clip(reply, REPLY_CHARS)}` : ''].filter(Boolean).join('\n\n');
-    return { id: items[first].id, text };
+    return { id: items[first].id, text, asked };
+}
+
+const ASK_TITLE_CHARS = 40;
+
+/**
+ * The user's own words as a turn's title, for when no tool model names it
+ * (none set, or it failed): the ask's first line that isn't a bare slash
+ * command, on one line, clipped. A tab shown as "Tab 2" says nothing about
+ * the conversation in it; the ask does.
+ */
+export function askTitle(asked: string): string | null {
+    const line = asked
+        .split('\n')
+        .map(l => l.replace(/[*_`#>]+/g, ' ').replace(/\s+/g, ' ').trim())
+        .find(l => l && !/^\/\S*$/.test(l));
+    if (!line) return null;
+    const chars = [...line];
+    return chars.length > ASK_TITLE_CHARS ? `${chars.slice(0, ASK_TITLE_CHARS).join('').trimEnd()}…` : line;
 }
 
 /** Cleans a model's answer into a one-line title, or null when nothing usable is left. */
@@ -128,7 +148,7 @@ export class TurnTitles {
      * it waits however long the queue is, behind every notification (which
      * waits only `timeoutMs`).
      */
-    async titleOf(session: string, turn: LatestTurn, timeoutMs = this.timeoutMs): Promise<string | null> {
+    async titleOf(session: string, turn: Pick<LatestTurn, 'id' | 'text'>, timeoutMs = this.timeoutMs): Promise<string | null> {
         const urgent = Number.isFinite(timeoutMs);
         const key = `${session}\u0000${turn.id}`;
         const hit = this.cache.get(key);
