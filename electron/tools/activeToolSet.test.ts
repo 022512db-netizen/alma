@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, earlierLoadedTools, expandActiveToolCompanions, mentionsOverflowArchive, turnLoadedTools } from './activeToolSet';
+import { buildInitialActiveTools, ALWAYS_ACTIVE_TOOL_KEYS, earlierLoadedTools, expandActiveToolCompanions, mentionsOverflowArchive, turnLoadedTools, withoutLoadedToolErrors } from './activeToolSet';
 
 // Simulates a large catalog (resolveAllAvailableTools) — the thing that must NEVER
 // reach the wire wholesale (PM-011).
@@ -131,5 +131,28 @@ describe('turnLoadedTools / earlierLoadedTools (the wire set only grows within a
 
     it('unions earlier rows in order, keeps catalog strings only', () => {
         expect(earlierLoadedTools([{ loadedTools: ['Read', 'gone', 3] }, null, { loadedTools: 'Bash' }, { loadedTools: ['plugin_x', 'Read'] }, 'x'], catalog)).toEqual(['Read', 'plugin_x']);
+    });
+});
+
+describe('withoutLoadedToolErrors (Discord: tangcuyu)', () => {
+    const catalog = new Set(['Edit', 'Read', 'ToolSearch']);
+    const unavailable = (name: string) => `Model tried to call unavailable tool '${name}'. Available tools: Bash, Read, ToolSearch.`;
+
+    it('drops the card of a catalog tool that was called before it was loaded, keeps everything else', () => {
+        const text = { type: 'text', text: 'writing it' };
+        const loaded = { type: 'tool-Edit', toolCallId: 'a', state: 'output-error', errorText: unavailable('Edit') };
+        const retried = { type: 'tool-Edit', toolCallId: 'b', state: 'output-available', output: 'ok' };
+        const madeUp = { type: 'tool-Frobnicate', toolCallId: 'c', state: 'output-error', errorText: unavailable('Frobnicate') };
+        const realError = { type: 'tool-Read', toolCallId: 'd', state: 'output-error', errorText: 'ENOENT' };
+        const dynamic = { type: 'dynamic-tool', toolName: 'Read', toolCallId: 'e', state: 'output-error', errorText: unavailable('Read') };
+        const message = { id: 'm', parts: [text, loaded, retried, madeUp, realError, dynamic] };
+        expect(withoutLoadedToolErrors(message, catalog).parts).toEqual([text, retried, madeUp, realError]);
+    });
+
+    it('returns the same object when nothing is dropped, and drops nothing without a catalog', () => {
+        const message = { id: 'm', parts: [{ type: 'tool-Edit', state: 'output-error', errorText: unavailable('Edit') }] };
+        expect(withoutLoadedToolErrors(message, new Set())).toBe(message);
+        const plain = { id: 'm', parts: [{ type: 'text', text: 'hi' }] };
+        expect(withoutLoadedToolErrors(plain, catalog)).toBe(plain);
     });
 });

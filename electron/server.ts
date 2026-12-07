@@ -715,6 +715,7 @@ import {
     deferredToolsCalled,
     turnLoadedTools,
     expandActiveToolCompanions,
+    hideLoadedToolErrors,
     mentionsOverflowArchive,
     noteDeferredToolsLoaded,
 } from './tools/activeToolSet';
@@ -30798,30 +30799,35 @@ ${memoryList}`;
                           }
                       },
                   })
-                : readUIMessageStream({
-                      // Resume the persisted bubble on same-message continuations (see
-                      // sameBubbleContinuation); undefined = fresh message.
-                      message: sameBubbleContinuation,
-                      stream: repairUIMessageChunks(
-                          toUIMessageStream({
-                              stream: result.stream,
-                              tools: selectedTools,
-                              // The SDK's default onError masks every tool/stream error as
-                              // "An error occurred." (a leak guard for hosted apps). Alma is a
-                              // local app — the "client" IS the user, and the mask just makes
-                              // failures undiagnosable. Surface the real message.
-                              onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
-                          })
-                      ),
-                      terminateOnError: false,
-                      onError: streamError => {
-                          console.error('UI message stream error:', streamError);
-                          emitSSEDebug(`STREAM_ERROR: ${streamError instanceof Error ? streamError.message : String(streamError)}`, 'delta');
-                          if (!turn.capturedStreamError) {
-                              turn.capturedStreamError = streamError;
-                          }
-                      },
-                  });
+                : hideLoadedToolErrors(
+                      readUIMessageStream({
+                          // Resume the persisted bubble on same-message continuations (see
+                          // sameBubbleContinuation); undefined = fresh message.
+                          message: sameBubbleContinuation,
+                          stream: repairUIMessageChunks(
+                              toUIMessageStream({
+                                  stream: result.stream,
+                                  tools: selectedTools,
+                                  // The SDK's default onError masks every tool/stream error as
+                                  // "An error occurred." (a leak guard for hosted apps). Alma is a
+                                  // local app — the "client" IS the user, and the mask just makes
+                                  // failures undiagnosable. Surface the real message.
+                                  onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
+                              })
+                          ),
+                          terminateOnError: false,
+                          onError: streamError => {
+                              console.error('UI message stream error:', streamError);
+                              emitSSEDebug(`STREAM_ERROR: ${streamError instanceof Error ? streamError.message : String(streamError)}`, 'delta');
+                              if (!turn.capturedStreamError) {
+                                  turn.capturedStreamError = streamError;
+                              }
+                          },
+                      }),
+                      // A by-name call to a tool this turn left out is loaded and retried
+                      // (prepareStep above): its unavailable-tool card is not a failure.
+                      () => (initialActiveTools && selectedTools ? new Set(Object.keys(selectedTools)) : new Set<string>())
+                  );
             // One-shot: every other path that re-enters the loop starts a new bubble.
             sameBubbleContinuation = undefined;
 

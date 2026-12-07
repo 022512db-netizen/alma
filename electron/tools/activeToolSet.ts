@@ -173,3 +173,33 @@ export function earlierLoadedTools(metadatas: Iterable<unknown>, catalog: Readon
     }
     return Array.from(out);
 }
+
+const UNAVAILABLE_TOOL_ERROR = /^Model tried to call unavailable tool '([^']+)'/;
+
+/**
+ * That direct call's card: the SDK settles it as an error ("Model tried to call
+ * unavailable tool 'Edit'. Available tools: …") before the step above loads the
+ * tool and the model calls it again, so the chat showed a red error for a call
+ * that went through on the retry (Discord: tangcuyu). A catalog tool's
+ * unavailable-tool card is dropped; one the catalog lacks (a made-up name)
+ * stays, since nothing loads it.
+ */
+export function withoutLoadedToolErrors<M extends { parts?: unknown[] }>(message: M, catalog: ReadonlySet<string>): M {
+    if (!Array.isArray(message.parts)) return message;
+    const parts = message.parts.filter(part => {
+        const p = part as { type?: unknown; toolName?: unknown; state?: unknown; errorText?: unknown };
+        if (p.state !== 'output-error' || typeof p.errorText !== 'string') return true;
+        const name = UNAVAILABLE_TOOL_ERROR.exec(p.errorText)?.[1];
+        if (!name || !catalog.has(name)) return true;
+        const partTool = p.type === 'dynamic-tool' ? p.toolName : typeof p.type === 'string' && p.type.startsWith('tool-') ? p.type.slice(5) : undefined;
+        return partTool !== name;
+    });
+    return parts.length === message.parts.length ? message : { ...message, parts };
+}
+
+export async function* hideLoadedToolErrors<M extends { parts?: unknown[] }>(
+    messages: AsyncIterable<M>,
+    catalog: () => ReadonlySet<string>
+): AsyncGenerator<M> {
+    for await (const message of messages) yield withoutLoadedToolErrors(message, catalog());
+}
