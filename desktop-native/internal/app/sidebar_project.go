@@ -114,7 +114,71 @@ type sbProjState struct {
 	statusLast  []sbStatusRow // and its rows, kept while it glides shut
 }
 
+// sbParseISOFast parses the common UTC ISO-8601 / SQLite timestamps
+// ("2026-12-07T10:06:28.853Z", "2026-12-07T10:06:28Z", "2026-12-07 10:06:28")
+// without time.Parse layout interpretation or allocation.
+func sbParseISOFast(s string) (time.Time, bool) {
+	n := len(s)
+	if n < 19 || s[4] != '-' || s[7] != '-' || s[13] != ':' || s[16] != ':' {
+		return time.Time{}, false
+	}
+	sep := s[10]
+	if sep != 'T' && sep != ' ' {
+		return time.Time{}, false
+	}
+	d2 := func(i int) (int, bool) {
+		a, b := s[i]-'0', s[i+1]-'0'
+		if a > 9 || b > 9 {
+			return 0, false
+		}
+		return int(a)*10 + int(b), true
+	}
+	yHi, ok1 := d2(0)
+	yLo, ok2 := d2(2)
+	mon, ok3 := d2(5)
+	day, ok4 := d2(8)
+	hr, ok5 := d2(11)
+	mn, ok6 := d2(14)
+	sc, ok7 := d2(17)
+	if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7) ||
+		mon < 1 || mon > 12 || day < 1 || day > 31 || hr > 23 || mn > 59 || sc > 59 {
+		return time.Time{}, false
+	}
+	var ns int
+	if sep == ' ' {
+		if n != 19 {
+			return time.Time{}, false
+		}
+	} else {
+		if n == 20 && s[19] == 'Z' {
+			// exact second UTC
+		} else if n >= 22 && n <= 30 && s[19] == '.' && s[n-1] == 'Z' {
+			mult := 100_000_000
+			for i := 20; i < n-1; i++ {
+				c := s[i] - '0'
+				if c > 9 {
+					return time.Time{}, false
+				}
+				ns += int(c) * mult
+				mult /= 10
+			}
+		} else {
+			return time.Time{}, false
+		}
+	}
+	yr := yHi*100 + yLo
+	t := time.Date(yr, time.Month(mon), day, hr, mn, sc, ns, time.UTC)
+	// Reject invalid calendar dates like 2026-02-30 that time.Date normalizes.
+	if int(t.Month()) != mon || t.Day() != day {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
 func sbParseTime(s string) time.Time {
+	if t, ok := sbParseISOFast(s); ok {
+		return t
+	}
 	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
 		return t
 	}

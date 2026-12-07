@@ -84,8 +84,10 @@ import kotlin.math.roundToInt
 /** A message the reader sent, as the rail's card shows it: on one line. */
 data class TurnRailMark(val id: String, val text: String) {
     companion object {
+        private val whitespaceRe = Regex("\\s+")
+
         fun of(id: String, text: String): TurnRailMark {
-            val line = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            val line = text.split(whitespaceRe).filter { it.isNotEmpty() }.joinToString(" ")
             return TurnRailMark(id, if (line.isEmpty()) L10n.tr("Attachment") else line.take(400))
         }
 

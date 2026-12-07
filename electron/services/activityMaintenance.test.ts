@@ -324,3 +324,108 @@ describe('ActivityAnalyzer failed-session retry (#620)', () => {
         expect(delegate).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('Wave-5 activity store, rotator & embedder cache', () => {
+    it('prunes orphan activity_ocr_frames + FTS rows and stale turn_contexts while honoring ALMA_NO_TURN_CONTEXT_PRUNE', async () => {
+        const db = new DatabaseSync(':memory:');
+        db.exec(`
+            CREATE TABLE activity_events (id TEXT PRIMARY KEY, session_id TEXT, timestamp INTEGER, kind TEXT);
+            CREATE TABLE activity_sessions (id TEXT PRIMARY KEY, started_at INTEGER, ended_at INTEGER, duration_ms INTEGER, trigger_kind TEXT DEFAULT 'idle', app_names TEXT DEFAULT '[]', event_count INTEGER DEFAULT 0, snapshot_count INTEGER DEFAULT 0, total_bytes INTEGER DEFAULT 0, analysis_status TEXT DEFAULT 'pending', storage_tier TEXT DEFAULT 'hot', created_at INTEGER DEFAULT 1, updated_at INTEGER DEFAULT 1);
+            CREATE INDEX idx_activity_sessions_id_lower ON activity_sessions(LOWER(id));
+            CREATE TABLE activity_snapshots (id TEXT PRIMARY KEY);
+            CREATE TABLE activity_ocr_frames (id TEXT PRIMARY KEY, snapshot_id TEXT, session_id TEXT, text TEXT, char_count INTEGER DEFAULT 0, token_count INTEGER DEFAULT 0, embedding BLOB, embedding_model TEXT, embedding_dim INTEGER, created_at INTEGER);
+            CREATE VIRTUAL TABLE activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram');
+            CREATE TABLE fts_metadata (key TEXT PRIMARY KEY, value TEXT);
+            INSERT INTO fts_metadata VALUES ('ocr_fts_trigram', '1');
+            CREATE TABLE chat_threads (id TEXT PRIMARY KEY, updated_at TEXT);
+            CREATE TABLE turn_contexts (message_id TEXT PRIMARY KEY, thread_id TEXT, memory TEXT, dynamic TEXT, created_at TEXT);
+        `);
+        db.exec(`
+            INSERT INTO activity_sessions (id, started_at) VALUES ('sess_abc123def', 1);
+            INSERT INTO activity_snapshots VALUES ('snap-live');
+            INSERT INTO activity_ocr_frames (id, snapshot_id, session_id, text, created_at) VALUES
+                ('f-live', 'snap-live', 'sess_abc123def', 'live frame', 1),
+                ('f-orphan', 'snap-gone', 'sess_abc123def', 'orphan frame', 1);
+            INSERT INTO activity_ocr_fts (frame_id, text) VALUES ('f-live', 'live frame'), ('f-orphan', 'orphan frame');
+            INSERT INTO chat_threads VALUES ('t-fresh', '2026-12-01T00:00:00.000Z'), ('t-stale', '2026-11-01T00:00:00.000Z');
+            INSERT INTO turn_contexts VALUES
+                ('m-fresh', 't-fresh', 'mem', 'dyn', '2026-12-01T00:00:00.000Z'),
+                ('m-stale', 't-stale', 'mem', 'dyn', '2026-11-01T00:00:00.000Z'),
+                ('m-orphan', 't-gone', 'mem', 'dyn', '2026-12-06T00:00:00.000Z');
+        `);
+        const store = new ActivityStore(db as any);
+        expect(store.getSession('SESS_ABC1')?.id).toBe('sess_abc123def');
+        expect(store.getSession('sess_ab_1')?.id).toBe('sess_abc123def');
+
+        const rotator = new ActivityRotator(store, { ...DEFAULT_ROTATOR_CONFIG, autoVacuumMigrateMinFreeBytes: 1e12 }, undefined, () => true);
+        const now = Date.parse('2026-12-07T12:00:00.000Z');
+        process.env.ALMA_NO_TURN_CONTEXT_PRUNE = '1';
+        try {
+            const r1 = await rotator.maintainEvents(now);
+            expect(r1.ocrFramesPruned).toBe(1);
+            expect(r1.ocrFtsPruned).toBe(1);
+            expect(r1.turnContextsPruned).toBe(0);
+        } finally {
+            delete process.env.ALMA_NO_TURN_CONTEXT_PRUNE;
+        }
+        const r2 = await rotator.maintainEvents(now);
+        expect(r2.turnContextsPruned).toBe(2);
+        expect((db.prepare('SELECT COUNT(*) AS c FROM turn_contexts').get() as any).c).toBe(1);
+        db.close();
+    });
+
+    it('ActivityEmbedder normalized cache reuses matrix, filters sinceMs, invalidates on update, and matches uncached results', async () => {
+        const { ActivityEmbedder } = await import('./activityEmbedder');
+        const db = new DatabaseSync(':memory:');
+        db.exec(`
+            CREATE TABLE activity_ocr_frames (id TEXT PRIMARY KEY, snapshot_id TEXT, session_id TEXT, text TEXT, char_count INTEGER DEFAULT 0, token_count INTEGER DEFAULT 0, embedding BLOB, embedding_model TEXT, embedding_dim INTEGER, created_at INTEGER);
+        `);
+        const store = new ActivityStore(db as any);
+        const insert = db.prepare('INSERT INTO activity_ocr_frames (id, snapshot_id, session_id, text, created_at) VALUES (?, ?, ?, ?, ?)');
+        insert.run('f1', 'p1', 's1', 'kubernetes rollout', 100);
+        insert.run('f2', 'p2', 's1', 'sqlite fts5 index', 200);
+        insert.run('f3', 'p3', 's1', 'zzzz unrelated', 300);
+
+        const prevFake = process.env.ALMA_TEST_LOCAL_EMBEDDING;
+        process.env.ALMA_TEST_LOCAL_EMBEDDING = 'fake';
+        try {
+            const embedder = new ActivityEmbedder(store);
+            await embedder.runOnce();
+            const listSpy = vi.spyOn(store, 'listOcrEmbeddingsForSearch');
+
+            const first = await embedder.search('kubernetes', 2);
+            const second = await embedder.search('kubernetes', 2);
+            expect(listSpy).toHaveBeenCalledTimes(1); // second search reused flat cache
+            expect(first.map(r => r.frame.id)).toEqual(second.map(r => r.frame.id));
+
+            // sinceMs filters strictly to created_at >= 200 without rebuilding cache
+            const recent = await embedder.search('kubernetes', 5, 200);
+            expect(listSpy).toHaveBeenCalledTimes(1);
+            expect(recent.every(r => r.frame.createdAt >= 200)).toBe(true);
+
+            // In-place embedding update bumps revision and invalidates cache
+            const boost = new Float32Array(16).fill(0);
+            for (const ch of 'kubernetes') boost[ch.charCodeAt(0) % 16] += 1;
+            store.updateOcrEmbedding('f3', boost, 'multilingual-e5-small');
+            const afterUpdate = await embedder.search('kubernetes', 1);
+            expect(listSpy).toHaveBeenCalledTimes(2);
+            expect(afterUpdate[0].frame.id).toBe('f3');
+
+            // Uncached fallback matches cached top-K ranking & scores
+            process.env.ALMA_NO_OCR_EMBED_CACHE = '1';
+            const uncached = await embedder.search('kubernetes', 3);
+            delete process.env.ALMA_NO_OCR_EMBED_CACHE;
+            const cached = await embedder.search('kubernetes', 3);
+            expect(cached.map(r => r.frame.id)).toEqual(uncached.map(r => r.frame.id));
+            for (let i = 0; i < cached.length; i++) {
+                expect(cached[i].score).toBeCloseTo(uncached[i].score, 5);
+            }
+            embedder.stop();
+        } finally {
+            delete process.env.ALMA_NO_OCR_EMBED_CACHE;
+            if (prevFake === undefined) delete process.env.ALMA_TEST_LOCAL_EMBEDDING;
+            else process.env.ALMA_TEST_LOCAL_EMBEDDING = prevFake;
+            db.close();
+        }
+    });
+});

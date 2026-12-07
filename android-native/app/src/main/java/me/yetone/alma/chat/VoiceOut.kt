@@ -66,33 +66,41 @@ import java.util.UUID
 // MARK: - Text
 
 object SpeechText {
+    private val fenceRe = Regex("""```[\s\S]*?(```|$)""")
+    private val imageRe = Regex("""!\[[^\]]*\]\([^)]*\)""")
+    private val linkRe = Regex("""@?\[([^\]]*)\]\([^)]*\)""")
+    private val urlRe = Regex("""https?://[^\s)）]+""")
+    private val htmlTagRe = Regex("""</?[A-Za-z][^>\n]*>""")
+    private val inlineCodeRe = Regex("""`([^`\n]*)`""")
+    private val tableRuleRe = Regex("""^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$""")
+    private val hrRe = Regex("""^\s*([-*_]\s*){3,}$""")
+    private val headingRe = Regex("""^\s{0,3}#{1,6}\s+""")
+    private val quoteRe = Regex("""^\s*>\s?""")
+    private val bulletRe = Regex("""^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?""")
+    private val emphRe = Regex("""(\*\*|__|~~|\*)""")
+    private val horizSpaceRe = Regex("""[ \t]+""")
+
     /** Markdown as a voice says it: no code, no URLs, no markup. */
     fun spoken(markdown: String): String {
         var s = markdown
-        fun sub(pattern: String, template: String) { s = Regex(pattern).replace(s, template) }
-        sub("""```[\s\S]*?(```|$)""", "\n")
-        sub("""!\[[^\]]*\]\([^)]*\)""", "")
-        sub("""@?\[([^\]]*)\]\([^)]*\)""", "$1")
-        sub("""https?://[^\s)）]+""", "")
-        sub("""</?[A-Za-z][^>\n]*>""", "")
-        sub("""`([^`\n]*)`""", "$1")
-        val tableRule = Regex("""^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$""")
-        val hr = Regex("""^\s*([-*_]\s*){3,}$""")
-        val heading = Regex("""^\s{0,3}#{1,6}\s+""")
-        val quote = Regex("""^\s*>\s?""")
-        val bullet = Regex("""^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?""")
+        if ("```" in s) s = fenceRe.replace(s, "\n")
+        if ("![" in s) s = imageRe.replace(s, "")
+        if ('[' in s) s = linkRe.replace(s, "$1")
+        if ("http" in s) s = urlRe.replace(s, "")
+        if ('<' in s) s = htmlTagRe.replace(s, "")
+        if ('`' in s) s = inlineCodeRe.replace(s, "$1")
         val lines = mutableListOf<String>()
         for (raw in s.split("\n")) {
             // Table rules and horizontal rules say nothing.
-            if (tableRule.containsMatchIn(raw) || hr.containsMatchIn(raw)) continue
-            var line = heading.replace(raw, "")
-            line = quote.replace(line, "")
-            line = bullet.replace(line, "")
-            lines.add(line.replace("|", " "))
+            if (tableRuleRe.containsMatchIn(raw) || hrRe.containsMatchIn(raw)) continue
+            var line = if ('#' in raw) headingRe.replace(raw, "") else raw
+            if ('>' in line) line = quoteRe.replace(line, "")
+            line = bulletRe.replace(line, "")
+            lines.add(if ('|' in line) line.replace("|", " ") else line)
         }
         s = lines.joinToString("\n")
-        sub("""(\*\*|__|~~|\*)""", "")
-        sub("""[ \t]+""", " ")
+        s = emphRe.replace(s, "")
+        s = horizSpaceRe.replace(s, " ")
         return s.trim()
     }
 

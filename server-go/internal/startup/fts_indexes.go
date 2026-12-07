@@ -20,6 +20,8 @@ type FtsMapResult struct {
 
 // RunDeferredFTSIndexes ensures post-first-paint performance indexes exist in
 // pure-Go mode (G24+ where the Node child may never start):
+//   - idx_activity_snapshots_tier_time (tier demotion ordering without temp B-tree)
+//   - idx_activity_sessions_id_lower (case-insensitive prefix lookup B-tree seek)
 //   - idx_activity_ocr_frames_embedded_time (partial index for semantic OCR)
 //   - messages_fts_map + dead FTS5 orphan reaping (N10, ~3,000x-10,000x deletes)
 //   - activity_ocr_fts trigram FTS5 (N12, ~260x-2,600x OCR substring search)
@@ -30,6 +32,26 @@ type FtsMapResult struct {
 // startup contract fixtures remain untouched.
 func RunDeferredFTSIndexes(ctx context.Context, db *sql.DB) {
 	if db == nil || ctx.Err() != nil {
+		return
+	}
+	if tableExists(ctx, db, "activity_snapshots") {
+		if _, err := db.ExecContext(ctx,
+			`CREATE INDEX IF NOT EXISTS idx_activity_snapshots_tier_time ON activity_snapshots(storage_tier, timestamp)`,
+		); err != nil && ctx.Err() == nil {
+			log.Printf("[alma-server] deferred activity_snapshots index failed: %v", err)
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if tableExists(ctx, db, "activity_sessions") {
+		if _, err := db.ExecContext(ctx,
+			`CREATE INDEX IF NOT EXISTS idx_activity_sessions_id_lower ON activity_sessions(LOWER(id))`,
+		); err != nil && ctx.Err() == nil {
+			log.Printf("[alma-server] deferred activity_sessions id_lower index failed: %v", err)
+		}
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	if tableExists(ctx, db, "activity_ocr_frames") {

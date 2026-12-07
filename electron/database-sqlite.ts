@@ -5691,6 +5691,16 @@ export class DatabaseService {
     }
 
     /**
+     * Serves ActivityStore.getSession short-prefix lookups with an ASCII
+     * case-insensitive B-tree range seek instead of scanning activity_sessions.
+     * Created after first paint so schema golden snapshots stay untouched.
+     */
+    ensureActivitySessionIdLowerIndex(): void {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_activity_sessions_id_lower ON activity_sessions(LOWER(id))');
+    }
+
+    /**
      * Deferred persistent `messages_fts_map(message_id, thread_id, fts_rowid)` table
      * + one-time orphan cleanup. Created after first paint so startup is never
      * blocked and `server-go/internal/schema` golden snapshots stay byte-identical.

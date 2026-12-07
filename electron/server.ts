@@ -34560,6 +34560,7 @@ ${memoryList}`;
                         'activitySnapshotIndex',
                         () => {
                             databaseService.ensureActivitySnapshotTierTimeIndex();
+                            databaseService.ensureActivitySessionIdLowerIndex();
                             databaseService.ensureActivityOcrEmbeddedTimeIndex();
                             try {
                                 const res = databaseService.ensureMessagesFtsMap();

@@ -39,6 +39,7 @@ type rotatorConfig struct {
 	inputEventRetention                        int64
 	eventPruneBatch, maxEventPrunePerPass      int
 	ocrFtsPruneBatch, maxOcrFtsPrunePerPass    int
+	turnContextRetention                       int64
 	vacuumPagesPerSlice, maxVacuumSlices       int
 	autoVacuumMigrateMinFreeBytes              int64
 }
@@ -47,6 +48,7 @@ const (
 	day                          = 24 * 60 * 60 * 1000
 	defaultOcrFtsPruneBatch      = 500
 	defaultMaxOcrFtsPrunePerPass = 5000
+	defaultTurnContextRetention  = 14 * day
 )
 
 // defaultRotatorConfig is DEFAULT_ROTATOR_CONFIG with maxTotalBytes.
@@ -65,6 +67,7 @@ func defaultRotatorConfig(maxTotal float64) rotatorConfig {
 		maxEventPrunePerPass:          200_000,
 		ocrFtsPruneBatch:              defaultOcrFtsPruneBatch,
 		maxOcrFtsPrunePerPass:         defaultMaxOcrFtsPrunePerPass,
+		turnContextRetention:          defaultTurnContextRetention,
 		vacuumPagesPerSlice:           1024,
 		maxVacuumSlices:               256,
 		autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
@@ -418,7 +421,15 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 			break
 		}
 	}
+	ocrFramesPruned, err := r.pruneOrphanOcrFrames(db)
+	if err != nil {
+		return err
+	}
 	ocrPruned, err := r.pruneOcrFtsOrphans(db)
+	if err != nil {
+		return err
+	}
+	turnCtxPruned, err := r.pruneStaleTurnContexts(db, at)
 	if err != nil {
 		return err
 	}
@@ -467,10 +478,105 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 			free = nfree
 		}
 	}
-	if pruned != 0 || ocrPruned != 0 || pages != 0 {
-		log.Printf("[ActivityRotator] eventsPruned=%d ocrFtsPruned=%d pagesReclaimed=%d", pruned, ocrPruned, pages)
+	if pruned != 0 || ocrFramesPruned != 0 || ocrPruned != 0 || turnCtxPruned != 0 || pages != 0 {
+		log.Printf("[ActivityRotator] eventsPruned=%d ocrFramesPruned=%d ocrFtsPruned=%d turnContextsPruned=%d pagesReclaimed=%d", pruned, ocrFramesPruned, ocrPruned, turnCtxPruned, pages)
 	}
 	return nil
+}
+
+// pruneOrphanOcrFrames removes legacy activity_ocr_frames rows whose backing
+// activity_snapshots row no longer exists, in bounded batches while idle.
+// Runs before pruneOcrFtsOrphans so removed frames' FTS rows are cleaned in
+// the same pass.
+func (r *rotator) pruneOrphanOcrFrames(db *sql.DB) (int, error) {
+	batchSize := r.cfg.ocrFtsPruneBatch
+	if batchSize <= 0 {
+		batchSize = defaultOcrFtsPruneBatch
+	}
+	maxPrune := r.cfg.maxOcrFtsPrunePerPass
+	if maxPrune <= 0 {
+		maxPrune = defaultMaxOcrFtsPrunePerPass
+	}
+	pruned := 0
+	for pruned < maxPrune {
+		if r.isIdle != nil && !r.isIdle() {
+			break
+		}
+		limit := min(batchSize, maxPrune-pruned)
+		res, err := db.Exec(`DELETE FROM activity_ocr_frames WHERE rowid IN (
+                    SELECT f.rowid FROM activity_ocr_frames f
+                     WHERE f.snapshot_id IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM activity_snapshots s WHERE s.id = f.snapshot_id)
+                     LIMIT ?)`, limit)
+		if err != nil {
+			if strings.Contains(err.Error(), "no such table") {
+				return pruned, nil
+			}
+			return pruned, err
+		}
+		n, _ := res.RowsAffected()
+		pruned += int(n)
+		if int(n) < limit {
+			break
+		}
+	}
+	return pruned, nil
+}
+
+// pruneStaleTurnContexts removes turn_contexts rows belonging to threads
+// inactive longer than turnContextRetention (default 14 days; provider prompt
+// caches expire in minutes to hours) or whose thread no longer exists.
+// Rollback: ALMA_NO_TURN_CONTEXT_PRUNE=1 or ALMA_TURN_CONTEXT_RETENTION_DAYS=0.
+func (r *rotator) pruneStaleTurnContexts(db *sql.DB, at int64) (int, error) {
+	if os.Getenv("ALMA_NO_TURN_CONTEXT_PRUNE") == "1" {
+		return 0, nil
+	}
+	retention := r.cfg.turnContextRetention
+	if raw := strings.TrimSpace(os.Getenv("ALMA_TURN_CONTEXT_RETENTION_DAYS")); raw != "" {
+		if d, err := strconv.Atoi(raw); err == nil {
+			if d <= 0 {
+				return 0, nil
+			}
+			retention = int64(d) * day
+		}
+	}
+	if retention <= 0 {
+		return 0, nil
+	}
+	cutoffISO := time.UnixMilli(at - retention).UTC().Format("2006-01-02T15:04:05.000Z")
+	batchSize := r.cfg.ocrFtsPruneBatch
+	if batchSize <= 0 {
+		batchSize = defaultOcrFtsPruneBatch
+	}
+	maxPrune := r.cfg.maxOcrFtsPrunePerPass
+	if maxPrune <= 0 {
+		maxPrune = defaultMaxOcrFtsPrunePerPass
+	}
+	pruned := 0
+	for pruned < maxPrune {
+		if r.isIdle != nil && !r.isIdle() {
+			break
+		}
+		limit := min(batchSize, maxPrune-pruned)
+		res, err := db.Exec(`DELETE FROM turn_contexts WHERE rowid IN (
+                    SELECT tc.rowid FROM turn_contexts tc
+                     LEFT JOIN chat_threads t ON t.id = tc.thread_id
+                     WHERE t.id IS NULL
+                        OR (length(t.updated_at) >= 19 AND substr(t.updated_at, 5, 1) = '-' AND t.updated_at < ?)
+                     LIMIT ?)`, cutoffISO, limit)
+		if err != nil {
+			if strings.Contains(err.Error(), "no such table") {
+				return pruned, nil
+			}
+			return pruned, err
+		}
+		n, _ := res.RowsAffected()
+		pruned += int(n)
+		if int(n) < limit {
+			break
+		}
+	}
+	return pruned, nil
 }
 
 // pruneOcrFtsOrphans removes activity_ocr_fts rows whose backing

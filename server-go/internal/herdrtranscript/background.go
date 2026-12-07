@@ -19,14 +19,24 @@ type bgCall struct {
 	hasTime bool
 }
 
+type bgInflight struct {
+	done chan struct{}
+	val  *bgCall
+}
+
 // backgroundCalls: the jobs' starting calls by session file and job ID,
-// nil for none (looking one up reads the whole file). This process's own,
-// as Node's is its own.
+// nil for none (looking one up reads the file backward). In-flight scans run
+// outside the mutex with per-key singleflight deduplication so one multi-GB
+// transcript never stalls unrelated panes. This process's own, as Node's is.
 var backgroundCalls = struct {
 	sync.Mutex
-	m     map[string]*bgCall
-	order []string
-}{m: map[string]*bgCall{}}
+	m        map[string]*bgCall
+	order    []string
+	inflight map[string]*bgInflight
+}{
+	m:        map[string]*bgCall{},
+	inflight: map[string]*bgInflight{},
+}
 
 // backgroundJob is what a finished background job ran and printed: the
 // call that started it and the tail of its output file, as a tool the
@@ -92,17 +102,34 @@ func (t *Transcript) backgroundJob(raw string) *Tool {
 func (t *Transcript) backgroundCall(taskID, knownUse string) *bgCall {
 	key := t.Path + "\x00" + taskID
 	backgroundCalls.Lock()
-	defer backgroundCalls.Unlock()
 	if c, ok := backgroundCalls.m[key]; ok {
+		backgroundCalls.Unlock()
 		return c
 	}
+	if call, ok := backgroundCalls.inflight[key]; ok {
+		backgroundCalls.Unlock()
+		<-call.done
+		return call.val
+	}
+	call := &bgInflight{done: make(chan struct{})}
+	backgroundCalls.inflight[key] = call
+	backgroundCalls.Unlock()
+
 	found := t.findBackgroundCall(taskID, knownUse)
+	call.val = found
+
+	backgroundCalls.Lock()
+	delete(backgroundCalls.inflight, key)
+	if _, exists := backgroundCalls.m[key]; !exists {
+		backgroundCalls.order = append(backgroundCalls.order, key)
+	}
 	backgroundCalls.m[key] = found
-	backgroundCalls.order = append(backgroundCalls.order, key)
-	if len(backgroundCalls.order) > 500 {
+	for len(backgroundCalls.order) > 500 {
 		delete(backgroundCalls.m, backgroundCalls.order[0])
 		backgroundCalls.order = backgroundCalls.order[1:]
 	}
+	backgroundCalls.Unlock()
+	close(call.done)
 	return found
 }
 

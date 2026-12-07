@@ -725,8 +725,8 @@ struct PendingPrompt: Equatable, Sendable {
         // Esc dismisses it when the keys under it say so: the banner's ×.
         if let h = hintRow(raw) {
             let keys = raw[h].trimmingCharacters(in: frame)
-            prompt.cancel = keys.replacingOccurrences(of: #"\([^()]*\)"#, with: "", options: .regularExpression)
-                .range(of: #"\besc(ape)?\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+            let bareKeys = keys.contains("(") ? parenRe.stringByReplacingMatches(in: keys, range: NSRange(keys.startIndex..., in: keys), withTemplate: "") : keys
+            prompt.cancel = escRe.firstMatch(in: bareKeys, range: NSRange(bareKeys.startIndex..., in: bareKeys)) != nil
             if h > best.start { prompt.hints = keys }
         }
         if best.submit?.selected == true {
@@ -736,6 +736,9 @@ struct PendingPrompt: Equatable, Sendable {
         }
         return prompt
     }
+
+    private static let parenRe = try! NSRegularExpression(pattern: #"\([^()]*\)"#)
+    private static let escRe = try! NSRegularExpression(pattern: #"\besc(ape)?\b"#, options: [.caseInsensitive])
 
     /// The key hints under a dialog, in Claude Code's words and pi's.
     private static let hint = try! NSRegularExpression(
@@ -751,7 +754,7 @@ struct PendingPrompt: Equatable, Sendable {
             seen += 1
             // A hint in brackets belongs to a status line, not to a dialog's
             // keys: "⠋ Thinking... (Enter/Esc to cancel)".
-            let keys = t.replacingOccurrences(of: #"\([^()]*\)"#, with: "", options: .regularExpression)
+            let keys = t.contains("(") ? parenRe.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "") : t
             if hint.firstMatch(in: keys, range: NSRange(keys.startIndex..., in: keys)) != nil { return i }
         }
         return nil
@@ -992,7 +995,8 @@ struct PendingPrompt: Equatable, Sendable {
         }
         if !para.isEmpty { detail.append(para) }
         if let title = detail.first { prompt.context = Context(title: title, detail: Array(detail.dropFirst())) }
-        prompt.cancel = raw[h].trimmingCharacters(in: frame).range(of: #"\besc(ape)?\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        let trimmedHint = raw[h].trimmingCharacters(in: frame)
+        prompt.cancel = escRe.firstMatch(in: trimmedHint, range: NSRange(trimmedHint.startIndex..., in: trimmedHint)) != nil
         return (prompt, first)
     }
 

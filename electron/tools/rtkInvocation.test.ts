@@ -197,4 +197,39 @@ describe('rtk rewrite for commands that are not one simple invocation', () => {
         expect(api.applyRtk('git log | head')).toBe('git log | head');
         expect(calls).toHaveLength(0);
     });
+
+    it('applyRtkAsync deduplicates concurrent rewrites, caches results, and honors ALMA_SYNC_RTK_REWRITE=1', async () => {
+        const { api } = await withRewrite({ 'git status && git diff': [0, 'rtk git status && rtk git diff\n'] });
+        let asyncCalls = 0;
+        let release!: () => void;
+        const gate = new Promise<void>(r => {
+            release = r;
+        });
+        api.setRtkRewriteAsyncRunnerForTest(async (_bin, cmd) => {
+            asyncCalls++;
+            await gate;
+            return { status: 0, stdout: `rtk ${cmd}\n` };
+        });
+        try {
+            const p1 = api.applyRtkAsync('git log | head -n 5');
+            const p2 = api.applyRtkAsync('git log | head -n 5');
+            expect(asyncCalls).toBe(1);
+            release();
+            const [r1, r2] = await Promise.all([p1, p2]);
+            expect(r1).toBe(r2);
+            expect(r1).toContain('rtk git log | head -n 5');
+            // Subsequent call hits cache without invoking runner again.
+            const r3 = await api.applyRtkAsync('git log | head -n 5');
+            expect(r3).toBe(r1);
+            expect(asyncCalls).toBe(1);
+            // Rollback env delegates to sync runner.
+            process.env.ALMA_SYNC_RTK_REWRITE = '1';
+            const rSync = await api.applyRtkAsync('git status && git diff');
+            expect(rSync).toContain('rtk git status && rtk git diff');
+            expect(asyncCalls).toBe(1);
+        } finally {
+            delete process.env.ALMA_SYNC_RTK_REWRITE;
+            api.setRtkRewriteAsyncRunnerForTest(null);
+        }
+    });
 });

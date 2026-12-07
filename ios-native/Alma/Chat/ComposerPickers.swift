@@ -68,15 +68,18 @@ struct ComposerReferenceToken: Hashable, Sendable {
 }
 
 enum ComposerReferences {
+    private static let multiSpaceRe = try! NSRegularExpression(pattern: #"\s{2,}"#)
+
     /// Labels may not contain the characters of the wire syntax.
     static func sanitizeLabel(_ raw: String) -> String {
-        let cleaned = raw
+        let base = raw
             .replacingOccurrences(of: "[", with: "")
             .replacingOccurrences(of: "]", with: "")
             .replacingOccurrences(of: "(", with: "")
             .replacingOccurrences(of: ")", with: "")
             .replacingOccurrences(of: "\n", with: " ")
-            .replacing(try! Regex(#"\s{2,}"#), with: " ")
+        let cleaned = multiSpaceRe
+            .stringByReplacingMatches(in: base, range: NSRange(base.startIndex..., in: base), withTemplate: " ")
             .trimmingCharacters(in: .whitespaces)
         let label = cleaned.isEmpty ? "reference" : cleaned
         return String(label.prefix(120))
@@ -157,17 +160,44 @@ enum ComposerReferences {
 // MARK: - Skill tokens
 
 enum ComposerSkills {
+    private static let horizSpaceRe = try! NSRegularExpression(pattern: #"[ \t]{2,}"#)
+
     /// `<name>` as the desktop shows a selected skill in the draft.
     static func token(for skill: SkillInfo) -> String { "<\(skill.name)>" }
 
     static func contains(_ text: String, skill: SkillInfo) -> Bool {
-        let re = try! Regex("(?:^|\\s)" + NSRegularExpression.escapedPattern(for: token(for: skill)) + "(?=\\s|$)")
-        return text.contains(re)
+        let tok = token(for: skill)
+        var search = text.startIndex
+        while let r = text.range(of: tok, range: search..<text.endIndex) {
+            let leftOk = r.lowerBound == text.startIndex || text[text.index(before: r.lowerBound)].isWhitespace
+            let rightOk = r.upperBound == text.endIndex || text[r.upperBound].isWhitespace
+            if leftOk && rightOk { return true }
+            search = r.upperBound
+        }
+        return false
     }
 
     static func remove(_ text: String, skill: SkillInfo) -> String {
-        let re = try! Regex("(?:^|\\s)" + NSRegularExpression.escapedPattern(for: token(for: skill)) + "(?=\\s|$)")
-        return text.replacing(re, with: "").replacing(try! Regex(#"[ \t]{2,}"#), with: " ").trimmingCharacters(in: .whitespaces)
+        let tok = token(for: skill)
+        var out = ""
+        var cursor = text.startIndex
+        var search = text.startIndex
+        var matched = false
+        while let r = text.range(of: tok, range: search..<text.endIndex) {
+            let leftOk = r.lowerBound == text.startIndex || text[text.index(before: r.lowerBound)].isWhitespace
+            let rightOk = r.upperBound == text.endIndex || text[r.upperBound].isWhitespace
+            if leftOk && rightOk {
+                let cutStart = r.lowerBound > cursor ? text.index(before: r.lowerBound) : r.lowerBound
+                out += text[cursor..<cutStart]
+                cursor = r.upperBound
+                matched = true
+            }
+            search = r.upperBound
+        }
+        let stripped = matched ? out + text[cursor...] : text
+        return horizSpaceRe
+            .stringByReplacingMatches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped), withTemplate: " ")
+            .trimmingCharacters(in: .whitespaces)
     }
 }
 

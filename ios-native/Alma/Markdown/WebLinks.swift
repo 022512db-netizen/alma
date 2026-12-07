@@ -63,13 +63,16 @@ enum WebLinks {
         return out
     }
 
+    private static let indexPageRe = try! NSRegularExpression(pattern: #"^index\.[a-z]+$"#, options: [.caseInsensitive])
+    private static let refDefRe = try! NSRegularExpression(pattern: #"^\s*\[[^\]]+\]:\s*$"#)
+
     /// A short readable label for a bare URL: `host/path`, with the middle of
     /// a long path folded into `…` so the last segment survives. The desktop's
     /// describeUrl.
     static func describe(_ url: URL) -> String {
         guard let host = host(of: url) else { return url.absoluteString }
         let segments = url.path.split(separator: "/").map(String.init).filter {
-            $0.range(of: #"^index\.[a-z]+$"#, options: [.regularExpression, .caseInsensitive]) == nil
+            indexPageRe.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) == nil
         }
         guard let last = segments.last else { return host }
         let maxLabel = 48, maxTail = 28
@@ -130,8 +133,8 @@ enum WebLinks {
                 // A bare URL. One inside a link's destination, an attribute or
                 // a reference definition isn't text to decorate.
                 let before = m.range.location > 0 ? ns.substring(with: NSRange(location: m.range.location - 1, length: 1)) : ""
-                let lineStart = ns.substring(to: m.range.location).split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
-                guard !"(<\"'=".contains(before), lineStart.range(of: #"^\s*\[[^\]]+\]:\s*$"#, options: .regularExpression) == nil,
+                let lineStart = String(ns.substring(to: m.range.location).split(separator: "\n", omittingEmptySubsequences: false).last ?? "")
+                guard !"(<\"'=".contains(before), refDefRe.firstMatch(in: lineStart, range: NSRange(lineStart.startIndex..., in: lineStart)) == nil,
                       let found = matches(in: whole).first, found.range.lowerBound == whole.startIndex else {
                     out += whole
                     continue

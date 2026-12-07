@@ -13,7 +13,7 @@
  * (applyRtk); everything else runs unchanged.
  */
 
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -232,20 +232,75 @@ export function maybeApplyRtk(command: string): string {
 const RTK_REWRITE_MAX_CHARS = 8000;
 const RTK_REWRITE_CACHE_MAX = 256;
 const rtkRewriteCache = new Map<string, string | null>();
+const rtkRewriteInFlight = new Map<string, Promise<string | null>>();
 
 type RtkRewriteRunner = (binary: string, command: string) => { status: number | null; stdout: string };
+type RtkRewriteAsyncRunner = (binary: string, command: string) => Promise<{ status: number | null; stdout: string }>;
 
-let rtkRewriteRunner: RtkRewriteRunner = (binary, command) => {
+const defaultSyncRunner: RtkRewriteRunner = (binary, command) => {
     const r = spawnSync(binary, ['rewrite', '--', command], { encoding: 'utf8', timeout: 2000, windowsHide: true });
     return { status: r.status, stdout: typeof r.stdout === 'string' ? r.stdout : '' };
 };
+
+const defaultAsyncRunner: RtkRewriteAsyncRunner = (binary, command) =>
+    new Promise(resolve => {
+        execFile(binary, ['rewrite', '--', command], { encoding: 'utf8', timeout: 2000, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+            let status: number | null = 0;
+            if (err) {
+                const code = (err as NodeJS.ErrnoException & { code?: number | string }).code;
+                status = typeof code === 'number' ? code : null;
+            }
+            resolve({ status, stdout: typeof stdout === 'string' ? stdout : '' });
+        });
+    });
+
+let rtkRewriteRunner: RtkRewriteRunner = defaultSyncRunner;
+let rtkRewriteAsyncRunner: RtkRewriteAsyncRunner | null = null;
 
 /** Tests: stand in for the rtk binary's `rewrite`. Returns the previous runner. */
 export function setRtkRewriteRunnerForTest(runner: RtkRewriteRunner): RtkRewriteRunner {
     const prev = rtkRewriteRunner;
     rtkRewriteRunner = runner;
     rtkRewriteCache.clear();
+    rtkRewriteInFlight.clear();
     return prev;
+}
+
+/** Tests: stand in for async `rtk rewrite`. Pass null to restore default. */
+export function setRtkRewriteAsyncRunnerForTest(runner: RtkRewriteAsyncRunner | null): RtkRewriteAsyncRunner | null {
+    const prev = rtkRewriteAsyncRunner;
+    rtkRewriteAsyncRunner = runner;
+    rtkRewriteCache.clear();
+    rtkRewriteInFlight.clear();
+    return prev;
+}
+
+function parseRtkRewriteResult(command: string, r: { status: number | null; stdout: string }): string | null {
+    const text = r.stdout.replace(/\r?\n$/, '');
+    if ((r.status === 0 || r.status === 3) && text.trim() && text !== command && /(^|[\s;&|(])rtk\s/.test(text)) {
+        return text;
+    }
+    return null;
+}
+
+function rtkCacheGet(command: string): string | null | undefined {
+    const hit = rtkRewriteCache.get(command);
+    if (hit !== undefined) {
+        // Refresh LRU recency.
+        rtkRewriteCache.delete(command);
+        rtkRewriteCache.set(command, hit);
+    }
+    return hit;
+}
+
+function rtkCacheSet(command: string, out: string | null): void {
+    if (rtkRewriteCache.has(command)) {
+        rtkRewriteCache.delete(command);
+    } else if (rtkRewriteCache.size >= RTK_REWRITE_CACHE_MAX) {
+        const first = rtkRewriteCache.keys().next().value;
+        if (first !== undefined) rtkRewriteCache.delete(first);
+    }
+    rtkRewriteCache.set(command, out);
 }
 
 /**
@@ -255,24 +310,42 @@ export function setRtkRewriteRunnerForTest(runner: RtkRewriteRunner): RtkRewrite
  * command as it is.
  */
 function rtkRewrite(binary: string, command: string): string | null {
-    const hit = rtkRewriteCache.get(command);
+    const hit = rtkCacheGet(command);
     if (hit !== undefined) return hit;
     let out: string | null = null;
     try {
-        const r = rtkRewriteRunner(binary, command);
-        const text = r.stdout.replace(/\r?\n$/, '');
-        if ((r.status === 0 || r.status === 3) && text.trim() && text !== command && /(^|[\s;&|(])rtk\s/.test(text)) {
-            out = text;
-        }
+        out = parseRtkRewriteResult(command, rtkRewriteRunner(binary, command));
     } catch {
         out = null;
     }
-    if (rtkRewriteCache.size >= RTK_REWRITE_CACHE_MAX) {
-        const first = rtkRewriteCache.keys().next().value;
-        if (first !== undefined) rtkRewriteCache.delete(first);
-    }
-    rtkRewriteCache.set(command, out);
+    rtkCacheSet(command, out);
     return out;
+}
+
+async function rtkRewriteAsync(binary: string, command: string): Promise<string | null> {
+    const hit = rtkCacheGet(command);
+    if (hit !== undefined) return hit;
+    const pending = rtkRewriteInFlight.get(command);
+    if (pending) return pending;
+    const p = (async () => {
+        let out: string | null = null;
+        try {
+            const r = rtkRewriteAsyncRunner
+                ? await rtkRewriteAsyncRunner(binary, command)
+                : rtkRewriteRunner !== defaultSyncRunner
+                  ? rtkRewriteRunner(binary, command)
+                  : await defaultAsyncRunner(binary, command);
+            out = parseRtkRewriteResult(command, r);
+        } catch {
+            out = null;
+        }
+        rtkCacheSet(command, out);
+        return out;
+    })().finally(() => {
+        if (rtkRewriteInFlight.get(command) === p) rtkRewriteInFlight.delete(command);
+    });
+    rtkRewriteInFlight.set(command, p);
+    return p;
 }
 
 /**
@@ -296,6 +369,26 @@ export function applyRtk(command: string): string {
     const prefix = getRtkInvocationPrefix(rtkDir);
     if (!prefix) return command;
     const rewritten = rtkRewrite(rtkBinaryPath(rtkDir), command);
+    return rewritten ? `${rtkFunctionPrelude(prefix)}${rewritten}` : command;
+}
+
+/**
+ * Non-blocking `applyRtk` for async callers (`bash.ts`): runs `rtk rewrite` via
+ * `execFile` with in-flight deduplication so compound commands never block the
+ * Node event loop (rollback: `ALMA_SYNC_RTK_REWRITE=1`).
+ */
+export async function applyRtkAsync(command: string): Promise<string> {
+    if (process.env.ALMA_SYNC_RTK_REWRITE === '1') return applyRtk(command);
+    const simple = maybeApplyRtk(command);
+    if (simple !== command) return simple;
+    if (getWorkspaceHostId() !== null || !rtkEnabled()) return command;
+    if (!command.trim() || command.length > RTK_REWRITE_MAX_CHARS) return command;
+    if (getShellInfo().type !== 'bash') return command;
+    const rtkDir = getRtkBinaryDir();
+    if (!rtkDir) return command;
+    const prefix = getRtkInvocationPrefix(rtkDir);
+    if (!prefix) return command;
+    const rewritten = await rtkRewriteAsync(rtkBinaryPath(rtkDir), command);
     return rewritten ? `${rtkFunctionPrelude(prefix)}${rewritten}` : command;
 }
 

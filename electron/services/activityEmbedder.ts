@@ -41,11 +41,26 @@ function fakeEmbedding(text: string): number[] {
 const embed = (text: string, modelId: string): Promise<number[]> =>
     fakeModel() ? Promise.resolve(fakeEmbedding(text)) : localEmbeddingService.generateEmbedding(text, modelId);
 
+interface NormalizedOcrIndex {
+    dim: number;
+    count: number;
+    maxCreatedAt: number;
+    revision: number;
+    size: number;
+    ids: string[];
+    createdAt: Float64Array;
+    /** Row-major L2-normalized vectors: length === size * dim. */
+    vectors: Float32Array;
+}
+
+const OCR_SEARCH_MAX_CANDIDATES = 5000;
+
 export class ActivityEmbedder {
     private timer: NodeJS.Timeout | null = null;
     private stopped = true;
     private running = false;
     private loaded = false;
+    private vecIndex: NormalizedOcrIndex | null = null;
 
     constructor(
         private readonly store: ActivityStore,
@@ -80,6 +95,7 @@ export class ActivityEmbedder {
 
     stop(): void {
         this.stopped = true;
+        this.vecIndex = null;
         if (this.timer) {
             clearTimeout(this.timer);
             this.timer = null;
@@ -121,7 +137,10 @@ export class ActivityEmbedder {
                 // the main process for an extended stretch.
                 await new Promise(r => setTimeout(r, 250));
             }
-            if (embedded) console.log(`[ActivityEmbedder] embedded=${embedded} frames (model=${this.config.modelId})`);
+            if (embedded) {
+                this.vecIndex = null;
+                console.log(`[ActivityEmbedder] embedded=${embedded} frames (model=${this.config.modelId})`);
+            }
         } finally {
             this.running = false;
         }
@@ -164,35 +183,127 @@ export class ActivityEmbedder {
         }
     }
 
+    private getNormalizedIndex(dim: number): NormalizedOcrIndex | null {
+        if (process.env.ALMA_NO_OCR_EMBED_CACHE === '1') return null;
+        if (typeof this.store.getOcrEmbeddingWatermark !== 'function') return null;
+        const wm = this.store.getOcrEmbeddingWatermark();
+        const cur = this.vecIndex;
+        if (cur && cur.dim === dim && cur.count === wm.count && cur.maxCreatedAt === wm.maxCreatedAt && cur.revision === wm.revision) {
+            return cur;
+        }
+        const candidates = this.store.listOcrEmbeddingsForSearch(OCR_SEARCH_MAX_CANDIDATES, null);
+        let size = 0;
+        for (let i = 0; i < candidates.length; i++) {
+            if (candidates[i].embedding.length === dim) size++;
+        }
+        const ids = new Array<string>(size);
+        const createdAt = new Float64Array(size);
+        const vectors = new Float32Array(size * dim);
+        let row = 0;
+        for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            const src = c.embedding;
+            if (src.length !== dim) continue;
+            let nb = 0;
+            for (let j = 0; j < dim; j++) nb += src[j] * src[j];
+            const mag = Math.sqrt(nb);
+            const off = row * dim;
+            if (mag > 0 && Number.isFinite(mag)) {
+                const inv = 1 / mag;
+                for (let j = 0; j < dim; j++) vectors[off + j] = src[j] * inv;
+            }
+            ids[row] = c.id;
+            createdAt[row] = c.createdAt;
+            row++;
+        }
+        const next: NormalizedOcrIndex = {
+            dim,
+            count: wm.count,
+            maxCreatedAt: wm.maxCreatedAt,
+            revision: wm.revision,
+            size,
+            ids,
+            createdAt,
+            vectors,
+        };
+        this.vecIndex = next;
+        return next;
+    }
+
     async search(query: string, limit: number, sinceMs: number | null = null): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
         if (!query.trim()) return [];
         await this.ensureModel();
         const queryVec = await embed(query, this.config.modelId);
-        const q = new Float32Array(queryVec);
-        const topK = Math.min(Math.max(limit, 1), 100);
-
-        // Score lightweight (id, embedding) rows without loading multi-KB OCR text,
-        // then hydrate full frame rows only for the top-K winners.
-        const candidates = this.store.listOcrEmbeddingsForSearch(5000, sinceMs);
+        const dim = queryVec.length;
+        const q = new Float32Array(dim);
         let qNorm = 0;
-        for (let i = 0; i < q.length; i++) qNorm += q[i] * q[i];
-        const qMag = Math.sqrt(qNorm);
-        if (qMag === 0) return [];
-
-        const scored: Array<{ id: string; score: number }> = [];
-        for (const f of candidates) {
-            if (f.embedding.length !== q.length) continue;
-            const s = cosineSimilarityWithNormA(q, qMag, f.embedding);
-            if (!Number.isFinite(s)) continue;
-            scored.push({ id: f.id, score: s });
+        for (let i = 0; i < dim; i++) {
+            const v = queryVec[i];
+            q[i] = v;
+            qNorm += v * v;
         }
-        scored.sort((a, b) => b.score - a.score);
-        const winners = scored.slice(0, topK);
-        const byId = this.store.getOcrFramesByIds(winners.map(w => w.id));
+        const qMag = Math.sqrt(qNorm);
+        if (qMag === 0 || !Number.isFinite(qMag)) return [];
+
+        const topK = Math.min(Math.max(limit, 1), 100);
+        const topIds = new Array<string>(topK);
+        const topScores = new Float64Array(topK);
+        let kept = 0;
+        const pushTop = (id: string, s: number) => {
+            if (!Number.isFinite(s)) return;
+            if (kept === topK && s <= topScores[topK - 1]) return;
+            let pos = kept < topK ? kept++ : topK - 1;
+            while (pos > 0 && s > topScores[pos - 1]) {
+                topScores[pos] = topScores[pos - 1];
+                topIds[pos] = topIds[pos - 1];
+                pos--;
+            }
+            topScores[pos] = s;
+            topIds[pos] = id;
+        };
+
+        const idx = this.getNormalizedIndex(dim);
+        if (idx) {
+            const invQ = 1 / qMag;
+            for (let i = 0; i < dim; i++) q[i] *= invQ;
+            const vecs = idx.vectors;
+            const ts = idx.createdAt;
+            const ids = idx.ids;
+            const d4 = dim & ~3;
+            for (let r = 0; r < idx.size; r++) {
+                // Index rows are sorted by created_at DESC: stop as soon as we cross sinceMs.
+                if (sinceMs != null && ts[r] < sinceMs) break;
+                const off = r * dim;
+                let s0 = 0;
+                let s1 = 0;
+                let s2 = 0;
+                let s3 = 0;
+                for (let j = 0; j < d4; j += 4) {
+                    s0 += q[j] * vecs[off + j];
+                    s1 += q[j + 1] * vecs[off + j + 1];
+                    s2 += q[j + 2] * vecs[off + j + 2];
+                    s3 += q[j + 3] * vecs[off + j + 3];
+                }
+                let dot = s0 + s1 + s2 + s3;
+                for (let j = d4; j < dim; j++) dot += q[j] * vecs[off + j];
+                pushTop(ids[r], dot);
+            }
+        } else {
+            // Fallback (cache disabled via ALMA_NO_OCR_EMBED_CACHE=1 or minimal mock store).
+            const candidates = this.store.listOcrEmbeddingsForSearch(OCR_SEARCH_MAX_CANDIDATES, sinceMs);
+            for (const f of candidates) {
+                if (f.embedding.length !== dim) continue;
+                pushTop(f.id, cosineSimilarityWithNormA(q, qMag, f.embedding));
+            }
+        }
+
+        if (kept === 0) return [];
+        const winIds = topIds.slice(0, kept);
+        const byId = this.store.getOcrFramesByIds(winIds);
         const results: Array<{ frame: ActivityOcrFrameRow; score: number }> = [];
-        for (const w of winners) {
-            const frame = byId.get(w.id);
-            if (frame) results.push({ frame, score: w.score });
+        for (let i = 0; i < kept; i++) {
+            const frame = byId.get(winIds[i]);
+            if (frame) results.push({ frame, score: topScores[i] });
         }
         return results;
     }

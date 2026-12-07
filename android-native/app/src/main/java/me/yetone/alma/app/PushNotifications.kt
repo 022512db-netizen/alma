@@ -194,8 +194,10 @@ object PushCenter {
         post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body)
     }
 
+    private val clampWsRe = Regex("\\s+")
+
     private fun clamp(text: String, max: Int): String {
-        val t = text.replace(Regex("\\s+"), " ").trim()
+        val t = text.replace(clampWsRe, " ").trim()
         return if (t.length <= max) t else t.take(max - 1).trimEnd() + "…"
     }
 

@@ -264,10 +264,12 @@ data class AgentQuote(val cite: Cite, val text: String)
 object HerdrQuote {
     private fun isNewline(c: Char) = c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C' || c == '\u0085' || c == ' ' || c == ' '
 
+    private val quoteLineSplit = Regex("[\n\r\u000B\u000C\u0085\u2028\u2029]")
+
     /** The message sent: the passage as a blockquote, a blank line, then
      *  what was typed. */
     fun compose(quote: String, message: String): String {
-        val lines = quote.trim().split(Regex("[\n\r\u000B\u000C\u0085  ]"))
+        val lines = quote.trim().split(quoteLineSplit)
         val block = lines.joinToString("\n") { l ->
             val t = l.trim(' ', '\t')
             if (t.isEmpty()) ">" else "> $t"

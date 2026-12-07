@@ -278,7 +278,22 @@ function bufferToFloat32(b: Buffer): Float32Array {
 
 // ── Store ────────────────────────────────────────────────────
 
+function asciiPrefixRange(s: string): [string, string] | null {
+    if (!s) return null;
+    const codes: number[] = new Array(s.length);
+    for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i);
+        if (c >= 0x7f || c === 0x25 /* % */ || c === 0x5f /* _ */) return null;
+        if (c >= 0x41 && c <= 0x5a) c += 32;
+        codes[i] = c;
+    }
+    const lo = String.fromCharCode(...codes);
+    codes[codes.length - 1] += 1;
+    return [lo, String.fromCharCode(...codes)];
+}
+
 export class ActivityStore {
+    private embeddingRevision = 0;
     constructor(private readonly db: Database.Database) {}
 
     // ── Sessions ───────────────────────────────────────────────
@@ -310,8 +325,10 @@ export class ActivityStore {
         let row = this.db.prepare('SELECT * FROM activity_sessions WHERE id = ?').get(id);
         // Prefix match fallback (like git short hashes) — only if unambiguous.
         if (!row && id.length >= 6) {
-            const prefix = `${id}%`;
-            const matches = this.db.prepare('SELECT * FROM activity_sessions WHERE id LIKE ? LIMIT 2').all(prefix) as any[];
+            const range = asciiPrefixRange(id);
+            const matches = range
+                ? (this.db.prepare('SELECT * FROM activity_sessions WHERE LOWER(id) >= ? AND LOWER(id) < ? LIMIT 2').all(range[0], range[1]) as any[])
+                : (this.db.prepare('SELECT * FROM activity_sessions WHERE id LIKE ? LIMIT 2').all(`${id}%`) as any[]);
             if (matches.length === 1) row = matches[0];
         }
         return row ? rowToSession(row) : null;
@@ -453,6 +470,7 @@ export class ActivityStore {
             } catch {}
         }
         this.db.prepare('DELETE FROM activity_sessions WHERE id = ?').run(id);
+        this.embeddingRevision++;
     }
 
     /**
@@ -784,6 +802,19 @@ export class ActivityStore {
         this.db
             .prepare('UPDATE activity_ocr_frames SET embedding = ?, embedding_model = ?, embedding_dim = ? WHERE id = ?')
             .run(float32ToBuffer(embedding), model, embedding.length, id);
+        this.embeddingRevision++;
+    }
+
+    /** Cheap covering-index watermark for ActivityEmbedder's normalized vector cache. */
+    getOcrEmbeddingWatermark(): { count: number; maxCreatedAt: number; revision: number } {
+        const row = this.db
+            .prepare('SELECT COUNT(*) AS c, COALESCE(MAX(created_at), 0) AS m FROM activity_ocr_frames WHERE embedding IS NOT NULL')
+            .get() as { c?: number; m?: number } | undefined;
+        return {
+            count: Number(row?.c) || 0,
+            maxCreatedAt: Number(row?.m) || 0,
+            revision: this.embeddingRevision,
+        };
     }
 
     listOcrWithEmbeddings(limit: number, sinceMs: number | null = null): ActivityOcrFrameRow[] {
@@ -847,7 +878,9 @@ export class ActivityStore {
                 const ftsQuery = `"${keyword.replace(/"/g, '""')}"`;
                 const rows = this.db
                     .prepare(
-                        `SELECT f.* FROM activity_ocr_fts idx
+                        `SELECT f.id, f.snapshot_id, f.session_id, f.text, f.char_count, f.token_count,
+                                f.embedding_model, f.embedding_dim, f.created_at
+                         FROM activity_ocr_fts idx
                          JOIN activity_ocr_frames f ON f.id = idx.frame_id
                          WHERE activity_ocr_fts MATCH ?
                          ORDER BY f.created_at DESC
@@ -859,7 +892,11 @@ export class ActivityStore {
         }
         const like = `%${keyword.replace(/%/g, '\\%')}%`;
         const rows = this.db
-            .prepare('SELECT * FROM activity_ocr_frames WHERE text LIKE ? ESCAPE ' + `'\\'` + ' ORDER BY created_at DESC LIMIT ?')
+            .prepare(
+                'SELECT id, snapshot_id, session_id, text, char_count, token_count, embedding_model, embedding_dim, created_at FROM activity_ocr_frames WHERE text LIKE ? ESCAPE ' +
+                    `'\\'` +
+                    ' ORDER BY created_at DESC LIMIT ?'
+            )
             .all(like, clamped);
         return (rows as any[]).map(rowToOcrFrame);
     }
@@ -989,6 +1026,54 @@ export class ActivityStore {
                      LIMIT ?)`
             )
             .run(before, limit).changes;
+    }
+
+    /**
+     * Removes up to `limit` legacy orphan `activity_ocr_frames` rows whose backing
+     * `activity_snapshots` row no longer exists.
+     */
+    pruneOrphanOcrFrames(limit: number): number {
+        if (limit <= 0) return 0;
+        try {
+            const res = this.db
+                .prepare(
+                    `DELETE FROM activity_ocr_frames WHERE rowid IN (
+                        SELECT f.rowid FROM activity_ocr_frames f
+                         WHERE f.snapshot_id IS NOT NULL
+                           AND NOT EXISTS (SELECT 1 FROM activity_snapshots s WHERE s.id = f.snapshot_id)
+                         LIMIT ?)`
+                )
+                .run(limit);
+            const n = Number(res.changes) || 0;
+            if (n > 0) this.embeddingRevision++;
+            return n;
+        } catch {
+            return 0;
+        }
+    }
+
+    /**
+     * Removes up to `limit` `turn_contexts` rows belonging to threads inactive
+     * before `cutoffIso` (provider prompt caches expire in minutes to hours) or
+     * whose thread row no longer exists.
+     */
+    pruneStaleTurnContexts(cutoffIso: string, limit: number): number {
+        if (limit <= 0 || !cutoffIso) return 0;
+        try {
+            const res = this.db
+                .prepare(
+                    `DELETE FROM turn_contexts WHERE rowid IN (
+                        SELECT tc.rowid FROM turn_contexts tc
+                         LEFT JOIN chat_threads t ON t.id = tc.thread_id
+                         WHERE t.id IS NULL
+                            OR (length(t.updated_at) >= 19 AND substr(t.updated_at, 5, 1) = '-' AND t.updated_at < ?)
+                         LIMIT ?)`
+                )
+                .run(cutoffIso, limit);
+            return Number(res.changes) || 0;
+        } catch {
+            return 0;
+        }
     }
 
     /**

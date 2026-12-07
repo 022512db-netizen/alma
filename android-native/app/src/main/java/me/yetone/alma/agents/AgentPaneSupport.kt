@@ -87,10 +87,12 @@ data class AgentStatusLine(
         private val boxDrawing = Regex("""\s*[\u2500-\u257F].*$""")
         private val counter = Regex("""^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?""")
 
+        private val lineSplit = Regex("\r\n|\n|\r")
+
         private fun trimEdge(s: String): String = s.trim { it in edge || it.isWhitespace() }
 
         fun parse(screen: String): AgentStatusLine? {
-            val lines = screen.split(Regex("\r\n|\n|\r")).map { raw ->
+            val lines = screen.split(lineSplit).map { raw ->
                 // herdr's side panel sits to the right of a │ on the same rows.
                 val line = trimEdge(raw)
                 trimEdge(line.substringBefore('│'))

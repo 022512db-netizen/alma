@@ -618,7 +618,9 @@ data class PendingPrompt(
         private val box = Regex("""^\[([ xX✓✔☒])\]\s+""")
         private val bars = setOf("│", "┃", "║")
 
-        private fun squeezed(s: String): String = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        private val whitespaceRe = Regex("\\s+")
+
+        private fun squeezed(s: String): String = s.split(whitespaceRe).filter { it.isNotEmpty() }.joinToString(" ")
 
         /** `s` without its whitespace. */
         private fun bare(s: String): String = s.filterNot { it.isWhitespace() }

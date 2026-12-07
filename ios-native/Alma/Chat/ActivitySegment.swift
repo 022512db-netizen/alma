@@ -75,6 +75,8 @@ struct ActivityPhase: Identifiable {
         return stamped.isEmpty ? nil : stamped.reduce(0, +)
     }
 
+    private static let toolNameSepRe = try! NSRegularExpression(pattern: "[_-]+")
+
     /// Present progressive while live, past tense in history.
     func label(live: Bool, seconds: Double?) -> (verb: String, rest: String) {
         let n = parts.count
@@ -101,7 +103,7 @@ struct ActivityPhase: Identifiable {
         case .generic:
             let names = Set(parts.compactMap(\.toolName))
             if names.count == 1, let name = names.first {
-                let nm = name.replacingOccurrences(of: "[_-]+", with: " ", options: .regularExpression)
+                let nm = Self.toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
                 return (live ? String(localized: "Using") : String(localized: "Used"), n == 1 ? nm : "\(nm) ×\(n)")
             }
             return (live ? String(localized: "Working") : String(localized: "Worked"), n == 1 ? String(localized: "1 step") : String(localized: "\(n) steps"))

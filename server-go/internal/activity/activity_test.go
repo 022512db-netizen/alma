@@ -188,7 +188,17 @@ func TestSessionDetail(t *testing.T) {
 	if got := f.get(t, "/api/activity-recorder/sessions/xyzuvw", 200); !strings.Contains(got, `"id":"xyzuvw-1"`) {
 		t.Fatal(got)
 	}
+	if got := f.get(t, "/api/activity-recorder/sessions/XYZUVW", 200); !strings.Contains(got, `"id":"xyzuvw-1"`) {
+		t.Fatal(got)
+	}
+	f.exec(t, `CREATE INDEX IF NOT EXISTS idx_activity_sessions_id_lower ON activity_sessions(LOWER(id))`)
+	if got := f.get(t, "/api/activity-recorder/sessions/XyZuVw", 200); !strings.Contains(got, `"id":"xyzuvw-1"`) {
+		t.Fatal(got)
+	}
 	if got := f.get(t, "/api/activity-recorder/sessions/abcdef", 404); got != `{"error":"not found"}` { // ambiguous
+		t.Fatal(got)
+	}
+	if got := f.get(t, "/api/activity-recorder/sessions/xyz_vw", 200); !strings.Contains(got, `"id":"xyzuvw-1"`) { // LIKE wildcard fallback
 		t.Fatal(got)
 	}
 	f.exec(t, `UPDATE activity_ocr_frames SET embedding = x'000000' WHERE id = 'o1'`)

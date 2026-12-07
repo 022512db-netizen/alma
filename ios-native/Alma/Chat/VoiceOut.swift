@@ -23,33 +23,51 @@ import UIKit
 // MARK: - Text
 
 enum SpeechText {
+    private static let fenceRe = try! NSRegularExpression(pattern: #"```[\s\S]*?(```|$)"#)
+    private static let imageRe = try! NSRegularExpression(pattern: #"!\[[^\]]*\]\([^)]*\)"#)
+    private static let linkRe = try! NSRegularExpression(pattern: #"@?\[([^\]]*)\]\([^)]*\)"#)
+    private static let urlRe = try! NSRegularExpression(pattern: #"https?://[^\s)）]+"#)
+    private static let htmlTagRe = try! NSRegularExpression(pattern: #"</?[A-Za-z][^>\n]*>"#)
+    private static let inlineCodeRe = try! NSRegularExpression(pattern: #"`([^`\n]*)`"#)
+    private static let tableRuleRe = try! NSRegularExpression(pattern: #"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$"#)
+    private static let hrRe = try! NSRegularExpression(pattern: #"^\s*([-*_]\s*){3,}$"#)
+    private static let headingRe = try! NSRegularExpression(pattern: #"^\s{0,3}#{1,6}\s+"#)
+    private static let quoteRe = try! NSRegularExpression(pattern: #"^\s*>\s?"#)
+    private static let bulletRe = try! NSRegularExpression(pattern: #"^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?"#)
+    private static let emphRe = try! NSRegularExpression(pattern: #"(\*\*|__|~~|\*)"#)
+    private static let horizSpaceRe = try! NSRegularExpression(pattern: #"[ \t]+"#)
+
+    private static func sub(_ s: String, _ re: NSRegularExpression, _ template: String) -> String {
+        re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: template)
+    }
+
+    private static func hasMatch(_ s: String, _ re: NSRegularExpression) -> Bool {
+        re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+    }
+
     /// Markdown as a voice says it: no code, no URLs, no markup.
     static func spoken(_ markdown: String) -> String {
         var s = markdown
-        func sub(_ pattern: String, _ template: String) {
-            s = s.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
-        }
-        sub(#"```[\s\S]*?(```|$)"#, "\n")
-        sub(#"!\[[^\]]*\]\([^)]*\)"#, "")
-        sub(#"@?\[([^\]]*)\]\([^)]*\)"#, "$1")
-        sub(#"https?://[^\s)）]+"#, "")
-        sub(#"</?[A-Za-z][^>\n]*>"#, "")
-        sub(#"`([^`\n]*)`"#, "$1")
+        if s.contains("```") { s = sub(s, fenceRe, "\n") }
+        if s.contains("![") { s = sub(s, imageRe, "") }
+        if s.contains("[") { s = sub(s, linkRe, "$1") }
+        if s.contains("http") { s = sub(s, urlRe, "") }
+        if s.contains("<") { s = sub(s, htmlTagRe, "") }
+        if s.contains("`") { s = sub(s, inlineCodeRe, "$1") }
         var lines: [String] = []
         for raw in s.components(separatedBy: "\n") {
-            var line = raw
             // Table rules and horizontal rules say nothing.
-            if line.range(of: #"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$"#, options: .regularExpression) != nil { continue }
-            if line.range(of: #"^\s*([-*_]\s*){3,}$"#, options: .regularExpression) != nil { continue }
-            line = line.replacingOccurrences(of: #"^\s{0,3}#{1,6}\s+"#, with: "", options: .regularExpression)
-            line = line.replacingOccurrences(of: #"^\s*>\s?"#, with: "", options: .regularExpression)
-            line = line.replacingOccurrences(of: #"^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?"#, with: "", options: .regularExpression)
-            line = line.replacingOccurrences(of: "|", with: " ")
+            if hasMatch(raw, tableRuleRe) || hasMatch(raw, hrRe) { continue }
+            var line = raw
+            if line.contains("#") { line = sub(line, headingRe, "") }
+            if line.contains(">") { line = sub(line, quoteRe, "") }
+            line = sub(line, bulletRe, "")
+            if line.contains("|") { line = line.replacingOccurrences(of: "|", with: " ") }
             lines.append(line)
         }
         s = lines.joined(separator: "\n")
-        sub(#"(\*\*|__|~~|\*)"#, "")
-        sub(#"[ \t]+"#, " ")
+        s = sub(s, emphRe, "")
+        s = sub(s, horizSpaceRe, " ")
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

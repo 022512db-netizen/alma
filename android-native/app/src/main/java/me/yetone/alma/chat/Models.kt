@@ -264,11 +264,13 @@ data class ReplyTo(val messageId: String, val threadId: String, val role: Messag
             return ReplyTo(id, j["threadId"]?.string ?: "", if (j["role"]?.string == "user") MessageRole.User else MessageRole.Assistant, j["excerpt"]?.string ?: "")
         }
 
+        private val whitespaceRe = Regex("\\s+")
+
         /** Replying to `message`, whose visible text is `text`; null for a
          *  bubble the Mac has not stored yet (its id is about to change). */
         fun replyingTo(message: ChatMessage, text: String): ReplyTo? {
             if (message.isOptimistic || message.role == MessageRole.System) return null
-            val oneLine = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            val oneLine = text.split(whitespaceRe).filter { it.isNotEmpty() }.joinToString(" ")
             val excerpt = if (oneLine.length > EXCERPT_MAX) oneLine.take(EXCERPT_MAX - 1) + "…" else oneLine
             return ReplyTo(message.id, message.threadId, message.role, excerpt)
         }

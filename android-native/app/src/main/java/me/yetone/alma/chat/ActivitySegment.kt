@@ -66,6 +66,8 @@ import me.yetone.alma.design.semibold
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 
+private val activityToolSepRe = Regex("[_-]+")
+
 data class ActivityPhase(val kind: Kind, val parts: List<Part>) {
     enum class Kind(val icon: String) {
         Thinking("brain"), Exploring("magnifyingglass"), Making("pencil"), Running("terminal"), Generic("wrench"),
@@ -110,7 +112,7 @@ data class ActivityPhase(val kind: Kind, val parts: List<Part>) {
             Kind.Generic -> {
                 val names = parts.mapNotNull { it.toolName }.toSet()
                 if (names.size == 1) {
-                    val nm = names.first().replace(Regex("[_-]+"), " ")
+                    val nm = names.first().replace(activityToolSepRe, " ")
                     (if (live) "Using" else "Used") to (if (n == 1) nm else "$nm ×$n")
                 } else {
                     (if (live) "Working" else "Worked") to plural(n, "step", "steps")

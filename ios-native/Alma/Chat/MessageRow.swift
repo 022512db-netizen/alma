@@ -130,40 +130,57 @@ extension ChatMessage {
         return streaming ? Self.couldBecomeNoOutputSentinel(text) : Self.isWholeNoOutputSentinel(text)
     }
 
-    private static func matches(_ s: String, _ p: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
-    private static let bare = #"^[\s"'`*_“”「」『』]*"# + noOutputWords + #"[\s"'`*_“”「」『』。.]*$"#
+    private static func matches(_ s: String, _ re: NSRegularExpression) -> Bool {
+        re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+    }
+    private static let bareRe = try! NSRegularExpression(
+        pattern: #"^[\s"'`*_“”「」『』]*"# + noOutputWords + #"[\s"'`*_“”「」『』。.]*$"#,
+        options: [.caseInsensitive]
+    )
     // Ending in the bracketed sentinel is the model's verdict of silence, even after narration.
-    private static let tail = #"[(（]\s*"# + noOutputWords + #"\s*[)）][\s"'`*_“”「」『』。.]*$"#
+    private static let tailRe = try! NSRegularExpression(
+        pattern: #"[(（]\s*"# + noOutputWords + #"\s*[)）][\s"'`*_“”「」『』。.]*$"#,
+        options: [.caseInsensitive]
+    )
     // Nothing but the bracket, with a stray token the model let slip inside it ("(no output京)").
-    private static let stray = #"^[\s"'`*_“”「」『』]*[(（]\s*"# + noOutputWords + #"[^()（）\n]{0,16}[)）][\s"'`*_“”「」『』。.]*$"#
+    private static let strayRe = try! NSRegularExpression(
+        pattern: #"^[\s"'`*_“”「」『』]*[(（]\s*"# + noOutputWords + #"[^()（）\n]{0,16}[)）][\s"'`*_“”「」『』。.]*$"#,
+        options: [.caseInsensitive]
+    )
+    private static let leadWrapRe = try! NSRegularExpression(pattern: #"^[\s"'`*_“”「」『』]*"#)
+    private static let leadWsRe = try! NSRegularExpression(pattern: #"^\s+"#)
+    private static let bracketRestRe = try! NSRegularExpression(pattern: #"^[^()（）\n]{0,16}(?:[)）][\s"'`*_“”「」『』。.]*)?$"#)
+    private static let plainRestRe = try! NSRegularExpression(pattern: #"^[\s"'`*_“”「」『』。.]*$"#)
 
     static func isNoOutputSentinel(_ raw: String) -> Bool {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }
-        return isWholeNoOutputSentinel(t) || matches(t, tail)
+        return isWholeNoOutputSentinel(t) || matches(t, tailRe)
     }
 
     /// The sentinel and nothing else, no narration before it.
     static func isWholeNoOutputSentinel(_ raw: String) -> Bool {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }
-        return matches(t, bare) || matches(t, stray)
+        return matches(t, bareRe) || matches(t, strayRe)
     }
 
     /// Words streamed so far that may still end up as the whole sentinel ("（", "(no out").
     static func couldBecomeNoOutputSentinel(_ raw: String) -> Bool {
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        var t = raw.replacingOccurrences(of: #"^[\s"'`*_“”「」『』]*"#, with: "", options: .regularExpression)
+        var t = leadWrapRe.stringByReplacingMatches(in: raw, range: NSRange(raw.startIndex..., in: raw), withTemplate: "")
         let bracketed = t.hasPrefix("(") || t.hasPrefix("（")
-        if bracketed { t = String(t.dropFirst()).replacingOccurrences(of: #"^\s+"#, with: "", options: .regularExpression) }
+        if bracketed {
+            let after = String(t.dropFirst())
+            t = leadWsRe.stringByReplacingMatches(in: after, range: NSRange(after.startIndex..., in: after), withTemplate: "")
+        }
         let lower = t.lowercased()
         if lower.isEmpty { return true }
         for w in noOutputWordList {
             if w.hasPrefix(lower) { return true }
             guard lower.hasPrefix(w) else { continue }
             let rest = String(lower.dropFirst(w.count))
-            let p = bracketed ? #"^[^()（）\n]{0,16}(?:[)）][\s"'`*_“”「」『』。.]*)?$"# : #"^[\s"'`*_“”「」『』。.]*$"#
-            if rest.range(of: p, options: .regularExpression) != nil { return true }
+            if matches(rest, bracketed ? bracketRestRe : plainRestRe) { return true }
         }
         return false
     }
@@ -1794,9 +1811,17 @@ struct ToolRowLabel: Equatable {
     var plus: Int?
     var minus: Int?
 
+    private static let toolNameSepRe = try! NSRegularExpression(pattern: "[_-]+")
+
     static func lines(_ s: String?) -> Int? {
         guard let s, !s.isEmpty else { return nil }
-        return s.split(separator: "\n", omittingEmptySubsequences: false).count
+        var count = 1
+        var prev: UInt8 = 0
+        for b in s.utf8 {
+            if b == 0x0A && prev != 0x0D { count += 1 }
+            prev = b
+        }
+        return count
     }
 
     /// Up to three trailing path segments, like the desktop shortenPath.
@@ -1865,7 +1890,7 @@ struct ToolRowLabel: Equatable {
         default:
             // Unknown tools read as their name, plus the first short string
             // argument as the object — the desktop's generic fallback.
-            let verb = name.replacingOccurrences(of: "[_-]+", with: " ", options: .regularExpression)
+            let verb = Self.toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
             var object = ""
             if let o = input.object {
                 for k in o.keys.sorted() {

@@ -70,11 +70,13 @@ struct HerdrTab: Identifiable, Hashable, Sendable {
         agentStatus = AgentStatus(j["agent_status"])
     }
 
+    private static let unnamedTabRe = try! NSRegularExpression(pattern: #"^(\d+|tab \d+)$"#, options: [.caseInsensitive])
+
     /// Whether someone named the tab: one nobody named carries its number
     /// for a label ("3"), which reads as nothing to do with the conversation.
     var isNamed: Bool {
         let l = label.trimmingCharacters(in: .whitespaces)
-        return !l.isEmpty && l.range(of: #"^(?i)(\d+|tab \d+)$"#, options: .regularExpression) == nil
+        return !l.isEmpty && Self.unnamedTabRe.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) == nil
     }
 
     var displayName: String { isNamed ? label : String(localized: "Tab \(number)") }
@@ -202,13 +204,18 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         }
     }
 
+    private static let genericTitleRe = try! NSRegularExpression(
+        pattern: #"^(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
+        options: [.caseInsensitive]
+    )
+
     /// The terminal title when it names a topic, not only the agent, the
     /// shell or a path: on Windows a pi run from PowerShell leaves the
     /// shell's title up (the path to powershell.exe).
     var topicTitle: String? {
         guard let title else { return nil }
         let t = String(title.drop { !$0.isLetter && !$0.isNumber && $0 != "π" }).trimmingCharacters(in: .whitespaces)
-        if t.isEmpty || t.range(of: #"^(?i)(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#, options: .regularExpression) != nil {
+        if t.isEmpty || Self.genericTitleRe.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil {
             return nil
         }
         return t

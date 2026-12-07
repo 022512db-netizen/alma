@@ -778,7 +778,7 @@ func hdcCommandBubble(c *ui.Context, p *theme.Palette, text string, onTerminal b
 
 func hdcCommandOutput(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
 	text := it.Text
-	long := len(strings.Split(text, "\n")) > 12 || len(text) > 900
+	long := len(text) > 900 || strings.Count(text, "\n") >= 12
 	id := "out:" + it.ID
 	open := ps.open[id]
 	ui.Column(c.Key("output")).MinWidth(0).AlignItems(ui.Start).Gap(3.25).Children(func() {

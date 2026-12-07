@@ -2083,9 +2083,11 @@ data class ToolRowLabel(
     var minus: Int? = null,
 ) {
     companion object {
+        private val toolNameSepRe = Regex("[_-]+")
+
         fun lines(s: String?): Int? {
             if (s.isNullOrEmpty()) return null
-            return s.split("\n").size
+            return s.count { it == '\n' } + 1
         }
 
         /** Up to three trailing path segments, like the desktop shortenPath. */
@@ -2142,7 +2144,7 @@ data class ToolRowLabel(
                 else -> {
                     // Unknown tools read as their name, plus the first short string
                     // argument as the object — the desktop's generic fallback.
-                    val verb = name.replace(Regex("[_-]+"), " ")
+                    val verb = name.replace(toolNameSepRe, " ")
                     var obj = ""
                     input.obj?.let { o ->
                         for (k in o.keys.sorted()) {
@@ -2536,6 +2538,8 @@ private fun ToolArgKey(key: String) {
     T(text, style, Sys.secondaryLabel, Modifier.width(96.dp).padding(top = 3.dp))
 }
 
+private val keyPieceRe = Regex("[^_]+_*|_+")
+
 private fun hyphenateKey(key: String, style: androidx.compose.ui.text.TextStyle, maxPx: Int, m: androidx.compose.ui.text.TextMeasurer): String {
     fun w(s: String) = if (s.isEmpty()) 0 else m.measure(s, style, maxLines = 1, softWrap = false).size.width
     if (w(key) <= maxPx) return key
@@ -2543,7 +2547,7 @@ private fun hyphenateKey(key: String, style: androidx.compose.ui.text.TextStyle,
     val plain = style.copy(hyphens = androidx.compose.ui.text.style.Hyphens.None)
     val lines = mutableListOf<String>()
     var cur = ""
-    var pieces = Regex("[^_]+_*|_+").findAll(key).map { it.value }.toMutableList()
+    var pieces = keyPieceRe.findAll(key).map { it.value }.toMutableList()
     while (pieces.isNotEmpty()) {
         val p = pieces.removeAt(0)
         if (w(cur + p) <= maxPx) { cur += p; continue }

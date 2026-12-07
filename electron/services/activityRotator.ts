@@ -109,6 +109,8 @@ export interface RotatorConfig {
     ocrFtsPruneBatch: number;
     /** Orphan activity_ocr_fts rows removed at most per idle pass. */
     maxOcrFtsPrunePerPass: number;
+    /** Stale turn_contexts rows for threads inactive longer than this are pruned while idle. */
+    turnContextRetentionMs?: number;
     /** Free pages one incremental_vacuum slice returns. */
     vacuumPagesPerSlice: number;
     /** Slices one pass runs at most. */
@@ -135,6 +137,7 @@ export const DEFAULT_ROTATOR_CONFIG: RotatorConfig = {
     maxEventPrunePerPass: 200_000,
     ocrFtsPruneBatch: 500,
     maxOcrFtsPrunePerPass: 5000,
+    turnContextRetentionMs: 14 * 24 * 60 * 60 * 1000, // 14d (provider prompt caches expire in minutes to hours)
     vacuumPagesPerSlice: 1024, // 4 MB at the default page size
     maxVacuumSlicesPerPass: 256,
     autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
@@ -142,7 +145,9 @@ export const DEFAULT_ROTATOR_CONFIG: RotatorConfig = {
 
 export interface EventMaintenance {
     eventsPruned: number;
+    ocrFramesPruned: number;
     ocrFtsPruned: number;
+    turnContextsPruned: number;
     pagesReclaimed: number;
     /** The database was switched from auto_vacuum = NONE this pass. */
     migratedAutoVacuum: boolean;
@@ -286,7 +291,14 @@ export class ActivityRotator {
      */
     async maintainEvents(at = Date.now()): Promise<EventMaintenance> {
         const c = this.config;
-        const out: EventMaintenance = { eventsPruned: 0, ocrFtsPruned: 0, pagesReclaimed: 0, migratedAutoVacuum: false };
+        const out: EventMaintenance = {
+            eventsPruned: 0,
+            ocrFramesPruned: 0,
+            ocrFtsPruned: 0,
+            turnContextsPruned: 0,
+            pagesReclaimed: 0,
+            migratedAutoVacuum: false,
+        };
         this.store.ensureEventPruneIndex();
         const cutoff = at - c.inputEventRetentionMs;
         while (out.eventsPruned < c.maxEventPrunePerPass) {
@@ -298,12 +310,43 @@ export class ActivityRotator {
         }
         const ocrBatch = c.ocrFtsPruneBatch > 0 ? c.ocrFtsPruneBatch : 500;
         const ocrMax = c.maxOcrFtsPrunePerPass > 0 ? c.maxOcrFtsPrunePerPass : 5000;
-        while (out.ocrFtsPruned < ocrMax && this.isIdle()) {
-            const limit = Math.min(ocrBatch, ocrMax - out.ocrFtsPruned);
-            const n = this.store.pruneOcrFtsOrphans(limit);
-            out.ocrFtsPruned += n;
-            if (n < limit) break;
-            await breathe();
+        if (typeof this.store.pruneOrphanOcrFrames === 'function') {
+            while (out.ocrFramesPruned < ocrMax && this.isIdle()) {
+                const limit = Math.min(ocrBatch, ocrMax - out.ocrFramesPruned);
+                const n = this.store.pruneOrphanOcrFrames(limit);
+                out.ocrFramesPruned += n;
+                if (n < limit) break;
+                await breathe();
+            }
+        }
+        if (typeof this.store.pruneOcrFtsOrphans === 'function') {
+            while (out.ocrFtsPruned < ocrMax && this.isIdle()) {
+                const limit = Math.min(ocrBatch, ocrMax - out.ocrFtsPruned);
+                const n = this.store.pruneOcrFtsOrphans(limit);
+                out.ocrFtsPruned += n;
+                if (n < limit) break;
+                await breathe();
+            }
+        }
+        if (process.env.ALMA_NO_TURN_CONTEXT_PRUNE !== '1' && typeof this.store.pruneStaleTurnContexts === 'function') {
+            let retentionMs = c.turnContextRetentionMs ?? 14 * 24 * 60 * 60 * 1000;
+            const envDays = process.env.ALMA_TURN_CONTEXT_RETENTION_DAYS?.trim();
+            if (envDays) {
+                const parsed = Number.parseInt(envDays, 10);
+                if (Number.isFinite(parsed)) {
+                    retentionMs = parsed <= 0 ? 0 : parsed * 24 * 60 * 60 * 1000;
+                }
+            }
+            if (retentionMs > 0) {
+                const tcCutoffIso = new Date(at - retentionMs).toISOString();
+                while (out.turnContextsPruned < ocrMax && this.isIdle()) {
+                    const limit = Math.min(ocrBatch, ocrMax - out.turnContextsPruned);
+                    const n = this.store.pruneStaleTurnContexts(tcCutoffIso, limit);
+                    out.turnContextsPruned += n;
+                    if (n < limit) break;
+                    await breathe();
+                }
+            }
         }
 
         let stats = this.store.pageStats();
@@ -336,8 +379,10 @@ export class ActivityRotator {
                 stats = next;
             }
         }
-        if (out.eventsPruned || out.ocrFtsPruned || out.pagesReclaimed) {
-            console.log(`[ActivityRotator] eventsPruned=${out.eventsPruned} ocrFtsPruned=${out.ocrFtsPruned} pagesReclaimed=${out.pagesReclaimed}`);
+        if (out.eventsPruned || out.ocrFramesPruned || out.ocrFtsPruned || out.turnContextsPruned || out.pagesReclaimed) {
+            console.log(
+                `[ActivityRotator] eventsPruned=${out.eventsPruned} ocrFramesPruned=${out.ocrFramesPruned} ocrFtsPruned=${out.ocrFtsPruned} turnContextsPruned=${out.turnContextsPruned} pagesReclaimed=${out.pagesReclaimed}`
+            );
         }
         return out;
     }

@@ -342,6 +342,8 @@ private fun LeadPanelHead(model: LeadLinksModel, l: LeadLinks, api: LeadApi, mod
     Hairline(Modifier.padding(horizontal = 20.dp))
 }
 
+private val leadWsRe = Regex("\\s+")
+
 @Composable
 fun LeadCard(c: LeadChild, onOpen: () -> Unit, onArchive: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
@@ -371,7 +373,7 @@ fun LeadCard(c: LeadChild, onOpen: () -> Unit, onArchive: () -> Unit) {
             }
             BasicText(text, Modifier.padding(top = 3.dp), style = sysFont(12).copy(color = muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             c.lastReply?.let { r ->
-                T(r.replace(Regex("\\s+"), " ").trim(), sysFont(13), muted, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                T(r.replace(leadWsRe, " ").trim(), sysFont(13), muted, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
             }
         }
         Hairline(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp))

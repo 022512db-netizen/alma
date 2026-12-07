@@ -115,15 +115,47 @@ data class ComposerReferenceToken(val label: String, val uri: String, val kind: 
 // MARK: - Skill tokens
 
 object ComposerSkills {
+    private val horizSpaceRe = Regex("[ \\t]{2,}")
+
     /** `<name>` as the desktop shows a selected skill in the draft. */
     fun token(skill: SkillInfo): String = "<${skill.name}>"
 
-    private fun re(skill: SkillInfo) = Regex("(?:^|\\s)" + Regex.escape(token(skill)) + "(?=\\s|$)")
+    fun contains(text: String, skill: SkillInfo): Boolean {
+        val tok = token(skill)
+        var from = 0
+        while (true) {
+            val i = text.indexOf(tok, from)
+            if (i < 0) return false
+            val end = i + tok.length
+            val leftOk = i == 0 || text[i - 1].isWhitespace()
+            val rightOk = end == text.length || text[end].isWhitespace()
+            if (leftOk && rightOk) return true
+            from = end
+        }
+    }
 
-    fun contains(text: String, skill: SkillInfo): Boolean = re(skill).containsMatchIn(text)
-
-    fun remove(text: String, skill: SkillInfo): String =
-        text.replace(re(skill), "").replace(Regex("[ \\t]{2,}"), " ").trim(' ', '\t')
+    fun remove(text: String, skill: SkillInfo): String {
+        val tok = token(skill)
+        var sb: StringBuilder? = null
+        var cursor = 0
+        var from = 0
+        while (true) {
+            val i = text.indexOf(tok, from)
+            if (i < 0) break
+            val end = i + tok.length
+            val leftOk = i == 0 || text[i - 1].isWhitespace()
+            val rightOk = end == text.length || text[end].isWhitespace()
+            if (leftOk && rightOk) {
+                val cutStart = if (i > cursor) i - 1 else i
+                val out = sb ?: StringBuilder(text.length).also { sb = it }
+                out.append(text, cursor, cutStart)
+                cursor = end
+            }
+            from = end
+        }
+        val stripped = sb?.let { it.append(text, cursor, text.length).toString() } ?: text
+        return stripped.replace(horizSpaceRe, " ").trim(' ', '\t')
+    }
 }
 
 // MARK: - Panel chrome

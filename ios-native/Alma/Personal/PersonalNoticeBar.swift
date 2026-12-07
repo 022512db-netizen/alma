@@ -19,8 +19,11 @@ struct PersonalNoticeBar: View {
         _showsAction = State(initialValue: showsAction)
     }
 
+    private static let runLinkRe = try! NSRegularExpression(pattern: #"\s*@\[[^\]\n]{1,200}\]\(alma://thread/[^\s()]+\)"#)
+
     static func stripRunLink(_ text: String) -> String {
-        text.replacing(try! Regex(#"\s*@\[[^\]\n]{1,200}\]\(alma://thread/[^\s()]+\)"#), with: "")
+        guard text.contains("](alma://thread/") else { return text }
+        return runLinkRe.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
     }
 
     var body: some View {

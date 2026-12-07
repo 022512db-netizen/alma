@@ -168,34 +168,76 @@ enum MessageText {
         }
     }
 
+    // MARK: Precompiled regexes (avoid per-call Swift Regex bytecode compilation)
+
+    private static let fullQuoteRe = try! NSRegularExpression(
+        pattern: #"^<quote><file_path>([\s\S]*?)</file_path><start_line>(\d+)</start_line><end_line>(\d+)</end_line><content>([\s\S]*?)</content></quote>"#
+    )
+    private static let legacyQuoteRe = try! NSRegularExpression(
+        pattern: #"^<quote><file_path>([\s\S]*?)</file_path><content>([\s\S]*?)</content></quote>"#
+    )
+    private static let pickedElementRe = try! NSRegularExpression(pattern: #"\s*<picked-element\b[^>]*>([\s\S]*?)</picked-element>\s*"#)
+    private static let systemReminderRe = try! NSRegularExpression(pattern: #"\s*<system-reminder\b[^>]*>([\s\S]*?)</system-reminder>\s*"#)
+    private static let appshotRe = try! NSRegularExpression(pattern: #"\s*<appshot\b[^>]*>[\s\S]*?</appshot>\s*"#)
+    private static let blankLinesRe = try! NSRegularExpression(pattern: #"\n{3,}"#)
+    private static let mentionRe = try! NSRegularExpression(pattern: #"@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)"#)
+    private static let skillTagRe = try! NSRegularExpression(pattern: #"<([^>\n]+)>"#)
+    private static let ansiRe = try! NSRegularExpression(
+        pattern: #"[\u{1B}\u{9B}][\[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-PR-TZcf-ntqry=><~]"#
+    )
+    private static let toolPlaceholderRe = try! NSRegularExpression(
+        pattern: #"^[ \t]*\*?[ \t]*\[Tool:[ \t]*[\w.\- ]+\][ \t]*\*?[ \t]*$"#,
+        options: [.anchorsMatchLines]
+    )
+
     // MARK: Pieces
 
     private static func takeQuote(_ text: String) -> (Quote, String)? {
-        let full = #"^<quote><file_path>([\s\S]*?)</file_path><start_line>(\d+)</start_line><end_line>(\d+)</end_line><content>([\s\S]*?)</content></quote>"#
-        if let m = text.firstMatch(of: try! Regex(full)) , m.range.lowerBound == text.startIndex {
-            let q = Quote(filePath: String(text[m[1].range!]), startLine: Int(text[m[2].range!]) ?? 1, endLine: Int(text[m[3].range!]) ?? 1, content: String(text[m[4].range!]))
-            return (q, String(text[m.range.upperBound...]))
+        guard text.hasPrefix("<quote><file_path>") else { return nil }
+        let fullRange = NSRange(text.startIndex..., in: text)
+        if let m = fullQuoteRe.firstMatch(in: text, options: [.anchored], range: fullRange),
+           let whole = Range(m.range, in: text),
+           let fp = Range(m.range(at: 1), in: text),
+           let sl = Range(m.range(at: 2), in: text),
+           let el = Range(m.range(at: 3), in: text),
+           let body = Range(m.range(at: 4), in: text) {
+            let q = Quote(filePath: String(text[fp]), startLine: Int(text[sl]) ?? 1, endLine: Int(text[el]) ?? 1, content: String(text[body]))
+            return (q, String(text[whole.upperBound...]))
         }
-        let legacy = #"^<quote><file_path>([\s\S]*?)</file_path><content>([\s\S]*?)</content></quote>"#
-        if let m = text.firstMatch(of: try! Regex(legacy)), m.range.lowerBound == text.startIndex {
-            let q = Quote(filePath: String(text[m[1].range!]), startLine: 1, endLine: 1, content: String(text[m[2].range!]))
-            return (q, String(text[m.range.upperBound...]))
+        if let m = legacyQuoteRe.firstMatch(in: text, options: [.anchored], range: fullRange),
+           let whole = Range(m.range, in: text),
+           let fp = Range(m.range(at: 1), in: text),
+           let body = Range(m.range(at: 2), in: text) {
+            let q = Quote(filePath: String(text[fp]), startLine: 1, endLine: 1, content: String(text[body]))
+            return (q, String(text[whole.upperBound...]))
         }
         return nil
+    }
+
+    private static func tagExtractRegex(_ tag: String) -> NSRegularExpression {
+        switch tag {
+        case "picked-element": return pickedElementRe
+        case "system-reminder": return systemReminderRe
+        default: return try! NSRegularExpression(pattern: #"\s*<"# + tag + #"\b[^>]*>([\s\S]*?)</"# + tag + #">\s*"#)
+        }
     }
 
     /// Cut every `<tag …>…</tag>` block out, keeping its body as a note.
     private static func extract(tag: String, from text: String, kind: Note.Kind, into notes: inout [Note]) -> String {
         guard text.contains("<\(tag)") else { return text }
-        let re = try! Regex(#"\s*<"# + tag + #"\b[^>]*>([\s\S]*?)</"# + tag + #">\s*"#)
+        let re = tagExtractRegex(tag)
+        let matches = re.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        guard !matches.isEmpty else { return text }
         var result = ""
+        result.reserveCapacity(text.utf8.count)
         var cursor = text.startIndex
-        for m in text.matches(of: re) {
-            result += text[cursor..<m.range.lowerBound]
+        for m in matches {
+            guard let whole = Range(m.range, in: text), let inner = Range(m.range(at: 1), in: text) else { continue }
+            result += text[cursor..<whole.lowerBound]
             result += "\n"
-            let body = stripANSI(String(text[m[1].range!])).trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = stripANSI(String(text[inner])).trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty { notes.append(Note(id: notes.count, kind: kind, content: body)) }
-            cursor = m.range.upperBound
+            cursor = whole.upperBound
         }
         result += text[cursor...]
         return result
@@ -203,12 +245,13 @@ enum MessageText {
 
     private static func strip(tag: String, from text: String) -> String {
         guard text.contains("<\(tag)") else { return text }
-        let re = try! Regex(#"\s*<"# + tag + #"\b[^>]*>[\s\S]*?</"# + tag + #">\s*"#)
-        return text.replacing(re, with: "\n")
+        let re = tag == "appshot" ? appshotRe : try! NSRegularExpression(pattern: #"\s*<"# + tag + #"\b[^>]*>[\s\S]*?</"# + tag + #">\s*"#)
+        return re.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n")
     }
 
     private static func collapseBlankLines(_ s: String) -> String {
-        s.replacing(try! Regex(#"\n{3,}"#), with: "\n\n")
+        guard s.contains("\n\n\n") else { return s }
+        return blankLinesRe.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "\n\n")
     }
 
     /// `@[label](alma://kind/id)` mentions and `<skill>` tokens become
@@ -220,21 +263,25 @@ enum MessageText {
         let hasRefs = text.contains("](alma://")
         let hasSkills = !skills.isEmpty && text.contains("<")
         guard hasRefs || hasSkills else { return text.isEmpty ? [] : [.text(text)] }
+        let fullRange = NSRange(text.startIndex..., in: text)
         var markers: [(range: Range<String.Index>, seg: Segment)] = []
         if hasRefs {
-            let re = try! Regex(#"@\[([^\]\n]{1,200})\]\((alma://[^\s()]+)\)"#)
-            for m in text.matches(of: re) {
-                markers.append((m.range, .ref(label: String(text[m[1].range!]), uri: String(text[m[2].range!]))))
+            for m in mentionRe.matches(in: text, range: fullRange) {
+                guard let whole = Range(m.range, in: text),
+                      let label = Range(m.range(at: 1), in: text),
+                      let uri = Range(m.range(at: 2), in: text) else { continue }
+                markers.append((whole, .ref(label: String(text[label]), uri: String(text[uri]))))
             }
         }
         if hasSkills {
             let refs = markers.map(\.range)
-            for m in text.matches(of: try! Regex(#"<([^>\n]+)>"#)) {
-                let name = String(text[m[1].range!])
+            for m in skillTagRe.matches(in: text, range: fullRange) {
+                guard let whole = Range(m.range, in: text), let inner = Range(m.range(at: 1), in: text) else { continue }
+                let name = String(text[inner])
                 guard skills.contains(name) else { continue }
                 // A `<…>` inside a mention's uri is part of the mention.
-                if refs.contains(where: { m.range.lowerBound >= $0.lowerBound && m.range.upperBound <= $0.upperBound }) { continue }
-                markers.append((m.range, .skill(name)))
+                if refs.contains(where: { whole.lowerBound >= $0.lowerBound && whole.upperBound <= $0.upperBound }) { continue }
+                markers.append((whole, .skill(name)))
             }
             markers.sort { $0.range.lowerBound < $1.range.lowerBound }
         }
@@ -252,14 +299,14 @@ enum MessageText {
     /// Terminal colour codes leak into pasted tool output; drop them.
     static func stripANSI(_ s: String) -> String {
         guard s.contains("\u{1B}") || s.contains("\u{9B}") else { return s }
-        return s.replacing(try! Regex(#"[\u{1B}\u{9B}][\[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-PR-TZcf-ntqry=><~]"#), with: "")
+        return ansiRe.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
     }
 
     /// Some models narrate a tool call as a literal `*[Tool: bash]*` line
     /// instead of calling it. Real calls render as cards; the narration is noise.
     static func stripToolPlaceholderLines(_ text: String) -> String {
         guard text.contains("[Tool:") else { return text }
-        let re = try! Regex(#"(?m)^[ \t]*\*?[ \t]*\[Tool:[ \t]*[\w.\- ]+\][ \t]*\*?[ \t]*$"#)
-        return collapseBlankLines(text.replacing(re, with: ""))
+        let stripped = toolPlaceholderRe.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        return collapseBlankLines(stripped)
     }
 }

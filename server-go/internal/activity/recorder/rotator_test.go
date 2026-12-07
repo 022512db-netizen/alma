@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/schema"
 	appstore "github.com/yetone/alma/server-go/internal/store"
@@ -113,5 +114,66 @@ func TestRotatorPrunesOcrFtsOrphans(t *testing.T) {
 	n, err = rot.pruneOcrFtsOrphans(db)
 	if err != nil || n != 3 {
 		t.Fatalf("expected single batch of 3 before idle turned false, got (%d, %v)", n, err)
+	}
+}
+
+func TestMaintainEventsPrunesOrphanOcrFramesAndStaleTurnContexts(t *testing.T) {
+	db, err := appstore.Open(filepath.Join(t.TempDir(), "rot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	must := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	must(`CREATE TABLE activity_events (id TEXT PRIMARY KEY, session_id TEXT, timestamp INTEGER, kind TEXT)`)
+	must(`CREATE TABLE activity_snapshots (id TEXT PRIMARY KEY)`)
+	must(`CREATE TABLE activity_ocr_frames (id TEXT PRIMARY KEY, snapshot_id TEXT, session_id TEXT, text TEXT, created_at INTEGER)`)
+	must(`CREATE VIRTUAL TABLE activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram')`)
+	must(`CREATE TABLE fts_metadata (key TEXT PRIMARY KEY, value TEXT)`)
+	must(`INSERT INTO fts_metadata VALUES ('ocr_fts_trigram', '1')`)
+	must(`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, updated_at TEXT)`)
+	must(`CREATE TABLE turn_contexts (message_id TEXT PRIMARY KEY, thread_id TEXT, memory TEXT, dynamic TEXT, created_at TEXT)`)
+
+	must(`INSERT INTO activity_snapshots VALUES ('snap-live')`)
+	must(`INSERT INTO activity_ocr_frames VALUES ('f-live', 'snap-live', 's1', 'live frame', 1)`)
+	must(`INSERT INTO activity_ocr_frames VALUES ('f-orphan-1', 'snap-gone', 's1', 'orphan frame one', 1)`)
+	must(`INSERT INTO activity_ocr_frames VALUES ('f-orphan-2', 'snap-gone', 's1', 'orphan frame two', 1)`)
+	must(`INSERT INTO activity_ocr_fts (frame_id, text) VALUES ('f-live', 'live frame'), ('f-orphan-1', 'orphan frame one'), ('f-orphan-2', 'orphan frame two')`)
+
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	must(`INSERT INTO chat_threads VALUES ('t-fresh', '2026-12-01T00:00:00.000Z')`)
+	must(`INSERT INTO chat_threads VALUES ('t-stale', '2026-11-01T00:00:00.000Z')`)
+	must(`INSERT INTO turn_contexts VALUES ('m-fresh', 't-fresh', 'mem', 'dyn', '2026-12-01T00:00:00.000Z')`)
+	must(`INSERT INTO turn_contexts VALUES ('m-stale', 't-stale', 'mem', 'dyn', '2026-11-01T00:00:00.000Z')`)
+	must(`INSERT INTO turn_contexts VALUES ('m-orphan', 't-deleted', 'mem', 'dyn', '2026-12-06T00:00:00.000Z')`)
+
+	cfg := defaultRotatorConfig(1e12)
+	rot := &rotator{cfg: cfg, isIdle: func() bool { return true }}
+
+	// Kill switch keeps turn_contexts intact while still pruning orphan OCR frames + their FTS rows.
+	t.Setenv("ALMA_NO_TURN_CONTEXT_PRUNE", "1")
+	if err := rot.maintainEvents(db, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	var frames, fts, tcs int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM activity_ocr_frames`).Scan(&frames)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM activity_ocr_fts`).Scan(&fts)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM turn_contexts`).Scan(&tcs)
+	if frames != 1 || fts != 1 || tcs != 3 {
+		t.Fatalf("with kill switch expected frames=1 fts=1 tcs=3, got %d %d %d", frames, fts, tcs)
+	}
+
+	// Re-enabled: stale (>14d) and orphaned turn_contexts are pruned; fresh thread stays.
+	t.Setenv("ALMA_NO_TURN_CONTEXT_PRUNE", "")
+	if err := rot.maintainEvents(db, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.QueryRow(`SELECT COUNT(*) FROM turn_contexts`).Scan(&tcs)
+	if tcs != 1 {
+		t.Fatalf("expected 1 fresh turn_context remaining, got %d", tcs)
 	}
 }

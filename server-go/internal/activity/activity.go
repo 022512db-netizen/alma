@@ -322,6 +322,30 @@ func (s *Service) sessions(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
+// asciiPrefixRange turns a plain ASCII prefix (no LIKE wildcards % / _, bytes
+// <= 0x7E) into an equivalent [lo, hi) half-open range over SQLite's built-in
+// ASCII-only LOWER(id), so queries hit idx_activity_sessions_id_lower instead
+// of scanning the full activity_sessions table.
+func asciiPrefixRange(s string) (lo, hi string, ok bool) {
+	if s == "" {
+		return "", "", false
+	}
+	buf := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x7F || c == '%' || c == '_' {
+			return "", "", false
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		buf[i] = c
+	}
+	lo = string(buf)
+	buf[len(buf)-1]++
+	return lo, string(buf), true
+}
+
 // getSession is ActivityStore.getSession: the exact id, else (for 6+
 // UTF-16 units) the only row whose id is LIKE id%.
 func getSession(db *sql.DB, id string) (row, error) {
@@ -333,7 +357,12 @@ func getSession(db *sql.DB, id string) (row, error) {
 		return rows[0], nil
 	}
 	if utf16Len(id) >= 6 {
-		m, err := queryRows(db, `SELECT * FROM activity_sessions WHERE id LIKE ? LIMIT 2`, id+"%")
+		var m []row
+		if lo, hi, ok := asciiPrefixRange(id); ok {
+			m, err = queryRows(db, `SELECT * FROM activity_sessions WHERE LOWER(id) >= ? AND LOWER(id) < ? LIMIT 2`, lo, hi)
+		} else {
+			m, err = queryRows(db, `SELECT * FROM activity_sessions WHERE id LIKE ? LIMIT 2`, id+"%")
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -494,7 +523,7 @@ func (s *Service) keyword(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		var ready string
 		if db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
 			ftsQuery := `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
-			if r, err := queryRows(db, `SELECT f.* FROM activity_ocr_fts idx
+			if r, err := queryRows(db, `SELECT f.id, f.session_id, f.snapshot_id, f.text, f.created_at FROM activity_ocr_fts idx
 				JOIN activity_ocr_frames f ON f.id = idx.frame_id
 				WHERE activity_ocr_fts MATCH ?
 				ORDER BY f.created_at DESC LIMIT ?`, ftsQuery, clamped); err == nil {
@@ -505,7 +534,7 @@ func (s *Service) keyword(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	}
 	if !usedFts {
 		like := "%" + strings.ReplaceAll(text, "%", `\%`) + "%"
-		rows, err = queryRows(db, `SELECT * FROM activity_ocr_frames WHERE text LIKE ? ESCAPE '\' ORDER BY created_at DESC LIMIT ?`, like, clamped)
+		rows, err = queryRows(db, `SELECT id, session_id, snapshot_id, text, created_at FROM activity_ocr_frames WHERE text LIKE ? ESCAPE '\' ORDER BY created_at DESC LIMIT ?`, like, clamped)
 		if err != nil {
 			return err
 		}
