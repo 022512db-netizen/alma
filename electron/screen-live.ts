@@ -93,7 +93,7 @@ import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession
 import { parsePhoneSize, PhoneDisplays } from './screen-phone-display';
 import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
-import { openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
+import { linuxSessionLocked, lockLinuxSession, openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
 import { previousWindow } from './screen-previous-window';
 import { screenCursorPlan } from './screen-cursor';
@@ -174,6 +174,12 @@ const UNLOCK_COOLDOWN_MS = 60_000;
  * standing open after the phone is really gone.
  */
 const RELOCK_GRACE_MS = 30_000;
+/**
+ * The phone closed the computer's page on purpose (it says `leave` first):
+ * no socket is coming back, so the desk is locked again at once, not 30s
+ * later while its owner looks at it unlocked (Discord: lucas).
+ */
+const RELOCK_LEAVE_MS = 1_500;
 let relockTimer: NodeJS.Timeout | null = null;
 
 // ---- the Mac's own cursor ----
@@ -322,11 +328,18 @@ function claimPendingRelock(): boolean {
     return true;
 }
 
-function scheduleRelock() {
+function scheduleRelock(delayMs = RELOCK_GRACE_MS) {
     if (relockTimer) clearTimeout(relockTimer);
     relockTimer = setTimeout(() => {
         relockTimer = null;
         if (liveSockets > 0) return;
+        if (process.platform === 'linux') {
+            // Unlocked by the password the phone typed blind: lock it again.
+            void (async () => {
+                if (!(await linuxSessionLocked())) await lockLinuxSession();
+            })().catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
+            return;
+        }
         void (async () => {
             // A Mac whose owner turned the lock screen off ("Require password
             // ... Never") never locks itself: leave it the way they keep it,
@@ -338,7 +351,7 @@ function scheduleRelock() {
             const s = await computerUseManager.sessionState();
             if (!s.locked) await computerUseManager.lockScreen();
         })().catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
-    }, RELOCK_GRACE_MS);
+    }, delayMs);
 }
 
 /** The display at the phone's shape (one for the Mac, see screen-phone-display.ts). */
@@ -533,6 +546,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // This session unlocked the Mac: lock it again when the phone leaves,
     // so a remote unlock never leaves the desk open.
     let unlockedByPhone = claimPendingRelock();
+    // The phone said it is leaving (its page closed, not a dropped network).
+    let leaving = false;
+    // A Linux desktop unlocked just after the phone typed into its lock
+    // screen (the password, typed blind): the phone unlocked it, so it is
+    // locked again when the phone leaves, as on a Mac (Discord: lucas).
+    // Windows' lock screen takes no input from the phone: someone at the
+    // desk unlocked it, and it stays theirs.
+    const notePhoneUnlock = () => {
+        if (process.platform === 'linux' && Date.now() - lastInputAt < 10_000) unlockedByPhone = true;
+    };
     liveSockets += 1;
     const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
     // Linux settles which monitor once the desktop answers (Wayland has no primary of its own).
@@ -807,12 +830,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     await ownScreen.shot({ maxWidth: WINDOW_PROBE_WIDTH, quality: 0.3, displayId, cursor: false });
                     if (lockedAtComputer !== null) {
                         lockedAtComputer = null;
+                        notePhoneUnlock();
                         noteDiag('unlocked at the computer', diagId);
                         sendStatus();
                     }
                 } catch (e) {
                     const err = captureErrorFor(e);
                     if (err.code === 'locked' && lockedAtComputer === null) {
+                        unlockedByPhone = false;
                         lockedAtComputer = err.message;
                         console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
                         sendStatus();
@@ -878,6 +903,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             captureFailures = 0;
             if (lockedAtComputer !== null) {
                 lockedAtComputer = null;
+                notePhoneUnlock();
                 console.log('[screen-live] the computer was unlocked: the picture is back');
                 noteDiag('unlocked at the computer', diagId);
                 sendStatus();
@@ -915,6 +941,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 sendError(err.message, true, err);
             }
             if (err.code === 'locked' && lockedAtComputer === null) {
+                unlockedByPhone = false;
                 lockedAtComputer = err.message;
                 console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
                 sendStatus();
@@ -1373,6 +1400,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 break;
             case 'unlock':
                 if (typeof msg.password === 'string' && msg.password) void unlock(msg.password);
+                break;
+            case 'leave':
+                leaving = true;
                 break;
             case 'lock':
                 if (!ownGrabs && helper && !INPUT_DRY_RUN) {
@@ -1952,7 +1982,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         watchCursorShape(cursorClaim, null);
         liveSockets = Math.max(0, liveSockets - 1);
         // Unlocked from the phone and the phone has gone: lock it again.
-        if (unlockedByPhone) scheduleRelock();
+        if (unlockedByPhone) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS);
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');

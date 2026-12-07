@@ -579,7 +579,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             delay(1500)
             if (!isActive || holders != 0) return@launch
             pendingDisconnect = null
-            disconnect()
+            disconnect(leaving = true)
         }
     }
 
@@ -812,7 +812,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         return "/ws/screen?" + query.joinToString("&")
     }
 
-    private fun disconnect() {
+    /** [leaving]: the page closed for good, so the computer locks itself again at once if the phone unlocked it, rather than waiting 30s for a socket that may come back (Discord: lucas). */
+    private fun disconnect(leaving: Boolean = false) {
         socketLoop?.cancel()
         socketLoop = null
         freezeLoop?.cancel()
@@ -820,7 +821,15 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         frozen = null
         stopRTC("closed")
         rtcAttempts = 0
-        socket?.let { s -> app.scope.launch { try { s.close() } catch (_: Throwable) {} } }
+        val bye = if (leaving && bound) JsonValue.of("type" to "leave").text else null
+        socket?.let { s ->
+            app.scope.launch {
+                try {
+                    if (bye != null) s.send(bye)
+                    s.close()
+                } catch (_: Throwable) {}
+            }
+        }
         socket = null
         connected = false
         bound = false

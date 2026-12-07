@@ -667,6 +667,11 @@ export async function linuxSessionLocked(
 }
 
 /** `check` at most once per `ms`: a shot is taken several times a second. */
+/** Locks this session again (GNOME, KDE, and hypridle/swayidle with a lock_cmd all answer logind's Lock). */
+export async function lockLinuxSession(lock: () => Promise<unknown> = () => run('loginctl', ['lock-session'], { timeoutMs: 3_000 })): Promise<void> {
+    await lock();
+}
+
 export function cachedCheck(check: () => Promise<boolean>, ms = 1_000, now = Date.now): () => Promise<boolean> {
     let at = -Infinity;
     let last: Promise<boolean> = Promise.resolve(false);

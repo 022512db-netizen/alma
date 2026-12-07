@@ -754,7 +754,7 @@ final class ScreenLiveModel: Identifiable {
             guard let self, !Task.isCancelled, holders == 0 else { return }
             pendingDisconnect = nil
             // No page has held it for a while: the computer's page is gone.
-            disconnect()
+            disconnect(leaving: true)
         }
     }
 
@@ -1174,7 +1174,10 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
-    private func disconnect() {
+    /// `leaving`: the page closed for good, so the computer locks itself
+    /// again at once if the phone unlocked it, rather than waiting 30s for a
+    /// socket that may come back (Discord: lucas).
+    private func disconnect(leaving: Bool = false) {
         socketLoop?.cancel()
         socketLoop = nil
         freezeLoop?.cancel()
@@ -1182,7 +1185,17 @@ final class ScreenLiveModel: Identifiable {
         frozen = nil
         stopRTC(state: "closed")
         rtcAttempts = 0
-        if let s = socket { Task { await s.close() } }
+        if let s = socket {
+            var bye: String?
+            if leaving && bound {
+                let msg: JSONValue = ["type": "leave"]
+                bye = msg.text
+            }
+            Task { [bye] in
+                if let bye { try? await s.send(text: bye) }
+                await s.close()
+            }
+        }
         socket = nil
         connected = false
         bound = false
