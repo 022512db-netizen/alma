@@ -102,7 +102,7 @@ var hdcIsFile = func(path string) bool {
 // result is kept; one where a path named no file is made again after a
 // few seconds, as the agent may be about to write it.
 func hdcReplyLinked(text, cwd, home string) string {
-	if cwd == "" || !strings.Contains(text, "`") {
+	if cwd == "" || !strings.ContainsAny(text, "`/") {
 		return text
 	}
 	key := cwd + "\x00" + text
@@ -132,7 +132,7 @@ type hdcLinkedText struct {
 // those of files that are here; code blocks stay as they are. missed
 // is whether a path named no file.
 func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
-	if cwd == "" || !strings.Contains(text, "`") {
+	if cwd == "" || !strings.ContainsAny(text, "`/") {
 		return text, false
 	}
 	lines := strings.SplitAfter(text, "\n")
@@ -148,10 +148,11 @@ func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
 		if fence = mdFenceOpen(t); fence != "" { // md_fence.go
 			continue
 		}
-		if !strings.Contains(line, "`") {
+		if !strings.ContainsAny(line, "`/") {
 			continue
 		}
-		lines[i] = hdcInlineCodeRe.ReplaceAllStringFunc(line, func(span string) string {
+		lines[i] = hdcLinkBarePaths(line, cwd, home)
+		lines[i] = hdcInlineCodeRe.ReplaceAllStringFunc(lines[i], func(span string) string {
 			code := span[1 : len(span)-1]
 			if !hdcCodePathRe.MatchString(code) && !hdcLoosePath(code) {
 				return span
@@ -166,6 +167,63 @@ func hdcLinkFilePaths(text, cwd, home string) (out string, missed bool) {
 		})
 	}
 	return strings.Join(lines, ""), missed
+}
+
+// hdcKeepRe is what a bare path is not looked for in: code, a Markdown
+// link, an autolink, a web address.
+var hdcKeepRe = regexp.MustCompile("`[^`\n]+`|\\[[^\\]\n]*\\]\\([^)\n]*\\)|<[^>\n]+>|[A-Za-z][A-Za-z0-9+.-]*://\\S+")
+
+// hdcBarePathRe is an absolute path written as plain text: at the start,
+// or after a space or an opening mark.
+var hdcBarePathRe = regexp.MustCompile(`(?:^|[\s(（:：，、])(~?/[^\s` + "`" + `<>()\[\]{}"'，。；、！？）」》*|]+)`)
+
+// hdcLinkBarePaths links the absolute paths a line names as plain text,
+// those of files that are here (Discord: edc, a picture's path on its own
+// line that a click did nothing on). The path keeps its look: its Markdown
+// characters are escaped, not put in code.
+func hdcLinkBarePaths(line, cwd, home string) string {
+	if !strings.Contains(line, "/") {
+		return line
+	}
+	var b strings.Builder
+	last := 0
+	plain := func(seg string) {
+		locs := hdcBarePathRe.FindAllStringSubmatchIndex(seg, -1)
+		at := 0
+		for _, l := range locs {
+			p := strings.TrimRight(seg[l[2]:l[3]], ".,:;!?")
+			if strings.HasPrefix(strings.TrimPrefix(p, "~"), "//") {
+				continue
+			}
+			abs := hdcResolvePath(p, cwd, home)
+			if abs == "" || !hdcIsFile(abs) {
+				continue
+			}
+			b.WriteString(seg[at:l[2]])
+			b.WriteString("[" + hdcMDEscape(p) + "](<" + hdcFileScheme + url.PathEscape(p) + ">)")
+			at = l[2] + len(p)
+		}
+		b.WriteString(seg[at:])
+	}
+	for _, k := range hdcKeepRe.FindAllStringIndex(line, -1) {
+		plain(line[last:k[0]])
+		b.WriteString(line[k[0]:k[1]])
+		last = k[1]
+	}
+	plain(line[last:])
+	return b.String()
+}
+
+// hdcMDEscape escapes what Markdown would read in a path.
+func hdcMDEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune("\\_*[]~", r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // hdcFileLinkPath is the file a link in an agent's chat names, with its

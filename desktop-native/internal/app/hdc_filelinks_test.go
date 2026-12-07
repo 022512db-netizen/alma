@@ -49,3 +49,49 @@ func TestHdcLinkFilePaths(t *testing.T) {
 		}
 	}
 }
+
+// A path on its own line, as Claude Code lists a picture to look at, is a
+// link too (Discord: edc); in code, in a link or in a web address it isn't
+// made one again.
+func TestHdcLinkBarePaths(t *testing.T) {
+	old := hdcIsFile
+	png := "/Users/e/code/docs/assets/p2-scenes/tao_po/regeneration-2026-12-07/tao_po_bg.png"
+	hdcIsFile = func(p string) bool { return p == png || p == "/h/notes.md" }
+	t.Cleanup(func() { hdcIsFile = old })
+	in := "1. 打开这张图，看竹林是否像风景：\n" + png + "\n" +
+		"见 ~/notes.md。 `" + png + "` [x](" + png + ") https://e.com" + png + " /nope/missing.png"
+	out, _ := hdcLinkFilePaths(in, "/w", "/h")
+	esc := strings.ReplaceAll(png, "_", `\_`)
+	for _, want := range []string{
+		"\n[" + esc + "](<alma-file:" + strings.ReplaceAll(png, "/", "%2F") + ">)\n",
+		"见 [\\~/notes.md](<alma-file:~%2Fnotes.md>)。",
+		"[x](" + png + ")",
+		"https://e.com" + png + " ",
+		" /nope/missing.png",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "alma-file:") != 3 { // the line, ~/notes.md, the code span
+		t.Errorf("want 3 file links:\n%s", out)
+	}
+}
+
+// A picture written again under its name is fetched anew (Discord: edc).
+func TestHdcImageVersioned(t *testing.T) {
+	old := hdcFileVer
+	v := int64(5)
+	hdcFileVer = func(string) int64 { return v }
+	t.Cleanup(func() { hdcFileVer = old })
+	u := "http://127.0.0.1:23001/api/herdr/file?path=%2Fa%2Fb.png"
+	a := hdcImageVersioned(u, "/a/b.png", "/h")
+	v = 6
+	b := hdcImageVersioned(u, "/a/b.png", "/h")
+	if a == b || !strings.HasPrefix(a, u+"&v=") {
+		t.Errorf("%q %q", a, b)
+	}
+	if got := hdcImageVersioned("https://e.com/x.png", "https://e.com/x.png", "/h"); got != "https://e.com/x.png" {
+		t.Errorf("web picture changed: %q", got)
+	}
+}

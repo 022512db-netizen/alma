@@ -6,6 +6,8 @@ package app
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -202,6 +204,58 @@ func hdcImageURL(b *herdr.ChatBackend, src string) string {
 	return b.URL(herdr.MediaPath(src))
 }
 
+// hdcImageVersioned is url marked with the time the file at src was last
+// written, on this computer: an agent that makes a picture again under the
+// same name shows the new one, not the one it showed before (Discord: edc).
+func hdcImageVersioned(url, src, home string) string {
+	p := src
+	if strings.HasPrefix(p, "~/") && home != "" {
+		p = home + p[1:]
+	}
+	if !filepath.IsAbs(p) || strings.Contains(url, "://") && !strings.Contains(url, "/api/herdr/file?") {
+		return url
+	}
+	if v := hdcFileVer(p); v != 0 {
+		return url + "&v=" + strconv.FormatInt(v, 36)
+	}
+	return url
+}
+
+type hdcVerE struct {
+	v  int64
+	at time.Time
+}
+
+var (
+	hdcVerMu sync.Mutex
+	hdcVerM  = map[string]hdcVerE{}
+)
+
+// hdcFileVer is the file's modification time and size folded together,
+// looked at again every two seconds; 0 when it isn't there.
+var hdcFileVer = func(p string) int64 {
+	hdcVerMu.Lock()
+	e, ok := hdcVerM[p]
+	hdcVerMu.Unlock()
+	if ok && time.Since(e.at) < 2*time.Second {
+		return e.v
+	}
+	var v int64
+	if st, err := os.Stat(p); err == nil {
+		v = st.ModTime().UnixNano()/1e6 ^ st.Size()<<40
+		if v < 0 {
+			v = -v
+		}
+	}
+	hdcVerMu.Lock()
+	if len(hdcVerM) > 400 {
+		hdcVerM = map[string]hdcVerE{}
+	}
+	hdcVerM[p] = hdcVerE{v, time.Now()}
+	hdcVerMu.Unlock()
+	return v
+}
+
 // hdcImgMaxPx bounds a chat picture's width in pixels (a wide chat column
 // at 2x).
 const hdcImgMaxPx = 2400
@@ -212,6 +266,9 @@ const hdcImgMaxPx = 2400
 // its Annotate pill in the part that shows.
 func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32, vp ui.Rect) {
 	url := hdcImageURL(ps.sel.Backend, src)
+	if !ps.sel.Remote {
+		url = hdcImageVersioned(url, src, hdcHome())
+	}
 	// Sized for where it's drawn, at 2x: up to maxH DIPs tall and as wide as
 	// a chat column gets. The gallery's 480 px tile came out blurred here.
 	pic := a.gwThumbFit(url, hdcImgMaxPx, int(maxH*2))
