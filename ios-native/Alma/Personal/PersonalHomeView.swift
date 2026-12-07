@@ -400,6 +400,20 @@ struct PersonalHomeView: View {
         PersonalRunsButton(runs: runs, show: $showRuns)
     }
 
+    /// The main conversation's workspace (its files, Browser and Screen)
+    /// from the home page, as the chat's own folder button opens it
+    /// (Discord: xsw). A bare glyph like the runs one, so the right side
+    /// stays clear of her face.
+    private var workspaceButton: some View {
+        Button {
+            Haptics.selection()
+            if let threadId { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
+        } label: {
+            Image(systemName: "folder")
+        }
+        .accessibilityLabel("Workspace")
+    }
+
     private func railButton(_ t: PersonalTab, _ label: LocalizedStringKey, symbol: String) -> some View {
         Button {
             Haptics.selection()
@@ -445,6 +459,7 @@ struct PersonalHomeView: View {
                 }
                 Spacer(minLength: 0)
                 if !rail {
+                    if tab == .chat, threadId != nil { workspaceButton }
                     runsButton
                     GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
                 }

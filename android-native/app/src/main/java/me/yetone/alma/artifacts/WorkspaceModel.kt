@@ -96,6 +96,10 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
      *  sheet navigates there, then clears it. */
     var openRequest: WorkspaceRoute? by mutableStateOf(null)
 
+    /** Set from outside the chat (the Personal home's header): ChatView
+     *  presents the panel as it is, then clears it. */
+    var sheetRequested: Boolean by mutableStateOf(false)
+
     /** Whether this thread wrote the file at an absolute path. */
     fun hasWrites(absolutePath: String): Boolean = writes.any { it.filePath == absolutePath }
 

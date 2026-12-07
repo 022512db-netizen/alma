@@ -76,6 +76,9 @@ final class WorkspaceModel {
     /// Set by a tool row in the chat; ChatView presents the panel and the
     /// sheet navigates there, then clears it.
     var openRequest: WorkspaceRoute?
+    /// Set from outside the chat (the Personal home's header): ChatView
+    /// presents the panel as it is, then clears it.
+    var sheetRequested = false
 
     /// Whether this thread wrote the file at an absolute path.
     func hasWrites(for absolutePath: String) -> Bool {

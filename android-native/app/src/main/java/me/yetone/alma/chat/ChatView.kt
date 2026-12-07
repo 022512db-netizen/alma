@@ -661,6 +661,11 @@ fun ChatView(
     LaunchedEffect(ws.openRequest) {
         if (ws.openRequest != null && !showWorkspace) showWorkspace = true
     }
+    LaunchedEffect(ws.sheetRequested) {
+        if (!ws.sheetRequested) return@LaunchedEffect
+        ws.sheetRequested = false
+        showWorkspace = true
+    }
     OnChange(model.isGenerating) { _, generating ->
         // The turn just ended: pick up whatever it wrote.
         if (!generating) scope.launch { ws.loadChanges() }

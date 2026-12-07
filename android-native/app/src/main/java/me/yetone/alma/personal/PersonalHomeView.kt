@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -425,6 +426,7 @@ internal fun PersonalHeader(
             }
             if (onSearch != null) SearchButton(app, onSearch)
             Spacer(Modifier.weight(1f))
+            if (tab == PersonalTab.Chat && threadId != null) PersonalWorkspaceButton { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
             PersonalRunsButton(app, runs, onRuns)
             GlassCircleButton("person", "About you", action = onMemory)
         }
@@ -520,5 +522,25 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The main conversation's workspace (its files, Browser and Screen) from the
+ * home page, as the chat's own folder button opens it (Discord: xsw). A bare
+ * glyph like the runs one, so the right side stays clear of her face.
+ */
+@Composable
+private fun PersonalWorkspaceButton(onClick: () -> Unit) {
+    Box(
+        Modifier.size(width = 32.dp, height = 44.dp)
+            .pressable {
+                Haptics.selection()
+                onClick()
+            }
+            .semantics { contentDescription = "Workspace" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Sym("folder", 20.dp, Theme.Personal.ink)
     }
 }

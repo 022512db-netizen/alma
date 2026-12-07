@@ -1535,6 +1535,11 @@ struct ChatView: View {
         .onChange(of: model.workspace.openRequest) { _, req in
             if req != nil, !showWorkspace { showWorkspace = true }
         }
+        .onChange(of: model.workspace.sheetRequested, initial: true) { _, asked in
+            guard asked else { return }
+            model.workspace.sheetRequested = false
+            showWorkspace = true
+        }
         .onChange(of: model.isGenerating) { _, generating in
             // The turn just ended: pick up whatever it wrote.
             if !generating { Task { await model.workspace.loadChanges() } }
