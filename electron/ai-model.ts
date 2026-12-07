@@ -20,13 +20,14 @@ import { providerRegistry } from './plugins/providerRegistry';
 import { createOpenCodeGoLanguageModel, getOpenCodeGoModelApiFormat } from './opencode-go-provider';
 import { createAihubmixChatLanguageModel, createAihubmixResponsesLanguageModel } from './aihubmix-language-model';
 import { getAihubmixModelMetadata } from './aihubmix-model-catalog';
-import { createDeepSeekLanguageModel, supportsDeepSeekResponsesApi } from './deepseek-language-model';
+import { createDeepSeekLanguageModel, isOpenCodeGoDeepSeek, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
 import { withStreamingFallback } from './streaming-fallback';
 import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tracking';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
+import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
@@ -502,7 +503,19 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
         if (!provider || !provider.enabled) {
             return null;
         }
-        return applyUsageTracking(await getAIModel(provider, modelId, { sessionId: options?.sessionId }), providerId, modelId, options?.usage);
+        let model = await getAIModel(provider, modelId, { sessionId: options?.sessionId });
+        // A tool-model call to DeepSeek on OpenCode Go runs without thinking (Discord: Bmj0yp).
+        const usage = options?.usage;
+        if (
+            usage !== false &&
+            (usage?.purpose ?? 'tool') === 'tool' &&
+            provider.type === 'opencode-go' &&
+            isOpenCodeGoDeepSeek(modelId) &&
+            getOpenCodeGoModelApiFormat(modelId, provider.availableModels as any) === 'openai-chat'
+        ) {
+            model = withThinkingDisabled(model, 'opencode-go');
+        }
+        return applyUsageTracking(model, providerId, modelId, usage);
     }
 }
 
