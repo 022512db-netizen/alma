@@ -1150,7 +1150,12 @@ func New(cfg Config) *Server {
 	(&computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.Bridge.ComputerUseShutdown, Activity: s.Bridge.ComputerUseActivity}).Register(r)
 	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.remoteHostStatuses, Dispose: s.remoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.remoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
-	groups.Register(r)
+	groups.Register(r, func(ctx context.Context, route string, chatID float64, body *jsonx.Object) (int, *jsonx.Object, bool) {
+		if !s.telegramBotGo() {
+			return 0, nil, false
+		}
+		return s.TelegramBrain.GroupRoute(ctx, route, chatID, body) // G40
+	})
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
 	s.herdrRem = herdrremote.New()
 	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
@@ -1235,6 +1240,14 @@ func New(cfg Config) *Server {
 			// Go's poll; no poll, or a request Go cannot make, is Node's.
 			Send: func(ctx context.Context, brain, method string, body []byte) (any, error) {
 				v, err := s.Telegram.Send(ctx, brain, method, body)
+				if errors.Is(err, telegram.ErrNoPoll) || errors.Is(err, providers.ErrUnportedFetch) {
+					return nil, telegrambridge.ErrSendDefer
+				}
+				return v, err
+			},
+			// G40: the uploads (sendPhoto and the others), the same way.
+			SendForm: func(ctx context.Context, brain, method, contentType string, body []byte) (any, error) {
+				v, err := s.Telegram.SendForm(ctx, brain, method, contentType, body)
 				if errors.Is(err, telegram.ErrNoPoll) || errors.Is(err, providers.ErrUnportedFetch) {
 					return nil, telegrambridge.ErrSendDefer
 				}
@@ -1448,7 +1461,7 @@ func New(cfg Config) *Server {
 	}
 	copilotSvc.Register(r)
 	channels.Register(r, s.DB)
-	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord}).Register(r) // B93
+	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord, Telegram: s.chatSendTelegram}).Register(r) // B93
 	// G23: an idle lazy Node holds no send_voice callback (it runs no turn), so
 	// its op would answer {}; kill switch ALMA_NODE_GEN_LAZY_VOICESEND=1.
 	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}).Register(r) // B97

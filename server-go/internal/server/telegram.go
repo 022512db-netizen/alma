@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/telegram"
@@ -44,6 +45,15 @@ func telegramBotInGo(r *router.Registry) bool {
 
 func (s *Server) telegramBotGo() bool {
 	return s.TelegramBrain != nil && s.Registry != nil && telegramBotInGo(s.Registry)
+}
+
+// chatSendTelegram is chatsend's Telegram hook (G40): the bot Go owns
+// outright sends; ok=false is Node's.
+func (s *Server) chatSendTelegram(ctx context.Context, req *jsonx.Object) (*jsonx.Object, bool) {
+	if !s.telegramBotGo() {
+		return nil, false
+	}
+	return s.TelegramBrain.ChatSend(ctx, req)
 }
 
 // routeTelegramToPersonal is server.ts routeTelegramToPersonal: a message

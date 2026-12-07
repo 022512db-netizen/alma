@@ -2,13 +2,13 @@
 // routes in electron/server.ts (POST /api/groups/:chatId/{pin, unpin, send,
 // send-photo, send-document, send-video, leave}).
 //
-// The Telegram bot (messageBridge) and its connection live in Node, so the
-// Go server answers only the 400s a request fails before the bot is asked;
-// every request that passes them is Node's (httpx.ErrDefer), including the
-// "Telegram bot not active" answer, which depends on the bot's state.
+// The 400s a request fails before the bot is asked are answered here. One
+// that passes them goes to Bot (G40: the bot Go owns outright), else it is
+// Node's (httpx.ErrDefer), "Telegram bot not active" included.
 package groups
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"regexp"
@@ -68,10 +68,14 @@ var checks = []struct {
 
 var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
-// Register adds the group's Go routes.
-func Register(r *router.Registry) {
+// Bot answers a request that passed the checks: its status and body;
+// ok=false leaves it to Node.
+type Bot func(ctx context.Context, route string, chatID float64, body *jsonx.Object) (status int, out *jsonx.Object, ok bool)
+
+// Register adds the group's Go routes; bot may be nil (Node's).
+func Register(r *router.Registry, bot Bot) {
 	for _, c := range checks {
-		fn := c.fn
+		fn, name := c.fn, c.name
 		r.Handle(http.MethodPost, "/api/groups/:chatId/"+c.name, Group, true, func(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 			var body *jsonx.Object
 			if len(raw) == 0 && !over && r.Header.Get("Content-Encoding") == "" {
@@ -83,8 +87,15 @@ func Register(r *router.Registry) {
 				}
 				body = o
 			}
-			msg := fn(jsonx.StringToNumber(router.Param(r, "chatId")), body)
+			chatID := jsonx.StringToNumber(router.Param(r, "chatId"))
+			msg := fn(chatID, body)
 			if msg == "" {
+				if bot != nil {
+					if status, out, ok := bot(r.Context(), name, chatID, body); ok {
+						httpx.JSON(w, r, status, out)
+						return nil
+					}
+				}
 				return httpx.ErrDefer // the bot's turn
 			}
 			httpx.Error(w, r, http.StatusBadRequest, msg)

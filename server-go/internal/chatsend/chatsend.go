@@ -59,6 +59,9 @@ type Service struct {
 	// Discord sends to Discord when the bot runs in Go (G21b), the same
 	// way. nil: Node's.
 	Discord func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
+	// Telegram sends with the bot Go owns outright (G40), the same way.
+	// nil: Node's.
+	Telegram func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
 }
 
 // kinds are the routes.
@@ -296,6 +299,11 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, 
 	}
 	if platform == "discord" && s.Discord != nil {
 		if o, ok := s.Discord(r.Context(), req); ok {
+			out = o
+		}
+	}
+	if platform == "telegram" && s.Telegram != nil {
+		if o, ok := s.Telegram(r.Context(), req); ok {
 			out = o
 		}
 	}

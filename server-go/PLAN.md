@@ -22120,3 +22120,21 @@ goDecideWithImages is Go's for Go's own bot (telegrambridge/detect.go):
 - A proxy Go cannot reproduce, no tool model service, or a model Go
   cannot build: Node's goDecideWithImages, as before. A bot Node handed
   over, or the group media kept in Node: Node's too.
+
+## G40: the Telegram sends of the routes and `alma send` in Go
+
+For the bot Go owns outright (telegrambridge/groupsend.go):
+- /api/groups/:chatId/{send, send-photo, send-document, send-video, pin,
+  unpin, leave} after their 400 checks (groups.Register's Bot hook), and
+  chat-send's Telegram branch (chatsend.Service.Telegram: text, photo,
+  document, video, voice, audio converted to OGG/Opus by ffmpeg).
+- The uploads are TelegramBot's FormData posts (upload_* chat action
+  first, the group's active topic), through telegram.Runtime.SendForm.
+- MessageBridge's history line (` [msg:N] caption|[kind]`) and the chat
+  log's `[sent kind]`; leave writes `[LEFT GROUP]` and meta-left.
+- No bot in the settings: "Telegram bot not active" here. A token that is
+  not Go's bot's yet, a non-string caption or message, no poll, a request
+  Go cannot make, or the ledger, group metadata or chat logs kept in Node:
+  Node's headless bridge, as before.
+
+Left: the turn's own image and file sends (`b.call("images")`).

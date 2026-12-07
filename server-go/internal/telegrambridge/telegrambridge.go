@@ -68,6 +68,9 @@ type Config struct {
 	// Send is the bot's apiCall(method, body) from Go (sends.go): the
 	// parsed answer; ErrSendDefer when Node is to send it. nil: Node's.
 	Send func(ctx context.Context, brain, method string, body []byte) (any, error)
+	// SendForm is Send with a FormData body (groupsend.go's uploads):
+	// ErrSendDefer when Node is to send it. nil: Node's.
+	SendForm SendForm
 	// DataDir is app.getPath('userData'): the default workspace's path
 	// (brainops.go). "": Node's.
 	DataDir string

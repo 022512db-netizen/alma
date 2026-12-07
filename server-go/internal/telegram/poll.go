@@ -427,6 +427,16 @@ var ErrNoPoll = errors.New("no Go poll for this bot")
 // networkFetch's semantics, the parsed answer. providers.ErrUnportedFetch
 // and ErrNoPoll mean Node is to send it.
 func (rt *Runtime) Send(ctx context.Context, brain, method string, body []byte) (any, error) {
+	return rt.send(ctx, brain, method, "content-type", "application/json", body)
+}
+
+// SendForm is Send with a FormData body (sendPhoto's and the other
+// uploads'): contentType carries the multipart boundary.
+func (rt *Runtime) SendForm(ctx context.Context, brain, method, contentType string, body []byte) (any, error) {
+	return rt.send(ctx, brain, method, "Content-Type", contentType, body)
+}
+
+func (rt *Runtime) send(ctx context.Context, brain, method, ctName, contentType string, body []byte) (any, error) {
 	token := ""
 	owned := false
 	rt.mu.Lock()
@@ -444,7 +454,7 @@ func (rt *Runtime) Send(ctx context.Context, brain, method string, body []byte) 
 	if owned {
 		fetch = rt.cfg.OwnedFetch
 	}
-	return botAPI(ctx, fetch, token, method, body)
+	return botAPIType(ctx, fetch, token, method, ctName, contentType, body)
 }
 
 // Call is apiCall(method, body) with token, for a bot Go owns outright
@@ -454,7 +464,11 @@ func (rt *Runtime) Call(ctx context.Context, token, method string, body []byte) 
 }
 
 func botAPI(ctx context.Context, fetch FetchFunc, token, method string, body []byte) (any, error) {
-	res, err := fetch(ctx, "net", "POST", authbase.URL(APIBase+"bot"+token+"/"+method), []providers.Header{{Name: "content-type", Value: "application/json"}}, body)
+	return botAPIType(ctx, fetch, token, method, "content-type", "application/json", body)
+}
+
+func botAPIType(ctx context.Context, fetch FetchFunc, token, method, ctName, contentType string, body []byte) (any, error) {
+	res, err := fetch(ctx, "net", "POST", authbase.URL(APIBase+"bot"+token+"/"+method), []providers.Header{{Name: ctName, Value: contentType}}, body)
 	if err != nil {
 		return nil, err
 	}
