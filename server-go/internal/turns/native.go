@@ -242,10 +242,13 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		pb, _ := t.r.Bridge.(PTCBridge)
 		run = func(c context.Context) (any, error) { return t.nativeRunScript(c, pb, in, opts.ToolCallID) }
 	case "Task":
-		if t.nodeLess() {
-			return nil, false, nil // as run_script (G31)
-		}
 		tb, _ := t.r.Bridge.(TaskBridge)
+		if t.nodeLess() {
+			if !nodeLessTaskInGo() {
+				return nil, false, nil // as run_script (G31)
+			}
+			tb = localTaskBridge{t} // G32e (task_nodeless.go)
+		}
 		m := t.r.Tasks
 		run = func(c context.Context) (any, error) { return t.nativeTask(c, tb, m, in, opts.ToolCallID) }
 	case "BrowserOpen", "BrowserClick", "BrowserType", "BrowserEval", "BrowserBack", "BrowserForward",

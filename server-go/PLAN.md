@@ -21766,3 +21766,15 @@ Order: a, b, c, d, e; each tested alone, the contract test with e.
   fallback notice, null when not smaller). The summary is the subagent's
   model (usage-tracked as a tool call); a settings summaryModel that is
   not the subagent's answers {} — e keeps such a run on G31's shell.
+- **e. done** — turns/task_nodeless.go: a Node-less turn's Task runs in
+  Go. begin is taskBegin + TaskResolve, the request is localTaskSetup over
+  goTaskTemplate (the "task setup" late block Node never sent), and
+  localTaskSide is both TaskRunBridge and TaskEventPusher. Whether the run
+  is Go's is decided before the record or crew context is written
+  (nodeLessTaskSetup): every tool of the set has a Go run (no run_script,
+  no Bash/Web tool without its block), Go builds the model, the summary
+  model is the subagent's, the type is one Go drives; else
+  errNativeFallback → Node's tool shell (G31), nothing written.
+  ALMA_NODE_NODELESS_TASK=1 keeps every Node-less Task on the shell.
+  Contract: task_nodeless_test.go (a whole run: answer, record, crew row,
+  stream; the fallbacks write nothing).

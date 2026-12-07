@@ -59,6 +59,9 @@ func (t *turn) taskRunsInGo(rec *jsjson.Object) (TaskRunBridge, bool) {
 	if nt == nil || nt.Task == nil || !nt.Task.Run || t.r.DB == nil || !taskRunType(rec) {
 		return nil, false
 	}
+	if t.nodeLess() {
+		return localTaskSide{t}, true // G32e: Node's side of the run, in Go
+	}
 	rb, ok := t.r.Bridge.(TaskRunBridge)
 	return rb, ok
 }
@@ -73,11 +76,24 @@ func (t *turn) runTask(ctx context.Context, tb TaskBridge, rb TaskRunBridge, tas
 // run's request itself when the turn carries run-setup's per-turn half
 // (task_setup.go); without it, or when Go cannot, run-setup answers.
 func (t *turn) runTaskRec(ctx context.Context, tb TaskBridge, rb TaskRunBridge, taskID string, fields []nodebridge.TurnTaskField, background bool, toolCallID string, rec *jsjson.Object) (*nodebridge.TurnTaskResponse, bool, error) {
+	return t.runTaskPre(ctx, tb, rb, taskID, fields, background, toolCallID, rec, nil)
+}
+
+// runTaskPre is runTaskRec with the setup built before the record was
+// written (a Node-less turn's, nodeLessTaskSetup); its fields are set here.
+func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, taskID string, fields []nodebridge.TurnTaskField, background bool, toolCallID string, rec *jsjson.Object, pre *taskSetupPre) (*nodebridge.TurnTaskResponse, bool, error) {
 	if ctx.Err() != nil && rec != nil {
 		return &nodebridge.TurnTaskResponse{Aborted: true, Error: "Generation stopped"}, true, nil
 	}
 	t.awaitFirstRow(ctx)
-	setup, setupEv := t.localTaskSetup(ctx, rec, taskID, toolCallID, fields)
+	var setup *nodebridge.TurnTaskResponse
+	var setupEv *jsjson.Object
+	if pre != nil {
+		setup, setupEv = pre.setup, pre.ev
+		setupEv.Set("fields", taskSetupFields(fields))
+	} else {
+		setup, setupEv = t.localTaskSetup(ctx, rec, taskID, toolCallID, fields)
+	}
 	var run *taskRun
 	base := context.WithoutCancel(ctx)
 	if setup != nil {

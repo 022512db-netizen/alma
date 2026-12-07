@@ -146,16 +146,18 @@ func (t *turn) skipTaskSetup(at int) (*nodebridge.TurnTaskResponse, *jsjson.Obje
 // localTaskSetup is run-setup's answer built in Go, with the `setup` event
 // Node makes the run's state from; nil asks run-setup.
 func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, toolCallID string, fields []nodebridge.TurnTaskField) (*nodebridge.TurnTaskResponse, *jsjson.Object) {
-	nt := t.p.NativeTools
-	if !taskSetupInGo() || nt == nil || nt.Task == nil || len(nt.Task.Setup) == 0 || rec == nil {
+	if !taskSetupInGo() || rec == nil {
 		return nil, nil
 	}
-	// G32b: Go's own build of the template, checked against Node's.
-	t.compareTaskTemplate(ctx, nt.Task.Setup)
+	setupTpl := t.taskSetupTemplate(ctx)
+	if setupTpl == nil {
+		return nil, nil
+	}
 	if t.taskEventPusher(true) == nil || t.r.SubagentPrompt == nil || !subagentprompt.Enabled() {
 		return t.skipTaskSetup(0)
 	}
-	v, err := jsjson.Decode(nt.Task.Setup)
+	nodeLess := t.nodeLess()
+	v, err := jsjson.Decode(setupTpl)
 	tpl, ok := v.(*jsjson.Object)
 	if err != nil || !ok {
 		return nil, nil
@@ -250,11 +252,17 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 		}
 		if n, has := spec.Get("native"); has {
 			e.Set("native", n)
+		} else if nodeLess {
+			// G32e: a tool Go does not run would need Node's tool call.
+			return t.skipTaskSetup(12)
 		}
 		list = append(list, e)
 		names = append(names, k)
 	}
 	if rs := obj(tpl, "runScript"); rs != nil && len(names) > 0 {
+		if nodeLess {
+			return t.skipTaskSetup(13) // run_script is Node's PTC session
+		}
 		e := jsjson.NewObject()
 		for _, k := range rs.Keys() {
 			x, _ := rs.Get(k)
@@ -348,14 +356,47 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	gf.UsageThreadID = &usageThread
 	finishObj := jsjson.Obj("model", gf.Model, "providerId", gf.ProviderID, "usageModel", gf.UsageModel, "usageThreadId", usageThread)
 
-	fieldList := make([]any, 0, len(fields))
+	ev := jsjson.Obj("type", "setup", "toolCallId", toolCallID, "fields", taskSetupFields(fields), "subagentMessageId", messageID, "request", json.RawMessage(raw), "goFinish", finishObj)
+	return &nodebridge.TurnTaskResponse{Request: raw, EventPush: true, BashStreamPush: true, RecordPush: true, GoFinish: gf}, ev
+}
+
+// taskSetupFields is the setup event's fields: the record's keys for
+// taskManager's map.
+func taskSetupFields(fields []nodebridge.TurnTaskField) []any {
+	out := make([]any, 0, len(fields))
 	for _, f := range fields {
 		o := jsjson.Obj("k", f.K)
 		if len(f.V) > 0 {
 			o.Set("v", json.RawMessage(f.V))
 		}
-		fieldList = append(fieldList, o)
+		out = append(out, o)
 	}
-	ev := jsjson.Obj("type", "setup", "toolCallId", toolCallID, "fields", fieldList, "subagentMessageId", messageID, "request", json.RawMessage(raw), "goFinish", finishObj)
-	return &nodebridge.TurnTaskResponse{Request: raw, EventPush: true, BashStreamPush: true, RecordPush: true, GoFinish: gf}, ev
+	return out
+}
+
+// taskSetupTemplate is run-setup's per-turn half: Node's (checked against
+// Go's build, G32b), or, in a Node-less turn, Go's build itself (G32e);
+// nil when there is none.
+func (t *turn) taskSetupTemplate(ctx context.Context) json.RawMessage {
+	nt := t.p.NativeTools
+	if nt == nil || nt.Task == nil {
+		return nil
+	}
+	if len(nt.Task.Setup) > 0 {
+		t.compareTaskTemplate(ctx, nt.Task.Setup)
+		return nt.Task.Setup
+	}
+	if !t.nodeLess() {
+		return nil
+	}
+	tpl, why := t.goTaskTemplate(ctx)
+	if tpl == nil {
+		log.Printf("[turns] Node-less Task: no setup template (%s)", why)
+		return nil
+	}
+	raw, err := json.Marshal(tpl)
+	if err != nil {
+		return nil
+	}
+	return raw
 }

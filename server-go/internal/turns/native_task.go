@@ -293,6 +293,15 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	}
 	taskID := rec.GetString("id")
 
+	// G32e: a Node-less turn's run is Go's whole, decided before anything
+	// is written; a run that needs Node runs on its tool shell (G31).
+	var pre *taskSetupPre
+	if t.nodeLess() {
+		if pre = t.nodeLessTaskSetup(ctx, rec, taskID, toolCallID); pre == nil {
+			return nil, errNativeFallback
+		}
+	}
+
 	// registerTaskCrewContext.
 	effectiveType := res.SubagentType
 	crewAgentID, crewAgentName, crewMode := effectiveType, effectiveType, effectiveType
@@ -364,7 +373,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	var ran *nodebridge.TurnTaskResponse
 	handled := false
 	if rb, ok := t.taskRunsInGo(rec); ok {
-		ran, handled, err = t.runTaskRec(ctx, tb, rb, taskID, fields, background, toolCallID, rec)
+		ran, handled, err = t.runTaskPre(ctx, tb, rb, taskID, fields, background, toolCallID, rec, pre)
 	}
 	if !handled {
 		ran, err = tb.TurnTask(ctx, nodebridge.TurnTaskRequest{Op: "run", TurnID: t.p.TurnID, ToolCallID: toolCallID, TaskID: taskID, Fields: fields, Background: background})

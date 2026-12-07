@@ -41,6 +41,9 @@ const taskEventTimeout = 10 * time.Second
 
 // taskEventPusher is the run's pusher, or nil when its events are calls.
 func (t *turn) taskEventPusher(eventPush bool) TaskEventPusher {
+	if eventPush && t.nodeLess() {
+		return localTaskSide{t} // G32e: no Node to push to
+	}
 	if !eventPush || !taskEventPushInGo() || t.r.Threads == nil {
 		return nil
 	}
