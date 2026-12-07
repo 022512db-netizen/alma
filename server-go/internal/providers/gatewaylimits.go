@@ -4,7 +4,7 @@ package providers
 // the context window and reply limit a gateway reports for its models are
 // re-read from its /models list at startup (after 20 s) and every three
 // hours, and written onto the models a provider already has. Only those
-// two numbers change, and only when the gateway states them; the user's
+// two numbers and the service tiers (Fast) change, and only when the gateway states them; the user's
 // overrides (capabilityOverrides) are never touched.
 //
 // The Go server runs it (Node is told with ALMA_GO_GATEWAY_LIMITS=1 and
@@ -91,6 +91,12 @@ func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 				caps.Set("maxOutputTokens", mo)
 				modelChanged = true
 			}
+		}
+		// Fast: a model added before service_tiers were read had none
+		// stored, so /fast said it had none (Node 2026-12-07; Discord: Sloan).
+		if tiers := tiersOf(item.Val("service_tiers")); len(tiers) > 0 && jsonx.MarshalString(caps.Val("serviceTiers")) != jsonx.MarshalString(tiers) {
+			caps.Set("serviceTiers", tiers)
+			modelChanged = true
 		}
 		var nm *jsonx.Object
 		if apiFormats {

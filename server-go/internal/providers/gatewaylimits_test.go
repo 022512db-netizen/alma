@@ -36,6 +36,20 @@ func TestApplyGatewayLimits(t *testing.T) {
 	}
 }
 
+// A model stored before service_tiers were read gets the Fast tier.
+func TestApplyGatewayLimitsServiceTiers(t *testing.T) {
+	stored := parseJSON(t, `[{"id":"codex/gpt-6.2-sol","name":"GPT-6.2 Sol","capabilities":{"contextWindow":272000,"reasoning":true}}]`).([]any)
+	items := parseJSON(t, `[{"id":"codex/gpt-6.2-sol","context_window":272000,"service_tiers":[{"id":"priority","name":"Fast"}]}]`).([]any)
+	got := applyGatewayLimits(stored, items, false)
+	want := `[{"id":"codex/gpt-6.2-sol","name":"GPT-6.2 Sol","capabilities":{"contextWindow":272000,"reasoning":true,"serviceTiers":["priority"]}}]`
+	if jsonx.MarshalString(got) != want {
+		t.Fatalf("got %s", jsonx.MarshalString(got))
+	}
+	if applyGatewayLimits(got, items, false) != nil {
+		t.Fatal("a second apply changed something")
+	}
+}
+
 func TestGatewayModelsURLs(t *testing.T) {
 	for _, c := range []struct {
 		typ, base string

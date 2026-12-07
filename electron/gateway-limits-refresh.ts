@@ -18,7 +18,7 @@
  */
 import { databaseService } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
-import { gatewayModelApiFormat } from './gateway-model-hints';
+import { gatewayModelApiFormat, tiersOf } from './gateway-model-hints';
 import { networkFetch } from './network';
 
 function positive(...values: unknown[]): number | undefined {
@@ -53,6 +53,13 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
         }
         if (maxOutputTokens && caps.maxOutputTokens !== maxOutputTokens) {
             caps.maxOutputTokens = maxOutputTokens;
+            modelChanged = true;
+        }
+        // Fast: a model added before Alma read service_tiers had none stored,
+        // so the composer offered no Fast for it and /fast said it had none (Discord: Sloan).
+        const serviceTiers = tiersOf(item.service_tiers);
+        if (serviceTiers.length > 0 && JSON.stringify(caps.serviceTiers ?? null) !== JSON.stringify(serviceTiers)) {
+            caps.serviceTiers = serviceTiers;
             modelChanged = true;
         }
         let out: StoredProviderModel = model;

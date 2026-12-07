@@ -30,6 +30,15 @@ describe('applyGatewayLimits', () => {
         expect(applyGatewayLimits(stored, [{ id: 'a', context_window: 272_000 }, { id: 'b' }, { id: 'c', context_window: 1 }])).toBeNull();
     });
 
+    it('stores the Fast tier a gateway now lists for a model added before tiers were read', () => {
+        const stored = [{ id: 'codex/gpt-6.2-sol', name: 'GPT-6.2 Sol', capabilities: { contextWindow: 272_000, reasoning: true } }];
+        const item = { id: 'codex/gpt-6.2-sol', context_window: 272_000, service_tiers: [{ id: 'priority', name: 'Fast' }] };
+        const next = applyGatewayLimits(stored, [item]);
+        expect(next?.[0].capabilities).toEqual({ contextWindow: 272_000, reasoning: true, serviceTiers: ['priority'] });
+        // once stored, the same list changes nothing
+        expect(applyGatewayLimits(next!, [item])).toBeNull();
+    });
+
     it('fills in a window a model was stored without', () => {
         const next = applyGatewayLimits([{ id: 'm', name: 'm' }], [{ id: 'm', context_length: 400_000 }]);
         expect(next?.[0].capabilities).toEqual({ contextWindow: 400_000 });

@@ -53,7 +53,7 @@ function levelsOf(raw: unknown): string[] {
 }
 
 /** `["priority"]` or Codex-style `[{ id: "priority" }, …]` (magpie's `service_tiers`). */
-function tiersOf(raw: unknown): string[] {
+export function tiersOf(raw: unknown): string[] {
     if (!Array.isArray(raw)) return [];
     const out: string[] = [];
     for (const t of raw) {

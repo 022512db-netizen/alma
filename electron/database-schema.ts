@@ -690,6 +690,8 @@ export interface StoredModelCapabilities {
     acpEffortLevels?: string[];
     /** ACP: the agent offers a Fast switch for the model (codex-acp "fast-mode"); the chat's Fast goes to it */
     acpFastMode?: boolean;
+    /** Service tiers a gateway lists for the model (magpie's service_tiers); 'priority' offers Fast */
+    serviceTiers?: string[];
     /** Model is an embedding model (for generating vector embeddings) */
     embedding?: boolean;
     contextWindow?: number;
