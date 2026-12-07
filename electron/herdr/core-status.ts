@@ -386,18 +386,37 @@ function underInputBox(lines: string[], h: number): boolean {
             }
         }
     }
-    if (bottom < 0) return false;
-    for (let i = bottom - 1; i >= 0 && bottom - i <= 10; i--) {
-        if (!isRule(trim(lines[i]))) continue;
-        for (let j = i + 1; j < bottom; j++) {
+    // agy draws its background tasks in a panel of their own between the
+    // input box and the footer ("● [22:47:17] sleep 40 running"): the box is
+    // the next one up (X: @Orz_C, two cron tasks running).
+    for (let panels = 0; bottom >= 0 && panels < 3; panels++) {
+        let top = -1;
+        for (let i = bottom - 1; i >= 0 && bottom - i <= 10; i--) {
+            if (isRule(trim(lines[i]))) {
+                top = i;
+                break;
+            }
+        }
+        if (top < 0) return false;
+        let tasks = false;
+        for (let j = top + 1; j < bottom; j++) {
             const t = trim(lines[j]);
             if (!t) continue;
+            if (AGY_TASK.test(t)) {
+                tasks = true;
+                continue;
+            }
+            if (tasks) return false;
             return t.startsWith('>') || t.startsWith('❯') || t.startsWith('›');
         }
-        return false;
+        if (!tasks) return false;
+        bottom = top;
     }
     return false;
 }
+
+/** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
+const AGY_TASK = /^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/;
 
 const RULE = /^\s*─{3,}/;
 

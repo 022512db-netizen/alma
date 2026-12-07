@@ -978,21 +978,41 @@ data class PendingPrompt(
                     i -= 1
                 }
             }
-            if (bottom < 0) return false
-            var i = bottom - 1
-            while (i >= 0 && bottom - i <= 10) {
-                if (isRule(trimFrame(lines[i]))) {
-                    for (j in i + 1 until bottom) {
-                        val t = trimFrame(lines[j])
-                        if (t.isEmpty()) continue
-                        return t.startsWith(">") || t.startsWith("❯") || t.startsWith("›")
+            // agy draws its background tasks in a panel of their own between
+            // the input box and the footer ("● [22:47:17] sleep 40 running"):
+            // the box is the next one up (X: @Orz_C).
+            var panels = 0
+            while (bottom >= 0 && panels < 3) {
+                panels += 1
+                var top = -1
+                var i = bottom - 1
+                while (i >= 0 && bottom - i <= 10) {
+                    if (isRule(trimFrame(lines[i]))) {
+                        top = i
+                        break
                     }
-                    return false
+                    i -= 1
                 }
-                i -= 1
+                if (top < 0) return false
+                var tasks = false
+                for (j in top + 1 until bottom) {
+                    val t = trimFrame(lines[j])
+                    if (t.isEmpty()) continue
+                    if (agyTask.containsMatchIn(t)) {
+                        tasks = true
+                        continue
+                    }
+                    if (tasks) return false
+                    return t.startsWith(">") || t.startsWith("❯") || t.startsWith("›")
+                }
+                if (!tasks) return false
+                bottom = top
             }
             return false
         }
+
+        /** A row of agy's background tasks: "● [22:47:17] sleep 40 running". */
+        private val agyTask = Regex("""^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s""")
 
         /** What the question at row `q` is about, from the rows above it, read
          *  by their shape rather than their count: up to the rule that opens

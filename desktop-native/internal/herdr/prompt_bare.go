@@ -28,6 +28,10 @@ var (
 	// A hint in brackets belongs to a status line, not to a dialog's keys:
 	// "⠋ Thinking... (Enter/Esc to cancel)".
 	reParen = regexp.MustCompile(`\([^()]*\)`)
+	// A row of agy's background tasks: "● [22:47:17] sleep 40 running".
+	reAgyTask = regexp.MustCompile(`^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s`)
+	// agy's footer when it gives no keys.
+	reAgyFooter = regexp.MustCompile(`^(\? for shortcuts|Press up to edit queued messages)\b`)
 )
 
 // ScreenDialog: the screen ends in a choice waiting for a key, by the hints
@@ -47,10 +51,32 @@ func ScreenDialog(screen string) bool {
 // input box's place. An Alma on another computer that predates the agy fix
 // still calls agy at work blocked, and the banner came up with nothing to
 // answer (X: @Orz_C).
+//
+// agy's footer is not always keys: "? for shortcuts", or "Press up to edit
+// queued messages" while a message waits for the turn to end (agy 1.5.25).
 func InputBoxShows(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
 	h := hintRow(lines)
+	if h < 0 {
+		h = agyFooterRow(lines)
+	}
 	return h >= 0 && underInputBox(lines, h)
+}
+
+// agyFooterRow is the last non-empty line when it is agy's footer without
+// keys in it, -1 otherwise.
+func agyFooterRow(lines []string) int {
+	for i := len(lines) - 1; i >= 0; i-- {
+		t := trimFrame(lines[i])
+		if t == "" {
+			continue
+		}
+		if reAgyFooter.MatchString(t) {
+			return i
+		}
+		return -1
+	}
+	return -1
 }
 
 // isRule: a line of a box's horizontal edge, nothing else.
@@ -78,21 +104,39 @@ func underInputBox(lines []string, h int) bool {
 			}
 		}
 	}
-	if bottom < 0 {
-		return false
-	}
-	for i := bottom - 1; i >= 0 && bottom-i <= 10; i-- {
-		if !isRule(trimFrame(lines[i])) {
-			continue
+	// agy draws its background tasks in a panel of their own between the
+	// input box and the footer ("● [22:47:17] sleep 40 running"), so the
+	// box is the next one up (X: @Orz_C: two cron tasks running).
+	for panels := 0; bottom >= 0 && panels < 3; panels++ {
+		top := -1
+		for i := bottom - 1; i >= 0 && bottom-i <= 10; i-- {
+			if isRule(trimFrame(lines[i])) {
+				top = i
+				break
+			}
 		}
-		for j := i + 1; j < bottom; j++ {
+		if top < 0 {
+			return false
+		}
+		tasks := false
+		for j := top + 1; j < bottom; j++ {
 			t := trimFrame(lines[j])
 			if t == "" {
 				continue
 			}
+			if reAgyTask.MatchString(t) {
+				tasks = true
+				continue
+			}
+			if tasks {
+				return false
+			}
 			return strings.HasPrefix(t, ">") || strings.HasPrefix(t, "❯") || strings.HasPrefix(t, "›")
 		}
-		return false
+		if !tasks {
+			return false
+		}
+		bottom = top
 	}
 	return false
 }

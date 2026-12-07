@@ -262,6 +262,27 @@ describe('waitsOnPerson', () => {
 
 describe('showsChoice', () => {
     const rule = '─'.repeat(60);
+    // agy 1.5.25 with background tasks draws them in a panel between its
+    // input box and the footer; the message sent last over it is no list
+    // (X: @Orz_C, two cron tasks running: the pane read as blocked).
+    it("takes agy's task panel under its input box for no choice", () => {
+        const screen = [
+            '> 测试12345，忽略这条消息',
+            '  ● [09:07:48] cron (28 */2 * * *) running',
+            '  ● [09:07:48] cron (every 30 minutes) running',
+            '⣿ Working...',
+            rule,
+            '>',
+            rule,
+            '  ● [09:07:48] cron (28 */2 * * *) running',
+            '  ● [09:07:48] cron (every 30 minutes) running',
+            rule,
+            'esc to cancel                    auto · Gemini 4 Neon · high · 2 task(s) · /tasks',
+        ].join('\n');
+        expect(showsChoice(screen)).toBe(false);
+        const dialog = ['⣿ Working...', rule, ' Allow this?', ' → Yes', '   No', rule, '  ● [22:47:17] sleep 40 running', rule, ' enter select · esc cancel'].join('\n');
+        expect(showsChoice(dialog)).toBe(true);
+    });
     // pi's tool approval (ctx.ui.confirm), as herdr reads pi 1.4's screen.
     const piApproval = [
         ' [Extensions]',

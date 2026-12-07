@@ -130,6 +130,26 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertFalse(PendingPrompt.screenDialog("⠋ Thinking... (Enter/Esc to cancel)\n"))
     }
 
+    /// agy with background tasks draws them in a panel between its input box
+    /// and the footer (X: @Orz_C, cron tasks running): still no dialog.
+    func testAgyTaskPanelUnderInputBoxIsNoDialog() {
+        let rule = String(repeating: "─", count: 120)
+        let screen = [
+            "> 测试12345，忽略这条消息",
+            "  ● [09:07:48] cron (every 30 minutes) running",
+            "⣿ Working...",
+            rule, ">", rule,
+            "  ● [22:47:17] sleep 40 running",
+            "  ● [09:07:48] cron (every 30 minutes) running",
+            rule,
+            "esc to cancel                    auto · Gemini 4 Neon · high · 2 task(s) · /tasks",
+        ].joined(separator: "\n")
+        XCTAssertFalse(PendingPrompt.screenDialog(screen))
+        XCTAssertNil(PendingPrompt.parse(screen))
+        let dialog = ["⣿ Working...", rule, " Allow this?", " → Yes", "   No", rule, "  ● [22:47:17] sleep 40 running", rule, " enter select · esc cancel"]
+        XCTAssertTrue(PendingPrompt.screenDialog(dialog.joined(separator: "\n")))
+    }
+
     /// agy at work that herdr calls blocked (X: @Orz_C): the message sent
     /// last over its input box and the lines after it are no list.
     func testAgyWorkingSentMessageIsNoList() {

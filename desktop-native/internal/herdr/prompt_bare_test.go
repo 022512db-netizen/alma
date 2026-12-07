@@ -246,3 +246,45 @@ func TestParsePromptBareAgyEffort(t *testing.T) {
 		t.Fatalf("no names = %q", got)
 	}
 }
+
+// agy 1.5.25 as captured at work: its background tasks in a panel between
+// the input box and the footer, and a queued message's footer with no keys
+// in it. Both are the input box, not a question (X: @Orz_C, cron tasks
+// running).
+func TestInputBoxShowsAgyTasksAndQueue(t *testing.T) {
+	rule := strings.Repeat("─", 120)
+	model := "                                                           auto · Gemini 4 Neon · high · 1 task(s) · /tasks"
+	head := []string{
+		"> 用 shell 运行 sleep 40，然后回复 done",
+		"",
+		"● Running (sleep 40) (ctrl+o to expand)",
+		"⣷  Running command... 8s",
+	}
+	tasks := append(append([]string{}, head...), "⢿  Loading...", rule, ">", rule,
+		"  ● [22:47:17] sleep 40 running", "  ● [09:07:48] cron (every 30 minutes) running", rule, "esc to cancel"+model)
+	if !InputBoxShows(strings.Join(tasks, "\n")) {
+		t.Fatal("agy with a task panel: input box not seen")
+	}
+	if ScreenDialog(strings.Join(tasks, "\n")) {
+		t.Fatal("agy's task panel read as a dialog")
+	}
+	idle := append(append([]string{}, head...), rule, ">", rule, "  ● [22:47:17] sleep 40 running", rule, "? for shortcuts"+model)
+	if !InputBoxShows(strings.Join(idle, "\n")) {
+		t.Fatal("agy idle with a task panel: input box not seen")
+	}
+	queued := append(append([]string{}, head...), "▸ 测试12345，忽略这条消息 (alt+m to send immediately)", rule, ">", rule,
+		"  Press up to edit queued messages                                                           auto · Gemini 4 Neon · high")
+	if !InputBoxShows(strings.Join(queued, "\n")) {
+		t.Fatal("agy with a queued message: input box not seen")
+	}
+	// A dialog in the box's place over the task panel is still a dialog.
+	dialog := append(append([]string{}, head...), rule, " Allow this?", " → Yes", "   No", rule, "  ● [22:47:17] sleep 40 running", rule, " enter select · esc cancel")
+	if InputBoxShows(strings.Join(dialog, "\n")) {
+		t.Fatal("a dialog over the task panel read as the input box")
+	}
+	// The trust dialog says the model too, and has no box.
+	trust := "Do you trust the contents of this project?\n\n> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm\n" + model
+	if InputBoxShows(trust) {
+		t.Fatal("agy's trust dialog read as the input box")
+	}
+}

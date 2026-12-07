@@ -822,18 +822,35 @@ struct PendingPrompt: Equatable, Sendable {
                 i -= 1
             }
         }
-        guard bottom >= 0 else { return false }
-        var i = bottom - 1
-        while i >= 0, bottom - i <= 10 {
-            if isRule(lines[i].trimmingCharacters(in: frame)) {
-                for j in (i + 1)..<bottom {
-                    let t = lines[j].trimmingCharacters(in: frame)
-                    if t.isEmpty { continue }
-                    return t.hasPrefix(">") || t.hasPrefix("❯") || t.hasPrefix("›")
+        // agy draws its background tasks in a panel of their own between the
+        // input box and the footer ("● [22:47:17] sleep 40 running"): the box
+        // is the next one up (X: @Orz_C).
+        var panels = 0
+        while bottom >= 0, panels < 3 {
+            panels += 1
+            var top = -1, i = bottom - 1
+            while i >= 0, bottom - i <= 10 {
+                if isRule(lines[i].trimmingCharacters(in: frame)) {
+                    top = i
+                    break
                 }
-                return false
+                i -= 1
             }
-            i -= 1
+            guard top >= 0 else { return false }
+            var tasks = false
+            for j in (top + 1)..<bottom {
+                let t = lines[j].trimmingCharacters(in: frame)
+                if t.isEmpty { continue }
+                // A row of agy's background tasks: "● [22:47:17] sleep 40 running".
+                if t.firstMatch(of: /^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s/) != nil {
+                    tasks = true
+                    continue
+                }
+                if tasks { return false }
+                return t.hasPrefix(">") || t.hasPrefix("❯") || t.hasPrefix("›")
+            }
+            guard tasks else { return false }
+            bottom = top
         }
         return false
     }

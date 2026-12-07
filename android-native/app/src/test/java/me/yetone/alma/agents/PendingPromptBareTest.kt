@@ -136,4 +136,25 @@ cancel
         val dialog = talk.take(3) + listOf(rule, " Allow this?", " → Yes", "   No", "", " enter select · esc cancel")
         assertEquals(2, PendingPrompt.parse(dialog.joinToString("\n"))?.options?.size)
     }
+
+    @Test
+    fun agyTaskPanelUnderInputBoxIsNoDialog() {
+        // agy 1.5.25 with background tasks draws them in a panel between its
+        // input box and the footer (X: @Orz_C, cron tasks running).
+        val rule = "─".repeat(120)
+        val screen = listOf(
+            "> 测试12345，忽略这条消息",
+            "  ● [09:07:48] cron (every 30 minutes) running",
+            "⣿ Working...",
+            rule, ">", rule,
+            "  ● [22:47:17] sleep 40 running",
+            "  ● [09:07:48] cron (every 30 minutes) running",
+            rule,
+            "esc to cancel                    auto · Gemini 4 Neon · high · 2 task(s) · /tasks",
+        ).joinToString("\n")
+        assertFalse(PendingPrompt.screenDialog(screen))
+        assertNull(PendingPrompt.parse(screen))
+        val dialog = listOf("⣿ Working...", rule, " Allow this?", " → Yes", "   No", rule, "  ● [22:47:17] sleep 40 running", rule, " enter select · esc cancel")
+        assertTrue(PendingPrompt.screenDialog(dialog.joinToString("\n")))
+    }
 }
