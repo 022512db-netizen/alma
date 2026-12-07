@@ -51,3 +51,17 @@ func Text(s string) bool {
 	}
 	return false
 }
+
+// automatedSources are the row sources isUserParticipation
+// (shared/lib/conversationTime.ts) counts as not the user's.
+var automatedSources = map[string]bool{"cron": true, "heartbeat": true, "system": true, "loop": true, "goal": true,
+	"background-resume": true, "auto": true, "recovery": true}
+
+// AutomatedSource: isUserParticipation's source list holds s.
+func AutomatedSource(s string) bool { return automatedSources[s] }
+
+// EnvelopeText: isUserParticipation's check of the first text part, a
+// cron job's envelope or startup recovery's.
+func EnvelopeText(s string) bool {
+	return strings.HasPrefix(s, `[System Event - CronJob "`) || Text(s)
+}

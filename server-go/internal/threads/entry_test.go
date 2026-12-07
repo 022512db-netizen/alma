@@ -261,6 +261,12 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"retryOfMessageId":"a1"}}`, "retry fold"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m"}}`, "no user message"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"telegram"}}`, "source"},
+		// G27: a cron run's plain send, its ids in the metadata.
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"sentAtTimeZone":"UTC","cronRunId":"r","cronAttemptId":"a"}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"cron"}}`, "source"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"heartbeat"}}`, "source"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":["cron"]}}`, "source"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"automated":true}}}`, "message metadata: automated"},
 	} {
 		if got := entryFallback([]byte(c.msg), in); got != c.want {
 			t.Errorf("%s: %q, want %q", c.msg, got, c.want)
@@ -270,5 +276,8 @@ func TestG26SendBranch(t *testing.T) {
 	in.branches = false
 	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1"}}`), in); got != "retry fold" {
 		t.Errorf("forwarded retry: %q", got)
+	}
+	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron"}}`), in); got != "source" {
+		t.Errorf("forwarded cron send: %q", got)
 	}
 }

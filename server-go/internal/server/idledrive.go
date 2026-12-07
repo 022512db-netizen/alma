@@ -11,8 +11,9 @@ package server
 // A retry, an edit or a regenerate of an idle thread runs here too (G26):
 // no user row for a retry or a regenerate, the edit's at its target's slot
 // (threads/entry.go), the reply in the retried row's slot, the history cut
-// before it. What prepareTurn does that this does not, a send that needs it
-// goes to Node: a send with a source; noTools,
+// before it. An automated send of a source threads.IdleSource names (G27:
+// a cron run's) runs here too. What prepareTurn does that this does not, a
+// send that needs it goes to Node: a send with any other source; noTools,
 // an ephemeral model or context, Quick Chat, hummingbird; a model not
 // named provider:model; a remote workspace or an auto worktree to make; and
 // any turn_run key Go could not compose (turnprep.IdleGaps). A thread with
@@ -46,7 +47,7 @@ func idleTurnEnabled() bool { return os.Getenv("ALMA_GO_IDLE_TURN") != "0" }
 var idleSeq atomic.Uint64
 
 // idleNodeFields are the send's fields whose turns stay in Node.
-var idleNodeFields = []string{"source", "noTools", "ephemeralModel",
+var idleNodeFields = []string{"noTools", "ephemeralModel",
 	"ephemeralContext", "fromQuickChat", "hummingbirdContext", "goalContinue", "goalStart", "goSettle"}
 
 // idleFrameWhy is why the send's frame is not one the idle driver takes.
@@ -67,6 +68,10 @@ func idleFrameWhy(frame []byte) string {
 		if jsonx.Truthy(d.Val(k)) {
 			return k
 		}
+	}
+	// G27: a source the idle driver prepares (threads.IdleSource).
+	if src := d.Val("source"); jsonx.Truthy(src) && threads.IdleSource(jsonx.Marshal(src)) == "" {
+		return "source"
 	}
 	return ""
 }
@@ -129,7 +134,7 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if _, _, ok := turnprep.SplitModel(e.Model); !ok {
 		return "", nil, nil, "model " + fmt.Sprintf("%q", e.Model) + " not provider:model"
 	}
-	if turnprep.PickerlessSend(e.ToolKeys, e.EnabledMCP) {
+	if !e.Sourced() && turnprep.PickerlessSend(e.ToolKeys, e.EnabledMCP) {
 		var res string
 		if e.ToolKeys, e.EnabledMCP, res, why = s.idleToolSelection(ctx, db, in.ThreadID, e.ToolKeys, e.EnabledMCP); why != "" {
 			return "", nil, nil, why

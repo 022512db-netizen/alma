@@ -157,7 +157,9 @@ func controlOf(msg []byte, decision string) (kind string, f *clientFrame) {
 	switch cf.Type {
 	case "stop_generation":
 		if truthy(cf.Data.ExpectedCronGeneration) {
-			return "", nil
+			// G27: Go serves it only for the Node-less cron turn it names
+			// (cronStopTurn); else Node's handler matches it.
+			return "cronstop", &cf
 		}
 		return "stop", &cf
 	case "steer_generation", "generate_response":
@@ -203,6 +205,9 @@ func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef)
 		return true
 	}
 	kind, f := controlOf(msg, cl.Decision)
+	if kind == "cronstop" && s.cronStopTurn(f.Data.ThreadID, f.Data.ExpectedCronGeneration) == "" {
+		kind = ""
+	}
 	// G6a: a stop with no generation is served in Go too (idlestop.go).
 	if kind == "" || !(s.ctl.Gen.GoOwned(f.Data.ThreadID) || kind == "stop" && (s.idleStop(f.Data.ThreadID) || s.preparing(f.Data.ThreadID))) {
 		st.qmu.Unlock()
@@ -289,6 +294,10 @@ func (s *Service) serve(st *clientState, id string, q queued) serveResult {
 	switch kind {
 	case "stop":
 		done = s.serveStop(st, f.Data.ThreadID, turnID)
+	case "cronstop":
+		if s.cronStopTurn(f.Data.ThreadID, f.Data.ExpectedCronGeneration) == turnID {
+			done = s.serveStop(st, f.Data.ThreadID, turnID)
+		}
 	case "steer":
 		done = s.serveSteer(f, turnID)
 	case "supersede":

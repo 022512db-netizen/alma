@@ -187,6 +187,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 	// Node holds no side of it: a Node woken mid-turn (a tool, another
 	// client) syncs its own generations without wiping this one.
 	s.ctl.Gen.MarkLocal(cl.ThreadID, turnID)
+	s.setCronOwner(cl.ThreadID, cl.Gid, msg)
 	run()
 	s.sends.claimEnded(cl.ID, "turn")
 	s.ctl.Gen.Release(cl.ID, "turn")

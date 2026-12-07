@@ -75,6 +75,8 @@ const Group = "threads"
 // Service owns the /ws/threads channel.
 type Service struct {
 	Channel *wshub.Channel
+	// crons: the cron identities of Node-less turns (cronowner.go).
+	crons cronOwners
 	// IsPhone reports whether a request comes from the paired phone app.
 	IsPhone func(r *http.Request) bool
 

@@ -34,6 +34,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/tzcanon"
 )
@@ -81,6 +82,26 @@ type entryInputs struct {
 	// regenerate may be entered too (sendBranch).
 	branches bool
 }
+
+// idleSources (G27) are the sources of a send the idle driver prepares in
+// Go: an automated turn whose prepare differs from a plain send's only in
+// what the turn's source names (the row's origin and participation, the
+// history section's source, the personal context, the native tools' and
+// the finish's), none of a channel's (its legacy context, its section, its
+// effort) nor background-resume's.
+var idleSources = map[string]bool{"cron": true}
+
+// idleSource is the send's source when it is one of idleSources, else "".
+func idleSource(raw json.RawMessage) string {
+	var v string
+	if json.Unmarshal(raw, &v) != nil || !idleSources[v] {
+		return ""
+	}
+	return v
+}
+
+// IdleSource is idleSource for the server's idle builder.
+func IdleSource(raw json.RawMessage) string { return idleSource(raw) }
 
 // sendBranch is the kind of send a generate_response's fields make, as
 // Node's prepareTurn on an idle thread reads them: "plain" (a user message,
@@ -131,7 +152,9 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "decision " + in.decision
 	case !truthy(d.UserMessage) && !noUserOK:
 		return "no user message"
-	case truthy(d.Source):
+	case truthy(d.Source) && !(in.branches && branch == "plain" && idleSource(d.Source) != ""):
+		// G27: the idle driver enters a plain send of an automated source
+		// whose prepare it builds (idleSources).
 		return "source"
 	case truthy(d.FromQuickChat) || truthy(d.HummingbirdContext):
 		return "QuickChat"
@@ -336,6 +359,9 @@ func entryMetadataWhy(raw json.RawMessage) string {
 			if _, why := attachments.NormalizeVoiceRaw(md.Val(k)); why != "" {
 				return why
 			}
+		case "cronRunId", "cronAttemptId":
+			// G27: a cron run's ids (CronService's generate), stored as
+			// sent; the stop of the run's turn names them.
 		case "cite", "slashSelectedSkills":
 			// Stored as sent, read by clients: the passage a Quote picked;
 			// the skills a slash command picked (inline badges).
@@ -422,18 +448,24 @@ func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string)
 	if z, ok := meta.Val("sentAtTimeZone").(string); ok && utf16Len(z) <= 100 {
 		zone = z // entryMetadataWhy: Intl resolves it to itself
 	}
-	meta.Set("source", "app")
+	// opts?.source || 'app' (G27: the idle driver's sourced send).
+	source := "app"
+	if v, ok := d.Val("source").(string); ok && v != "" {
+		source = v
+	}
+	meta.Set("source", source)
 	meta.Set("sentAtTimeZone", zone)
-	// isUserParticipation: a user row with no automated source counts
-	// unless its first text part is a cron job's envelope.
-	participation := true
+	// isUserParticipation: a user row with no automated source (nor
+	// metadata.automated) counts unless its first text part is a cron
+	// job's or startup recovery's envelope.
+	participation := !recovery.AutomatedSource(source) && !jsonx.Truthy(meta.Val("automated"))
 	if list, ok := parts.([]any); ok {
 		for _, p := range list {
 			po, _ := jsonx.AsObject(p)
 			if po == nil || po.Val("type") != "text" {
 				continue
 			}
-			if t, ok := po.Val("text").(string); ok && strings.HasPrefix(t, `[System Event - CronJob "`) {
+			if t, ok := po.Val("text").(string); ok && recovery.EnvelopeText(t) {
 				participation = false
 			}
 			break

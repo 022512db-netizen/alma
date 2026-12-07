@@ -51,6 +51,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
+	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/team"
 	"github.com/yetone/alma/server-go/internal/tzcanon"
 )
@@ -320,8 +321,9 @@ func (l *listener) submitWrite(w http.ResponseWriter, r *http.Request, id, membe
 		meta.Set("quote", quote)
 	}
 	meta.Set("sentAtTimeZone", zone)
-	// isUserParticipation: a team post, unless it carries a cron envelope.
-	userPart := !strings.HasPrefix(text, `[System Event - CronJob "`)
+	// isUserParticipation: a team post, unless it carries a cron job's or
+	// startup recovery's envelope.
+	userPart := !recovery.EnvelopeText(text)
 	detail := jsonx.NewObject()
 	detail.Set("threadId", id)
 	detail.Set("chars", float64(utf16Len(text)))

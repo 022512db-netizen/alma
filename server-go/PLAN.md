@@ -21334,3 +21334,47 @@ Retry) passes with Node never started, as do TestCtG25IdleRetry,
 TestCtG7dIdleTurn, TestCtG19LazyNoNode and TestB5RetryEmptyStreamRollback;
 in go mode TestCtEntryClaimSends, TestCtGenB25SendRetryEdit,
 TestCtGenB25RetryRacesSwitch, TestCtGenB27 and TestCtLifecycleRetry* pass.
+
+## G27: a cron run's send of an idle thread without Node (Node 9276eeb1c, 0.4.1788)
+
+CronService sends its run over its own /ws/threads socket, which Go's hub
+serves while Node is idle (G7 part 6), but the send carries a source
+(`source: "cron"`, the run's ids in userMessageMetadata), and entry and the
+idle driver sent every sourced send to Node: a scheduled job woke Node.
+Now the idle driver prepares a plain send of a source in `idleSources`
+(threads/entry.go; only "cron" so far) as it does a plain send, with what
+the source changes in Node's prepareTurn and WS handler:
+
+- the user row: messageOriginMetadata(meta, source || 'app') — the row's
+  source is the send's; cronRunId and cronAttemptId are kept as sent
+  (entryMetadataWhy); participation per isUserParticipation (an automated
+  source or metadata.automated is not the user's);
+- no pickerless tool resolution for a sourced send (`!source && !noTools`;
+  idledrive.go and idleretry.go);
+- the history section's `source` (opts.source ?? null), which carries it to
+  the messages, the saved-user section, the lifecycle, the native tools
+  (the approval skip of a cron source) and personalAgent.contextFor
+  (goEphemeral now passes it); the channel section is a gap for a channel
+  source (none enters yet);
+- the finish already named the run (GoEntered facts: generation_completed /
+  generation_error with source, cronRunId, cronAttemptId; the automated
+  failure notice).
+
+The stop of a run (CronService's timeout, `expectedCronGeneration`):
+Node's cronGenerationOwners ties a cron send's controller to its run, and
+matchesCronGenerationStop stops only that one. A Node-less turn has no
+controller in Node, so such a stop stopped nothing. threads/cronowner.go
+keeps a Node-less cron turn's identity under its generation (genreg's gid,
+which a retry's attempt keeps); a stop naming it is served as the turn's
+stop, Node attached (genctl `cronstop`) or not (localhub). Any other stop
+naming a run goes on as before. Not served in Go: one during the prepare.
+
+Drift fixed with it: Node's isUserParticipation (acfc48132) counts the
+`recovery` source and startup recovery's text as automated; Go's refs
+(time clues) and teamhost (team posts) lacked both (recovery.AutomatedSource,
+recovery.EnvelopeText).
+
+Left in Node: the other sources (channels: the legacy-context strip, the
+channel section, channelReasoningEffort; heartbeat; background-resume),
+goal and steering-followup sends (Go-internal, through StartTurn and
+SendClaimed), and the rest of idleNodeFields.

@@ -41,9 +41,9 @@ func BodySkillsInGo() bool {
 }
 
 // EnteredSend is what Go's entry knew of a send it took: the frame's model
-// string and effort. An entered send has no source, ephemeral fields,
-// QuickChat context or message metadata (entryFallback); a retry, an edit
-// or a regenerate only when the idle driver took it (G26).
+// string and effort. An entered send has no ephemeral fields or QuickChat
+// context (entryFallback); a retry, an edit or a regenerate, or a source
+// (threads.IdleSource), only when the idle driver took it (G26, G27).
 type EnteredSend struct {
 	Model  string
 	Effort any // data.reasoningEffort as the frame had it (nil: none)
@@ -86,6 +86,33 @@ func SplitModel(model string) (providerID, modelID string, ok bool) {
 		return "", "", false
 	}
 	return p, m, true
+}
+
+// SourceValue is opts.source ?? null: the frame's source as sent.
+func (e EnteredSend) SourceValue() any {
+	if !e.Facts.HasSource {
+		return nil
+	}
+	return e.Facts.Source
+}
+
+// Source is the send's source string ("" none or not a string).
+func (e EnteredSend) Source() string {
+	s, _ := e.SourceValue().(string)
+	return s
+}
+
+// Sourced: the send has a source (Node's `source` truthy), which skips the
+// WS handler's pickerless tool resolution.
+func (e EnteredSend) Sourced() bool { return jsonx.Truthy(e.SourceValue()) }
+
+// ChannelSource is turn-channel.ts CHANNEL_SOURCES.
+func ChannelSource(s string) bool {
+	switch s {
+	case "telegram", "telegram-group", "discord", "weixin":
+		return true
+	}
+	return false
 }
 
 // BodyInputs is what group 1's bodies read besides the send.
@@ -167,9 +194,13 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		b.Set("headless", in.Headless)
 		return Body{Value: b}
 	})
-	// turnChannelGoBody: a body only for a channel source; an entered send
-	// has none.
-	out["channel"] = Body{Absent: true}
+	// turnChannelGoBody: a body only for a channel source; an entered
+	// send's source is none (threads.IdleSource).
+	if ChannelSource(e.Source()) {
+		out["channel"] = Body{Why: "a channel source"}
+	} else {
+		out["channel"] = Body{Absent: true}
+	}
 	section("project", func() Body {
 		b := jsonx.NewObject()
 		b.Set("threadId", in.ThreadID)
@@ -200,7 +231,8 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		} else {
 			h.Set("retryOfMessageId", nil)
 		}
-		h.Set("source", nil)
+		// opts.source ?? null (G27: an idle sourced send's).
+		h.Set("source", e.SourceValue())
 		if in.Ephemeral != "" {
 			h.Set("ephemeralContext", in.Ephemeral)
 		} else {

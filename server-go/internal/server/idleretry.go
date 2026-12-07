@@ -24,7 +24,7 @@ func (s *Server) idleRetry(ctx context.Context, threadID string, st nodebridge.T
 	if db == nil {
 		return nil, "no database"
 	}
-	if turnprep.PickerlessSend(e.ToolKeys, e.EnabledMCP) {
+	if !e.Sourced() && turnprep.PickerlessSend(e.ToolKeys, e.EnabledMCP) {
 		var res, why string
 		if e.ToolKeys, e.EnabledMCP, res, why = s.idleToolSelection(ctx, db, threadID, e.ToolKeys, e.EnabledMCP); why != "" {
 			return nil, why

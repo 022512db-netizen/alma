@@ -299,7 +299,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 func (s *Server) driveBorrowed(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend, bi *turnprep.BodyInputs) string {
 	bi.NowMs = time.Now().UnixMilli()
 	bi.Activity = false
-	eph, why := s.goEphemeral(ctx, db, threadID, e.HasText)
+	eph, why := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source())
 	if why != "" {
 		return "ephemeral context: " + why
 	}

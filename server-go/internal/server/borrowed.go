@@ -39,7 +39,7 @@ const borrowedClockSlack = 5 * time.Second
 // The drain's queue and isHarnessRunning are Node's: with no Node they are
 // empty and false, and while Node runs Go reads them so too (the check
 // against Node's text tells).
-func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, hasText bool) (string, string) {
+func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, hasText bool, source string) (string, string) {
 	e := ""
 	if hasText {
 		// Node's fold-in catches a failed read and goes on without it.
@@ -49,7 +49,7 @@ func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, h
 	}
 	if s.Personal != nil {
 		if a := s.Personal.Current(); a != nil {
-			if p, _ := a.ContextFor(ctx, threadID, ""); p != "" {
+			if p, _ := a.ContextFor(ctx, threadID, source); p != "" {
 				if e != "" {
 					e = p + "\n\n" + e
 				} else {
@@ -136,7 +136,7 @@ func (s *Server) turnBorrowed(ctx context.Context, db *sql.DB, threadID string, 
 			goAct = st.Store
 		}
 	}
-	goEph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText)
+	goEph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source())
 	bi.Activity, bi.Ephemeral = goAct, goEph
 	if !hasHistory {
 		return

@@ -79,11 +79,11 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 	}
 	// turn.messages carries the ephemeral context (the personal agent's
 	// main-conversation text, the harness notice) by the analyses frame.
-	eph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText)
+	eph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source())
 	if ephWhy != "" {
 		return a, "ephemeral context: " + ephWhy
 	}
-	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Ephemeral: eph, HostZone: threadshttp.HostZone()})
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: eph, HostZone: threadshttp.HostZone()})
 	if err != nil {
 		return a, "messages: " + err.Error()
 	}

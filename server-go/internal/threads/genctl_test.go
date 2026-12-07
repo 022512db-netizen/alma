@@ -451,7 +451,7 @@ func TestControlOf(t *testing.T) {
 	for frame, want := range map[string]string{
 		`{"type":"stop_generation","data":{"threadId":"t"}}`:                                           "stop",
 		`{"type":"stop_generation","data":{"threadId":"t","expectedCronGeneration":null}}`:             "stop",
-		`{"type":"stop_generation","data":{"threadId":"t","expectedCronGeneration":{"x":1}}}`:          "",
+		`{"type":"stop_generation","data":{"threadId":"t","expectedCronGeneration":{"x":1}}}`:          "cronstop",
 		`{"type":"stop_generation","data":{}}`:                                                         "",
 		`{"type":"steer_generation","data":{"threadId":"t","userMessage":{}}}`:                         "steer",
 		`{"type":"generate_response","data":{"threadId":"t","userMessage":{},"replaceMessageId":""}}`:  "steer",

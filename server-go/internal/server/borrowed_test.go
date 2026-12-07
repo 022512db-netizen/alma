@@ -40,10 +40,10 @@ func TestHarnessNotice(t *testing.T) {
 	}
 	// No text part: no notice; a database without the table: none, as Node's catch.
 	s := &Server{}
-	if e, why := s.goEphemeral(ctx, db, "t1", false); e != "" || why != "" {
+	if e, why := s.goEphemeral(ctx, db, "t1", false, ""); e != "" || why != "" {
 		t.Fatalf("no text: %q %q", e, why)
 	}
-	if e, _ := s.goEphemeral(ctx, routetest.DB(t, "CREATE TABLE x (a)"), "t1", true); e != "" {
+	if e, _ := s.goEphemeral(ctx, routetest.DB(t, "CREATE TABLE x (a)"), "t1", true, ""); e != "" {
 		t.Fatalf("no table: %q", e)
 	}
 }

@@ -32,6 +32,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/llmsession"
+	"github.com/yetone/alma/server-go/internal/recovery"
 )
 
 // ErrTimeCluesNode: Node reads this message (nothing was written).
@@ -770,8 +771,6 @@ func readClueRow(ctx context.Context, db clueQuerier, id string) (*clueRow, erro
 	return &r, nil
 }
 
-var automatedSources = map[string]bool{"cron": true, "heartbeat": true, "system": true, "loop": true, "goal": true, "background-resume": true, "auto": true}
-
 // isUserParticipation is conversationTime.ts isUserParticipation;
 // ok=false where JS would String() a non-string source or throw on a part.
 func (r *clueRow) isUserParticipation() (yes, ok bool) {
@@ -792,7 +791,7 @@ func (r *clueRow) isUserParticipation() (yes, ok bool) {
 		switch s := r.metadata.Val("source").(type) {
 		case nil:
 		case string:
-			if automatedSources[s] {
+			if recovery.AutomatedSource(s) {
 				return false, true
 			}
 		default:
@@ -816,7 +815,7 @@ func (r *clueRow) isUserParticipation() (yes, ok bool) {
 			continue
 		}
 		first, isStr := po.Val("text").(string)
-		return !isStr || !strings.HasPrefix(first, `[System Event - CronJob "`), true
+		return !isStr || !recovery.EnvelopeText(first), true
 	}
 	return true, true
 }

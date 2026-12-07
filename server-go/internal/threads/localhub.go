@@ -267,7 +267,12 @@ func (s *Service) onLocalFrame(st *clientState, id string, msg []byte) bool {
 	}
 	if !throws && f.Type == "stop_generation" && f.Data != nil && s.local() {
 		if jsonx.Truthy(f.Data.ExpectedCronGeneration) {
-			return false // matchesCronGenerationStop(expected, undefined): no generation to stop
+			// matchesCronGenerationStop: only the Node-less cron turn it
+			// names stops (cronowner.go); else no generation to stop.
+			if tid, ok := f.Data.ThreadID.(string); ok && s.cronStopTurn(tid, jsonx.Marshal(f.Data.ExpectedCronGeneration)) != "" {
+				s.localStopTurn(tid)
+			}
+			return false
 		}
 		if tid, ok := f.Data.ThreadID.(string); ok && s.stopPrep(tid) {
 			return false // G7 (d) (idleprep.go): the idle driver prepares its send
