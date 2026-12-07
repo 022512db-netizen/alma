@@ -760,6 +760,7 @@ import { listImportableProfiles as listBrowserProfiles, listHistory as listBrows
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
 import { getAssistantResponseText, getFinalResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
+import { turnTokensPerSecond } from './turnSpeed';
 import { buildAnalysisInputText } from './analysis-input';
 import { repairUIMessageChunks } from './uiMessageChunkRepair';
 import { bunUnsupportedReason, resolveBunPath } from './bunPath';
@@ -29025,10 +29026,7 @@ ${memoryList}`;
         const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
         const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
         const streamingDurationMs = firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
-        const tokensPerSecond =
-            totalUsage?.outputTokens != null && streamingDurationMs && streamingDurationMs > 0
-                ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
-                : undefined;
+        const tokensPerSecond = turnTokensPerSecond(allSteps, { outputTokens: totalUsage?.outputTokens, streamingDurationMs });
 
         // Read message ONCE, then fix reasoning state + stuck tool state in a single pass.
         // The actual write happens below as a single combined content+metadata update,

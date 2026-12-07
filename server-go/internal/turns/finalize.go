@@ -31,6 +31,7 @@ package turns
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -594,7 +595,13 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		streaming = overall
 	}
 	var tps any
-	if out != nil && streaming != nil && *streaming != 0 && *streaming > 0 {
+	if tokens, ms := stepsOutputTiming(o.AllSteps); tokens > 0 && ms > 0 {
+		f, err := strconv.ParseFloat(jsToFixed(tokens/(ms/1000), 2), 64)
+		if err != nil {
+			return nil, errFinalizeDecline
+		}
+		tps = f
+	} else if out != nil && streaming != nil && *streaming != 0 && *streaming > 0 {
 		f, err := strconv.ParseFloat(jsToFixed(out.(float64)/(*streaming/1000), 2), 64)
 		if err != nil {
 			return nil, errFinalizeDecline
@@ -705,6 +712,36 @@ func mathRound(x float64) float64 {
 		r++
 	}
 	return r
+}
+
+// stepsOutputTiming is turnTokensPerSecond's sums (electron/turnSpeed.ts):
+// every step's output tokens and the time the model spent answering them
+// (performance.responseTimeMs), steps without both skipped. totalUsage is the
+// last step's only, so it over the whole turn read far too low (Discord: G).
+func stepsOutputTiming(raw json.RawMessage) (tokens, ms float64) {
+	var steps []struct {
+		Usage *struct {
+			OutputTokens *float64 `json:"outputTokens"`
+		} `json:"usage"`
+		Performance *struct {
+			ResponseTimeMs *float64 `json:"responseTimeMs"`
+		} `json:"performance"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &steps) != nil {
+		return 0, 0
+	}
+	for _, s := range steps {
+		if s.Usage == nil || s.Usage.OutputTokens == nil || s.Performance == nil || s.Performance.ResponseTimeMs == nil {
+			continue
+		}
+		out, rt := *s.Usage.OutputTokens, *s.Performance.ResponseTimeMs
+		if math.IsNaN(out) || math.IsInf(out, 0) || out < 0 || math.IsNaN(rt) || math.IsInf(rt, 0) || rt <= 0 {
+			continue
+		}
+		tokens += out
+		ms += rt
+	}
+	return tokens, ms
 }
 
 // jsToFixed is Number.prototype.toFixed(digits): the n nearest x·10^f,
