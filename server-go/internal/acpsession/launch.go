@@ -192,6 +192,25 @@ var BuiltinAcpAgents = map[string]AcpAgentSetting{
 	"agy-acp":         {"agy-acp", "agy-acp", []string{}, "npm install -g agy-acp", ""},
 }
 
+// LegacyCodexAcpPackage is Zed's deprecated adapter.
+const LegacyCodexAcpPackage = "@zed-industries/codex-acp"
+
+// IsLegacyCodexAcp reports whether an installed codex-acp bin (a symlink, a
+// shim or the Windows native exe) points into Zed's deprecated package.
+func IsLegacyCodexAcp(file string) bool {
+	has := func(t string) bool {
+		return strings.Contains(strings.ReplaceAll(t, `\`, "/"), LegacyCodexAcpPackage)
+	}
+	if has(file) {
+		return true
+	}
+	real, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return false
+	}
+	return has(real) || has(string(readHead(real, 4096)))
+}
+
 var shimExtRE = regexp.MustCompile(`(?i)\.(cmd|exe|ps1)$`)
 
 func lastPathSegment(p string) string {
@@ -555,7 +574,13 @@ func (h Host) ResolveAcpLaunch(command string, args []string) ResolvedAcpLaunch 
 		bin = agent.BinName
 	}
 	if h.isCommandOnPath(bin) {
-		return ResolvedAcpLaunch{h.ResolveSpawnable(h.ResolveAcpCommand(bin), final), "local", "path"}
+		resolved := h.ResolveAcpCommand(bin)
+		// A global codex-acp that is still Zed's deprecated 0.16.0 has no Fast
+		// mode and never updates: run the maintained adapter instead
+		// (Discord: Sloan — /fast said the model had none).
+		if !(command == "codex-acp" && IsLegacyCodexAcp(resolved)) {
+			return ResolvedAcpLaunch{h.ResolveSpawnable(resolved, final), "local", "path"}
+		}
 	}
 	if known {
 		spec := agent.PackageName

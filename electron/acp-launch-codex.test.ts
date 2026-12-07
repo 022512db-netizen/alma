@@ -24,6 +24,33 @@ describe('codex-acp launch', () => {
         expect(BUILTIN_ACP_AGENTS['codex-acp'].installHint).toBe('npm install -g @agentclientprotocol/codex-acp');
     });
 
+    it.skipIf(process.platform === 'win32')("skips a global install of Zed's deprecated adapter, which has no Fast mode", () => {
+        const root = mkdtempSync(path.join(os.tmpdir(), 'acp-legacy-'));
+        const pkg = path.join(root, 'lib', 'node_modules', '@zed-industries', 'codex-acp', 'bin');
+        mkdirSync(pkg, { recursive: true });
+        writeFileSync(path.join(pkg, 'codex-acp.js'), '#!/usr/bin/env node\n', { mode: 0o755 });
+        mkdirSync(path.join(root, 'bin'));
+        symlinkSync(path.join(pkg, 'codex-acp.js'), path.join(root, 'bin', 'codex-acp'));
+        process.env.PATH = path.join(root, 'bin');
+        clearAcpProbeCaches();
+        const launch = resolveAcpLaunch('codex-acp');
+        expect(launch.launcher).toBe('npx');
+        expect(launch.args).toEqual(['-y', '@agentclientprotocol/codex-acp@latest']);
+    });
+
+    it.skipIf(process.platform === 'win32')('keeps a global install of the maintained adapter', () => {
+        const root = mkdtempSync(path.join(os.tmpdir(), 'acp-current-'));
+        const pkg = path.join(root, 'lib', 'node_modules', '@agentclientprotocol', 'codex-acp', 'dist');
+        mkdirSync(pkg, { recursive: true });
+        writeFileSync(path.join(pkg, 'index.js'), '#!/usr/bin/env node\n', { mode: 0o755 });
+        mkdirSync(path.join(root, 'bin'));
+        symlinkSync(path.join(pkg, 'index.js'), path.join(root, 'bin', 'codex-acp'));
+        process.env.PATH = path.join(root, 'bin');
+        clearAcpProbeCaches();
+        const launch = resolveAcpLaunch('codex-acp');
+        expect(launch.launcher).toBe('local');
+    });
+
     it('other agents keep their unversioned npx spec', () => {
         expect(BUILTIN_ACP_AGENTS['claude-code-acp'].npxVersion).toBeUndefined();
     });

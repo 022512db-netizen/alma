@@ -231,6 +231,33 @@ func TestResolveAcpLaunchCodexNpxLatest(t *testing.T) {
 	}
 }
 
+// A global install of Zed's deprecated codex-acp has no Fast mode: Alma runs
+// the maintained adapter instead (Discord: Sloan).
+func TestResolveAcpLaunchSkipsLegacyCodexAcp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlinks")
+	}
+	root := t.TempDir()
+	pkg := filepath.Join(root, "lib", "node_modules", "@zed-industries", "codex-acp", "bin", "codex-acp.js")
+	writeExe(t, pkg, []byte("#!/usr/bin/env node\n"))
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(pkg, filepath.Join(bin, "codex-acp")); err != nil {
+		t.Fatal(err)
+	}
+	h := fakeHost(t, map[string]string{"PATH": bin})
+	ClearAcpProbeCaches()
+	t.Cleanup(ClearAcpProbeCaches)
+	if got := h.ResolveAcpLaunch("codex-acp", nil); got.Launcher != "npx" || !reflect.DeepEqual(got.Args, []string{"-y", "@agentclientprotocol/codex-acp@latest"}) {
+		t.Fatal(got)
+	}
+	if !IsLegacyCodexAcp(`C:\npm\node_modules\@zed-industries\codex-acp\node_modules\x\bin\codex-acp.exe`) || IsLegacyCodexAcp(filepath.Join(root, "nope")) {
+		t.Fatal("legacy detection")
+	}
+}
+
 // The npx fallback is spawned by absolute path: a bare "npx" resolves against
 // the agent's own env PATH, which agy's shim filtering once emptied of npx.
 func TestResolveAcpLaunchNpxAbsolute(t *testing.T) {

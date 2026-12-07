@@ -474,7 +474,13 @@ export function resolveAcpLaunch(command: string, args: string[] = []): Resolved
     const binName = agent?.binName ?? command;
     if (isCommandOnPath(binName)) {
         const resolved = resolveAcpCommand(binName);
-        return { ...resolveSpawnableCommand(resolved, finalArgs), launcher: 'local', source: 'path' };
+        // A global `codex-acp` that is still Zed's deprecated 0.16.0 has no
+        // Fast mode (or anything newer) and never updates: run the maintained
+        // adapter instead (Discord: Sloan — /fast said the model had none).
+        if (!(command === 'codex-acp' && codexAcpFlavor(resolved) === 'legacy')) {
+            return { ...resolveSpawnableCommand(resolved, finalArgs), launcher: 'local', source: 'path' };
+        }
+        console.log(`[ACP] Skipping ${resolved}: it is the deprecated ${LEGACY_CODEX_ACP_PACKAGE}`);
     }
 
     // 3. Known agent, not installed — fetch on demand via npx.
