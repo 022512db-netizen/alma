@@ -1700,8 +1700,27 @@ final class ScreenLiveModel: Identifiable {
         passwordKey.flatMap(Keychain.get) != nil
     }
 
+    /// Consecutive auto-unlock `still_locked` outcomes before forgetting a
+    /// remembered password, so a single slow wake or transient lock-screen
+    /// miss does not wipe the saved Keychain entry.
+    nonisolated static let autoUnlockForgetThreshold = 3
+
+    nonisolated static func recordAutoUnlockFailure(prior: Int) -> (count: Int, shouldForget: Bool) {
+        let next = max(0, prior) + 1
+        return next >= autoUnlockForgetThreshold ? (0, true) : (next, false)
+    }
+
+    private var autoUnlockFailuresKey: String? {
+        passwordKey.map { "screen-unlock-fails.\($0)" }
+    }
+
+    private func resetAutoUnlockFailures() {
+        if let k = autoUnlockFailuresKey { UserDefaults.standard.removeObject(forKey: k) }
+    }
+
     func forgetPassword() {
         if let key = passwordKey { Keychain.remove(key) }
+        resetAutoUnlockFailures()
     }
 
     func unlock(password: String, remember: Bool) {
@@ -1775,12 +1794,20 @@ final class ScreenLiveModel: Identifiable {
         switch outcome {
         case "unlocked", "not_locked":
             if let pending, let key = passwordKey { try? Keychain.set(pending, for: key) }
+            resetAutoUnlockFailures()
             unlockState = .idle
             Haptics.notify(.success)
         case "still_locked":
-            // A remembered password that no longer works (changed on the
-            // Mac) is dropped rather than tried again on every visit.
-            if autoAttempt { forgetPassword() }
+            // Only drop a remembered password after repeated consecutive
+            // auto-unlock misses across separate locks, never on one hiccup.
+            if autoAttempt, let failKey = autoUnlockFailuresKey {
+                let step = Self.recordAutoUnlockFailure(prior: UserDefaults.standard.integer(forKey: failKey))
+                if step.shouldForget {
+                    forgetPassword()
+                } else {
+                    UserDefaults.standard.set(step.count, forKey: failKey)
+                }
+            }
             unlockState = .failed(String(localized: "That password didn't unlock the computer."))
             Haptics.notify(.error)
         default:
@@ -1988,12 +2015,19 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
-    /// A frame of `size` pixels was drawn: one at the new shape ends the hold.
+    /// A video frame of `size` pixels was drawn: one at the new shape ends the hold.
     func noteDrawn(_ size: CGSize) {
         videoPixels = size
         if shapeHold == nil, !ScreenPhoneFit.drawn(size, fits: displaySize) {
             Log.view.info("screen video: frames \(VideoLog.text(size)) are not the \(VideoLog.text(displaySize)) display's shape; laid out and aimed at as drawn")
         }
+        guard shapeHold != nil, ScreenPhoneFit.drawn(size, fits: displaySize) else { return }
+        releaseShape()
+    }
+
+    /// A still JPEG frame of `size` pixels was decoded: releases `shapeHold`
+    /// without overwriting `videoPixels`.
+    private func noteFrameDrawn(_ size: CGSize) {
         guard shapeHold != nil, ScreenPhoneFit.drawn(size, fits: displaySize) else { return }
         releaseShape()
     }
@@ -2201,7 +2235,7 @@ final class ScreenLiveModel: Identifiable {
             if let image {
                 frame = image
                 lastFrameAt = Date()
-                noteDrawn(image.size)
+                noteFrameDrawn(image.size)
                 if displaySize == .zero { displaySize = image.size }
                 if let seq {
                     // Drawn: the computer may send the next one.

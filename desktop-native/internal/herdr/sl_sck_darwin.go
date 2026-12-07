@@ -537,6 +537,9 @@ func (c *slSCKCapture) config(w, h, fps int) objc.ID {
 	if slResponds(cfg, "setScalesToFit:") {
 		cfg.Send(sel("setScalesToFit:"), true)
 	}
+	if slResponds(cfg, "setPreservesAspectRatio:") {
+		cfg.Send(sel("setPreservesAspectRatio:"), true)
+	}
 	if c.audio && slResponds(cfg, "setCapturesAudio:") {
 		cfg.Send(sel("setCapturesAudio:"), true)
 		cfg.Send(sel("setSampleRate:"), SlOpusRate)

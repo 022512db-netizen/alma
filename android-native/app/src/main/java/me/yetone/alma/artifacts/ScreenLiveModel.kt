@@ -1322,7 +1322,16 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     val hasRememberedPassword: Boolean get() = passwordKey?.let { Keychain.get(it) } != null
 
-    fun forgetPassword() { passwordKey?.let { Keychain.remove(it) } }
+    private val autoUnlockFailuresKey: String? get() = passwordKey?.let { "screen-unlock-fails.$it" }
+
+    private fun resetAutoUnlockFailures() {
+        autoUnlockFailuresKey?.let { Defaults.remove(it) }
+    }
+
+    fun forgetPassword() {
+        passwordKey?.let { Keychain.remove(it) }
+        resetAutoUnlockFailures()
+    }
 
     fun unlock(password: String, remember: Boolean) {
         if (!locked || password.isEmpty() || unlockState == ScreenUnlockState.Unlocking) return
@@ -1390,12 +1399,19 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         unlockState = when (json["outcome"]?.string ?: "error") {
             "unlocked", "not_locked" -> {
                 if (pending != null) passwordKey?.let { Keychain.set(pending, it) }
+                resetAutoUnlockFailures()
                 ScreenUnlockState.Idle
             }
             "still_locked" -> {
-                // A remembered password that no longer works (changed on the
-                // Mac) is dropped rather than tried again on every visit.
-                if (autoAttempt) forgetPassword()
+                // Only drop a remembered password after repeated consecutive
+                // auto-unlock misses across separate locks, never on one hiccup.
+                if (autoAttempt) {
+                    autoUnlockFailuresKey?.let { failKey ->
+                        val prior = Defaults.string(failKey)?.toIntOrNull() ?: 0
+                        val (next, shouldForget) = recordAutoUnlockFailure(prior)
+                        if (shouldForget) forgetPassword() else Defaults.set(failKey, next.toString())
+                    }
+                }
                 ScreenUnlockState.Failed("That password didn't unlock the computer.")
             }
             else -> ScreenUnlockState.Failed(json["error"]?.string ?: "Couldn't unlock the computer.")
@@ -2001,6 +2017,14 @@ sealed interface ScreenUnlockState {
     data object Idle : ScreenUnlockState
     data object Unlocking : ScreenUnlockState
     data class Failed(val message: String) : ScreenUnlockState
+}
+
+/** Consecutive auto-unlock `still_locked` outcomes before dropping the saved password. */
+internal const val AUTO_UNLOCK_FORGET_THRESHOLD = 3
+
+internal fun recordAutoUnlockFailure(prior: Int): Pair<Int, Boolean> {
+    val next = maxOf(0, prior) + 1
+    return if (next >= AUTO_UNLOCK_FORGET_THRESHOLD) 0 to true else next to false
 }
 
 /** Keeps the phone from dimming and locking while a computer's screen is in

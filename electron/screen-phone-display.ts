@@ -53,10 +53,17 @@ export function parsePhoneSize(v: unknown): { w: number; h: number } | null {
     return { w: Math.round(w), h: Math.round(h) };
 }
 
+/** How long a disconnected phone's virtual display stays warm so a quick
+ *  reconnect (app switch, brief network drop) reuses it without tearing down
+ *  and rebuilding a brand-new CGVirtualDisplay (~3–4s). Explicit turn-off or
+ *  "Disconnect" (`leave`) removes it immediately via `hide()`. */
+export const PHONE_DISPLAY_RELEASE_MS = 5 * 60_000;
+
 export class PhoneDisplays {
     private chain: Promise<unknown> = Promise.resolve();
-    private owner: { key: string; holder: PhoneDisplayHolder } | null = null;
+    private owner: { key: string; holder: PhoneDisplayHolder; released?: boolean } | null = null;
     private info: VirtualDisplayInfo | null = null;
+    private releaseTimer: ReturnType<typeof setTimeout> | null = null;
     // Every id it has had: the Mac's list may still show one just taken away.
     private ids = new Set<number>();
 
@@ -81,11 +88,19 @@ export class PhoneDisplays {
      * the 2026-11-30 Duo bug: 1200×1268 on the status, a 16:9 desktop in
      * its top, clicks landing elsewhere.
      */
+    private clearReleaseTimer(): void {
+        if (this.releaseTimer) {
+            clearTimeout(this.releaseTimer);
+            this.releaseTimer = null;
+        }
+    }
+
     private async gone(): Promise<void> {
+        this.clearReleaseTimer();
         const prev = this.owner;
         this.owner = null;
         this.info = null;
-        if (!prev) return;
+        if (!prev || prev.released) return;
         this.orphan = prev;
         try {
             await prev.holder.lost(PHONE_DISPLAY_GONE);
@@ -122,14 +137,18 @@ export class PhoneDisplays {
                 throw new Error("unsupported: this Mac can't make a virtual display");
             }
             this.orphan = null;
+            this.clearReleaseTimer();
             const prev = this.owner;
             if (prev && prev.key !== key) {
-                // Its video leaves the display before the display goes.
+                // Its video leaves the display before the display goes (unless
+                // the previous session already disconnected and left it warm).
                 this.owner = null;
-                try {
-                    await prev.holder.lost('Another phone is showing its own display');
-                } catch (e) {
-                    console.warn('[screen-live] phone display handover:', e instanceof Error ? e.message : e);
+                if (!prev.released) {
+                    try {
+                        await prev.holder.lost('Another phone is showing its own display');
+                    } catch (e) {
+                        console.warn('[screen-live] phone display handover:', e instanceof Error ? e.message : e);
+                    }
                 }
             }
             let info: VirtualDisplayInfo | null;
@@ -160,14 +179,51 @@ export class PhoneDisplays {
         this.bridge.moveWindowOnto?.(key, windowId);
     }
 
-    /** Takes `key`'s display away (and waits until the Mac has let it go). */
+    /** Takes `key`'s display away immediately (and waits until the Mac has let it go). */
     hide(key: string): Promise<void> {
         return this.op(async () => {
             if (this.orphan?.key === key) this.orphan = null;
             if (this.owner?.key !== key) return;
+            this.clearReleaseTimer();
             this.owner = null;
             this.info = null;
             await this.bridge.virtualDisplay(key, 0, 0).catch(e => {
+                console.warn('[screen-live] phone display removal:', e instanceof Error ? e.message : e);
+                return null;
+            });
+        });
+    }
+
+    /**
+     * Keeps `key`'s display warm for `delayMs` after an unplanned disconnect so
+     * the reconnecting phone reuses it instantly without rebuilding or moving
+     * windows around. If nothing reclaims it before the timer fires, removes it.
+     */
+    release(key: string, delayMs = PHONE_DISPLAY_RELEASE_MS): Promise<void> {
+        if (delayMs <= 0) return this.hide(key);
+        return this.op(async () => {
+            if (this.orphan?.key === key) this.orphan = null;
+            if (this.owner?.key !== key) return;
+            this.owner.released = true;
+            this.clearReleaseTimer();
+            this.releaseTimer = setTimeout(() => {
+                this.releaseTimer = null;
+                void this.hide(key);
+            }, delayMs);
+            this.releaseTimer.unref?.();
+        });
+    }
+
+    /** Removes whichever display is currently held (used by tests and shutdown). */
+    hideAll(): Promise<void> {
+        return this.op(async () => {
+            this.orphan = null;
+            this.clearReleaseTimer();
+            const prev = this.owner;
+            if (!prev) return;
+            this.owner = null;
+            this.info = null;
+            await this.bridge.virtualDisplay(prev.key, 0, 0).catch(e => {
                 console.warn('[screen-live] phone display removal:', e instanceof Error ? e.message : e);
                 return null;
             });

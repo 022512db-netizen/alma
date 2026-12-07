@@ -958,7 +958,8 @@ private fun ScreenLayers(live: ScreenLiveModel) {
     Box(Modifier.fillMaxSize()) {
         val frame = live.frame
         if (frame != null && !drawn) {
-            Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            // Preserve the still's own aspect ratio during display transitions.
+            Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         track?.let { t ->
             RTCVideoSurface(t, { live.videoReady = true; drewTrack = t }, Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f), onSize = live::noteDrawn)

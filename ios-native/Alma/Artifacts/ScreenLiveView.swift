@@ -1295,7 +1295,11 @@ struct ScreenStage: View {
         let drawn = live.rtcActive && track.map { ObjectIdentifier($0) == drewTrack } == true
         ZStack {
             if let frame = live.frame, !drawn {
-                Image(uiImage: frame).resizable()
+                // Keep the still's own aspect ratio even while shapeHold or a
+                // newly mounted video surface carries another display's box.
+                Image(uiImage: frame)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
             }
             if let track {
                 RTCVideoSurface(track: track, onSize: { live.noteDrawn($0) }) {

@@ -35,6 +35,46 @@ func TestSlVDSizeTakesThePhonesShape(t *testing.T) {
 	}
 }
 
+func TestSlVDModesAndMatchMode(t *testing.T) {
+	// Folded Duo outer screen (382×678): 1.0→764×1356, 1.3→994×1762, 1.6→1154×2048.
+	modes := SlVDModes(764, 1356)
+	if len(modes) < 3 {
+		t.Fatalf("expected sibling modes, got %v", modes)
+	}
+	if modes[0] != [2]int{764, 1356} {
+		t.Fatalf("first mode must be requested (764,1356), got %v", modes[0])
+	}
+	for _, m := range modes {
+		if m[0]%2 != 0 || m[1]%2 != 0 || m[0] > slVDMaxPixels/2 || m[1] > slVDMaxPixels/2 {
+			t.Errorf("invalid mode %v", m)
+		}
+		if !SlVDSameShape(m[0], m[1], 764, 1356) {
+			t.Errorf("mode %v changed aspect ratio", m)
+		}
+	}
+	for _, factor := range []float64{1.0, 1.3, 1.6} {
+		wantW, wantH := SlVDSize(382*factor, 678*factor)
+		if _, _, ok := SlVDMatchMode(modes, wantW, wantH); !ok {
+			t.Errorf("factor %.1f (%d×%d) not matched in %v", factor, wantW, wantH, modes)
+		}
+	}
+	// Starting from Default (1.3× = 994×1762) still covers Larger (1.0×) and More (1.6×).
+	fromBalanced := SlVDModes(994, 1762)
+	if fromBalanced[0] != [2]int{994, 1762} {
+		t.Fatalf("first balanced mode = %v, want [994 1762]", fromBalanced[0])
+	}
+	for _, factor := range []float64{1.0, 1.3, 1.6} {
+		wantW, wantH := SlVDSize(382*factor, 678*factor)
+		if _, _, ok := SlVDMatchMode(fromBalanced, wantW, wantH); !ok {
+			t.Errorf("fromBalanced missing factor %.1f (%d×%d) in %v", factor, wantW, wantH, fromBalanced)
+		}
+	}
+	// Rotated orientation must not match.
+	if _, _, ok := SlVDMatchMode(modes, 1356, 764); ok {
+		t.Error("rotated mode should not match")
+	}
+}
+
 func TestSlVDSameShape(t *testing.T) {
 	if !SlVDSameShape(786, 1704, 393, 852) {
 		t.Error("the same shape")

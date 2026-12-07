@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 
 // "Fit to phone screen" through a whole /ws/screen session: the phone asks,
@@ -159,6 +159,10 @@ beforeEach(() => {
     h.state.movedOnto = [];
 });
 
+afterEach(async () => {
+    await phoneDisplays.hideAll();
+});
+
 afterAll(() => {
     Object.defineProperty(process, 'platform', { value: realPlatform });
 });
@@ -223,20 +227,72 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(h.state.sessions).toHaveLength(1);
         // The old one is not a display to pick, even while macOS still lists it.
         expect(phoneDisplays.wasPhoneDisplay({ id: 77 })).toBe(true);
+        ws.phone({ type: 'leave' });
         ws.emit('close');
         await settle();
         expect(phoneDisplays.current).toBeNull();
     });
 
-    it('takes the display away the moment the phone leaves', async () => {
+    it('takes the display away immediately on explicit leave, and keeps it warm on an unplanned drop', async () => {
         const { ws } = await connected();
         ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
         await settle();
         expect(phoneDisplays.current?.id).toBe(77);
+        // Unplanned drop (app suspended, brief network reset): display stays warm for reconnect.
         ws.emit('close');
+        await settle();
+        expect(phoneDisplays.current?.id).toBe(77);
+        expect(h.state.vdCalls).toEqual(['screen-N 393x852']);
+
+        // Reconnecting phone reuses the warm display immediately without marking the old one "lost".
+        const again = await connected();
+        again.ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        expect(phoneDisplays.current?.id).toBe(77);
+        expect(ws.lastStatus().phoneDisplayError).toBeUndefined();
+
+        // Explicit Disconnect (`leave`): removed at once.
+        again.ws.phone({ type: 'leave' });
+        again.ws.emit('close');
         await settle();
         expect(h.state.vdCalls.at(-1)).toBe('screen-N 0x0');
         expect(phoneDisplays.current).toBeNull();
+    });
+
+    it('does not clamp a portrait phone display to the prior landscape fitted view box', async () => {
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, {});
+        // Prior landscape Mac monitor (1440×900) fitted on a folded portrait phone (1146×716).
+        ws.phone({ type: 'rtc_start', view: { w: 1146, h: 716 } });
+        await settle();
+        const s = h.state.sessions.at(-1)!;
+        s.opts.handlers.onSource('display', 1146, 716, false, true);
+        s.opts.handlers.onState('connected');
+        await settle();
+
+        ws.phone({ type: 'phone_display', size: { w: 382, h: 678 } });
+        await settle();
+        const retarget = s.updates.at(-1);
+        expect(retarget).toMatchObject({ display: 77 });
+        // Must NOT be crushed down to the old landscape height (716px).
+        expect(retarget.maxWidth).toBeGreaterThan(1200);
+        expect(retarget.maxHeight).toBeGreaterThan(1200);
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await settle();
+    });
+
+    it('drops a released warm display once the grace window elapses', async () => {
+        const { ws } = await connected();
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        await phoneDisplays.release((phoneDisplays as any).owner.key, 30);
+        expect(phoneDisplays.current?.id).toBe(77);
+        await new Promise(r => setTimeout(r, 80));
+        await settle();
+        expect(phoneDisplays.current).toBeNull();
+        expect(h.state.vdCalls.at(-1)).toBe('screen-N 0x0');
+        ws.emit('close');
     });
 
     it('stays on the Mac display and says why when the display cannot be made', async () => {
@@ -292,6 +348,7 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(h.state.vdCalls).toEqual(['screen-N 393x852', 'screen-N 393x852']);
         expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77, width: 786, height: 1704 });
         expect(ws.lastStatus().phoneDisplayError).toBeUndefined();
+        ws.phone({ type: 'leave' });
         ws.emit('close');
         await settle();
         expect(phoneDisplays.current).toBeNull();
@@ -312,6 +369,7 @@ describe('Fit to phone screen (screen-live)', () => {
         a.ws.emit('close');
         await settle();
         expect(phoneDisplays.current?.id).toBe(77);
+        b.ws.phone({ type: 'leave' });
         b.ws.emit('close');
         await settle();
         expect(phoneDisplays.current).toBeNull();
@@ -338,6 +396,7 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(ws.statuses().some(m => m.windowClosed === true)).toBe(true);
         expect(h.state.vdCalls).toEqual(['screen-N 393x852']);
         expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77 });
+        ws.phone({ type: 'leave' });
         ws.emit('close');
         await settle();
         expect(phoneDisplays.current).toBeNull();

@@ -916,47 +916,75 @@ enum KeyboardLayoutTranslator {
         ModifierCandidate(carbonState: UInt32((shiftKey | optionKey) >> 8), flags: [.maskShift, .maskAlternate]),
     ]
 
+    /// Carbon's Text Input Source API is main-thread only: fetch and copy the
+    /// raw layout table once on the main thread, then translate safely on the
+    /// caller's queue.
+    private static func currentLayoutData() -> Data? {
+        let fetch = { () -> Data? in
+            guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+                  let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+            else { return nil }
+            let cfData = unsafeBitCast(raw, to: CFData.self)
+            let length = CFDataGetLength(cfData)
+            guard length > 0, let bytes = CFDataGetBytePtr(cfData) else { return nil }
+            return Data(bytes: bytes, count: length)
+        }
+        return Thread.isMainThread ? fetch() : DispatchQueue.main.sync(execute: fetch)
+    }
+
     static func keyPresses(for text: String) throws -> [KeyPress] {
         guard !text.isEmpty else { return [] }
-        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
-            throw CUError.internalError("Unable to get current keyboard layout.")
+        guard let layoutData = currentLayoutData() else {
+            throw CUError.internalError("Unable to get current keyboard layout data.")
         }
-        guard let rawLayoutData = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
-            throw CUError.internalError("Unable to get keyboard layout data.")
-        }
-
-        let layoutData = unsafeBitCast(rawLayoutData, to: CFData.self)
-        guard let bytes = CFDataGetBytePtr(layoutData) else {
-            throw CUError.internalError("Unable to get keyboard layout pointer.")
-        }
-        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
-
-        var presses: [KeyPress] = []
-        for character in text {
-            guard let press = keyPress(for: String(character), layout: layout) else {
-                throw CUError.actionUnsupported("type_text physical key translation for \"\(character)\"")
+        return try layoutData.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else {
+                throw CUError.internalError("Unable to get keyboard layout pointer.")
             }
-            presses.append(press)
+            let layout = base.assumingMemoryBound(to: UCKeyboardLayout.self)
+            var presses: [KeyPress] = []
+            presses.reserveCapacity(text.count)
+            for character in text {
+                guard let press = keyPress(for: String(character), layout: layout) else {
+                    throw CUError.actionUnsupported("type_text physical key translation for \"\(character)\"")
+                }
+                presses.append(press)
+            }
+            return presses
         }
-        return presses
+    }
+
+    /// Best-effort per-character translation fetching the keyboard layout once
+    /// for the entire string (`nil` for characters the layout cannot type).
+    static func optionalKeyPresses(for text: String) -> [KeyPress?] {
+        guard !text.isEmpty else { return [] }
+        guard let layoutData = currentLayoutData() else {
+            return Array(repeating: nil, count: text.count)
+        }
+        return layoutData.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else {
+                return Array(repeating: nil, count: text.count)
+            }
+            let layout = base.assumingMemoryBound(to: UCKeyboardLayout.self)
+            return text.map { keyPress(for: String($0), layout: layout) }
+        }
     }
 
     /// What `keyCode` types with shift/option held on the current layout,
     /// or nil when it types nothing printable.
     static func character(for keyCode: CGKeyCode, flags: CGEventFlags) -> String? {
-        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
-        else { return nil }
-        let data = unsafeBitCast(raw, to: CFData.self)
-        guard let bytes = CFDataGetBytePtr(data) else { return nil }
-        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
-        var state: UInt32 = 0
-        if flags.contains(.maskShift) { state |= UInt32(shiftKey >> 8) }
-        if flags.contains(.maskAlternate) { state |= UInt32(optionKey >> 8) }
-        guard let ch = translatedCharacter(for: keyCode, modifier: state, layout: layout),
-              let scalar = ch.unicodeScalars.first, scalar.value >= 0x20, scalar.value != 0x7F
-        else { return nil }
-        return ch
+        guard let layoutData = currentLayoutData() else { return nil }
+        return layoutData.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return nil }
+            let layout = base.assumingMemoryBound(to: UCKeyboardLayout.self)
+            var state: UInt32 = 0
+            if flags.contains(.maskShift) { state |= UInt32(shiftKey >> 8) }
+            if flags.contains(.maskAlternate) { state |= UInt32(optionKey >> 8) }
+            guard let ch = translatedCharacter(for: keyCode, modifier: state, layout: layout),
+                  let scalar = ch.unicodeScalars.first, scalar.value >= 0x20, scalar.value != 0x7F
+            else { return nil }
+            return ch
+        }
     }
 
     private static func keyPress(for character: String, layout: UnsafePointer<UCKeyboardLayout>) -> KeyPress? {

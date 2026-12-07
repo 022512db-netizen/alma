@@ -1375,7 +1375,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // Locked again (by hand, or the Mac's own timeout): a later
             // unlock at the desk is not ours to undo when the phone leaves.
             unlockedByPhone = false;
-            void computerUseManager.sessionState(true).catch(() => undefined);
+            if (!wake) void computerUseManager.sessionState(true).catch(() => undefined);
         }
         // Chromium's display capture goes dark behind the lock screen and
         // comes back after it: renegotiate so the video uses whichever
@@ -1413,11 +1413,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             return;
         }
         unlocking = true;
+        let unlockedNow = false;
         try {
             const r = win?.unlock ? { outcome: await win.unlock(password) } : await computerUseManager.unlockScreen(password);
             if (r.outcome === 'unlocked') {
                 unlockFailures = 0;
                 unlockedByPhone = true;
+                unlockedNow = true;
+            } else if (r.outcome === 'not_locked') {
+                unlockFailures = 0;
+                unlockedNow = true;
             } else if (r.outcome === 'still_locked') {
                 unlockFailures += 1;
                 if (unlockFailures >= UNLOCK_MAX_FAILURES) {
@@ -1426,11 +1431,24 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 }
             }
             result({ ok: r.outcome !== 'still_locked', outcome: r.outcome });
+            if (unlockedNow && locked && !closed) {
+                locked = false;
+                lockedAtComputer = null;
+                lastSentData = '';
+                console.log('[screen-live] session unlocked');
+                if (!win && rtc && !rtcNative) stopRtc('closed');
+                sendStatus();
+                if (pumpTimer) {
+                    clearTimeout(pumpTimer);
+                    pumpTimer = null;
+                }
+                schedule(0);
+            }
         } catch (e) {
             result({ ok: false, outcome: 'error', error: e instanceof Error ? e.message : String(e) });
         } finally {
             unlocking = false;
-            void checkLock();
+            if (!unlockedNow) void checkLock();
         }
     };
 
@@ -1691,13 +1709,26 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
      */
     const moveVideo = () => {
         if (!rtc) return;
+        const src = videoSourceSize();
+        // `videoView` carries the previous display's 1× fitted picture box on
+        // the viewer (e.g. 1146×716 for a landscape Mac monitor on a portrait
+        // phone). Retargeting onto the opposite orientation with that stale box
+        // would crush a 1528×2712 portrait phone display to 402×716 until the
+        // viewer lays out the new display and sends `rtc_quality`.
+        if (
+            videoView &&
+            src.w !== src.h &&
+            videoView.w !== videoView.h &&
+            src.w > src.h !== videoView.w > videoView.h
+        ) {
+            videoView = undefined;
+        }
         if (!rtcCaptures) {
             // The pump's screenshots follow displayId; the encoder takes the new size as it comes.
             refitVideo(false);
             return;
         }
         if (rtcNative && !windowMode() && windowId === undefined) {
-            const src = videoSourceSize();
             const l = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
             rtc.update({ display: display.id, maxWidth: l.edge, maxHeight: l.edge, fps: l.fps, maxBitrate: l.maxBitrate });
             return;
@@ -1761,7 +1792,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     return;
                 }
                 if (closed) {
-                    void phoneDisplays.hide(phoneKey);
+                    if (leaving) void phoneDisplays.hide(phoneKey);
+                    else void phoneDisplays.release(phoneKey);
                     return;
                 }
                 phoneError = undefined;
@@ -2070,6 +2102,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         displays = macDisplays();
         // A display the phone remembers but that has since been unplugged: the main one instead.
         if (displayId !== undefined && !displays.some(d => d.id === displayId)) displayId = undefined;
+        // Start lock detection before scheduling the first capture so a sleeping
+        // locked Mac wakes and reports `locked: true` without waiting behind frames.
+        watchLock();
         if (windowId !== undefined) {
             // The first capture says where the window is; bring it forward so
             // what the phone controls is what the Mac shows on top.
@@ -2225,11 +2260,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
-        // The phone's display goes with its phone, at once (and one the
-        // Mac's app took along isn't asked for again).
+        // Explicit "Disconnect" removes the phone's display immediately; an
+        // unplanned socket drop (app switch, network blip) keeps it warm for a
+        // few minutes so reconnecting reuses it with no rebuild flicker.
         phoneWant = null;
         phoneShown = null;
-        void phoneDisplays.hide(phoneKey);
+        if (leaving) void phoneDisplays.hide(phoneKey);
+        else void phoneDisplays.release(phoneKey);
         // A window it fitted goes back, unless the phone comes straight back for it.
         windowFits.release(phoneKey);
         void fs.unlink(tmpPath).catch(() => undefined);

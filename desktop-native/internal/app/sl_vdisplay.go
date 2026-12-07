@@ -128,7 +128,11 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 		return reply
 	}
 	if m.proc != nil && m.owner != id {
-		m.drop() // another session's (the server gave it up and asked anew)
+		// Transfer ownership to the new session (e.g. the same phone
+		// reconnecting after a brief background drop) so an already-settled
+		// display of matching shape or pre-registered scale mode is reused in
+		// place instead of torn down and rebuilt.
+		m.owner = id
 	}
 	if m.proc != nil {
 		info, err := m.proc.Resize(w, h)

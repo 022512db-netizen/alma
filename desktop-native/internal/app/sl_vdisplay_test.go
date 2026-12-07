@@ -187,14 +187,24 @@ func TestSlVDCreationFailureIsAnswered(t *testing.T) {
 func TestSlVDAnotherSessionTakesItOver(t *testing.T) {
 	f := newFakeVD()
 	f.m.request("s1", 393, 852)
-	f.m.request("s2", 393, 852)
-	if len(f.procs) != 2 || !f.procs[0].closed || f.procs[1].closed || f.m.owner != "s2" {
-		t.Fatalf("takeover: procs=%d owner=%s", len(f.procs), f.m.owner)
+	// Same shape (e.g. phone reconnecting): reuses the already-settled helper.
+	r := f.m.request("s2", 393, 852)
+	if r["displayId"] != uint32(7) || len(f.procs) != 1 || f.procs[0].closed || f.m.owner != "s2" {
+		t.Fatalf("same-shape takeover: reply=%v procs=%d closed=%v owner=%s", r, len(f.procs), f.procs[0].closed, f.m.owner)
 	}
 	// The first session's off no longer touches the second's display.
 	f.m.request("s1", 0, 0)
-	if f.procs[1].closed {
+	if f.procs[0].closed {
 		t.Fatal("s1's off closed s2's display")
+	}
+	// Another session with a different shape smoothly hands over to slot 1.
+	r = f.m.request("s3", 852, 393)
+	if r["displayId"] != uint32(8) || len(f.procs) != 2 || f.m.owner != "s3" {
+		t.Fatalf("different-shape takeover: reply=%v procs=%d owner=%s", r, len(f.procs), f.m.owner)
+	}
+	f.runLater()
+	if !f.procs[0].closed || f.procs[1].closed {
+		t.Fatalf("handover close: p0=%v p1=%v", f.procs[0].closed, f.procs[1].closed)
 	}
 }
 

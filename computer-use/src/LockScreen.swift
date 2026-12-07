@@ -85,53 +85,162 @@ enum LockScreen {
         case stillLocked = "still_locked"
     }
 
+    private static let axTimeout: Float = 0.25
+
     static func unlock(password: String) throws -> UnlockOutcome {
         guard isLocked else { return .notLocked }
         guard !password.isEmpty else { throw CUError.invalidArg("unlock requires a password") }
         guard AXIsProcessTrusted() else { throw CUError.axDenied() }
 
         wake()
-        // macOS 26's lock screen comes up idle (clock only): an Accessibility
-        // "Confirm" never reaches loginwindow's login action until the UI is
-        // raised, which a click on its background does — it shows and
-        // focuses the password field, as a person's click would.
-        var field: AXUIElement?
-        for attempt in 0..<16 {
-            if attempt % 5 == 0 { raisePasswordPrompt() }
-            Thread.sleep(forTimeInterval: 0.2)
-            field = passwordField()
-            if field != nil { break }
+        // Check first before clicking or sleeping: if the prompt is already
+        // showing, skip the wake/click loop completely.
+        var field = passwordField()
+        if field == nil {
+            // macOS 26's lock screen comes up idle (clock only): an Accessibility
+            // "Confirm" never reaches loginwindow's login action until the UI is
+            // raised, which a click on its background does — it shows and
+            // focuses the password field, as a person's click would. A sleeping
+            // display needs wake() + a harmless modifier tap before clicking.
+            let promptDeadline = ProcessInfo.processInfo.systemUptime + 7.0
+            var lastWakeNudge: TimeInterval = 0
+            var lastPromptClick: TimeInterval = 0
+            while ProcessInfo.processInfo.systemUptime < promptDeadline {
+                if !isLocked { return .unlocked }
+                let now = ProcessInfo.processInfo.systemUptime
+                if CGDisplayIsAsleep(CGMainDisplayID()) != 0 {
+                    if now - lastWakeNudge >= 0.8 {
+                        wake()
+                        tapShift()
+                        lastWakeNudge = now
+                    }
+                } else if now - lastPromptClick >= 1.2 {
+                    raisePasswordPrompt()
+                    lastPromptClick = now
+                }
+                Thread.sleep(forTimeInterval: 0.08)
+                field = passwordField()
+                if field != nil { break }
+            }
         }
+        guard isLocked else { return .unlocked }
+
         if let field {
-            AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            ensureFocused(field)
+            Thread.sleep(forTimeInterval: 0.06)
+        } else {
+            // Still try once in case loginwindow hid its AX tree, but never
+            // report `.stillLocked` (wrong password) if we never saw a field.
+            raisePasswordPrompt()
+            Thread.sleep(forTimeInterval: 0.15)
         }
-        Thread.sleep(forTimeInterval: 0.25)
 
         // Typed key by key. Writing AXValue reports success while the field
         // stays empty (on macOS 26 it is hosted out of process), and then
         // nothing is submitted at all — which left the Mac "still locked".
         clearField()
         try RemoteControl.typePassword(password)
-        Thread.sleep(forTimeInterval: 0.1)
+        // If loginwindow reports character count and the field stayed empty
+        // (focus wasn't ready yet), re-focus/click the field and retry once
+        // instead of submitting an empty password.
+        if let field, characterCount(field) == 0 {
+            Thread.sleep(forTimeInterval: 0.08)
+            if characterCount(field) == 0 {
+                focusFieldByClick(field)
+                clearField()
+                try RemoteControl.typePassword(password)
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.06)
         pressReturn()
 
-        // Unlocking animates; give it a few seconds.
-        for i in 0..<50 {
-            Thread.sleep(forTimeInterval: 0.1)
+        // Unlocking animates (and PAM/Directory/TouchID fallback can take a
+        // few seconds); poll quickly so a fast unlock finishes immediately.
+        for i in 0..<160 {
+            Thread.sleep(forTimeInterval: 0.05)
             if !isLocked { return .unlocked }
             // Return landed before the field took the last key: the password
             // still sits there. A wrong one would have been cleared.
-            if i == 15, let field, (characterCount(field) ?? 0) > 0 { pressReturn() }
+            if (i == 20 || i == 50), let field, (characterCount(field) ?? 0) > 0 { pressReturn() }
+        }
+        if field == nil {
+            throw CUError.internalError("The lock screen password field was not ready; try again")
         }
         return .stillLocked
     }
 
-    /// Click the lock screen's background, between the clock and the user
-    /// picture: loginwindow raises its UI and focuses the password field.
+    /// Click the lock screen's background directly via CGEvent (bypassing
+    /// `RemoteControl.pointer`'s `activateUnder` spin, which does nothing on a
+    /// locked screen and wastes up to 300ms per click).
     private static func raisePasswordPrompt() {
         let b = CGDisplayBounds(CGMainDisplayID())
         let p = CGPoint(x: b.midX, y: b.minY + b.height * 0.55)
-        try? RemoteControl.pointer(.click, at: p, button: .left)
+        directClick(at: p)
+    }
+
+    private static func directClick(at p: CGPoint) {
+        guard let src = CGEventSource(stateID: .hidSystemState) else { return }
+        CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+        CGEvent(mouseEventSource: src, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.015)
+        CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
+    private static func tapShift() {
+        guard let src = CGEventSource(stateID: .hidSystemState) else { return }
+        if let down = CGEvent(keyboardEventSource: src, virtualKey: 0x38, keyDown: true) {
+            down.type = .flagsChanged
+            down.flags = .maskShift
+            down.post(tap: .cghidEventTap)
+        }
+        if let up = CGEvent(keyboardEventSource: src, virtualKey: 0x38, keyDown: false) {
+            up.type = .flagsChanged
+            up.flags = []
+            up.post(tap: .cghidEventTap)
+        }
+    }
+
+    private static func isFocused(_ el: AXUIElement) -> Bool {
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXFocusedAttribute as CFString, &focused) == .success else { return false }
+        return (focused as? Bool) == true || (focused as? NSNumber)?.boolValue == true
+    }
+
+    private static func ensureFocused(_ field: AXUIElement) {
+        if isFocused(field) { return }
+        AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        Thread.sleep(forTimeInterval: 0.04)
+        if !isFocused(field) {
+            focusFieldByClick(field)
+        }
+    }
+
+    private static func focusFieldByClick(_ field: AXUIElement) {
+        if let center = elementCenter(field) {
+            directClick(at: center)
+            Thread.sleep(forTimeInterval: 0.08)
+        }
+        AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        Thread.sleep(forTimeInterval: 0.04)
+    }
+
+    private static func elementCenter(_ el: AXUIElement) -> CGPoint? {
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &posRef) == .success,
+            AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &sizeRef) == .success,
+            let pVal = posRef, CFGetTypeID(pVal) == AXValueGetTypeID(),
+            let sVal = sizeRef, CFGetTypeID(sVal) == AXValueGetTypeID()
+        else { return nil }
+        var pos = CGPoint.zero
+        var size = CGSize.zero
+        guard
+            AXValueGetValue(pVal as! AXValue, .cgPoint, &pos),
+            AXValueGetValue(sVal as! AXValue, .cgSize, &size),
+            size.width > 1, size.height > 1
+        else { return nil }
+        return CGPoint(x: pos.x + size.width / 2, y: pos.y + size.height / 2)
     }
 
     /// Empty the field before typing, in case an earlier try left text:
@@ -162,23 +271,42 @@ enum LockScreen {
         CGEvent(keyboardEventSource: src, virtualKey: 0x24, keyDown: false)?.post(tap: .cghidEventTap)
     }
 
-    /// loginwindow's secure text field, if it is up.
+    /// loginwindow's secure text field, if it is up. Every AX call uses a
+    /// short messaging timeout (0.25s) so a waking loginwindow cannot stall
+    /// `unlock` for macOS's default 6s IPC timeout.
     private static func passwordField() -> AXUIElement? {
         guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.loginwindow" }) else {
             return nil
         }
-        return findSecureField(AXUIElementCreateApplication(app.processIdentifier), depth: 0)
+        let appEl = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(appEl, axTimeout)
+        // O(1) fast path: when loginwindow already focused the password box.
+        var focusedRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+           let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID()
+        {
+            let el = focused as! AXUIElement
+            AXUIElementSetMessagingTimeout(el, axTimeout)
+            if isSecureField(el) { return el }
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.4
+        return findSecureField(appEl, depth: 0, deadline: deadline)
     }
 
-    private static func findSecureField(_ el: AXUIElement, depth: Int) -> AXUIElement? {
-        if depth > 10 { return nil }
+    private static func isSecureField(_ el: AXUIElement) -> Bool {
         var sub: CFTypeRef?
         AXUIElementCopyAttributeValue(el, kAXSubroleAttribute as CFString, &sub)
-        if (sub as? String) == (kAXSecureTextFieldSubrole as String) { return el }
+        return (sub as? String) == (kAXSecureTextFieldSubrole as String)
+    }
+
+    private static func findSecureField(_ el: AXUIElement, depth: Int, deadline: TimeInterval) -> AXUIElement? {
+        if depth > 10 || ProcessInfo.processInfo.systemUptime >= deadline { return nil }
+        AXUIElementSetMessagingTimeout(el, axTimeout)
+        if isSecureField(el) { return el }
         var kids: CFTypeRef?
         AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &kids)
         for k in (kids as? [AXUIElement]) ?? [] {
-            if let f = findSecureField(k, depth: depth + 1) { return f }
+            if let f = findSecureField(k, depth: depth + 1, deadline: deadline) { return f }
         }
         return nil
     }

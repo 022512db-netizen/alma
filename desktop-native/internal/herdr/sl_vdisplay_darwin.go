@@ -417,30 +417,80 @@ func slNewVDisplay(w, h, slot int) (*slVDisplay, error) {
 	return d, nil
 }
 
-// apply gives the display its one mode, w×h points drawn at 2w×2h pixels,
-// and shows it. The mode is given in points; macOS lists it at 2× and as a
-// 1× 2w×2h, and takes the 1× one, so the 2× is set by hand (a mode change:
-// from here only the helper's exit takes the display away). macOS fixes a
-// display's modes when it first comes, and lists only those of the first
-// mode's shape (and its stock 4:3 ones): a later applySettings changes
-// nothing, and a turned mode given with the first is dropped. So any new
-// shape, a turn included, takes a new display (slVDMgr does that).
+// apply gives the display its requested mode (w×h points at 2×) first plus
+// same-aspect Display Size sibling modes (SlVDModes) so switching between
+// Larger Text / Default / More Space changes mode in place without spawning a
+// new display. Falls back to the single requested mode if macOS rejects the
+// list. macOS fixes a display's modes when it first comes, and lists only
+// those of the first mode's shape (and its stock 4:3 ones): a later
+// applySettings changes nothing, and a turned mode given with the first is
+// dropped. So any new aspect ratio (a turn, a fold) still takes a new display
+// (slVDMgr does that).
 func (d *slVDisplay) apply(w, h int) error {
-	var ok bool
-	slPool(func() {
-		sel := objc.RegisterName
-		settings := objc.ID(objc.GetClass("CGVirtualDisplaySettings")).Send(sel("alloc")).Send(sel("init"))
-		defer settings.Send(sel("release"))
-		settings.Send(sel("setHiDPI:"), uint32(1))
-		mode := objc.ID(objc.GetClass("CGVirtualDisplayMode")).Send(sel("alloc")).Send(sel("initWithWidth:height:refreshRate:"), uint32(w), uint32(h), float64(60))
-		defer mode.Send(sel("release"))
-		settings.Send(sel("setModes:"), objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), mode))
-		ok = objc.Send[bool](d.obj, sel("applySettings:"), settings)
-	})
+	applyList := func(modes [][2]int) bool {
+		var ok bool
+		slPool(func() {
+			sel := objc.RegisterName
+			settings := objc.ID(objc.GetClass("CGVirtualDisplaySettings")).Send(sel("alloc")).Send(sel("init"))
+			defer settings.Send(sel("release"))
+			settings.Send(sel("setHiDPI:"), uint32(1))
+			arr := objc.ID(objc.GetClass("NSMutableArray")).Send(sel("arrayWithCapacity:"), uintptr(len(modes)))
+			for _, m := range modes {
+				mode := objc.ID(objc.GetClass("CGVirtualDisplayMode")).Send(sel("alloc")).Send(sel("initWithWidth:height:refreshRate:"), uint32(m[0]), uint32(m[1]), float64(60))
+				if mode != 0 {
+					arr.Send(sel("addObject:"), mode)
+					mode.Send(sel("release"))
+				}
+			}
+			settings.Send(sel("setModes:"), arr)
+			ok = objc.Send[bool](d.obj, sel("applySettings:"), settings)
+		})
+		return ok
+	}
+	modes := SlVDModes(w, h)
+	ok := applyList(modes)
+	if !ok && len(modes) > 1 {
+		ok = applyList([][2]int{{w, h}})
+	}
 	if !ok {
 		return fmt.Errorf("CGVirtualDisplay: %d×%d not applied", w, h)
 	}
 	return d.show(w, h)
+}
+
+func (d *slVDisplay) isAt2x(w, h int) bool {
+	b := slVD.bounds(d.id)
+	if int(b.W) != w || int(b.H) != h {
+		return false
+	}
+	m := slVD.curMode(d.id)
+	if m == 0 {
+		return false
+	}
+	defer slVD.cfRelease(m)
+	return int(slVD.modePW(m)) == 2*w
+}
+
+// match2x returns the listed 2× HiDPI mode matching w×h (exact or within ±4pt).
+func (d *slVDisplay) match2x(w, h int) (int, int, bool) {
+	var modes [][2]int
+	slPool(func() {
+		sel := objc.RegisterName
+		opts := objc.ID(objc.GetClass("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), slVD.cfTrue, slVD.dupModes)
+		arr := slVD.allModes(d.id, uintptr(opts))
+		if arr == 0 {
+			return
+		}
+		defer slVD.cfRelease(arr)
+		for i := 0; i < slVD.arrCount(arr); i++ {
+			m := slVD.arrAt(arr, i)
+			mw, mh := int(slVD.modeW(m)), int(slVD.modeH(m))
+			if int(slVD.modePW(m)) == 2*mw {
+				modes = append(modes, [2]int{mw, mh})
+			}
+		}
+	})
+	return SlVDMatchMode(modes, w, h)
 }
 
 // show sets the w×h-point 2× mode, waits for macOS to show it and places
@@ -1282,19 +1332,38 @@ func SlVDHelperMain(args []string, in io.Reader, out io.Writer) int {
 		}
 		nw, nh := SlVDSize(m.W, m.H)
 		if nw == 0 || (nw == d.w && nh == d.h) {
-			// Its own shape: still at 2× and in place? (Another display
-			// going can have macOS set it back to 1×.)
+			// Its own size: already at 2× needs no CoreGraphics reconfigure
+			// flash (keeps reconnects instantaneous); otherwise restore 2×.
 			d.mu.Lock()
-			err := d.show(d.w, d.h)
+			var err error
+			if !d.isAt2x(d.w, d.h) {
+				err = d.show(d.w, d.h)
+			}
+			info := d.info()
 			d.mu.Unlock()
 			if err != nil {
 				_ = enc.Encode(map[string]string{"error": err.Error()})
 				continue
 			}
-			_ = enc.Encode(d.info())
+			_ = enc.Encode(info)
 			continue
 		}
-		// Another shape takes another display (apply).
+		if SlVDSameShape(d.w, d.h, m.W, m.H) {
+			d.mu.Lock()
+			if mw, mh, ok := d.match2x(nw, nh); ok {
+				err := d.show(mw, mh)
+				info := d.info()
+				d.mu.Unlock()
+				if err != nil {
+					_ = enc.Encode(map[string]string{"error": err.Error()})
+					continue
+				}
+				_ = enc.Encode(info)
+				continue
+			}
+			d.mu.Unlock()
+		}
+		// Another shape (or an unlisted mode) takes another display (apply).
 		_ = enc.Encode(map[string]string{"error": ErrSlVDShape.Error()})
 	}
 	close(stop)

@@ -321,7 +321,7 @@ export interface TypeTextArgs {
 }
 
 /** The connections beside the shared one (ComputerUseManager.callLane). */
-type Lane = 'input' | 'aside';
+type Lane = 'input' | 'aside' | 'session' | 'unlock';
 
 class ComputerUseManager {
     private child: ChildProcess | null = null;
@@ -332,7 +332,9 @@ class ComputerUseManager {
      * phone's pointer and keys, 'aside' for the phone's scrollbar reads (an
      * AX walk that can take seconds, and on the shared connection held up
      * the screenshots behind it: "remote_scroll_info still running after
-     * 2000ms", the phone's picture frozen meanwhile).
+     * 2000ms", the phone's picture frozen meanwhile), 'session' for fast
+     * lock-state polling, and 'unlock' for lock/unlock so neither queues
+     * behind captures or blocks them while waiting on loginwindow.
      */
     private lanes = new Map<Lane, { conn: DaemonConnection | null; connecting: Promise<DaemonConnection | null> | null }>();
     private connecting: Promise<void> | null = null;
@@ -577,11 +579,11 @@ class ComputerUseManager {
 
     /** Whether the Mac's session sits behind the lock screen. */
     async sessionState(wake = false, opts: { signal?: AbortSignal } = {}): Promise<{ locked: boolean }> {
-        return this.call('session_state', wake ? { wake: true } : {}, 3000, opts.signal) as Promise<{ locked: boolean }>;
+        return this.callLane('session', 'session_state', wake ? { wake: true } : {}, 3000, opts.signal) as Promise<{ locked: boolean }>;
     }
 
     async lockScreen(): Promise<{ ok: boolean }> {
-        return this.call('lock_screen', {}, 5000) as Promise<{ ok: boolean }>;
+        return this.callLane('unlock', 'lock_screen', {}, 5000) as Promise<{ ok: boolean }>;
     }
 
     /**
@@ -590,7 +592,7 @@ class ComputerUseManager {
      * stored or logged.
      */
     async unlockScreen(password: string): Promise<{ ok: boolean; outcome: 'unlocked' | 'not_locked' | 'still_locked'; locked: boolean }> {
-        return this.call('unlock_screen', { password }, 20_000) as Promise<{
+        return this.callLane('unlock', 'unlock_screen', { password }, 25_000) as Promise<{
             ok: boolean;
             outcome: 'unlocked' | 'not_locked' | 'still_locked';
             locked: boolean;
@@ -733,12 +735,12 @@ class ComputerUseManager {
      * behind each other. The shared connection still vets and spawns the
      * daemon; a lane that can't open falls back to it.
      */
-    private async callLane(name: Lane, cmd: Cmd, args: object, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
-        if (process.platform !== 'darwin') return this.call(cmd, args, timeoutMs);
+    private async callLane(name: Lane, cmd: Cmd, args: object, timeoutMs = REQUEST_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
+        if (process.platform !== 'darwin') return this.call(cmd, args, timeoutMs, signal);
         await this.ensureConnected();
         const lane = await this.ensureLane(name).catch(() => null);
-        if (!lane) return this.send(cmd, args, timeoutMs);
-        return lane.request(cmd, args, { timeoutMs });
+        if (!lane) return this.send(cmd, args, timeoutMs, signal);
+        return lane.request(cmd, args, { timeoutMs, signal });
     }
 
     private ensureLane(name: Lane): Promise<DaemonConnection | null> {

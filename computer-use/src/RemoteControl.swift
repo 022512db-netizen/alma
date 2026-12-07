@@ -403,9 +403,10 @@ enum RemoteControl {
         guard let src = CGEventSource(stateID: .hidSystemState) else {
             throw CUError.internalError("CGEventSource creation failed")
         }
-        for character in text {
+        let mapped = KeyboardLayoutTranslator.optionalKeyPresses(for: text)
+        for (character, pressOpt) in zip(text, mapped) {
             let s = String(character)
-            if let p = (try? KeyboardLayoutTranslator.keyPresses(for: s))?.first {
+            if let p = pressOpt {
                 let printable = character.unicodeScalars.first.map { $0.value >= 0x20 && $0.value != 0x7F } ?? false
                 try press(p.keyCode, holding: p.flags, character: printable ? s : nil, src)
             } else {
