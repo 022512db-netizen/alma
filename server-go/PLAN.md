@@ -21868,3 +21868,32 @@ the safety table is held.
 - testdata/g35_mcp.json is Node's answer (electron/mcp-turn-defs.golden.test.ts,
   `G35_GOLDEN_UPDATE=1`) for defs, prices and parse cases; the Go tests read it.
 - Kill switch ALMA_NODE_MCP_DEFS=1.
+
+## G36: the heartbeat tick in Go
+
+The heartbeat timer was Go's (SelfStart), but each tick woke Node
+(wakeTick) to compose and send it. Now, while Node's HeartbeatService has
+not started, Go runs the tick itself (heartbeat/g36_tick.go goTick) and
+starts the turn through Threads.StartTurn (source "heartbeat", one of the
+idle driver's sources), so an enabled heartbeat no longer starts Node.
+
+- Compose mirrors heartbeatService.tick in order: HEARTBEAT.md, the prompt,
+  group patrol (Discord / Feishu / Lark brains while their bot is Go's),
+  base emotion, diary reflection (daily at 23, catch-up from 10, hints
+  rate-limited), travel, task review, the empty-HEARTBEAT.md skip, then the
+  model (tool model; a reflection on the thread's or default model).
+- The heartbeat thread is made ("💓 Heartbeat") or moved to the default
+  workspace as getOrCreateHeartbeatThread does.
+- Replies: Observe (Threads.OnBroadcast) ends the pending tick on the
+  thread's generation_completed / _error / _stopped; a completed reply is
+  read: HEARTBEAT_OK is quiet, a tool-model failure retries on the main
+  model, an alert goes to Telegram (4000 UTF-16 units), from its third
+  repeat held back.
+- A value Go cannot be sure of (an unknown timezone, a non-string setting,
+  the tool model or tasks still Node's, TURNS off) sends the tick to Node
+  (wakeTick) before any state changed.
+- Node fixes found on the way: a retry's pending thread was overwritten to
+  null, and an errored or stopped turn never cleared it.
+- testdata/g36_tick.json is Node's answer (electron/services/heartbeat-tick.golden.test.ts,
+  `G36_GOLDEN_UPDATE=1`); the Go tests replay it.
+- Kill switch ALMA_NODE_GEN_LAZY_HEARTBEATTICK=1.

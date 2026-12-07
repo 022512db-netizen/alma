@@ -46,12 +46,18 @@ type Service struct {
 	// idle the reads answer what that start would leave: the loaded config,
 	// running, no heartbeat yet.
 	Idle func() bool
+	// Go (G36) runs the ticks of SelfStart's timer itself; nil: they wake
+	// Node.
+	Go *GoTick
 
 	mu      sync.Mutex
 	started bool
 	config  *jsonx.Object
 	stopT   chan struct{}
 	waking  bool // G22: a tick of SelfStart's timer is waiting for Node
+
+	gmu sync.Mutex // G36: the state of the ticks Go runs
+	g   goState
 }
 
 // G22: how long a tick of SelfStart's timer waits for Node's start, and
@@ -217,6 +223,12 @@ func (s *Service) tick() {
 	s.waking = self
 	s.mu.Unlock()
 	if self {
+		if s.goTick() { // G36
+			s.mu.Lock()
+			s.waking = false
+			s.mu.Unlock()
+			return
+		}
 		s.wakeTick()
 		return
 	}
@@ -240,6 +252,9 @@ func (s *Service) SelfStart() {
 	}
 	s.config = defaultConfig()
 	s.startTimer()
+	if s.Go.on() && s.stopT != nil { // G36: start()'s ensureHeartbeatMd
+		s.Go.ensureHeartbeatMd()
+	}
 }
 
 // wakeTick is a tick of SelfStart's timer: the op wakes Node, whose start
@@ -372,7 +387,7 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		if c := s.idleConfig(); c != nil { // G22: Node's start, no heartbeat yet
 			out := jsonx.NewObject()
 			out.Set("running", true)
-			out.Set("lastHeartbeat", nil)
+			out.Set("lastHeartbeat", s.lastGoTick())
 			out.Set("config", c)
 			httpx.JSON(w, r, http.StatusOK, out)
 			return nil

@@ -525,7 +525,12 @@ func New(cfg Config) *Server {
 	if home, err := os.UserHomeDir(); err == nil {
 		todoStore.Root = compaction.ThreadsRootOfHome(home)
 	}
-	s.Threads.OnBroadcast = todoStore.Observe
+	s.Threads.OnBroadcast = func(frame []byte) {
+		todoStore.Observe(frame)
+		if s.Heartbeat != nil {
+			s.Heartbeat.Observe(frame) // G36: the end of its Go-run turn
+		}
+	}
 	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
 	// handoff routes and their WebSocket.
@@ -1696,6 +1701,7 @@ func New(cfg Config) *Server {
 	if r.Enabled(heartbeat.Group) {
 		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody,
 			Idle: func() bool { return s.idleFor("HEARTBEAT") }} // G22
+		s.Heartbeat.Go = s.heartbeatGoTick(r, cfg.DataDir) // G36: g36_heartbeat.go
 		heartbeat.Register(r, s.Heartbeat)
 	}
 	if terminal.On(r) {

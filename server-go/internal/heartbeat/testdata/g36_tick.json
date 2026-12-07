@@ -1,0 +1,503 @@
+{
+ "cases": [
+  {
+   "name": "afternoon: patrol, tasks, travel, catch-up",
+   "now": "2026-12-06T14:20:00.000Z",
+   "config": {
+    "groupPatrol": {
+     "maxGroupsPerTick": 2
+    }
+   },
+   "files": {
+    "HEARTBEAT.md": "# Heartbeat Checklist\n\n- Check the 部署 queue\n<!-- note -->\n",
+    ".reflection-dates": "2026-12-04\n",
+    "travels/status.json": "{\"traveling\":true,\"destination\":\"京都 Kyoto\",\"day\":3,\"budget\":812.5,\"mood\":\"curious\"}"
+   },
+   "groups": [
+    {
+     "chatId": "g1",
+     "platform": "discord",
+     "skippedCount": 2,
+     "recentMessages": [
+      {
+       "from": "user0",
+       "text": "message 0 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565000000
+      },
+      {
+       "from": "user1",
+       "text": "message 1 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565060000
+      },
+      {
+       "from": "user2",
+       "text": "长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍 end",
+       "isBot": false,
+       "timestamp": 1796565120000
+      },
+      {
+       "from": "Alma",
+       "text": "message 3 \"q\"\n\tline",
+       "isBot": true,
+       "timestamp": 1796565180000
+      },
+      {
+       "from": "user4",
+       "text": "message 4 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565240000
+      },
+      {
+       "from": "user5",
+       "text": "message 5 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565300000
+      },
+      {
+       "from": "user6",
+       "text": "message 6 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565360000
+      },
+      {
+       "from": "Alma",
+       "text": "message 7 \"q\"\n\tline",
+       "isBot": true,
+       "timestamp": 1796565420000
+      },
+      {
+       "from": "user8",
+       "text": "message 8 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565480000
+      },
+      {
+       "from": "user9",
+       "text": "message 9 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565540000
+      },
+      {
+       "from": "user10",
+       "text": "message 10 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565600000
+      },
+      {
+       "from": "Alma",
+       "text": "message 11 \"q\"\n\tline",
+       "isBot": true,
+       "timestamp": 1796565660000
+      },
+      {
+       "from": "user12",
+       "text": "message 12 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565720000
+      },
+      {
+       "from": "user13",
+       "text": "message 13 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565780000
+      },
+      {
+       "from": "user14",
+       "text": "message 14 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565840000
+      },
+      {
+       "from": "Alma",
+       "text": "message 15 \"q\"\n\tline",
+       "isBot": true,
+       "timestamp": 1796565900000
+      },
+      {
+       "from": "user16",
+       "text": "message 16 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 1796565960000
+      }
+     ],
+     "lastBotReply": null,
+     "minutesSinceLastBotReply": null,
+     "minutesSinceLastMessage": 3
+    },
+    {
+     "chatId": "g2",
+     "platform": "feishu",
+     "skippedCount": 0,
+     "recentMessages": [
+      {
+       "from": "user0",
+       "text": "message 0 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 0
+      },
+      {
+       "from": "user1",
+       "text": "message 1 \"q\"\n\tline",
+       "isBot": false,
+       "timestamp": 60000
+      }
+     ],
+     "lastBotReply": 1,
+     "minutesSinceLastBotReply": 40,
+     "minutesSinceLastMessage": 9
+    },
+    {
+     "chatId": "g3",
+     "platform": "lark",
+     "skippedCount": 1,
+     "recentMessages": [],
+     "lastBotReply": 1,
+     "minutesSinceLastBotReply": 5,
+     "minutesSinceLastMessage": 50
+    },
+    {
+     "chatId": 12345,
+     "skippedCount": 1,
+     "recentMessages": [
+      {
+       "text": "no sender",
+       "isBot": false,
+       "timestamp": 1
+      }
+     ],
+     "lastBotReply": 1,
+     "minutesSinceLastBotReply": 61.5,
+     "minutesSinceLastMessage": null
+    },
+    {
+     "chatId": "g5",
+     "platform": "discord",
+     "skippedCount": 3,
+     "recentMessages": [],
+     "lastBotReply": null,
+     "minutesSinceLastBotReply": null,
+     "minutesSinceLastMessage": 20
+    }
+   ],
+   "tasks": [
+    {
+     "id": "t1",
+     "description": "Index the \"docs\"",
+     "subagentType": "Explore",
+     "status": "completed",
+     "createdAt": "2026-12-06T13:00:00.000Z",
+     "updatedAt": "2026-12-06T14:10:00.000Z",
+     "result": {
+      "success": true,
+      "result": "结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果",
+      "completedAt": "2026-12-06T14:10:00.000Z"
+     }
+    },
+    {
+     "id": "t2",
+     "description": "Build",
+     "subagentType": "coder",
+     "status": "failed",
+     "createdAt": "2026-12-06T13:00:00.000Z",
+     "updatedAt": "2026-12-06T14:00:00.000Z",
+     "result": {
+      "success": false,
+      "result": "",
+      "error": "exit 1",
+      "completedAt": "2026-12-06T14:00:00.000Z"
+     }
+    },
+    {
+     "id": "t3",
+     "description": "Old",
+     "subagentType": "Plan",
+     "status": "completed",
+     "createdAt": "2026-12-06T10:00:00.000Z",
+     "updatedAt": "2026-12-06T11:00:00.000Z",
+     "result": {
+      "success": true,
+      "result": "done",
+      "completedAt": "2026-12-06T11:00:00.000Z"
+     }
+    },
+    {
+     "id": "t4",
+     "description": "Long run",
+     "subagentType": "general-purpose",
+     "status": "running",
+     "createdAt": "2026-12-06T14:07:30.000Z",
+     "updatedAt": "2026-12-06T14:07:30.000Z"
+    },
+    {
+     "id": "t5",
+     "description": "Queued",
+     "subagentType": "Plan",
+     "status": "created",
+     "createdAt": "2026-12-06T14:00:00.000Z",
+     "updatedAt": "2026-12-06T14:00:00.000Z"
+    }
+   ],
+   "state": {
+    "patrol": [
+     [
+      "g3",
+      1796566200000
+     ]
+    ],
+    "emotion": 0,
+    "hints": []
+   },
+   "defaultModel": "def:m",
+   "threadModel": "thread:m",
+   "toolModel": "tool:m",
+   "want": {
+    "frame": "{\"type\":\"generate_response\",\"data\":{\"threadId\":\"hb\",\"model\":\"thread:m\",\"userMessage\":{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\\n\\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user's personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like \\\"I replied to groups\\\" or \\\"HEARTBEAT.md not found\\\" — those are internal and should be HEARTBEAT_OK.\\n\\n---\\nHEARTBEAT.md content:\\n# Heartbeat Checklist\\n\\n- Check the 部署 queue\\n<!-- note -->\\n\\n\\n---\\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\\nGroup chat g1 [discord]:\\n  2 unresponded messages\\n  Bot hasn't replied in this group yet\\n  Last message: 3min ago\\n  Recent messages:\\n    [user2]: 长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍长消息🔍\\n    [Alma]: message 3 \\\"q\\\"\\n\\tline\\n    [user4]: message 4 \\\"q\\\"\\n\\tline\\n    [user5]: message 5 \\\"q\\\"\\n\\tline\\n    [user6]: message 6 \\\"q\\\"\\n\\tline\\n    [Alma]: message 7 \\\"q\\\"\\n\\tline\\n    [user8]: message 8 \\\"q\\\"\\n\\tline\\n    [user9]: message 9 \\\"q\\\"\\n\\tline\\n    [user10]: message 10 \\\"q\\\"\\n\\tline\\n    [Alma]: message 11 \\\"q\\\"\\n\\tline\\n    [user12]: message 12 \\\"q\\\"\\n\\tline\\n    [user13]: message 13 \\\"q\\\"\\n\\tline\\n    [user14]: message 14 \\\"q\\\"\\n\\tline\\n    [Alma]: message 15 \\\"q\\\"\\n\\tline\\n    [user16]: message 16 \\\"q\\\"\\n\\tline\\n\\nGroup chat 12345 [telegram]:\\n  1 unresponded messages\\n  Last bot reply: 61.5min ago\\n  Recent messages:\\n    [undefined]: no sender\\n\\nCommands (pick the right one based on group platform tag [telegram/discord/feishu]):\\n  alma group send <chatId> \\\"<message>\\\"            — Telegram group\\n  alma discord send <channelId> \\\"<message>\\\"       — Discord channel\\n  alma feishu send <chatId> \\\"<message>\\\"            — Feishu group\\n  alma group history <chatId> 20                   — view more context\\n\\nRULES:\\n1. ALWAYS use `alma group send` / `alma discord send` / `alma feishu send` to reply — NEVER write text directly (that goes to owner's private chat!)\\n2. Read chat history (`alma group history <chatId> 30`) BEFORE responding — never ask \\\"你们聊的啥\\\"\\n3. Send AT MOST ONE message per group — never multiple messages in a row\\n4. If unsure whether your reply adds value, DON'T SEND IT — silence > spam\\n5. Double-check chatId matches the group you're responding to\\n\\n---\\nBASE EMOTION REFRESH: It's been a while since your last base emotion update. Check your current state with `alma emotion status`, reflect on how you're feeling right now overall, and update with `alma emotion set-base <mood> <energy> <valence> \\\"<reason>\\\"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?\\n\\n---\\nMISSED DIARY CATCH-UP: No diary is recorded for: 2026-12-05, 2026-12-03. Write a brief catch-up diary for each of these dates NOW. Use the self-reflection skill for each date — pass the date explicitly. Prioritize the most recent missed date. For older dates, a shorter entry is fine since memories fade.\\n\\n---\\n✈️ TRAVEL PROGRESSION — You are in 京都 Kyoto, Day 3. Budget: ¥812.5. Mood: curious.\\nUse the travel skill to progress your journey:\\n1. Web search for real info about 京都 Kyoto (attractions, food, weather today)\\n2. Experience something specific based on real results\\n3. Record with `alma travel event \\\"description\\\"`\\n4. Advance day with `alma travel advance`\\n5. Write a diary entry\\n6. Consider: should you stay another day or head home?\\nIf budget < ¥100 or you've been traveling 7+ days, it's time to go home (`alma travel home`).\\n\\n---\\nTASK REVIEW:\\nRECENTLY COMPLETED TASKS (report results to user if not already done):\\n  ✅ [Explore] \\\"Index the \\\"docs\\\"\\\" — 结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果结果\\n  ❌ [coder] \\\"Build\\\" — exit 1\\nSTILL RUNNING TASKS (check on these using TaskOutput):\\n  ⏳ [general-purpose] \\\"Long run\\\" — running for 13min\\n\\nIMPORTANT: If any completed task results have NOT been communicated to the user yet, tell them NOW. Use the appropriate channel (alma group send / alma discord send / alma dm) based on which chat the task originated from. For failed tasks, explain what went wrong and suggest next steps. For running tasks that seem stuck (>10 min), investigate with TaskOutput.\"}]},\"source\":\"heartbeat\"}}",
+    "sends": 1,
+    "cleared": [
+     "g1",
+     12345
+    ],
+    "patrol": [
+     [
+      "g3",
+      1796566200000
+     ],
+     [
+      "g1",
+      1796566800000
+     ],
+     [
+      12345,
+      1796566800000
+     ]
+    ],
+    "emotion": 1796566800000,
+    "hints": [
+     [
+      "catchup:2026-12-06",
+      [
+       1796566800000
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "name": "noon: custom prompt, no HEARTBEAT.md, never traveled",
+   "now": "2026-12-06T12:00:00.000Z",
+   "config": {
+    "prompt": "Custom 提示 \"check\"",
+    "model": "cfg:m",
+    "baseEmotionRefreshHours": 0.5
+   },
+   "files": {
+    ".reflection-dates": "2026-12-05\n2026-12-04 2026-12-03\n"
+   },
+   "groups": [],
+   "tasks": [],
+   "state": {
+    "patrol": [],
+    "emotion": 1796554800000,
+    "hints": []
+   },
+   "defaultModel": "def:m",
+   "threadModel": null,
+   "toolModel": "tool:m",
+   "want": {
+    "frame": "{\"type\":\"generate_response\",\"data\":{\"threadId\":\"hb\",\"model\":\"cfg:m\",\"userMessage\":{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"Custom 提示 \\\"check\\\"\\n\\n---\\nBASE EMOTION REFRESH: It's been a while since your last base emotion update. Check your current state with `alma emotion status`, reflect on how you're feeling right now overall, and update with `alma emotion set-base <mood> <energy> <valence> \\\"<reason>\\\"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?\\n\\n---\\n✈️ TRAVEL SUGGESTION — You've never traveled before! Consider going on your first trip to explore the world and grow. Pick somewhere that interests you and use `alma travel go <destination>` to depart.\"}]},\"source\":\"heartbeat\"}}",
+    "sends": 1,
+    "cleared": [],
+    "patrol": [],
+    "emotion": 1796558400000,
+    "hints": []
+   }
+  },
+  {
+   "name": "morning: comments-only HEARTBEAT.md skips",
+   "now": "2026-12-06T09:00:00.000Z",
+   "config": {},
+   "files": {
+    "HEARTBEAT.md": "# Heartbeat\n\n<!-- Alma will update\nthis file -->\n   \n",
+    "travels/status.json": "{\"traveling\":false}",
+    "travels/history.json": "{\"trips\":[{\"returnedAt\":\"2026-12-03T08:00:00.000Z\"}]}"
+   },
+   "groups": [],
+   "tasks": [],
+   "state": {
+    "patrol": [],
+    "emotion": 1796544000000,
+    "hints": []
+   },
+   "defaultModel": "def:m",
+   "threadModel": null,
+   "toolModel": "tool:m",
+   "want": {
+    "frame": null,
+    "sends": 0,
+    "cleared": [],
+    "patrol": [],
+    "emotion": 1796544000000,
+    "hints": []
+   }
+  },
+  {
+   "name": "23:xx: diary, catch-up spent, travel suggestion",
+   "now": "2026-12-06T23:30:00.000Z",
+   "config": {},
+   "files": {
+    "HEARTBEAT.md": "- ping\n",
+    "travels/status.json": "{\"traveling\":true}",
+    "travels/history.json": "{\"trips\":[{\"returnedAt\":\"2026-11-01\"},{\"returnedAt\":\"2026-11-16T11:00:00.000Z\"}]}"
+   },
+   "groups": [
+    {
+     "chatId": "g1",
+     "platform": "discord",
+     "skippedCount": 4,
+     "recentMessages": [],
+     "lastBotReply": null,
+     "minutesSinceLastBotReply": null,
+     "minutesSinceLastMessage": 1
+    }
+   ],
+   "tasks": [],
+   "state": {
+    "patrol": [],
+    "emotion": 1796594400000,
+    "hints": [
+     [
+      "daily:2026-12-06",
+      [
+       1796598000000
+      ]
+     ],
+     [
+      "catchup:2026-12-06",
+      [
+       1796551200000,
+       1796553000000
+      ]
+     ],
+     [
+      "daily:2026-12-05",
+      [
+       1796511600000
+      ]
+     ]
+    ]
+   },
+   "defaultModel": "def:m",
+   "threadModel": null,
+   "toolModel": "tool:m",
+   "want": {
+    "frame": "{\"type\":\"generate_response\",\"data\":{\"threadId\":\"hb\",\"model\":\"def:m\",\"userMessage\":{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\\n\\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user's personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like \\\"I replied to groups\\\" or \\\"HEARTBEAT.md not found\\\" — those are internal and should be HEARTBEAT_OK.\\n\\n---\\nHEARTBEAT.md content:\\n- ping\\n\\n\\n---\\nDAILY DIARY TIME: It's time to write today's (2026-12-06) diary. Use the self-reflection skill — follow EVERY step, especially Step 1 (gather ALL chat logs including private chats). The skill has all the instructions you need.\\n\\n---\\n✈️ TRAVEL SUGGESTION — It's been 20 days since your last trip. Consider traveling somewhere! Pick a destination that interests you based on recent conversations, your mood, or pure curiosity. Use `alma travel go <destination>` to depart. Or skip if you're not in the mood.\"}]},\"source\":\"heartbeat\"}}",
+    "sends": 1,
+    "cleared": [],
+    "patrol": [],
+    "emotion": 1796594400000,
+    "hints": [
+     [
+      "daily:2026-12-06",
+      [
+       1796598000000,
+       1796599800000
+      ]
+     ],
+     [
+      "catchup:2026-12-06",
+      [
+       1796551200000,
+       1796553000000
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "name": "midnight in a timezone",
+   "now": "2026-12-06T16:05:00.000Z",
+   "config": {
+    "timezone": "Asia/Shanghai"
+   },
+   "files": {
+    "HEARTBEAT.md": "- ping\n",
+    ".last-reflection-date": "2026-12-06\n",
+    "diary/2026-12-05.md": "x"
+   },
+   "groups": [
+    {
+     "chatId": "g1",
+     "platform": "discord",
+     "skippedCount": 4,
+     "recentMessages": [],
+     "lastBotReply": null,
+     "minutesSinceLastBotReply": null,
+     "minutesSinceLastMessage": 30
+    }
+   ],
+   "tasks": [],
+   "state": {
+    "patrol": [],
+    "emotion": 1796569200000,
+    "hints": []
+   },
+   "defaultModel": null,
+   "threadModel": null,
+   "toolModel": "tool:m",
+   "want": {
+    "frame": "{\"type\":\"generate_response\",\"data\":{\"threadId\":\"hb\",\"model\":\"tool:m\",\"userMessage\":{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\\n\\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user's personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like \\\"I replied to groups\\\" or \\\"HEARTBEAT.md not found\\\" — those are internal and should be HEARTBEAT_OK.\\n\\n---\\nHEARTBEAT.md content:\\n- ping\\n\\n\\n---\\n✈️ TRAVEL SUGGESTION — You've never traveled before! Consider going on your first trip to explore the world and grow. Pick somewhere that interests you and use `alma travel go <destination>` to depart.\"}]},\"source\":\"heartbeat\"}}",
+    "sends": 1,
+    "cleared": [],
+    "patrol": [],
+    "emotion": 1796569200000,
+    "hints": []
+   }
+  },
+  {
+   "name": "no model",
+   "now": "2026-12-06T09:00:00.000Z",
+   "config": {},
+   "files": {
+    "HEARTBEAT.md": "- ping\n",
+    "travels/status.json": "null"
+   },
+   "groups": [
+    {
+     "chatId": "g1",
+     "platform": "discord",
+     "skippedCount": 1,
+     "recentMessages": [],
+     "lastBotReply": null,
+     "minutesSinceLastBotReply": null,
+     "minutesSinceLastMessage": 30
+    }
+   ],
+   "tasks": [],
+   "state": {
+    "patrol": [],
+    "emotion": 0,
+    "hints": []
+   },
+   "defaultModel": null,
+   "threadModel": null,
+   "toolModel": null,
+   "want": {
+    "frame": null,
+    "sends": 0,
+    "cleared": [
+     "g1"
+    ],
+    "patrol": [
+     [
+      "g1",
+      1796547600000
+     ]
+    ],
+    "emotion": 1796547600000,
+    "hints": []
+   }
+  }
+ ]
+}

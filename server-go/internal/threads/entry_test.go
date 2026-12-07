@@ -269,7 +269,9 @@ func TestG26SendBranch(t *testing.T) {
 		// G27: a cron run's plain send, its ids in the metadata.
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"sentAtTimeZone":"UTC","cronRunId":"r","cronAttemptId":"a"}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"cron"}}`, "source"},
-		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"heartbeat"}}`, "source"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"team"}}`, "source"},
+		// G36: the heartbeat tick's turn.
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"heartbeat"}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":["cron"]}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"automated":1}}}`, "message metadata: automated not true"},
 		// G27 slice 5: alma thread send's turn, its note and marks.

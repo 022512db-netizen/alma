@@ -90,8 +90,9 @@ type entryInputs struct {
 // the finish's), none of a channel's (its legacy context, its section, its
 // effort). thread-send (G27 slice 5) is alma thread send's turn
 // (server/threadsend.go), its note an ephemeral context; background-resume
-// (G28b) is flushBgResume's (server/g28_bgresume.go).
-var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true}
+// (G28b) is flushBgResume's (server/g28_bgresume.go); heartbeat (G36) is
+// the heartbeat tick's (heartbeat/g36_tick.go).
+var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {

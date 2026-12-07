@@ -278,8 +278,15 @@ export class HeartbeatService {
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private handleWsMessage(msg: { type: string; data: any }): void {
-        if (msg.type === 'generation_completed' && msg.data?.threadId === this.activeHeartbeatThreadId) {
-            this.handleHeartbeatResponse(msg.data.threadId);
+        if (!this.activeHeartbeatThreadId || msg.data?.threadId !== this.activeHeartbeatThreadId) return;
+        if (msg.type === 'generation_completed') {
+            // Cleared first: a retry on the main model sets it again (in the
+            // same call), and must stay pending.
+            this.activeHeartbeatThreadId = null;
+            void this.handleHeartbeatResponse(msg.data.threadId);
+        } else if (msg.type === 'generation_error' || msg.type === 'generation_stopped') {
+            // A turn that failed or was stopped has no reply to wait for;
+            // left set, every later tick skipped as "still pending".
             this.activeHeartbeatThreadId = null;
         }
     }

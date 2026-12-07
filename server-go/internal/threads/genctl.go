@@ -644,6 +644,9 @@ func (s *Service) StartTurn(threadID string, frame []byte) (claimID string, sent
 	return id, true, false
 }
 
+// Controls is whether StartTurn can start a turn at all (TURNS on).
+func (s *Service) Controls() bool { return s.ctl != nil }
+
 // ClaimIdle takes StartTurn's claim alone (lifecycle slice D5: a Go turn's
 // end claims the thread for its steering follow-up before Node takes the
 // steers off its queue). ok = false: no controls, or the thread is Busy.
