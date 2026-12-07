@@ -56,6 +56,10 @@ type mobileRelayState struct {
 	// appQR is "ios" or "android" while the QR shows that app's download.
 	appQR, appQRLink string
 	appQRImg         ui.ImageSource
+	// mr_probe.go: Check connection.
+	probing  bool
+	probe    *api.MobileRelayProbe
+	probeErr string
 }
 
 func mobileRelayStr(s *string) string {
@@ -389,7 +393,19 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 						a.mobileRelayPost(st, "enable", map[string]any{"serverUrl": mobileRelayDefaultURL}, nil)
 					}
 				}
+				if status.Enabled {
+					label := T("settings.mobileRelay.probe.check", "Check connection")
+					if st.probing {
+						label = T("settings.mobileRelay.probe.checking", "Checking…")
+					}
+					if g5TextLink(c.Key("mr-probe-run"), p, label).Clicked() {
+						a.mobileRelayRunProbe(st)
+					}
+				}
 			})
+			if status.Enabled {
+				a.mobileRelayProbeBlock(c, p, st) // mr_probe.go
+			}
 		})
 		if !st.showCustomRelay {
 			return

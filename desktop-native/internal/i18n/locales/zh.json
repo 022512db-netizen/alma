@@ -1989,7 +1989,24 @@
             "appQrIOS": "扫码安装 iPhone 版 Alma",
             "appQrAndroid": "扫码下载 Android 版 Alma",
             "showPairingCode": "显示配对二维码",
-            "pairingLink": "配对链接"
+            "pairingLink": "配对链接",
+            "probe": {
+                "check": "检测连接",
+                "checking": "检测中…",
+                "relay": "中继服务器",
+                "tunnel": "这台 Mac ↔ 中继",
+                "tunnelComputer": "这台电脑 ↔ 中继",
+                "phone": "手机 ↔ 中继",
+                "phoneNever": "还没连过",
+                "phoneLast": "{{when}}活动过",
+                "connect": "连接",
+                "answer": "响应",
+                "hintFar": "连上中继要 {{ms}}，中继离这台电脑较远。换到离电脑和手机都近的地域，改善最明显。",
+                "hintSlowAnswer": "中继自己要 {{ms}} 才响应：看看服务器的 CPU、内存，或者前面挂的代理。",
+                "hintOld": "中继版本是 {{version}}。1.5 起电脑网络短暂断开时手机不会跟着断，建议升级中继。",
+                "hintSlowTunnel": "电脑发给中继再回来要 {{ms}}。如果比上面的连接时间长很多，说明中继那条线路被占满了，通常是带宽不够。",
+                "hintBandwidth": "各段都很快。如果看图、远程桌面还是慢，多半卡在中继的带宽上，换成按流量计费、峰值更高的带宽最有效。"
+            }
         },
         "permissions": {
             "title": "权限",

@@ -78,3 +78,40 @@ func (c *Client) MobileRelayConnectAccount(ctx context.Context) (string, error) 
 	}
 	return out.URL, nil
 }
+
+// MobileRelayProbe is POST /api/mobile-relay/probe: each hop of the remote
+// access link timed on its own (server-go/internal/mobilerelay/probe.go).
+type MobileRelayProbe struct {
+	Relay *struct {
+		Host        string   `json:"host"`
+		OK          bool     `json:"ok"`
+		Error       string   `json:"error"`
+		DNSMs       *float64 `json:"dnsMs"`
+		ConnectMs   *float64 `json:"connectMs"`
+		TLSMs       *float64 `json:"tlsMs"`
+		FirstByteMs *float64 `json:"firstByteMs"`
+		TotalMs     *float64 `json:"totalMs"`
+		Version     string   `json:"version"`
+		Edition     string   `json:"edition"`
+	} `json:"relay"`
+	Tunnel *struct {
+		State string   `json:"state"`
+		RTTMs *float64 `json:"rttMs"`
+		Error string   `json:"error"`
+	} `json:"tunnel"`
+	Phone *struct {
+		ActiveTunnels  *float64 `json:"activeTunnels"`
+		ConnectedNow   *bool    `json:"connectedNow"`
+		LastActivityAt *float64 `json:"lastActivityAt"`
+	} `json:"phone"`
+	CheckedAt float64 `json:"checkedAt"`
+}
+
+// MobileRelayProbe runs the probe (it takes up to ~10s).
+func (c *Client) MobileRelayProbe(ctx context.Context) (*MobileRelayProbe, error) {
+	var out MobileRelayProbe
+	if err := c.do(ctx, "POST", "/api/mobile-relay/probe", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

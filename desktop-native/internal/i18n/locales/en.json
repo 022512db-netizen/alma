@@ -1990,7 +1990,24 @@
             "appQrIOS": "Scan to install Alma for iPhone",
             "appQrAndroid": "Scan to download Alma for Android",
             "showPairingCode": "Show the pairing code",
-            "pairingLink": "Pairing link"
+            "pairingLink": "Pairing link",
+            "probe": {
+                "check": "Check connection",
+                "checking": "Checking…",
+                "relay": "Relay server",
+                "tunnel": "This Mac ↔ relay",
+                "tunnelComputer": "This computer ↔ relay",
+                "phone": "Phone ↔ relay",
+                "phoneNever": "Not connected yet",
+                "phoneLast": "Last active {{when}}",
+                "connect": "connect",
+                "answer": "answer",
+                "hintFar": "Connecting to the relay takes {{ms}}: it is far from this computer. A region close to both this computer and your phone helps the most.",
+                "hintSlowAnswer": "The relay takes {{ms}} to answer: check the server's CPU and memory, or a proxy in front of it.",
+                "hintOld": "The relay is {{version}}. From 1.5 on, phones stay connected when this computer's network drops for a moment; update the relay.",
+                "hintSlowTunnel": "A message from this computer takes {{ms}} to reach the relay and come back. If that is much more than the connect time above, the relay's link is saturated, usually by its bandwidth.",
+                "hintBandwidth": "Every hop answers quickly. If pictures and Remote Desktop are still slow, the relay's bandwidth is the likely limit; a server billed by traffic with a higher peak helps."
+            }
         },
         "permissions": {
             "title": "Permissions",

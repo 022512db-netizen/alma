@@ -29,6 +29,9 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(status)
 		case "/api/settings":
 			_, _ = w.Write([]byte(`{}`))
+		case "/api/mobile-relay/probe": // mr_probe.go: a far relay on 1.4.0
+			_, _ = w.Write([]byte(`{"relay":{"host":"relay.example.com","ok":true,"dnsMs":31.2,"connectMs":186.4,"tlsMs":379.9,"firstByteMs":192.3,"totalMs":790.1,"status":200,"version":"1.4.0","edition":"node"},` +
+				`"tunnel":{"state":"connected","rttMs":204.7},"phone":{"activeTunnels":1,"connectedNow":true},"checkedAt":1}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -129,6 +132,20 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 			t.Errorf("%s: Advanced has no Device name", scheme)
 		}
 		shot(t, tt, scheme+"-mr-advanced")
+		if err := tt.Click("Check connection"); err != nil {
+			t.Fatal(err)
+		}
+		settle(600 * time.Millisecond)
+		tt.Scroll(600, 400, 0, 100000)
+		settle(400 * time.Millisecond)
+		for _, s := range []string{"Relay server", "relay.example.com · 1.4.0", "205 ms", "Phone ↔ relay"} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("%s probe: no %q", scheme, s)
+			}
+		}
+		tt.Move(1, 1)
+		shot(t, tt, scheme+"-mr-probe")
+		st.probe = nil
 		tt.Scroll(600, 400, 0, -100000)
 		pageState[hoState](&a.sw, "handoff").openSet = false
 	}
