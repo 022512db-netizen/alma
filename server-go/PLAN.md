@@ -22092,7 +22092,19 @@ With the ledger, group metadata or reactions kept in Node
 whole to Node as in G39.
 
 - Left:
-  - group voice transcription in Go (remote whisper)
   - goDecideWithImages in Go
   - Go's own fetch for media
   - /api/groups in Go
+
+## G39c: group voice notes transcribed in Go
+
+transcribeGroupVoice is Go's (telegrambridge/groupvoice.go):
+- settings.whisper.enabled false: nothing.
+- The local model (settings.whisper.model, default base) downloaded under
+  <userData>/whisper_models: Node transcribes it (goTranscribeGroupVoice),
+  so Node starts only then.
+- Otherwise whisper-1 at OpenAI with the first OpenAI provider (newest
+  first) that has a real key and no base URL. The history's audio line
+  becomes `🎤 "text"` and the chat log gets the same line.
+- A proxy setting Go cannot reproduce, no userData path, or the chat logs
+  kept in Node: Node's, as before.

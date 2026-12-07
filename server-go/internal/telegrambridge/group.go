@@ -22,7 +22,7 @@ import (
 // mentions, the detection queue, and the turn of a message addressed to
 // the bot. Node keeps, and is started for:
 //
-//	goTranscribeGroupVoice  a group voice note's transcription (local whisper)
+//	goTranscribeGroupVoice  a group voice note's transcription with a local whisper model (groupvoice.go)
 //	goDecideWithImages      a detection batch with photos (detect.go)
 //	media-fallback          media Go cannot fetch (an unported transport)
 //
@@ -148,11 +148,7 @@ func (b *Bot) groupMessage(ctx context.Context, u, msg any) {
 	}
 	b.updateGroupMeta(chatID, title, chatType)
 	if audioPath != "" {
-		go func() {
-			if _, err := b.botCall("goTranscribeGroupVoice", chatID, audioPath, senderName, messageID); err != nil {
-				b.logf("group voice transcription failed: %v", err)
-			}
-		}()
+		go b.groupVoice(chatID, audioPath, senderName, messageID)
 	}
 	b.addHistory(chatID, senderName, or2(text, "[media]")+mediaInfo, false, nilIfEmpty(username), fromBot, float64(userID), optF(messageID))
 	if text != "" {
