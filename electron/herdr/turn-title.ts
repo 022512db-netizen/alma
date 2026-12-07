@@ -36,8 +36,32 @@ export interface LatestTurn {
     asked: string;
 }
 
+/**
+ * Messages Alma itself types into a herdr chat for lead mode (lead/hook.ts's
+ * on/off note, lead/core.ts's thread reports). They come in as the user's,
+ * but they are not what the conversation is about: a tab named after them
+ * read "Lead mode is off for this conversation: you can do t…" once lead
+ * mode was switched off (Discord: Lifesign).
+ */
+export function isAlmaNote(text: string | null | undefined): boolean {
+    const t = text?.trimStart() ?? '';
+    return t.startsWith('<lead-report>') || /^Lead mode is (on|off) for this conversation\b/.test(t);
+}
+
+/** `items` without Alma's own notes and what the agent said back to them. */
+function withoutAlmaNotes(items: HerdrChatItem[]): HerdrChatItem[] {
+    const out: HerdrChatItem[] = [];
+    let skipping = false;
+    for (const it of items) {
+        if (it.kind === 'user' && it.text?.trim()) skipping = isAlmaNote(it.text);
+        if (!skipping) out.push(it);
+    }
+    return out;
+}
+
 /** The latest turn in `items`: its user message and the agent's last words after it. */
-export function latestTurn(items: HerdrChatItem[]): LatestTurn | null {
+export function latestTurn(all: HerdrChatItem[]): LatestTurn | null {
+    const items = withoutAlmaNotes(all);
     let u = -1;
     for (let i = items.length - 1; i >= 0; i--) {
         if (items[i].kind === 'user' && items[i].text?.trim()) {

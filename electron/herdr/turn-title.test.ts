@@ -27,6 +27,21 @@ describe('latestTurn', () => {
         expect(turn).toEqual({ id: 'u1', text: 'User: fix the build\n\nand the tests', asked: 'fix the build\n\nand the tests' });
     });
 
+    it("skips Alma's lead-mode notes and reports and the replies to them", () => {
+        const turn = latestTurn([
+            user('u1', '修一下通知标题'),
+            said('a1', '已修好'),
+            user('n1', 'Lead mode is on for this conversation. You lead: plan…'),
+            said('a2', 'Ready to lead.'),
+            user('n2', '<lead-report> A thread of yours stopped.\n</lead-report>'),
+            said('a3', 'Thread #1 is done.'),
+            user('n3', 'Lead mode is off for this conversation: you can do the work yourself again.'),
+            said('a4', 'OK.'),
+        ]);
+        expect(turn).toEqual({ id: 'u1', text: 'User: 修一下通知标题\n\nAgent: 已修好', asked: '修一下通知标题' });
+        expect(latestTurn([user('n1', 'Lead mode is off for this conversation: you can do the work yourself again.'), said('a1', 'OK.')])).toBeNull();
+    });
+
     it('is null without a user message', () => {
         expect(latestTurn([said('a1', 'hello')])).toBeNull();
     });
