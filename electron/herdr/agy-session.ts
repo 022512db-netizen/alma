@@ -35,7 +35,7 @@ const run = promisify(execFile);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** An agy process's command line: its program, by any of the names herdr knows it by, as a word of its own. */
-const AGY_COMMAND = '(^|/)(agy|antigravity|antigravity-cli)( |$)';
+export const AGY_COMMAND = '(^|/)(agy|antigravity|antigravity-cli)( |$)';
 
 export function agyRoot(home = os.homedir()): string {
     return path.join(home, '.gemini', 'antigravity-cli');

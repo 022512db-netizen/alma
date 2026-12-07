@@ -2483,7 +2483,7 @@ export class HerdrService {
             return;
         }
         const s = this.paneSession(paneId)?.agent_session;
-        if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && !isPiAgent(s.agent))) {
+        if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && !isPiAgent(s.agent))) {
             this.remoteFiles.delete(paneId);
             return;
         }
@@ -2504,11 +2504,11 @@ export class HerdrService {
         s: PaneSession['agent_session']
     ): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
         if (!s?.value || !s.kind) return { error: this.core?.machineUnreadable(address) ? 'remote_unavailable' : 'no_agent_session' };
-        if (s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && !isPiAgent(s.agent))) return { error: 'remote_unavailable' };
+        if (s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && !isPiAgent(s.agent))) return { error: 'remote_unavailable' };
         const known = this.remoteFiles.get(paneId);
         if (!known || known.key !== `${s.agent}:${s.value}`) return { error: 'transcript_not_found' };
         if (!known.file) return { error: known.error ?? 'transcript_not_found' };
-        const format = s.agent === 'codex' ? 'codex' : isPiAgent(s.agent) ? 'pi' : undefined;
+        const format = s.agent === 'codex' ? 'codex' : s.agent === 'agy' ? 'agy' : isPiAgent(s.agent) ? 'pi' : undefined;
         return { transcript: new HerdrTranscript(known.file, this.images, false, format), sessionId: s.value };
     }
 

@@ -113,4 +113,32 @@ describe.skipIf(!tools)('herdr-core machines, read by a real shell', () => {
         const copy = await machine.mirror('pi', id);
         expect(fs.readFileSync(copy!, 'utf8')).toBe(body);
     });
+
+    it("finds a running agy's conversation by the presence lock it holds, in the terminal its environment names, and copies the transcript (X: @Orz_C)", async () => {
+        const id = '6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b';
+        const root = path.join(home, '.gemini', 'antigravity-cli');
+        const lock = path.join(root, 'presence', `${id}.lock`);
+        fs.mkdirSync(path.dirname(lock), { recursive: true });
+        fs.writeFileSync(lock, '');
+        const logs = path.join(root, 'brain', id, '.system_generated', 'logs');
+        fs.mkdirSync(logs, { recursive: true });
+        const body = `${JSON.stringify({ type: 'USER_INPUT', content: 'hi' })}\n`;
+        fs.writeFileSync(path.join(logs, 'transcript.jsonl'), body);
+        // "agy": node under that name, its lock open on fd 3, in hc's terminal t9.
+        const bin = path.join(dir, 'bin', 'agy');
+        fs.mkdirSync(path.dirname(bin));
+        fs.symlinkSync(process.execPath, bin);
+        codex = spawn('sh', ['-c', 'exec 3<"$L"; exec "$B" -e "setTimeout(() => {}, 120000)"'], {
+            env: { ...process.env, HOME: home, L: lock, B: bin, HC_TERMINAL_ID: 't9' },
+            stdio: 'ignore',
+        });
+        await new Promise(r => setTimeout(r, 600));
+
+        const machine = new RemoteMachine('box', exec, path.join(dir, 'mirror'));
+        await machine.refresh([], [], true);
+        expect(machine.unreadable).toBe(false);
+        expect(machine.agySession('box/t9')).toBe(id);
+        const copy = await machine.mirror('agy', id);
+        expect(fs.readFileSync(copy!, 'utf8')).toBe(body);
+    });
 });

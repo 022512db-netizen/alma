@@ -562,25 +562,26 @@ export class HerdrCoreSource {
     }
 
     /**
-     * Looks again at each machine with a Codex, Claude, pi or omp terminal (see
+     * Looks again at each machine with a Codex, Claude, pi, omp or agy terminal (see
      * core-machine.ts). A slow machine doesn't hold the snapshot: its look
      * lands in a later one.
      */
     private async lookAtMachines(terminals: CoreTerminal[]): Promise<void> {
-        const wanted = new Map<string, { claude: number[]; pi: number[] }>();
+        const wanted = new Map<string, { claude: number[]; pi: number[]; agy: boolean }>();
         for (const t of terminals) {
             const name = machineOf(t.address);
             if (!name || !(t.state === 'live' || t.state === undefined)) continue;
             const agent = coreAgentOf(t);
-            if (agent !== 'codex' && agent !== 'claude' && !isPiAgent(agent)) continue;
-            const pids = wanted.get(name) ?? { claude: [], pi: [] };
+            if (agent !== 'codex' && agent !== 'claude' && agent !== 'agy' && !isPiAgent(agent)) continue;
+            const pids = wanted.get(name) ?? { claude: [], pi: [], agy: false };
+            if (agent === 'agy') pids.agy = true;
             if (agent === 'claude') pids.claude.push(...[t.foreground?.pid, t.pid].filter((p): p is number => !!p));
             else if (isPiAgent(agent)) pids.pi.push(...[t.foreground?.pid ?? t.pid].filter((p): p is number => !!p));
             wanted.set(name, pids);
         }
         for (const name of this.machines.keys()) if (!wanted.has(name) && !terminals.some(t => machineOf(t.address) === name)) this.machines.delete(name);
         if (!wanted.size) return;
-        const looks = [...wanted].map(([name, pids]) => this.machine(name).refresh(pids.claude, pids.pi));
+        const looks = [...wanted].map(([name, pids]) => this.machine(name).refresh(pids.claude, pids.pi, pids.agy));
         await Promise.race([Promise.all(looks), sleep(1_500)]);
     }
 
@@ -631,6 +632,11 @@ export class HerdrCoreSource {
             // Its session file is on its own machine, and its pid that machine's.
             const s = this.machines.get(machine)?.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
             return s ? { agent: 'claude', kind: 'id', value: s.id } : null;
+        }
+        if (agent === 'agy' && machine) {
+            // The lock its process holds on its own machine; else what herdr's hook said.
+            const id = this.machines.get(machine)?.agySession(t.address);
+            if (id) return { agent: 'agy', kind: 'id', value: id };
         }
         if (agent === 'claude') {
             const file = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);

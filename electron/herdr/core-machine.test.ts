@@ -143,6 +143,27 @@ describe('herdr-core machines', () => {
         expect(fs.readFileSync(file!, 'utf8')).toBe(body);
     });
 
+    it("reads a look's agy processes: the terminal each runs in and the conversation whose lock it wrote last (X: @Orz_C)", () => {
+        const A = '6f1c2a9e-3b4d-4e5f-8a7b-0c1d2e3f4a5b';
+        const B = '7a2b3c4d-5e6f-4a1b-9c8d-7e6f5a4b3c2d';
+        expect(lookScript([])).not.toContain('presence');
+        expect(lookScript([], [], true)).toContain("pgrep -f '(^|/)(agy|antigravity|antigravity-cli)( |$)'");
+        const text = [
+            'now 1800000000',
+            'home /home/u',
+            'A 700 /usr/bin/agy HOME=/home/u HC_TERMINAL_ID=t1n',
+            `K 700 1799999000 /home/u/.gemini/antigravity-cli/presence/${A}.lock`,
+            `K 700 1799999500 /home/u/.gemini/antigravity-cli/presence/${B}.lock`,
+            'A 701 /usr/bin/agy HC_TERMINAL_ID=t2',
+            'A 702 /usr/bin/agy',
+            `K 702 1799999900 /home/u/.gemini/antigravity-cli/presence/${A}.lock`,
+            `K 703  /home/u/.gemini/x/presence/${A}.lock`,
+        ].join('\n');
+        const look = parseLook(text, '192.168.234.17', 1_800_000_000_000);
+        expect([...look.agy]).toEqual([['192.168.234.17/t1n', { id: B, root: '/home/u/.gemini/antigravity-cli' }]]);
+        expect([...look.agyPanes]).toEqual(['192.168.234.17/t1n', '192.168.234.17/t2']);
+    });
+
     it('asks after pi and omp processes and their session files only when there are some', () => {
         expect(lookScript([])).not.toContain('.pi/agent/sessions');
         const script = lookScript([], [31, -2, 32]);

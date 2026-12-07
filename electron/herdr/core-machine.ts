@@ -10,6 +10,7 @@ import {
     type Rollout,
     type RolloutFiles,
 } from './codex-session';
+import { AGY_COMMAND, presenceConversation } from './agy-session';
 import { isPiAgent, ompSessionDirName, piResumes, piSessionDirName, piSessionFileName } from './pi-session';
 
 /**
@@ -70,8 +71,10 @@ const SYNC_MS = 800;
  *   real <dir> / tmp <dir>                            home's and the temp folder's real paths (omp names folders by them)
  *   E <pid> <etime>                                   how long a pi/omp process has run
  *   S <mtime s> <size> <path>                         a recent pi/omp session file
+ *   A <pid> <command line and environment>            an agy process
+ *   K <pid> <mtime s> <path>                          a presence lock an agy process holds
  */
-export function lookScript(claudePids: number[], piPids: number[] = []): string {
+export function lookScript(claudePids: number[], piPids: number[] = [], agy = false): string {
     const ok = (pids: number[]) => pids.filter(p => Number.isInteger(p) && p > 0);
     const claude = ok(claudePids).join(' ');
     const pi = ok(piPids).join(',');
@@ -94,7 +97,28 @@ for d in "$HOME/.pi/agent/sessions" "$HOME/.omp/agent/sessions"; do
 done
 `
         : ''
-}pids=$(pgrep codex 2>/dev/null | tr '\\n' ' ')
+}${
+        agy
+            ? `apids=$(pgrep -f '${AGY_COMMAND}' 2>/dev/null | tr '\\n' ' ')
+if [ "$os" = Darwin ]; then
+  set -- "$HOME"/.gemini/*/presence/*.lock
+  [ -e "$1" ] && apids="$apids $(lsof -t -- "$@" 2>/dev/null | tr '\\n' ' ')"
+fi
+for p in $(echo $apids | tr ' ' '\\n' | sort -u); do
+  if [ "$os" = Darwin ]; then
+    echo "A $p $(ps -ww -E -o command= -p "$p" 2>/dev/null | tr '\\n' ' ')"
+    lsof -a -p "$p" -Fn 2>/dev/null | grep '^n.*/presence/[^/]*\\.lock$' | cut -c2- | while IFS= read -r f; do echo "K $p $(stat -f %m "$f" 2>/dev/null) $f"; done
+  else
+    echo "A $p $(tr '\\0\\n' '  ' < /proc/$p/environ 2>/dev/null)"
+    for f in /proc/$p/fd/*; do
+      t=$(readlink "$f" 2>/dev/null) || continue
+      case "$t" in */presence/*.lock) echo "K $p $(stat -c %Y "$t" 2>/dev/null) $t" ;; esac
+    done
+  fi
+done
+`
+            : ''
+    }pids=$(pgrep codex 2>/dev/null | tr '\\n' ' ')
 if [ -n "$pids" ]; then
   if [ "$os" = Darwin ]; then
     csv=$(echo $pids | tr ' ' ',')
@@ -153,6 +177,10 @@ export interface MachineLook {
     piStarts: Map<number, number>;
     /** pi/omp session files, on the machine's clock. */
     piFiles: Map<string, { mtimeMs: number; size: number }>;
+    /** Each terminal (this hc's address) an agy process runs in → the conversation it has open, and the app data folder it is in. */
+    agy: Map<string, { id: string; root: string }>;
+    /** The terminals an agy process was found in, with a conversation open or not yet. */
+    agyPanes: Set<string>;
 }
 
 /** A pane on the machine that runs pi or omp, as the snapshot has it. */
@@ -192,6 +220,8 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
     let tmp = '';
     const piAges = new Map<number, number>();
     const piFiles = new Map<string, { mtimeMs: number; size: number }>();
+    const agyPids = new Map<string, string>();
+    const agyLocks: { pid: string; at: number; file: string }[] = [];
     for (const line of text.split('\n')) {
         if (line.startsWith('real ')) realHome = line.slice(5);
         else if (line.startsWith('tmp ')) tmp = line.slice(4);
@@ -202,6 +232,13 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
         } else if (line.startsWith('S ')) {
             const m = /^S (\d+) (\d+) (.+)$/.exec(line);
             if (m) piFiles.set(m[3], { mtimeMs: Number(m[1]) * 1000, size: Number(m[2]) });
+        } else if (line.startsWith('A ')) {
+            const m = /^A (\d+) ?(.*)$/.exec(line);
+            const id = m ? /(?:^|\s)HC_TERMINAL_ID=(\S+)/.exec(m[2])?.[1] : undefined;
+            if (m && id) agyPids.set(m[1], remoteAddress(machine, id));
+        } else if (line.startsWith('K ')) {
+            const m = /^K (\d+) (\d*) (.+)$/.exec(line);
+            if (m) agyLocks.push({ pid: m[1], at: Number(m[2] || 0), file: m[3] });
         } else if (line.startsWith('now ')) {
             const s = Number(line.slice(4));
             if (Number.isFinite(s) && s > 0) remoteNow = s * 1000;
@@ -245,7 +282,28 @@ export function parseLook(text: string, machine: string, localNow: number, isSid
         codex.push({ ...parsed, paneId: remoteAddress(machine, parsed.paneId), started: remoteNow - p.age, ...(rollout ? { rollout } : {}) });
     }
     const piStarts = new Map([...piAges].map(([pid, age]) => [pid, remoteNow - age]));
-    return { skew: remoteNow - localNow, home, codex, files, claude, realHome, tmp, piStarts, piFiles };
+    // An agy holding several locks (it moved on without letting the first go) is in the one written last.
+    const agy = new Map<string, { id: string; root: string; at: number }>();
+    for (const l of agyLocks) {
+        const address = agyPids.get(l.pid);
+        const id = presenceConversation(l.file);
+        if (!address || !id) continue;
+        const had = agy.get(address);
+        if (!had || l.at > had.at) agy.set(address, { id, root: path.posix.dirname(path.posix.dirname(l.file)), at: l.at });
+    }
+    return {
+        skew: remoteNow - localNow,
+        home,
+        codex,
+        files,
+        claude,
+        realHome,
+        tmp,
+        piStarts,
+        piFiles,
+        agy: new Map([...agy].map(([a, v]) => [a, { id: v.id, root: v.root }])),
+        agyPanes: new Set(agyPids.values()),
+    };
 }
 
 /** The listing a look gives, as a folder tree for CodexSessionFinder. */
@@ -352,6 +410,11 @@ export class RemoteMachine {
         return this.look?.claude.get(pid) ?? null;
     }
 
+    /** The conversation the agy in a terminal (this hc's address) has open, from the last look. */
+    agySession(address: string): string | null {
+        return this.look?.agy.get(address)?.id ?? null;
+    }
+
     /** When Alma first saw each pi pane, on the machine's clock: when its process's start is unknown. */
     private piSeen = new Map<string, number>();
     /** When Alma first looked at the machine's pi panes, on its clock. */
@@ -445,12 +508,12 @@ export class RemoteMachine {
     }
 
     /** Looks at the machine again when the last look is a few seconds old. */
-    refresh(claudePids: number[] = [], piPids: number[] = []): Promise<void> {
+    refresh(claudePids: number[] = [], piPids: number[] = [], agy = false): Promise<void> {
         const t = this.now();
         if (this.looking) return this.looking;
         if (t - this.lookedAt < LOOK_TTL_MS) return Promise.resolve();
         this.lookedAt = t;
-        this.looking = this.exec(this.name, lookScript(claudePids, piPids), 15)
+        this.looking = this.exec(this.name, lookScript(claudePids, piPids, agy), 15)
             .then(r => {
                 const text = r.stdout.toString('utf8');
                 if (!/^now \d+/m.test(text)) throw new Error('no answer');
@@ -510,11 +573,15 @@ export class RemoteMachine {
         } else if (agent === 'claude') {
             const dirs = [claudeDir ? shq(claudeDir) : '', '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"', '"$HOME/.claude"'].filter(Boolean).join(' ');
             line = `for c in ${dirs}; do ls "$c"/projects/*/${sessionId}.jsonl 2>/dev/null; done`;
+        } else if (agent === 'agy') {
+            // In the app data folder its process holds the lock in, or any ~/.gemini/<name>.
+            const roots = [...new Set([...(this.look?.agy.values() ?? [])].map(a => a.root))].map(shq).join(' ');
+            line = `for r in ${roots} "$HOME"/.gemini/*; do ls "$r/brain/${sessionId.toLowerCase()}/.system_generated/logs/transcript.jsonl" 2>/dev/null; done`;
         } else return null;
         // The one written last.
         const r = await this.exec(this.name, `set -- $(${line}); [ $# -gt 0 ] && ls -t "$@" 2>/dev/null | head -n 1 | sed 's/^/N /'`, 20);
         const newest = /^N (.+)$/m.exec(r.stdout.toString('utf8'))?.[1] ?? null;
-        const file = newest && newest.endsWith('.jsonl') && newest.includes(sessionId) ? newest : null;
+        const file = newest && newest.endsWith('.jsonl') && newest.toLowerCase().includes(sessionId.toLowerCase()) ? newest : null;
         this.paths.set(key, { file, at: this.now() });
         return file;
     }
