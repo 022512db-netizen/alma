@@ -21820,3 +21820,25 @@ the subagent's set held run_script.
   in Go (native_validate.go, ptcExecutorTool.ts's runScriptInputSchema in
   the shared fixture); before, every call, the main turn's too, asked
   Node's tool shell to validate it and so woke Node.
+
+## G34: tool input validation without Node's tool shell
+
+A Node-less turn validates each call's input in Go when it knows the
+schema (native_validate.go); anything else asked Node's tool shell and so
+woke Node. Now also in Go:
+
+- Task (taskSchema.ts taskInputSchema): every key but handoff (its
+  preprocess and nested harness stay Node's: a call with handoff goes there),
+  max_steps' digits-string preprocess, description's 3–80, the superRefine
+  (subagent_type or agent_id).
+- ChromeRelayNavigate … ChromeRelayForward (chromeRelay.ts's zod inputs).
+- The bare jsonSchema() tools (BrowserScreenshot, BrowserRead, BrowserBack,
+  BrowserForward, BrowserReload, BrowserReadDom, BrowserClose,
+  ChromeRelayListTabs): no validator, so the input passes as it is.
+
+testdata/native_validate.json pins it to the real schemas (both sides), and
+a case marked `"go": "node"` is one zod accepts that Go leaves to Node.
+
+MCP tools need no Go validator yet: Go composes only built-ins, so a turn
+with an MCP tool is Node's anyway. When MCP defs are composed in Go, mirror
+mcp-client.ts jsonSchemaToZod over the server's raw inputSchema.

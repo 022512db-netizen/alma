@@ -145,7 +145,72 @@
       "code",
       "language",
       "timeout_ms"
-    ]
+    ],
+    "Task": [
+      "description",
+      "prompt",
+      "subagent_type",
+      "agent_id",
+      "model",
+      "reasoning_effort",
+      "resume",
+      "run_in_background",
+      "max_steps",
+      "handoff"
+    ],
+    "ChromeRelayNavigate": [
+      "tabId",
+      "url"
+    ],
+    "ChromeRelayClick": [
+      "tabId",
+      "selector",
+      "index",
+      "allowHidden"
+    ],
+    "ChromeRelayType": [
+      "tabId",
+      "selector",
+      "text",
+      "pressEnter"
+    ],
+    "ChromeRelayScreenshot": [
+      "tabId"
+    ],
+    "ChromeRelayRead": [
+      "tabId"
+    ],
+    "ChromeRelayReadDom": [
+      "tabId"
+    ],
+    "ChromeRelayEval": [
+      "tabId",
+      "code"
+    ],
+    "ChromeRelayScroll": [
+      "tabId",
+      "direction",
+      "amount"
+    ],
+    "ChromeRelayUpload": [
+      "tabId",
+      "selector",
+      "filePath"
+    ],
+    "ChromeRelayBack": [
+      "tabId"
+    ],
+    "ChromeRelayForward": [
+      "tabId"
+    ],
+    "BrowserScreenshot": [],
+    "BrowserRead": [],
+    "BrowserBack": [],
+    "BrowserForward": [],
+    "BrowserReload": [],
+    "BrowserReadDom": [],
+    "BrowserClose": [],
+    "ChromeRelayListTabs": []
   },
   "cases": [
     {
@@ -1942,6 +2007,425 @@
         "code": "1"
       },
       "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "Find the bug",
+        "prompt": "look",
+        "subagent_type": "Explore",
+        "extra": 1
+      },
+      "output": {
+        "description": "Find the bug",
+        "prompt": "look",
+        "subagent_type": "Explore"
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "max_steps": " 12 ",
+        "run_in_background": "true",
+        "resume": "r1",
+        "reasoning_effort": "high",
+        "model": "a:b",
+        "agent_id": "designer",
+        "prompt": "p",
+        "description": "abc"
+      },
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "agent_id": "designer",
+        "model": "a:b",
+        "reasoning_effort": "high",
+        "resume": "r1",
+        "run_in_background": true,
+        "max_steps": 12
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "max_steps": 2.5,
+        "run_in_background": false
+      },
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "run_in_background": false,
+        "max_steps": 2.5
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "max_steps": "007"
+      },
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "max_steps": 7
+      }
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "ab",
+        "prompt": "p",
+        "subagent_type": "coder"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "prompt": "p",
+        "subagent_type": "coder"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "",
+        "subagent_type": "coder"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "agent_id": ""
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "bogus"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "max_steps": 0
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "max_steps": "-3"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "max_steps": "1e3"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "reasoning_effort": "extreme"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "run_in_background": "yes"
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": null
+      },
+      "output": null
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "handoff": {
+          "harness": {
+            "enabled": true
+          }
+        }
+      },
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "handoff": {
+          "harness": {
+            "enabled": true
+          }
+        }
+      },
+      "go": "node"
+    },
+    {
+      "tool": "Task",
+      "input": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "goal": "g"
+        }
+      },
+      "output": {
+        "description": "abc",
+        "prompt": "p",
+        "subagent_type": "coder",
+        "handoff": {
+          "goal": "g"
+        }
+      },
+      "go": "node"
+    },
+    {
+      "tool": "ChromeRelayNavigate",
+      "input": {
+        "url": "https://example.test"
+      },
+      "output": {
+        "url": "https://example.test"
+      }
+    },
+    {
+      "tool": "ChromeRelayNavigate",
+      "input": {
+        "url": "u",
+        "tabId": -1.5
+      },
+      "output": {
+        "tabId": -1.5,
+        "url": "u"
+      }
+    },
+    {
+      "tool": "ChromeRelayNavigate",
+      "input": {
+        "tabId": "3",
+        "url": "u"
+      },
+      "output": null
+    },
+    {
+      "tool": "ChromeRelayClick",
+      "input": {
+        "tabId": 3,
+        "selector": "e4",
+        "allowHidden": "true"
+      },
+      "output": null
+    },
+    {
+      "tool": "ChromeRelayClick",
+      "input": {
+        "selector": "e4",
+        "tabId": 3,
+        "index": 1,
+        "x": 1
+      },
+      "output": {
+        "tabId": 3,
+        "selector": "e4",
+        "index": 1
+      }
+    },
+    {
+      "tool": "ChromeRelayType",
+      "input": {
+        "tabId": 1,
+        "selector": "s",
+        "text": "hi"
+      },
+      "output": {
+        "tabId": 1,
+        "selector": "s",
+        "text": "hi",
+        "pressEnter": false
+      }
+    },
+    {
+      "tool": "ChromeRelayScreenshot",
+      "input": {},
+      "output": {}
+    },
+    {
+      "tool": "ChromeRelayRead",
+      "input": {},
+      "output": null
+    },
+    {
+      "tool": "ChromeRelayReadDom",
+      "input": {
+        "tabId": 2
+      },
+      "output": {
+        "tabId": 2
+      }
+    },
+    {
+      "tool": "ChromeRelayEval",
+      "input": {
+        "code": "1",
+        "tabId": 2
+      },
+      "output": {
+        "tabId": 2,
+        "code": "1"
+      }
+    },
+    {
+      "tool": "ChromeRelayScroll",
+      "input": {
+        "tabId": 1,
+        "direction": "down"
+      },
+      "output": {
+        "tabId": 1,
+        "direction": "down",
+        "amount": 500
+      }
+    },
+    {
+      "tool": "ChromeRelayScroll",
+      "input": {
+        "tabId": 1,
+        "direction": "left"
+      },
+      "output": null
+    },
+    {
+      "tool": "ChromeRelayUpload",
+      "input": {
+        "filePath": "/tmp/a",
+        "tabId": 1
+      },
+      "output": {
+        "tabId": 1,
+        "selector": "input[type=\"file\"]",
+        "filePath": "/tmp/a"
+      }
+    },
+    {
+      "tool": "ChromeRelayBack",
+      "input": {
+        "tabId": 1
+      },
+      "output": {
+        "tabId": 1
+      }
+    },
+    {
+      "tool": "ChromeRelayForward",
+      "input": {
+        "tabId": "1"
+      },
+      "output": null
+    },
+    {
+      "tool": "BrowserRead",
+      "input": {},
+      "output": {}
+    },
+    {
+      "tool": "BrowserScreenshot",
+      "input": {
+        "full": true
+      },
+      "output": {
+        "full": true
+      }
+    },
+    {
+      "tool": "ChromeRelayListTabs",
+      "input": {
+        "x": [
+          1
+        ]
+      },
+      "output": {
+        "x": [
+          1
+        ]
+      }
+    },
+    {
+      "tool": "BrowserBack",
+      "input": {},
+      "output": {}
+    },
+    {
+      "tool": "BrowserForward",
+      "input": {},
+      "output": {}
+    },
+    {
+      "tool": "BrowserReload",
+      "input": {},
+      "output": {}
+    },
+    {
+      "tool": "BrowserReadDom",
+      "input": {},
+      "output": {}
+    },
+    {
+      "tool": "BrowserClose",
+      "input": {},
+      "output": {}
     }
   ]
 }

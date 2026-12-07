@@ -24,15 +24,23 @@ func TestNativeValidate(t *testing.T) {
 			Tool   string          `json:"tool"`
 			Input  json.RawMessage `json:"input"`
 			Output json.RawMessage `json:"output"`
+			// Go "node": zod accepts it, Go leaves it to Node.
+			Go string `json:"go"`
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
 		t.Fatal(err)
 	}
-	if len(fx.Keys) != len(nativeSchemas) {
-		t.Errorf("tools: fixture %d, Go %d", len(fx.Keys), len(nativeSchemas))
+	if len(fx.Keys) != len(nativeSchemas)+len(nativePassThrough) {
+		t.Errorf("tools: fixture %d, Go %d", len(fx.Keys), len(nativeSchemas)+len(nativePassThrough))
 	}
 	for tool, keys := range fx.Keys {
+		if nativePassThrough[tool] {
+			if len(keys) != 0 {
+				t.Errorf("%s: a pass-through schema with keys %v", tool, keys)
+			}
+			continue
+		}
 		var got []string
 		for _, f := range nativeSchemas[tool] {
 			got = append(got, f.name)
@@ -47,6 +55,12 @@ func TestNativeValidate(t *testing.T) {
 			t.Fatal(err)
 		}
 		out, ok := nativeValidate(c.Tool, in)
+		if c.Go == "node" {
+			if ok {
+				t.Errorf("#%d %s %s: Go accepted it (%v); it is Node's", i, c.Tool, c.Input, out)
+			}
+			continue
+		}
 		if string(c.Output) == "null" {
 			if ok {
 				t.Errorf("#%d %s %s: Go accepted it (%v); zod rejects it", i, c.Tool, c.Input, out)

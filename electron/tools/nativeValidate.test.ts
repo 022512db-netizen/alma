@@ -7,8 +7,34 @@ import { describe, expect, it, vi } from 'vitest';
 import { askUserQuestionTool } from './askUserQuestion';
 import { attemptCompletionTool } from './attemptCompletion';
 import { bashTool } from './bash';
-import { browserClickTool, browserEvalTool, browserOpenTool, browserTypeTool } from './browser';
+import {
+    browserBackTool,
+    browserClickTool,
+    browserCloseTool,
+    browserEvalTool,
+    browserForwardTool,
+    browserOpenTool,
+    browserReadDomTool,
+    browserReadTool,
+    browserReloadTool,
+    browserScreenshotTool,
+    browserTypeTool,
+} from './browser';
 import { bashOutputTool } from './bashOutput';
+import {
+    chromeRelayBackTool,
+    chromeRelayClickTool,
+    chromeRelayEvalTool,
+    chromeRelayForwardTool,
+    chromeRelayListTabsTool,
+    chromeRelayNavigateTool,
+    chromeRelayReadDomTool,
+    chromeRelayReadTool,
+    chromeRelayScreenshotTool,
+    chromeRelayScrollTool,
+    chromeRelayTypeTool,
+    chromeRelayUploadTool,
+} from './chromeRelay';
 import { editTool, hashlineEditTool } from './edit';
 import { barChartTool, pieChartTool, widgetReadmeTool, widgetRendererTool } from './generativeUI';
 import { globTool } from './glob';
@@ -20,6 +46,7 @@ import { readTool } from './read';
 import { skillTool } from './skill';
 import { slashCommandTool } from './slashCommand';
 import { taskOutputTool } from './taskOutput';
+import { taskInputJsonSchema } from './taskSchema';
 import { toolSearchTool } from './toolSearch';
 import { webFetchTool } from './webFetch';
 import { webSearchTool } from './webSearch';
@@ -31,7 +58,7 @@ import { writeTool } from './write';
 // regenerate the fixture together.
 const fixture = JSON.parse(readFileSync(path.join(__dirname, '../../server-go/internal/turns/testdata/native_validate.json'), 'utf8')) as {
     keys: Record<string, string[]>;
-    cases: Array<{ tool: string; input: unknown; output: unknown }>;
+    cases: Array<{ tool: string; input: unknown; output: unknown; go?: 'node' }>;
 };
 const tools = {
     Read: readTool,
@@ -64,6 +91,26 @@ const tools = {
     BrowserType: browserTypeTool,
     BrowserEval: browserEvalTool,
     run_script: { inputSchema: zodSchema(runScriptInputSchema) },
+    Task: { inputSchema: taskInputJsonSchema },
+    BrowserScreenshot: browserScreenshotTool,
+    BrowserRead: browserReadTool,
+    BrowserBack: browserBackTool,
+    BrowserForward: browserForwardTool,
+    BrowserReload: browserReloadTool,
+    BrowserReadDom: browserReadDomTool,
+    BrowserClose: browserCloseTool,
+    ChromeRelayListTabs: chromeRelayListTabsTool,
+    ChromeRelayNavigate: chromeRelayNavigateTool,
+    ChromeRelayClick: chromeRelayClickTool,
+    ChromeRelayType: chromeRelayTypeTool,
+    ChromeRelayScreenshot: chromeRelayScreenshotTool,
+    ChromeRelayRead: chromeRelayReadTool,
+    ChromeRelayReadDom: chromeRelayReadDomTool,
+    ChromeRelayEval: chromeRelayEvalTool,
+    ChromeRelayScroll: chromeRelayScrollTool,
+    ChromeRelayUpload: chromeRelayUploadTool,
+    ChromeRelayBack: chromeRelayBackTool,
+    ChromeRelayForward: chromeRelayForwardTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {

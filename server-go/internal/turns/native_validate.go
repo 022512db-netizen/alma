@@ -16,6 +16,8 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
@@ -34,14 +36,17 @@ const (
 	nvObjArray  // z.array(z.object(item)).max(maxItems)
 	nvNumber    // z.number()
 	nvUUID      // z.string().uuid()
+	nvNodeOnly  // a key Go leaves to Node: present, the whole input goes there
 )
 
 type nvField struct {
 	name     string
 	kind     nvKind
 	optional bool
-	def      any // the .default() value (nil: none)
-	minLen   int // z.string().min(n)
+	def      any  // the .default() value (nil: none)
+	minLen   int  // z.string().min(n)
+	maxLen   int  // z.string().max(n) (0: none)
+	digits   bool // nvNumber: taskSchema's preprocess, a digits-only string read as a number
 	enum     []string
 	positive bool // .positive(); otherwise .nonnegative() for ints
 	nonneg   bool // nvNumber's .min(0)
@@ -64,8 +69,8 @@ func nvDef(f nvField, d any) nvField {
 // glob.ts, bash.ts, bashOutput.ts, killShell.ts, webFetch.ts, webSearch.ts,
 // attemptCompletion.ts, generativeUI.ts, skill.ts, toolSearch.ts and
 // slashCommand.ts and askUserQuestion.ts's input schemas, and
-// ptcExecutorTool.ts's runScriptInputSchema (run_script), keys in their
-// order.
+// ptcExecutorTool.ts's runScriptInputSchema (run_script), taskSchema.ts's
+// taskInputSchema (Task) and chromeRelay.ts's inputs, keys in their order.
 var nativeSchemas = map[string][]nvField{
 	"Read": {
 		nvStr("file_path"),
@@ -175,9 +180,53 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(20)),
 	},
 	"SlashCommand": {{name: "command", kind: nvString, minLen: 1}},
-	"BrowserOpen":  {{name: "url", kind: nvURL}},
-	"BrowserClick": {nvStr("selector")},
-	"BrowserEval":  {nvStr("code")},
+	// taskSchema.ts taskInputSchema, with handoff left to Node (its
+	// preprocess and nested harness) and the superRefine in nativeRefine.
+	"Task": {
+		{name: "description", kind: nvString, minLen: 3, maxLen: 80},
+		{name: "prompt", kind: nvString, minLen: 1},
+		nvOpt(nvField{name: "subagent_type", kind: nvString, enum: []string{"general-purpose", "statusline-setup", "Explore", "Plan", "alma-guide", "alma-operator", "coder"}}),
+		nvOpt(nvStr("agent_id")),
+		nvOpt(nvStr("model")),
+		nvOpt(nvField{name: "reasoning_effort", kind: nvString, enum: []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}}),
+		nvOpt(nvStr("resume")),
+		nvOpt(nvField{name: "run_in_background", kind: nvBool}),
+		nvOpt(nvField{name: "max_steps", kind: nvNumber, positive: true, digits: true}),
+		nvOpt(nvField{name: "handoff", kind: nvNodeOnly}),
+	},
+	// chromeRelay.ts's zod inputs.
+	"ChromeRelayNavigate": {nvOpt(nvField{name: "tabId", kind: nvNumber}), nvStr("url")},
+	"ChromeRelayClick": {
+		{name: "tabId", kind: nvNumber},
+		nvStr("selector"),
+		nvOpt(nvField{name: "index", kind: nvNumber}),
+		nvOpt(nvField{name: "allowHidden", kind: nvPlainBool}),
+	},
+	"ChromeRelayType": {
+		{name: "tabId", kind: nvNumber},
+		nvStr("selector"),
+		nvStr("text"),
+		nvDef(nvField{name: "pressEnter", kind: nvPlainBool}, false),
+	},
+	"ChromeRelayScreenshot": {nvOpt(nvField{name: "tabId", kind: nvNumber})},
+	"ChromeRelayRead":       {{name: "tabId", kind: nvNumber}},
+	"ChromeRelayReadDom":    {{name: "tabId", kind: nvNumber}},
+	"ChromeRelayEval":       {{name: "tabId", kind: nvNumber}, nvStr("code")},
+	"ChromeRelayScroll": {
+		{name: "tabId", kind: nvNumber},
+		{name: "direction", kind: nvString, enum: []string{"up", "down"}},
+		nvDef(nvField{name: "amount", kind: nvNumber}, float64(500)),
+	},
+	"ChromeRelayUpload": {
+		{name: "tabId", kind: nvNumber},
+		nvDef(nvStr("selector"), `input[type="file"]`),
+		nvStr("filePath"),
+	},
+	"ChromeRelayBack":    {{name: "tabId", kind: nvNumber}},
+	"ChromeRelayForward": {{name: "tabId", kind: nvNumber}},
+	"BrowserOpen":        {{name: "url", kind: nvURL}},
+	"BrowserClick":       {nvStr("selector")},
+	"BrowserEval":        {nvStr("code")},
 	"BrowserType": {
 		nvStr("selector"),
 		nvStr("text"),
@@ -216,14 +265,40 @@ var nativeSchemas = map[string][]nvField{
 	},
 }
 
+// nativePassThrough are the tools whose inputSchema is a bare jsonSchema()
+// (browser.ts, chromeRelay.ts): with no validator the AI SDK passes the
+// input on as it is.
+var nativePassThrough = map[string]bool{
+	"BrowserScreenshot": true, "BrowserRead": true, "BrowserBack": true, "BrowserForward": true,
+	"BrowserReload": true, "BrowserReadDom": true, "BrowserClose": true, "ChromeRelayListTabs": true,
+}
+
+// nativeRefine is a schema's superRefine, run on the parsed value.
+var nativeRefine = map[string]func(*jsjson.Object) bool{
+	// Task: subagent_type or agent_id (handoff.harness.enabled, the other
+	// way out, is Node's: Go leaves every handoff to it).
+	"Task": func(o *jsjson.Object) bool {
+		truthy := func(k string) bool { v, _ := o.Get(k); s, _ := v.(string); return s != "" }
+		return truthy("subagent_type") || truthy("agent_id")
+	},
+}
+
 // nativeValidate returns zod's parsed value for a native tool's input, or
 // ok=false to let Node validate it.
 func nativeValidate(kind string, v any) (*jsjson.Object, bool) {
+	if nativePassThrough[kind] {
+		o, ok := v.(*jsjson.Object)
+		return o, ok && o != nil
+	}
 	fields, known := nativeSchemas[kind]
 	if !known {
 		return nil, false
 	}
-	return nvObject(fields, v)
+	out, ok := nvObject(fields, v)
+	if ok && nativeRefine[kind] != nil && !nativeRefine[kind](out) {
+		return nil, false
+	}
+	return out, ok
 }
 
 // nvObject is z.object(fields).parse(v): the keys in schema order, unknown
@@ -263,7 +338,7 @@ func (f nvField) check(x any) (any, bool) {
 	switch f.kind {
 	case nvString:
 		s, ok := x.(string)
-		if !ok || htmlmd.UTF16Len(s) < f.minLen {
+		if !ok || htmlmd.UTF16Len(s) < f.minLen || f.maxLen != 0 && htmlmd.UTF16Len(s) > f.maxLen {
 			return nil, false
 		}
 		if f.enum != nil {
@@ -319,8 +394,15 @@ func (f nvField) check(x any) (any, bool) {
 		}
 		return s, true
 	case nvNumber:
+		if s, isStr := x.(string); isStr && f.digits && nvDigits.MatchString(s) {
+			p, err := strconv.ParseFloat(strings.Trim(s, nvJSSpace), 64)
+			if err != nil {
+				return nil, false
+			}
+			x = p
+		}
 		n, ok := x.(float64)
-		if !ok || math.IsNaN(n) || math.IsInf(n, 0) || f.nonneg && n < 0 || f.max != 0 && n > f.max {
+		if !ok || math.IsNaN(n) || math.IsInf(n, 0) || f.nonneg && n < 0 || f.positive && n <= 0 || f.max != 0 && n > f.max {
 			return nil, false
 		}
 		if n == 0 {
@@ -358,6 +440,12 @@ func (f nvField) check(x any) (any, bool) {
 	}
 	return nil, false
 }
+
+// nvDigits is taskSchema's /^\s*\d+\s*$/ over ASCII white space; a string
+// with other white space goes to Node (JS's \s takes more).
+var nvDigits = regexp.MustCompile(`^[ \t\n\v\f\r]*[0-9]+[ \t\n\v\f\r]*$`)
+
+const nvJSSpace = " \t\n\v\f\r"
 
 // presUUID is zod 4's z.string().uuid() pattern (core/regexes.js uuid()).
 var presUUID = regexp.MustCompile(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`)
