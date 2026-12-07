@@ -111,11 +111,14 @@ func (m *Mirror) Adopt(id string, base, fields []Field) (*jsjson.Object, bool) {
 	}
 	cur.text, cur.listText = string(text), string(listText)
 	if cur.pinned == nil {
-		cur.pinned = map[string]any{}
+		cur.pinned, cur.pinKeys = map[string]any{}, nil
 	}
 	for i, f := range all {
 		// Node owns the messages: it appends to them right after a start.
 		if f.K != "messages" {
+			if _, had := cur.pinned[f.K]; !had {
+				cur.pinKeys = append(cur.pinKeys, f.K)
+			}
 			cur.pinned[f.K] = vals[i]
 		}
 	}
@@ -183,7 +186,9 @@ func (r *rec) keepPinned(text, listText string) (string, string) {
 		r.pinned = nil
 		return text, listText
 	}
-	for k, v := range r.pinned {
+	// In the order Go set them: the texts come out the same every time.
+	for _, k := range r.pinKeys {
+		v := r.pinned[k]
 		full.Set(k, v)
 		if k != "messages" {
 			list.Set(k, v)

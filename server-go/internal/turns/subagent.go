@@ -100,6 +100,9 @@ type SubagentRequest struct {
 type subagentBashCtx struct {
 	ThreadID  string `json:"threadId"`
 	MessageID string `json:"messageId"`
+	// Local (G32d): a Node-less run's gate, which Go decides whole (the
+	// analysis and the card on the subagent's message).
+	Local bool `json:"-"`
 }
 
 // subagentNativeKind: the native kinds a subagent run executes in Go (Bash's
@@ -217,6 +220,13 @@ func (b *subagentBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashRe
 	switch req.Op {
 	case "end":
 		return &nodebridge.TurnBashResponse{}, nil
+	case "part":
+		// G32d: Go's own gate on a Node-less run's card.
+		if p, ok := b.run.(interface {
+			pushBashPart(nodebridge.TurnBashRequest) bool
+		}); ok && p.pushBashPart(req) {
+			return &nodebridge.TurnBashResponse{}, nil
+		}
 	case "gate", "stream":
 		// G3c: a Go-driven Task run pushes the output stream.
 		if p, ok := b.run.(interface {
@@ -445,13 +455,19 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	}
 	parent, _ := r.Bridge.(BashBridge)
 	sub := &Runner{Bridge: &subagentBridge{run: run, parent: parent}, DB: r.DB, Fetch: r.Fetch, Approvals: r.Approvals}
+	local := false
+	if l, ok := run.(interface{ nodeLessRun() bool }); ok && l.nodeLessRun() {
+		// G32d: a Node-less run's Bash gate is Go's whole, analysis included.
+		local, sub.ToolText = true, r.ToolText
+	}
 	p := &nodebridge.TurnPrepareResponse{TurnID: "subagent:" + in.RunID, ThreadID: in.ThreadID, ProviderID: in.ProviderID, ModelID: in.ModelID,
 		Provider: in.Provider, EffectiveProviderType: in.EffectiveProviderType, Tools: defs, TurnVisionInput: in.VisionInput,
 		NativeTools: in.NativeTools, OverflowDir: in.OverflowDir}
-	bashCtx := in.BashContext
-	if bashCtx == nil {
-		bashCtx = &subagentBashCtx{}
+	bashCtx := &subagentBashCtx{}
+	if in.BashContext != nil {
+		*bashCtx = *in.BashContext
 	}
+	bashCtx.Local = local
 	t := &turn{r: sub, p: p, ctx: ctx, cancel: cancel, storageID: in.DeltaMessageID, uiMessageID: in.DeltaMessageID, bashCtx: bashCtx,
 		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},

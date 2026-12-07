@@ -35,7 +35,8 @@ type rec struct {
 	listText string // JSON.stringify(task without messages)
 	running  bool   // isAgentRunning(id)
 	// pinned: keys Go set (Adopt) that Node's pushes do not show yet.
-	pinned map[string]any
+	pinned  map[string]any
+	pinKeys []string // pinned's keys, in the order Go set them
 }
 
 // Mirror is the copy. The zero value is ready to receive.
@@ -101,7 +102,7 @@ func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (m *Mirror) apply(p *push) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	prev := m.recs
+	prev, prevOrder := m.recs, m.order
 	if p.Snapshot {
 		m.order, m.recs = nil, map[string]*rec{}
 	} else if m.recs == nil {
@@ -140,9 +141,9 @@ func (m *Mirror) apply(p *push) {
 	}
 	if p.Snapshot {
 		// Go's runs Node's snapshot lacks (made after it loaded the file)
-		// stay, last as they were made last.
-		for id := range m.own {
-			if m.recs[id] == nil && prev[id] != nil {
+		// stay, last as they were made last, in the copy's order.
+		for _, id := range prevOrder {
+			if m.own[id] && m.recs[id] == nil && prev[id] != nil {
 				m.recs[id] = prev[id]
 				m.order = append(m.order, id)
 			}

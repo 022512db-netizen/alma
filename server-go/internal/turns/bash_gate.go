@@ -362,7 +362,9 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 	// A subagent's gate (bashCtx set) sees executeAgent's tool context: its
 	// thread, and isSubagent true, which decideWithoutAsking approves unless
 	// a headless policy denies; whatever it does not approve goes to Node's
-	// gate, which analyzes and asks inside the subagent's streaming context.
+	// gate, which analyzes and asks inside the subagent's streaming context
+	// (a Node-less run's, bashCtx.Local, is Go's: the card is the subagent
+	// message's, through the run's bash_part events).
 	sub := t.bashCtx != nil
 	threadID := t.p.ThreadID
 	if sub {
@@ -387,7 +389,7 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 	if d, ok := t.r.Approvals.Decide(toolapproval.InputFrom(peek)); ok && d.Approved {
 		return nil
 	}
-	if sub {
+	if sub && !t.bashCtx.Local {
 		return errBashGateNode
 	}
 	a, err := t.bashAnalyze(ctx, command, root)
@@ -417,7 +419,7 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 	in.Set("confirmLabel", "Allow")
 	in.Set("cancelLabel", "Deny")
 	in.Set("type", typ)
-	in.Set("threadId", t.p.ThreadID)
+	in.Set("threadId", threadID)
 	in.Set("metadata", md)
 	d := t.r.Approvals.Request(ctx, toolapproval.InputFrom(in))
 	pd := bashPersistedDecision(d, time.Now())

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,8 +158,9 @@ func TestLocalTaskRunFailureAndAbort(t *testing.T) {
 	if got := strings.Join(rv.calls, "|"); got != "begin agent:t1 agent th|end agent:t1 !" {
 		t.Errorf("rearview %q", got)
 	}
-	if _, err := b.TurnTaskRun(context.Background(), nodebridge.TurnTaskRunRequest{Op: "call", TaskID: "t1", CallOp: "validate"}); err == nil {
-		t.Error("a call answered without Node")
+	if _, err := b.TurnTaskRun(context.Background(), nodebridge.TurnTaskRunRequest{Op: "call", TaskID: "t1", CallOp: "tool",
+		Req: json.RawMessage(`{"toolName":"Skill"}`)}); !errors.Is(err, ErrNodeLess) {
+		t.Errorf("a Node-only tool answered without Node: %v", err)
 	}
 }
 
@@ -175,6 +177,85 @@ func TestLocalTaskRunNoMessageFailure(t *testing.T) {
 	// No message yet: the stream still ends.
 	if got := th.types(); got != "subagent_message_completed" {
 		t.Errorf("broadcasts %s", got)
+	}
+}
+
+// G32d: the run's calls in a Node-less turn.
+func TestLocalTaskRunCalls(t *testing.T) {
+	tr, th, rv, _, _ := localTaskTurn(t)
+	b := localTaskSide{tr}
+	pushLocal(t, b, "t1", `{"type":"setup","toolCallId":"call1","subagentMessageId":"subagent-t1-5"}`)
+	recordOp(t, b, nodebridge.TurnTaskRunRequest{Start: true, Base: taskFields("id", "t1", "status", "running", "parentThreadId", "th", "messages", []any{})})
+	pushLocal(t, b, "t1", `{"type":"added","message":{"id":"subagent-t1-5","role":"assistant","parts":[]}}`)
+	call := func(op, req string) (string, error) {
+		out, err := b.TurnTaskRun(context.Background(), nodebridge.TurnTaskRunRequest{Op: "call", TaskID: "t1", CallOp: op, Req: json.RawMessage(req)})
+		return string(out), err
+	}
+
+	// A stream chunk as a call (the push off): the card's delta.
+	if out, err := call("bash", `{"op":"stream","toolCallId":"b1","stderr":"oops\n"}`); err != nil || out != `{}` {
+		t.Fatalf("stream %s %v", out, err)
+	}
+	// A gate Go's could not decide has no Node to go to.
+	out, err := call("bash", `{"op":"gate","toolCallId":"b1","command":"rm -rf x"}`)
+	if err != nil || !strings.Contains(out, `"error":"The Bash permission check needs`) {
+		t.Errorf("gate %s %v", out, err)
+	}
+	if out, _ := call("bash", `{"op":"zap"}`); out != `{"error":"unknown bash op zap"}` {
+		t.Errorf("unknown op %s", out)
+	}
+	if out, err := call("compact", `{"stepNumber":3}`); err != nil || out != `{}` {
+		t.Errorf("compact %s %v", out, err)
+	}
+	// The clean's rearview visits are Go's, before the clean itself goes to
+	// the parent's tool shell (none here).
+	if _, err := call("tool-result", `{"toolCallId":"r1","toolName":"Read","input":{},"result":"x","rearview":[{"tool":"Read","mark":"✓"},{"tool":"Read","mark":"?"}]}`); !errors.Is(err, ErrNodeLess) {
+		t.Errorf("tool-result without a shell: %v", err)
+	}
+	if got := strings.Join(rv.calls, "|"); got != "begin agent:t1 agent th|visit agent:t1 read ✓" {
+		t.Errorf("rearview %q", got)
+	}
+	if _, err := call("validate", `{"toolName":"Read","input":{}}`); !errors.Is(err, ErrNodeLess) {
+		t.Errorf("validate without a shell: %v", err)
+	}
+
+	// Go's own gate: the part update and a denial's line on the card.
+	run := &taskRun{r: tr.r, base: context.Background(), taskID: "t1", turnID: "turn1", push: b}
+	if !run.nodeLessRun() {
+		t.Fatal("a local run taken for Node's")
+	}
+	sb := &subagentBridge{run: run}
+	if _, err := sb.TurnBash(context.Background(), nodebridge.TurnBashRequest{Op: "part", ToolCallID: "b2",
+		Updates: jsjson.Obj("state", "permission-denied", "errorText", "Denied"), Stderr: "Denied\n"}); err != nil {
+		t.Fatal(err)
+	}
+	th.mu.Lock()
+	sent := append([]sentBroadcast(nil), th.sent...)
+	th.mu.Unlock()
+	var deltas []string
+	for _, m := range sent {
+		if m.typ == "subagent_message_delta" && strings.Contains(m.data, `"toolCallId":"b`) {
+			deltas = append(deltas, m.data)
+		}
+	}
+	if len(deltas) != 3 {
+		t.Fatalf("deltas %q", deltas)
+	}
+	for i, want := range []string{
+		`{"type":"tool_output_streaming","messageId":"subagent-t1-5","threadId":"th","seq":1,"partIndex":-1,"toolCallId":"b1","stream":{"stderr":"oops\n"}}`,
+		`{"type":"part_update","messageId":"subagent-t1-5","threadId":"th","seq":2,"partIndex":-1,"toolCallId":"b2","updates":{"state":"permission-denied","errorText":"Denied"}}`,
+		`{"type":"tool_output_streaming","messageId":"subagent-t1-5","threadId":"th","seq":3,"partIndex":-1,"toolCallId":"b2","stream":{"stderr":"Denied\n"}}`,
+	} {
+		if !strings.Contains(deltas[i], `"deltas":[`+want+`]`) {
+			t.Errorf("delta %d %s", i, deltas[i])
+		}
+	}
+	if !strings.Contains(deltas[1], `"context":{"taskId":"t1","threadId":"th","parentMessageId":"th--p","parentToolCallId":"call1","subagentMessageId":"subagent-t1-5"}`) {
+		t.Errorf("context %s", deltas[1])
+	}
+	// A run Node holds keeps its gate's card Node's.
+	if (&taskRun{push: &fakeEventPusher{}}).pushBashPart(nodebridge.TurnBashRequest{Op: "part"}) {
+		t.Error("a Node run's part pushed as Go's")
 	}
 }
 

@@ -21741,3 +21741,18 @@ Order: a, b, c, d, e; each tested alone, the contract test with e.
   a result syncs the crew row, a background run's completion goes to
   G28b's queue (localBridge "done", Node woken when Go's declines), then
   endRun. Calls answer ErrNodeLess until d. Not selected yet (e).
+- **d. done** — localTaskSide's "call" answers answerGoSubagentCall:
+  validate and tool-result go to the parent turn's localBridge (Go
+  already validated/cleaned what it could; the rest wakes Node's tool
+  shell by tool name, which the parent's tool set covers), a
+  tool-result's rearview visits are Go's first; "tool" is ErrNodeLess
+  (e keeps runs with Node-only tools on G31's shell); bash stream goes to
+  the card, an undecidable gate answers {error}; compact answers {}
+  (the step goes uncompacted, as on Node's failure; d2 ports the
+  subagent compaction, and e does not select a run that may compact
+  before it). The Bash gate is Go's whole for a Node-less run:
+  runSubagent sets bashCtx.Local and the sub Runner's ToolText when the
+  run's pusher is localTaskSide, so bashGateGo analyzes and asks; its
+  "part" ops (approval-requested/responded, permission-denied + the
+  denial's stderr) go as bash_part events to the subagent card
+  (broadcastSubagentBashPartUpdate's part_update delta, global seq).

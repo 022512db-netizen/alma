@@ -25,8 +25,7 @@ package turns
 //
 // Tracing and usage are Go's (goFinish). fireSubagentDidCompleteHook is
 // plugins' only: a Node-less turn has none. The run's calls (validate, the
-// Bash gate, the tool result clean) are G32d's: until then a call is
-// ErrNodeLess.
+// Bash gate, the tool result clean) are G32d's (call, below).
 
 import (
 	"context"
@@ -114,7 +113,7 @@ func (b localTaskSide) event(taskID string, ev *jsjson.Object) {
 }
 
 // TurnTaskRun is goTaskRunOp.
-func (b localTaskSide) TurnTaskRun(_ context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error) {
+func (b localTaskSide) TurnTaskRun(ctx context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error) {
 	switch req.Op {
 	case "record":
 		// The copy did not take it in recordInGo (no recordPush): here.
@@ -166,7 +165,7 @@ func (b localTaskSide) TurnTaskRun(_ context.Context, req nodebridge.TurnTaskRun
 		}
 		return json.RawMessage(`{}`), nil
 	case "call":
-		return nil, fmt.Errorf("%w: a Task run's %s call", ErrNodeLess, req.CallOp)
+		return b.call(ctx, req.TaskID, req.CallOp, req.Req)
 	}
 	return taskJSON(jsjson.Obj("error", "unknown task-run op "+req.Op)), nil
 }
@@ -372,22 +371,16 @@ func (b localTaskSide) handleEvent(run *localTaskRun, ev *jsjson.Object) {
 		log.Printf("[Subagent] Stream error: %s", raw)
 	case "bash_stream":
 		b.bashStream(run, ev)
+	case "bash_part":
+		b.bashPart(run, ev)
 	case "finish":
 		b.finishRun(run, ev)
 	}
 }
 
 // bashStream is the subagent bash streaming context's broadcastBashStream:
-// the chunk on the subagent's card, when its stream has an accumulator.
+// the chunk on the subagent's card.
 func (b localTaskSide) bashStream(run *localTaskRun, ev *jsjson.Object) {
-	if run.stream == nil {
-		return
-	}
-	v, ok := b.t.r.subStreams.Load(run.stream.ctx.SubagentMessageID)
-	if !ok {
-		return
-	}
-	s := v.(*subagentStream)
 	chunk := jsjson.NewObject()
 	if out, _ := mustGet(ev, "stdout").(string); out != "" {
 		chunk.Set("stdout", out)
@@ -395,9 +388,112 @@ func (b localTaskSide) bashStream(run *localTaskRun, ev *jsjson.Object) {
 	if errOut, _ := mustGet(ev, "stderr").(string); errOut != "" {
 		chunk.Set("stderr", errOut)
 	}
-	d := jsjson.Obj("type", "tool_output_streaming", "messageId", s.ctx.SubagentMessageID, "threadId", s.ctx.ThreadID,
-		"seq", float64(b.t.r.subagentBashSeq.Add(1)), "partIndex", float64(-1), "toolCallId", jsToString(jsOr(mustGet(ev, "toolCallId"), "")), "stream", chunk)
+	b.bashDelta(run, "tool_output_streaming", jsToString(jsOr(mustGet(ev, "toolCallId"), "")), "stream", chunk)
+}
+
+// bashPart is Go's own gate on the subagent's card (G32d): the part update
+// (broadcastBashPartUpdate), then a denial's stderr line.
+func (b localTaskSide) bashPart(run *localTaskRun, ev *jsjson.Object) {
+	id := jsToString(jsOr(mustGet(ev, "toolCallId"), ""))
+	b.bashDelta(run, "part_update", id, "updates", mustGet(ev, "updates"))
+	if errOut, _ := mustGet(ev, "stderr").(string); errOut != "" {
+		b.bashDelta(run, "tool_output_streaming", id, "stream", jsjson.Obj("stderr", errOut))
+	}
+}
+
+// bashDelta is broadcastSubagentBashDelta: one delta for the card, when its
+// stream has an accumulator, numbered by the global subagentBashSeq.
+func (b localTaskSide) bashDelta(run *localTaskRun, typ, toolCallID, key string, v any) {
+	if run.stream == nil {
+		return
+	}
+	sv, ok := b.t.r.subStreams.Load(run.stream.ctx.SubagentMessageID)
+	if !ok {
+		return
+	}
+	s := sv.(*subagentStream)
+	d := jsjson.Obj("type", typ, "messageId", s.ctx.SubagentMessageID, "threadId", s.ctx.ThreadID,
+		"seq", float64(b.t.r.subagentBashSeq.Add(1)), "partIndex", float64(-1), "toolCallId", toolCallID, key, v)
 	s.broadcast("subagent_message_delta", jsjson.Obj("context", s.ctx.js(), "deltas", []any{d}))
+}
+
+// call is answerGoSubagentCall for a Node-less run (G32d). validate and the
+// tool result's clean are the parent turn's (Go's first, Node's tool shell
+// for what Go leaves); the Bash gate is Go's (bashGateGo with a local
+// bashCtx), so a gate call here is one Go could not decide; a tool only
+// Node runs keeps the Task on G31's shell before the run.
+func (b localTaskSide) call(ctx context.Context, taskID, op string, raw json.RawMessage) (json.RawMessage, error) {
+	t := b.t
+	switch op {
+	case "validate":
+		var req nodebridge.TurnValidateRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		req.TurnID = t.p.TurnID
+		resp, err := (localBridge{t}).TurnValidate(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(resp)
+	case "tool-result":
+		var req nodebridge.TurnToolResultRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		b.visit(taskID, req.Rearview)
+		req.Rearview = nil
+		req.TurnID = t.p.TurnID
+		resp, err := (localBridge{t}).TurnToolResult(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(resp)
+	case "tool":
+		var req nodebridge.TurnToolRequest
+		_ = json.Unmarshal(raw, &req)
+		return nil, fmt.Errorf("%w: a Task run's tool %s", ErrNodeLess, req.ToolName)
+	case "bash":
+		var req nodebridge.TurnBashRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		switch req.Op {
+		case "stream":
+			if run := b.run(taskID); run != nil {
+				ev := jsjson.Obj("toolCallId", req.ToolCallID, "stdout", req.Stdout, "stderr", req.Stderr)
+				b.bashStream(run, ev)
+			}
+			return json.RawMessage(`{}`), nil
+		case "gate":
+			if t.ctx.Err() != nil {
+				return taskJSON(jsjson.Obj("aborted", true, "error", "Generation stopped")), nil
+			}
+			return taskJSON(jsjson.Obj("error", "The Bash permission check needs Alma's Node side, which this run does not have.")), nil
+		}
+		return taskJSON(jsjson.Obj("error", "unknown bash op "+req.Op)), nil
+	case "compact":
+		// G32d2: the subagent's compaction in Go; until then the step goes
+		// out uncompacted, as Node's does when its compaction fails.
+		return json.RawMessage(`{}`), nil
+	}
+	return json.RawMessage(`{}`), nil
+}
+
+// visit is handlers.visitRearview: a tool's visits on the run's chain.
+func (b localTaskSide) visit(taskID string, visits []nodebridge.RearviewVisit) {
+	rv := b.t.r.Rearview
+	if rv == nil {
+		return
+	}
+	for _, v := range visits {
+		if v.Mark != rearviewOK && v.Mark != rearviewFail {
+			continue
+		}
+		if w := rearview.ToolWaypoint(v.Tool); w != "" {
+			rv.Visit("agent:"+taskID, w, v.Mark)
+		}
+	}
 }
 
 // finishRun is go-task-run.ts's, Go tracing (goFinish): the stack is Go's.
@@ -407,20 +503,14 @@ func (b localTaskSide) finishRun(run *localTaskRun, ev *jsjson.Object) string {
 	if end == nil {
 		end = jsjson.NewObject()
 	}
-	if visits, _ := mustGet(end, "rearview").([]any); len(visits) > 0 && t.r.Rearview != nil {
+	if visits, _ := mustGet(end, "rearview").([]any); len(visits) > 0 {
+		vs := make([]nodebridge.RearviewVisit, 0, len(visits))
 		for _, v := range visits {
-			o, _ := v.(*jsjson.Object)
-			if o == nil {
-				continue
-			}
-			mark := o.GetString("mark")
-			if mark != rearviewOK && mark != rearviewFail {
-				continue
-			}
-			if w := rearview.ToolWaypoint(o.GetString("tool")); w != "" {
-				t.r.Rearview.Visit("agent:"+run.taskID, w, mark)
+			if o, _ := v.(*jsjson.Object); o != nil {
+				vs = append(vs, nodebridge.RearviewVisit{Tool: o.GetString("tool"), Mark: o.GetString("mark")})
 			}
 		}
+		b.visit(run.taskID, vs)
 	}
 	run.mu.Lock()
 	if fm, _ := mustGet(end, "finalMessage").(*jsjson.Object); fm != nil {

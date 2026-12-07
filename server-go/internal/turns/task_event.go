@@ -68,6 +68,31 @@ func (r *taskRun) pushEvent(raw json.RawMessage) bool {
 	return true
 }
 
+// nodeLessRun: the run's events go to Go's own side (localTaskSide, G32).
+func (r *taskRun) nodeLessRun() bool {
+	_, local := r.push.(localTaskSide)
+	return local
+}
+
+// pushBashPart pushes Go's own subagent gate's part update (G32d) to a
+// Node-less run's card; false for a run Node holds (its gate is Node's).
+func (r *taskRun) pushBashPart(req nodebridge.TurnBashRequest) bool {
+	if !r.nodeLessRun() {
+		return false
+	}
+	ev := jsjson.Obj("type", "bash_part", "toolCallId", req.ToolCallID, "updates", req.Updates)
+	if req.Stderr != "" {
+		ev.Set("stderr", req.Stderr)
+	}
+	raw, err := jsjson.Marshal(ev)
+	if err != nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pushEvent(raw)
+}
+
 // fenceEvents has Node handle the pushed events before an answered op.
 func (r *taskRun) fenceEvents() {
 	if r.push == nil || !r.unfenced.Swap(false) {
