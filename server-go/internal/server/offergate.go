@@ -1,12 +1,15 @@
 package server
 
 import (
+	"context"
+	"database/sql"
 	"log"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // offerGated are the skills server.ts gives an offer gate
@@ -48,4 +51,32 @@ func offerGate(threadID, name string, nodeHas, nodeOffered bool, gate func() (bo
 		log.Printf("[GoPrepare] thread %s: %s's offer gate differs from Go: go %v (%s), node %v", threadID, lname, goOffered, decided, nodeOffered)
 	}
 	return nodeOffered, ""
+}
+
+// herdrOfferGate is the gate server.ts sets for a gated skill (b4dc5e6bf):
+// herdrAvailable, which is off with Settings → General → Use Herdr off
+// (herdrWanted), and for the herdr skill also Settings → Coding Agent not
+// set to Built-in (builtinCoderChosen).
+func herdrOfferGate(ctx context.Context, db *sql.DB, name string) func() (bool, string) {
+	return func() (bool, string) {
+		if !herdrEnabledStored(ctx, db) {
+			return false, "Use Herdr off"
+		}
+		ok, why := herdrGate.Available()
+		if ok && strings.ToLower(name) == "herdr" && !storedSettingOn(ctx, db, builtinCoderNotChosen) {
+			return false, "the built-in coding agent chosen"
+		}
+		return ok, why
+	}
+}
+
+// builtinCoderNotChosen is !builtinCoderChosen(chat.coderAgentProviderId).
+func builtinCoderNotChosen(settings *jsonx.Object) bool {
+	cv, _ := settings.Get("chat")
+	c, ok := jsonx.AsObject(cv)
+	if !ok {
+		return true
+	}
+	v, _ := c.Get("coderAgentProviderId")
+	return v != "__builtin__"
 }

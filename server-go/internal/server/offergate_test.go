@@ -1,6 +1,12 @@
 package server
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/routetest"
+)
 
 func TestOfferGateBothSkills(t *testing.T) {
 	for _, name := range []string{"herdr", "board", "Board"} {
@@ -52,4 +58,46 @@ func lower(s string) string {
 		}
 	}
 	return string(b)
+}
+
+// b4dc5e6bf: Use Herdr off takes both gated skills off; Coding Agent set
+// to Built-in takes the herdr skill off (board stays with herdrAvailable).
+func TestHerdrOfferGateSettings(t *testing.T) {
+	old := herdrGate
+	t.Cleanup(func() { herdrGate = old })
+	herdrGate = &herdr.Availability{
+		Env:     func(string) string { return "" },
+		Home:    "/h",
+		GOOS:    "darwin",
+		Exists:  func(string) bool { return true },
+		Answers: func(string) bool { return true },
+	}
+	db := routetest.DB(t, `CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);`)
+	ctx := context.Background()
+	for _, c := range []struct {
+		data         string
+		herdr, board bool
+	}{
+		{"", true, true},
+		{`{}`, true, true},
+		{`not json`, true, true},
+		{`{"general":{"herdrEnabled":false}}`, false, false},
+		{`{"general":{"herdrEnabled":true},"chat":{"coderAgentProviderId":"__builtin__"}}`, false, true},
+		{`{"chat":{"coderAgentProviderId":"__auto__"}}`, true, true},
+		{`{"chat":{"coderAgentProviderId":" __builtin__"}}`, true, true}, // === '__builtin__'
+		{`{"chat":"x"}`, true, true},
+	} {
+		db.Exec(`DELETE FROM app_settings`)
+		if c.data != "" {
+			if _, err := db.Exec(`INSERT INTO app_settings VALUES ('default', ?)`, c.data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, why := herdrOfferGate(ctx, db, "herdr")(); got != c.herdr {
+			t.Errorf("%s: herdr %v (%s)", c.data, got, why)
+		}
+		if got, why := herdrOfferGate(ctx, db, "Board")(); got != c.board {
+			t.Errorf("%s: board %v (%s)", c.data, got, why)
+		}
+	}
 }

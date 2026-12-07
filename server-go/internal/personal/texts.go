@@ -107,7 +107,7 @@ var herdrCodingLines = []string{
 }
 
 var noHerdrCodingLines = []string{
-	"- Coding work: herdr (Alma's coding-agent workspaces) isn't available on this Mac, so don't send coding work there and don't ask the user to install or open it. When the user asks for coding work, do it yourself: here for something quick, or dispatched to a work thread for anything longer.",
+	"- Coding work: don't send it to herdr (Alma's coding-agent workspaces) — here it isn't available, is turned off, or the user chose the built-in coding agent in Settings — and don't ask the user to install or open it. When the user asks for coding work, do it yourself: here for something quick, or dispatched to a work thread for anything longer. Use herdr only when the user asks for it, or for a herdr agent (Claude Code, Codex, pi), by name.",
 }
 
 // PendingLine is one approval mainThreadContextText lists.
