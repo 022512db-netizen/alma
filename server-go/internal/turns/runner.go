@@ -290,6 +290,11 @@ type Runner struct {
 	// subStreams: a Node-less run's subagent message accumulators
 	// (subagent_stream.go), subagent message id → *subagentStream.
 	subStreams sync.Map
+	// localTaskRuns: Node's side of a Node-less turn's Task runs
+	// (task_local.go), task id → *localTaskRun; subagentBashSeq numbers
+	// their Bash streams' deltas (server.ts's subagentBashSeq).
+	localTaskRuns   sync.Map
+	subagentBashSeq atomic.Int64
 
 	mu    sync.Mutex
 	turns map[string]*turn

@@ -1,0 +1,498 @@
+package turns
+
+// G32c, part 2: Node's side of a Go-driven Task run (go-task-run.ts) in Go,
+// for a Node-less turn's Task. The run (task_run.go) talks to Node through
+// two seams, TaskRunBridge (the record, event, call and finish ops) and
+// TaskEventPusher (the pushed events); localTaskSide answers both:
+//
+//   - setup (the pushed `setup` event): the run's state, as run-setup
+//     leaves it (the subagent stream's context: the parent thread, the
+//     turn's row, the Task call, the subagent message id Go chose);
+//   - record (startRun, applyRecord): Go's copy took the write already
+//     (recordInGo, or the op here); a start begins the rearview chain
+//     agent:<id>, owns the record while the run lives (tasks.Mirror.Own:
+//     isAgentRunning, and a Node woken mid-run leaves it alone) and ties
+//     the run to the parent turn's stop (cancelGoSubagentRun); the result
+//     runs the completion listener (server.ts setupBackgroundTaskResume:
+//     a background run's completion resumes the parent thread, G28b's
+//     queue) and endRun;
+//   - the events (handleEvent): added, delta and the end's completed go to
+//     the subagent stream (subagent_stream.go), the tool lines to the
+//     task's messages, bash_stream to the subagent's card;
+//   - finish (finishRun): the end's rearview visits, the completed frame
+//     (a failure's: the failure line in the task's messages and the
+//     unfinished tool parts marked output-error).
+//
+// Tracing and usage are Go's (goFinish). fireSubagentDidCompleteHook is
+// plugins' only: a Node-less turn has none. The run's calls (validate, the
+// Bash gate, the tool result clean) are G32d's: until then a call is
+// ErrNodeLess.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/agentcrew"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/rearview"
+)
+
+// localTaskSide answers a Node-less turn's Task runs' Node seams.
+type localTaskSide struct{ t *turn }
+
+var (
+	_ TaskRunBridge   = localTaskSide{}
+	_ TaskEventPusher = localTaskSide{}
+)
+
+// localTaskRun is go-task-run.ts's RunState.
+type localTaskRun struct {
+	taskID   string
+	threadID string
+	stream   *subagentStream // nil: no progress (no parent row)
+
+	mu            sync.Mutex
+	lastMessage   *jsjson.Object
+	started       bool
+	goFinish      bool
+	streamErrored bool
+	stopAbort     func() bool
+}
+
+// abortedReason is String(new AbortController().abort()'s reason): the
+// turn's stop gives none.
+const abortedReason = "AbortError: This operation was aborted"
+
+func (b localTaskSide) run(taskID string) *localTaskRun {
+	v, ok := b.t.r.localTaskRuns.Load(taskID)
+	if !ok {
+		return nil
+	}
+	return v.(*localTaskRun)
+}
+
+// PushTaskEvent is goTaskEventPushed: setup, record, then the run's events.
+func (b localTaskSide) PushTaskEvent(_ context.Context, taskID, _ string, raw json.RawMessage) error {
+	v, err := jsjson.Decode(raw)
+	if err != nil {
+		return err
+	}
+	ev, ok := v.(*jsjson.Object)
+	if !ok {
+		return fmt.Errorf("task event: not an object")
+	}
+	b.event(taskID, ev)
+	return nil
+}
+
+// Fence: the events are handled as they are pushed.
+func (b localTaskSide) Fence(context.Context) error { return nil }
+
+func (b localTaskSide) event(taskID string, ev *jsjson.Object) {
+	switch ev.GetString("type") {
+	case "setup":
+		b.setup(taskID, ev)
+		return
+	case "record":
+		if _, err := b.applyRecord(taskID, ev); err != nil {
+			log.Printf("[GoTaskRun] record %s: %v", taskID, err)
+		}
+		return
+	}
+	run := b.run(taskID)
+	if run == nil {
+		log.Printf("[GoTaskRun] %s event for task %s: no run", ev.GetString("type"), taskID)
+		return
+	}
+	b.handleEvent(run, ev)
+}
+
+// TurnTaskRun is goTaskRunOp.
+func (b localTaskSide) TurnTaskRun(_ context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error) {
+	switch req.Op {
+	case "record":
+		// The copy did not take it in recordInGo (no recordPush): here.
+		rec, ok := b.t.r.Tasks.Adopt(req.TaskID, taskFieldsOf(req.Base), taskFieldsOf(req.Fields))
+		if !ok {
+			return taskJSON(jsjson.Obj("error", "task "+req.TaskID+": Go's copy of the records cannot take it")), nil
+		}
+		raw, ok := recordEvent(req)
+		if !ok {
+			return taskJSON(jsjson.Obj("error", "task "+req.TaskID+": bad record")), nil
+		}
+		ev, _ := jsjson.Decode(raw)
+		if _, err := b.applyRecord(req.TaskID, ev.(*jsjson.Object)); err != nil {
+			return taskJSON(jsjson.Obj("error", err.Error())), nil
+		}
+		return json.Marshal(recordState(rec))
+	case "event":
+		v, err := jsjson.Decode(req.Event)
+		if err != nil {
+			return nil, err
+		}
+		if ev, ok := v.(*jsjson.Object); ok {
+			b.event(req.TaskID, ev)
+		}
+		return json.RawMessage(`{}`), nil
+	case "finish":
+		run := b.run(req.TaskID)
+		if run == nil {
+			return taskJSON(jsjson.Obj("error", "no run for task "+req.TaskID)), nil
+		}
+		ev := jsjson.Obj("type", "finish")
+		if v, err := jsjson.Decode(req.End); err == nil {
+			ev.Set("end", v)
+		}
+		if req.Success {
+			ev.Set("success", true)
+			ev.Set("finalText", req.FinalText)
+		}
+		if len(req.Failure) > 0 {
+			if v, err := jsjson.Decode(req.Failure); err == nil {
+				ev.Set("failure", v)
+			}
+		}
+		if req.Stack != "" {
+			ev.Set("stack", req.Stack)
+		}
+		if stack := b.finishRun(run, ev); stack != "" {
+			return taskJSON(jsjson.Obj("stack", stack)), nil
+		}
+		return json.RawMessage(`{}`), nil
+	case "call":
+		return nil, fmt.Errorf("%w: a Task run's %s call", ErrNodeLess, req.CallOp)
+	}
+	return taskJSON(jsjson.Obj("error", "unknown task-run op "+req.Op)), nil
+}
+
+// setup is goTaskRunSetup's state for the request Go built: the subagent
+// stream's context (createSubagentContext with Go's message id).
+func (b localTaskSide) setup(taskID string, ev *jsjson.Object) {
+	t := b.t
+	run := &localTaskRun{taskID: taskID, threadID: t.p.ThreadID}
+	parentMessageID := t.messageStorageID()
+	if run.threadID != "" && parentMessageID != "" {
+		c := subagentStreamCtx{TaskID: taskID, ThreadID: run.threadID, ParentMessageID: parentMessageID,
+			ParentToolCallID: ev.GetString("toolCallId"), SubagentMessageID: ev.GetString("subagentMessageId")}
+		overflow := t.p.NativeTools != nil && t.p.NativeTools.Overflow
+		run.stream = t.r.newSubagentStream(c, t.p.OverflowDir, overflow)
+	}
+	t.r.localTaskRuns.Store(taskID, run)
+}
+
+// applyRecord is the record op's: Go's copy took the write already.
+func (b localTaskSide) applyRecord(taskID string, ev *jsjson.Object) (*localTaskRun, error) {
+	run := b.run(taskID)
+	if v, _ := ev.Get("start"); v == true {
+		if run == nil {
+			return nil, fmt.Errorf("no run for task %s", taskID)
+		}
+		b.startRun(run, ev)
+	}
+	res, _ := ev.Get("result")
+	if result, ok := res.(*jsjson.Object); ok {
+		if v, _ := ev.Get("crewResult"); v == true {
+			b.syncCrew(taskID, result)
+		}
+		b.notifyCompletion(taskID, result)
+		b.endRun(run, taskID, result)
+	}
+	return run, nil
+}
+
+// startRun: rearview.begin, the run owned (trackGoAgentRun's
+// isAgentRunning, for any run Go drives here), the parent's stop.
+func (b localTaskSide) startRun(run *localTaskRun, ev *jsjson.Object) {
+	t := b.t
+	id := run.taskID
+	threadID := run.threadID
+	if threadID == "" {
+		threadID = b.recordString(id, "parentThreadId")
+	}
+	if t.r.Rearview != nil {
+		t.r.Rearview.Begin("agent:"+id, "agent", threadID)
+	}
+	t.r.Tasks.Own(id, true)
+	run.mu.Lock()
+	gf, _ := ev.Get("goFinish")
+	run.goFinish = gf == true
+	run.started = true
+	// The parent's abort stops the run, a background one too, as
+	// cancelGoSubagentRun does.
+	r := t.r
+	run.stopAbort = context.AfterFunc(t.ctx, func() {
+		if c, ok := r.taskRuns.Load(id); ok {
+			c.(context.CancelFunc)()
+		}
+	})
+	run.mu.Unlock()
+	if !run.goFinish {
+		log.Printf("[Subagent %s] Node-less run without goFinish: its trace is not written", id)
+	}
+	log.Printf("[Subagent %s] runs in Go (Go drives the task, Node-less)", id)
+}
+
+// endRun: rearview.end, the parent's stop let go, the run no longer owned.
+func (b localTaskSide) endRun(run *localTaskRun, taskID string, result *jsjson.Object) {
+	r := b.t.r
+	if run != nil {
+		run.mu.Lock()
+		started, stop := run.started, run.stopAbort
+		run.mu.Unlock()
+		if started && r.Rearview != nil {
+			mark := rearviewFail
+			if s, _ := result.Get("success"); jsTruthy(s) {
+				mark = rearviewOK
+			}
+			r.Rearview.End("agent:"+taskID, mark)
+		}
+		if stop != nil {
+			stop()
+		}
+		if started {
+			r.Tasks.Own(taskID, false)
+		}
+	}
+	r.localTaskRuns.Delete(taskID)
+}
+
+// syncCrew is syncTaskResultToCrew: the crew run's status and summary.
+func (b localTaskSide) syncCrew(taskID string, result *jsjson.Object) {
+	if b.t.r.DB == nil {
+		return
+	}
+	status := "failed"
+	if s, _ := result.Get("success"); jsTruthy(s) {
+		status = "completed"
+	}
+	text := jsToString(jsOr(jsOr(taskField(result, "result"), taskField(result, "error")), ""))
+	var summary *string
+	if s, ok := agentcrew.SummarizeMarkdown(text, 280); ok {
+		summary = &s
+	} else {
+		// A cut through a surrogate pair Node would store as is: the
+		// status alone.
+		log.Printf("[AgentCrew] task %s: the result's summary is left out", taskID)
+	}
+	if err := agentcrew.UpdateRunByTask(context.Background(), b.t.r.DB(), taskID, status, summary); err != nil {
+		log.Printf("[AgentCrew] Failed to sync task result: %v", err)
+	}
+}
+
+func (b localTaskSide) record(taskID string) *jsjson.Object {
+	text, ok := b.t.r.Tasks.Get(taskID)
+	if !ok {
+		return nil
+	}
+	v, err := jsjson.DecodeString(text)
+	if err != nil {
+		return nil
+	}
+	o, _ := v.(*jsjson.Object)
+	return o
+}
+
+func (b localTaskSide) recordString(taskID, key string) string {
+	if rec := b.record(taskID); rec != nil {
+		return rec.GetString(key)
+	}
+	return ""
+}
+
+// notifyCompletion is setupBackgroundTaskResume's onTaskCompletion
+// listener: a background run's completion for its parent thread, to G28b's
+// queue (or Node's, woken, when Go's is not taking them).
+func (b localTaskSide) notifyCompletion(taskID string, result *jsjson.Object) {
+	rec := b.record(taskID)
+	if rec == nil {
+		return
+	}
+	bg, _ := rec.Get("runInBackground")
+	parent := rec.GetString("parentThreadId")
+	if !jsTruthy(bg) || parent == "" {
+		return
+	}
+	label := taskID
+	if d, _ := rec.Get("description"); jsTruthy(d) {
+		label = jsToString(d)
+	}
+	text := jsOr(jsOr(taskField(result, "result"), taskField(result, "error")), "")
+	var summary any = jsjson.Undefined
+	if s := jsonx.TrimJS(jsToString(text)); s != "" {
+		if s = cutUnits(s, 200); s != "" {
+			summary = s
+		}
+	}
+	ok, _ := result.Get("success")
+	c := jsjson.Obj("threadId", parent, "kind", "agent", "id", taskID, "label", cutUnits(label, 80), "ok", jsTruthy(ok), "summary", summary)
+	if _, err := (localBridge{b.t}).TurnBash(context.Background(), nodebridge.TurnBashRequest{Op: "done", Completion: c}); err != nil {
+		log.Printf("[BGResume] task completion listener error: %v", err)
+	}
+}
+
+// appendMessage is appendTaskMessage.
+func (b localTaskSide) appendMessage(taskID, role, content string) {
+	b.t.r.Tasks.AppendMessage(taskID, role, content, taskNow())
+}
+
+// handleEvent is go-task-run.ts's.
+func (b localTaskSide) handleEvent(run *localTaskRun, ev *jsjson.Object) {
+	switch ev.GetString("type") {
+	case "added":
+		msg, _ := mustGet(ev, "message").(*jsjson.Object)
+		run.mu.Lock()
+		run.lastMessage = msg
+		run.mu.Unlock()
+		if run.stream != nil && msg != nil {
+			b.t.resetWatchdog() // hooks.onActivity: the subagent is working
+			run.stream.Added(msg)
+		}
+	case "delta":
+		if run.stream != nil {
+			deltas, _ := mustGet(ev, "deltas").([]any)
+			if deltas == nil {
+				deltas = []any{}
+			}
+			b.t.resetWatchdog()
+			run.stream.Delta(deltas)
+		}
+	case "tool":
+		b.appendMessage(run.taskID, "tool", jsToString(jsOr(mustGet(ev, "text"), "")))
+	case "stream_error":
+		run.mu.Lock()
+		run.streamErrored = true
+		run.mu.Unlock()
+		raw, _ := jsjson.Marshal(mustGet(ev, "error"))
+		log.Printf("[Subagent] Stream error: %s", raw)
+	case "bash_stream":
+		b.bashStream(run, ev)
+	case "finish":
+		b.finishRun(run, ev)
+	}
+}
+
+// bashStream is the subagent bash streaming context's broadcastBashStream:
+// the chunk on the subagent's card, when its stream has an accumulator.
+func (b localTaskSide) bashStream(run *localTaskRun, ev *jsjson.Object) {
+	if run.stream == nil {
+		return
+	}
+	v, ok := b.t.r.subStreams.Load(run.stream.ctx.SubagentMessageID)
+	if !ok {
+		return
+	}
+	s := v.(*subagentStream)
+	chunk := jsjson.NewObject()
+	if out, _ := mustGet(ev, "stdout").(string); out != "" {
+		chunk.Set("stdout", out)
+	}
+	if errOut, _ := mustGet(ev, "stderr").(string); errOut != "" {
+		chunk.Set("stderr", errOut)
+	}
+	d := jsjson.Obj("type", "tool_output_streaming", "messageId", s.ctx.SubagentMessageID, "threadId", s.ctx.ThreadID,
+		"seq", float64(b.t.r.subagentBashSeq.Add(1)), "partIndex", float64(-1), "toolCallId", jsToString(jsOr(mustGet(ev, "toolCallId"), "")), "stream", chunk)
+	s.broadcast("subagent_message_delta", jsjson.Obj("context", s.ctx.js(), "deltas", []any{d}))
+}
+
+// finishRun is go-task-run.ts's, Go tracing (goFinish): the stack is Go's.
+func (b localTaskSide) finishRun(run *localTaskRun, ev *jsjson.Object) string {
+	t := b.t
+	end, _ := mustGet(ev, "end").(*jsjson.Object)
+	if end == nil {
+		end = jsjson.NewObject()
+	}
+	if visits, _ := mustGet(end, "rearview").([]any); len(visits) > 0 && t.r.Rearview != nil {
+		for _, v := range visits {
+			o, _ := v.(*jsjson.Object)
+			if o == nil {
+				continue
+			}
+			mark := o.GetString("mark")
+			if mark != rearviewOK && mark != rearviewFail {
+				continue
+			}
+			if w := rearview.ToolWaypoint(o.GetString("tool")); w != "" {
+				t.r.Rearview.Visit("agent:"+run.taskID, w, mark)
+			}
+		}
+	}
+	run.mu.Lock()
+	if fm, _ := mustGet(end, "finalMessage").(*jsjson.Object); fm != nil {
+		run.lastMessage = fm
+	}
+	last := run.lastMessage
+	run.mu.Unlock()
+	if s, _ := ev.Get("success"); s == true {
+		if run.stream != nil {
+			run.stream.Completed(last)
+		}
+		return ""
+	}
+	failure, _ := mustGet(ev, "failure").(*jsjson.Object)
+	if failure == nil {
+		failure = jsjson.NewObject()
+	}
+	stack, _ := mustGet(ev, "stack").(string)
+	errorMessage := jsToString(jsOr(mustGet(failure, "message"), ""))
+	signal := "aborted=false"
+	if t.ctx.Err() != nil {
+		signal = "aborted=true reason=" + abortedReason
+	}
+	var line strings.Builder
+	line.WriteString("❌ " + jsToString(mustGet(failure, "name")) + ": " + errorMessage)
+	line.WriteString("\nabort signal: " + signal)
+	if lt, _ := mustGet(failure, "lastToolCall").(*jsjson.Object); lt != nil {
+		in := mustGet(lt, "input")
+		if in == nil || jsjson.IsUndefined(in) {
+			in = ""
+		}
+		line.WriteString(fmt.Sprintf("\nlast tool call: #%s %s (%s) %s", jsToString(mustGet(failure, "toolCallCount")),
+			jsToString(mustGet(lt, "name")), jsToString(mustGet(lt, "state")), jsToString(in)))
+	}
+	if stack != "" {
+		line.WriteString("\n" + stack)
+	}
+	b.appendMessage(run.taskID, "system", line.String())
+	if run.stream != nil {
+		if last == nil {
+			// A run stopped before its first message still ends its stream.
+			run.stream.Completed(nil)
+		} else {
+			run.stream.Completed(failedFinal(last, errorMessage))
+		}
+	}
+	return stack
+}
+
+// failedFinal is the last message with its unfinished tool parts marked
+// output-error.
+func failedFinal(last *jsjson.Object, errorMessage string) *jsjson.Object {
+	msg := last.Clone()
+	parts, _ := mustGet(last, "parts").([]any)
+	fixed := make([]any, len(parts))
+	for i, p := range parts {
+		fixed[i] = p
+		po, ok := p.(*jsjson.Object)
+		if !ok {
+			continue
+		}
+		state := po.GetString("state")
+		if strings.HasPrefix(po.GetString("type"), "tool-") && (state == "input-available" || state == "input-streaming") {
+			np := po.Clone()
+			np.Set("state", "output-error")
+			np.Set("errorText", errorMessage)
+			fixed[i] = np
+		}
+	}
+	if parts == nil {
+		fixed = []any{}
+	}
+	msg.Set("parts", fixed)
+	return msg
+}

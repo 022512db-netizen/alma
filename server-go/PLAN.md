@@ -21729,3 +21729,15 @@ Order: a, b, c, d, e; each tested alone, the contract test with e.
   gallery sync), and GET /subagents/live while Node is idle lists Go's
   accumulators (Runner.LiveSubagentSnapshots). Nothing calls it yet; c2
   (Node's run state: startRun, handleEvent, finishRun, applyRecord) does.
+- **c2. done** — turns/task_local.go is go-task-run.ts for a Node-less
+  turn: localTaskSide answers both seams (TaskRunBridge's record, event
+  and finish ops; TaskEventPusher's pushes). setup builds the run's
+  subagent stream (the turn's row as parent); a start begins rearview
+  agent:<id>, owns the record (tasks.Mirror.Own) and ties the run to the
+  turn's stop (cancelGoSubagentRun, background runs too); added/delta/
+  completed go to subagent_stream.go, tool lines and the failure line to
+  the task's messages (tasks.Mirror.AppendMessage: the record and
+  logs/<id>.jsonl), bash_stream to the card's accumulator (global seq);
+  a result syncs the crew row, a background run's completion goes to
+  G28b's queue (localBridge "done", Node woken when Go's declines), then
+  endRun. Calls answer ErrNodeLess until d. Not selected yet (e).
