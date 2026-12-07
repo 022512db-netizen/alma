@@ -18,7 +18,8 @@ class OrientationLockTest {
     }
 
     @Test fun theTurnIsFixed() {
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE, OrientationLock.forcedOrientation(OrientationLock.Mask.LandscapeRight))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, OrientationLock.forcedOrientation(OrientationLock.Mask.LandscapeRight))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE, OrientationLock.forcedOrientation(OrientationLock.Mask.LandscapeLeft))
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, OrientationLock.forcedOrientation(OrientationLock.Mask.Portrait))
     }
 }

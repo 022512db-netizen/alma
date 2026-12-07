@@ -89,7 +89,7 @@ class ScreenRotateHoldTest {
                 assertEquals("lock $lock: requested $requested", Configuration.ORIENTATION_LANDSCAPE, orientation)
                 assertTrue(
                     "lock $lock: pin let go ($requested)",
-                    requested == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE || requested == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                    requested == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE || requested == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
                 )
 
                 // And back: upright stays upright.

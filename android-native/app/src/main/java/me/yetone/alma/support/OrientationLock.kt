@@ -70,18 +70,23 @@ object OrientationLock {
     internal fun userOrientation(m: Mask): Int = when (m) {
         Mask.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         Mask.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        Mask.LandscapeLeft -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        Mask.LandscapeRight -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        Mask.LandscapeLeft -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        Mask.LandscapeRight -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         Mask.AllButUpsideDown -> ActivityInfo.SCREEN_ORIENTATION_USER
         Mask.All -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
+
+    // UIKit names a landscape by where the home button ends up: landscapeRight
+    // has it on the right, the phone turned anticlockwise with its left edge
+    // down, which is Android's plain LANDSCAPE (as video players turn). The
+    // two were crossed, so the rotate button laid the phone on its right edge.
 
     /** A turn forced whatever the rotation lock says. */
     internal fun forcedOrientation(m: Mask): Int = when (m) {
         Mask.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         Mask.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        Mask.LandscapeLeft -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        Mask.LandscapeRight -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        Mask.LandscapeLeft -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        Mask.LandscapeRight -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         Mask.AllButUpsideDown -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
         Mask.All -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
     }
