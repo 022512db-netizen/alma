@@ -1276,6 +1276,16 @@ func New(cfg Config) *Server {
 			Polling:  func() bool { return s.Telegram.Polling(telegrambridge.OwnedID) },
 			API:      s.Telegram.Call,
 			External: s.routeTelegramToPersonal,
+			// G42: the time clues of a user message the brain adds itself.
+			TimeClues: func(ctx context.Context, id string) error {
+				db := s.DB()
+				if db == nil {
+					return errors.New("no database")
+				}
+				small := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+				_, err := refs.IndexMessageTimeClues(ctx, db, small.smallText, id)
+				return err
+			},
 		})
 		s.TelegramBrain.RegisterPending(r)
 	}

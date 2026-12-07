@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/schema"
@@ -67,6 +68,23 @@ func TestG41DeliverMedia(t *testing.T) {
 	if b == nil || b.groups == nil {
 		t.Fatal("no owned bot")
 	}
+	// Wait out the socket's first failure (no socket here): it drops every
+	// gen, so the ones below come after it, well before the next (3 s on).
+	b.mu.Lock()
+	b.gens["sentinel"] = &gen{chatID: 1, threadID: "sentinel"}
+	b.mu.Unlock()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		b.mu.Lock()
+		_, alive := b.gens["sentinel"]
+		b.mu.Unlock()
+		if !alive {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the socket never failed")
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // (its notice sent)
 	rec.take()
 	form.take()
 	b.groups.mu.Lock()
@@ -80,7 +98,10 @@ func TestG41DeliverMedia(t *testing.T) {
 	history := func() []string {
 		var out []string
 		for _, o := range s.ledger().recent(-100, 20) {
-			out = append(out, jsonx.ToString(o.Val("text")))
+			// (the socket's failure notice to the gen inserted aside: no socket here)
+			if txt := jsonx.ToString(o.Val("text")); !strings.Contains(txt, "WebSocket 断连") {
+				out = append(out, txt)
+			}
 		}
 		return out
 	}

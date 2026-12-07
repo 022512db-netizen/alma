@@ -636,7 +636,7 @@ func (b *Bot) handleGenerationError(threadID string, g *gen, rawError, model str
 			b.staleRetry[threadID] = count + 1
 			laterDelete(b, b.staleRetry, threadID, 60*time.Second)
 			b.mu.Unlock()
-			v, err := b.call("strip-item-ids", obj("threadId", threadID))
+			v, err := b.stripItemIDs(threadID)
 			if err == nil && b.wsIsOpen() {
 				b.cleanupGeneration(threadID)
 				var retryModel, retryOf any
@@ -666,11 +666,7 @@ func (b *Bot) handleGenerationError(threadID string, g *gen, rawError, model str
 		b.mu.Lock()
 		umt := g.userMessageText
 		b.mu.Unlock()
-		var umtArg any
-		if umt != "" {
-			umtArg = umt
-		}
-		v, err := b.call("fresh-thread", obj("threadId", threadID, "chatId", g.chatID, "userMessageText", umtArg))
+		v, err := b.freshThread(threadID, g.chatID, umt)
 		if err != nil {
 			b.logf("Failed to auto-recover from string-too-long: %v", err)
 		} else if newID := strField(v, "threadId"); newID != "" && umt != "" && b.wsIsOpen() {

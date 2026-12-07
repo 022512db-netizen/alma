@@ -189,12 +189,16 @@ func (b *Bot) handleMessage(m inboundMessage) {
 				q[i] = "`" + p + "`"
 			}
 			steerText += "\n\n[Attached image files saved at: " + strings.Join(q, ", ") + ". You can use these paths for image editing/processing.]"
-			v, err := b.call("image-parts", obj("paths", m.imagePaths))
-			if err != nil {
-				fail(err)
-				return
+			if nodeChannel() {
+				v, err := b.call("image-parts", obj("paths", m.imagePaths))
+				if err != nil {
+					fail(err)
+					return
+				}
+				imageParts, _ = v.([]any)
+			} else {
+				imageParts = b.imageParts(m.imagePaths) // G41b
 			}
-			imageParts, _ = v.([]any)
 		}
 		steerParts := append([]any{obj("type", "text", "text", steerText)}, imageParts...)
 		t, err := b.thread(threadID)

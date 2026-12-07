@@ -282,17 +282,24 @@ func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imageP
 		}
 		userText += "\n\n[Attached image files saved at: " + strings.Join(q, ", ") + ". You can use these paths for image editing/processing.]"
 	}
-	partsOut := []any{obj("type", "text", "text", userText)}
-	for _, p := range imagePaths {
+	partsOut := append([]any{obj("type", "text", "text", userText)}, b.imageParts(imagePaths)...)
+	return obj("ephemeralContext", ephemeral, "parts", partsOut)
+}
+
+// imageParts is buildImageParts: each readable image as a data URL file
+// part; one that cannot be read is left out.
+func (b *Bot) imageParts(paths []string) []any {
+	out := []any{}
+	for _, p := range paths {
 		buf, err := os.ReadFile(p)
 		if err != nil {
 			b.logf("Failed to read image %s: %v", p, err)
 			continue
 		}
 		mime := imageMime(p)
-		partsOut = append(partsOut, obj("type", "file", "url", "data:"+mime+";base64,"+base64.StdEncoding.EncodeToString(buf), "mediaType", mime))
+		out = append(out, obj("type", "file", "url", "data:"+mime+";base64,"+base64.StdEncoding.EncodeToString(buf), "mediaType", mime))
 	}
-	return obj("ephemeralContext", ephemeral, "parts", partsOut)
+	return out
 }
 
 // ── deliver-media / images ──

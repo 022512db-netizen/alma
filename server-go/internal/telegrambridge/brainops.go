@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/msgindex"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -309,6 +310,34 @@ func (b *Bot) commitment(responseText string) bool {
 }
 
 // --- threads and workspaces ---
+
+// stripItemIDs is the 'strip-item-ids' call: Go's own rewrite
+// (threadshttp.StripStaleItemIDs, then each rewritten row's FTS entry and
+// reference links) when the thread ops are Go's, else Node's.
+func (b *Bot) stripItemIDs(threadID string) (any, error) {
+	if threadsInGo() {
+		if db, err := b.db(); err == nil {
+			ctx, cancel := b.opCtx()
+			defer cancel()
+			last, rewritten, err := threadshttp.StripStaleItemIDs(ctx, db, threadID)
+			if err == nil {
+				for _, id := range rewritten {
+					if err := msgindex.Reindex(ctx, db, id, time.Now()); err != nil {
+						b.logf("strip-item-ids index %s: %v", id, err)
+					}
+				}
+				b.logf("Stripped stale itemIds from %d messages in thread %s", len(rewritten), threadID)
+				var id any
+				if last != "" {
+					id = last
+				}
+				return obj("lastAssistantId", id), nil
+			}
+			b.logf("strip-item-ids in Go: %v (Node's)", err)
+		}
+	}
+	return b.call("strip-item-ids", obj("threadId", threadID))
+}
 
 var errThreadsNode = errors.New("threads: Node's")
 

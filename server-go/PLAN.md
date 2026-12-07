@@ -22151,3 +22151,22 @@ the bot:
   file, no history line) or document, each failure logged and skipped.
 - A part Node's scan throws on, no SendForm, or a first upload Go cannot
   make: Node's, as before.
+
+## G42: the Telegram turn's thread recoveries in Go
+
+Three more calls the brain made into Node's MessageBridge:
+- image-parts: the photos of a steer message read as data URL file parts
+  (telegrambridge imageParts, shared with buildTurnInput).
+- strip-item-ids, the "Item with id … not found" retry:
+  threadshttp.StripStaleItemIDs removes every truthy
+  providerMetadata/providerOptions.<key>.itemId and rewrites the changed
+  rows in one transaction (no images there, so their gallery rows go),
+  then msgindex.Reindex per row; the last assistant row's id comes back.
+  A message stored as a string, parts not an array, a null part, a row id
+  that is not `${threadId}--${id}`, images or lone surrogates: Node's.
+- fresh-thread, the string-too-long recovery (telegrambridge
+  freshthread.go): the chat's active Telegram mapping (else Node's error),
+  a thread with the old title (or "Chat (recovered)") and model, the
+  mapping moved, and the user's text added as `msg-<ms>` on the active
+  path (msgtree.Insert with the chronology, FTS, then its time clues
+  through Config.TimeClues — refs.IndexMessageTimeClues; nil: Node's).

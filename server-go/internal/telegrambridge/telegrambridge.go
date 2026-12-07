@@ -83,6 +83,9 @@ type Config struct {
 	// Go's (picker.go). nil: Node's.
 	PluginsEmpty   func() bool
 	MutateSettings func(ctx context.Context, fn func(*jsonx.Object) error) error
+	// TimeClues (G42) reads the time clues of a user message the brain
+	// added (refs.IndexMessageTimeClues); nil leaves those adds to Node.
+	TimeClues func(ctx context.Context, messageID string) error
 
 	// G39 (owned.go): BotInGo says Go owns the bot; Poll / StopPoll /
 	// Polling drive its getUpdates poll (telegram.Runtime.StartOwned), API
