@@ -190,6 +190,10 @@ type hdsState struct {
 	newWsBusy              bool
 	newWsErr               string
 	newWsStore             *herdr.Store
+	newWsDirs              []string // more folders (hds_folders.go)
+	newWsDirIn             string
+	newWsDirsOpen          bool
+	folders                hdsFolders // hds_folders.go
 	browse                 hdsBrowse  // hds_folder_browse.go
 	arch                   hdsArchive // hds_archive.go
 

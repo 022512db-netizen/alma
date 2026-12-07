@@ -13,6 +13,7 @@ import * as githubService from '../githubService';
 import { applyRtkAsync, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
 import { tagNativeTool } from './nativeTool';
 import { leadBashGate } from '../lead/gate';
+import { additionalPathsForWorkspacePath } from '../projectFolders';
 
 /**
  * Detect GitHub PR URLs in bash command output and auto-persist PR info to workspace.
@@ -149,7 +150,7 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
     // Always Allow), it was a model call per command for nothing — and with a
     // slow tool model each one waited out its 10s timeout before the command ran.
     if ((await decideWithoutAsking({ ...approvalScope, title: '', message: '' }))?.approved) return;
-    const bashAnalysis = await analyzeBashCommand(command, cwd);
+    const bashAnalysis = await analyzeBashCommand(command, cwd, cwd ? additionalPathsForWorkspacePath(cwd) : []);
     console.log(`[Bash] Analysis complete: needsPermission=${bashAnalysis.needsPermission}, riskLevel=${bashAnalysis.riskLevel}`);
     if (bashAnalysis.needsPermission && !skipsCardForRisk(bashAnalysis, askOnlyForHighRisk())) {
         streamingInfo?.onPartUpdate(toolCallId, -1, {

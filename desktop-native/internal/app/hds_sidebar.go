@@ -699,6 +699,10 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 				s.moreMenu = false
 				a.hdsAsk(&hdsPending{kind: "renameWorkspace", ws: ws})
 			}
+			if hdsPopItem(c, p, "folders", cmpFolderOpen, i18n.T("herdr.menu.folders", "Folders…"), p.Foreground, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				a.hdsOpenFolders(ws)
+			}
 			if sel.State.Muted != nil {
 				muted := sel.State.Muted[ws.ID]
 				icon, label := hdsIBellOff, i18n.T("herdr.menu.muteWorkspace", "Mute notifications")
@@ -1920,6 +1924,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			if sbMenuItem(c, p, "rename", hdsIPencil, p.Foreground, renameL, p.Foreground, nil).Clicked() && open {
 				s.ctxMenu = nil
 				a.hdsAsk(pend("rename"))
+			}
+			if m.ws != nil && sel.Store != nil {
+				if sbMenuItem(c, p, "folders", cmpFolderOpen, p.Foreground, i18n.T("herdr.menu.folders", "Folders…"), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsOpenFolders(*m.ws)
+				}
 			}
 			if m.canMu {
 				icon := hdsIBellOff

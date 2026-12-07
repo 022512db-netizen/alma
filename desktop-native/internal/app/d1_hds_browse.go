@@ -1,7 +1,6 @@
 package app
 
 import (
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -41,22 +40,7 @@ func (a *App) d1HdsFolderRow(c *ui.Context, p *theme.Palette, st *herdr.Store, l
 // d1HdsPickFolder opens the native folder picker off the UI goroutine and
 // puts the picked folder in the dialog's folder field.
 func (a *App) d1HdsPickFolder() {
-	if d1HdsPickHook != nil {
-		if path := d1HdsPickHook(); path != "" {
-			a.hds.newWsFolder = path
-		}
-		return
-	}
-	if !mygo.App.IsReady() {
-		return
-	}
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true})
-		if err != nil || len(paths) == 0 || paths[0] == "" {
-			return
-		}
-		a.update(func() { a.hds.newWsFolder = paths[0] })
-	}()
+	a.pickFolder(func(path string) { a.hds.newWsFolder = path })
 }
 
 // d1HdsPickHook stands in for the OS picker in e2e tests.

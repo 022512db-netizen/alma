@@ -29,7 +29,7 @@ var workspaceShape = obj{
 	"autoWorktreeBaseBranch": "string|null", "prNumber": "number|null", "prUrl": "string|null",
 	"prState": "string|null", "prBaseBranch": "string|null", "pinnedReferences": "string|null",
 	"projectCard": "string|null", "projectConfig": "string|null", "archivedAt": "string|null",
-	"createdAt": "string", "updatedAt": "string",
+	"additionalPaths": "string|null", "createdAt": "string", "updatedAt": "string",
 }
 
 var gitStatusShape = obj{
@@ -173,9 +173,10 @@ func TestCtWorkspacesCRUD(t *testing.T) {
 		"name": "ct renamed", "icon": "🚀",
 		// Not writable through this route: they have their own endpoints.
 		"pinnedReferences": `[{"uri":"alma://project/x","label":"x"}]`, "projectCard": `{"brief":"x"}`, "projectConfig": `{}`,
+		"additionalPaths": `["/tmp"]`,
 	}).Want(200).Obj()
 	assertShape(t, "updated workspace", u, workspaceShape)
-	if u["name"] != "ct renamed" || u["icon"] != "🚀" || u["pinnedReferences"] != nil || u["projectCard"] != nil || u["projectConfig"] != nil {
+	if u["name"] != "ct renamed" || u["icon"] != "🚀" || u["pinnedReferences"] != nil || u["projectCard"] != nil || u["projectConfig"] != nil || u["additionalPaths"] != nil {
 		t.Fatalf("updated workspace = %v", u)
 	}
 	ws.waitFor(mark, 5*time.Second, "workspace_updated", wsEvent("workspace_updated", id))

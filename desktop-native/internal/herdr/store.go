@@ -940,13 +940,16 @@ func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent
 
 // NewWorkspace opens a workspace in cwd and, when agent is set, starts it
 // in its first pane.
-func (s *Store) NewWorkspace(ctx context.Context, label, cwd string, agent AgentKind) (string, error) {
+func (s *Store) NewWorkspace(ctx context.Context, label, cwd string, agent AgentKind, extraDirs []string) (string, error) {
 	params := map[string]any{"focus": false}
 	if label != "" {
 		params["label"] = label
 	}
 	if cwd != "" {
 		params["cwd"] = cwd
+	}
+	if len(extraDirs) > 0 {
+		params["extra_dirs"] = extraDirs // the computer's Alma keeps them (electron/herdr/index.ts)
 	}
 	res, err := s.RPC(ctx, "workspace.create", params)
 	if err != nil {
@@ -1301,6 +1304,45 @@ func (s *Store) putPins(ctx context.Context, body map[string]any) error {
 		return err
 	}
 	return &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+}
+
+// SetWorkspaceDirs sets the folders workspace id spans besides its own;
+// the computer's Alma keeps them and hands them to every agent started in
+// it (--add-dir). The snapshot that follows carries them (extra_dirs).
+func (s *Store) SetWorkspaceDirs(ctx context.Context, id string, dirs []string) ([]string, error) {
+	if dirs == nil {
+		dirs = []string{}
+	}
+	r, err := s.Backend.Put(ctx, "/api/herdr/workspace-dirs", map[string]any{"workspace": id, "dirs": dirs})
+	if err != nil {
+		return nil, err
+	}
+	j := jobj(r.JSON)
+	if !r.OK {
+		if msg := jstr(jobj(j["error"]), "message"); msg != "" {
+			return nil, &AgentError{msg}
+		}
+		if r.Status == 404 {
+			return nil, &AgentError{"Update Alma on that computer to give a workspace more folders."}
+		}
+		return nil, &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+	}
+	var out []string
+	for _, d := range jsonArr(j["dirs"]) {
+		if d, ok := d.(string); ok {
+			out = append(out, d)
+		}
+	}
+	s.update(func(st *State) {
+		ws := append([]Workspace(nil), st.Snapshot.Workspaces...) // states handed out keep theirs
+		for i := range ws {
+			if ws[i].Has(id) {
+				ws[i].ExtraDirs = out
+			}
+		}
+		st.Snapshot.Workspaces = ws
+	})
+	return out, nil
 }
 
 // ---- files ----

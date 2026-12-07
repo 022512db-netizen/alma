@@ -501,6 +501,10 @@ export const workspaces = sqliteTable('workspaces', {
     // leaves the sidebar and pickers, its threads stay attached but hidden, and
     // adding the same folder again restores both.
     archivedAt: text('archived_at'),
+    // More folders the project spans besides `path` (JSON array of absolute
+    // paths, electron/projectFolders.ts). `path` stays the working directory;
+    // these are handed to the agent as additional directories (--add-dir).
+    additionalPaths: text('additional_paths'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });

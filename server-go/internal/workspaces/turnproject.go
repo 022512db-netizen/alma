@@ -112,8 +112,9 @@ func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string) (str
 	if err != nil {
 		return "", err
 	}
+	folders := renderProjectFolders(ws.Path(), ws.AdditionalPaths())
 	if card == nil && cfg == nil {
-		return "", nil
+		return folders, nil
 	}
 	name := ws.Name()
 	if name == "" {
@@ -186,6 +187,9 @@ func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string) (str
 		lines = append(lines, "(A card update proposal is already pending the user's confirmation — do not stack another unless something material changed.)")
 	}
 	lines = append(lines, "</project_card>")
+	if folders != "" {
+		lines = append(lines, folders)
+	}
 	return strings.Join(lines, "\n"), nil
 }
 

@@ -107,6 +107,7 @@ import {
 } from '../go-subagent-bridge';
 import { toolSchemas } from '../go-turn-bridge';
 import { pickCoderStrategy } from './coderStrategy';
+import { additionalPathsForWorkspacePath } from '../projectFolders';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -990,6 +991,8 @@ async function executeWithClaudeCode(
             if (context) {
                 args.push('--include-partial-messages');
             }
+            // The project's additional folders (projectFolders.ts).
+            if (task.workspacePath) for (const dir of additionalPathsForWorkspacePath(task.workspacePath)) args.push('--add-dir', dir);
             console.log(`[Agent] Using direct Claude Code for task: ${task.id}`);
         }
 

@@ -162,6 +162,11 @@ function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecisi
     };
 }
 
+/** Whether two additional-folder lists are the same (absent = none). */
+function sameDirs(a: string[] | undefined, b: string[] | undefined): boolean {
+    return (a ?? []).join('\0') === (b ?? []).join('\0');
+}
+
 export interface ACPSessionConfig {
     command: string;
     args: string[];
@@ -195,6 +200,8 @@ export interface ACPSessionConfig {
      * user's model mapping); the Anthropic proxy passes these through instead of
      * forcing targetModelId. See acp-proxy-model.ts. */
     passthroughModelIds?: string[];
+    /** The project's additional folders (projectFolders.ts), ACP's session additionalDirectories. */
+    additionalDirectories?: string[];
 }
 
 interface ACPSession {
@@ -995,6 +1002,7 @@ class ACPSessionManager {
         const mayCreate =
             !preexisting ||
             preexisting.config.cwd !== config.cwd ||
+            sameDirs(preexisting.config.additionalDirectories, config.additionalDirectories) === false ||
             (preexisting.secretsStamp ?? '') !== secretsStamp ||
             JSON.stringify(preexisting.config.apiProviderEnv || {}) !== JSON.stringify(config.apiProviderEnv || {});
         const claudeExecutableEnv = mayCreate ? await claudeCodeExecutableOverrides(config.command, config.args, { env: config.apiProviderEnv }) : {};
@@ -1002,7 +1010,8 @@ class ACPSessionManager {
 
         if (existingSession) {
             // Check if cwd has changed - if so, we need to recreate the session
-            const cwdChanged = existingSession.config.cwd !== config.cwd;
+            const cwdChanged =
+                existingSession.config.cwd !== config.cwd || !sameDirs(existingSession.config.additionalDirectories, config.additionalDirectories);
             // Check if apiProviderEnv has changed (e.g., user selected a different API provider)
             const oldEnv = existingSession.config.apiProviderEnv;
             const newEnv = config.apiProviderEnv;
@@ -1053,6 +1062,8 @@ class ACPSessionManager {
                 // Use type assertion as the runtime format matches the documented API
                 // but TypeScript types may differ slightly
                 mcpServers: mcpServersConfig as Parameters<typeof createACPProvider>[0]['session']['mcpServers'],
+                // A project's additional folders (ACP session/new additionalDirectories).
+                ...(config.additionalDirectories?.length ? { additionalDirectories: config.additionalDirectories } : {}),
             },
             // Advertise form-elicitation support so the agent (acp-extension-claude)
             // enables the AskUserQuestion tool and surfaces its questions to us as an

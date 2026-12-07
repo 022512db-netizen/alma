@@ -207,6 +207,7 @@ export class HerdrHub {
     private kickedMidRefresh = false;
     private stopped = true;
     private setup: (() => HerdrSetupState | undefined) | null = null;
+    private workspaceExtras: ((workspaceId: string) => Record<string, unknown> | undefined) | null = null;
 
     constructor(
         readonly client: HerdrClient,
@@ -278,6 +279,14 @@ export class HerdrHub {
      */
     setPaneExtras(extras: (paneId: string, pane: Record<string, unknown>) => Record<string, unknown> | undefined): void {
         this.paneExtras = extras;
+    }
+
+    /**
+     * Adds fields of Alma's own to each workspace of the snapshots sent out:
+     * the more folders it spans (workspace-dirs.ts).
+     */
+    setWorkspaceExtras(extras: (workspaceId: string) => Record<string, unknown> | undefined): void {
+        this.workspaceExtras = extras;
     }
 
     /** Sends the snapshot again because a pane's extras changed. */
@@ -436,7 +445,16 @@ export class HerdrHub {
         });
         for (const id of this.exited.keys()) if (!ids.has(id)) this.exited.delete(id);
         this.agents = agents;
-        return rollUp(raw, panes);
+        const out = rollUp(raw, panes);
+        const wsExtras = this.workspaceExtras;
+        if (!wsExtras || !Array.isArray(out.workspaces)) return out;
+        return {
+            ...out,
+            workspaces: (out.workspaces as { workspace_id: string }[]).map(w => {
+                const more = wsExtras(w.workspace_id);
+                return more ? { ...w, ...more } : w;
+            }),
+        };
     }
 
     private setOnline(on: boolean, reason?: string): void {

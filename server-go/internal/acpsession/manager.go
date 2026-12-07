@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,6 +57,9 @@ type SessionConfig struct {
 	// SpawnCwd is where the process starts when that is not Cwd (an SSH
 	// project's ssh).
 	SpawnCwd string
+	// AdditionalDirectories are the project's additional folders, the
+	// session's additionalDirectories.
+	AdditionalDirectories []string
 }
 
 // AvailableCommand is an ACP slash command the agent advertises.
@@ -228,7 +232,8 @@ func envJSON(m map[string]*string) string {
 }
 
 func (c SessionConfig) sameAgent(o SessionConfig) bool {
-	return c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv)
+	return c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
+		strings.Join(c.AdditionalDirectories, "\x00") == strings.Join(o.AdditionalDirectories, "\x00")
 }
 
 // GetOrCreate is getOrCreateSession: the thread's agent for providerID,

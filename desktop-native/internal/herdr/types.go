@@ -60,6 +60,10 @@ type Workspace struct {
 	// Also: the other workspaces of this name folded into this one
 	// (foldSpaces), whose tabs show under it.
 	Also []string
+	// ExtraDirs: the folders the workspace spans besides its own, which
+	// the computer's Alma keeps and hands every agent started in it
+	// (--add-dir; electron/herdr/workspace-dirs.ts).
+	ExtraDirs []string
 }
 
 // Has: the tab of workspace id shows under w.
@@ -138,6 +142,12 @@ func jobj(v any) map[string]any {
 	return m
 }
 
+// jsonArr is v as a JSON array, nil when it is not one.
+func jsonArr(v any) []any {
+	a, _ := v.([]any)
+	return a
+}
+
 func jlist(v any) []map[string]any {
 	l, _ := v.([]any)
 	out := make([]map[string]any, 0, len(l))
@@ -170,7 +180,13 @@ func ParseSnapshot(v any) Snapshot {
 			label = l
 		}
 		n, _ := jnum(w, "tab_count")
-		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n})
+		var dirs []string
+		for _, d := range jsonArr(w["extra_dirs"]) {
+			if d, ok := d.(string); ok && d != "" {
+				dirs = append(dirs, d)
+			}
+		}
+		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n, ExtraDirs: dirs})
 	}
 	s.Workspaces = foldSpaces(s.Workspaces)
 	for _, t := range jlist(j["tabs"]) {

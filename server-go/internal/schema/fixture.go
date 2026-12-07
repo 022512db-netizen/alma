@@ -17,6 +17,7 @@ func OldFixture(ctx context.Context, db *sql.DB) error {
 		`ALTER TABLE providers DROP COLUMN api_format`,
 		`ALTER TABLE providers DROP COLUMN custom_headers`,
 		`ALTER TABLE workspaces DROP COLUMN icon`,
+		`ALTER TABLE workspaces DROP COLUMN additional_paths`,
 		`ALTER TABLE email_accounts DROP COLUMN notify`,
 		`ALTER TABLE gallery_images DROP COLUMN file_path`,
 		`ALTER TABLE chat_threads DROP COLUMN fast_mode`,

@@ -27,6 +27,7 @@ import type { Application, Request, Response } from 'express';
 import { databaseService } from './database-sqlite';
 import { parseReferenceUri } from '../shared/lib/references/core';
 import { resolveReference } from './references/registry';
+import { additionalPathsOf, renderProjectFolders } from './projectFolders';
 
 export interface ProjectResumePointer {
     uri: string;
@@ -430,9 +431,10 @@ export function renderProjectContext(threadId: string): string {
         return '';
     }
     if (!ws || ws.isTemporary) return '';
+    const folders = renderProjectFolders(ws.path, additionalPathsOf(ws));
     const card = parseProjectCard((ws as { projectCard?: string | null }).projectCard);
     const cfg = parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig);
-    if (!card && !cfg) return '';
+    if (!card && !cfg) return folders;
 
     const lines: string[] = [`<project_card project="${ws.name || ws.path}" uri="alma://project/${ws.id}">`];
     if (card?.brief) lines.push(`What this project is: ${card.brief}`);
@@ -476,7 +478,7 @@ export function renderProjectContext(threadId: string): string {
         lines.push(`(A card update proposal is already pending the user's confirmation — do not stack another unless something material changed.)`);
     }
     lines.push('</project_card>');
-    return lines.join('\n');
+    return folders ? `${lines.join('\n')}\n${folders}` : lines.join('\n');
 }
 
 // ---------------------------------------------------------------------------

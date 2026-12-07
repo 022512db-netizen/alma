@@ -231,7 +231,7 @@ function isPathInWorkspace(targetPath: string, workspaceRoot: string): boolean {
 /**
  * Check if all write targets in a command are within the workspace
  */
-function areAllWriteTargetsInWorkspace(command: string, workspaceRoot: string): boolean {
+function areAllWriteTargetsInWorkspace(command: string, workspaceRoot: string, extraRoots: string[] = []): boolean {
     const targets = extractWriteTargets(command);
 
     // If no targets detected, be conservative
@@ -239,7 +239,11 @@ function areAllWriteTargetsInWorkspace(command: string, workspaceRoot: string): 
         return false;
     }
 
-    return targets.every(target => isPathInWorkspace(target, workspaceRoot));
+    // A project's additional folders count as its own (projectFolders.ts);
+    // relative targets still resolve against the working directory.
+    return targets.every(
+        target => isPathInWorkspace(target, workspaceRoot) || (path.isAbsolute(target) && extraRoots.some(root => isPathInWorkspace(target, root)))
+    );
 }
 
 /**
@@ -249,7 +253,7 @@ function isWriteOperationPattern(pattern: RegExp): boolean {
     return WRITE_OPERATION_PATTERNS.some(wp => wp.source === pattern.source);
 }
 
-export function quickLocalAnalysis(command: string, workspaceRoot?: string): BashAnalysisResult | null {
+export function quickLocalAnalysis(command: string, workspaceRoot?: string, extraRoots: string[] = []): BashAnalysisResult | null {
     const trimmedCommand = command.trim();
 
     // Check for safe commands first
@@ -261,7 +265,7 @@ export function quickLocalAnalysis(command: string, workspaceRoot?: string): Bas
                 if (dangerousPattern.test(trimmedCommand)) {
                     // If workspace is provided and this is a write operation,
                     // check if the target is within workspace
-                    if (workspaceRoot && isWriteOperationPattern(dangerousPattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot)) {
+                    if (workspaceRoot && isWriteOperationPattern(dangerousPattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot, extraRoots)) {
                         // Write target is in workspace, allow it
                         continue;
                     }
@@ -285,7 +289,7 @@ export function quickLocalAnalysis(command: string, workspaceRoot?: string): Bas
         if (pattern.test(trimmedCommand)) {
             // If workspace is provided and this is a write operation,
             // check if the target is within workspace
-            if (workspaceRoot && isWriteOperationPattern(pattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot)) {
+            if (workspaceRoot && isWriteOperationPattern(pattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot, extraRoots)) {
                 return {
                     needsPermission: false,
                     description: `Execute: ${trimmedCommand}`,
@@ -369,11 +373,11 @@ const AI_ANALYSIS_TIMEOUT_MS = 10000;
  * @param workspaceRoot - Optional workspace root path. If provided, write operations
  *                        targeting files within the workspace will be allowed without permission.
  */
-export async function analyzeBashCommand(command: string, workspaceRoot?: string): Promise<BashAnalysisResult> {
+export async function analyzeBashCommand(command: string, workspaceRoot?: string, extraRoots: string[] = []): Promise<BashAnalysisResult> {
     console.log('[BashAnalyzer] Analyzing command:', command, 'workspace:', workspaceRoot);
 
     // First try quick local analysis (no AI call needed)
-    const localResult = quickLocalAnalysis(command, workspaceRoot);
+    const localResult = quickLocalAnalysis(command, workspaceRoot, extraRoots);
     if (localResult) {
         console.log('[BashAnalyzer] Local analysis result:', localResult);
         return localResult;

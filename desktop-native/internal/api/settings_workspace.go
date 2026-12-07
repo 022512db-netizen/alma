@@ -183,6 +183,19 @@ func (c *Client) WSUpdateWorkspace(ctx context.Context, id string, patch map[str
 	return c.wsDo(ctx, http.MethodPut, "/api/workspaces/"+url.PathEscape(id), patch, nil)
 }
 
+// SetWorkspaceFolders replaces the project's additional folders
+// (PUT /api/workspaces/:id/additional-paths) and returns the project.
+func (c *Client) SetWorkspaceFolders(ctx context.Context, id string, paths []string) (*Workspace, error) {
+	if paths == nil {
+		paths = []string{}
+	}
+	var out Workspace
+	if err := c.wsDo(ctx, http.MethodPut, "/api/workspaces/"+url.PathEscape(id)+"/additional-paths", map[string]any{"paths": paths}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // WSDeleteWorkspace removes a project.
 func (c *Client) WSDeleteWorkspace(ctx context.Context, id string) error {
 	return c.wsDo(ctx, http.MethodDelete, "/api/workspaces/"+url.PathEscape(id), nil, nil)

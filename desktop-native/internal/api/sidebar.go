@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 )
 
 // Workspace is a project (src/services/workspaceApiClient.ts Workspace).
@@ -23,9 +25,12 @@ type Workspace struct {
 	IsDefault         bool    `json:"isDefault,omitempty"`
 	ArchivedAt        *string `json:"archivedAt,omitempty"`
 	ProjectCard       *string `json:"projectCard,omitempty"`
-	ThreadCount       int     `json:"threadCount,omitempty"`
-	CreatedAt         string  `json:"createdAt"`
-	UpdatedAt         string  `json:"updatedAt"`
+	// AdditionalPaths is the more folders the project spans, a JSON array
+	// (electron/projectFolders.ts); see Folders.
+	AdditionalPaths *string `json:"additionalPaths,omitempty"`
+	ThreadCount     int     `json:"threadCount,omitempty"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
 }
 
 // Workspaces lists projects (GET /api/workspaces).
@@ -145,4 +150,22 @@ func (c *Client) SBKnownPluginUpdates(ctx context.Context) (int, error) {
 	}
 	err := c.do(ctx, http.MethodGet, "/api/plugins/updates/known", nil, &out)
 	return len(out.Updates), err
+}
+
+// Folders is the project's additional folders, besides Path.
+func (w *Workspace) Folders() []string {
+	if w == nil || w.AdditionalPaths == nil || *w.AdditionalPaths == "" {
+		return nil
+	}
+	var raw []any
+	if json.Unmarshal([]byte(*w.AdditionalPaths), &raw) != nil {
+		return nil
+	}
+	var out []string
+	for _, v := range raw {
+		if s, ok := v.(string); ok && s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }

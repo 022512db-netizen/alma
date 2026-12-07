@@ -209,6 +209,7 @@ var columns = []struct {
 	{"projectCard", "project_card", 's', false},
 	{"projectConfig", "project_config", 's', false},
 	{"archivedAt", "archived_at", 's', false},
+	{"additionalPaths", "additional_paths", 's', false},
 	{"createdAt", "created_at", 's', true},
 	{"updatedAt", "updated_at", 's', true},
 }
@@ -754,6 +755,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	upd.Delete("pinnedReferences")
 	upd.Delete("projectCard")
 	upd.Delete("projectConfig")
+	upd.Delete("additionalPaths")
 	var cols []string
 	var vals []any
 	if upd.Has("name") {

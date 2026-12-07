@@ -43,6 +43,7 @@ func (a *App) hdsOpenNewWorkspace(sel hdsSel) {
 	}
 	sel.Store.RefreshAgents()
 	s.newWsBusy, s.newWsErr = false, ""
+	s.newWsDirs, s.newWsDirIn, s.newWsDirsOpen = nil, "", false
 	s.browse.open = false
 }
 
@@ -76,6 +77,7 @@ func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdsMergeDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "mergePR")
 	}
 	a.hdsNewWorkspaceDialog(c, p, sel)
+	a.hdsFoldersDialog(c, p, sel)
 	a.hdsArchiveDialog(c, p, sel)
 	a.hdmDialogs(c, p, sel)
 }
@@ -278,8 +280,9 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 		}
 		s.newWsBusy, s.newWsErr = true, ""
 		label, folder, agent := strings.TrimSpace(s.newWsName), strings.TrimSpace(s.newWsFolder), s.newWsAgent
+		dirs := hdsDirsWithTyped(s.newWsDirs, s.newWsDirIn)
 		go func() {
-			pane, err := st.NewWorkspace(a.ctx, label, folder, agent)
+			pane, err := st.NewWorkspace(a.ctx, label, folder, agent, dirs)
 			a.update(func() {
 				s.newWsBusy = false
 				if err != nil {
@@ -336,6 +339,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 				})
 				g4Text(c, i18n.T("herdr.newWorkspace.folderHint", "A folder on that computer. Leave it empty for the home folder."), 11, 15, 0, p.MutedForeground)
 			})
+			a.hdsNewWsDirs(c, p, sel)
 			if recent := hdsRecentFolders(st.State().Snapshot); len(recent) > 0 {
 				ui.Column(c).Gap(3.25).Children(func() {
 					g4Text(c, strings.ToUpper(i18n.T("herdr.newWorkspace.recent", "Recent")), 10.5, 14, 600, p.MutedForeground.Alpha(0.7)).LetterSpacing(1.05)

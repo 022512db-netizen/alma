@@ -103,9 +103,17 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 	if mcp == nil {
 		mcp = []any{}
 	}
+	session := jsjson.Obj("cwd", req.Cwd, "mcpServers", mcp)
+	if dirs := req.Config.AdditionalDirectories; len(dirs) > 0 {
+		list := make([]any, len(dirs))
+		for i, d := range dirs {
+			list[i] = d
+		}
+		session.Set("additionalDirectories", list)
+	}
 	return acp.Settings{
 		Command: req.Command, Args: req.Args, Env: req.Env,
-		Session:         jsjson.Obj("cwd", req.Cwd, "mcpServers", mcp),
+		Session:         session,
 		Initialize:      jsjson.Obj("clientCapabilities", ClientCapabilities()),
 		AuthMethodID:    req.Config.AuthMethodID,
 		ResumeSessionID: req.ResumeSessionID,

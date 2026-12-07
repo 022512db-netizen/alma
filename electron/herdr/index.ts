@@ -35,6 +35,7 @@ import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
+import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
 import { forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
@@ -120,6 +121,13 @@ const ALLOWED_METHODS = new Set([
     'workspace.move',
     'workspace.rename',
 ]);
+
+/** The id of the workspace workspace.create made, as Herdr Core and the old herdr answer it. */
+export function workspaceIdOf(result: unknown): string | null {
+    const r = result as { workspace?: { workspace_id?: unknown }; workspace_id?: unknown } | null;
+    const id = r?.workspace?.workspace_id ?? r?.workspace_id;
+    return typeof id === 'string' && id ? id : null;
+}
 
 export function phoneMayCall(method: string): boolean {
     return ALLOWED_METHODS.has(method) || /^[a-z_]+\.(list|get)$/.test(method);
@@ -511,6 +519,8 @@ export class HerdrService {
     private onboarding: Promise<boolean> | null = null;
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
+    /** The more folders each workspace spans (workspace-dirs.ts). */
+    readonly workspaceDirs: HerdrWorkspaceDirs;
     readonly pins: HerdrPins;
     /** Chats the user archived, kept to open again (archive.ts). */
     readonly archive: HerdrArchive;
@@ -662,6 +672,11 @@ export class HerdrService {
         this.checkpoints = new HerdrCheckpoints(path.join(options.dataDir, 'checkpoints'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
+        this.workspaceDirs = new HerdrWorkspaceDirs(path.join(options.dataDir, 'workspace-dirs.json'));
+        this.hub.setWorkspaceExtras(id => {
+            const dirs = this.workspaceDirs.get(id);
+            return dirs.length ? { extra_dirs: dirs } : undefined;
+        });
         this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
         this.archive = new HerdrArchive(path.join(options.dataDir, 'archived-tabs.json'));
         // Chats the old idle sweep archived come back, asleep (restoreAutoArchived).
@@ -905,6 +920,59 @@ export class HerdrService {
 
     /** call() without waking anything: what sleeping and waking use themselves. */
     private callDirect(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
+        const { backend, ...p } = (params ?? {}) as Record<string, unknown>;
+        // A workspace's more folders: asked for with the workspace, kept
+        // here, and handed to each agent started in it (workspace-dirs.ts).
+        if (method === 'workspace.create' && 'extra_dirs' in p) {
+            const { extra_dirs, ...rest } = p;
+            let dirs: string[];
+            try {
+                dirs = normalizeWorkspaceDirs(extra_dirs, typeof rest.cwd === 'string' ? rest.cwd : null);
+            } catch (err) {
+                return Promise.reject(new HerdrRpcError('invalid_params', err instanceof Error ? err.message : String(err)));
+            }
+            return this.callDirect(method, { ...rest, ...(backend === undefined ? {} : { backend }) }, timeoutMs).then(r => {
+                const id = workspaceIdOf(r);
+                if (id && dirs.length) {
+                    this.workspaceDirs.set(id, dirs);
+                    this.hub.redecorate();
+                }
+                return r;
+            });
+        }
+        if (method === 'agent.start' && this.workspaceDirs.any() && typeof p.pane_id === 'string' && typeof p.kind === 'string') {
+            const kind = p.kind;
+            const args = Array.isArray(p.args) ? p.args.map(String) : [];
+            return this.workspaceOfPane(p.pane_id).then(ws => {
+                const withDirs = withAddDirs(kind, args, this.workspaceDirs.get(ws));
+                const q = withDirs === args ? params : { ...(params as object), args: withDirs };
+                return this.toBackend(method, q, timeoutMs);
+            });
+        }
+        if (method === 'workspace.close' && typeof p.workspace_id === 'string' && this.workspaceDirs.get(p.workspace_id).length) {
+            const id = p.workspace_id;
+            return this.toBackend(method, params, timeoutMs).then(r => {
+                this.workspaceDirs.set(id, []);
+                return r;
+            });
+        }
+        return this.toBackend(method, params, timeoutMs);
+    }
+
+    /** The workspace a pane is in: from the snapshot, or herdr's answer for a pane too new for it. */
+    private async workspaceOfPane(paneId: string): Promise<string | null> {
+        const panes = (this.hub.currentSnapshot() as { panes?: { pane_id: string; workspace_id?: string }[] } | null)?.panes ?? [];
+        const known = panes.find(x => x.pane_id === paneId)?.workspace_id;
+        if (known) return known;
+        try {
+            const r = (await this.toBackend('pane.get', { pane_id: paneId }, 5_000)) as { pane?: { workspace_id?: unknown } } | null;
+            return typeof r?.pane?.workspace_id === 'string' ? r.pane.workspace_id : null;
+        } catch {
+            return null;
+        }
+    }
+
+    private toBackend(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
         const { backend, ...p } = (params ?? {}) as Record<string, unknown>;
         if (this.core) {
             const on = this.hub.backends();
@@ -3470,6 +3538,27 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (typeof tab === 'string' && tab) return res.json(svc.mutes.setTab(tab, muted));
         if (typeof workspace === 'string' && workspace) return res.json(svc.mutes.set(workspace, muted));
         res.status(400).json({ error: { code: 'bad_request', message: 'workspace or tab is required' } });
+    });
+
+    // The more folders a workspace spans, handed to every agent started in
+    // it (--add-dir); the snapshot's workspaces carry them as extra_dirs.
+    app.get('/api/herdr/workspace-dirs', (_req: Request, res: Response) => {
+        res.json({ workspaces: svc.workspaceDirs.all() });
+    });
+
+    app.put('/api/herdr/workspace-dirs', (req: Request, res: Response) => {
+        const { workspace, dirs } = req.body ?? {};
+        if (typeof workspace !== 'string' || !workspace) return res.status(400).json({ error: { code: 'bad_request', message: 'workspace is required' } });
+        const ws = listWorkspaces(svc.hub.currentSnapshot()).find(w => w.workspace_id === workspace);
+        let list: string[];
+        try {
+            list = normalizeWorkspaceDirs(dirs, ws?.folder ?? null);
+        } catch (err) {
+            return res.status(400).json({ error: { code: 'bad_request', message: err instanceof Error ? err.message : String(err) } });
+        }
+        list = svc.workspaceDirs.set(workspace, list);
+        svc.hub.redecorate();
+        res.json({ workspace, dirs: list });
     });
 
     // The chats pinned to the top of the agents list, shared by every

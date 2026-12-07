@@ -2209,6 +2209,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN icon TEXT');
         } catch {} // column already exists
+        // Migration: a project's additional folders (JSON array, projectFolders.ts)
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN additional_paths TEXT');
+        } catch {} // column already exists
         // Migration: per-mailbox new-mail notification (on unless turned off)
         try {
             this.sqlite.exec('ALTER TABLE email_accounts ADD COLUMN notify INTEGER NOT NULL DEFAULT 1');

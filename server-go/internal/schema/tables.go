@@ -1614,6 +1614,11 @@ func (m *migrator) createTables() {
 		m.must(`ALTER TABLE workspaces ADD COLUMN icon TEXT`)
 	})
 	// column already exists
+	// Migration: a project's additional folders (JSON array, projectFolders.ts)
+	m.try(func() {
+		m.must(`ALTER TABLE workspaces ADD COLUMN additional_paths TEXT`)
+	})
+	// column already exists
 	// Migration: per-mailbox new-mail notification (on unless turned off)
 	m.try(func() {
 		m.must(`ALTER TABLE email_accounts ADD COLUMN notify INTEGER NOT NULL DEFAULT 1`)

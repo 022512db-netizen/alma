@@ -717,6 +717,8 @@ Usage:
   alma project card set <id> ...       Confirmed card write (user only; refused from model shells)
   alma project config <id|current>     Show project run configuration (defaults & boundary)
   alma project config set <id> --json '{...}'  Set run configuration (user only)
+  alma project folders <id|current>    Show the project's folders (main + additional)
+  alma project folders add|remove <id|current> <dir>...  Add or remove additional folders (user only)
   alma project switch <id> [title]     Telegram/Discord: new thread in <id>, the chat moves to it; desktop/mobile: moves this conversation into <id> (renamed to [title])
   alma project assign <threadId> <id>  Move a thread into a project (no new thread created)
                                        Tip: in an uncategorized thread, run
@@ -3769,6 +3771,45 @@ Environment:
             }
             await api('PUT', `/api/workspaces/${id}/project-config`, cfg);
             console.log('✅ Project run configuration updated.');
+            return;
+        }
+
+        if (subcmd === 'folders') {
+            const action = ['add', 'remove', 'set'].includes(args[2]) ? args[2] : null;
+            if (!action) {
+                const ws = await api('GET', `/api/workspaces/${await resolveProjectId(args[2])}`);
+                let extra = [];
+                try {
+                    extra = JSON.parse(ws.additionalPaths || '[]');
+                } catch {}
+                console.log(`Main: ${ws.path}`);
+                for (const p of extra) console.log(`Also: ${p}`);
+                if (!extra.length) console.log('(no additional folders)');
+                return;
+            }
+            // The folders an agent may work in are the user's decision.
+            if (process.env.ALMA_TOOL_CALL_ID) {
+                console.error("Refused: a project's folders are set by the user, not from inside a conversation.");
+                process.exit(1);
+            }
+            const id = await resolveProjectId(args[3]);
+            const dirs = args.slice(4).map(d => (d.startsWith('~') || _path.isAbsolute(d) ? d : _path.resolve(d)));
+            if (!dirs.length && action !== 'set') {
+                console.error(`Usage: alma project folders ${action} <id|current> <dir>...`);
+                process.exit(1);
+            }
+            const ws = await api('GET', `/api/workspaces/${id}`);
+            let extra = [];
+            try {
+                extra = JSON.parse(ws.additionalPaths || '[]');
+            } catch {}
+            const next = action === 'set' ? dirs : action === 'add' ? [...extra, ...dirs] : extra.filter(p => !dirs.includes(p));
+            const updated = await api('PUT', `/api/workspaces/${id}/additional-paths`, { paths: next });
+            let now = [];
+            try {
+                now = JSON.parse(updated.additionalPaths || '[]');
+            } catch {}
+            console.log(`✅ ${updated.name}: ${[updated.path, ...now].join(', ')}`);
             return;
         }
 

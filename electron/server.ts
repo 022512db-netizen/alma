@@ -226,6 +226,7 @@ import {
     parseProjectCard,
     parseProjectConfig,
 } from './projectCard';
+import { additionalPathsForWorkspacePath, registerProjectFolderRoutes } from './projectFolders';
 import { consultDigestForDraft, emptyAnswerError, registerProjectCardConsultRoutes, resolveConsultModel } from './projectCardConsult';
 import { registerEmailGoBridge, registerEmailRoutes } from './channels/email-api';
 import { registerSupportRoutes } from './support/support-api';
@@ -9209,6 +9210,7 @@ export class APIServer {
 
         // References (双链) — alma:// objects: search/resolve/backlinks (driven by the picker and `alma ref` CLI)
         registerProjectCardRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
+        registerProjectFolderRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
         // `alma herdr --computer`: herdr on the user's other computers, reached through the desktop app.
         registerHerdrComputerRoutes(this.app, iabNativeHost);
         // herdr's coding agents on the phone (see electron/herdr).
@@ -13162,6 +13164,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             args: resolvedSpawn.args,
             cwd: workspacePath || process.cwd(),
             agent: { command: provider.acpCommand, args: provider.acpArgs || [] },
+            additionalDirectories: workspacePath ? additionalPathsForWorkspacePath(workspacePath) : undefined,
             mcpServers,
             // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
             authMethodId: codexAcpAuthMethodId(authMethodId, resolvedSpawn.command, resolvedSpawn.args),
@@ -36901,6 +36904,8 @@ ${memoryList}`;
             // generic route must not become a side door for agents.
             delete updates.projectCard;
             delete updates.projectConfig;
+            // Additional folders are checked (PUT /api/workspaces/:id/additional-paths).
+            delete updates.additionalPaths;
             if ('name' in updates) {
                 const name = typeof updates.name === 'string' ? updates.name.trim() : '';
                 if (!name) return res.status(400).json({ error: 'Project name cannot be empty' });

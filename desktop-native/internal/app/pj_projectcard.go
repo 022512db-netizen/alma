@@ -31,7 +31,8 @@ type pjCardState struct {
 	newRes        string
 	resQuery      string
 	resWasFocused bool
-	szRes         szPjResume // the ReferencePicker (sz_pj_resume.go)
+	szRes         szPjResume     // the ReferencePicker (sz_pj_resume.go)
+	folders       pjFoldersState // pj_folders.go
 
 	consultOpen bool
 	consult     pjConsultState
@@ -580,6 +581,7 @@ func (a *App) pjCardBody(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 		})
 		a.pjResumeSection(c, p, ws)
 		a.pjStarredSection(c, p, ws)
+		a.pjFoldersSection(c, p, ws)
 		a.pjRunConfig(c, p)
 	})
 }

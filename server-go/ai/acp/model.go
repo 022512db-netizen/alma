@@ -537,6 +537,18 @@ func (m *Model) sessionParams(mcpServers []any) *jsjson.Object {
 	return p
 }
 
+// withAdditionalDirectories carries the session config's
+// additionalDirectories (a project's additional folders) onto a load or
+// resume, which name the session's folders again as session/new does.
+func (m *Model) withAdditionalDirectories(p *jsjson.Object) *jsjson.Object {
+	if m.settings.Session != nil {
+		if v, ok := m.settings.Session.Get("additionalDirectories"); ok && v != nil {
+			p.Set("additionalDirectories", v)
+		}
+	}
+	return p
+}
+
 // startSession is startSession(acpTools).
 func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 	m.mu.Lock()
@@ -600,7 +612,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		return nil
 	}
 	if id := m.settings.ExistingSessionID; id != "" {
-		if _, err := conn.LoadSession(ctx, jsjson.Obj("sessionId", id, "cwd", m.sessionCwd(false), "mcpServers", mcpServers)); err != nil {
+		if _, err := conn.LoadSession(ctx, m.withAdditionalDirectories(jsjson.Obj("sessionId", id, "cwd", m.sessionCwd(false), "mcpServers", mcpServers))); err != nil {
 			return err
 		}
 		m.mu.Lock()
@@ -655,7 +667,7 @@ func (m *Model) resumeSession(ctx context.Context, conn *ClientSideConnection, i
 	m.mu.Lock()
 	canLoad, canResume := m.canLoad, m.canResume
 	m.mu.Unlock()
-	params := jsjson.Obj("sessionId", id, "cwd", m.sessionCwd(false), "mcpServers", mcpServers)
+	params := m.withAdditionalDirectories(jsjson.Obj("sessionId", id, "cwd", m.sessionCwd(false), "mcpServers", mcpServers))
 	var resp *jsjson.Object
 	var err error
 	switch {
