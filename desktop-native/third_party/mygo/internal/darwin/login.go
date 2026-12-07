@@ -75,6 +75,11 @@ func (a appController) SetOpenAtLogin(open bool, appID, name, arg string) error 
 	return err
 }
 
+// LoginOffMain marks SetOpenAtLogin and OpenAtLogin as safe on any
+// thread (mygo's loginOffMain): SMAppService is an XPC client, and the
+// daemon behind it can hang.
+func (appController) LoginOffMain() {}
+
 func (a appController) OpenAtLogin(appID, name, arg string) bool {
 	ok := false
 	withPool(func() {

@@ -37,6 +37,9 @@ func takeLoginArg(args []string) ([]string, bool) {
 // Windows a Run entry of the user, which Task Manager can disable.
 func (a *Application) SetOpenAtLogin(open bool) error {
 	id, name := appID(), a.Name()
+	if _, ok := backend().App().(loginOffMain); ok {
+		return backend().App().SetOpenAtLogin(open, id, name, loginArg)
+	}
 	return onMainValue(func() error { return backend().App().SetOpenAtLogin(open, id, name, loginArg) })
 }
 
@@ -45,7 +48,19 @@ func (a *Application) SetOpenAtLogin(open bool) error {
 // longer exists.
 func (a *Application) OpenAtLogin() bool {
 	id, name := appID(), a.Name()
+	if _, ok := backend().App().(loginOffMain); ok {
+		return backend().App().OpenAtLogin(id, name, loginArg)
+	}
 	return onMainValue(func() bool { return backend().App().OpenAtLogin(id, name, loginArg) })
+}
+
+// loginOffMain is a backend whose login item is read and set on the
+// caller's thread. macOS's SMAppService asks a system daemon
+// (backgroundtaskmanagementd), which can stop answering: on the main
+// thread that froze the whole app on every launch, as Alma reads the
+// login item as it starts (Discord: D2).
+type loginOffMain interface {
+	LoginOffMain()
 }
 
 // loginRefresher is a backend that keeps the login entry pointing at the

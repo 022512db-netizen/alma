@@ -152,13 +152,42 @@ func menusSetTrayVisible(v bool) {
 	a.menusTray(v)
 }
 
-// menusSetAutoStart is set-auto-start (openAtLogin, not hidden).
+// menusSetAutoStart is set-auto-start (openAtLogin, not hidden). It runs
+// off the UI thread, the last value asked for winning: on macOS the login
+// item is a system daemon's, which can hang (Discord: D2).
 func menusSetAutoStart(v bool) {
 	if !mygo.App.IsReady() {
 		return
 	}
-	_ = mygo.App.SetOpenAtLogin(v)
+	menusAutoStartMu.Lock()
+	menusAutoStartWant = &v
+	busy := menusAutoStartBusy
+	menusAutoStartBusy = true
+	menusAutoStartMu.Unlock()
+	if busy {
+		return
+	}
+	go func() {
+		for {
+			menusAutoStartMu.Lock()
+			want := menusAutoStartWant
+			menusAutoStartWant = nil
+			if want == nil {
+				menusAutoStartBusy = false
+				menusAutoStartMu.Unlock()
+				return
+			}
+			menusAutoStartMu.Unlock()
+			_ = mygo.App.SetOpenAtLogin(*want)
+		}
+	}()
 }
+
+var (
+	menusAutoStartMu   sync.Mutex
+	menusAutoStartWant *bool
+	menusAutoStartBusy bool
+)
 
 // menusSetAppIcon is set-app-icon: alt1 is the alternate portrait. The
 // window and Dock icons change; the tray keeps Alma's logo.
