@@ -318,6 +318,19 @@ func MergeSlashCommands(builtins, own []SlashCommand) []SlashCommand {
 
 var reSlashQuery = regexp.MustCompile(`^/([\w:.-]*)$`)
 
+var reMentionQuery = regexp.MustCompile(`(^|\s)\$([\w:.-]*)$`)
+
+// MentionQuery is the "$name" being typed at the end of text, as codex's
+// composer lists its skills on "$": the query, and where its "$" starts (in
+// bytes). ok is false when the text doesn't end in one.
+func MentionQuery(text string) (query string, at int, ok bool) {
+	m := reMentionQuery.FindStringSubmatchIndex(text)
+	if m == nil {
+		return "", 0, false
+	}
+	return text[m[4]:m[5]], m[4] - 1, true
+}
+
 // SlashQuery is slashQuery; ok is false when text isn't just a command name.
 func SlashQuery(text string) (string, bool) {
 	m := reSlashQuery.FindStringSubmatch(text)

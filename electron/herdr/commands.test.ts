@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { describeCommand, listAgentCommands, wslCommandRoots } from './commands';
+import { describeCommand, listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-commands-')));
 const home = path.join(base, 'home');
@@ -54,6 +54,21 @@ describe('listAgentCommands', () => {
 
     it("lists Codex's saved prompts under prompts:", () => {
         expect(listAgentCommands('codex', { home, cwd: project }).map(c => c.name)).toEqual(['prompts:plan']);
+    });
+
+    it("lists Codex's skills for the $ list, the project's first, and keeps them out of the / list", () => {
+        const codexHome = path.join(base, 'codex-home');
+        const repo = path.join(base, 'codex-repo');
+        write(path.join(codexHome, 'skills', 'review', 'SKILL.md'), '---\nname: review\ndescription: User review\n---\n');
+        write(path.join(codexHome, 'skills', '.system', 'skill-creator', 'SKILL.md'), '---\nname: skill-creator\ndescription: Make a skill\n---\n');
+        write(path.join(repo, '.agents', 'skills', 'review', 'SKILL.md'), '---\nname: review\ndescription: Project review\n---\n');
+        write(path.join(repo, '.codex', 'skills', 'lint-it', 'SKILL.md'), '---\nname: lint-it\ndescription: Lint\n---\n');
+        fs.mkdirSync(path.join(repo, '.git', 'x'), { recursive: true });
+        fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+        const list = listCodexSkills({ home, cwd: path.join(repo, 'src'), codexHome });
+        expect(list.map(c => c.name)).toEqual(['lint-it', 'review', 'shared', 'skill-creator']);
+        expect(list.find(c => c.name === 'review')).toEqual({ name: 'review', description: 'Project review', source: 'skill' });
+        expect(listAgentCommands('codex', { home, cwd: repo, codexHome }).map(c => c.name)).toEqual([]);
     });
 
     it("lists pi's prompts and skills as it names them", () => {

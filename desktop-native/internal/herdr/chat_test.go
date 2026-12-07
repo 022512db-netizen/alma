@@ -124,4 +124,12 @@ func TestModels(t *testing.T) {
 	eq([]any{q, ok}, []any{"skill:br", true})
 	_, ok = SlashQuery("/Users/me/shot.png")
 	eq(ok, false)
+	mq, at, ok := MentionQuery("use $rev")
+	eq([]any{mq, at, ok}, []any{"rev", 4, true})
+	mq, at, ok = MentionQuery("$")
+	eq([]any{mq, at, ok}, []any{"", 0, true})
+	_, _, ok = MentionQuery("costs $5 now")
+	eq(ok, false)
+	_, _, ok = MentionQuery("echo a$b")
+	eq(ok, false)
 }

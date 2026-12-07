@@ -486,6 +486,9 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if !ok {
 		return httpx.ErrDefer
 	}
+	if _, ok := q["kind"]; ok {
+		return httpx.ErrDefer // kind=mentions, codex's "$" skills: Node's listCodexSkills
+	}
 	agent := q["agent"]
 	if agent != "claude" && agent != "codex" && agent != "pi" && agent != "omp" {
 		// Node answers this without the hub, but only once the routes are

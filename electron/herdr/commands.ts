@@ -191,6 +191,41 @@ export interface CommandRoots {
 }
 
 /**
+ * Codex's skills, for the composer's "$" list: codex takes `$name` anywhere
+ * in a message as the skill to use, and its own TUI lists them when "$" is
+ * typed (Discord: xsw). Where codex looks, the project's first: .codex and
+ * .agents skills from the pane's folder up to the repository's top, then
+ * CODEX_HOME's, the user's .agents, codex's bundled .system ones and the
+ * machine's.
+ */
+export function listCodexSkills(roots: CommandRoots): AgentCommand[] {
+    const found: AgentCommand[] = [];
+    const seen = new Set<string>();
+    const add = (dir: string) => {
+        for (const item of skills(dir)) {
+            if (found.length >= MAX_ENTRIES) return;
+            const d = describeCommand(head(item.file));
+            const name = d.name && /^[\w:.-]+$/.test(d.name) ? d.name : item.name;
+            if (seen.has(name)) continue;
+            seen.add(name);
+            found.push({ name, description: d.description, source: 'skill' });
+        }
+    };
+    if (roots.cwd) {
+        for (const dir of ancestorsToRepoTop(roots.cwd)) {
+            add(path.join(dir, '.codex', 'skills'));
+            add(path.join(dir, '.agents', 'skills'));
+        }
+    }
+    const home = roots.codexHome || path.join(roots.home, '.codex');
+    add(path.join(home, 'skills'));
+    add(path.join(roots.home, '.agents', 'skills'));
+    add(path.join(home, 'skills', '.system'));
+    if (process.platform !== 'win32') add('/etc/codex/skills');
+    return found;
+}
+
+/**
  * The agent's own commands and skills found on this computer. The project's
  * come first and win over the user's of the same name, as in the agents.
  */

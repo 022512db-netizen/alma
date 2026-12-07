@@ -253,6 +253,16 @@ func (b *ChatBackend) Commands(ctx context.Context, paneID, agent string) []Slas
 	return ParseSlashCommands(chatJmap(r.JSON)["commands"])
 }
 
+// Mentions is GET /api/herdr/commands?kind=mentions: what "$" lists in the
+// agent's composer, codex's skills (Discord: xsw). nil for other agents.
+func (b *ChatBackend) Mentions(ctx context.Context, paneID, agent string) []SlashCommand {
+	r, err := b.Get(ctx, "/api/herdr/commands?kind=mentions&pane="+chatEncodeURI(paneID)+"&agent="+chatEncodeURI(agent))
+	if err != nil || !r.OK {
+		return nil
+	}
+	return ParseSlashCommands(chatJmap(r.JSON)["commands"])
+}
+
 // SubagentResult is what GET /api/herdr/subagent says.
 type SubagentResult struct {
 	// Phase: ready | missing | outdated | failed.

@@ -35,7 +35,7 @@ import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './op
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
-import { listAgentCommands, wslCommandRoots } from './commands';
+import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
 import { installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
@@ -3837,15 +3837,15 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const cwd = svc.cwdOf(String(req.query.pane ?? ''));
         // An agent inside WSL keeps its commands in the distro's home.
         const wsl = process.platform === 'win32' ? wslCommandRoots(cwd, wslFolderHere, wslHomeOf) : null;
-        const commands = listAgentCommands(
-            agent,
-            wsl ?? {
-                home: os.homedir(),
-                cwd,
-                claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
-                codexHome: process.env.CODEX_HOME,
-            }
-        );
+        const roots = wsl ?? {
+            home: os.homedir(),
+            cwd,
+            claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
+            codexHome: process.env.CODEX_HOME,
+        };
+        // kind=mentions: the "$" list, codex's skills (Discord: xsw).
+        if (req.query.kind === 'mentions') return res.json({ commands: agent === 'codex' ? listCodexSkills(roots) : [] });
+        const commands = listAgentCommands(agent, roots);
         res.json({ commands });
     });
 

@@ -52,15 +52,19 @@ type hdcDraft struct {
 
 	// The "/" list: the agent's own commands (asked for once per agent),
 	// the row picked, and the text Esc closed it at.
-	own      []herdr.SlashCommand
-	ownFor   string
-	ownAt    time.Time // when ownFor's list was asked for (SWR's 60s dedupe)
-	sel      int
-	hov      int
-	scroll   bool
-	closed   bool
-	closedAt string
-	pop      cmpHover
+	own    []herdr.SlashCommand
+	ownFor string
+	ownAt  time.Time // when ownFor's list was asked for (SWR's 60s dedupe)
+	// The "$" list: codex's skills, asked for as own is.
+	mentions    []herdr.SlashCommand
+	mentionsFor string
+	mentionsAt  time.Time
+	sel         int
+	hov         int
+	scroll      bool
+	closed      bool
+	closedAt    string
+	pop         cmpHover
 
 	caret int // set the caret here next frame; -1: leave it
 	focus bool
@@ -423,6 +427,30 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if asked {
 		matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(builtins, d.own), query)
 	}
+	// The "$" list: codex's skills, while a "$name" is typed at the end, as
+	// codex's own composer lists them (Discord: xsw).
+	mQuery, mAt, mAsked := "", 0, false
+	if !asked && agent == "codex" && len(d.atts) == 0 {
+		mQuery, mAt, mAsked = herdr.MentionQuery(d.text)
+	}
+	if mAsked && (d.mentionsFor != agent || time.Since(d.mentionsAt) >= time.Minute) {
+		d.mentionsFor, d.mentionsAt = agent, time.Now()
+		b, paneID := sel.Backend, pane.ID
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			list := b.Mentions(ctx, paneID, agent)
+			cancel()
+			a.update(func() {
+				if d.mentionsFor == agent {
+					d.mentions = list
+				}
+			})
+		}()
+	}
+	sigil := "/"
+	if mAsked {
+		sigil, matches = "$", herdr.MatchSlashCommands(d.mentions, mQuery)
+	}
 	if d.closed && d.closedAt != d.text {
 		d.closed = false
 	}
@@ -431,7 +459,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		d.sel = 0
 	}
 	pick := func(cmd herdr.SlashCommand) {
-		d.text = "/" + cmd.Name + " "
+		if mAsked {
+			d.text = d.text[:mAt] + "$" + cmd.Name + " "
+		} else {
+			d.text = "/" + cmd.Name + " "
+		}
 		d.caret, d.focus = utf8.RuneCountInString(d.text), true
 	}
 
@@ -497,7 +529,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				a.cvSnowAccumulation(c, p, "hdc-composer", cvSnowPilingRounded, cardR, 1, true)
 			})
 			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
-			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, pick)
+			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, sigil, pick)
 			if d.cite != nil {
 				d.citeShown = d.cite
 			}
@@ -788,8 +820,10 @@ func (a *App) hdcAnnotateAtt(ps *hdcPaneSt, x *hdcAtt) {
 }
 
 // hdcSlashPicker is the PromptsPicker of the agent's commands, over the box.
+// sigil is what the names are typed after: "/" for commands, "$" for
+// codex's skills.
 func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, anchor ui.Element, matches []herdr.SlashCommand, open bool,
-	pick func(herdr.SlashCommand)) {
+	sigil string, pick func(herdr.SlashCommand)) {
 	if !open && !d.pop.open && !d.pop.pres.leaving {
 		d.pop.pres.shown(false)
 		return
@@ -802,11 +836,15 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 	a.cmpCard(c, p, anchor, &d.pop, 320, 8, func(panel ui.Element) {
 		panel.KeepFocus()
 		ui.Column(c).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Children(func() {
-			ui.Text(c, i18n.T("chat.commands", "Commands")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Padding(4.875, 6.5)
+			title := i18n.T("chat.commands", "Commands")
+			if sigil == "$" {
+				title = i18n.T("chat.skills.title", "Skills")
+			}
+			ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Padding(4.875, 6.5)
 			ui.Scroll(c).MaxHeight(240).Padding(3.25).Children(func() {
 				hov := -1
 				for i, cmd := range matches {
-					it := cmpSlashItem{kind: cmpSlashACP, id: cmd.Name, name: cmd.Name, label: "/" + cmd.Name,
+					it := cmpSlashItem{kind: cmpSlashACP, id: cmd.Name, name: cmd.Name, label: sigil + cmd.Name,
 						desc: strings.Join(strings.Fields(cmd.Description), " "), hint: strings.TrimSuffix(strings.TrimPrefix(cmd.Hint, "<"), ">")}
 					row := ui.ButtonBase(c.Key("c-"+cmd.Name)).Gap(6.5).Padding(4.875, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(it.label)
 					if row.Hovered() {
