@@ -170,6 +170,10 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	})
 	if row.Clicked() {
 		a.ux21OpenRow(id)
+		// The group lists chats of every workspace: the footer's workspace
+		// follows to the one the chat is in, and the tree below opens on
+		// its row (nt_follow.go; Discord: Sloan, 点击进行中的会话下方的工作区不会跳过去).
+		a.ntFollowThread(id)
 	}
 	if row.RightClicked() {
 		b := row.Bounds()

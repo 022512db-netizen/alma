@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -212,5 +213,49 @@ func TestSbStatusShots(t *testing.T) {
 			png.Encode(f, tt.Image())
 			f.Close()
 		}
+	}
+}
+
+// A running chat of another workspace, opened from the group, moves the
+// footer's workspace to the one it is in, so the tree below shows it
+// (Discord: Sloan, 点击进行中的会话下方的工作区不会跳过去).
+func TestSbStatusClickFollowsWorkspace(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+	a, tt := sbStatusApp(t)
+	wa := a.ux72Create("Web")
+	a.ux72Move("p1", wa)
+	wb := a.ux72Create("Server")
+	a.ux72Move("p2", wb)
+	a.ux72Select(wa)
+	a.generating = map[string]bool{"c5": true}
+	a.sbTouch()
+	sbStatusFrames(tt)
+	if _, ok := tt.Find("Chat 6"); ok {
+		t.Fatalf("workspace Web lists Server's chats; texts: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("Chat 5"); !ok {
+		t.Fatalf("no Chat 5 in the Running group; texts: %q", tt.Texts())
+	}
+	if err := tt.Click("Chat 5"); err != nil {
+		t.Fatal(err)
+	}
+	sbStatusFrames(tt)
+	if a.current != "c5" {
+		t.Fatalf("current %q, want c5", a.current)
+	}
+	if ux72Active != wb {
+		t.Fatalf("workspace %q after the click, want Server (%q)", ux72Active, wb)
+	}
+	if _, ok := tt.Find("Chat 6"); !ok {
+		t.Fatalf("the tree did not move to Server's chats; texts: %q", tt.Texts())
 	}
 }
