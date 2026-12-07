@@ -668,10 +668,25 @@ async function main() {
     const args = process.argv.slice(2);
     const cmd = args[0];
 
+    // alma --version: the running Alma's version (Discord: lantian_x).
+    if (cmd === '--version' || cmd === '-V' || cmd === 'version') {
+        try {
+            const res = await fetch(`${BASE_URL}/api/update/status`);
+            const data = await res.json();
+            if (!data?.version) throw new Error('no version in the answer');
+            console.log(`alma ${data.version}`);
+        } catch (err) {
+            console.error(`alma: cannot read the version, Alma is not reachable at ${BASE_URL} (${err?.message || err})`);
+            process.exit(1);
+        }
+        return;
+    }
+
     const MAIN_HELP = `Alma CLI — manage your Alma app
 
 Usage:
   alma status                          Check if Alma is running
+  alma --version                       Print the running Alma's version
   alma health                          Detailed health check
 
   alma config get [path]               Read settings (e.g., "tts.auto")
