@@ -400,10 +400,7 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 				_, winH := c.Size()
 				ui.Scroll(c.Key("hds-space-menu")).FillWidth().MaxHeight(winH * 0.6).Role(ui.RoleMenu).Children(func() {
 					ui.Column(c).FillWidth().Children(func() {
-						spaces := []*herdr.Workspace{nil} // All first
-						for i := range snap.Workspaces {
-							spaces = append(spaces, &snap.Workspaces[i])
-						}
+						spaces := hdsWsSpaces(snap, s.spaceSort) // All first
 						for _, ws := range spaces {
 							id, name := "", all
 							if ws != nil {
@@ -745,6 +742,8 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 		if len(sel.State.Snapshot.Workspaces) > 1 {
 			hdsPopSep(c, p)
 			a.hdsWsStyleItems(c, p)
+			hdsPopSep(c, p)
+			a.hdsSpaceSortItems(c, p)
 			hdsPopSep(c, p)
 		}
 		if hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.sidebar.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.moreMenu {
@@ -1156,7 +1155,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown []herdr.Conversation, activeTab string, first bool, now int64) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	spaces := snap.Workspaces
+	spaces := hdsSortSpaces(snap, s.spaceSort)
 	if project != nil {
 		spaces = []herdr.Workspace{*project}
 	}
@@ -1230,8 +1229,8 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 	}
 	bar.Children(func() {
 		a.hdsChip(c, p, sel, nil, selected == "", false, false)
-		for i := range snap.Workspaces {
-			ws := snap.Workspaces[i]
+		for _, ws := range hdsSortSpaces(snap, a.hds.spaceSort) {
+			ws := ws
 			a.hdsChip(c, p, sel, &ws, selected == ws.ID, waiting[ws.ID], sel.State.Muted != nil && sel.State.Muted[ws.ID])
 		}
 	})

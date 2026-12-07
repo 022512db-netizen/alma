@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -113,44 +114,141 @@ func (a *App) hdsSetWsStyle(v string) {
 func (a *App) hdsWsStyleItems(c *ui.Context, p *theme.Palette) {
 	s := &a.hds
 	hdsSection(c, p, i18n.T("herdr.sidebar.wsStyle", "Workspace style"), 3.25)
+	cur := s.wsStyle
+	if !hdsWsStyleOK(cur) {
+		cur = hdsWsChips
+	}
 	for _, o := range []struct{ v, label string }{
 		{hdsWsChips, i18n.T("herdr.sidebar.wsStyleChips", "Chips")},
 		{hdsWsCards, i18n.T("herdr.sidebar.wsStyleCards", "Cards")},
 		{hdsWsDeck, i18n.T("herdr.sidebar.wsStyleDeck", "Deck")},
 	} {
-		cur := s.wsStyle
-		if !hdsWsStyleOK(cur) {
-			cur = hdsWsChips
-		}
-		var icon *ui.SVG
-		if cur == o.v {
-			icon = hdsICheck
-		}
-		b := ui.ButtonBase(c.Key("wsstyle-"+o.v)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(o.label)
-		if b.Hovered() {
-			b.Background(p.Muted)
-		}
-		// The tick sits where the other items' icons do, so the words line up.
-		b.Children(func() {
-			ui.Box(c).Size(13, 13).Shrink(0).Children(func() {
-				if icon != nil {
-					ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground.Alpha(0.75))
-				}
-			})
-			ui.Text(c, o.label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-		})
-		if b.Clicked() && s.moreMenu {
+		if hdsPopTick(c, p, "wsstyle-"+o.v, o.label, cur == o.v).Clicked() && s.moreMenu {
 			s.moreMenu = false
 			a.hdsSetWsStyle(o.v)
 		}
 	}
 }
 
-// hdsWsSpaces is All, then every space, in the chips' order.
-func hdsWsSpaces(snap herdr.Snapshot) []*herdr.Workspace {
+// The spaces' order, as iOS's Sort Spaces (agents.sortSpaces): as on the
+// computer, what needs you first, or by name (Discord: -。-).
+const (
+	hdsSortHerdr  = ""
+	hdsSortStatus = "status"
+	hdsSortName   = "name"
+
+	hdsSpaceSortPref = "alma.herdr.sortSpaces"
+)
+
+// hdsSpaceSortItems are the More menu's three orders, the chosen one ticked.
+func (a *App) hdsSpaceSortItems(c *ui.Context, p *theme.Palette) {
+	s := &a.hds
+	hdsSection(c, p, i18n.T("herdr.sidebar.sortSpaces", "Sort workspaces"), 3.25)
+	for _, o := range []struct{ v, label string }{
+		{hdsSortHerdr, i18n.T("herdr.sidebar.sortHerdr", "As on computer")},
+		{hdsSortStatus, i18n.T("herdr.sidebar.sortStatus", "Needs you first")},
+		{hdsSortName, i18n.T("herdr.sidebar.sortName", "Name")},
+	} {
+		if hdsPopTick(c, p, "spacesort-"+o.v, o.label, s.spaceSort == o.v).Clicked() && s.moreMenu {
+			s.moreMenu = false
+			s.spaceSort = o.v
+			artPrefSet(hdsSpaceSortPref, o.v)
+		}
+	}
+}
+
+// hdsPopTick is a menu item that is one of a choice: a tick where the
+// other items' icons sit, so the words line up.
+func hdsPopTick(c *ui.Context, p *theme.Palette, key, label string, on bool) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label).
+		Role(ui.RoleMenuItemRadio).Checked(on)
+	if b.Hovered() {
+		b.Background(p.Muted)
+	}
+	b.Children(func() {
+		ui.Box(c).Size(13, 13).Shrink(0).Children(func() {
+			if on {
+				ui.Icon(c, hdsICheck).Size(13, 13).TextColor(p.Foreground.Alpha(0.75))
+			}
+		})
+		ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+	})
+	return b
+}
+
+// hdsSortSpaces is the spaces in the chosen order; ties keep herdr's.
+// A space's status is its most pressing agent's, as on iOS.
+func hdsSortSpaces(snap herdr.Snapshot, by string) []herdr.Workspace {
+	out := append([]herdr.Workspace(nil), snap.Workspaces...)
+	switch by {
+	case hdsSortStatus:
+		most := map[string]herdr.AgentStatus{}
+		for _, pn := range snap.Panes {
+			if pn.Agent == "" {
+				continue
+			}
+			w := snap.SpaceOf(pn.WorkspaceID)
+			if w == nil {
+				continue
+			}
+			if cur, ok := most[w.ID]; !ok || herdr.CompareStatus(pn.AgentStatus, cur) < 0 {
+				most[w.ID] = pn.AgentStatus
+			}
+		}
+		of := func(id string) herdr.AgentStatus {
+			if st, ok := most[id]; ok {
+				return st
+			}
+			return herdr.StatusUnknown
+		}
+		sort.SliceStable(out, func(i, j int) bool { return herdr.CompareStatus(of(out[i].ID), of(out[j].ID)) < 0 })
+	case hdsSortName:
+		sort.SliceStable(out, func(i, j int) bool { return hdsNameLess(out[i].Label, out[j].Label) })
+	}
+	return out
+}
+
+// hdsNameLess orders names as Finder does: case aside, digit runs by value.
+func hdsNameLess(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	for a != "" && b != "" {
+		ra, na := utf8.DecodeRuneInString(a)
+		rb, nb := utf8.DecodeRuneInString(b)
+		if unicode.IsDigit(ra) && unicode.IsDigit(rb) {
+			da, db := hdsDigits(a), hdsDigits(b)
+			ta, tb := strings.TrimLeft(da, "0"), strings.TrimLeft(db, "0")
+			if len(ta) != len(tb) {
+				return len(ta) < len(tb)
+			}
+			if ta != tb {
+				return ta < tb
+			}
+			a, b = a[len(da):], b[len(db):]
+			continue
+		}
+		if ra != rb {
+			return ra < rb
+		}
+		a, b = a[na:], b[nb:]
+	}
+	return a == "" && b != ""
+}
+
+func hdsDigits(s string) string {
+	for i, r := range s {
+		if !unicode.IsDigit(r) {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// hdsWsSpaces is All, then every space, in the chosen order.
+func hdsWsSpaces(snap herdr.Snapshot, by string) []*herdr.Workspace {
 	out := []*herdr.Workspace{nil}
-	for i := range snap.Workspaces {
-		out = append(out, &snap.Workspaces[i])
+	spaces := hdsSortSpaces(snap, by)
+	for i := range spaces {
+		out = append(out, &spaces[i])
 	}
 	return out
 }
@@ -212,7 +310,7 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 	s := &a.hds
 	snap := sel.State.Snapshot
 	stats := hdsWsStats(snap)
-	spaces := hdsWsSpaces(snap)
+	spaces := hdsWsSpaces(snap, s.spaceSort)
 	shown := spaces
 	more := 0
 	if !s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
@@ -343,7 +441,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 	s := &a.hds
 	snap := sel.State.Snapshot
 	stats := hdsWsStats(snap)
-	spaces := hdsWsSpaces(snap)
+	spaces := hdsWsSpaces(snap, s.spaceSort)
 	at := 0
 	for i, w := range spaces {
 		if hdsWsID(w) == selected {

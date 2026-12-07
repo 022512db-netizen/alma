@@ -47,6 +47,7 @@ func (a *App) hdsPrefs() {
 	if !hdsWsStyleOK(s.wsStyle) {
 		s.wsStyle = hdsWsChips
 	}
+	artPrefGet(hdsSpaceSortPref, &s.spaceSort)
 	s.pinnedFolded = flag("alma.herdr.pinnedFolded")
 	s.yesterdayFolded = flag("alma.herdr.yesterdayFolded")
 	s.weekFolded = flag("alma.herdr.weekFolded")

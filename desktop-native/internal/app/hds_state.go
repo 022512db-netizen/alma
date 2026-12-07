@@ -131,8 +131,11 @@ type hdsState struct {
 	byWorkspace bool
 	// wsStyle is how the workspace filter looks (hds_wsstyle.go): chips,
 	// cards or deck; wsCardsOpen shows every card; deckDX is a swipe so far.
-	wsStyle                      string
-	wsCardsOpen                  bool
+	wsStyle     string
+	wsCardsOpen bool
+	// spaceSort orders the spaces (hdsSortSpaces): "" as on the computer,
+	// "status" what needs you first, "name".
+	spaceSort                    string
 	deckDX                       float32
 	workingFolded, settledFolded bool
 	pinTab, pinSec               string

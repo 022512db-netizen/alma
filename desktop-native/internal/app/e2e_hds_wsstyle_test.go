@@ -120,6 +120,51 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 
 	// And back to the chips.
 	pick("Chips", hdsWsChips)
+
+	// Sort workspaces: what waits on you first, then back to the
+	// computer's order (Discord: -。-).
+	before := func(x, y string) bool {
+		t.Helper()
+		rx, ry := e.find(t, x), e.find(t, y)
+		return rx.Y < ry.Y-1 || (rx.Y <= ry.Y+1 && rx.X < ry.X)
+	}
+	if !before("herdr", "magpie") {
+		t.Fatal("the chips aren't in the computer's order")
+	}
+	sortBy := func(label, want string) {
+		t.Helper()
+		if err := tt.Click("More"); err != nil {
+			t.Fatal(err)
+		}
+		e.idle(400 * time.Millisecond)
+		if !tt.HasText("Sort workspaces") {
+			t.Fatalf("no sort section in More: %q", tt.Texts())
+		}
+		shot(t, tt, "hds-ws-sortmenu-"+want+"-"+scheme)
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		e.idle(600 * time.Millisecond)
+		if a.hds.spaceSort != want {
+			t.Fatalf("sort %q, want %q", a.hds.spaceSort, want)
+		}
+		var saved string
+		artPrefGet(hdsSpaceSortPref, &saved)
+		if saved != want {
+			t.Fatalf("saved %q, want %q", saved, want)
+		}
+	}
+	sortBy("Needs you first", hdsSortStatus)
+	if !before("magpie", "herdr") || !before("website", "mygo") {
+		t.Fatalf("magpie waits on you but isn't first: %q", tt.Texts())
+	}
+	tt.Move(640, 5)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "hds-ws-chips-sorted-"+scheme)
+	sortBy("As on computer", hdsSortHerdr)
+	if !before("herdr", "magpie") {
+		t.Fatal("the computer's order didn't come back")
+	}
 }
 
 func TestE2EHdsWsStyleLight(t *testing.T) { testE2EHdsWsStyle(t, false) }
