@@ -287,22 +287,31 @@ func (c *slwCapture) run(stopped func(error)) {
 		w, h := herdr.SlFit(float64(mon.Right-mon.Left), float64(mon.Bottom-mon.Top), maxW, maxH)
 		alive := false
 		desk := slwCheckDesktop()
+		var px []byte
+		ok := false
 		if desk != nil {
 			alive = errors.Is(desk, errSlwLocked)
-		} else if err = g.ensure(w, h); err == nil {
-			if px, ok := g.grab(mon, !hide); ok {
-				alive = true
-				changed := forced || len(prev) != len(px) || !slwSame(prev, px)
-				c.mu.Lock()
-				c.w, c.h = w, h
-				c.mu.Unlock()
-				if changed {
-					prev = append(prev[:0], px...)
-					f := c.frame(w, h)
-					slwToRGBA(f.Img.Pix, px)
-					c.video(f)
-					f.Release()
+			// The lock screen and UAC prompts, through the service.
+			if slwSecureUp() {
+				if px, err = slwSecureGrab(mon, w, h, !hide); err == nil {
+					desk, ok = nil, true
 				}
+			}
+		} else if err = g.ensure(w, h); err == nil {
+			px, ok = g.grab(mon, !hide)
+		}
+		if ok {
+			alive = true
+			changed := forced || len(prev) != len(px) || !slwSame(prev, px)
+			c.mu.Lock()
+			c.w, c.h = w, h
+			c.mu.Unlock()
+			if changed {
+				prev = append(prev[:0], px...)
+				f := c.frame(w, h)
+				slwToRGBA(f.Img.Pix, px)
+				c.video(f)
+				f.Release()
 			}
 		}
 		if !tried {

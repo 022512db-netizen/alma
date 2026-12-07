@@ -2,6 +2,8 @@
 
 package app
 
+import "net/http"
+
 // The screen routes are Windows' (sl_winscreen_windows.go) and Linux's
 // (sl_x11screen_linux.go): macOS has the helper.
 const (
@@ -18,3 +20,6 @@ func slwShotWindow(slwShotRequest) ([]byte, int, int, slwWindowInfo, error) {
 }
 func slwFocusWindow(int64) error { return errSlwUnsupported }
 func slwCloseWindow(int64) error { return errSlwUnsupported }
+
+// slwLockRoutes: Windows only (sl_winsecure_windows.go).
+func slwLockRoutes(*http.ServeMux) {}

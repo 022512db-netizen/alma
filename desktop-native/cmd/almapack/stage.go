@@ -338,6 +338,9 @@ func (p *packer) stage() error {
 	if err := p.gs1Stage(res); err != nil { // gs1_goserver.go: the Go server in front of Node
 		return err
 	}
+	if err := p.ws1Stage(res); err != nil { // ws1_almascreen.go: the Alma Screen service (Windows)
+		return err
+	}
 	nodeVersion, abi := "", ""
 	if p.native() {
 		if nodeVersion, err = output("", node, "-p", "process.version"); err != nil {

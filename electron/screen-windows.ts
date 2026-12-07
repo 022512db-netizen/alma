@@ -4,6 +4,10 @@
  * sidecar there, and the app (in the signed-in session) does the grabs and
  * the input: GDI captures, SendInput (desktop-native sl_winscreen.go),
  * reached through the capture host it registers (window-capture-native-host.ts).
+ * The lock screen, the sign-in box and UAC prompts are Winlogon's, which no
+ * app can see or drive: with the Alma Screen service installed (Settings →
+ * Remote Access → Unlock from phone), the app reaches them through it, and
+ * the phone unlocks Windows as it does a Mac.
  */
 
 import { screen } from './headless/electron-shim';
@@ -13,8 +17,11 @@ import {
     nativeScreenCloseWindow,
     nativeScreenFocusWindow,
     nativeScreenInput,
+    nativeScreenLock,
     nativeScreenShot,
     nativeScreenShotWindow,
+    nativeScreenState,
+    nativeScreenUnlock,
     nativeScreenWindows,
 } from './window-capture-native-host';
 
@@ -47,6 +54,10 @@ export async function openWindowsScreen(): Promise<(LinuxScreen & { honorsCursor
         shotWindow: ({ windowId, maxWidth, quality, cursor }) => nativeScreenShotWindow({ windowId, maxWidth, quality, cursor: cursor !== false }),
         focusWindow: windowId => nativeScreenFocusWindow(windowId),
         closeWindow: windowId => nativeScreenCloseWindow(windowId),
+        // The lock screen, through the Alma Screen service (internal/secdesk).
+        sessionState: () => nativeScreenState(),
+        unlock: password => nativeScreenUnlock(password),
+        lock: () => nativeScreenLock(),
         close: () => undefined,
         honorsCursor: true,
     };

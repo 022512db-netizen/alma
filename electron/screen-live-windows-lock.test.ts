@@ -7,7 +7,9 @@ import type { WebSocket } from 'ws';
 // the person unlocks it at the computer. A phone that was watching, or one
 // that opens the screen while it is locked, must hear so for as long as it
 // lasts — not once, then a status that reads as a working screen — and hear
-// when it is over (X: @LinChristi58144: "电脑锁屏后，无法连接").
+// when it is over (X: @LinChristi58144: "电脑锁屏后，无法连接"). With the
+// Alma Screen service installed the lock screen is seen, and the phone
+// unlocks it as it does a Mac's (X: @recih: "Windows 下必须要先解锁才能看到桌面").
 
 const realPlatform = process.platform;
 const h = vi.hoisted(() => {
@@ -15,6 +17,11 @@ const h = vi.hoisted(() => {
     const display = { id: 1, label: 'Display 1', internal: true, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 };
     const state = {
         locked: false,
+        // The Alma Screen service (internal/secdesk): the lock screen is
+        // seen, and the phone types the password (X: @recih).
+        service: false,
+        unlocks: [] as string[],
+        relocks: 0,
         shots: 0,
         sessions: [] as Array<{ opts: Record<string, any>; frames: number; closed: boolean }>,
         rtc: false,
@@ -24,7 +31,8 @@ const h = vi.hoisted(() => {
     return { display, state };
 });
 
-const LOCKED = "Windows is showing its lock screen or a security prompt, which can't be seen or controlled remotely. Unlock it at the computer";
+const LOCKED =
+    "Windows is showing its lock screen or a security prompt. Turn on Unlock from phone in Alma's Settings → Remote Access on the computer to see and unlock it from here, or unlock it at the computer";
 
 vi.mock('./headless/electron-shim', () => ({
     desktopCapturer: { getSources: async () => h.state.sources },
@@ -33,14 +41,35 @@ vi.mock('./headless/electron-shim', () => ({
     systemPreferences: { getMediaAccessStatus: () => 'granted' },
 }));
 
+const sessionState = async () => ({ locked: h.state.locked, service: h.state.service });
+const lockSession = async () => {
+    h.state.relocks += 1;
+    h.state.locked = true;
+};
+vi.mock('./window-capture-native-host', async importActual => ({
+    ...(await importActual<typeof import('./window-capture-native-host')>()),
+    nativeScreenState: () => sessionState(),
+    nativeScreenLock: () => lockSession(),
+}));
+
 vi.mock('./screen-windows', async () => {
     const { NativeScreenError } = await import('./window-capture-native-host');
     return {
         openWindowsScreen: async () => ({
+            sessionState: () => sessionState(),
+            unlock: async (password: string) => {
+                h.state.unlocks.push(password);
+                if (!h.state.locked) return 'not_locked';
+                if (password !== 'hunter2') return 'still_locked';
+                h.state.locked = false;
+                return 'unlocked';
+            },
+            lock: () => lockSession(),
             shot: async (o: { maxWidth: number }) => {
                 h.state.shots += 1;
                 h.state.widths.push(o.maxWidth);
-                if (h.state.locked) throw new NativeScreenError(LOCKED, 'locked');
+                // The service grabs Winlogon's desktop: the lock screen is the picture.
+                if (h.state.locked && !h.state.service) throw new NativeScreenError(LOCKED, 'locked');
                 return { data: Buffer.from('jpeg').toString('base64'), width: 1920, height: 1080 };
             },
             input: async () => undefined,
@@ -152,6 +181,9 @@ const ms = (n: number) => vi.advanceTimersByTimeAsync(n);
 beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     h.state.locked = false;
+    h.state.service = false;
+    h.state.unlocks = [];
+    h.state.relocks = 0;
     h.state.shots = 0;
     h.state.sessions = [];
     h.state.rtc = false;
@@ -259,6 +291,65 @@ describe('Windows behind its lock screen (screen-live)', () => {
         expect(ws.lastStatus()).toMatchObject({ unlockAtComputer: false });
         expect(ws.lastStatus().error).toBeUndefined();
         expect(s.frames).toBe(frames);
+        ws.emit('close');
+    });
+
+    it('with the Alma Screen service the phone sees the lock screen, unlocks it with the password, and it locks again when the phone leaves', async () => {
+        h.state.service = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, {});
+        await ms(1000);
+        expect(ws.lastStatus()).toMatchObject({ bound: true, locked: false, unlockAtComputer: false });
+
+        // Win+L at the computer: the phone gets the unlock card, not "unlock it at the computer".
+        h.state.locked = true;
+        await ms(2000);
+        expect(ws.lastStatus()).toMatchObject({ bound: true, locked: true, unlockAtComputer: false });
+        expect(ws.lastStatus().error).toBeUndefined();
+        expect(ws.out.filter(m => m.type === 'error')).toEqual([]);
+        // The picture keeps coming: it is the lock screen.
+        const frames = ws.out.filter(m => m.type === 'frame').length;
+        await ms(1000);
+        expect(ws.out.filter(m => m.type === 'frame').length).toBeGreaterThan(frames);
+
+        ws.phone({ type: 'unlock', password: 'wrong' });
+        await ms(100);
+        expect(ws.out.filter(m => m.type === 'unlock_result').at(-1)).toMatchObject({ ok: false, outcome: 'still_locked' });
+
+        ws.phone({ type: 'unlock', password: 'hunter2' });
+        await ms(100);
+        expect(ws.out.filter(m => m.type === 'unlock_result').at(-1)).toMatchObject({ ok: true, outcome: 'unlocked' });
+        await ms(2000);
+        expect(ws.lastStatus()).toMatchObject({ locked: false });
+        expect(h.state.unlocks).toEqual(['wrong', 'hunter2']);
+
+        // The phone leaves: what it unlocked is locked again.
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(3000);
+        expect(h.state.relocks).toBe(1);
+        expect(h.state.locked).toBe(true);
+    });
+
+    it('three wrong passwords pause unlocking for a minute', async () => {
+        h.state.service = true;
+        h.state.locked = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, {});
+        await ms(2000);
+        expect(ws.lastStatus()).toMatchObject({ locked: true });
+        for (let i = 0; i < 3; i++) {
+            ws.phone({ type: 'unlock', password: `nope${i}` });
+            await ms(100);
+        }
+        ws.phone({ type: 'unlock', password: 'hunter2' });
+        await ms(100);
+        expect(ws.out.filter(m => m.type === 'unlock_result').at(-1)).toMatchObject({ ok: false, outcome: 'error' });
+        expect(h.state.unlocks).toHaveLength(3);
+        await ms(61_000);
+        ws.phone({ type: 'unlock', password: 'hunter2' });
+        await ms(100);
+        expect(ws.out.filter(m => m.type === 'unlock_result').at(-1)).toMatchObject({ ok: true, outcome: 'unlocked' });
         ws.emit('close');
     });
 });

@@ -58,6 +58,15 @@ export interface LinuxScreen {
      */
     workspaces?(displayId?: number): Promise<ScreenWorkspace[] | null>;
     switchWorkspace?(id: string): Promise<void>;
+    /**
+     * The lock screen (Windows, through the Alma Screen service): whether the
+     * session is locked, and whether it can be seen and unlocked from here
+     * (`service`); typing the password into the sign-in screen; and locking
+     * it again.
+     */
+    sessionState?(): Promise<{ locked: boolean; service: boolean }>;
+    unlock?(password: string): Promise<'unlocked' | 'not_locked' | 'still_locked'>;
+    lock?(): Promise<void>;
 }
 
 /** A workspace on the shown monitor, as the phone's switcher draws it. */

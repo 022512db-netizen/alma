@@ -226,6 +226,9 @@ type slwBitmap struct {
 
 func slwShot(req slwShotRequest) ([]byte, int, int, error) {
 	if err := slwCheckDesktop(); err != nil {
+		if slwSecureUp() {
+			return slwSecureShot(req)
+		}
 		return nil, 0, 0, err
 	}
 	mon, err := slwMonitor(req.DisplayID)
@@ -268,6 +271,9 @@ func slwShot(req slwShotRequest) ([]byte, int, int, error) {
 	if r, _, err := slwStretchBlt.Call(mem, 0, 0, uintptr(w), uintptr(h),
 		screen, uintptr(mon.Left), uintptr(mon.Top), uintptr(srcW), uintptr(srcH), srcCopy); r == 0 {
 		if slwCheckDesktop() != nil {
+			if slwSecureUp() {
+				return slwSecureShot(req)
+			}
 			return nil, 0, 0, errSlwLocked
 		}
 		return nil, 0, 0, fmt.Errorf("screen capture failed: %v", err)
@@ -408,14 +414,29 @@ func slwSendKeys(in []slwKeyInput) error {
 }
 
 func slwSend(p unsafe.Pointer, n int) error {
+	// The lock screen, the sign-in box, a UAC prompt: the service's agent
+	// can drive them, this app can't (its input would be dropped).
+	if slwCheckDesktop() != nil {
+		if slwSecureUp() {
+			return slwSecureSend(p, n, false)
+		}
+		return errSlwLocked
+	}
 	r, _, err := slwSendInput.Call(uintptr(n), uintptr(p), 40)
 	if int(r) == n {
 		return nil
 	}
 	if slwCheckDesktop() != nil {
+		if slwSecureUp() {
+			return slwSecureSend(p, n, false)
+		}
 		return errSlwLocked
 	}
-	// UIPI: the window in front runs as administrator and this app does not.
+	// UIPI: the window in front runs as administrator and this app does
+	// not. The agent (SYSTEM) may drive it.
+	if slwSecureUp() {
+		return slwSecureSend(p, n, false)
+	}
 	return fmt.Errorf("Windows refused the input (a window running as administrator is in front?): %v", err)
 }
 

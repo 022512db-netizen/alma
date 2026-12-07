@@ -62,6 +62,13 @@ func fa6NSIS(takeover bool, identifier string) string {
 	}
 	fmt.Fprintf(&b, `
 !macro customUnInstall
+  ; The Alma Screen service (Settings > Remote Access > Unlock from phone):
+  ; it runs from Program Files, so removing it asks for an administrator.
+  ReadRegStr $R0 HKLM "SYSTEM\CurrentControlSet\Services\AlmaScreen" "ImagePath"
+  ${If} $R0 != ""
+  ${AndIf} ${FileExists} "$INSTDIR\alma-screen.exe"
+    ExecShellWait "runas" "$INSTDIR\alma-screen.exe" "uninstall" SW_HIDE
+  ${EndIf}
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" %[1]s
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" %[1]s
 !macroend

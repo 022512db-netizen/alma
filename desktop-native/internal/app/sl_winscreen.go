@@ -9,6 +9,8 @@ package app
 //	POST /screen/shot {displayId?, maxWidth, quality, cursor} -> image/jpeg
 //	     (X-Width, X-Height) | {error, code?}
 //	POST /screen/input RemoteInputArgs -> {success} | {error, code?}
+//	POST /screen/state, /screen/unlock, /screen/lock: the lock screen
+//	     (sl_winsecure_windows.go)
 //
 // and one window rather than the display (sl_winwindow.go). Coordinates on
 // the wire are 0…1 fractions of the display (or that window), as everywhere
@@ -53,8 +55,9 @@ type slwInputArgs struct {
 }
 
 // errSlwLocked: the input desktop is not the user's (the lock screen, a UAC
-// prompt): nothing on it can be seen or driven from an app.
-var errSlwLocked = errors.New("Windows is showing its lock screen or a security prompt, which can't be seen or controlled remotely. Unlock it at the computer")
+// prompt): nothing on it can be seen or driven from an app, only from the
+// Alma Screen service (sl_winsecure_windows.go), which isn't installed.
+var errSlwLocked = errors.New("Windows is showing its lock screen or a security prompt. Turn on Unlock from phone in Alma's Settings → Remote Access on the computer to see and unlock it from here, or unlock it at the computer")
 
 var errSlwUnsupported = errors.New("Screen streaming is not available here")
 
@@ -114,6 +117,7 @@ func slwRoutes(mux *http.ServeMux) {
 		_, _ = w.Write([]byte(`{"success":true}`))
 	})
 	slwWindowRoutes(mux)
+	slwLockRoutes(mux)
 }
 
 // Virtual-key codes.

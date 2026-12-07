@@ -206,6 +206,32 @@ export async function nativeScreenInput(args: unknown): Promise<void> {
     await nativeScreenPost('/screen/input', args, 5_000);
 }
 
+/**
+ * The lock screen (POST <url>/screen/state): locked, and whether the Alma
+ * Screen service is there to show and unlock it. An app without the route
+ * is never "locked" here: it keeps the at-the-computer path.
+ */
+export async function nativeScreenState(): Promise<{ locked: boolean; service: boolean }> {
+    const res = await nativeScreenPost('/screen/state', {}, 5_000);
+    const b = (await res.json().catch(() => null)) as { locked?: unknown; service?: unknown } | null;
+    return { locked: b?.locked === true, service: b?.service === true };
+}
+
+/** Types password into Windows' sign-in screen (POST <url>/screen/unlock). */
+export async function nativeScreenUnlock(password: string): Promise<'unlocked' | 'not_locked' | 'still_locked'> {
+    // Lifting the curtain, typing, and waiting for the session to unlock.
+    const res = await nativeScreenPost('/screen/unlock', { password }, 20_000);
+    const b = (await res.json().catch(() => null)) as { outcome?: unknown } | null;
+    const outcome = b?.outcome;
+    if (outcome === 'unlocked' || outcome === 'not_locked' || outcome === 'still_locked') return outcome;
+    throw new NativeScreenError('The Alma app gave no answer to the unlock');
+}
+
+/** Locks the session (POST <url>/screen/lock). */
+export async function nativeScreenLock(): Promise<void> {
+    await nativeScreenPost('/screen/lock', {}, 5_000);
+}
+
 /** A window on the computer, as the phone's window picker lists it (sl_winwindow.go). */
 export interface NativeScreenWindow {
     id: number;

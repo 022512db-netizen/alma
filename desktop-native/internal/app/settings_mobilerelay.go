@@ -543,6 +543,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 					accountBox()
 				}
 				e2eRow()
+				a.ws1UnlockRow(c, p) // ws1_unlock_windows.go: the lock screen from the phone
 			})
 		}
 

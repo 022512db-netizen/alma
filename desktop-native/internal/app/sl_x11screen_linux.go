@@ -9,6 +9,8 @@ package app
 // error to report (a foreign connection's errors are not GDK's to trap).
 
 import (
+	"net/http"
+
 	"errors"
 	"fmt"
 	"image"
@@ -36,6 +38,9 @@ func slwShotWindow(slwShotRequest) ([]byte, int, int, slwWindowInfo, error) {
 }
 func slwFocusWindow(int64) error { return errSlwUnsupported }
 func slwCloseWindow(int64) error { return errSlwUnsupported }
+
+// slwLockRoutes: Windows only (sl_winsecure_windows.go).
+func slwLockRoutes(*http.ServeMux) {}
 
 // slxImage is Xlib's XImage up to the colour masks.
 type slxImage struct {

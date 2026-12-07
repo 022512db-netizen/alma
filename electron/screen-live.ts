@@ -96,6 +96,7 @@ import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { linuxSessionLocked, lockLinuxSession, openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
+import { nativeScreenLock, nativeScreenState } from './window-capture-native-host';
 import { previousWindow } from './screen-previous-window';
 import { screenCursorPlan } from './screen-cursor';
 import { FrameFlow, LoopLagMonitor, type FlowSnapshot } from './screen-frame-flow';
@@ -408,6 +409,14 @@ function scheduleRelock(delayMs = RELOCK_GRACE_MS) {
     relockTimer = setTimeout(() => {
         relockTimer = null;
         if (liveSockets > 0) return;
+        if (process.platform === 'win32') {
+            // Unlocked from the phone through the Alma Screen service: lock
+            // it again, as a Mac is.
+            void (async () => {
+                if (!(await nativeScreenState()).locked) await nativeScreenLock();
+            })().catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
+            return;
+        }
         if (process.platform === 'linux') {
             // Unlocked by the password the phone typed blind: lock it again.
             void (async () => {
@@ -626,7 +635,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // A Linux desktop unlocked just after the phone typed into its lock
     // screen (the password, typed blind): the phone unlocked it, so it is
     // locked again when the phone leaves, as on a Mac (Discord: lucas).
-    // Windows' lock screen takes no input from the phone: someone at the
+    // Windows' lock screen takes no input from the phone without the Alma
+    // Screen service (with it, checkLock notes the unlock): someone at the
     // desk unlocked it, and it stays theirs.
     const notePhoneUnlock = () => {
         if (process.platform === 'linux' && Date.now() - lastInputAt < 10_000) unlockedByPhone = true;
@@ -1315,24 +1325,44 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             .catch(e => sendError(`Couldn't switch workspace: ${e instanceof Error ? e.message : String(e)}`, true));
     };
 
-    // ---- lock screen (macOS) ----
+    // ---- lock screen (macOS; Windows with the Alma Screen service) ----
+    // Windows: the service shows the lock screen and types the password, so
+    // the phone unlocks it as it does a Mac. Without the service the app's
+    // shots fail with code 'locked' and the phone is told to unlock it at
+    // the computer (lockedAtComputer).
+    const winLock = () => (ownGrabs && process.platform === 'win32' && ownScreen?.sessionState && ownScreen.unlock ? ownScreen : null);
     const checkLock = async (wake = false) => {
-        if (closed || ownGrabs || !helper) return;
+        const win = winLock();
+        if (closed || (ownGrabs ? !win : !helper)) return;
         // One poll at a time: they share the helper's queue with the
         // captures, and a pile of them only makes each one later.
         if (lockChecking) return;
         lockChecking = true;
         let now: boolean;
         try {
-            now = (await computerUseManager.sessionState(wake, { signal: session.signal })).locked === true;
+            if (win?.sessionState) {
+                const st = await win.sessionState();
+                // No service: never "locked" here, the shots say it.
+                now = st.service && st.locked;
+            } else {
+                now = (await computerUseManager.sessionState(wake, { signal: session.signal })).locked === true;
+            }
         } catch {
-            return; // an older helper without session_state: never "locked"
+            return; // an older helper without session_state (an older app without /screen/state): never "locked"
         } finally {
             lockChecking = false;
         }
         if (closed || now === locked) return;
         locked = now;
         console.log(`[screen-live] session ${locked ? 'locked' : 'unlocked'}`);
+        if (win) {
+            // The phone typed the password itself (its keyboard on the lock
+            // screen, not the unlock card): it unlocked it.
+            if (!locked && Date.now() - lastInputAt < 10_000) unlockedByPhone = true;
+            if (locked) unlockedByPhone = false;
+            sendStatus();
+            return;
+        }
         if (locked) {
             // Locked again (by hand, or the Mac's own timeout): a later
             // unlock at the desk is not ours to undo when the phone leaves.
@@ -1351,7 +1381,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         schedule(0);
     };
     const watchLock = () => {
-        if (lockTimer || ownGrabs || process.platform !== 'darwin' || !helper) return;
+        if (lockTimer || (ownGrabs ? !winLock() : process.platform !== 'darwin' || !helper)) return;
         void checkLock(true);
         lockTimer = setInterval(() => void checkLock(), LOCK_POLL_MS);
     };
@@ -1364,8 +1394,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             result({ ok: false, outcome: 'error', error: 'Input is in dry-run mode' });
             return;
         }
-        if (ownGrabs || process.platform !== 'darwin' || !helper) {
-            result({ ok: false, outcome: 'error', error: 'Unlocking is only available on macOS' });
+        const win = winLock();
+        if (ownGrabs ? !win : process.platform !== 'darwin' || !helper) {
+            result({ ok: false, outcome: 'error', error: 'Unlocking is only available on macOS and Windows' });
             return;
         }
         const wait = unlockPausedUntil - Date.now();
@@ -1375,7 +1406,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }
         unlocking = true;
         try {
-            const r = await computerUseManager.unlockScreen(password);
+            const r = win?.unlock ? { outcome: await win.unlock(password) } : await computerUseManager.unlockScreen(password);
             if (r.outcome === 'unlocked') {
                 unlockFailures = 0;
                 unlockedByPhone = true;
@@ -1552,7 +1583,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 leaving = true;
                 break;
             case 'lock':
-                if (!ownGrabs && helper && !INPUT_DRY_RUN) {
+                if (INPUT_DRY_RUN) break;
+                if (winLock()?.lock) {
+                    unlockedByPhone = false;
+                    void winLock()!
+                        .lock!()
+                        .then(() => checkLock())
+                        .catch(e => sendError(e instanceof Error ? e.message : String(e)));
+                } else if (!ownGrabs && helper) {
                     unlockedByPhone = false;
                     void computerUseManager
                         .lockScreen()
@@ -1994,6 +2032,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             }
             ownScreen = opened;
             helper = true;
+            // Windows with the Alma Screen service: its lock screen, as a Mac's.
+            watchLock();
             if (windowId !== undefined && opened.focusWindow) {
                 // As on the Mac: bring the window forward (restoring it if
                 // minimised, since the phone chose it) and let its first
