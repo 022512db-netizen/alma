@@ -91,6 +91,9 @@ const (
 	usSLabelH     = 22 // fontSize 14 + LABEL_MARGIN 8
 	usSCalFont    = 14
 	usSCalFooterH = 19.6
+	// usSHeatBarH is the overlay scroll bar's track (ScrollbarWidth 4 +
+	// 6), kept clear under the calendar's days.
+	usSHeatBarH = 10
 )
 
 var (
@@ -207,12 +210,17 @@ func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []a
 		// outside the 12px square.
 		return ui.Box(c.Key(k)).Size(usSBlock+1, usSBlock+1).Radius(2.5).Background(col).Border(1, stroke)
 	}
+	// Only the calendar scrolls. Its scroll bar floats over the bottom of
+	// what it scrolls, so a strip as tall as the bar's track is kept under
+	// the days, and the footer sits outside, as wide as the window lets
+	// it: with the footer inside, a narrow window drew the bar across the
+	// total and the legend, and scrolled them off with the grid.
 	ui.Column(c).Padding(sgStep6, 0).Children(func() {
 		ui.ScrollHorizontal(c.Key("heat")).TrackScroll(&st.heat).Children(func() {
-			ui.Column(c).Width(svgW).Shrink(0).Gap(sgStep8).Children(func() {
+			ui.Column(c).Width(svgW).Shrink(0).Children(func() {
 				// The calendar's scroll container: paddingTop for the
 				// hanging month labels, then the SVG.
-				ui.Box(c).Padding(sgStep2, 0, 0, 0).Children(func() {
+				ui.Box(c).Padding(sgStep2, 0, usSHeatBarH, 0).Children(func() {
 					ui.Box(c).Size(svgW, svgH).Children(func() {
 						for _, l := range usSMonthLabels(weeks) {
 							ui.Text(c.Key("m"+l.label), l.label).Absolute().Left(float32(l.week * usSBlockStep)).Top(-1.5).
@@ -235,20 +243,21 @@ func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []a
 						}
 					})
 				})
-				// Footer: the total on the left, the legend on the right.
-				ui.Row(c).Width(svgW).Height(usSCalFooterH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Text(c, usSLocale(total)+" "+i18n.T("settings.usage.tokensInPeriod", "tokens in the past year")).
-						FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1)
-					ui.Row(c).Gap(sgStep2).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "Less").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgStep6, 0, 0)
-						for i, col := range colors {
-							ui.Box(c.Key(i)).Size(usSBlock, usSBlock).Children(func() {
-								block("s", col).Margin(-sgHalf, 0, 0, -sgHalf)
-							})
-						}
-						ui.Text(c, "More").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgStep6)
+			})
+		})
+		// Footer: the total on the left, the legend on the right.
+		ui.Row(c).FillWidth().MaxWidth(svgW).Height(usSCalFooterH).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStep8).Children(func() {
+			ui.Text(c, usSLocale(total)+" "+i18n.T("settings.usage.tokensInPeriod", "tokens in the past year")).
+				FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
+			ui.Row(c).Gap(sgStep2).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Text(c, "Less").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgStep6, 0, 0)
+				for i, col := range colors {
+					ui.Box(c.Key(i)).Size(usSBlock, usSBlock).Children(func() {
+						block("s", col).Margin(-sgHalf, 0, 0, -sgHalf)
 					})
-				})
+				}
+				ui.Text(c, "More").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgStep6)
 			})
 		})
 	})
