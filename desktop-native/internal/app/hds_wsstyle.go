@@ -306,6 +306,104 @@ func (a *App) hdsWsRecordBottom(e ui.Element) {
 
 // ---- Cards ----
 
+// hdsWsDrag is a card on its way to a new place: the others make way as it
+// goes, and the drop is one workspace.move, so herdr keeps the order and
+// the computer and the phones show the same one. order is the cards' ids
+// while it goes, All first and never moved.
+type hdsWsDrag struct {
+	id     string
+	order  []string
+	dx, dy float32 // how far the pointer went since the press
+	x0, y0 float32 // the card's place when the press began
+	moved  bool
+}
+
+type (
+	hdsWsDragX struct{}
+	hdsWsDragY struct{}
+	hdsWsBgKey struct{}
+)
+
+const (
+	hdsWsCardH = 46
+	hdsWsGap   = 6
+	hdsWsLift  = 1.03 // a dragged card's scale
+)
+
+// hdsWsCanMove: a card moves only in herdr's own order, the one a move
+// changes, and not while spaces of the same name are folded into one,
+// where a place among the cards is no place in herdr's list.
+func hdsWsCanMove(sel hdsSel, by string) bool {
+	if sel.Store == nil || by != hdsSortHerdr {
+		return false
+	}
+	snap := sel.State.Snapshot
+	if len(snap.Workspaces) < 2 {
+		return false
+	}
+	for _, w := range snap.Workspaces {
+		if len(w.Also) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// hdsWsInOrder is the cards in order's order; any it doesn't name keep
+// theirs, after it.
+func hdsWsInOrder(cards []*herdr.Workspace, order []string) []*herdr.Workspace {
+	by := map[string]*herdr.Workspace{}
+	for _, w := range cards {
+		by[hdsWsID(w)] = w
+	}
+	out := make([]*herdr.Workspace, 0, len(cards))
+	seen := map[string]bool{}
+	for _, id := range order {
+		if w, ok := by[id]; ok && !seen[id] {
+			out = append(out, w)
+			seen[id] = true
+		}
+	}
+	for _, w := range cards {
+		if !seen[hdsWsID(w)] {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// hdsWsSlot is the place of the grid's i-th card, the grid at g.
+func hdsWsSlot(g ui.Rect, i int) (x, y, w float32) {
+	w = (g.W - hdsWsGap) / 2
+	return g.X + float32(i%2)*(w+hdsWsGap), g.Y + float32(i/2)*(hdsWsCardH+hdsWsGap), w
+}
+
+// hdsWsDropAt is the slot of n the dragged card's middle is over: never
+// All's, the first.
+func hdsWsDropAt(g ui.Rect, n int, cx, cy float32) int {
+	row := 0
+	if cy > g.Y {
+		row = int((cy - g.Y + hdsWsGap/2) / (hdsWsCardH + hdsWsGap))
+	}
+	col := 0
+	if cx >= g.X+g.W/2 {
+		col = 1
+	}
+	return min(max(row*2+col, 1), n-1)
+}
+
+// hdsWsMoved is order with id put at slot at.
+func hdsWsMoved(order []string, id string, at int) []string {
+	out := make([]string, 0, len(order))
+	for _, o := range order {
+		if o != id {
+			out = append(out, o)
+		}
+	}
+	at = min(max(at, 0), len(out))
+	return append(out[:at:at], append([]string{id}, out[at:]...)...)
+}
+
 func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
 	snap := sel.State.Snapshot
@@ -330,22 +428,29 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 		}
 		more = len(spaces) - hdsWsCardsFolded
 	}
+	canMove := hdsWsCanMove(sel, s.spaceSort)
+	if !canMove {
+		s.wsDrag = nil
+	}
+	if d := s.wsDrag; d != nil {
+		shown = hdsWsInOrder(shown, d.order)
+	}
 	col := ui.Column(c.Key("hds-chips")).Shrink(0).Gap(6).Padding(2, 0)
 	a.hdsWsRecordBottom(col)
 	col.Children(func() {
-		for i := 0; i < len(shown); i += 2 {
-			ui.Row(c.Key(fmt.Sprintf("wsrow-%d", i/2))).FillWidth().Gap(6).Children(func() {
-				a.hdsWsCard(c, p, sel, shown[i], selected, stats)
-				if i+1 < len(shown) {
-					a.hdsWsCard(c, p, sel, shown[i+1], selected, stats)
-				} else {
-					// The card's own padding: with a zero basis the row
-					// shares out what padding leaves, so a bare spacer let
-					// the odd card out run wider than the ones above it.
-					ui.Box(c).Grow(1).Shrink(1).Basis(0).MinWidth(0).Padding(hdsWsCardPad...)
-				}
-			})
+		// One grid holds every card, so one dragged to another row is
+		// still the same card under the pointer.
+		grid := ui.Grid(c.Key("wsgrid")).Columns(2).Gap(hdsWsGap)
+		g := grid.LayoutBounds()
+		ids := make([]string, len(shown))
+		for i, w := range shown {
+			ids[i] = hdsWsID(w)
 		}
+		grid.Children(func() {
+			for i, w := range shown {
+				a.hdsWsCard(c, p, sel, w, selected, stats, canMove && w != nil, g, i, ids)
+			}
+		})
 		if more > 0 || s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
 			label := i18n.T("herdr.sidebar.wsLess", "Show less")
 			if !s.wsCardsOpen {
@@ -367,10 +472,10 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 	})
 }
 
-// hdsWsCardPad is a card's padding, which an odd row's spacer takes too.
-var hdsWsCardPad = []float32{0, 10, 0, 9}
-
-func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, selected string, stats map[string]hdsWsStat) {
+// hdsWsCard is one card, the i-th of the grid at g (last frame's), whose
+// cards are ids.
+func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, selected string, stats map[string]hdsWsStat, canMove bool, g ui.Rect, i int, ids []string) {
+	s := &a.hds
 	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.all", "All")
 	if ws != nil {
 		label = ws.Label
@@ -378,33 +483,67 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	on := id == selected
 	st := stats[id]
 	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
+	d := s.wsDrag
+	if d != nil && d.id != id {
+		d = nil
+	}
+	lifted := d != nil && d.moved && g.W > 0
+	sx, sy, sw := hdsWsSlot(g, i)
+	if lifted {
+		// Its place stays open where it would land; the card itself goes
+		// over the others, under the pointer.
+		ui.Box(c.Key("wsslot:" + id)).MinWidth(0).Height(hdsWsCardH)
+	}
 
 	// The sidebar's own way of showing the open one: a --pill card until
 	// chosen, then the open page's look (--card and its hairline ring). The
 	// letter's tile swaps the other way: --card on the pill, --pill on the card.
-	b := ui.ButtonBase(c.Key("wscard:" + id)).Grow(1).Shrink(1).Basis(0).MinWidth(0).Height(46).Radius(10).
-		Padding(hdsWsCardPad...).Gap(9).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c.Key("wscard:"+id)).MinWidth(0).Height(hdsWsCardH).Radius(10).
+		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(label)
 	// Dark raises by lightening, so there the steps run --card, --pill,
 	// --pill-hover: the chosen card is still the one lifted off the rest.
-	hov := b.Hovered()
-	base, hover, lifted := p.Muted, p.Accent, p.Card
+	hov := b.Hovered() && !lifted
+	base, hover, raised := p.Muted, p.Accent, p.Card
 	if p.Dark {
-		base, hover, lifted = p.Card, p.Muted, p.Accent
+		base, hover, raised = p.Card, p.Muted, p.Accent
 	}
+	bg := base
 	switch {
-	case on:
+	case on || lifted:
 		sbOnLook(b, p)
-		b.Background(lifted)
+		bg = raised
 	case hov:
-		b.Background(hover)
-	default:
-		b.Background(base)
+		bg = hover
 	}
-	b.Transition(colorFade(200 * time.Millisecond))
-	hdsWsPress(b)
-	name, mark, tile := p.Foreground.Alpha(0.78), mgCtlFg(p), lifted
+	b.Background(fadeColor(b, hdsWsBgKey{}, bg, 200*time.Millisecond))
+	if lifted {
+		// Over the others, where the pointer has it; let go, it settles
+		// from there into its place.
+		x, y := d.x0+d.dx, d.y0+d.dy
+		b.Absolute().Left(x - g.X).Top(y - g.Y).Width(sw)
+		b.Jump(hdsWsDragX{}, x-sx)
+		b.Jump(hdsWsDragY{}, y-sy)
+		if p.Dark {
+			b.Shadow(0, 6, 18, -4, ui.RGBA(0, 0, 0, 0.6)).Shadow(0, 0, 0, .5, ui.RGBA(255, 255, 255, 0.08))
+		} else {
+			b.Shadow(0, 4, 14, -4, ui.RGBA(0, 0, 0, 0.25)).Shadow(0, 0, 0, .5, ui.RGBA(0, 0, 0, 0.08))
+		}
+		b.TransformOrigin(.5, .5).Scale(hdsWsLift, hdsWsLift)
+	} else {
+		// The others make way on the sidebar's spring.
+		b.Transition(ui.ElementTransition{Animation: &hdsSpring, Position: true})
+		tx, ty := b.Spring(hdsWsDragX{}, 0, hdsSpring.Spring), b.Spring(hdsWsDragY{}, 0, hdsSpring.Spring)
+		if tx != 0 || ty != 0 {
+			b.Translate(tx, ty)
+		} else {
+			hdsWsPress(b)
+		}
+	}
+	name, mark, tile := p.Foreground.Alpha(0.78), mgCtlFg(p), raised
 	if on {
 		name, mark, tile = p.Foreground, p.Foreground, base
+	} else if lifted { // raised as the chosen one is, so its tile swaps too
+		tile = base
 	}
 	name = fadeColor(b, fgKey{}, name, 200*time.Millisecond)
 	logo := a.hdsWsIcon(sel, id) // hds_wsicons.go: the project's own logo
@@ -443,10 +582,66 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 			hdsWsWaitDot(c).Absolute().Top(8).Right(8).PassThrough()
 		}
 	})
-	if b.Clicked() && sel.Host != nil {
+	if canMove {
+		if dx, dy, ok := b.Dragged(); ok {
+			if s.wsDrag == nil || s.wsDrag.id != id {
+				r := b.LayoutBounds()
+				order := append([]string(nil), ids...)
+				s.wsDrag = &hdsWsDrag{id: id, order: order, x0: r.X, y0: r.Y}
+			}
+			d = s.wsDrag
+			if lifted { // Dragged counts in the card's own axes, scaled up
+				dx, dy = dx*hdsWsLift, dy*hdsWsLift
+			}
+			d.dx += dx
+			d.dy += dy
+			if !d.moved && d.dx*d.dx+d.dy*d.dy > 9 {
+				d.moved = true
+			}
+			if d.moved && g.W > 0 {
+				at := hdsWsDropAt(g, len(d.order), d.x0+d.dx+sw/2, d.y0+d.dy+hdsWsCardH/2)
+				d.order = hdsWsMoved(d.order, id, at)
+			}
+		} else if d != nil && !b.Pressed() {
+			a.hdsWsDrop(sel, *ws)
+		}
+	}
+	if b.Clicked() && time.Since(s.wsDropped) > 300*time.Millisecond && sel.Host != nil {
 		a.hdsSetProject(sel.Host.ID, id)
 	}
 	a.hdsWsMenu(sel, b, ws)
+}
+
+// hdsWsDrop lets a card go: one workspace.move to herdr, which the store
+// shows at once. The cards may be only some of the spaces (folded): the
+// move puts the card before the one now after it, or after the one before.
+func (a *App) hdsWsDrop(sel hdsSel, ws herdr.Workspace) {
+	s := &a.hds
+	d := s.wsDrag
+	s.wsDrag = nil
+	if d == nil || !d.moved {
+		return
+	}
+	s.wsDropped = time.Now()
+	var all, order []string
+	for _, w := range sel.State.Snapshot.Workspaces {
+		all = append(all, w.ID)
+	}
+	for _, id := range d.order {
+		if id != "" {
+			order = append(order, id)
+		}
+	}
+	off, ok := herdr.TabMoveOffset(all, ws.ID, order)
+	if !ok || sel.Store == nil {
+		return
+	}
+	st := sel.Store
+	go func() {
+		if err := st.MoveWorkspace(a.ctx, ws, off); err != nil {
+			a.hdsFail("herdr.menu.moveFailed", "Couldn't move it: {{error}}", err)
+		}
+	}()
 }
 
 // ---- Deck ----

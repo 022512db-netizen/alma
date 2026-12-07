@@ -137,6 +137,10 @@ type hdsState struct {
 	// cards or deck; wsCardsOpen shows every card; deckDX is a swipe so far.
 	wsStyle     string
 	wsCardsOpen bool
+	// wsDrag is a card being dragged to a new place (hds_wsstyle.go);
+	// wsDropped, when the last one was let go: its click is not a pick.
+	wsDrag    *hdsWsDrag
+	wsDropped time.Time
 	// spaceSort orders the spaces (hdsSortSpaces): "" as on the computer,
 	// "status" what needs you first, "name".
 	spaceSort                    string
@@ -195,9 +199,9 @@ type hdsState struct {
 	newWsDirs              []string // more folders (hds_folders.go)
 	newWsDirIn             string
 	newWsDirsOpen          bool
-	folders                hdsFolders // hds_folders.go
-	browse                 hdsBrowse  // hds_folder_browse.go
-	arch                   hdsArchive          // hds_archive.go
+	folders                hdsFolders           // hds_folders.go
+	browse                 hdsBrowse            // hds_folder_browse.go
+	arch                   hdsArchive           // hds_archive.go
 	connSince              map[string]time.Time // per hostID: when connecting placeholder began (graceful degradation)
 	deleting               map[string]bool      // paneIDs whose DeletePane RPC is in flight (perceived latency)
 

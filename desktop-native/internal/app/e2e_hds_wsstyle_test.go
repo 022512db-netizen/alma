@@ -10,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -130,16 +132,73 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	tt.Move(640, 5)
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, "hds-ws-cards-open-"+scheme)
+
+	// A card dragged onto another's place takes it, the others making
+	// way; the drop is one workspace.move, herdr keeping the order.
+	var mu sync.Mutex
+	var moves []map[string]any
+	hdcE2ERPC = func(method string, params map[string]any) {
+		if method == "workspace.move" {
+			mu.Lock()
+			moves = append(moves, params)
+			mu.Unlock()
+		}
+	}
+	t.Cleanup(func() { hdcE2ERPC = nil })
+	ids := func() []string {
+		var out []string
+		for _, w := range a.hdsSelected().State.Snapshot.Workspaces {
+			out = append(out, w.ID)
+		}
+		return out
+	}
+	idx := func(id string) int { return slices.Index(ids(), id) }
+	herdrAt := idx("w2")
+	from, to := e.find(t, "website"), e.find(t, "herdr")
+	fx, fy := from.X+from.W/2, from.Y+from.H/2
+	tx, ty := to.X+to.W/2, to.Y+to.H/2
+	tt.Move(fx, fy)
+	tt.Press(fx, fy)
+	for i := 1; i <= 12; i++ {
+		f := float32(i) / 12
+		tt.Move(fx+(tx-fx)*f, fy+(ty-fy)*f)
+		e.idle(32 * time.Millisecond)
+	}
+	e.idle(500 * time.Millisecond)
+	// The lifted card stays under the pointer; herdr made way.
+	if r := e.find(t, "website"); hdsAbs(r.X+r.W/2-tx) > 1.5 || hdsAbs(r.Y+r.H/2-ty) > 1.5 {
+		t.Errorf("lifted card at %.1f,%.1f, want the pointer's %.1f,%.1f", r.X+r.W/2, r.Y+r.H/2, tx, ty)
+	}
+	if r := e.find(t, "herdr"); hdsAbs(r.Y-to.Y) < 1 && hdsAbs(r.X-to.X) < 1 {
+		t.Error("herdr didn't make way")
+	}
+	shot(t, tt, "hds-ws-cards-drag-"+scheme)
+	tt.Release(tx, ty)
+	e.idle(150 * time.Millisecond)
+	shot(t, tt, "hds-ws-cards-settling-"+scheme)
+	e.idle(600 * time.Millisecond)
+	shot(t, tt, "hds-ws-cards-dropped-"+scheme)
+	e.until(t, "the move", func() bool { mu.Lock(); defer mu.Unlock(); return len(moves) == 1 })
+	if m := moves[0]; m["workspace_id"] != "w5" || m["insert_index"] != float64(herdrAt) {
+		t.Fatalf("move %v, want w5 to %d", m, herdrAt)
+	}
+	if sel := a.hdsSelected(); a.hdsProject(sel.Host.ID) != "" {
+		t.Fatalf("the drop picked a space: %q", a.hdsProject(sel.Host.ID))
+	}
+	if r, h := e.find(t, "website"), e.find(t, "herdr"); !(r.Y < h.Y-1 || hdsAbs(r.Y-h.Y) <= 1 && r.X < h.X) {
+		t.Fatalf("website isn't before herdr after the drop: %v %v", r, h)
+	}
 	if err := tt.Click("magpie"); err != nil {
 		t.Fatal(err)
 	}
 	e.idle(500 * time.Millisecond)
 	shot(t, tt, "hds-ws-cards-magpie-"+scheme)
 
-	// Deck: the chosen space on top; a click deals the next one.
+	// Deck: the chosen space on top; a click deals the next one. website
+	// now comes before herdr, so magpie is the fourth.
 	pick("Deck", hdsWsDeck)
 	r := e.find(t, "magpie")
-	if !tt.HasText("03 / 08") {
+	if !tt.HasText("04 / 08") {
 		t.Fatalf("no index on the deck: %q", tt.Texts())
 	}
 	tt.Move(640, 5)
@@ -147,7 +206,7 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	shot(t, tt, "hds-ws-deck-"+scheme)
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	e.idle(500 * time.Millisecond)
-	if !tt.HasText("04 / 08") || !tt.HasText("mygo") {
+	if !tt.HasText("05 / 08") || !tt.HasText("mygo") {
 		t.Fatalf("the click dealt no next card: %q", tt.Texts())
 	}
 	tt.Move(640, 5)
