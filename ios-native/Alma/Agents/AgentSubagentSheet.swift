@@ -7,8 +7,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// The herdr pane whose chat is on screen, so a subagent's card can ask for its transcript.
     @Entry var herdrPaneID: String? = nil
-    /// When the pane's live replies arrived (AgentChatModel.arrivedAt).
-    @Entry var herdrArrivedAt: [String: Date] = [:]
+    /// When the pane's live replies arrived (AgentChatModel.arrivals).
+    @Entry var herdrArrivals: HerdrArrivals? = nil
     /// Opens a subagent's transcript from the pane itself. A sheet hung on
     /// the card came and went with the card: the transcript rebuilds it as
     /// the turn streams, so a tap there often opened nothing.
@@ -16,6 +16,14 @@ extension EnvironmentValues {
     /// Sends text to the pane's agent as the user's message: a widget's
     /// `sendPrompt` (AgentSentWidget).
     @Entry var herdrSendPrompt: ((String) -> Void)? = nil
+}
+
+/// When each of a pane's live replies arrived, read by its row as it draws.
+/// One object for the pane's life: a new value on every reply drew every
+/// reply on screen again.
+@MainActor
+final class HerdrArrivals {
+    var at: [String: Date] = [:]
 }
 
 @MainActor

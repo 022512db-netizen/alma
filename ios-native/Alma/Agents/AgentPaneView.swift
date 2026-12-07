@@ -832,6 +832,29 @@ private struct AgentChatView: View {
     /// `grouping`, `CommandRuns`, `HerdrQuote.cites`) so unrelated `body` updates
     /// (typing in composer, find bar, status line tick) don't re-scan `model.items`.
     @State private var derivedCache = TranscriptDerivedCache()
+    @State private var actions = TranscriptActions()
+
+    /// What the rows call back with: a quote, a rewind, a cite's jump, a
+    /// subagent opened, a widget's prompt. Handed down once for the chat's
+    /// life, each calling the latest closure the page set. Closures made as
+    /// the page was drawn were new values every time, so each item the
+    /// agent wrote drew every reply, message and tool card on screen again,
+    /// and a long chat lagged as it streamed (X: @Alex540545947).
+    @MainActor
+    private final class TranscriptActions {
+        var quote: (AgentQuote) -> Void = { _ in }
+        var rewind: (String) -> Void = { _ in }
+        var isListed: (String) -> Bool = { _ in false }
+        var jump: (Cite) -> Void = { _ in }
+        var openSubagent: (HerdrToolCall) -> Void = { _ in }
+        var sendPrompt: (String) -> Void = { _ in }
+
+        private(set) lazy var onQuote: (AgentQuote) -> Void = { [weak self] in self?.quote($0) }
+        private(set) lazy var onRewind: (String) -> Void = { [weak self] in self?.rewind($0) }
+        private(set) lazy var jumper = CiteJumper(isListed: { [weak self] in self?.isListed($0) ?? false }, jump: { [weak self] in self?.jump($0) })
+        private(set) lazy var onOpenSubagent: (HerdrToolCall) -> Void = { [weak self] in self?.openSubagent($0) }
+        private(set) lazy var onSendPrompt: (String) -> Void = { [weak self] in self?.sendPrompt($0) }
+    }
 
     @MainActor
     private final class TranscriptDerivedCache {
@@ -878,15 +901,23 @@ private struct AgentChatView: View {
                sending == lastSending {
                 return cached
             }
+            #if DEBUG
+            let t0 = CACurrentMediaTime()
+            defer { DevPerf.derived += 1; DevPerf.derivedTime += CACurrentMediaTime() - t0 }
+            #endif
             let turn = AgentChatGroup.turn(items, sending: sending, opening: openers)
             let ends = AgentTurnEnd.ends(turn, working: working)
             let held = AgentChatGroup.held(turn, working: working)
             let marks = AgentRail.marks(items, sending: sending, all: turns)
             let olderGroups = AgentChatGroup.grouping(items[..<split])
             let liveGroups = AgentChatGroup.grouping(items[split...])
-            let runs = CommandRuns(items)
+            // Unchanged, the ones handed down before: rows read them from
+            // the environment, and a new value drew them all again.
+            var runs = CommandRuns(items)
+            if let old = cached?.runs, old == runs { runs = old }
             let allForCites = sending.isEmpty ? items : (items + sending)
-            let cites = HerdrQuote.cites(in: allForCites, paneID: paneID)
+            var cites = HerdrQuote.cites(in: allForCites, paneID: paneID)
+            if let old = cached?.cites, old == cites { cites = old }
             let res = Result(
                 olderGroups: olderGroups,
                 liveGroups: liveGroups,
@@ -1037,6 +1068,9 @@ private struct AgentChatView: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = DevPerf.chat()
+        #endif
         Group {
             switch model.phase {
             case .loading where model.items.isEmpty && model.sending.isEmpty:
@@ -1678,6 +1712,10 @@ private struct AgentChatView: View {
     }
 
     private var transcript: some View {
+        #if DEBUG
+        let t0 = CACurrentMediaTime()
+        defer { DevPerf.transcriptTime += CACurrentMediaTime() - t0 }
+        #endif
         let split = min(model.olderCount + settledLive, model.items.count)
         let working = turnWorking
         let derived = derivedCache.compute(
@@ -1692,6 +1730,7 @@ private struct AgentChatView: View {
         let ends = derived.ends
         let held = derived.held
         let marks = derived.marks
+        renewActions()
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -1732,14 +1771,9 @@ private struct AgentChatView: View {
                 }
                 .environment(\.commandRuns, derived.runs)
                 .environment(\.herdrCites, derived.cites)
-                .environment(\.herdrQuote, { q in
-                    withAnimation(Motion.snappy) { quote = q }
-                    composerFocus += 1
-                })
-                .environment(\.herdrRewind, rewindable ? { id in rewinding = RewindRequest(messageID: id) } : nil)
-                .environment(\.citeJumper, CiteJumper(isListed: { [model] id in model.items.contains { $0.id == id } }) { cite in
-                    citeJump = AgentCiteJump(cite: cite)
-                })
+                .environment(\.herdrQuote, actions.onQuote)
+                .environment(\.herdrRewind, rewindable ? actions.onRewind : nil)
+                .environment(\.citeJumper, actions.jumper)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .readableColumn()
                 .padding(.top, 12)
@@ -1785,25 +1819,16 @@ private struct AgentChatView: View {
             .touchRippleHost(touchRipples)
             .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
             .environment(\.herdrPaneID, model.paneID)
-            .environment(\.herdrArrivedAt, model.arrivedAt)
+            .environment(\.herdrArrivals, model.arrivals)
             .environment(model.flight)
-            .environment(\.openHerdrSubagent) { openSubagent = $0 }
-            .environment(\.herdrSendPrompt) { [agents, pane, model] text in
-                // As the composer sends: shown at once, taken back only when it surely never went.
-                let shown = model.send(text)
-                following = true
-                Task {
-                    let outcome: HerdrSendOutcome
-                    do {
-                        outcome = .of(try await agents.prompt(pane, text))
-                    } catch {
-                        outcome = .of(error)
-                    }
-                    if case .notSent = outcome { model.unsend(shown) } else { model.sent(shown) }
-                }
-            }
+            .environment(\.openHerdrSubagent, actions.onOpenSubagent)
+            .environment(\.herdrSendPrompt, actions.onSendPrompt)
             #if DEBUG
-            .onAppear { ScrollStress.startIfAsked() }
+            .onAppear {
+                ScrollStress.startIfAsked()
+                DevPerf.items = { [model] in model.items.count }
+                StreamStress.startIfAsked()
+            }
             .task {
                 // A row at the top, the rest running under the composer:
                 // ALMA_DEV_SCROLL_TO=<item id>.
@@ -1835,6 +1860,9 @@ private struct AgentChatView: View {
                 }
             }
             .onChange(of: model.appendCount) { _, _ in
+                #if DEBUG
+                DevPerf.appends += 1
+                #endif
                 settleLongRun()
                 // The scroll anchor keeps the end in view while following
                 // (iOS 18+); pinning as well made the two fight. Before
@@ -1949,6 +1977,32 @@ private struct AgentChatView: View {
         }
     }
 
+    /// The rows' callbacks, as of this pass (TranscriptActions).
+    private func renewActions() {
+        actions.quote = { q in
+            withAnimation(Motion.snappy) { quote = q }
+            composerFocus += 1
+        }
+        actions.rewind = { id in rewinding = RewindRequest(messageID: id) }
+        actions.isListed = { [model] id in model.items.contains { $0.id == id } }
+        actions.jump = { cite in citeJump = AgentCiteJump(cite: cite) }
+        actions.openSubagent = { openSubagent = $0 }
+        actions.sendPrompt = { [agents, pane, model] text in
+            // As the composer sends: shown at once, taken back only when it surely never went.
+            let shown = model.send(text)
+            following = true
+            Task {
+                let outcome: HerdrSendOutcome
+                do {
+                    outcome = .of(try await agents.prompt(pane, text))
+                } catch {
+                    outcome = .of(error)
+                }
+                if case .notSent = outcome { model.unsend(shown) } else { model.sent(shown) }
+            }
+        }
+    }
+
     /// A group's place in the transcript: its row, the footer of a turn it
     /// ends, a restart after it. One view, however many of those there are:
     /// a lazy stack counts its rows by asking every element of its ForEach
@@ -1962,6 +2016,12 @@ private struct AgentChatView: View {
             if let end { AgentTurnFooter(end: end) }
             restartLine(after: group)
         }
+        // The row's left edge is its own, said outright. Asked of the stack,
+        // the stack asked each of its rows, and they theirs, down through
+        // every paragraph, list and code block: every pass over the stack
+        // measured every reply in it all over again, on each item the agent
+        // wrote and on each frame of a reply flowing in.
+        .alignmentGuide(.leading) { _ in 0 }
         .id(group.id)
     }
 

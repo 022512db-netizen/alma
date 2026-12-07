@@ -510,6 +510,67 @@ enum DevHerdrFixture {
         return ["start": 0, "end": 900_000, "items": .array(items)]
     }
 
+    /// A long Claude Code session as a real Mac pages it
+    /// (ALMA_DEV_HERDR_LONG=n with ALMA_DEV_HERDR_LONG_RICH=1): `n` items
+    /// of finished turns — a message, thinking, two calls with output, a
+    /// reply of a few paragraphs, a list and a code block — served 60 at a
+    /// time, "Load earlier" a page further back.
+    static func richItem(_ i: Int) -> JSONValue {
+        let turn = i / 5, t = Double(900_000 - i * 40)
+        switch i % 5 {
+        case 0:
+            return ["id": .string("x\(i)"), "kind": "user", "time": iso(t), "text": .string("Turn \(turn): the gateway still polls too often when idle. Find out why and fix it, then run the tests.")]
+        case 1:
+            return ["id": .string("x\(i)"), "kind": "thinking", "time": iso(t), "text": "Looking at where the time goes: the watcher, the poll loop, and the cache in front of git status."]
+        case 2:
+            return ["id": .string("x\(i)"), "kind": "tool", "time": iso(t), "tool": ["id": .string("xk\(i)"), "name": "Bash", "done": true,
+                    "input": ["command": .string("rg -n \"poll\" internal/gateway # \(turn)"), "description": "Find the poll loop"],
+                    "result": .string((0..<12).map { "internal/gateway/watch.go:\(80 + $0): poll(ctx, \($0))" }.joined(separator: "\n"))]]
+        case 3:
+            return ["id": .string("x\(i)"), "kind": "tool", "time": iso(t), "tool": ["id": .string("xk\(i)"), "name": "Read", "done": true,
+                    "input": ["file_path": "/src/internal/gateway/watch.go"], "result": "package gateway\n\nfunc poll(ctx context.Context, n int) {}"]]
+        default:
+            return ["id": .string("x\(i)"), "kind": "assistant", "time": iso(t), "text": .string(richReply(turn))]
+        }
+    }
+
+    static func richReply(_ turn: Int) -> String {
+        """
+        Turn \(turn) is done. The watcher woke the poll loop on **every** file event, including the ones it writes itself, so an idle pane still polled twice a second.
+
+        - The loop now ignores events under `.git/` and its own cache directory.
+        - `git status` is cached between polls and read again only when the index changes.
+        - An idle pane polls every 5 s instead of every 500 ms.
+
+        ```go
+        if strings.HasPrefix(ev.Name, cacheDir) || strings.Contains(ev.Name, "/.git/") {
+            continue
+        }
+        ```
+
+        All 214 tests pass, and Activity Monitor shows the daemon at 0.4% while idle. The rest of the work is unchanged; next I'll look at the reconnect path, which still re-reads the whole tree on every wake.
+        """
+    }
+
+    /// One page of the rich chat: the 60 before `before` (the latest, without).
+    static func richPage(_ n: Int, before: Int?) -> JSONValue {
+        let end = min(before ?? n, n), start = max(0, end - 60)
+        return ["start": .number(Double(start)), "end": .number(Double(before == nil ? 1_000_000 : end)),
+                "items": .array((start..<end).map(richItem))]
+    }
+
+    /// What the agent at work in the rich chat writes next: thinking, a
+    /// call, a reply, over and over.
+    static func richLive(_ k: Int) -> JSONValue {
+        let id = JSONValue.string("live-\(k)")
+        switch k % 3 {
+        case 0: return ["id": id, "kind": "thinking", "time": iso(0), "text": "Checking the reconnect path next."]
+        case 1: return ["id": id, "kind": "tool", "time": iso(0), "tool": ["id": .string("live-k\(k)"), "name": "Bash", "done": true,
+                        "input": ["command": .string("go test ./internal/gateway/... # \(k)")], "result": "ok  \tinternal/gateway\t1.2s"]]
+        default: return ["id": id, "kind": "assistant", "time": iso(0), "text": .string(richReply(100_000 + k))]
+        }
+    }
+
     static var railChat: JSONValue {
         let asks = [
             "Can you improve the performance of the hook generally? Right now when we are working the CPU sits at 10% to 20%. Can you lower that to 5% or less, with everything working as it is now?",
@@ -872,6 +933,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private var snapshotSeq: Double = 1
     private let lock = NSLock()
     private static let echo = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "1"
+    /// ALMA_DEV_HERDR_LONG_RICH=1: p4's long chat is a Claude Code session
+    /// of whole turns, paged as the Mac pages it (DevHerdrFixture.richPage),
+    /// the agent writing on every ALMA_DEV_HERDR_LONG_MS (500 by default).
+    static let richLong = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG_RICH"] == "1"
 
     /// ALMA_DEV_HERDR_CORE_RESTART=1: four seconds after a pin, the Mac's
     /// herdr restarts as Herdr Core does: its snapshot leaves the pinned tab
@@ -1103,10 +1168,21 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // A weeks-long loop's rail: thousands of messages sent before the
             // page, as a real Mac lists them (ALMA_DEV_HERDR_LONG_TURNS=k).
             let older = Int(ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG_TURNS"] ?? "") ?? 4000
-            let held = (DevHerdrFixture.longChat(n)["items"]?.array ?? []).filter { $0["kind"]?.string == "user" }
+            let held = Self.richLong
+                ? stride(from: 0, to: n, by: 5).map { DevHerdrFixture.richItem($0) }
+                : (DevHerdrFixture.longChat(n)["items"]?.array ?? []).filter { $0["kind"]?.string == "user" }
             let turns: [JSONValue] = (0..<older).map { ["id": .string("old\($0)"), "text": .string("check the job and continue #\($0)")] }
                 + held.map { ["id": $0["id"] ?? .null, "text": $0["text"] ?? .null] }
             json = ["session_id": "s-p4", "turns": .array(turns)]
+        } else if path.hasPrefix("/api/herdr/chat?"), Self.richLong, let n = Int(ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG"] ?? ""),
+                  URLComponents(string: path)?.queryItems?.first(where: { $0.name == "pane" })?.value == "p4" {
+            // The rich long chat, a page at a time as the Mac serves it.
+            let q = URLComponents(string: path)?.queryItems ?? []
+            if q.contains(where: { $0.name == "since" }) {
+                json = ["page": ["start": .number(Double(n)), "end": 1_000_000, "items": []], "session_id": "s-p4"]
+            } else {
+                json = ["page": DevHerdrFixture.richPage(n, before: q.first { $0.name == "before" }?.value.flatMap(Int.init)), "session_id": "s-p4"]
+            }
         } else if path.hasPrefix("/api/herdr/chat"), let file = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CHAT_FILE"],
                   let data = FileManager.default.contents(atPath: file) {
             // A real Mac's /api/herdr/chat answer, saved to a file: that chat
@@ -1297,6 +1373,17 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // An agent that never stops: a step every half second, for the
             // profile of a weeks-long pane (X: @Orz_C).
             let socket = FakeSocket(first: nil)
+            if Self.richLong {
+                let every = Int(ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG_MS"] ?? "") ?? 500
+                Task {
+                    for k in 0..<100_000 {
+                        try? await Task.sleep(for: .milliseconds(every))
+                        let msg: JSONValue = ["type": "items", "end": .number(Double(1_000_000 + k * 100)), "items": [DevHerdrFixture.richLive(k)]]
+                        socket.push(String(decoding: msg.encoded(), as: UTF8.self))
+                    }
+                }
+                return socket
+            }
             Task {
                 for n in 0..<100_000 {
                     try? await Task.sleep(for: .milliseconds(500))

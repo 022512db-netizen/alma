@@ -23,6 +23,8 @@ final class ScrollStress: NSObject {
     static let finger = ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_STRESS_FINGER"] == "1"
     static let delay = Double(ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_STRESS_DELAY"] ?? "") ?? 4
     private static var running: ScrollStress?
+    /// The run is over (StreamStress may follow it).
+    static var done = false
     /// Posted as the run starts: it moves the page as a drag would.
     static let began = Notification.Name("ScrollStressBegan")
 
@@ -120,6 +122,7 @@ final class ScrollStress: NSObject {
     private func finish() {
         link?.invalidate()
         link = nil
+        Self.done = true
         let out = legs.joined(separator: "\n") + "\n"
         if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? out.write(to: dir.appendingPathComponent("scroll-stress.txt"), atomically: true, encoding: .utf8)

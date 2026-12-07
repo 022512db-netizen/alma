@@ -96,6 +96,9 @@ private struct AgentStepsGroup: View {
     private var tools: [HerdrToolCall] { items.compactMap(\.tool) }
 
     var body: some View {
+        #if DEBUG
+        let _ = DevPerf.row(0)
+        #endif
         let tools = tools
         if tools.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
@@ -230,14 +233,17 @@ private struct AssistantText: View {
     @State private var selecting = false
     @Environment(\.herdrQuote) private var quote
     @Environment(\.herdrPaneID) private var paneID
-    @Environment(\.herdrArrivedAt) private var arrivedAt
+    @Environment(\.herdrArrivals) private var arrivals
 
     var body: some View {
+        #if DEBUG
+        let _ = DevPerf.row(1)
+        #endif
         VStack(alignment: .leading, spacing: 8) {
             // A reply that just came in flows in, as Alma's own do; history
             // (and a row rebuilt later) is there at once.
             SwiftUI.Group {
-                if !id.isEmpty, let at = arrivedAt[id], Date.now.timeIntervalSince(at) < 3 {
+                if !id.isEmpty, let at = arrivals?.at[id], Date.now.timeIntervalSince(at) < 3 {
                     RevealMarkdown(text: text)
                 } else {
                     MarkdownText(text: text)
@@ -271,6 +277,9 @@ private struct UserBubble: View {
     @Environment(\.herdrRewind) private var rewind
 
     var body: some View {
+        #if DEBUG
+        let _ = DevPerf.row(2)
+        #endif
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
@@ -687,7 +696,7 @@ struct SlashCommand: Equatable {
 /// How many times each slash command had run, by item id. A command that
 /// comes back word for word (a /loop firing every ten minutes) is shown
 /// whole the first time and as one line after that.
-struct CommandRuns {
+struct CommandRuns: Equatable {
     var run: [String: Int] = [:]
 
     init() {}
@@ -936,6 +945,9 @@ struct AgentToolCard: View {
     private var subagentPane: String? { tool.name == "Agent" || tool.name == "Task" ? paneID : nil }
 
     var body: some View {
+        #if DEBUG
+        let _ = DevPerf.row(3)
+        #endif
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 if subagentPane != nil {
