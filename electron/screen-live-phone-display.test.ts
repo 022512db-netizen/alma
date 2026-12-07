@@ -382,7 +382,8 @@ describe('Fit to phone screen (screen-live)', () => {
     it('keeps a chosen window, and makes the display once the window is gone', async () => {
         let close!: (e: Error) => void;
         h.state.focus = new Promise((_, reject) => (close = reject));
-        const { ws } = await connected({ windowId: 42 });
+        const { ws, s } = await connected({ windowId: 42 });
+        expect(s.opts.source).toBeUndefined();
         ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
         await settle();
         expect(h.state.vdCalls).toEqual([]);

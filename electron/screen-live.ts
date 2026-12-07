@@ -662,7 +662,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             .then(now => {
                 if (closed || !now || ownGrabs) return;
                 macChromeState = now;
-                sendStatus();
+                // A window session holds its first status until shotWindow reports
+                // the window's bounds (noteWindow); sending early announces desktop
+                // dimensions without `window` and kicks off an early rtc_start.
+                if (windowId === undefined || windowInfo !== null || locked) sendStatus();
             })
             .catch(() => undefined);
     }
@@ -755,7 +758,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             windowInfo.height !== next.height ||
             windowInfo.title !== next.title ||
             windowInfo.displayId !== next.displayId;
-        const resized = !!windowInfo && (windowInfo.width !== next.width || windowInfo.height !== next.height || windowInfo.displayId !== next.displayId);
+        const resized = windowInfo
+            ? windowInfo.width !== next.width || windowInfo.height !== next.height || windowInfo.displayId !== next.displayId
+            : rtc !== null;
         windowInfo = next;
         if (changed) sendStatus();
         // The video was sized for the window as it was: refit it, or the
@@ -773,7 +778,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
      * is sized for it.
      */
     const noteDisplayMode = () => {
-        if (windowMode() || phoneShown?.id === display.id) return;
+        if ((windowId !== undefined && !locked) || phoneShown?.id === display.id) return;
         const now = displayInfo(display.id);
         if (now.id !== display.id) return; // gone: the next capture says
         // On Wayland/Linux, `displays` holds the compositor's real (fractional)
@@ -801,7 +806,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         windowFits.release(phoneKey, windowId);
         windowId = undefined;
         windowInfo = null;
-        if (rtc) stopRtc('closed');
+        // Always bump rtcGeneration so an in-flight startRtc for this window aborts too.
+        stopRtc('closed');
         sendStatus({ windowClosed: true });
         // Back on the desktop: at the phone's shape, if the phone asked for it.
         if (phoneWant && !phoneShown) void setPhoneDisplay(phoneWant);
@@ -965,7 +971,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (closed || pumpBusy) return;
         if (rtcConnected && rtcNative) {
             // Chromium streams the display; wake up now and then in case the video path drops.
-            if (windowMode() && windowId !== undefined) {
+            if (!ownScreen && windowId !== undefined && !locked) {
                 pumpBusy = true;
                 try {
                     const r = await computerUseManager.shotWindow({ out: tmpPath, window_id: windowId, max_width: WINDOW_PROBE_WIDTH, quality: 0.3 });
@@ -1207,7 +1213,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     const scrollWatch = new ScrollInfoWatch(
         async () => {
             if (locked || !helper || ownGrabs || process.platform !== 'darwin') return null;
-            const win = windowMode() ? windowId : undefined;
+            const win = windowId !== undefined && !locked ? windowId : undefined;
             const raw = await computerUseManager.remoteScrollInfo({
                 x: pointerAt.x,
                 y: pointerAt.y,
@@ -1511,7 +1517,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             if (stale && msg.type === 'pointer' && msg.action === 'move') return;
             if (!stale) lastSeq = msg.seq;
         }
-        const win = windowMode() ? windowId : undefined;
+        const win = windowId !== undefined && !locked ? windowId : undefined;
         const display_id = win !== undefined ? windowInfo?.displayId : displayId;
         const window_id = win;
         switch (msg.type) {
@@ -1519,7 +1525,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 void listWindows(msg.light === true, msg.icons !== false);
                 break;
             case 'focus_previous':
-                if (windowMode() || INPUT_DRY_RUN) break;
+                if (win !== undefined || INPUT_DRY_RUN) break;
                 void focusPrevious();
                 break;
             case 'workspace':
@@ -1530,7 +1536,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 // window comes to the front (restored if minimised), as a
                 // click on its Dock icon would bring it.
                 const wid = typeof msg.id === 'number' && Number.isInteger(msg.id) ? msg.id : undefined;
-                if (wid === undefined || windowMode() || INPUT_DRY_RUN) break;
+                if (wid === undefined || win !== undefined || INPUT_DRY_RUN) break;
                 void focusOne(wid)
                     ?.then(() => {
                         // On the phone's own display: the window comes onto it.
@@ -1929,16 +1935,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             return;
         }
         // Behind the lock screen only the helper's capture sees anything.
-        const win = windowMode() ? windowInfo : null;
+        // Never fall back to displaySource when a single window was requested,
+        // even before the first shotWindow populates windowInfo.
         const src = videoSourceSize();
         const limits = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
         const source = locked
             ? undefined
-            : win && windowId !== undefined
+            : windowId !== undefined
               ? await windowSource(windowId, limits.edge)
               : await displaySource(display, limits.edge);
-        rtcCaptures = !!source;
         if (closed || generation !== rtcGeneration) return;
+        rtcCaptures = !!source;
         // The video leaves the Mac's cursor out while the phone draws its own.
         const createCursor = cursorPlan().videoCursor;
         try {
@@ -1987,10 +1994,15 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         // Which display and at what size: with several (virtual ones
                         // from remote-desktop tools, Discord: SongRenShuo) a frozen
                         // picture may just be the wrong one.
-                        const shown = kind === 'display' && windowId === undefined ? displays?.find(d => d.id === display.id) : undefined;
-                        const which = kind === 'display' && windowId === undefined
-                            ? ` ${display.id}${shown ? ` "${shown.name}"` : ''} ${_w}x${_h}${displays && displays.length > 1 ? ` (of ${displays.map(d => `${d.id} "${d.name}" ${d.width}x${d.height}${d.primary ? ' primary' : ''}`).join(', ')})` : ''}`
-                            : '';
+                        const isWindowSource = source?.id.startsWith('window:') === true;
+                        const shown = kind === 'display' && !isWindowSource ? displays?.find(d => d.id === display.id) : undefined;
+                        const dims = typeof _w === 'number' && typeof _h === 'number' ? ` ${_w}x${_h}` : '';
+                        const which =
+                            kind === 'display'
+                                ? isWindowSource
+                                    ? ` ${source!.id}${dims}`
+                                    : ` ${display.id}${shown ? ` "${shown.name}"` : ''}${dims}${displays && displays.length > 1 ? ` (of ${displays.map(d => `${d.id} "${d.name}" ${d.width}x${d.height}${d.primary ? ' primary' : ''}`).join(', ')})` : ''}`
+                                : '';
                         console.log(`[screen-live] video source: ${kind}${which}${audio ? (withSound ? ', with sound' : ', no sound') : ''}`);
                     },
                     onRetargetFailed: error => {
