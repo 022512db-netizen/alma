@@ -20,6 +20,11 @@ func nodeKeeps(env string) bool { return os.Getenv(env) == "1" }
 
 // Claim reports whether Go preprocesses this update of brain's bot.
 func (s *Service) Claim(brain string, update any) bool {
+	if brain == OwnedID {
+		// Go's own bot (owned.go) takes every update; none goes to Node's
+		// poll handler, which has no bot under this id.
+		return true
+	}
 	if s.bot(brain) == nil {
 		// No Go bot under that id: Node's handleUpdate posts it, and the
 		// brain answers 410 as before.
@@ -35,6 +40,10 @@ func (s *Service) Claim(brain string, update any) bool {
 func (s *Service) HandleUpdate(brain string, update any) {
 	b := s.bot(brain)
 	if b == nil {
+		return
+	}
+	if b.own != nil {
+		b.enqueue(update)
 		return
 	}
 	if cq := get(update, "callback_query"); cq != nil {

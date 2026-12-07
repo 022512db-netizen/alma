@@ -22027,3 +22027,32 @@ Access), reading the copy through store.Open with Node's SQL.
 - Kill switch: ALMA_NODE_MAC_NOTIFICATIONS=1.
 - Left: repeatOf and PostNotice in Go (a routed notification still wakes
   Node to post).
+
+## G39: the Telegram bot in Go
+
+Go now runs the bot outright: the settings read, the poll, the health check
+and private chats. Node no longer starts just because Telegram is on.
+
+- With the telegram group in Go (telegrambridge.BotInGo), alma-server tells
+  Node ALMA_GO_TELEGRAM_BOT=1. Node's initializeTelegramBot then starts
+  nothing, and "telegram" is no longer a boot reason.
+- Go reads settings.telegram: token, allowedUserIds (array or JSON string),
+  ownerId. It calls getMe and polls the owned bot "go-telegram". Every
+  update it takes goes through a worker queue (capacity 1024). A settings
+  write that changes the telegram section restarts or stops the bot.
+- Private messages follow handleUpdate: the owner write to the ledger, the
+  allow-list (⛔, plus a stranger_dm for the personal agent's
+  routeExternalMessage), the reply context, the forward prefix, the media
+  branch (Go's downloads, else Node's goMediaFallback), the replied-to
+  photo, and then the command or the message.
+- callback_query and message_reaction are Go's as before. Group messages
+  still go whole to a headless TelegramBot in Node (the bridge call
+  "update"), which starts Node for them. Node's routes reach the bot
+  through MessageBridge.headless.
+- initGroupMetaFromLogs is Go's.
+- Kill switch: ALMA_NODE_TG_BOT=1, or any of the per-slice ALMA_NODE_TG_*
+  switches.
+- Left:
+  - the group branch in Go (detection, history, passive reactions, voice)
+  - Go's own fetch for media
+  - /api/groups in Go

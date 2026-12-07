@@ -360,7 +360,16 @@ import {
     TOOL_BROWSER_USER_AGENT,
 } from './network';
 import { settleFinishedStepParts } from './settle-step-parts';
-import { useGoTelegram, useGoTelegramBrain, telegramFetch, telegramBareFetch, handleGoTelegramRT, handleGoTelegramBridge } from './channels/telegram-wire';
+import {
+    useGoTelegram,
+    useGoTelegramBrain,
+    goTelegramBrainEnabled,
+    setGoTelegramFallback,
+    telegramFetch,
+    telegramBareFetch,
+    handleGoTelegramRT,
+    handleGoTelegramBridge,
+} from './channels/telegram-wire';
 import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBridge, goDiscordBrainEnabled, postGoDiscordBrain, setGoDiscordFallback } from './channels/discord-wire';
 import { goFeishuBrain, goWeixinBrain } from './channels/go-brain-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
@@ -627,7 +636,7 @@ import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
-import { MessageBridge } from './channels/message-bridge';
+import { MessageBridge, GO_OWNED_TELEGRAM_ID } from './channels/message-bridge';
 import { DiscordBridge, GO_OWNED_DISCORD_ID } from './channels/discord-bridge';
 import { getDiscordJs } from './channels/discord-bot';
 import { FeishuBridge } from './channels/feishu-bridge';
@@ -3561,6 +3570,13 @@ if (GO_TELEGRAM_URL) useGoTelegram(GO_TELEGRAM_URL, GO_BRIDGE_SECRET);
 // brains in Go"); ALMA_NODE_TELEGRAM=1 on the Go side keeps it all here.
 useGoTelegramBrain(!!GO_TELEGRAM_URL && process.env.ALMA_GO_TELEGRAM_BRAIN === '1');
 delete process.env.ALMA_GO_TELEGRAM_BRAIN;
+// go-bridge(tg bot, G39): the whole Telegram bot runs in Go — its settings,
+// getUpdates poll and intake (server-go/internal/telegrambridge/owned.go).
+// This process makes no running TelegramBot; Go hands a group message, or
+// media it cannot fetch, to a headless one (setGoTelegramFallback).
+const GO_TELEGRAM_BOT = process.env.ALMA_GO_TELEGRAM_BOT === '1';
+delete process.env.ALMA_GO_TELEGRAM_BOT;
+const goTelegramBot = () => GO_TELEGRAM_BOT && goTelegramBrainEnabled();
 // go-bridge(discord): the Go server runs the Discord bot's gateway shards and
 // sends its REST requests when it says so (server-go/PLAN.md "B20"); the
 // discord.js Client and the bot's brain stay here.
@@ -4377,7 +4393,42 @@ export class APIServer {
             this.subagentAccumulators.delete(key);
         }
     }
-    private messageBridge: MessageBridge | null = null;
+    private telegramBridge: MessageBridge | null = null;
+    private headlessTelegram: MessageBridge | null = null;
+    /**
+     * The Telegram bot's bridge: the running one, or, with the bot Go's (G39),
+     * a headless one for the current token, which Go's brain also reaches.
+     */
+    private get messageBridge(): MessageBridge | null {
+        if (this.telegramBridge || !goTelegramBot()) return this.telegramBridge;
+        return this.goTelegramHeadless();
+    }
+    private set messageBridge(bridge: MessageBridge | null) {
+        this.telegramBridge = bridge;
+    }
+    private goTelegramHeadless(): MessageBridge | null {
+        try {
+            const row = databaseService.getSettings();
+            const telegram = row ? JSON.parse(row.settingsData)?.telegram : undefined;
+            if (!telegram?.enabled || !telegram?.botToken) return null;
+            if (this.headlessTelegram?.botToken !== telegram.botToken) {
+                this.headlessTelegram = MessageBridge.headless(
+                    {
+                        enabled: true,
+                        botToken: telegram.botToken,
+                        allowedUserIds: typeof telegram.allowedUserIds === 'string' ? JSON.parse(telegram.allowedUserIds) : telegram.allowedUserIds || [],
+                        ownerId: telegram.ownerId,
+                    },
+                    this.port,
+                    { onExternal: m => this.routeTelegramToPersonal(m) }
+                );
+            }
+            return this.headlessTelegram;
+        } catch (err) {
+            console.error('[TelegramBot] headless bridge failed:', err);
+            return null;
+        }
+    }
     private discordBridge: DiscordBridge | null = null;
     private feishuBridge: FeishuBridge | null = null;
     private larkBridge: FeishuBridge | null = null;
@@ -20042,6 +20093,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // end go-bridge(team-host)
         // go-bridge(telegram, B19): Go's getUpdates poll hands each batch here,
         // in order, and asks this process to poll itself when it cannot.
+        if (goTelegramBot()) {
+            // G39: Go's own bot ("go-telegram") has no running bridge here; a
+            // headless MessageBridge runs what it hands over (group messages,
+            // media Go cannot fetch) and answers its calls.
+            setGoTelegramFallback(id => (id === GO_OWNED_TELEGRAM_ID ? (this.goTelegramHeadless() ?? undefined) : undefined));
+        }
         this.app.post('/__alma_go/telegram-rt', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
@@ -40721,6 +40778,7 @@ ${result.logs}
     }
 
     private initializeTelegramBot(): void {
+        if (goTelegramBot()) return; // G39: Go runs the bot (telegrambridge/owned.go)
         try {
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;

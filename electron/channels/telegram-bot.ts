@@ -382,6 +382,28 @@ export class TelegramBot {
         return resp.json();
     }
 
+    private identity: Promise<void> | null = null;
+
+    /**
+     * go-bridge(tg bot, G39): a headless bot (never started; Go runs the poll) learns its own id and
+     * username once, for the reply context and the detection it still runs here.
+     */
+    identify(): Promise<void> {
+        if (this.botId) return Promise.resolve();
+        this.identity ??= this.apiCall('getMe')
+            .then(me => {
+                if (me.ok && me.result?.id) {
+                    this.botId = me.result.id;
+                    this.botUsername = me.result.username || null;
+                }
+            })
+            .catch(err => console.error('[TelegramBot] Failed to get bot info:', err))
+            .finally(() => {
+                if (!this.botId) this.identity = null;
+            });
+        return this.identity;
+    }
+
     async start(): Promise<void> {
         if (this.running) return;
         this.running = true;
@@ -569,6 +591,292 @@ export class TelegramBot {
 
         console.log(`[TelegramBot] Flushing media_group ${groupId}: ${allImagePaths.length} images`);
         this.onMessage(chatId, userId, caption, username, messageId, undefined, allImagePaths, groupTopicId);
+    }
+
+    /**
+     * handleUpdate's private / directed media branch, with the files downloaded here: true when it took
+     * the message. The replied-to photo, if any, is pushed to allImagePaths for the text branch.
+     */
+    private async nodeMediaBranch(
+        msg: TelegramMessage & { from: NonNullable<TelegramMessage['from']> },
+        isGroup: boolean,
+        topicId: number | undefined,
+        replyContext: string | null,
+        fwdPrefix: string | null,
+        mediaDir: string,
+        allImagePaths: string[]
+    ): Promise<boolean> {
+        const userId = msg.from.id;
+        const chatId = msg.chat.id;
+        // Download photo from replied-to message (if any)
+        const replyPhotoPath = await this.downloadReplyPhoto(msg.reply_to_message);
+        // Collect all image paths (reply photo + message photo)
+        if (replyPhotoPath) allImagePaths.push(replyPhotoPath);
+
+        // Handle voice/audio messages
+        const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
+        if (voiceFileId) {
+            // Log voice for private chats
+            if (!isGroup) {
+                const sn = msg.from.first_name || msg.from.username || String(userId);
+                this.appendToChatLog(chatId, sn, '[voice]', false, Date.now(), msg.message_id, userId, msg.from.username).catch(() => {});
+            }
+            // If replying to a photo, pass it along with voice
+            if (allImagePaths.length > 0) {
+                this.onMessage(
+                    chatId,
+                    userId,
+                    replyContext || 'User sent a voice message replying to a photo',
+                    msg.from.username,
+                    msg.message_id,
+                    voiceFileId,
+                    allImagePaths,
+                    topicId
+                );
+            } else {
+                this.onMessage(chatId, userId, replyContext || '', msg.from.username, msg.message_id, voiceFileId, undefined, topicId);
+            }
+            return true;
+        }
+
+        // Handle photo messages (with media group / album aggregation)
+        if (msg.photo && msg.photo.length > 0) {
+            // Download this photo
+            const largestPhoto = msg.photo[msg.photo.length - 1];
+            let downloadedPath: string | undefined;
+            try {
+                const fileUrl = await this.getFileUrl(largestPhoto.file_id);
+                if (fileUrl) {
+                    const resp = await networkFetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
+                    const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}-${msg.message_id}${ext}`;
+                    await fs.promises.writeFile(localPath, buffer);
+                    downloadedPath = localPath;
+                }
+            } catch (err) {
+                console.error('[TelegramBot] Failed to download photo:', err);
+            }
+
+            // If this photo is part of a media group (album), buffer it
+            if (msg.media_group_id && downloadedPath) {
+                const groupId = msg.media_group_id;
+                const existing = this.mediaGroupBuffer.get(groupId);
+                if (existing) {
+                    // Add photo to existing buffer
+                    existing.imagePaths.push(downloadedPath);
+                    // Use caption from whichever message has one (Telegram only sends caption on first)
+                    if (msg.caption?.trim() && !existing.caption) {
+                        existing.caption = msg.caption.trim();
+                    }
+                    // Reset timer to wait for more photos
+                    clearTimeout(existing.timer);
+                    existing.timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
+                } else {
+                    // First photo in this album
+                    const timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
+                    this.mediaGroupBuffer.set(groupId, {
+                        chatId,
+                        userId,
+                        username: msg.from.username,
+                        messageId: msg.message_id,
+                        caption: msg.caption?.trim(),
+                        fwdPrefix: fwdPrefix || undefined,
+                        replyContext: replyContext || undefined,
+                        replyPhotoPath: replyPhotoPath || undefined,
+                        imagePaths: [downloadedPath],
+                        isGroup,
+                        mediaDir,
+                        topicId,
+                        timer,
+                    });
+                }
+                console.log(`[TelegramBot] Buffered photo for media_group ${groupId}, count=${this.mediaGroupBuffer.get(groupId)?.imagePaths.length}`);
+                return true;
+            }
+
+            // Single photo (no media_group_id) — process immediately
+            if (downloadedPath) {
+                allImagePaths.push(downloadedPath);
+            }
+            let caption = msg.caption?.trim() || 'User sent a photo';
+            if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
+            if (replyContext) caption = `${replyContext} ${caption}`;
+            if (!isGroup && downloadedPath) {
+                const sn = msg.from.first_name || msg.from.username || String(userId);
+                this.appendToChatLog(
+                    chatId,
+                    sn,
+                    `[photo: ${downloadedPath}] ${msg.caption || ''}`.trim(),
+                    false,
+                    Date.now(),
+                    msg.message_id,
+                    userId,
+                    msg.from.username
+                ).catch(() => {});
+            }
+            this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths, topicId);
+            return true;
+        }
+
+        // Handle video messages
+        if (msg.video || msg.video_note) {
+            const vid = msg.video || msg.video_note;
+            try {
+                const fileUrl = await this.getFileUrl(vid!.file_id);
+                if (fileUrl) {
+                    const resp = await networkFetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
+                    const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
+                    await fs.promises.writeFile(localPath, buffer);
+                    let caption = msg.caption?.trim() || 'User sent a video';
+                    if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
+                    if (replyContext) caption = `${replyContext} ${caption}`;
+                    caption += `\n\n[Video saved at: ${localPath}]\n[System hint: To analyze this video, use \`alma video analyze "${localPath}" "your prompt here"\` — this uses Gemini native video understanding. Do NOT use ffmpeg frame extraction.]`;
+                    if (!isGroup) {
+                        const sn = msg.from.first_name || msg.from.username || String(userId);
+                        this.appendToChatLog(
+                            chatId,
+                            sn,
+                            `[video: ${localPath}] ${msg.caption || ''}`.trim(),
+                            false,
+                            Date.now(),
+                            msg.message_id,
+                            userId,
+                            msg.from.username
+                        ).catch(() => {});
+                    }
+                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
+                    return true;
+                }
+            } catch (err) {
+                console.error('[TelegramBot] Failed to download video:', err);
+            }
+            const caption = msg.caption?.trim();
+            if (caption) {
+                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
+            }
+            return true;
+        }
+
+        // Handle document/file messages (images sent as files, PDFs, etc.)
+        if (msg.document) {
+            const fileId = msg.document.file_id;
+            const fileName = msg.document.file_name || 'file';
+            try {
+                const fileUrl = await this.getFileUrl(fileId);
+                if (fileUrl) {
+                    const resp = await networkFetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const localPath = `${mediaDir}/alma-telegram-${Date.now()}-${fileName}`;
+
+                    await fs.promises.writeFile(localPath, buffer);
+                    const caption = msg.caption?.trim() || '';
+                    if (!isGroup) {
+                        const sn = msg.from.first_name || msg.from.username || String(userId);
+                        this.appendToChatLog(
+                            chatId,
+                            sn,
+                            `[file: ${localPath}] ${caption}`.trim(),
+                            false,
+                            Date.now(),
+                            msg.message_id,
+                            userId,
+                            msg.from.username
+                        ).catch(() => {});
+                    }
+                    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
+                    if (isImage) {
+                        let text = caption || 'User sent an image file';
+                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, [localPath], topicId);
+                    } else {
+                        let text = caption
+                            ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
+                            : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
+                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, undefined, topicId);
+                    }
+                    return true;
+                }
+            } catch (err) {
+                console.error('[TelegramBot] Failed to download document:', err);
+            }
+            const caption = msg.caption?.trim();
+            if (caption) {
+                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
+            }
+            return true;
+        }
+
+        // Handle sticker messages — download file and pass to AI (static webp as image)
+        if ((msg as Record<string, unknown>).sticker) {
+            const sticker = (msg as Record<string, unknown>).sticker as {
+                file_id: string;
+                emoji?: string;
+                set_name?: string;
+                is_animated?: boolean;
+                is_video?: boolean;
+            };
+            let stickerPath = '';
+            try {
+                const fileUrl = await this.getFileUrl(sticker.file_id);
+                if (fileUrl) {
+                    const resp = await networkFetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
+                    stickerPath = `${mediaDir}/alma-telegram-sticker-${Date.now()}.${ext}`;
+                    await fs.promises.writeFile(stickerPath, buffer);
+                }
+            } catch {
+                /* ignore download errors */
+            }
+            let stickerInfo = stickerPath
+                ? `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file: ${stickerPath}, file_id: ${sticker.file_id})`
+                : `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file_id: ${sticker.file_id})`;
+            if (fwdPrefix) stickerInfo = `${fwdPrefix} ${stickerInfo}`;
+            if (!isGroup) {
+                const sn = msg.from.first_name || msg.from.username || String(userId);
+                const logText = stickerPath ? `[sticker: ${sticker.emoji || '?'} file:${stickerPath}]` : `[sticker: ${sticker.emoji || '?'}]`;
+                this.appendToChatLog(chatId, sn, logText, false, Date.now(), msg.message_id, userId, msg.from.username).catch(() => {});
+            }
+            // For static webp stickers, pass as image so AI can see what the sticker looks like
+            // Auto-index this sticker set (non-blocking)
+            if (sticker.set_name) this.autoIndexStickerSet(sticker.set_name).catch(() => {});
+            const isStaticImage = !!stickerPath && !sticker.is_animated && !sticker.is_video;
+            if (isStaticImage) {
+                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, [stickerPath], topicId);
+            } else {
+                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, undefined, topicId);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * go-bridge(tg bot, G39): Go's own bot hands a message whose media Go could not fetch (an unported
+     * transport) to this headless bot's branch; not handled, it answers the reply photo for the text branch.
+     */
+    async goMediaFallback(
+        msg: TelegramMessage,
+        isGroup: boolean,
+        replyContext: string | null,
+        fwdPrefix: string | null
+    ): Promise<{ handled: boolean; imagePaths: string[] }> {
+        const imagePaths: string[] = [];
+        if (!msg.from) return { handled: false, imagePaths };
+        const mediaDir = path.join(os.homedir(), '.config', 'alma', isGroup ? 'groups' : 'chats', 'media');
+        if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
+        const from = msg.from;
+        const handled = await this.nodeMediaBranch({ ...msg, from }, isGroup, msg.message_thread_id, replyContext, fwdPrefix, mediaDir, imagePaths);
+        return { handled, imagePaths };
+    }
+
+    /** go-bridge(tg bot, G39): an update Go's own bot leaves to this headless bot (a group message). */
+    goHandleUpdate(update: TelegramUpdate): Promise<void> {
+        return this.handleUpdate(update);
     }
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
@@ -904,251 +1212,9 @@ export class TelegramBot {
             if (taken) return;
         }
 
-        // Download photo from replied-to message (if any)
-        const replyPhotoPath = await this.downloadReplyPhoto(msg.reply_to_message);
-        // Collect all image paths (reply photo + message photo)
+        // Download photo from replied-to message (if any); the media branch (Node's downloads)
         const allImagePaths: string[] = [];
-        if (replyPhotoPath) allImagePaths.push(replyPhotoPath);
-
-        // Handle voice/audio messages
-        const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
-        if (voiceFileId) {
-            // Log voice for private chats
-            if (!isGroup) {
-                const sn = msg.from.first_name || msg.from.username || String(userId);
-                this.appendToChatLog(chatId, sn, '[voice]', false, Date.now(), msg.message_id, userId, msg.from.username).catch(() => {});
-            }
-            // If replying to a photo, pass it along with voice
-            if (allImagePaths.length > 0) {
-                this.onMessage(
-                    chatId,
-                    userId,
-                    replyContext || 'User sent a voice message replying to a photo',
-                    msg.from.username,
-                    msg.message_id,
-                    voiceFileId,
-                    allImagePaths,
-                    topicId
-                );
-            } else {
-                this.onMessage(chatId, userId, replyContext || '', msg.from.username, msg.message_id, voiceFileId, undefined, topicId);
-            }
-            return;
-        }
-
-        // Handle photo messages (with media group / album aggregation)
-        if (msg.photo && msg.photo.length > 0) {
-            // Download this photo
-            const largestPhoto = msg.photo[msg.photo.length - 1];
-            let downloadedPath: string | undefined;
-            try {
-                const fileUrl = await this.getFileUrl(largestPhoto.file_id);
-                if (fileUrl) {
-                    const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
-                    const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}-${msg.message_id}${ext}`;
-                    await fs.promises.writeFile(localPath, buffer);
-                    downloadedPath = localPath;
-                }
-            } catch (err) {
-                console.error('[TelegramBot] Failed to download photo:', err);
-            }
-
-            // If this photo is part of a media group (album), buffer it
-            if (msg.media_group_id && downloadedPath) {
-                const groupId = msg.media_group_id;
-                const existing = this.mediaGroupBuffer.get(groupId);
-                if (existing) {
-                    // Add photo to existing buffer
-                    existing.imagePaths.push(downloadedPath);
-                    // Use caption from whichever message has one (Telegram only sends caption on first)
-                    if (msg.caption?.trim() && !existing.caption) {
-                        existing.caption = msg.caption.trim();
-                    }
-                    // Reset timer to wait for more photos
-                    clearTimeout(existing.timer);
-                    existing.timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
-                } else {
-                    // First photo in this album
-                    const timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
-                    this.mediaGroupBuffer.set(groupId, {
-                        chatId,
-                        userId,
-                        username: msg.from.username,
-                        messageId: msg.message_id,
-                        caption: msg.caption?.trim(),
-                        fwdPrefix: fwdPrefix || undefined,
-                        replyContext: replyContext || undefined,
-                        replyPhotoPath: replyPhotoPath || undefined,
-                        imagePaths: [downloadedPath],
-                        isGroup,
-                        mediaDir,
-                        topicId,
-                        timer,
-                    });
-                }
-                console.log(`[TelegramBot] Buffered photo for media_group ${groupId}, count=${this.mediaGroupBuffer.get(groupId)?.imagePaths.length}`);
-                return;
-            }
-
-            // Single photo (no media_group_id) — process immediately
-            if (downloadedPath) {
-                allImagePaths.push(downloadedPath);
-            }
-            let caption = msg.caption?.trim() || 'User sent a photo';
-            if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
-            if (replyContext) caption = `${replyContext} ${caption}`;
-            if (!isGroup && downloadedPath) {
-                const sn = msg.from.first_name || msg.from.username || String(userId);
-                this.appendToChatLog(
-                    chatId,
-                    sn,
-                    `[photo: ${downloadedPath}] ${msg.caption || ''}`.trim(),
-                    false,
-                    Date.now(),
-                    msg.message_id,
-                    userId,
-                    msg.from.username
-                ).catch(() => {});
-            }
-            this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths, topicId);
-            return;
-        }
-
-        // Handle video messages
-        if (msg.video || msg.video_note) {
-            const vid = msg.video || msg.video_note;
-            try {
-                const fileUrl = await this.getFileUrl(vid!.file_id);
-                if (fileUrl) {
-                    const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
-                    const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
-                    await fs.promises.writeFile(localPath, buffer);
-                    let caption = msg.caption?.trim() || 'User sent a video';
-                    if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
-                    if (replyContext) caption = `${replyContext} ${caption}`;
-                    caption += `\n\n[Video saved at: ${localPath}]\n[System hint: To analyze this video, use \`alma video analyze "${localPath}" "your prompt here"\` — this uses Gemini native video understanding. Do NOT use ffmpeg frame extraction.]`;
-                    if (!isGroup) {
-                        const sn = msg.from.first_name || msg.from.username || String(userId);
-                        this.appendToChatLog(
-                            chatId,
-                            sn,
-                            `[video: ${localPath}] ${msg.caption || ''}`.trim(),
-                            false,
-                            Date.now(),
-                            msg.message_id,
-                            userId,
-                            msg.from.username
-                        ).catch(() => {});
-                    }
-                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
-                    return;
-                }
-            } catch (err) {
-                console.error('[TelegramBot] Failed to download video:', err);
-            }
-            const caption = msg.caption?.trim();
-            if (caption) {
-                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
-            }
-            return;
-        }
-
-        // Handle document/file messages (images sent as files, PDFs, etc.)
-        if (msg.document) {
-            const fileId = msg.document.file_id;
-            const fileName = msg.document.file_name || 'file';
-            try {
-                const fileUrl = await this.getFileUrl(fileId);
-                if (fileUrl) {
-                    const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const localPath = `${mediaDir}/alma-telegram-${Date.now()}-${fileName}`;
-
-                    await fs.promises.writeFile(localPath, buffer);
-                    const caption = msg.caption?.trim() || '';
-                    if (!isGroup) {
-                        const sn = msg.from.first_name || msg.from.username || String(userId);
-                        this.appendToChatLog(
-                            chatId,
-                            sn,
-                            `[file: ${localPath}] ${caption}`.trim(),
-                            false,
-                            Date.now(),
-                            msg.message_id,
-                            userId,
-                            msg.from.username
-                        ).catch(() => {});
-                    }
-                    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
-                    if (isImage) {
-                        let text = caption || 'User sent an image file';
-                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
-                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, [localPath], topicId);
-                    } else {
-                        let text = caption
-                            ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
-                            : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
-                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
-                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, undefined, topicId);
-                    }
-                    return;
-                }
-            } catch (err) {
-                console.error('[TelegramBot] Failed to download document:', err);
-            }
-            const caption = msg.caption?.trim();
-            if (caption) {
-                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
-            }
-            return;
-        }
-
-        // Handle sticker messages — download file and pass to AI (static webp as image)
-        if ((msg as Record<string, unknown>).sticker) {
-            const sticker = (msg as Record<string, unknown>).sticker as {
-                file_id: string;
-                emoji?: string;
-                set_name?: string;
-                is_animated?: boolean;
-                is_video?: boolean;
-            };
-            let stickerPath = '';
-            try {
-                const fileUrl = await this.getFileUrl(sticker.file_id);
-                if (fileUrl) {
-                    const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
-                    stickerPath = `${mediaDir}/alma-telegram-sticker-${Date.now()}.${ext}`;
-                    await fs.promises.writeFile(stickerPath, buffer);
-                }
-            } catch {
-                /* ignore download errors */
-            }
-            let stickerInfo = stickerPath
-                ? `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file: ${stickerPath}, file_id: ${sticker.file_id})`
-                : `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file_id: ${sticker.file_id})`;
-            if (fwdPrefix) stickerInfo = `${fwdPrefix} ${stickerInfo}`;
-            if (!isGroup) {
-                const sn = msg.from.first_name || msg.from.username || String(userId);
-                const logText = stickerPath ? `[sticker: ${sticker.emoji || '?'} file:${stickerPath}]` : `[sticker: ${sticker.emoji || '?'}]`;
-                this.appendToChatLog(chatId, sn, logText, false, Date.now(), msg.message_id, userId, msg.from.username).catch(() => {});
-            }
-            // For static webp stickers, pass as image so AI can see what the sticker looks like
-            // Auto-index this sticker set (non-blocking)
-            if (sticker.set_name) this.autoIndexStickerSet(sticker.set_name).catch(() => {});
-            const isStaticImage = !!stickerPath && !sticker.is_animated && !sticker.is_video;
-            if (isStaticImage) {
-                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, [stickerPath], topicId);
-            } else {
-                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, undefined, topicId);
-            }
-            return;
-        }
+        if (await this.nodeMediaBranch(msg as TelegramMessage & { from: NonNullable<TelegramMessage['from']> }, isGroup, topicId, replyContext, fwdPrefix, mediaDir, allImagePaths)) return;
 
         if (!msg.text) return;
         let text = msg.text.trim();

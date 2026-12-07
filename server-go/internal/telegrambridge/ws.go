@@ -19,6 +19,8 @@ type Bot struct {
 	// groups is the group metadata, logs and topics (groupmeta.go); nil
 	// when Node keeps them.
 	groups *groupMeta
+	// own is Go's own bot's state (owned.go); nil for a bot Node handed over.
+	own *ownedState
 
 	mu            sync.Mutex
 	gens          map[string]*gen     // activeGenerations: threadId → generation

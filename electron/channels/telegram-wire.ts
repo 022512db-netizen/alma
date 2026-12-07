@@ -241,9 +241,19 @@ export async function postGoTelegramBrain(body: Record<string, unknown>): Promis
     return text ? JSON.parse(text) : null;
 }
 
+let brainFallback: ((id: string) => GoTelegramBrainHost | undefined) | undefined;
+
+/**
+ * go-bridge(tg bot, G39): the host for a bot Go runs itself (the poll and the updates in Go), which
+ * no registered bridge answers: server.ts gives it a headless MessageBridge, made on the first call.
+ */
+export function setGoTelegramFallback(fn: ((id: string) => GoTelegramBrainHost | undefined) | undefined): void {
+    brainFallback = fn;
+}
+
 /** The Go brain's call into a bot (op 'bridge' on /__alma_go/telegram-rt). */
 export async function handleGoTelegramBridge(body: Record<string, unknown>): Promise<{ status: number; json: unknown }> {
-    const host = typeof body.id === 'string' ? brains.get(body.id) : undefined;
+    const host = typeof body.id === 'string' ? (brains.get(body.id) ?? brainFallback?.(body.id)) : undefined;
     if (!host) return { status: 410, json: { error: 'no such bot' } };
     const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
     try {
@@ -261,4 +271,5 @@ export function resetGoTelegramForTest(): void {
     polls.clear();
     brainMode = false;
     brains.clear();
+    brainFallback = undefined;
 }

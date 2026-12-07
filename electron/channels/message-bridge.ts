@@ -222,6 +222,20 @@ interface ActiveGeneration {
     voiceSentByTool?: boolean;
 }
 
+/** go-bridge(tg bot, G39): the brain and poll id of the bot Go owns outright (telegrambridge.OwnedID). */
+export const GO_OWNED_TELEGRAM_ID = 'go-telegram';
+
+/** The slices the Go brain's start answer says are Go's (telegrambridge ServeNode "start"). */
+type GoBrainSlices = {
+    ledger?: boolean;
+    detect?: boolean;
+    sentiment?: boolean;
+    chatLog?: boolean;
+    media?: boolean;
+    groupMedia?: boolean;
+    group?: boolean;
+};
+
 export class MessageBridge {
     private bot: TelegramBot | null = null;
 
@@ -341,6 +355,11 @@ export class MessageBridge {
     }
 
     async stop(): Promise<void> {
+        if (this.headlessGo) {
+            // G39: Go's bot is Go's to stop; this one never started.
+            this.bot = null;
+            return;
+        }
         if (this.healthCheckTimer) {
             clearInterval(this.healthCheckTimer);
             this.healthCheckTimer = null;
@@ -380,6 +399,28 @@ export class MessageBridge {
     }
 
     /**
+     * go-bridge(tg bot, G39): Go owns the whole bot ("go-telegram",
+     * server-go/internal/telegrambridge/owned.go): its settings, poll and
+     * intake. This bridge is never started; its TelegramBot runs the updates
+     * Go hands over (a group message, media Go cannot fetch) and the Node
+     * routes' sends, and reports back to Go's brain under that id.
+     */
+    static headless(settings: TelegramSettings, port: number, opts?: { onExternal?: (m: TelegramExternalMessage) => void }): MessageBridge {
+        const bridge = new MessageBridge(settings, port, opts);
+        bridge.headlessGo = true;
+        bridge.goBrainId = GO_OWNED_TELEGRAM_ID;
+        bridge.makeGoBot(GO_OWNED_TELEGRAM_ID, { ledger: true, detect: true, sentiment: true, chatLog: true, media: true, groupMedia: true, group: true });
+        return bridge;
+    }
+
+    /** go-bridge(tg bot, G39): the bot token this bridge was made with. */
+    get botToken(): string {
+        return this.settings.botToken;
+    }
+
+    private headlessGo = false;
+
+    /**
      * go-bridge(telegram brain): Go owns the brain (server-go/internal/telegrambridge).
      * This bot keeps the TelegramBot and hands each message, command and
      * callback to Go, which calls back through goBridgeCall. No /ws/threads
@@ -390,15 +431,15 @@ export class MessageBridge {
         this.goBrainId = id;
         // The brain starts first: its answer says whether Go keeps the group
         // ledger (telegrambridge/ledger.go), which the bot needs from birth.
-        const started = (await postGoTelegramBrain({ op: 'start', id })) as {
-            ledger?: boolean;
-            detect?: boolean;
-            sentiment?: boolean;
-            chatLog?: boolean;
-            media?: boolean;
-            groupMedia?: boolean;
-            group?: boolean;
-        } | null;
+        const started = (await postGoTelegramBrain({ op: 'start', id })) as GoBrainSlices | null;
+        this.makeGoBot(id, started);
+        await this.bot!.start();
+        this.startHealthCheck();
+        console.log('[MessageBridge] Started (brain in Go)');
+    }
+
+    /** The TelegramBot whose messages, commands and callbacks go to Go's brain id. */
+    private makeGoBot(id: string, started: GoBrainSlices | null): void {
         // With the group metadata in Go a turn reads it there, so a message
         // waits for the ledger writes made before it (the topic, the history).
         const fence = started?.group === true;
@@ -423,9 +464,6 @@ export class MessageBridge {
             goGroupMedia: started?.groupMedia === true,
             goGroup: started?.group === true,
         });
-        await this.bot.start();
-        this.startHealthCheck();
-        console.log('[MessageBridge] Started (brain in Go)');
     }
 
     /** The Go brain's calls into this bot (server-go/internal/telegrambridge/node.go). */
@@ -454,9 +492,29 @@ export class MessageBridge {
             }
         };
         switch (call) {
+            case 'update': {
+                // G39: an update Go's own bot leaves to the TelegramBot here
+                // (a group message): handleUpdate, which reports back to Go.
+                if (!bot) throw new Error('no bot');
+                await bot.identify();
+                await bot.goHandleUpdate(a.update as Parameters<TelegramBot['goHandleUpdate']>[0]);
+                return { ok: true };
+            }
+            case 'media-fallback': {
+                // G39: a private message whose media Go could not fetch.
+                if (!bot) throw new Error('no bot');
+                await bot.identify();
+                return await bot.goMediaFallback(
+                    a.msg as Parameters<TelegramBot['goMediaFallback']>[0],
+                    a.isGroup === true,
+                    str(a.replyContext) ?? null,
+                    str(a.fwdPrefix) ?? null
+                );
+            }
             case 'bot': {
                 const method = str(a.method) ?? '';
                 if (!bot || !GO_BRAIN_BOT_METHODS.has(method)) throw new Error(`no bot method ${method}`);
+                if (this.headlessGo) await bot.identify();
                 const args = Array.isArray(a.args) ? a.args.map(v => (v === null ? undefined : v)) : [];
                 const fn = (bot as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>)[method];
                 return (await fn.apply(bot, args)) ?? null;

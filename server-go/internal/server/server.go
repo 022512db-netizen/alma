@@ -1211,6 +1211,14 @@ func New(cfg Config) *Server {
 				s.TelegramBrain.HandleUpdate(brain, u)
 			}
 		},
+		// G39: the bot Go owns outright has no Node to defer a request to;
+		// networkFetch's "system" proxy is resolved here.
+		OwnedFetch: func(ctx context.Context, mode, method, u string, headers []providers.Header, body []byte) (*providers.FetchResult, error) {
+			if mode == "bare" {
+				return providers.BareFetch(ctx, s.DB, method, u, headers, body)
+			}
+			return providers.NetRequest(ctx, s.DB, s.Bridge.ResolveProxy, method, u, headers, body)
+		},
 	})
 	s.Telegram.Register(r)
 	// The bot's brain (MessageBridge) runs here too unless ALMA_NODE_TELEGRAM=1
@@ -1248,6 +1256,13 @@ func New(cfg Config) *Server {
 				_, err := s.Settings.Mutate(ctx, fn)
 				return err
 			},
+			// G39: the whole bot (settings, poll, intake) runs here.
+			BotInGo:  telegramBotInGo(r),
+			Poll:     func(token string) error { return s.Telegram.StartOwned(telegrambridge.OwnedID, token) },
+			StopPoll: func() { s.Telegram.Stop(telegrambridge.OwnedID) },
+			Polling:  func() bool { return s.Telegram.Polling(telegrambridge.OwnedID) },
+			API:      s.Telegram.Call,
+			External: s.routeTelegramToPersonal,
 		})
 		s.TelegramBrain.RegisterPending(r)
 	}
@@ -1481,6 +1496,16 @@ func New(cfg Config) *Server {
 				prev(previous, current)
 			}
 			s.DiscordBrain.SettingsWritten(previous, current)
+		}
+	}
+	if s.telegramBotGo() {
+		// G39: restartSettingsDependents' Telegram line.
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			s.TelegramBrain.SettingsWritten(previous, current)
 		}
 	}
 	if s.recOwned() {
@@ -2129,6 +2154,13 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
 		go s.Plugins.Run(ctx, s.pluginsCheckReady) // B94
+	}
+	if s.telegramBotGo() {
+		go func() { // G39: the boot's initializeTelegramBot
+			if s.goReady(ctx) == nil {
+				s.TelegramBrain.Boot()
+			}
+		}()
 	}
 	if s.DiscordBrain != nil && s.DiscordBrain.BotInGo() {
 		go func() { // G21b: the boot's initializeDiscordBot

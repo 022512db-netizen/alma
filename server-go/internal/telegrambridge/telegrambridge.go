@@ -80,6 +80,17 @@ type Config struct {
 	// Go's (picker.go). nil: Node's.
 	PluginsEmpty   func() bool
 	MutateSettings func(ctx context.Context, fn func(*jsonx.Object) error) error
+
+	// G39 (owned.go): BotInGo says Go owns the bot; Poll / StopPoll /
+	// Polling drive its getUpdates poll (telegram.Runtime.StartOwned), API
+	// is one Bot API call with its parsed answer, and External gets the
+	// messages the bot will not answer (the personal agent's inbox).
+	BotInGo  bool
+	Poll     func(token string) error
+	StopPoll func()
+	Polling  func() bool
+	API      func(ctx context.Context, token, method string, body []byte) (any, error)
+	External func(ExternalMsg)
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -94,6 +105,7 @@ type Service struct {
 	logs chatLogs  // the private chat logs Go has written (chatlog.go)
 	sent sentOrder // "[sent text]" after its reply line (turninput.go)
 	pend pending   // the pending tool callbacks of the turn in flight (brainops.go)
+	own  ownedCtl  // Go's own bot (owned.go)
 }
 
 // reloadLedger reads state.json again, as each new TelegramBot's
@@ -322,6 +334,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 
 // Close stops every bot (server shutdown).
 func (s *Service) Close() {
+	s.StopOwned()
 	s.mu.Lock()
 	bots := s.bots
 	s.bots = map[string]*Bot{}

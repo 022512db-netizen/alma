@@ -74,6 +74,10 @@ type Config struct {
 	// it. nil: Node's handleUpdate takes every update.
 	Claim  func(brain string, update any) bool
 	Handle func(brain string, update any)
+	// OwnedFetch is the transport of a bot Go owns outright (StartOwned,
+	// G39), which has no Node poll to defer to: the system proxy resolved
+	// (providers.NetRequest). nil: Fetch.
+	OwnedFetch FetchFunc
 }
 
 // Runtime holds the running polls.
@@ -96,6 +100,9 @@ func New(cfg Config) *Runtime {
 			}
 			return providers.NetForward(ctx, db, method, u, headers, body)
 		}
+	}
+	if cfg.OwnedFetch == nil {
+		cfg.OwnedFetch = cfg.Fetch
 	}
 	if cfg.Sleep == nil {
 		cfg.Sleep = sleepCtx

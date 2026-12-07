@@ -22,6 +22,7 @@ type poll struct {
 	token  string
 	brain  string     // the Go brain this bot hands its messages to ("" none)
 	state  *pollState // Go's offset and seen set (G13d); nil: Node's
+	owned  bool       // a bot Go owns outright (G39): no Node poll behind it
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -123,18 +124,31 @@ func (rt *Runtime) Start(id, token, brain string, offset any) error {
 // keeps them (goOwnsOffset), Go keeps that bot's offset and seen set from
 // here (offset is used for a key Go has not seen). key "": Node keeps them.
 func (rt *Runtime) StartKeyed(id, token, brain string, offset any, key string) error {
+	return rt.start(id, token, brain, offset, key, false)
+}
+
+// StartOwned polls the bot Go owns outright (telegrambridge's own bot,
+// G39): Go keeps its offset and seen set, every update goes to
+// Config.Claim / Handle, and a transport Go cannot make is retried with a
+// back-off instead of handed to a Node poll that does not exist. The
+// offset starts at 0 as TelegramBot's did, and is kept per token.
+func (rt *Runtime) StartOwned(id, token string) error {
+	return rt.start(id, token, id, float64(0), id+"\x00"+token, true)
+}
+
+func (rt *Runtime) start(id, token, brain string, offset any, key string, owned bool) error {
 	if token == "" {
 		return errors.New("token required")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &poll{id: id, token: token, brain: brain, cancel: cancel, done: make(chan struct{})}
+	p := &poll{id: id, token: token, brain: brain, owned: owned, cancel: cancel, done: make(chan struct{})}
 	rt.mu.Lock()
 	if rt.closed {
 		rt.mu.Unlock()
 		cancel()
 		return errors.New("telegram runtime closed")
 	}
-	if key != "" && goOwnsOffset() {
+	if key != "" && (owned || goOwnsOffset()) {
 		st := rt.states[key]
 		if st == nil {
 			st = &pollState{offset: offset, seen: newSeenSet()}
@@ -194,12 +208,16 @@ func (rt *Runtime) loop(ctx context.Context, p *poll, offset any) {
 	}
 	errs := 0
 	u := authbase.URL(APIBase + "bot" + p.token + "/getUpdates")
+	fetch := rt.cfg.Fetch
+	if p.owned {
+		fetch = rt.cfg.OwnedFetch
+	}
 	for ctx.Err() == nil {
-		res, err := rt.cfg.Fetch(ctx, "net", "POST", u, []providers.Header{{Name: "Content-Type", Value: "application/json"}}, getUpdatesBody(jsonUndefinedToNull(offset)))
+		res, err := fetch(ctx, "net", "POST", u, []providers.Header{{Name: "Content-Type", Value: "application/json"}}, getUpdatesBody(jsonUndefinedToNull(offset)))
 		if ctx.Err() != nil {
 			return
 		}
-		if errors.Is(err, providers.ErrUnportedFetch) {
+		if errors.Is(err, providers.ErrUnportedFetch) && !p.owned {
 			// Node runs this bot's pollLoop itself from here on (from Go's
 			// offset and seen set, when they were Go's).
 			b := jsonx.NewObject()
@@ -410,10 +428,11 @@ var ErrNoPoll = errors.New("no Go poll for this bot")
 // and ErrNoPoll mean Node is to send it.
 func (rt *Runtime) Send(ctx context.Context, brain, method string, body []byte) (any, error) {
 	token := ""
+	owned := false
 	rt.mu.Lock()
 	for _, p := range rt.polls {
 		if brain != "" && p.brain == brain {
-			token = p.token
+			token, owned = p.token, p.owned
 			break
 		}
 	}
@@ -421,7 +440,21 @@ func (rt *Runtime) Send(ctx context.Context, brain, method string, body []byte) 
 	if token == "" {
 		return nil, ErrNoPoll
 	}
-	res, err := rt.cfg.Fetch(ctx, "net", "POST", authbase.URL(APIBase+"bot"+token+"/"+method), []providers.Header{{Name: "content-type", Value: "application/json"}}, body)
+	fetch := rt.cfg.Fetch
+	if owned {
+		fetch = rt.cfg.OwnedFetch
+	}
+	return botAPI(ctx, fetch, token, method, body)
+}
+
+// Call is apiCall(method, body) with token, for a bot Go owns outright
+// before (or without) its poll: getMe at start, getChatMember.
+func (rt *Runtime) Call(ctx context.Context, token, method string, body []byte) (any, error) {
+	return botAPI(ctx, rt.cfg.OwnedFetch, token, method, body)
+}
+
+func botAPI(ctx context.Context, fetch FetchFunc, token, method string, body []byte) (any, error) {
+	res, err := fetch(ctx, "net", "POST", authbase.URL(APIBase+"bot"+token+"/"+method), []providers.Header{{Name: "content-type", Value: "application/json"}}, body)
 	if err != nil {
 		return nil, err
 	}

@@ -148,7 +148,7 @@ func (s *Server) lazyWire() {
 			s.activityFollowWrite(previous, current) // G23
 		}
 		s.herdrSkillsWritten(previous, current) // herdr P1
-		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo()); r != "" {
+		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo()); r != "" {
 			s.need("settings " + r)
 		}
 	}
@@ -252,7 +252,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if s.selfUpdating() {
 		return "self-update"
 	}
-	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo()); r != "" {
+	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo(), s.relayGo(), s.telegramBotGo()); r != "" {
 		return r
 	}
 	// initializeActivityRecorder upgrades a stored config in place (G24:
@@ -332,12 +332,15 @@ func activeSwarm(dir string, now time.Time) bool {
 // feishuGo (G21a): the Feishu / Lark bots run in Go, so an enabled one
 // needs no Node. relayGo (G37c): the relay settings, LAN direct and the
 // phone pushes are Go's, so a paired relay needs no Node either.
-func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo bool) string {
+func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, telegramGo bool) string {
 	sec := func(k string) *jsonx.Object { o, _ := jsonx.AsObject(field(st, k)); return o }
 	on := func(o *jsonx.Object, k string) bool { return jsonx.Truthy(field(o, k)) }
 	for _, k := range []string{"telegram", "discord"} {
 		if k == "discord" && discordGo {
 			continue // G21b: the bot is Go's (discordbridge/owned.go)
+		}
+		if k == "telegram" && telegramGo {
+			continue // G39: the bot is Go's (telegrambridge/owned.go)
 		}
 		if o := sec(k); on(o, "enabled") && on(o, "botToken") {
 			return k
