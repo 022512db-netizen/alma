@@ -325,3 +325,12 @@
 
 /* Settings → Games hint (X: @Orz_C) */
 "Games hint" = "小游戏提示";
+
+/* More folders: a project or a herdr workspace spanning several folders */
+"More Folders…" = "更多文件夹…";
+"More folders" = "更多文件夹";
+"Folders…" = "文件夹…";
+"Add folder" = "添加文件夹";
+"Update Alma on your computer to give a project more folders." = "请在电脑上更新 Alma，才能给项目添加更多文件夹。";
+"Update Alma on that computer to give a workspace more folders." = "请在那台电脑上更新 Alma，才能给工作区添加更多文件夹。";
+"That computer isn't answering." = "那台电脑没有响应。";

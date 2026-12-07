@@ -1482,6 +1482,16 @@ class AppModel {
         return ws
     }
 
+    /** Sets the more folders project [id] spans besides its own; the list
+     *  the computer kept comes back (repeats and the main folder dropped). */
+    suspend fun setProjectFolders(id: String, paths: List<String>): List<String> {
+        val api = api ?: throw RelayError.NotConnected()
+        val ws = api.setProjectFolders(id, paths)
+        val i = workspaces.indexOfFirst { it.id == ws.id }
+        if (i >= 0) workspaces = workspaces.toMutableList().also { it[i] = it[i].copy(additionalPaths = ws.additionalPaths) }
+        return ws.folders
+    }
+
     private inline fun patchThread(id: String, f: (ChatThread) -> ChatThread) {
         val i = threads.indexOfFirst { it.id == id }
         if (i >= 0) threads = threads.toMutableList().also { it[i] = f(it[i]) }

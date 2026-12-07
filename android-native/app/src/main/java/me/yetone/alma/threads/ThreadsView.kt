@@ -129,6 +129,8 @@ fun ThreadsView(app: AppModel) {
     }
     var reordering by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
+    /** The project whose More Folders sheet is open. */
+    var foldersOf by remember { mutableStateOf<String?>(null) }
     // The computer's screen, in a sheet (3777afab: Control Computer beside Settings).
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
     // Another computer picked while the chat list was open: its list, not
@@ -145,6 +147,8 @@ fun ThreadsView(app: AppModel) {
             "settings", "addmac", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
             "projectorder" -> reordering = true
             "newproject" -> creatingProject = true
+            // ALMA_DEV_PROJECT_FOLDERS=<project id>: its More Folders sheet, for a headless run.
+            "projectfolders" -> foldersOf = DevFlags.env("ALMA_DEV_PROJECT_FOLDERS") ?: "*"
             "agents" -> path.push(AgentRoute.HOME)
         }
         // ALMA_DEV_AGENTS: start on the herdr list (iOS's name for it).
@@ -711,6 +715,7 @@ fun ThreadsView(app: AppModel) {
                                                             if (filter != 0) add(MenuItem("Show All Chats", "line.3.horizontal.decrease.circle") { setProjectFilter(g.id, 0) })
                                                         }))
                                                     }
+                                                    if (g.isProject && app.status.isOnline) add(MenuItem("More Folders…", "folder") { foldersOf = g.id })
                                                     if (g.isProject && projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
                                                     if (g.isProject && app.status.isOnline) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
                                                 }, anchor, expand = gutter, previewShape = CircleShape, menuCentered = true) {
@@ -924,6 +929,9 @@ fun ThreadsView(app: AppModel) {
     if (creatingProject) {
         // The new project opens as a new chat in it, and shows in the list.
         NewProjectSheet(app, onDismiss = { creatingProject = false }) { ws -> newChat(ws.id) }
+    }
+    foldersOf?.let { id -> if (id == "*") app.projectWorkspaces.firstOrNull() else app.workspaces.firstOrNull { it.id == id } }?.let { ws ->
+        MoreFoldersSheet(ws.displayName, ws.folders, onDismiss = { foldersOf = null }) { app.setProjectFolders(ws.id, it) }
     }
     desktop?.let { d -> ComputerSheet(d) { desktop = null } }
     RenameThreadSheet(app, rename) { rename = it }

@@ -175,6 +175,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
         Defaults.set("agents.groupByWorkspace", on)
     }
     var creatingWorkspace by remember { mutableStateOf(false) }
+    /** The workspace whose Folders sheet is open. */
+    var foldersOf by remember { mutableStateOf<HerdrWorkspace?>(null) }
     var editing by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     val simulators = rememberSimulatorLaunch()
@@ -531,6 +533,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (i >= 0) listState.animateScrollToItem(i)
         scrollTarget = null
     }
+    // ALMA_DEV_HERDR_NEWWS / ALMA_DEV_HERDR_FOLDERS: New Workspace or a space's Folders sheet open.
+    LaunchedEffect(Unit) {
+        val newWs = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_NEWWS")
+        val folders = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_FOLDERS")
+        if (newWs == null && folders == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        if (newWs != null) creatingWorkspace = true
+        if (folders != null) foldersOf = app.agentFleet(null)?.snapshot?.workspaces?.firstOrNull { it.id == folders || it.label == folders }
+    }
     // ALMA_DEV_HERDR_SCROLL=<tab>: the list scrolled to that chat (the pill shows).
     LaunchedEffect(Unit) {
         val tab = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_SCROLL") ?: return@LaunchedEffect
@@ -580,7 +591,10 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 enabled = agents?.connected == true && agents.herdrOnline,
             ) { creatingWorkspace = true },
         )
-        current(snapshot)?.let { ws -> muteItem(agents, ws, scope)?.let { add(it) } }
+        current(snapshot)?.let { ws ->
+            muteItem(agents, ws, scope)?.let { add(it) }
+            foldersItem(agents, ws) { foldersOf = it }?.let { add(it) }
+        }
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
         // is seen here, as on iOS (Discord: fengweilin).
@@ -923,7 +937,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             if (workspaceID == null && snapshot.workspaces.size > 1) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()
-                    val menu = { ws: HerdrWorkspace -> muteItem(agents, ws, scope) }
+                    val menu = { ws: HerdrWorkspace -> listOfNotNull(muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }) }
                     when (workspaceStyle) {
                         WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, menu) { select(it) }
                         WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, agents?.workspaceIcons ?: emptyMap()), selected, menu) { select(it) }
@@ -1232,6 +1246,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
+    foldersOf?.let { ws ->
+        me.yetone.alma.threads.MoreFoldersSheet(ws.label, ws.extraDirs, onDismiss = { foldersOf = null }) { dirs ->
+            agents?.setWorkspaceDirs(ws, dirs) ?: throw AgentError("That computer isn't answering.")
+        }
+    }
     PRMergeDialog(agents?.primary?.model, merging) { merging = it }
     handOff?.let { (member, pane) ->
         me.yetone.alma.lead.HandOffSheet(member.model.backend, "herdr:$pane", onDismiss = { handOff = null }) { target ->
@@ -1511,7 +1530,7 @@ private fun WorkspaceBar(
     selected: String,
     spaceSort: AgentSort,
     muted: Set<String>,
-    menu: (HerdrWorkspace) -> MenuItem?,
+    menu: (HerdrWorkspace) -> List<MenuItem>,
     select: (String) -> Unit,
 ) {
     val scroll = rememberScrollState()
@@ -1539,7 +1558,7 @@ private fun WorkspaceBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         @Composable
-        fun chip(title: String, id: String, waiting: Boolean, item: MenuItem? = null, isMuted: Boolean = id in muted) {
+        fun chip(title: String, id: String, waiting: Boolean, items: List<MenuItem> = emptyList(), isMuted: Boolean = id in muted) {
             val on = selected == id
             var shown by remember { mutableStateOf(false) }
             val anchor = rememberContextMenuAnchor()
@@ -1566,14 +1585,14 @@ private fun WorkspaceBar(
                         positions[id] = it.positionInParent().x.toInt() + with(density) { margin.roundToPx() } to it.size.width
                     }
                     .contextMenuAnchor(anchor)
-                    .pressable(onLongClick = if (item == null) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) {
+                    .pressable(onLongClick = if (items.isEmpty()) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) {
                         Haptics.selection()
                         select(id)
                     },
             )
             // iOS lifts the capsule itself and centres its menu under it.
-            if (item != null) IosContextMenu(
-                shown, { shown = false }, listOf(item), anchor,
+            if (items.isNotEmpty()) IosContextMenu(
+                shown, { shown = false }, items, anchor,
                 previewBackground = Color.Transparent, previewShape = CircleShape, menuCentered = true,
             ) { face(Modifier.fillMaxSize()) }
         }
@@ -1670,7 +1689,7 @@ private fun SpaceMonogram(face: SpaceFace, on: Boolean) {
 /** Long-pressed, a card offers the chip's menu, lifted with the card. */
 @Composable
 private fun SpaceMenuHost(
-    item: MenuItem?,
+    items: List<MenuItem>,
     shape: androidx.compose.ui.graphics.Shape,
     onTap: () -> Unit,
     face: @Composable (Modifier) -> Unit,
@@ -1679,10 +1698,10 @@ private fun SpaceMenuHost(
     val anchor = rememberContextMenuAnchor()
     face(
         Modifier.contextMenuAnchor(anchor)
-            .pressable(scale = .97f, onLongClick = if (item == null) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) { onTap() },
+            .pressable(scale = .97f, onLongClick = if (items.isEmpty()) null else ({ Haptics.impact(Haptics.Impact.Light); shown = true })) { onTap() },
     )
-    if (item != null) IosContextMenu(
-        shown, { shown = false }, listOf(item), anchor,
+    if (items.isNotEmpty()) IosContextMenu(
+        shown, { shown = false }, items, anchor,
         previewBackground = Color.Transparent, previewShape = shape, menuCentered = true,
     ) { face(Modifier.fillMaxSize()) }
 }
@@ -1694,7 +1713,7 @@ private fun SpaceMenuHost(
 private fun WorkspaceCards(
     faces: List<SpaceFace>,
     selected: String,
-    menu: (HerdrWorkspace) -> MenuItem?,
+    menu: (HerdrWorkspace) -> List<MenuItem>,
     select: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1717,7 +1736,7 @@ private fun WorkspaceCards(
                     // --pill until chosen, then the open page's look: --card on a hairline.
                     val bg by androidx.compose.animation.animateColorAsState(if (on) SpaceLifted.value else SpaceRest.value, tween(200), label = "tile")
                     val edge by androidx.compose.animation.animateColorAsState(if (on) Theme.Palette.border else Color.Transparent, tween(200), label = "edge")
-                    SpaceMenuHost(f.ws?.let(menu), shape, { Haptics.selection(); select(f.id) }) { m ->
+                    SpaceMenuHost(f.ws?.let(menu).orEmpty(), shape, { Haptics.selection(); select(f.id) }) { m ->
                         Box(
                             Modifier.weight(1f).then(m).clip(shape).background(bg).border(1.dp, edge, shape)
                                 .semantics { stateDescription = if (on) L10n.tr("Selected") else "" },
@@ -1770,7 +1789,7 @@ private fun WorkspaceCards(
 private fun WorkspaceDeck(
     faces: List<SpaceFace>,
     selected: String,
-    menu: (HerdrWorkspace) -> MenuItem?,
+    menu: (HerdrWorkspace) -> List<MenuItem>,
     select: (String) -> Unit,
 ) {
     if (faces.isEmpty()) return
@@ -1789,7 +1808,7 @@ private fun WorkspaceDeck(
             val face = faces[i]
             var drag by remember { mutableFloatStateOf(0f) }
             val threshold = with(density) { 40.dp.toPx() }
-            SpaceMenuHost(face.ws?.let(menu), shape, { step(1) }) { m ->
+            SpaceMenuHost(face.ws?.let(menu).orEmpty(), shape, { step(1) }) { m ->
                 Box(
                     Modifier.fillMaxWidth().height(80.dp).then(m)
                         .pointerInput(i, faces.size) {
@@ -2166,6 +2185,11 @@ internal fun NewWorkspaceSheet(
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("") }
     var agent by remember { mutableStateOf<AgentKind?>(agents.startable.let { if (AgentKind.Claude in it) AgentKind.Claude else it.first() }) }
+    // More folders the workspace spans: a quiet button until one is wanted
+    // (desktop hdsNewWsDirs). ALMA_DEV_HERDR_NEWWS=dirs opens them for a headless run.
+    var dirs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var dirTyped by remember { mutableStateOf("") }
+    var dirsOpen by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_NEWWS") == "dirs") }
     // A folder or an agent picked on one computer means nothing on another.
     LaunchedEffect(computerID) {
         agents.refreshAgents()
@@ -2192,7 +2216,7 @@ internal fun NewWorkspaceSheet(
         scope.launch {
             try {
                 val before = agents.snapshot.workspaces.map { it.id }.toSet()
-                val pane = agents.newWorkspace(label.ifEmpty { null }, cwd.ifEmpty { null }, agent)
+                val pane = agents.newWorkspace(label.ifEmpty { null }, cwd.ifEmpty { null }, agent, me.yetone.alma.threads.foldersWithTyped(dirs, dirTyped))
                 val ws = pane?.let { agents.snapshot.pane(it)?.workspaceID } ?: agents.snapshot.workspaces.firstOrNull { it.id !in before }?.id
                 Haptics.notify(Haptics.Notify.Success)
                 onDismiss()
@@ -2236,6 +2260,8 @@ internal fun NewWorkspaceSheet(
                                     if (m.id != computerID) {
                                         computerID = m.id
                                         folder = ""
+                                        dirs = emptyList()
+                                        dirTyped = ""
                                         error = null
                                     }
                                 }
@@ -2261,6 +2287,22 @@ internal fun NewWorkspaceSheet(
                 }
                 IosRow(separator = false) {
                     FormField(name, { name = it }, defaultName.ifEmpty { "Name" }, imeAction = ImeAction.Done)
+                }
+            }
+            if (!dirsOpen && dirs.isEmpty()) {
+                // Tucked under the folder's card, in the section gap.
+                Row(
+                    Modifier.offset(y = (-8).dp).padding(start = 32.dp, end = 32.dp, bottom = 10.dp)
+                        .pressable { Haptics.selection(); dirsOpen = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Sym("plus", IosFont.footnote, Sys.secondaryLabel)
+                    T("More folders", IosFont.subheadline, Sys.secondaryLabel, maxLines = 1)
+                }
+            } else {
+                IosSection(header = "More folders") {
+                    me.yetone.alma.threads.FolderListEditor(dirs, { dirs = it }, dirTyped, { dirTyped = it }, enabled = !creating)
                 }
             }
             if (folders.isNotEmpty()) {
@@ -2396,6 +2438,14 @@ private fun muteItem(agents: AgentFleet?, ws: HerdrWorkspace, scope: kotlinx.cor
             try { agents.setMuted(ws, !on) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { Haptics.notify(Haptics.Notify.Error) }
         }
     }
+}
+
+/** Folders…: the folders a space spans besides its own, which its agents
+ *  are handed (--add-dir); on a computer answering. */
+private fun foldersItem(agents: AgentFleet?, ws: HerdrWorkspace, open: (HerdrWorkspace) -> Unit): MenuItem? {
+    val m = agents?.member(ws.id)?.model ?: return null
+    if (!m.connected || !m.herdrOnline) return null
+    return MenuItem("Folders…", "folder") { open(ws) }
 }
 
 /** Pin or Unpin, on a computer whose Alma keeps the pins. */

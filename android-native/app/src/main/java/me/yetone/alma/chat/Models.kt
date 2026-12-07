@@ -99,7 +99,13 @@ data class Workspace(
     val isWorktree: Boolean,
     val parentWorkspaceId: String?,
     val threadCount: Int,
+    /** The more folders the project spans besides [path], as the server
+     *  keeps them: a JSON-encoded array (electron/projectFolders.ts). */
+    val additionalPaths: String? = null,
 ) {
+    /** The project's more folders, besides its own (desktop Folders()). */
+    val folders: List<String> get() = parseFolders(additionalPaths)
+
     /** Mirrors src/lib/workspaceDisplay.ts. */
     val displayName: String
         get() {
@@ -122,7 +128,15 @@ data class Workspace(
                 isWorktree = json["isWorktree"]?.bool ?: false,
                 parentWorkspaceId = json["parentWorkspaceId"]?.string,
                 threadCount = json["threadCount"]?.int ?: 0,
+                additionalPaths = json["additionalPaths"]?.string,
             )
+        }
+
+        /** A JSON array of folders as a list: strings only, no blanks or repeats. */
+        fun parseFolders(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            val arr = JsonValue.parse(raw)?.array ?: return emptyList()
+            return arr.mapNotNull { it.string?.takeIf { s -> s.isNotEmpty() } }.distinct()
         }
     }
 }

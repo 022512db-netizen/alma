@@ -698,10 +698,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** Opens a workspace in `cwd` and, when asked, starts an agent in its
      *  first pane. Returns that pane once the snapshot shows it. */
-    suspend fun newWorkspace(label: String?, cwd: String?, agent: AgentKind?): String? {
+    suspend fun newWorkspace(label: String?, cwd: String?, agent: AgentKind?, extraDirs: List<String> = emptyList()): String? {
         val params = mutableMapOf<String, Any?>("focus" to false)
         if (!label.isNullOrEmpty()) params["label"] = label
         if (!cwd.isNullOrEmpty()) params["cwd"] = cwd
+        // The computer's Alma keeps them (electron/herdr/index.ts).
+        if (extraDirs.isNotEmpty()) params["extra_dirs"] = extraDirs
         val res = rpc("workspace.create", params)
         val paneID = first("pane_id", res) ?: return null
         if (agent != null) start(agent, paneID)
@@ -998,6 +1000,23 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         // Its agents' notifications already in the shade go too.
         if (on) AgentNotifications.remove(snapshot.panes.filter { it.workspaceID == workspace.id }.map { it.id }.toSet())
+    }
+
+    /** Sets the folders [workspace] spans besides its own (PUT
+     *  /api/herdr/workspace-dirs); the computer's Alma hands them to every
+     *  agent started in it. Returns the list it kept; the snapshot that
+     *  follows carries it too. */
+    suspend fun setWorkspaceDirs(workspace: HerdrWorkspace, dirs: List<String>): List<String> {
+        val r = backend.put("/api/herdr/workspace-dirs", JsonValue.of("workspace" to workspace.id, "dirs" to dirs))
+        if (!r.isOK) {
+            r.json?.get("error")?.get("message")?.string?.takeIf { it.isNotEmpty() }?.let { throw AgentError(it) }
+            if (r.status == 404) throw AgentError("Update Alma on that computer to give a workspace more folders.")
+            throw AgentError("The computer answered with HTTP ${r.status}.")
+        }
+        val out = r.json?.get("dirs")?.array.orEmpty().mapNotNull { it.string }
+        val id = workspace.id
+        snapshot = snapshot.copy(workspaces = snapshot.workspaces.map { if (it.id == id || id in it.also) it.copy(extraDirs = out) else it })
+        return out
     }
 
     suspend fun setMuted(tab: HerdrTab, on: Boolean) {

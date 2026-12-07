@@ -230,6 +230,17 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return Workspace.from(check(r).json) ?: throw ApiError(r.status, "Bad project payload")
     }
 
+    /** Sets the more folders project [id] spans besides its own (PUT
+     *  /api/workspaces/:id/additional-paths); the project comes back, with
+     *  repeats and its own folder dropped. An empty list clears them. */
+    suspend fun setProjectFolders(id: String, paths: List<String>): Workspace {
+        val r = backend.put("/api/workspaces/${java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")}/additional-paths", JsonValue.of("paths" to paths))
+        // A computer on an older Alma has no such route.
+        // An older server has no such route: its catch-all 404 says "Route not found".
+        if (r.status == 404 && (r.json?.get("error")?.string ?: "Route not found") == "Route not found") throw ApiError(404, "Update Alma on your computer to give a project more folders.")
+        return Workspace.from(check(r).json) ?: throw ApiError(r.status, "Bad project payload")
+    }
+
     suspend fun thread(id: String): Pair<ChatThread, List<ChatMessage>> {
         val r = check(backend.get("/api/threads/$id"))
         val json = r.json

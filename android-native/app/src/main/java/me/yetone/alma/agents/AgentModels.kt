@@ -46,6 +46,10 @@ data class HerdrWorkspace(
     /** The other workspaces of this name folded into this one
      *  (`HerdrSnapshot.fold`); their tabs and panes read as this one's. */
     val also: List<String> = emptyList(),
+    /** The folders it spans besides its own, which the computer's Alma
+     *  keeps and hands every agent started in it (--add-dir; `extra_dirs`,
+     *  electron/herdr/workspace-dirs.ts). */
+    val extraDirs: List<String> = emptyList(),
 ) {
     /** Its id and those folded into it. */
     val ids: List<String> get() = listOf(id) + also
@@ -53,7 +57,8 @@ data class HerdrWorkspace(
     companion object {
         fun from(j: JsonValue): HerdrWorkspace? {
             val id = j["workspace_id"]?.string ?: return null
-            return HerdrWorkspace(id, j["label"]?.string ?: id, j["tab_count"]?.int ?: 0)
+            val dirs = j["extra_dirs"]?.array.orEmpty().mapNotNull { it.string?.takeIf { d -> d.isNotEmpty() } }
+            return HerdrWorkspace(id, j["label"]?.string ?: id, j["tab_count"]?.int ?: 0, extraDirs = dirs)
         }
     }
 }

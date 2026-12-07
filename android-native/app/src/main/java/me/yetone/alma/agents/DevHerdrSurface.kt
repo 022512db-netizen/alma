@@ -7,6 +7,8 @@
 // ALMA_DEV_HERDR_STYLE=chips|cards|deck picks the workspace style.
 // ALMA_DEV_HERDR_OPEN=<pane> opens that agent's page; with
 // ALMA_DEV_HERDR_RAIL=1, p3's chat is a long one for the turn rail.
+// ALMA_DEV_HERDR_NEWWS=1|dirs|browse opens New Workspace (dirs: with its
+// more folders shown); ALMA_DEV_HERDR_FOLDERS=<workspace id> its Folders sheet.
 
 package me.yetone.alma.agents
 
@@ -139,7 +141,12 @@ internal object DevHerdrFixture {
         return HerdrSnapshot.from(
             JsonValue.of(
                 "version" to "0.9.0",
-                "workspaces" to spaces.map { (id, label) -> JsonValue.of("workspace_id" to id, "label" to label, "tab_count" to chats.count { it.ws == id }) },
+                "workspaces" to spaces.map { (id, label) ->
+                    val ws = mutableListOf<Pair<String, Any?>>("workspace_id" to id, "label" to label, "tab_count" to chats.count { it.ws == id })
+                    // The first space spans more folders (Folders…).
+                    if (session == "here" && id == "w1") ws += "extra_dirs" to listOf("~/projects/alma-web", "/Users/me/shared/design-tokens")
+                    JsonValue.of(*ws.toTypedArray())
+                },
                 "tabs" to tabs,
                 "panes" to panes,
             ),

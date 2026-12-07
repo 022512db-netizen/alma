@@ -135,6 +135,7 @@ internal val Workspace.cacheJSON: JsonValue
         "id" to id, "name" to name, "path" to path,
         "isTemporary" to isTemporary, "isSession" to isSession, "isWorktree" to isWorktree,
         "parentWorkspaceId" to parentWorkspaceId, "threadCount" to threadCount,
+        "additionalPaths" to additionalPaths,
     )
 
 internal val Part.cacheJSON: JsonValue
