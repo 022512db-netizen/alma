@@ -223,7 +223,13 @@ var promptBodyKeys = []string{"prompt", "channel", "project", "refs", "history",
 func (s *Server) noteEntered(prepareID string, e turnprep.EnteredSend) {
 	facts := e.Facts
 	facts.Model = e.Model
-	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Entered, q.Retry = &facts, e.Retry })
+	s.prepReqs.Update(prepareID, func(q *turnprep.Request) {
+		q.Entered, q.Retry = &facts, e.Retry
+		if e.QuickChat {
+			snip := e.QuickSnippet
+			q.QuickSnippet = &snip
+		}
+	})
 }
 
 // promptBuild is what groups 1-3 build in Go for an entered send: each

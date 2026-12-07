@@ -84,6 +84,13 @@ func (s *Service) preparing(threadID string) bool {
 	return ok
 }
 
+// Preparing reports whether the idle driver is preparing a Node-less turn
+// of threadID (G27: a GET of the thread then is Go's, as during the turn).
+func (s *Service) Preparing(threadID string) bool {
+	_, ok := s.preps.Load(threadID)
+	return ok
+}
+
 // stopPrep serves a stop for a thread the idle driver prepares; false: no
 // such preparation (the caller goes on as before). A second stop is the
 // reset path Node takes once the generation is gone.

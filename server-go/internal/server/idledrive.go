@@ -22,10 +22,12 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 
@@ -47,8 +49,58 @@ func idleTurnEnabled() bool { return os.Getenv("ALMA_GO_IDLE_TURN") != "0" }
 var idleSeq atomic.Uint64
 
 // idleNodeFields are the send's fields whose turns stay in Node.
-var idleNodeFields = []string{"noTools", "ephemeralModel",
-	"ephemeralContext", "fromQuickChat", "hummingbirdContext"}
+// fromQuickChat and hummingbirdContext left them in G27 slice 4
+// (idleQuickChat).
+var idleNodeFields = []string{"noTools", "ephemeralModel", "ephemeralContext"}
+
+// idleQuickChat is prepareTurn's QuickChat injection for the send's frame
+// (Node 524cf5276, generateChatResponse): with the
+// general.quickChatInjectScreenContext setting not false, the pre-warmed
+// Hummingbird context the client captured, rendered (snippet "" when
+// nothing renders). Without one Node probes the focused window, macOS
+// only (probeFocusedWindow is null elsewhere): that send stays in Node
+// (why). The AX-permission ping goes to the Quick Chat BrowserWindow,
+// which the headless sidecar has none of: the native client opens its
+// own (x2HbServerProbe).
+func (s *Server) idleQuickChat(ctx context.Context, frame []byte) (quick bool, snippet, why string) {
+	v, err := jsonx.Parse(frame)
+	if err != nil {
+		return false, "", "frame: " + err.Error()
+	}
+	o, _ := jsonx.AsObject(v)
+	d, _ := jsonx.AsObject(o.Val("data"))
+	if d == nil || !jsonx.Truthy(d.Val("fromQuickChat")) {
+		return false, "", ""
+	}
+	if os.Getenv("ALMA_NODE_TURN_HUMMINGBIRD") == "1" {
+		return true, "", "QuickChat (ALMA_NODE_TURN_HUMMINGBIRD)"
+	}
+	st, err := s.Settings.Stored(ctx)
+	if err != nil {
+		return true, "", "QuickChat: settings unreadable"
+	}
+	// parsed?.general?.quickChatInjectScreenContext !== false
+	if g, _ := jsonx.AsObject(field(st, "general")); g != nil && g.Val("quickChatInjectScreenContext") == false {
+		return true, "", ""
+	}
+	pre, _ := jsonx.AsObject(d.Val("hummingbirdContext"))
+	if pre == nil || !jsonx.Truthy(pre.Val("frontApp")) && !jsonx.Truthy(pre.Val("traversal")) {
+		if runtime.GOOS == "darwin" {
+			return true, "", "QuickChat with no pre-warmed context (the focused-window probe is Node's)"
+		}
+		return true, "", ""
+	}
+	// RenderHummingbirdContext reads encoding/json's values, as /turn/hummingbird decodes them.
+	var hb struct{ FrontApp, Traversal any }
+	if err := json.Unmarshal(jsonx.Marshal(pre), &hb); err != nil {
+		return true, "", "QuickChat context: " + err.Error()
+	}
+	snippet, err = turns.RenderHummingbirdContext(hb.FrontApp, hb.Traversal)
+	if err != nil {
+		return true, "", "QuickChat context not rendered in Go"
+	}
+	return true, snippet, ""
+}
 
 // idleFrameWhy is why the send's frame is not one the idle driver takes.
 func idleFrameWhy(frame []byte) string {
@@ -96,6 +148,10 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if why := idleFrameWhy(in.Frame); why != "" {
 		return "", nil, nil, "the send has " + why
 	}
+	quick, snippet, why := s.idleQuickChat(ctx, in.Frame)
+	if why != "" {
+		return "", nil, nil, why
+	}
 	s.openDB()
 	db := s.DB()
 	if db == nil {
@@ -115,6 +171,11 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	e, ok := s.entered.take(in.ThreadID)
 	if !ok {
 		return "", nil, nil, "no entered send"
+	}
+	if quick {
+		e.QuickChat, e.QuickSnippet = true, snippet
+		s.entered.retarget(in.ThreadID, e)
+		log.Printf("[GoIdle] thread %s: QuickChat send, Hummingbird context of %d bytes rendered in Go", in.ThreadID, len(snippet))
 	}
 	if e.RetryOf != "" && e.NoUser && e.Replace == "" {
 		// The WS handler's: a Retry naming the user message the thread ends

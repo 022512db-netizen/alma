@@ -21433,3 +21433,58 @@ with the base turn's tools; Node never starts).
 
 Left in Node: the channel sources, heartbeat, background-resume, and the
 rest of idleNodeFields (noTools / ephemeral / QuickChat / hummingbird).
+
+## G27 slice 4: Quick Chat sends of an idle thread without Node (Node 524cf5276, 0.4.1793)
+
+A Quick Chat send (`fromQuickChat`, the client's pre-warmed
+`hummingbirdContext`) went to Node: entry named it "QuickChat" and the idle
+driver's idleNodeFields held it. Node's prepare for one differs from a plain
+send's in three things, and Go now does all three:
+
+- the snippet: renderTurnHummingbirdContext of the pre-warmed
+  {frontApp, traversal} (turns.RenderHummingbirdContext, the /turn/hummingbird
+  port), only when `general.quickChatInjectScreenContext !== false`
+  (server/idledrive.go idleQuickChat, from the stored settings). The idle
+  driver renders it into the entered send (turnprep EnteredSend.QuickSnippet
+  → Request.QuickSnippet), and the history body prepends it before the
+  ephemeral context to the last user message's first text part, as
+  generateChatResponse does (threadshttp/turnmsgs.go; `snippet\n\nctx\n\ntext`);
+  the stored row keeps the user's own text;
+- the history section's `quickChat` (true for the idle driver's);
+- the system tail's Hummingbird guidance (slice 1 of G24's tail,
+  applySystemTailInGo with quickChat).
+
+Still Node's: a Quick Chat send with no pre-warmed context on macOS (Node's
+focusedWindowProbe runs the compiled Swift probe), a context the render
+leaves to Node (a non-string value, a selection cut mid-pair), and
+ALMA_NODE_TURN_HUMMINGBIRD=1. The AX ping Node sends after the probe goes to
+BrowserWindow.getAllWindows(), [] in the headless server: nothing to port.
+
+Found on the way, both in TestCtG27IdleFollowUp (it failed 1 run in 2 on mac1):
+
+- a GET /api/threads/:id between a Node-less turn's end and its follow-up's
+  generation (is_generating held, only Go's claim on the thread) deferred to
+  Node ("generating in Node") and woke it. threadshttp's GoOwned is now also
+  true while the idle driver prepares the thread (threads.Preparing) or holds
+  a claim while Node is idle (Node cannot be generating then);
+- a Node woken in the middle of a Node-less turn: the local hub turns off at
+  once, but Node's /ws/threads bridge connects only after Node's boot, and
+  the turn's end-state broadcasts failed in between (wshub: upstream is not
+  connected): no generation_completed, is_generating left to a Node that
+  does not know the turn, the turn ended in an error. threads.Service.Broadcast
+  now waits (≤30s) for the bridge while Node wakes and sends then. Contract:
+  TestCtG27WakeMidTurn (lazy fresh, ALMA_CT_UPSTREAM_HOLD=threads:3000: the
+  wake lands while the turn's finish is held, the turn completes). And a
+  Node-less turn's fences (threads.Service.Fence, "Node has handled every
+  frame before it") return at once while Go's hub serves alone: nothing went
+  to Node, and each logged "fence: wshub: upstream is not connected" before.
+
+Contract: TestCtG27IdleQuickChat (lazy fresh: a Quick Chat send with a
+pre-warmed context answers Node-less; the request carries the rendered
+context before the text and the guidance; the stored row does not).
+Unit: TestG27IdleQuickChat (server), turnmsgs (the snippet's place),
+entry (QuickChat entered for the idle driver only).
+
+Left in Node: Quick Chat with no pre-warm on macOS (the probe), noTools and
+the ephemeral sends, the channel sources (the legacy-context strip, the
+channel section, channelReasoningEffort), heartbeat, background-resume.

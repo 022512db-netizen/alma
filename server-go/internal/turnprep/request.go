@@ -34,6 +34,9 @@ import (
 // Request is what Go built for one prepareId.
 type Request struct {
 	ThreadID string
+	// QuickSnippet (G27 slice 4) is an idle QuickChat send's Hummingbird
+	// context (nil: not one the idle driver rendered).
+	QuickSnippet *string
 	// Messages (*jsonx.Object UIMessages), or MessagesWhy.
 	Messages    []any
 	MessagesWhy string

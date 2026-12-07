@@ -279,9 +279,13 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	var snippet *string // G27 slice 4: an idle QuickChat send's, rendered in Go
+	if quick {
+		s.prepReqs.Peek(id, func(q *turnprep.Request) { snippet = q.QuickSnippet })
+	}
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
 		RetryOf: str("retryOfMessageId"), Source: str("source"), Ephemeral: str("ephemeralContext"),
-		QuickChat: quick, HostZone: threadshttp.HostZone(),
+		QuickChat: quick, Snippet: snippet, HostZone: threadshttp.HostZone(),
 	})
 	tail := &nodebridge.TurnSystemTail{QuickChat: quick}
 	if h.Val("activityRecorder") == true {

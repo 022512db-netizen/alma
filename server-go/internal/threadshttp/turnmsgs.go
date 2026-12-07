@@ -14,7 +14,7 @@ package threadshttp
 // as UIMessage objects in the key order Node's spreads leave, so a message
 // marshals to the bytes Node's JSON.stringify writes. QuickChat's screen
 // snippet is Node's (it reads the frontmost window): such a turn is not
-// built.
+// built, unless Go rendered the snippet (the idle driver, G27 slice 4).
 
 import (
 	"context"
@@ -33,6 +33,9 @@ type TurnHistoryInput struct {
 	Source    string // opts.source
 	Ephemeral string // opts.ephemeralContext
 	QuickChat bool   // opts.fromQuickChat
+	// Snippet is a QuickChat turn's Hummingbird context as Go rendered it
+	// (G27 slice 4, the idle driver's; "" none). nil: Node's, not built.
+	Snippet *string
 	// HostZone is formatSentAtLocal's default zone ("" when unknown: a
 	// user row without its own zone is then not built).
 	HostZone string
@@ -60,7 +63,7 @@ func (e *notBuiltErr) Is(target error) bool { return target == ErrTurnMessagesNo
 
 // TurnMessages builds the turn's messages from the database.
 func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHistoryInput) (*TurnMessagesResult, error) {
-	if in.QuickChat {
+	if in.QuickChat && in.Snippet == nil {
 		return nil, notBuilt("quick chat (the screen snippet is Node's)")
 	}
 	var t *jsonx.Object
@@ -110,6 +113,13 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 	}
 	if in.Ephemeral != "" {
 		if msgs, err = prependEphemeral(msgs, in.Ephemeral); err != nil {
+			return nil, err
+		}
+	}
+	// prepareTurn's QuickChat injection, after the ephemeral context's: the
+	// snippet goes before the same text part.
+	if in.QuickChat && *in.Snippet != "" {
+		if msgs, err = prependEphemeral(msgs, *in.Snippet); err != nil {
 			return nil, err
 		}
 	}

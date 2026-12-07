@@ -577,8 +577,25 @@ func (s *Service) Broadcast(ctx context.Context, typ string, data any, partTypes
 		s.localBroadcast(typ, data) // G7 part 6: Go's hub, Node idle
 		return nil
 	}
-	return s.Channel.SendUpstream(ctx, broadcastFrame(typ, data, partTypes))
+	frame := broadcastFrame(typ, data, partTypes)
+	err := s.Channel.SendUpstream(ctx, frame)
+	if errors.Is(err, wshub.ErrUpstreamDown) && s.LocalHub != nil && !s.upEver.Load() {
+		// G27: Node is waking (the local hub is off) and its bridge is not
+		// up yet: a Node-less turn's broadcast waits for the handover
+		// instead of failing (and leaving the turn's end state unwritten).
+		wctx, cancel := context.WithTimeout(ctx, wakeBroadcastWait)
+		werr := s.Channel.WaitUpstream(wctx)
+		cancel()
+		if werr == nil {
+			log.Printf("[GoLazy] %s broadcast waited for Node's bridge (Node woke)", typ)
+			err = s.Channel.SendUpstream(ctx, frame)
+		}
+	}
+	return err
 }
+
+// wakeBroadcastWait bounds Broadcast's wait for a waking Node's bridge.
+const wakeBroadcastWait = 30 * time.Second
 
 // broadcastFrame is Broadcast's envelope for Node. The data is written by
 // jsonx first: a *jsonx.Object (a row Go reread for message_added /
@@ -675,7 +692,12 @@ func (s *Service) SSEDebug(lines []string) {
 }
 
 // Fence returns once Node has handled every frame sent upstream before it.
+// While Go's hub serves alone (G27: a Node-less turn) nothing went to Node:
+// nil at once.
 func (s *Service) Fence(ctx context.Context) error {
+	if s.local() {
+		return nil
+	}
 	id := strconv.FormatUint(s.fenceID.Add(1), 10)
 	ch := make(chan struct{})
 	s.fenceMu.Lock()

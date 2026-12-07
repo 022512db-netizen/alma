@@ -802,8 +802,14 @@ func New(cfg Config) *Server {
 		ths.Busy = s.Threads.Busy
 		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
 		ths.BeginWrite = s.Threads.BeginWrite // B30: the notice row
-		ths.GoOwned = gen.GoOwned             // B26: GET while a Go turn generates
 		ths.NodeIdle = func() bool { return s.Bridge.Idle != nil && s.Bridge.Idle() }
+		// B26: GET while a Go turn generates. G27: also while the idle
+		// driver prepares one (a follow-up's or a goal's, is_generating
+		// held from the turn before), and while Node is idle a claim is
+		// Go's: Node cannot be generating, so the read is not Node's.
+		ths.GoOwned = func(id string) bool {
+			return gen.GoOwned(id) || s.Threads.Preparing(id) || gen.Claimed(id) && ths.NodeIdle()
+		}
 		if s.SmallWS.Owned() { // G23: inject-test-message's message_added while Node is idle
 			ths.MemoryEvent = s.SmallWS.MemoryEvent
 		}

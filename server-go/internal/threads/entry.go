@@ -162,7 +162,8 @@ func entryFallback(msg []byte, in entryInputs) string {
 		// G27: the idle driver enters a plain send of an automated source
 		// whose prepare it builds (idleSources).
 		return "source"
-	case truthy(d.FromQuickChat) || truthy(d.HummingbirdContext):
+	case (truthy(d.FromQuickChat) || truthy(d.HummingbirdContext)) && !in.branches:
+		// G27 slice 4: the idle driver renders the Hummingbird context.
 		return "QuickChat"
 	case truthy(d.NoTools) || truthy(d.EphemeralModel) || truthy(d.EphemeralContext):
 		return "ephemeral turn"

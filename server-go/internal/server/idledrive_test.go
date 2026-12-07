@@ -21,7 +21,7 @@ func TestIdleFrameWhy(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","source":"goal","goalStart":true}}`, ""},                                // G27 slice 2
 		{`{"type":"generate_response","data":{"threadId":"t","userMessage":null,"source":"steering-followup","goSettle":true}}`, ""}, // G27 slice 3
 		{`{"type":"generate_response","data":{"threadId":"t","noTools":true}}`, "noTools"},
-		{`{"type":"generate_response","data":{"threadId":"t","fromQuickChat":true}}`, "fromQuickChat"},
+		{`{"type":"generate_response","data":{"threadId":"t","fromQuickChat":true}}`, ""}, // G27 slice 4: idleQuickChat
 		{`{"type":"generate_response"}`, "no data"},
 	} {
 		if got := idleFrameWhy([]byte(c.frame)); got != c.want {

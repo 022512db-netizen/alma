@@ -272,6 +272,9 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"heartbeat"}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":["cron"]}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"automated":true}}}`, "message metadata: automated"},
+		// G27 slice 4: a QuickChat send (the idle driver renders its context).
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"hummingbirdContext":{"frontApp":{"appName":"A"}}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"noTools":true}}`, "ephemeral turn"},
 	} {
 		if got := entryFallback([]byte(c.msg), in); got != c.want {
 			t.Errorf("%s: %q, want %q", c.msg, got, c.want)

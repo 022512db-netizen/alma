@@ -41,8 +41,8 @@ func BodySkillsInGo() bool {
 }
 
 // EnteredSend is what Go's entry knew of a send it took: the frame's model
-// string and effort. An entered send has no ephemeral fields or QuickChat
-// context (entryFallback); a retry, an edit or a regenerate, or a source
+// string and effort. An entered send has no ephemeral fields, nor QuickChat
+// context unless the idle driver took it (G27 slice 4); a retry, an edit or a regenerate, or a source
 // (threads.IdleSource), only when the idle driver took it (G26, G27).
 type EnteredSend struct {
 	Model  string
@@ -73,6 +73,12 @@ type EnteredSend struct {
 	Replace    string
 	Regenerate bool
 	NoUser     bool
+	// G27 slice 4, a QuickChat send the idle driver took: QuickChat is
+	// opts.fromQuickChat; QuickSnippet the Hummingbird context prepareTurn
+	// prepends to the last user message ("" none: the injection is off, or
+	// nothing rendered).
+	QuickChat    bool
+	QuickSnippet string
 }
 
 // SplitModel is parseModelString for a database provider's model string
@@ -238,7 +244,7 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		} else {
 			h.Set("ephemeralContext", nil)
 		}
-		h.Set("quickChat", false)
+		h.Set("quickChat", e.QuickChat) // opts.fromQuickChat === true (G27 slice 4: the idle driver's)
 		h.Set("activityRecorder", in.Activity)
 		h.Set("providerId", providerID)
 		h.Set("modelId", modelID)

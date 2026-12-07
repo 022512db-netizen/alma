@@ -3,6 +3,7 @@ package threadshttp
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -64,6 +65,19 @@ func TestG7cTurnMessages(t *testing.T) {
 		t.Fatalf("retry of the first: %v %v", got, err)
 	}
 
+	// G27 slice 4: Go's QuickChat snippet goes before the ephemeral context.
+	snip, none := "SNIP", ""
+	got, err = TurnMessages(ctx, db, "t", TurnHistoryInput{HostZone: "UTC", RetryOf: "a", Ephemeral: "CTX", QuickChat: true, Snippet: &snip})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(jsonx.Marshal(got.Messages)); !strings.Contains(s, `{"type":"text","text":"SNIP\n\nCTX\n\n[Message sent-at: `) {
+		t.Fatalf("quick chat snippet:\n%s", s)
+	}
+	got, err = TurnMessages(ctx, db, "t", TurnHistoryInput{HostZone: "UTC", RetryOf: "a", QuickChat: true, Snippet: &none})
+	if err != nil || !strings.Contains(string(jsonx.Marshal(got.Messages)), `{"type":"text","text":"[Message sent-at: `) {
+		t.Fatalf("quick chat, no snippet: %v", err)
+	}
 	for name, in := range map[string]TurnHistoryInput{
 		"quick chat": {HostZone: "UTC", QuickChat: true},
 	} {
