@@ -16,6 +16,7 @@
 
 import {
     AeadStream,
+    frameCounter,
     b64uDecode,
     b64uEncode,
     deriveSessionKeys,
@@ -79,6 +80,8 @@ export class E2ESession {
     private outbox: Record<string, unknown>[] = [];
     private outgoing: Promise<void> = Promise.resolve();
     private incoming: Promise<void> = Promise.resolve();
+    /** Frames the replay window dropped (logged at 1, 2, 4…). */
+    private replays = 0;
 
     constructor(opts: E2ESessionOptions) {
         this.role = opts.role;
@@ -155,6 +158,14 @@ export class E2ESession {
             } else {
                 if (!this.recvStream) return; // stray data before ready
                 const plaintext = await this.recvStream.open(data);
+                if (!plaintext) {
+                    // A frame the relay sent again (or one a window old): drop it, keep the session.
+                    this.replays++;
+                    if ((this.replays & (this.replays - 1)) === 0) {
+                        console.warn(`[relay-e2e] dropped a replayed or too-old frame #${frameCounter(data)} (${this.replays} so far)`);
+                    }
+                    return;
+                }
                 this.onFrame(decodeInnerFrame(plaintext));
             }
         } catch (error) {

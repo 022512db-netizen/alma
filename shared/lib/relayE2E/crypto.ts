@@ -173,26 +173,94 @@ function nonceFromCounter(counter: bigint): Uint8Array {
     return nonce;
 }
 
+/** Frame layout: nonce(12) || ciphertext || GCM tag(16). */
+const FRAME_MIN = 12 + 16;
+
+/**
+ * How far behind the newest accepted frame a late one may still arrive (a
+ * DTLS/IPsec-style sliding window). Senders number frames 0, 1, 2… per
+ * direction; desktops before 0.4.40 sealed concurrently and could send a
+ * few out of order, so receivers take reordering inside the window.
+ */
+export const REPLAY_WINDOW = 1024;
+
+/**
+ * Which counters one receive direction accepted. A counter accepted before,
+ * or older than the window, is a replay; gaps (frames lost on the way) pass.
+ */
+export class ReplayWindow {
+    /** One past the newest accepted counter. */
+    private next = 0n;
+    /** Bit c % REPLAY_WINDOW for each accepted c in [next - REPLAY_WINDOW, next). */
+    private seen = new Uint32Array(REPLAY_WINDOW / 32);
+
+    fresh(c: bigint): boolean {
+        if (c >= this.next) return true;
+        if (this.next - c > BigInt(REPLAY_WINDOW)) return false;
+        const i = Number(c % BigInt(REPLAY_WINDOW));
+        return (this.seen[i >>> 5] & (1 << (i & 31))) === 0;
+    }
+
+    /** Record `c`, which passed `fresh` and authenticated. */
+    accept(c: bigint): void {
+        if (c >= this.next) {
+            const skipped = c - this.next;
+            if (skipped >= BigInt(REPLAY_WINDOW)) {
+                this.seen.fill(0);
+            } else {
+                // The skipped counters' slots stand for them now, not for the ones a window ago.
+                let i = Number(this.next % BigInt(REPLAY_WINDOW));
+                for (let n = Number(skipped); n > 0; n--) {
+                    this.seen[i >>> 5] &= ~(1 << (i & 31));
+                    i = (i + 1) % REPLAY_WINDOW;
+                }
+            }
+            this.next = c + 1n;
+        }
+        const i = Number(c % BigInt(REPLAY_WINDOW));
+        this.seen[i >>> 5] |= 1 << (i & 31);
+    }
+}
+
 /**
  * A one-directional AEAD stream. Each direction uses its own AES-GCM key and a
- * strictly increasing counter as the nonce, so nonces are never reused.
+ * strictly increasing counter as the nonce, so nonces are never reused. The
+ * receiving side keeps a replay window; a stream lives for one handshake, so
+ * new keys always come with a new window.
  */
 export class AeadStream {
     private counter = 0n;
+    private window = new ReplayWindow();
 
     constructor(private readonly key: CryptoKey) {}
 
+    /** Callers must send frames in the order they were sealed (E2ESession chains them). */
     async seal(plaintext: Uint8Array): Promise<Uint8Array> {
         const nonce = nonceFromCounter(this.counter++);
         const ct = new Uint8Array(await subtle.encrypt({ name: AES, iv: asArrayBuffer(nonce) }, this.key, asArrayBuffer(plaintext)));
         return concat(nonce, ct);
     }
 
-    async open(frame: Uint8Array): Promise<Uint8Array> {
-        if (frame.length < 12) throw new Error('E2E frame too short');
+    /**
+     * Decrypt one frame, or `null` for a replay: a frame whose counter was
+     * already accepted, or is older than the window. A replay is to be dropped,
+     * not to fail the session — that would hand the relay a kill switch.
+     */
+    async open(frame: Uint8Array): Promise<Uint8Array | null> {
+        if (frame.length < FRAME_MIN) throw new Error('E2E frame too short');
         const nonce = frame.subarray(0, 12);
+        const counter = frameCounter(frame);
+        if (!this.window.fresh(counter)) return null;
         const ct = frame.subarray(12);
         const pt = await subtle.decrypt({ name: AES, iv: asArrayBuffer(nonce) }, this.key, asArrayBuffer(ct));
+        // Checked again: another open of the same frame may have finished meanwhile.
+        if (!this.window.fresh(counter)) return null;
+        this.window.accept(counter);
         return new Uint8Array(pt);
     }
+}
+
+/** The counter in a sealed frame's nonce (bytes 4-11, big-endian). */
+export function frameCounter(frame: Uint8Array): bigint {
+    return new DataView(frame.buffer, frame.byteOffset + 4, 8).getBigUint64(0);
 }

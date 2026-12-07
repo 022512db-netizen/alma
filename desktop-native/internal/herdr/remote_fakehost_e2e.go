@@ -10,6 +10,7 @@ package herdr
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,9 @@ func RemoteFakeHost(code, upstream string) (origin string, stop func()) {
 				return
 			}
 			f, err := sess.openFrame(data)
+			if errors.Is(err, errRmtReplayed) {
+				continue
+			}
 			if err != nil {
 				return
 			}

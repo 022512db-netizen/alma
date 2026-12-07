@@ -28,9 +28,46 @@ final class AeadStreamOrderTests: XCTestCase {
         for i in 0..<5 {
             XCTAssertEqual(try rx.openInOrder(try tx.seal(Data([UInt8(i)]))), Data([UInt8(i)]))
         }
-        // A replayed frame is out of order too.
+        // A replayed frame is dropped (nil), not a failure: the relay must
+        // not get a kill switch out of it (yetone/alma-relay#2).
         let again = try tx.seal(Data("x".utf8))
-        XCTAssertNoThrow(try rx.openInOrder(again))
-        XCTAssertThrowsError(try rx.openInOrder(again))
+        XCTAssertEqual(try rx.openInOrder(again), Data("x".utf8))
+        XCTAssertNil(try rx.openInOrder(again))
+        let next = try tx.seal(Data("y".utf8))
+        XCTAssertEqual(try rx.openInOrder(next), Data("y".utf8))
+    }
+}
+
+/// The replay window (yetone/alma-relay#2): a frame the relay sends again,
+/// or one older than the window, is dropped; reordering inside the window
+/// and gaps go through.
+final class AeadStreamReplayWindowTests: XCTestCase {
+    func testWindow() throws {
+        let key = SymmetricKey(size: .bits256)
+        var tx = AeadStream(key: key)
+        var rx = AeadStream(key: key)
+        let size = Int(ReplayWindow.size)
+        var sealed: [Data] = []
+        for i in 0..<(size + 10) { sealed.append(try tx.seal(Data([UInt8(i & 0xff), UInt8(i >> 8)]))) }
+        func open(_ i: Int) throws -> Bool {
+            guard let pt = try rx.open(sealed[i]) else { return false }
+            XCTAssertEqual(pt, Data([UInt8(i & 0xff), UInt8(i >> 8)]))
+            return true
+        }
+        for i in 0..<3 { XCTAssertTrue(try open(i), "in order \(i)") }
+        XCTAssertFalse(try open(1), "duplicate")
+        XCTAssertTrue(try open(5), "5 before 4")
+        XCTAssertTrue(try open(4), "4 after 5")
+        XCTAssertFalse(try open(4), "4 again")
+        XCTAssertFalse(try open(5), "5 again")
+        XCTAssertTrue(try open(size + 2), "a gap")
+        XCTAssertTrue(try open(3), "late, still inside the window")
+        XCTAssertFalse(try open(2), "more than a window old")
+        // A forged frame neither passes nor moves the window.
+        var forged = sealed[size + 9]
+        forged[forged.endIndex - 1] ^= 1
+        XCTAssertThrowsError(try rx.open(forged))
+        XCTAssertTrue(try open(size + 9), "the real frame after a forged copy")
+        XCTAssertThrowsError(try rx.open(sealed[0].prefix(27)))
     }
 }

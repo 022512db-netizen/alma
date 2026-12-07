@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdh"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -299,6 +300,95 @@ func TestSessionStrictOrder(t *testing.T) {
 		q.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "b"))
 		if len(q.iniFrames) != 1 || len(q.iniErr) != 0 {
 			t.Fatalf("frames=%d errs=%v", len(q.iniFrames), q.iniErr)
+		}
+	}
+}
+
+// The replay window (yetone/alma-relay#2): a frame the relay sends again,
+// or one older than the window, is dropped without failing the session;
+// reordering inside the window and gaps are let through.
+func TestAeadStreamReplayWindow(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	tx, _ := NewAeadStream(key)
+	rx, _ := NewAeadStream(key)
+	var sealed [][]byte
+	for i := 0; i < ReplayWindowSize+10; i++ {
+		sealed = append(sealed, tx.Seal([]byte{byte(i)}))
+	}
+	open := func(i int) error {
+		pt, err := rx.Open(sealed[i])
+		if err == nil && (len(pt) != 1 || pt[0] != byte(i)) {
+			t.Fatalf("frame %d opened as %v", i, pt)
+		}
+		return err
+	}
+	// In order.
+	for i := 0; i < 3; i++ {
+		if err := open(i); err != nil {
+			t.Fatalf("in order %d: %v", i, err)
+		}
+	}
+	// Duplicate.
+	if err := open(1); !errors.Is(err, ErrReplayed) {
+		t.Fatalf("duplicate: %v", err)
+	}
+	// Reordered inside the window: 5 before 4, each accepted once.
+	if err := open(5); err != nil {
+		t.Fatalf("5: %v", err)
+	}
+	if err := open(4); err != nil {
+		t.Fatalf("4 after 5: %v", err)
+	}
+	if err := open(4); !errors.Is(err, ErrReplayed) {
+		t.Fatalf("4 again: %v", err)
+	}
+	if err := open(5); !errors.Is(err, ErrReplayed) {
+		t.Fatalf("5 again: %v", err)
+	}
+	// A gap (3 never came) is fine; 3 itself is still inside the window.
+	if err := open(ReplayWindowSize + 2); err != nil {
+		t.Fatalf("gap: %v", err)
+	}
+	if err := open(3); err != nil {
+		t.Fatalf("late 3 inside the window: %v", err)
+	}
+	// Too old: more than a window behind the newest.
+	if err := open(2); !errors.Is(err, ErrReplayed) {
+		t.Fatalf("too old: %v", err)
+	}
+	if err := open(6); err != nil {
+		t.Fatalf("6 (never seen, inside the window): %v", err)
+	}
+	// A forged frame neither passes nor moves the window.
+	forged := append([]byte(nil), sealed[ReplayWindowSize+9]...)
+	forged[len(forged)-1] ^= 1
+	if _, err := rx.Open(forged); err == nil || errors.Is(err, ErrReplayed) {
+		t.Fatalf("forged: %v", err)
+	}
+	if err := open(ReplayWindowSize + 9); err != nil {
+		t.Fatalf("the real frame after a forged copy: %v", err)
+	}
+	if _, err := rx.Open(sealed[0][:27]); err != ErrFrameTooShort {
+		t.Fatalf("short: %v", err)
+	}
+}
+
+func TestSessionDropsReplayedFrames(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		p := newPipe(vCode, vCode, Options{StrictOrder: strict}, Options{StrictOrder: strict})
+		_ = p.ini.Start()
+		p.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "a"))
+		replay := []byte(p.wire[len(p.wire)-1])
+		p.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "b"))
+		p.ini.OnMessage(replay, false)
+		p.ini.OnMessage(replay, false)
+		p.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "c"))
+		var got []any
+		for _, f := range p.iniFrames {
+			got = append(got, f.Val("s"))
+		}
+		if len(p.iniErr) != 0 || !p.ini.IsReady() || len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "c" {
+			t.Fatalf("strict=%v: frames %v errs %v", strict, got, p.iniErr)
 		}
 	}
 }

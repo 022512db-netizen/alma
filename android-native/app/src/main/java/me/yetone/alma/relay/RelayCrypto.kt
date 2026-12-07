@@ -150,13 +150,60 @@ object RelayCrypto {
     }
 }
 
+/** Which counters one receive direction accepted: a DTLS/IPsec-style sliding
+ *  window (yetone/alma-relay#2). A counter accepted before, or older than the
+ *  window, is a replay; gaps (frames lost on the way) pass, and so does
+ *  reordering inside the window (desktops before 0.4.40 sealed concurrently
+ *  and could send a few frames out of order). Counters are unsigned. */
+class ReplayWindow {
+    /** One past the newest accepted counter. */
+    var next: Long = 0
+        private set
+    /** Bit c % SIZE for each accepted c in [next - SIZE, next). */
+    private val seen = LongArray(SIZE / 64)
+
+    fun fresh(c: Long): Boolean {
+        if (c.toULong() >= next.toULong()) return true
+        if ((next - c).toULong() > SIZE.toULong()) return false
+        val i = slot(c)
+        return seen[i / 64] and (1L shl (i % 64)) == 0L
+    }
+
+    /** Record [c], which passed [fresh] and authenticated. */
+    fun accept(c: Long) {
+        if (c.toULong() >= next.toULong()) {
+            if ((c - next).toULong() >= SIZE.toULong()) {
+                seen.fill(0)
+            } else {
+                // The skipped counters' slots stand for them now, not for the ones a window ago.
+                var n = next
+                while (n != c) {
+                    val i = slot(n)
+                    seen[i / 64] = seen[i / 64] and (1L shl (i % 64)).inv()
+                    n += 1
+                }
+            }
+            next = c + 1
+        }
+        val i = slot(c)
+        seen[i / 64] = seen[i / 64] or (1L shl (i % 64))
+    }
+
+    private fun slot(c: Long): Int = (c and (SIZE - 1).toLong()).toInt()
+
+    companion object {
+        const val SIZE = 1024
+    }
+}
+
 /** One direction of AEAD traffic. Frames are `nonce(12) || ciphertext || tag`.
- *  Must be driven from one confined context so counter and frame order agree. */
+ *  Must be driven from one confined context so counter and frame order agree.
+ *  The receiving side keeps a replay window; a stream lives for one handshake,
+ *  so new keys always come with a new window. */
 class AeadStream(key: ByteArray) {
     private val key = SecretKeySpec(key, "AES")
     private var counter: Long = 0
-    /** The counter [openInOrder] expects next. */
-    private var next: Long = 0
+    private val window = ReplayWindow()
 
     fun seal(plaintext: ByteArray): ByteArray {
         val nonce = ByteArray(12)
@@ -170,27 +217,42 @@ class AeadStream(key: ByteArray) {
         return nonce + cipher.doFinal(plaintext)
     }
 
-    fun open(frame: ByteArray): ByteArray {
+    /** Decrypt one frame, or null for a replay: a frame whose counter was
+     *  already accepted, or is older than the window. A replay is dropped,
+     *  never fails the session (that would hand the relay a kill switch). */
+    fun open(frame: ByteArray): ByteArray? {
         if (frame.size < 12 + 16) throw RelayError.Crypto("E2E frame too short")
+        val c = counterOf(frame)
+        if (!window.fresh(c)) return null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, frame, 0, 12))
-        return try {
+        val plaintext = try {
             cipher.doFinal(frame, 12, frame.size - 12)
         } catch (t: Throwable) {
             throw RelayError.Crypto("E2E frame failed authentication")
         }
+        window.accept(c)
+        return plaintext
     }
 
     /** [open] that also requires the frames numbered 0, 1, 2… with none
-     *  missing: a frame lost on the way fails the next one. */
-    fun openInOrder(frame: ByteArray): ByteArray {
+     *  missing: a frame lost on the way fails the next one. A frame from
+     *  before the expected one is a replay: null, as with [open]. */
+    fun openInOrder(frame: ByteArray): ByteArray? {
         if (frame.size < 12 + 16) throw RelayError.Crypto("E2E frame too short")
-        var got = 0L
-        for (i in 4 until 12) got = (got shl 8) or (frame[i].toLong() and 0xff)
-        if (got != next) throw RelayError.Crypto("E2E frame out of order (expected #$next, got #$got)")
-        val plaintext = open(frame)
-        next += 1
-        return plaintext
+        val got = counterOf(frame)
+        val next = window.next
+        if (got.toULong() > next.toULong()) throw RelayError.Crypto("E2E frame out of order (expected #${next.toULong()}, got #${got.toULong()})")
+        return open(frame)
+    }
+
+    companion object {
+        /** The counter in a sealed frame's nonce (bytes 4-11, big-endian). */
+        fun counterOf(frame: ByteArray): Long {
+            var c = 0L
+            for (i in 4 until 12) c = (c shl 8) or (frame[i].toLong() and 0xff)
+            return c
+        }
     }
 }
 

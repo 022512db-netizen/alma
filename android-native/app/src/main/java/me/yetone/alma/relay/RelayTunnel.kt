@@ -190,6 +190,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** The Mac agreed to strict order (`so: 1`): frames must arrive numbered
      *  with none missing, and its `sync` gets our `synced`. */
     private var strictOrder = false
+    /** Frames the replay window dropped on this tunnel (logged at 1, 2, 4…). */
+    private var replayedFrames = 0
     /** The Mac agreed to binary inner frames (`bin: 1`): payloads go raw after
      *  the 5-byte binary header instead of Base64URL-inside-JSON. */
     private var binaryFrames = false
@@ -1059,6 +1061,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         recvStream = l.recv
         responseWindow = l.responseWindow
         strictOrder = l.strictOrder
+        replayedFrames = 0
         binaryFrames = l.binaryFrames
         responseAcks = ResponseAcks()
         lastProgress = now()
@@ -1393,6 +1396,14 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val stream = recvStream ?: return
                 try {
                     val plaintext = if (strictOrder) stream.openInOrder(m.data) else stream.open(m.data)
+                    if (plaintext == null) {
+                        // A frame the relay sent again (or one a window old): drop it, keep the tunnel.
+                        replayedFrames += 1
+                        if (replayedFrames and (replayedFrames - 1) == 0) {
+                            Log.relay.info("dropped a replayed or too-old E2E frame #${AeadStream.counterOf(m.data).toULong()} ($replayedFrames so far)")
+                        }
+                        return
+                    }
                     InnerFrame.decode(plaintext)?.let { dispatch(it.header, it.bytes, it.textPayload) }
                 } catch (e: Throwable) {
                     fail("E2E session failed: ${e.message}", LinkDropCause.Handshake)

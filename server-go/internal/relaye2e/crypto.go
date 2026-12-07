@@ -128,14 +128,66 @@ func DeriveSessionKeys(p DeriveParams) (*SessionKeys, error) {
 	}, nil
 }
 
+// ReplayWindowSize is how far behind the newest accepted frame a late one
+// may still arrive (a DTLS/IPsec-style sliding window). Senders number
+// frames 0, 1, 2… per direction; a frame whose number was already accepted,
+// or is older than the window, is a replay and is dropped.
+const ReplayWindowSize = 1024
+
+// ErrReplayed is a frame dropped by the replay window: already accepted or
+// too old. It is not a session failure — failing the session on it would
+// hand the relay a kill switch — so callers drop the frame and go on.
+var ErrReplayed = errors.New("E2E frame replayed or too old")
+
+// replayWindow tracks which counters one receive direction accepted.
+// Gaps (frames lost on the way) are let through; only repeats and frames
+// that fell out of the window are refused.
+type replayWindow struct {
+	// next is one past the newest accepted counter.
+	next uint64
+	// seen holds bit c%ReplayWindowSize for each accepted c in
+	// [next-ReplayWindowSize, next).
+	seen [ReplayWindowSize / 64]uint64
+}
+
+func (w *replayWindow) fresh(c uint64) bool {
+	if c >= w.next {
+		return true
+	}
+	if w.next-c > ReplayWindowSize {
+		return false
+	}
+	i := c % ReplayWindowSize
+	return w.seen[i/64]&(1<<(i%64)) == 0
+}
+
+// accept records c, which must have passed fresh and authenticated.
+func (w *replayWindow) accept(c uint64) {
+	if c >= w.next {
+		if c-w.next >= ReplayWindowSize {
+			w.seen = [ReplayWindowSize / 64]uint64{}
+		} else {
+			// Slots of the counters skipped over now stand for them, not
+			// for the ones a window ago.
+			for n := w.next; n < c; n++ {
+				i := n % ReplayWindowSize
+				w.seen[i/64] &^= 1 << (i % 64)
+			}
+		}
+		w.next = c + 1
+	}
+	i := c % ReplayWindowSize
+	w.seen[i/64] |= 1 << (i % 64)
+}
+
 // AeadStream is one direction: AES-256-GCM with a counter nonce (4 zero
 // bytes, then the counter as a big-endian u64), sent ahead of the
-// ciphertext.
+// ciphertext. The receiving side keeps a replay window, so a stream is
+// fresh per handshake (new keys, new window).
 type AeadStream struct {
 	aead    cipher.AEAD
 	counter uint64
-	// next is the counter OpenInOrder expects.
-	next uint64
+	win     replayWindow
 }
 
 // NewAeadStream keys one direction.
@@ -151,7 +203,8 @@ func NewAeadStream(key []byte) (*AeadStream, error) {
 	return &AeadStream{aead: g}, nil
 }
 
-// Seal encrypts one frame. Not safe for concurrent use.
+// Seal encrypts one frame. Not safe for concurrent use: the caller sends
+// frames in the order they were sealed.
 func (s *AeadStream) Seal(plain []byte) []byte {
 	nonce := make([]byte, 12, 12+len(plain)+16)
 	binary.BigEndian.PutUint64(nonce[4:], s.counter)
@@ -162,32 +215,38 @@ func (s *AeadStream) Seal(plain []byte) []byte {
 // ErrFrameTooShort mirrors the TS error text.
 var ErrFrameTooShort = errors.New("E2E frame too short")
 
+// frameMin is nonce(12) + GCM tag(16).
+const frameMin = 12 + 16
+
 // OpenInOrder is Open that also requires the frames numbered 0, 1, 2… with
-// none missing: a frame lost on the way fails the next one.
+// none missing: a frame lost on the way fails the next one. A frame from
+// before the expected one is a replay: ErrReplayed, as with Open.
 func (s *AeadStream) OpenInOrder(frame []byte) ([]byte, error) {
-	if len(frame) < 12 {
+	if len(frame) < frameMin {
 		return nil, ErrFrameTooShort
 	}
-	if got := binary.BigEndian.Uint64(frame[4:12]); got != s.next {
-		return nil, fmt.Errorf("E2E frame out of order (expected #%d, got #%d)", s.next, got)
+	if got := binary.BigEndian.Uint64(frame[4:12]); got > s.win.next {
+		return nil, fmt.Errorf("E2E frame out of order (expected #%d, got #%d)", s.win.next, got)
 	}
-	pt, err := s.Open(frame)
-	if err != nil {
-		return nil, err
-	}
-	s.next++
-	return pt, nil
+	return s.Open(frame)
 }
 
-// Open decrypts one frame (the nonce comes with it).
+// Open decrypts one frame (the nonce comes with it). A frame the replay
+// window refuses is ErrReplayed and is not decrypted. Not safe for
+// concurrent use.
 func (s *AeadStream) Open(frame []byte) ([]byte, error) {
-	if len(frame) < 12 {
+	if len(frame) < frameMin {
 		return nil, ErrFrameTooShort
+	}
+	c := binary.BigEndian.Uint64(frame[4:12])
+	if !s.win.fresh(c) {
+		return nil, ErrReplayed
 	}
 	pt, err := s.aead.Open(nil, frame[:12], frame[12:], nil)
 	if err != nil {
 		// WebCrypto's OperationError message.
 		return nil, errors.New("The operation failed for an operation-specific reason")
 	}
+	s.win.accept(c)
 	return pt, nil
 }

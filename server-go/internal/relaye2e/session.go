@@ -2,8 +2,11 @@ package relaye2e
 
 import (
 	"crypto/ecdh"
+	"encoding/binary"
 	"errors"
+	"log"
 	"sync"
+	"sync/atomic"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -76,6 +79,8 @@ type Session struct {
 	streamed bool
 	windowed bool
 	strict   bool
+	// replays counts frames the replay window dropped (logged at 1, 2, 4…).
+	replays atomic.Uint64
 }
 
 // NewSession makes a session; an initiator then calls Start.
@@ -186,6 +191,14 @@ func (s *Session) OnMessage(data []byte, text bool) {
 		open = recv.OpenInOrder
 	}
 	plain, err := open(data)
+	if errors.Is(err, ErrReplayed) {
+		// A repeat (or a frame older than the window) from the relay: drop
+		// it, keep the session.
+		if n := s.replays.Add(1); n&(n-1) == 0 {
+			log.Printf("[relay-e2e] dropped a replayed or too-old frame #%d (%d so far)", frameCounter(data), n)
+		}
+		return
+	}
 	if err != nil {
 		s.fail(err.Error())
 		return
@@ -199,6 +212,10 @@ func (s *Session) OnMessage(data []byte, text bool) {
 		s.o.OnFrame(frame)
 	}
 }
+
+// frameCounter is the counter in a sealed frame's nonce (callers checked
+// its length).
+func frameCounter(frame []byte) uint64 { return binary.BigEndian.Uint64(frame[4:12]) }
 
 func str(v any) string { return jsonx.ToString(v) }
 

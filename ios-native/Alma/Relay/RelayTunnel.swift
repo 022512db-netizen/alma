@@ -297,6 +297,8 @@ actor RelayTunnel {
     /// The Mac agreed to strict order (`so: 1`): frames must arrive numbered
     /// with none missing, and its `sync` gets our `synced`.
     private var strictOrder = false
+    /// Frames the replay window dropped on this tunnel (logged at 1, 2, 4…).
+    private var replayedFrames = 0
     private var responseAcks = ResponseAcks()
 
     // Multiplexing
@@ -1059,6 +1061,7 @@ actor RelayTunnel {
         streamedBodies = link.streamedBodies
         responseWindow = link.responseWindow
         strictOrder = link.strictOrder
+        replayedFrames = 0
         responseAcks = ResponseAcks()
         lastProgress = .now
         installedAt = .now
@@ -1413,8 +1416,16 @@ actor RelayTunnel {
         case .data(let data):
             guard var stream = recvStream else { return } // stray data before ready
             do {
-                let plaintext = try strictOrder ? stream.openInOrder(data) : stream.open(data)
+                let opened = try strictOrder ? stream.openInOrder(data) : stream.open(data)
                 recvStream = stream
+                guard let plaintext = opened else {
+                    // A frame the relay sent again (or one a window old): drop it, keep the tunnel.
+                    replayedFrames += 1
+                    if replayedFrames & (replayedFrames - 1) == 0 {
+                        Log.relay.info("dropped a replayed or too-old E2E frame #\(AeadStream.counter(of: data)) (\(self.replayedFrames) so far)")
+                    }
+                    return
+                }
                 dispatch(try InnerFrame.decode(plaintext))
             } catch {
                 fail("E2E session failed: \(error.localizedDescription)", cause: .handshake)

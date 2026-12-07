@@ -123,6 +123,57 @@ type rmtSession struct {
 	open cipher.AEAD
 	mu   sync.Mutex
 	ctr  uint64
+	// win is the receive side's replay window; read from one goroutine.
+	win rmtReplayWindow
+}
+
+// rmtReplayWindowSize is how far behind the newest accepted frame a late
+// one may still arrive (a DTLS/IPsec-style sliding window, as in
+// server-go/internal/relaye2e).
+const rmtReplayWindowSize = 1024
+
+// errRmtReplayed is a frame the replay window drops: its counter was
+// accepted already or is a window behind. Not a session failure — that
+// would hand the relay a kill switch — the frame is dropped and the read
+// goes on. (yetone/alma-relay#2)
+var errRmtReplayed = errors.New("E2E frame replayed or too old")
+
+// rmtReplayWindow tracks which counters one receive direction accepted.
+// Gaps (frames lost on the way) pass; repeats and frames that fell out of
+// the window do not.
+type rmtReplayWindow struct {
+	// next is one past the newest accepted counter.
+	next uint64
+	// seen holds bit c%size for each accepted c in [next-size, next).
+	seen [rmtReplayWindowSize / 64]uint64
+}
+
+func (w *rmtReplayWindow) fresh(c uint64) bool {
+	if c >= w.next {
+		return true
+	}
+	if w.next-c > rmtReplayWindowSize {
+		return false
+	}
+	i := c % rmtReplayWindowSize
+	return w.seen[i/64]&(1<<(i%64)) == 0
+}
+
+// accept records c, which passed fresh and authenticated.
+func (w *rmtReplayWindow) accept(c uint64) {
+	if c >= w.next {
+		if c-w.next >= rmtReplayWindowSize {
+			w.seen = [rmtReplayWindowSize / 64]uint64{}
+		} else {
+			for n := w.next; n < c; n++ {
+				i := n % rmtReplayWindowSize
+				w.seen[i/64] &^= 1 << (i % 64)
+			}
+		}
+		w.next = c + 1
+	}
+	i := c % rmtReplayWindowSize
+	w.seen[i/64] |= 1 << (i % 64)
 }
 
 func (s *rmtSession) sealFrame(f rmtFrame) []byte {
@@ -136,14 +187,21 @@ func (s *rmtSession) sealFrame(f rmtFrame) []byte {
 	return s.seal.Seal(nonce, nonce, pt, nil)
 }
 
+// openFrame decrypts one frame. A replay is errRmtReplayed, to drop;
+// any other error fails the session. Call from one goroutine.
 func (s *rmtSession) openFrame(data []byte) (rmtFrame, error) {
-	if len(data) < 12 {
+	if len(data) < 12+16 {
 		return nil, errors.New("E2E frame too short")
+	}
+	c := binary.BigEndian.Uint64(data[4:12])
+	if !s.win.fresh(c) {
+		return nil, errRmtReplayed
 	}
 	pt, err := s.open.Open(nil, data[:12], data[12:], nil)
 	if err != nil {
 		return nil, errors.New("E2E frame failed to decrypt")
 	}
+	s.win.accept(c)
 	return rmtDecodeFrame(pt)
 }
 

@@ -93,14 +93,55 @@ enum RelayCrypto {
     }
 }
 
+/// Which counters one receive direction accepted: a DTLS/IPsec-style
+/// sliding window (yetone/alma-relay#2). A counter accepted before, or older
+/// than the window, is a replay; gaps (frames lost on the way) pass, and so
+/// does reordering inside the window (desktops before 0.4.40 sealed
+/// concurrently and could send a few frames out of order).
+struct ReplayWindow: Sendable {
+    static let size: UInt64 = 1024
+    /// One past the newest accepted counter.
+    private(set) var next: UInt64 = 0
+    /// Bit c % size for each accepted c in [next - size, next).
+    private var seen = [UInt64](repeating: 0, count: Int(size / 64))
+
+    func fresh(_ c: UInt64) -> Bool {
+        if c >= next { return true }
+        if next - c > Self.size { return false }
+        let i = Int(c % Self.size)
+        return seen[i / 64] & (1 << UInt64(i % 64)) == 0
+    }
+
+    /// Record `c`, which passed `fresh` and authenticated.
+    mutating func accept(_ c: UInt64) {
+        if c >= next {
+            if c - next >= Self.size {
+                for w in seen.indices { seen[w] = 0 }
+            } else {
+                // The skipped counters' slots stand for them now, not for the ones a window ago.
+                var n = next
+                while n < c {
+                    let i = Int(n % Self.size)
+                    seen[i / 64] &= ~(1 << UInt64(i % 64))
+                    n += 1
+                }
+            }
+            next = c &+ 1
+        }
+        let i = Int(c % Self.size)
+        seen[i / 64] |= 1 << UInt64(i % 64)
+    }
+}
+
 /// One direction of AEAD traffic. Frames are `nonce(12) || ciphertext || tag`,
 /// which is exactly CryptoKit's `combined` layout. Must be driven from one
-/// actor so the counter and frame order stay aligned.
+/// actor so the counter and frame order stay aligned. The receiving side
+/// keeps a replay window; a stream lives for one handshake, so new keys
+/// always come with a new window.
 struct AeadStream: Sendable {
     private let key: SymmetricKey
     private var counter: UInt64 = 0
-    /// The counter `openInOrder` expects next.
-    private var next: UInt64 = 0
+    private var window = ReplayWindow()
 
     init(key: SymmetricKey) { self.key = key }
 
@@ -114,21 +155,32 @@ struct AeadStream: Sendable {
         return combined
     }
 
-    func open(_ frame: Data) throws -> Data {
+    /// The counter in a sealed frame's nonce (bytes 4-11, big-endian).
+    static func counter(of frame: Data) -> UInt64 {
+        frame[frame.startIndex + 4 ..< frame.startIndex + 12].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+    }
+
+    /// Decrypt one frame, or nil for a replay: a frame whose counter was
+    /// already accepted, or is older than the window. A replay is dropped,
+    /// never fails the session (that would hand the relay a kill switch).
+    mutating func open(_ frame: Data) throws -> Data? {
         guard frame.count >= 12 + 16 else { throw RelayError.crypto("E2E frame too short") }
+        let c = Self.counter(of: frame)
+        guard window.fresh(c) else { return nil }
         let box = try AES.GCM.SealedBox(combined: frame)
-        return try AES.GCM.open(box, using: key)
+        let plaintext = try AES.GCM.open(box, using: key)
+        window.accept(c)
+        return plaintext
     }
 
     /// `open` that also requires the frames numbered 0, 1, 2… with none
-    /// missing: a frame lost on the way fails the next one.
-    mutating func openInOrder(_ frame: Data) throws -> Data {
+    /// missing: a frame lost on the way fails the next one. A frame from
+    /// before the expected one is a replay: nil, as with `open`.
+    mutating func openInOrder(_ frame: Data) throws -> Data? {
         guard frame.count >= 12 + 16 else { throw RelayError.crypto("E2E frame too short") }
-        let got = frame[frame.startIndex + 4 ..< frame.startIndex + 12].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
-        guard got == next else { throw RelayError.crypto("E2E frame out of order (expected #\(next), got #\(got))") }
-        let plaintext = try open(frame)
-        next += 1
-        return plaintext
+        let got = Self.counter(of: frame)
+        guard got <= window.next else { throw RelayError.crypto("E2E frame out of order (expected #\(window.next), got #\(got))") }
+        return try open(frame)
     }
 }
 

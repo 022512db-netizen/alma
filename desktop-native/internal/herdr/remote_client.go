@@ -6,9 +6,11 @@ package herdr
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -79,6 +81,8 @@ type RemoteClient struct {
 
 	// heard is when the last frame from the host arrived (UnixNano).
 	heard atomic.Int64
+	// replays counts frames the replay window dropped (logged at 1, 2, 4…).
+	replays atomic.Uint64
 }
 
 // NewRemoteClient returns a closed client; Connect dials it.
@@ -234,6 +238,13 @@ func (c *RemoteClient) readLoop(conn *websocket.Conn, sess *rmtSession, epoch in
 			continue
 		}
 		f, err := sess.openFrame(data)
+		if errors.Is(err, errRmtReplayed) {
+			// The relay sent a frame again (or one a window old): drop it.
+			if n := c.replays.Add(1); n&(n-1) == 0 {
+				log.Printf("[herdr-remote] dropped a replayed or too-old E2E frame #%d (%d so far)", binary.BigEndian.Uint64(data[4:12]), n)
+			}
+			continue
+		}
 		if err != nil {
 			c.fail(epoch, err.Error())
 			conn.CloseNow()

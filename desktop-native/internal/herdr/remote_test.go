@@ -41,6 +41,9 @@ type rmtFake struct {
 	// silent: the socket opens and the host never answers, as through a
 	// relay that still holds a sleeping host's registration.
 	silent bool
+	// replay sends every sealed frame twice and the one before it again,
+	// as a relay replaying frames would (yetone/alma-relay#2).
+	replay bool
 }
 
 // kill drops every tunnel to the host, as a restart or a dead network does.
@@ -97,11 +100,23 @@ func (f *rmtFake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.sessions++
 	f.mu.Unlock()
+	f.mu.Lock()
+	replay := f.replay
+	f.mu.Unlock()
 	var wmu sync.Mutex
+	var prev []byte
 	send := func(fr rmtFrame) {
 		wmu.Lock()
 		defer wmu.Unlock()
-		_ = conn.Write(ctx, websocket.MessageBinary, sess.sealFrame(fr))
+		sealed := sess.sealFrame(fr)
+		_ = conn.Write(ctx, websocket.MessageBinary, sealed)
+		if replay {
+			_ = conn.Write(ctx, websocket.MessageBinary, sealed)
+			if prev != nil {
+				_ = conn.Write(ctx, websocket.MessageBinary, prev)
+			}
+			prev = sealed
+		}
 	}
 	cancelled := map[string]chan struct{}{}
 	var cmu sync.Mutex
@@ -1044,5 +1059,88 @@ func TestRemoteClientRelayRefusesOfflineHost(t *testing.T) {
 	c2 := NewRemoteClient(RemoteClientOptions{ServerURL: other.URL, Code: strings.Repeat("a", 43), ConnectTimeout: 3 * time.Second})
 	if err := c2.Connect(context.Background()); err == nil || err.Error() != "Failed to open relay tunnel" {
 		t.Fatalf("other refusal: %v", err)
+	}
+}
+
+// The replay window (yetone/alma-relay#2), frame by frame: in order,
+// a repeat, reordering inside the window, a gap, and a frame too old.
+func TestRemoteReplayWindow(t *testing.T) {
+	key := bytes.Repeat([]byte{9}, 32)
+	tx := &rmtSession{seal: rmtGCM(key), open: rmtGCM(key)}
+	rx := &rmtSession{seal: rmtGCM(key), open: rmtGCM(key)}
+	var sealed [][]byte
+	for i := 0; i < rmtReplayWindowSize+10; i++ {
+		sealed = append(sealed, tx.sealFrame(rmtFrame{"t": "x", "id": strconv.Itoa(i)}))
+	}
+	open := func(i int) error {
+		f, err := rx.openFrame(sealed[i])
+		if err == nil && f["id"] != strconv.Itoa(i) {
+			t.Fatalf("frame %d opened as %v", i, f)
+		}
+		return err
+	}
+	for i := 0; i < 3; i++ {
+		if err := open(i); err != nil {
+			t.Fatalf("in order %d: %v", i, err)
+		}
+	}
+	if err := open(1); !errors.Is(err, errRmtReplayed) {
+		t.Fatalf("duplicate: %v", err)
+	}
+	if err := open(5); err != nil {
+		t.Fatalf("5: %v", err)
+	}
+	if err := open(4); err != nil {
+		t.Fatalf("4 after 5: %v", err)
+	}
+	for _, i := range []int{4, 5} {
+		if err := open(i); !errors.Is(err, errRmtReplayed) {
+			t.Fatalf("%d again: %v", i, err)
+		}
+	}
+	if err := open(rmtReplayWindowSize + 2); err != nil {
+		t.Fatalf("gap: %v", err)
+	}
+	if err := open(3); err != nil {
+		t.Fatalf("late 3, inside the window: %v", err)
+	}
+	if err := open(2); !errors.Is(err, errRmtReplayed) {
+		t.Fatalf("too old: %v", err)
+	}
+	forged := append([]byte(nil), sealed[rmtReplayWindowSize+9]...)
+	forged[len(forged)-1] ^= 1
+	if _, err := rx.openFrame(forged); err == nil || errors.Is(err, errRmtReplayed) {
+		t.Fatalf("forged: %v", err)
+	}
+	if err := open(rmtReplayWindowSize + 9); err != nil {
+		t.Fatalf("the real frame after a forged copy: %v", err)
+	}
+	if _, err := rx.openFrame(sealed[0][:27]); err == nil || err.Error() != "E2E frame too short" {
+		t.Fatalf("short: %v", err)
+	}
+}
+
+// A relay that replays the host's frames neither breaks the tunnel nor
+// gets a frame handled twice.
+func TestRemoteClientDropsReplayedFrames(t *testing.T) {
+	code := strings.Repeat("r", 43)
+	f := newRmtFake(t, code)
+	f.replay = true
+	c := NewRemoteClient(RemoteClientOptions{ServerURL: f.srv.URL + "/", Code: code})
+	defer c.Close()
+	for i := 0; i < 3; i++ {
+		res, err := c.Fetch(context.Background(), "GET", "/api/herdr/info", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := rmtReadAll(t, res); body != `{"online":true,"host":"studio"}` {
+			t.Fatalf("body %q", body)
+		}
+	}
+	if st := c.State(); st != RemoteReady {
+		t.Fatalf("state %s", st)
+	}
+	if c.replays.Load() == 0 {
+		t.Fatal("no replay was dropped")
 	}
 }
