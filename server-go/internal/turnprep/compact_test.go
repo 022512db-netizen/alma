@@ -41,7 +41,7 @@ func TestEffectiveContextWindow(t *testing.T) {
 		declared float64
 		want     float64
 	}{
-		{"x", 0, 128000}, {"x", 5_000_000, 128000}, {"x", 200000, 200000}, {"x", 4000, 8000},
+		{"x", 0, 128000}, {"x", 20_000_000, 128000}, {"x", 4_194_304, 4_194_304}, {"x", 200000, 200000}, {"x", 4000, 8000},
 		{"m1", 200000, 85000}, {"m2", 200000, 90000}, {"m3", 200000, 200000}, {"m4", 200000, 8000},
 	} {
 		if got, ok := EffectiveContextWindow(obs, c.key, c.declared); !ok || got != c.want {

@@ -20,7 +20,7 @@ import (
 const (
 	LongContextWindow = 1_000_000
 	// ImplausibleWindow is contextLimits.ts IMPLAUSIBLE_WINDOW.
-	ImplausibleWindow = 4_000_000
+	ImplausibleWindow = 16_000_000
 )
 
 var claudeCodeWindowEnv = []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW"}

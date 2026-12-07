@@ -37,8 +37,12 @@ export type ObservedLimit = {
  */
 export const REJECTION_SAFETY = 0.85;
 
-/** Nothing declares a real window this large; treat it as a catalog typo. */
-export const IMPLAUSIBLE_WINDOW = 4_000_000;
+/**
+ * Nothing declares a real window this large; treat it as a catalog typo.
+ * Was 4,000,000, which threw out real 4M models (4,194,304 tokens) and showed
+ * them as 128k (Discord: kenton).
+ */
+export const IMPLAUSIBLE_WINDOW = 16_000_000;
 
 const store = new Map<string, ObservedLimit>();
 let storePath: string | null = null;

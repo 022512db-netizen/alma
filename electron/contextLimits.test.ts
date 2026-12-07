@@ -84,6 +84,11 @@ describe('effectiveContextWindow', () => {
         expect(effectiveContextWindow(MODEL, IMPLAUSIBLE_WINDOW + 1)).toBe(128_000);
     });
 
+    it('keeps a real 4M window (Discord: kenton)', () => {
+        expect(effectiveContextWindow(MODEL, 4_194_304)).toBe(4_194_304);
+        expect(effectiveContextWindow(MODEL, 4_096_000)).toBe(4_096_000);
+    });
+
     it('clamps below a rejection, so the same wall is not hit twice', () => {
         recordRejection(MODEL, 1_101_392);
         const w = effectiveContextWindow(MODEL, 1_400_000);

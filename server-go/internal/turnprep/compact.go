@@ -95,7 +95,7 @@ func EffectiveContextWindow(observed map[string]*jsonx.Object, modelKey string, 
 	if declared > 0 {
 		window = declared
 	}
-	if window > 4_000_000 {
+	if window > 16_000_000 { // contextLimits.ts IMPLAUSIBLE_WINDOW
 		window = 128_000
 	}
 	if e := observed[modelKey]; e != nil {
