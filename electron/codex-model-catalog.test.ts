@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { codexCatalogPath, codexFastModelIds, isCodexAcpCommand, withCodexCatalogFast } from './codex-model-catalog';
+import { codexCatalogPath, codexFastModelIds, isCodexAcpCommand, readCodexCatalog, withCodexCatalog, withCodexCatalogFast } from './codex-model-catalog';
 
 function catalog(models: unknown): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-cat-'));
@@ -57,5 +57,52 @@ describe('codex model catalog', () => {
         expect(next[3]).toBe(models[3]);
         expect(withCodexCatalogFast(next, fast)).toBeNull();
         expect(withCodexCatalogFast(models, new Set())).toBeNull();
+    });
+
+    it('reads the thinking depths each model takes', () => {
+        const file = catalog([
+            {
+                slug: 'gpt-6.2-sol',
+                supported_reasoning_levels: [{ effort: 'low', description: 'x' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }, { effort: 'max' }, { effort: 'ultra' }],
+            },
+            { slug: 'plain', supported_reasoning_levels: ['low', 'high'] },
+            { slug: 'none', supported_reasoning_levels: [] },
+        ]);
+        const cat = readCodexCatalog(file);
+        expect(cat.effort.get('gpt-6.2-sol')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+        expect(cat.effort.get('plain')).toEqual(['low', 'high']);
+        expect(cat.effort.has('none')).toBe(false);
+    });
+
+    // X: @wzseng — gpt-6.2-sol had no Reasoning picker before its first turn.
+    it('gives a model not run yet its thinking depths and Fast', () => {
+        const cat = {
+            fast: new Set(['gpt-6.2-sol', 'gpt-6-sol']),
+            effort: new Map([
+                ['gpt-6.2-sol', ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']],
+                ['gpt-6.1-sol', ['low', 'medium', 'high']],
+                ['gpt-6-sol', ['low', 'high']],
+            ]),
+        };
+        const models = [
+            { id: 'gpt-6.2-sol', capabilities: { streaming: true } },
+            // ran a turn: the live session's answer stands
+            { id: 'gpt-6.1-sol', capabilities: { reasoning: true, reasoningLevels: ['low'], acpEffortLevels: ['low'] } },
+            // Fast already backfilled by an older version: the depths still come
+            { id: 'gpt-6-sol', capabilities: { acpFastMode: true } },
+            { id: 'other', capabilities: {} },
+        ];
+        const next = withCodexCatalog(models, cat)!;
+        expect(next[0].capabilities).toEqual({
+            streaming: true,
+            acpFastMode: true,
+            reasoning: true,
+            reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+            acpEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        });
+        expect(next[1]).toBe(models[1]);
+        expect(next[2].capabilities).toEqual({ acpFastMode: true, reasoning: true, reasoningLevels: ['low', 'high'], acpEffortLevels: ['low', 'high'] });
+        expect(next[3]).toBe(models[3]);
+        expect(withCodexCatalog(next, cat)).toBeNull();
     });
 });

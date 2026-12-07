@@ -303,7 +303,7 @@ import {
     type AcpLanguageModelLike,
     type AcpSessionResponseLike,
 } from './acp-session-model';
-import { codexFastModelIds, isCodexAcpCommand, withCodexCatalogFast } from './codex-model-catalog';
+import { isCodexAcpCommand, readCodexCatalog, withCodexCatalog } from './codex-model-catalog';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
@@ -12676,10 +12676,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 };
                             });
 
-                            // Codex shows its Fast switch for the current model only; its own
-                            // catalog says which of the others have it (Discord: Sloan).
+                            // Codex shows its Fast switch and thinking depth for the current model
+                            // only; its own catalog says what the others have (Discord: Sloan; X: @wzseng).
                             if (isCodexAcpCommand(provider.acpCommand, provider.acpArgs)) {
-                                modelsWithCapabilities = withCodexCatalogFast(modelsWithCapabilities, codexFastModelIds()) ?? modelsWithCapabilities;
+                                modelsWithCapabilities = withCodexCatalog(modelsWithCapabilities, readCodexCatalog()) ?? modelsWithCapabilities;
                             }
 
                             // If no models discovered, add a "default" fallback model so users can still use the provider
@@ -13217,21 +13217,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     /**
-     * Codex ACP models stored before their Fast was known (it is learned from a
-     * session that ran the model): take it from Codex's own catalog, so /fast
-     * works before a model's first turn (Discord: Sloan).
+     * Codex ACP models stored before their Fast and thinking depth were known
+     * (learned from a session that ran the model): take them from Codex's own
+     * catalog, so /fast and the Reasoning picker work before a model's first
+     * turn (Discord: Sloan; X: @wzseng).
      */
     private backfillCodexAcpFast(): void {
         try {
             const providers = databaseService.getAllProviders().filter(p => p.type === 'acp' && isCodexAcpCommand(p.acpCommand, p.acpArgs));
             if (providers.length === 0) return;
-            const fastIds = codexFastModelIds();
+            const catalog = readCodexCatalog();
             for (const provider of providers) {
-                const next = withCodexCatalogFast((provider.availableModels || []) as StoredProviderModel[], fastIds);
+                const next = withCodexCatalog((provider.availableModels || []) as StoredProviderModel[], catalog);
                 if (!next) continue;
                 // At start: no client is connected yet to hear a broadcast.
                 databaseService.updateProviderAvailableModels(provider.id, next);
-                console.log(`[ACP] Fast from the Codex catalog for provider ${provider.id}`);
+                console.log(`[ACP] Fast and thinking depth from the Codex catalog for provider ${provider.id}`);
             }
         } catch (error) {
             console.warn('[ACP] Could not read Fast from the Codex catalog:', error);
