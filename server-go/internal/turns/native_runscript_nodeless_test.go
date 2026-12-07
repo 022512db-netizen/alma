@@ -1,0 +1,129 @@
+package turns
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/bun"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/ptchost"
+	"github.com/yetone/alma/server-go/internal/toolapproval"
+)
+
+// ptcNoNode is a Node-less turn's bridge: Node's /turn/ptc must not be
+// reached.
+type ptcNoNode struct{ noNodeBridge }
+
+func (b ptcNoNode) TurnPTC(context.Context, nodebridge.TurnPTCRequest) (*nodebridge.TurnPTCResponse, error) {
+	b.fail("ptc")
+	return nil, errors.New("no")
+}
+
+type fakeBunHost struct {
+	mu  sync.Mutex
+	got []bun.RunConfig
+}
+
+func (f *fakeBunHost) Path(context.Context) (string, error) { return "/opt/bun/bin/bun", nil }
+func (f *fakeBunHost) Run(_ context.Context, cfg bun.RunConfig) (*jsonx.Object, error) {
+	f.mu.Lock()
+	f.got = append(f.got, cfg)
+	f.mu.Unlock()
+	o := jsonx.NewObject()
+	o.Set("success", true)
+	o.Set("stdout", "hi\n")
+	o.Set("stderr", "")
+	o.Set("exitCode", 0.0)
+	return o, nil
+}
+
+func nodeLessRunScriptTurn(t *testing.T) (*turn, *fakeBunHost, *toolapproval.Dispatcher) {
+	t.Helper()
+	t.Setenv("ALMA_TOOL_APPROVAL", "ask")
+	tr := nodeLessTurn(t, nil, t.TempDir())
+	root := t.TempDir()
+	fb := &fakeBunHost{}
+	d := &toolapproval.Dispatcher{}
+	tr.r.Bridge = ptcNoNode{noNodeBridge{t}}
+	tr.r.Approvals = d
+	tr.r.Bun = func() BunHost { return fb }
+	tr.r.PTC = ptchost.New(func() string { return "" }, "s", nil)
+	tr.p.OverflowDir = t.TempDir()
+	tr.p.NativeTools = &nodebridge.TurnNativeTools{Root: root, TurnMCPDirect: nodebridge.TurnMCPDirect{TimeoutMs: 60000, LongTimeoutMs: 600000, MaxTimeoutMs: 600000}, RunScript: &nodebridge.TurnNativeRunScript{
+		PTC: &nodebridge.TurnNativePTC{Preamble: "// pre", APIBaseURL: "http://localhost:23005", AlmaBin: "/b/alma", WorkingDirectory: root}}}
+	return tr, fb, d
+}
+
+func runScriptCall(tr *turn) (any, bool, error) {
+	return tr.execNative(nodebridge.TurnTool{Name: "run_script", Native: &nodebridge.TurnNativeTool{Kind: "run_script"}},
+		jsjson.Obj("code", "console.log('hi')"), ai.ToolExecutionOptions{ToolCallID: "call1", Ctx: tr.ctx})
+}
+
+// G33: a Node-less turn's run_script runs in Go with Go's setup and
+// session host; Node is not reached.
+func TestNodeLessRunScript(t *testing.T) {
+	if !localBridgeInGo() {
+		t.Skip("Node-less turns are off here")
+	}
+	tr, fb, d := nodeLessRunScriptTurn(t)
+	reqs := answer(t, d, true)
+	out, handled, err := runScriptCall(tr)
+	if err != nil || !handled {
+		t.Fatalf("handled %v err %v", handled, err)
+	}
+	select { // a card, when the policy asks (it may decide alone)
+	case req := <-reqs:
+		if req.Val("source") != "ptc" {
+			t.Errorf("card %s", jsonx.MarshalString(req))
+		}
+	default:
+	}
+	ans := jsText(out)
+	if !strings.Contains(ans, `"success":true`) || !strings.Contains(ans, `"stdout":"hi\n"`) || !strings.Contains(ans, `"savedTokens":`) {
+		t.Fatalf("answer %s", ans)
+	}
+	if len(fb.got) != 1 {
+		t.Fatalf("%d sandbox runs", len(fb.got))
+	}
+	c := fb.got[0]
+	root := tr.p.NativeTools.Root
+	if !strings.HasPrefix(c.Code, "// pre\n") || c.WorkDir != root || c.Env["ALMA_API_URL"] != "http://localhost:23005" || c.Env["ALMA_BIN"] != "/b/alma" ||
+		!strings.HasPrefix(c.Env["ALMA_PTC_SESSION"], "ptc-") || c.Env["ALMA_PTC_TOKEN"] == "" {
+		t.Fatalf("sandbox %+v", c)
+	}
+	if tr.shellOpen {
+		t.Error("Node's tool shell opened")
+	}
+}
+
+func TestNodeLessRunScriptFallsBack(t *testing.T) {
+	if !localBridgeInGo() {
+		t.Skip("Node-less turns are off here")
+	}
+	cases := []struct {
+		name string
+		mod  func(*testing.T, *turn)
+	}{
+		{name: "Node's setup", mod: func(_ *testing.T, tr *turn) { tr.p.NativeTools.RunScript.PTC = nil }},
+		{name: "no session host", mod: func(_ *testing.T, tr *turn) { tr.r.PTC = nil }},
+		{name: "kill switch", mod: func(t *testing.T, _ *turn) { t.Setenv("ALMA_NODE_NODELESS_RUN_SCRIPT", "1") }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tr, fb, _ := nodeLessRunScriptTurn(t)
+			c.mod(t, tr)
+			if _, handled, err := runScriptCall(tr); handled || err != nil {
+				t.Fatalf("handled %v err %v, want Node's tool shell", handled, err)
+			}
+			if len(fb.got) != 0 {
+				t.Error("the sandbox ran")
+			}
+		})
+	}
+}

@@ -21778,3 +21778,34 @@ Order: a, b, c, d, e; each tested alone, the contract test with e.
   ALMA_NODE_NODELESS_TASK=1 keeps every Node-less Task on the shell.
   Contract: task_nodeless_test.go (a whole run: answer, record, crew row,
   stream; the fallbacks write nothing).
+
+## G33: a Node-less turn's run_script in Go
+
+run_script (PTC) is on by default, so G31's fallback woke Node for most
+Node-less turns that wrote a script, and G32e's Task fell back whenever
+the subagent's set held run_script.
+
+- **a. done** — server/g33_ptc.go: ptcPrepare's setup built in Go
+  (turntools.PTCPreamble, getApiBaseUrl = ALMA_API_URL or
+  `http://localhost:<ALMA_PORT>`, resolveAlmaBin's candidates), set on the
+  idle driver's turn as NativeInputs.PTC; BuildNative adds the
+  workingDirectory (the turn's root, DEFAULT_WORKSPACE_ROOT without one,
+  none on a remote host) when the turn's tools hold run_script and the
+  task runtime is Go's. No "ptc" late block is left. While Node is up,
+  each prepared turn compares Node's setup with Go's ([GoPTC] lines).
+  Kill switch ALMA_NODE_GEN_PTC=1.
+- **b.** An inner call the sandbox makes that Go does not run natively
+  (anything but Read/Glob/Grep) is forwarded to Node with the session's
+  context; Node finds no tool snapshot for a Node-less turn and answers
+  from the live registry (invokePtcTool's fallback, PTC_TOOL_DENYLIST
+  kept), as it does for a tool registered mid-turn. Only such a call
+  wakes Node. Later, if needed: the turn's shell keys in X-Alma-Go-Ptc so
+  Node answers from the turn's selected tools.
+- **c. done** — turns/native.go: a Node-less turn's run_script is
+  nativeRunScript when the setup is Go's and Go holds the session
+  (Runner.PTC); else Node's tool shell (G31).
+  ALMA_NODE_NODELESS_RUN_SCRIPT=1 keeps it on the shell. Contract:
+  native_runscript_nodeless_test.go (sandbox setup, approval, no Node
+  call), native_ptc_test.go, g33_ptc_test.go.
+- **d.** G32e's subagent sets with run_script (needs the setup in the
+  subagent's template).

@@ -414,6 +414,12 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 			log.Printf("[GoBash] thread %s: Node's Bash block (%s)", threadID, why)
 		}
 	}
+	if q.Native != nil && ptcSetupInGo() { // G33a: run_script's sandbox setup is Go's
+		var why string
+		if q.Native.PTC, why = s.goPTCSetup(); q.Native.PTC == nil {
+			log.Printf("[GoPTC] thread %s: Node's run_script setup (%s)", threadID, why)
+		}
+	}
 	c := turnprep.Compose(q)
 	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
 		return nil, nil, "turn_run: " + strings.Join(gaps, "; ")

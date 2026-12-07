@@ -984,6 +984,9 @@ func New(cfg Config) *Server {
 					if bashBlockInGo() && p.NativeTools != nil && p.NativeTools.Root != "" { // G28a's shadow
 						go s.compareBashBlock(p.ThreadID, p.NativeTools.Bash)
 					}
+					if ptcSetupInGo() && p.NativeTools != nil && p.NativeTools.RunScript != nil && p.NativeTools.RunScript.PTC != nil { // G33a's shadow
+						go s.comparePTCSetup(p.ThreadID, ptcSetupOf(p))
+					}
 					turnprep.Check(q, p)
 				}
 			}

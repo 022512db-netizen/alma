@@ -409,11 +409,7 @@ func (s *Server) turnNativeInputs(ctx context.Context, db *sql.DB, threadID, mod
 			in.Engine = e
 		}
 	}
-	if r := in.Getenv("APP_ROOT"); r != "" {
-		in.DefaultRoot, _ = filepath.Abs(r)
-	} else {
-		in.DefaultRoot, _ = os.Getwd()
-	}
+	in.DefaultRoot = s.defaultWorkspaceRoot()
 	return in, ""
 }
 

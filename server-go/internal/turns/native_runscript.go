@@ -10,6 +10,12 @@ package turns
 // (no NativeTools.RunScript.PTC) the session is Node's, through the
 // bridge's ptc ops. ALMA_NODE_RUN_SCRIPT=1 keeps run_script in Node.
 //
+// G33: a Node-less turn's run_script runs here too when the setup is Go's
+// (server/g33_ptc.go) and so is the session host; an inner call Go does
+// not run natively goes to Node, whose live tool registry answers it (the
+// turn has no tool snapshot there). ALMA_NODE_NODELESS_RUN_SCRIPT=1 sends
+// it whole to Node's tool shell again (G31).
+//
 // Unlike Node: a timeout or a stop kills the sandbox's whole process tree,
 // and a tool timeout (the wrapper's) kills the sandbox too; a spawn that
 // fails says "spawn <bun> ENOENT|EACCES" or Go's own text.
@@ -20,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -49,6 +56,9 @@ const runScriptPreviewMax = 4000
 
 // runScriptHardCapMax is hardCap's MAX (UTF-16 units).
 const runScriptHardCapMax = 256_000
+
+// nodeLessRunScriptInGo: G33's switch.
+func nodeLessRunScriptInGo() bool { return os.Getenv("ALMA_NODE_NODELESS_RUN_SCRIPT") != "1" }
 
 // runScriptReady reports whether this turn's run_script may run in Go.
 func (t *turn) runScriptReady() bool {

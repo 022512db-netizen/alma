@@ -233,10 +233,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		steered := t.steerPending()
 		run = func(c context.Context) (any, error) { return taskOutputRun(c, m, bb, in, steered) }
 	case "run_script":
-		if t.nodeLess() {
-			// /turn/ptc and /turn/task hold Node's side of a bridged turn,
-			// which a Node-less turn has none of ("unknown turn"): the call
-			// runs whole on Node's tool shell (G31).
+		if t.nodeLess() && (nt.RunScript.PTC == nil || t.r.PTC == nil || !nodeLessRunScriptInGo()) {
+			// /turn/ptc holds Node's side of a bridged turn, which a
+			// Node-less turn has none of ("unknown turn"): without Go's
+			// sandbox setup and session host (G33) the call runs whole on
+			// Node's tool shell (G31).
 			return nil, false, nil
 		}
 		pb, _ := t.r.Bridge.(PTCBridge)

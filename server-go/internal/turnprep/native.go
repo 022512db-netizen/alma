@@ -48,6 +48,10 @@ type NativeInputs struct {
 	// Bash is goNativeBashConfig built in Go (G28a: the idle driver's turn,
 	// server/g28_bash.go), or nil: Node's block is borrowed.
 	Bash *nodebridge.TurnNativeBash
+	// PTC is ptcPrepare's sandbox setup less the working directory, built
+	// in Go (G33a: the idle driver's turn, server/g33_ptc.go), or nil:
+	// Node's block is borrowed.
+	PTC *nodebridge.TurnNativePTC
 }
 
 func (in NativeInputs) on(k string) bool  { return in.Getenv(k) == "1" }
@@ -137,7 +141,11 @@ func BuildNative(in NativeInputs, node *nodebridge.TurnNativeTools) (*nodebridge
 	approval := in.goBridge("ALMA_GO_TOOL_APPROVAL_URL")
 	if approval && !in.on("ALMA_NODE_RUN_SCRIPT") {
 		rs := &nodebridge.TurnNativeRunScript{Source: strp(in.Source)}
-		if n.RunScript != nil && n.RunScript.PTC != nil {
+		if in.PTC != nil && PTCSetupInGo(in) {
+			p := *in.PTC
+			p.WorkingDirectory = PTCWorkingDirectory(in)
+			rs.PTC = &p
+		} else if n.RunScript != nil && n.RunScript.PTC != nil {
 			p := *n.RunScript.PTC
 			rs.PTC = &p
 			borrow("ptc", true)
@@ -411,4 +419,32 @@ func checkNative(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 		p.Tools[i].Native = tags[i] // adopted
 	}
 	return []Outcome{o, t}
+}
+
+// PTCSetupInGo: Node sends ptcPrepare's answer when the turn's tools hold
+// run_script and the task runtime is Go's (server.ts goTurnBridge host
+// nativeTools).
+func PTCSetupInGo(in NativeInputs) bool {
+	if in.on("ALMA_NODE_GEN_TASK_RUNTIME") || in.on("ALMA_NODE_GEN_OWNER") || in.on("ALMA_NODE_GEN_REGISTRY") {
+		return false
+	}
+	for _, n := range in.Catalog {
+		if n == "run_script" {
+			return true
+		}
+	}
+	return false
+}
+
+// PTCWorkingDirectory is ptcPrepare's workingDirectory in the turn's
+// workspace: none on a remote host (the sandbox takes its temp dir), else
+// getWorkspaceRoot().
+func PTCWorkingDirectory(in NativeInputs) string {
+	if in.HostID != "" {
+		return ""
+	}
+	if in.Root != "" {
+		return in.Root
+	}
+	return in.DefaultRoot
 }
