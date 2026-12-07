@@ -70,7 +70,7 @@ vi.mock('./screen-windows', async () => {
                 h.state.widths.push(o.maxWidth);
                 // The service grabs Winlogon's desktop: the lock screen is the picture.
                 if (h.state.locked && !h.state.service) throw new NativeScreenError(LOCKED, 'locked');
-                return { data: Buffer.from('jpeg').toString('base64'), width: 1920, height: 1080 };
+                return { data: Buffer.from(`jpeg-${h.state.shots}`).toString('base64'), width: 1920, height: 1080 };
             },
             input: async () => undefined,
             displays: async () => [{ id: 1, name: 'Display 1', width: 1920, height: 1080, x: 0, y: 0, scale: 1, primary: true }],
@@ -140,7 +140,11 @@ class FakeWs extends EventEmitter {
     bufferedAmount = 0;
     out: Record<string, any>[] = [];
     send(data: string) {
-        this.out.push(JSON.parse(data));
+        const msg = JSON.parse(data);
+        this.out.push(msg);
+        if (msg.type === 'frame' && typeof msg.seq === 'number') {
+            this.phone({ type: 'frame_ack', frame: msg.seq });
+        }
     }
     phone(m: Record<string, unknown>) {
         this.emit('message', Buffer.from(JSON.stringify(m)));
@@ -350,6 +354,22 @@ describe('Windows behind its lock screen (screen-live)', () => {
         ws.phone({ type: 'unlock', password: 'hunter2' });
         await ms(100);
         expect(ws.out.filter(m => m.type === 'unlock_result').at(-1)).toMatchObject({ ok: true, outcome: 'unlocked' });
+        ws.emit('close');
+    });
+
+    it('clears unlockAtComputer once the Alma Screen service reports the session locked', async () => {
+        h.state.service = false;
+        h.state.locked = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, {});
+        await ms(1_000);
+        expect(ws.lastStatus()).toMatchObject({ locked: false, unlockAtComputer: true, error: LOCKED });
+
+        // Service becomes ready (or stale capture cache catches up): unlock card replaces at-the-computer error.
+        h.state.service = true;
+        await ms(2_000);
+        expect(ws.lastStatus()).toMatchObject({ locked: true, unlockAtComputer: false });
+        expect(ws.lastStatus().error).toBeUndefined();
         ws.emit('close');
     });
 });

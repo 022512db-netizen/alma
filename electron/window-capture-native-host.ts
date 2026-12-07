@@ -220,7 +220,7 @@ export async function nativeScreenState(): Promise<{ locked: boolean; service: b
 /** Types password into Windows' sign-in screen (POST <url>/screen/unlock). */
 export async function nativeScreenUnlock(password: string): Promise<'unlocked' | 'not_locked' | 'still_locked'> {
     // Lifting the curtain, typing, and waiting for the session to unlock.
-    const res = await nativeScreenPost('/screen/unlock', { password }, 20_000);
+    const res = await nativeScreenPost('/screen/unlock', { password }, 25_000);
     const b = (await res.json().catch(() => null)) as { outcome?: unknown } | null;
     const outcome = b?.outcome;
     if (outcome === 'unlocked' || outcome === 'not_locked' || outcome === 'still_locked') return outcome;

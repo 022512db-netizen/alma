@@ -99,6 +99,9 @@ func (c *Client) Unlock(password string) (string, error) {
 				return "", errors.New("Windows didn't show its sign-in screen")
 			}
 		}
+		if st, err := c.State(); err == nil && !st.Locked {
+			return Unlocked, nil
+		}
 		// The box takes the focus a moment after the screen shows.
 		time.Sleep(600 * time.Millisecond)
 	}
@@ -124,7 +127,7 @@ func (c *Client) Unlock(password string) (string, error) {
 		return "", err
 	}
 	for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); {
-		time.Sleep(250 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 		st, err := c.State()
 		if err != nil {
 			return "", err
@@ -146,7 +149,7 @@ func (c *Client) waitSecure(d time.Duration) bool {
 		if st, err := c.State(); err == nil && (st.Secure || !st.Locked) {
 			return true
 		}
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(75 * time.Millisecond)
 	}
 	return false
 }

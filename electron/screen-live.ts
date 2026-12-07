@@ -973,7 +973,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     }
                 } catch (e) {
                     const err = captureErrorFor(e);
-                    if (err.code === 'locked' && lockedAtComputer === null) {
+                    if (err.code === 'locked' && lockedAtComputer === null && !locked) {
                         unlockedByPhone = false;
                         lockedAtComputer = err.message;
                         console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
@@ -1048,6 +1048,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             captureFailures = 0;
             if (lockedAtComputer !== null) {
                 lockedAtComputer = null;
+                lastSentData = '';
                 notePhoneUnlock();
                 console.log('[screen-live] the computer was unlocked: the picture is back');
                 noteDiag('unlocked at the computer', diagId);
@@ -1085,7 +1086,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 noteDiag(`capture failed: ${e instanceof Error ? e.message : String(e)}`, diagId);
                 sendError(err.message, true, err);
             }
-            if (err.code === 'locked' && lockedAtComputer === null) {
+            if (err.code === 'locked' && lockedAtComputer === null && !locked) {
                 unlockedByPhone = false;
                 lockedAtComputer = err.message;
                 console.log('[screen-live] the computer is locked: the phone is told to unlock it there');
@@ -1352,13 +1353,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         } finally {
             lockChecking = false;
         }
-        if (closed || now === locked) return;
+        if (closed) return;
+        const changed = now !== locked;
+        const clearedAtComputer = Boolean(win && now && lockedAtComputer !== null);
+        if (!changed && !clearedAtComputer) return;
         locked = now;
-        console.log(`[screen-live] session ${locked ? 'locked' : 'unlocked'}`);
+        if (clearedAtComputer) lockedAtComputer = null;
+        if (changed) {
+            lastSentData = '';
+            console.log(`[screen-live] session ${locked ? 'locked' : 'unlocked'}`);
+        }
         if (win) {
             // The phone typed the password itself (its keyboard on the lock
             // screen, not the unlock card): it unlocked it.
-            if (!locked && Date.now() - lastInputAt < 10_000) unlockedByPhone = true;
+            if (changed && !locked && Date.now() - lastInputAt < 10_000) unlockedByPhone = true;
             if (locked) unlockedByPhone = false;
             sendStatus();
             return;
