@@ -400,6 +400,12 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	if q.RetryKnown {
 		q.Workspace = turnWorkspace(ctx, db, threadID)
 	}
+	if q.Native != nil && bashBlockInGo() { // G28a: Bash runs in Go, not on Node's tool shell
+		var why string
+		if q.Native.Bash, why = s.goBashBlock(ctx, db, threadID); q.Native.Bash == nil {
+			log.Printf("[GoBash] thread %s: Node's Bash block (%s)", threadID, why)
+		}
+	}
 	c := turnprep.Compose(q)
 	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
 		return nil, nil, "turn_run: " + strings.Join(gaps, "; ")

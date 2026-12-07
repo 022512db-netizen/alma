@@ -931,6 +931,8 @@ type turn struct {
 	// bashCtx: a subagent run's tool context for native Bash (nil on a main
 	// turn: the thread and the row are the turn's own).
 	bashCtx *subagentBashCtx
+	// bashSeq is a Node-less turn's bashDeltaSeq (localbash.go).
+	bashSeq atomic.Int64
 
 	// tool / reasoning timing (ToolCallTimingTracker, ReasoningTimingTracker)
 	toolStartTS map[string]float64

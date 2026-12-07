@@ -273,6 +273,8 @@ type Server struct {
 	// nodeScript is the Node child's entry script (6c(b) group 2: its
 	// __dirname).
 	nodeScript string
+	// nodeBin is the Node child's binary (G28a).
+	nodeBin string
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
@@ -461,6 +463,10 @@ func New(cfg Config) *Server {
 	}
 	s.nodeEnv = append([]string(nil), cfg.Child.Env...) // G7 step 4.2b: Node's process.env
 	s.nodeScript = cfg.Child.Script
+	s.nodeBin = cfg.Child.Node // G28a: the `alma` CLI wrapper's runtime
+	if s.nodeBin == "" {
+		s.nodeBin = "node"
+	}
 	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
 	cfg.Child.MoreEnv = s.herdrNodeEnv // herdr P1c
 	s.Child = nodechild.New(cfg.Child)
@@ -959,6 +965,9 @@ func New(cfg Config) *Server {
 						composed = turnprep.CheckCompose(q, p.ThreadID, node)
 					}
 					turnprep.LogDrive(q, p.ThreadID, composed) // G7 (d) step 5: the dry driver
+					if bashBlockInGo() && p.NativeTools != nil && p.NativeTools.Root != "" { // G28a's shadow
+						go s.compareBashBlock(p.ThreadID, p.NativeTools.Bash)
+					}
 					turnprep.Check(q, p)
 				}
 			}

@@ -273,6 +273,10 @@ func (s *Server) nodeProcessEnv() (*orderedEnv, bool) {
 	// deletes when server-entry.ts loads it.
 	e.del("ALMA_SERVER_VERSIONS")
 	e.del("ALMA_SERVER_HOME")
+	// headless/electron-shim.ts's createSafeStorage(process.env) takes the
+	// keychain keys out at load (safe-storage.ts takeKey).
+	e.del("ALMA_SAFE_STORAGE_KEY")
+	e.del("ALMA_SAFE_STORAGE_ELECTRON_KEY")
 	if runtime.GOOS == "darwin" && e.get("__CF_USER_TEXT_ENCODING") == "" {
 		v, ok := cfUserTextEncoding()
 		if !ok {

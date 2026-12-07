@@ -154,7 +154,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 		run = func(c context.Context) (any, error) { return nw.glob(c, in) }
 	case "Bash", "BashOutput", "KillShell":
-		bb, ok := t.r.Bridge.(BashBridge)
+		bb, ok := t.bridge().(BashBridge) // G28a: a Node-less turn's ops are Go's (localbash.go)
 		if !ok || !bashNativeSupported {
 			return nil, false, nil
 		}
@@ -228,7 +228,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 			return askUserRun(c, d, cfg, tid, opts.ToolCallID, questions, multi, items)
 		}
 	case "TaskOutput":
-		bb, _ := t.r.Bridge.(BashBridge)
+		bb, _ := t.bridge().(BashBridge)
 		m := t.r.Tasks
 		steered := t.steerPending()
 		run = func(c context.Context) (any, error) { return taskOutputRun(c, m, bb, in, steered) }

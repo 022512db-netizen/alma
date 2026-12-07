@@ -45,6 +45,9 @@ type NativeInputs struct {
 	// with SkillsWhy: Node's block is borrowed.
 	Skills    *nodebridge.TurnNativeSkills
 	SkillsWhy string
+	// Bash is goNativeBashConfig built in Go (G28a: the idle driver's turn,
+	// server/g28_bash.go), or nil: Node's block is borrowed.
+	Bash *nodebridge.TurnNativeBash
 }
 
 func (in NativeInputs) on(k string) bool  { return in.Getenv(k) == "1" }
@@ -166,8 +169,12 @@ func BuildNative(in NativeInputs, node *nodebridge.TurnNativeTools) (*nodebridge
 		return c, borrowed
 	}
 	c.Root = in.Root
-	c.Bash = n.Bash
-	borrow("bash", n.Bash != nil)
+	if in.Bash != nil {
+		c.Bash = in.Bash
+	} else {
+		c.Bash = n.Bash
+		borrow("bash", n.Bash != nil)
+	}
 	c.Slash = &nodebridge.TurnNativeSlash{DefaultRoot: in.DefaultRoot}
 	return c, borrowed
 }
