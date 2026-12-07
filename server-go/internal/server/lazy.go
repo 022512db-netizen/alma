@@ -211,6 +211,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 		return
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
+	s.teamMemberIdle(ctx)  // G47: the member's socket to its host
 	s.taskCleanup(ctx, db) // G29: taskManager's startup cleanup
 	s.taskSeed()           // G32a: Go's copy of the records
 	s.pluginHostBoot(ctx)  // G23
@@ -268,13 +269,8 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if s.nativeRecorderInNode() && legacyRecorderOptIn(runtime.GOOS, nil, hasActivityRecords(ctx, db)) {
 		return "activityRecorder opt-in upgrade"
 	}
-	var one int
-	switch err := db.QueryRowContext(ctx, "SELECT 1 FROM team_membership WHERE id = 1").Scan(&one); err {
-	case nil:
-		return "team membership"
-	case sql.ErrNoRows:
-	default:
-		return "team membership unreadable"
+	if r := s.teamMemberBootNeed(ctx, db, st); r != "" { // G47
+		return r
 	}
 	if r := loopsBootNeed(ctx, db); r != "" { // G22: Node's loop timer
 		return r
