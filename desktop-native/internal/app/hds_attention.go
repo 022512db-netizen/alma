@@ -165,6 +165,7 @@ func (a *App) hdsTimeFold(sec int) (string, *bool, string) {
 func (a *App) hdsTimeRows(c *ui.Context, p *theme.Palette, sel hdsSel, key string, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
 	s := &a.hds
 	snap := sel.State.Snapshot
+	a.hds.accW = hdsAccWidth(c, rows, now)
 	ui.Column(c.Key(key+"-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 		for _, u := range hdsUnits(rows) {
 			u := u
@@ -259,6 +260,7 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 // dimmed: nothing to do there yet. Hover or opening one lifts it.
 func (a *App) hdsWorkingRows(c *ui.Context, p *theme.Palette, sel hdsSel, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
 	snap := sel.State.Snapshot
+	a.hds.accW = hdsAccWidth(c, rows, now) // a section's own: Working's are spinners, not times
 	ui.Column(c.Key("wk-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 		for _, u := range hdsUnits(rows) {
 			u := u

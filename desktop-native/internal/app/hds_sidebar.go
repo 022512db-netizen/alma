@@ -1677,7 +1677,23 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			m.Margin(4.5, 0, 0, 0)
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			t := a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			// A muted chat's bell follows its title, as a workspace card's
+			// does: it says something about the chat, so it needs no column
+			// of its own (one lined up across the list left Working's
+			// spinner rows a time's width of nothing).
+			var t, bell ui.Element
+			title := func() {
+				t = a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			}
+			if muted {
+				ui.Row(c.Key("title-line")).Gap(4).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					title()
+					t.Shrink(1).MinWidth(0)
+					bell = ui.Icon(c.Key("mute"), hdsIBellOff).Size(11, 11).Shrink(0).TextColor(p.Foreground.Alpha(0.3)).Label(i18n.T("herdr.sidebar.mutedMark", "Muted"))
+				})
+			} else {
+				title()
+			}
 			switch {
 			case cv.Unread:
 				t.FontWeight(600).TextColor(p.Foreground)
@@ -1694,7 +1710,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 					ink = p.Foreground
 				}
 				lit = a.sbLamp(c, p, b, t, "hds:"+cv.RowID(), ink, active || s.drag != nil || s.ctxMenu != nil) // sidebar_lamp.go: Magpie's nav lamp, as Alma's rows
-				lit.lightAll(sbInk{m, hdsAgentMarkInk(p)})                                                      // a lit row's mark is the grey one (muted: !active)
+				lit.lightAll(sbInk{m, hdsAgentMarkInk(p)}, sbInk{bell, p.Foreground.Alpha(0.3)})                // a lit row's mark is the grey one (muted: !active)
 			}
 			if snip.text != "" {
 				hdsSnippetText(c, p, snip)
@@ -1730,12 +1746,6 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			line(ui.Row(c.Key("draft-line")).Shrink(0).AlignItems(ui.Center).Tooltip(i18n.T("sidebar.draft", "Unsent draft"))).Children(func() {
 				ink := p.MutedForeground.Alpha(0.7)
 				lit.lightAll(sbInk{ui.Icon(c, icPencil).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("sidebar.draft", "Unsent draft")), ink})
-			})
-		}
-		if muted {
-			line(ui.Row(c.Key("mute-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
-				ink := p.Foreground.Alpha(0.3)
-				lit.lightAll(sbInk{ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("herdr.sidebar.mutedMark", "Muted")), ink})
 			})
 		}
 		acc := "time"

@@ -77,9 +77,11 @@ type hdsState struct {
 	// the user closed (hds_migrate.go), read once from the prefs.
 	migrateClosed map[string]bool
 	// accW is the width of the rows' trailing column this frame — the
-	// widest time, spinner or dot among them — so the marks before it (the
-	// muted bell, a PR badge) stand in one column instead of following each
-	// row's "2m", "8h" or dot. A "Needs input" row is wider and runs past it.
+	// widest time, spinner or dot among them, per section where the list
+	// has sections — so the marks before it (a PR badge, a loop's chip)
+	// stand in one column instead of following each row's "2m", "8h" or
+	// dot. A "Needs input" row is wider and runs past it. A muted bell is
+	// not one of them: it follows the title.
 	accW     float32
 	reg      *herdr.Registry
 	notifier *herdr.Notifier

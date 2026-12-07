@@ -61,6 +61,9 @@ func hdsFixture(p4 string) map[string]any {
 	}
 }
 
+// hdsFakeMutedTabs, set by a test, are the tabs the fake says are muted.
+var hdsFakeMutedTabs []string
+
 // hdsFakeHerdr serves the herdr routes of the local server.
 func hdsFakeHerdr(t *testing.T) string {
 	t.Helper()
@@ -75,7 +78,11 @@ func hdsFakeHerdr(t *testing.T) string {
 		case strings.HasSuffix(r.URL.Path, "/info"):
 			js(w, map[string]any{"online": true})
 		case strings.HasSuffix(r.URL.Path, "/mutes"):
-			js(w, map[string]any{"workspaces": []any{}, "tabs": []any{}})
+			tabs := []any{}
+			for _, id := range hdsFakeMutedTabs {
+				tabs = append(tabs, id)
+			}
+			js(w, map[string]any{"workspaces": []any{}, "tabs": tabs})
 		case strings.HasSuffix(r.URL.Path, "/rpc"):
 			js(w, map[string]any{"result": map[string]any{}})
 		case strings.HasSuffix(r.URL.Path, "/chat"):
