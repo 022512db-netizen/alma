@@ -41,12 +41,6 @@ struct AgentChatGroup: Identifiable {
         return out
     }
 
-    /// The steps groups (by id) of the turn still going: they keep their
-    /// latest steps in view until the turn ends, not just while a call runs.
-    /// Folding as each call finished and unfolding as the next one started
-    /// grew and shrank the end of the chat every few seconds — with Codex,
-    /// whose every call sits between two messages, the whole conversation
-    /// bounced up and down while it worked.
     /// The items a turn is read from: the transcript, then each message
     /// sent while the agent was idle that the transcript doesn't show yet.
     /// Such a message starts the next turn, so the one before stays
@@ -59,16 +53,25 @@ struct AgentChatGroup: Identifiable {
         Array(items) + sending.filter { opening.contains($0.id) }
     }
 
+    /// The steps group (by id) that keeps its latest steps in view: the
+    /// last one of the turn still going, until the turn ends or the next
+    /// group of calls starts — not just while a call runs. Folding as each
+    /// call finished and unfolding as the next one started grew and shrank
+    /// the end of the chat every few seconds (with Codex, whose every call
+    /// sits between two messages, the whole conversation bounced). The
+    /// turn's earlier groups fold to their line: held open too, a long turn
+    /// stacked the tails of every group and the chat read as a wall of
+    /// calls.
     static func held(_ items: [HerdrChatItem], working: Bool) -> Set<String> {
         guard working else { return [] }
         let start = items.lastIndex { $0.kind == .user && !$0.queued } ?? -1
-        var out: Set<String> = []
+        var last: String?
         var prevStep = false
         for item in items[(start + 1)...] {
-            if item.isStep, !prevStep { out.insert(item.id) }
+            if item.isStep, !prevStep { last = item.id }
             prevStep = item.isStep
         }
-        return out
+        return last.map { [$0] } ?? []
     }
 }
 

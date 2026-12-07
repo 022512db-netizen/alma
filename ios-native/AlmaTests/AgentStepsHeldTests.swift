@@ -1,9 +1,10 @@
 import XCTest
 @testable import Alma
 
-/// While a turn goes on, its steps groups keep their latest steps in view, so
-/// the end of the chat doesn't fold and unfold with every call (Codex puts a
-/// message between each call, and the conversation bounced while it worked).
+/// While a turn goes on, its last steps group keeps its latest steps in view,
+/// so the end of the chat doesn't fold and unfold with every call (Codex puts
+/// a message between each call, and the conversation bounced while it
+/// worked); the turn's earlier groups fold to their line.
 final class AgentStepsHeldTests: XCTestCase {
     private func item(_ id: String, _ kind: HerdrChatItem.Kind, queued: Bool = false) -> HerdrChatItem {
         var j: [String: JSONValue] = ["id": .string(id), "kind": .string(kind.rawValue), "text": .string("t"), "queued": .bool(queued)]
@@ -17,8 +18,8 @@ final class AgentStepsHeldTests: XCTestCase {
          item("k2", .thinking), item("t2", .tool), item("u2", .user, queued: true), item("t3", .tool)]
     }
 
-    func testTheTurnStillGoingKeepsEveryStepsGroup() {
-        XCTAssertEqual(AgentChatGroup.held(codexTurn, working: true), ["t1", "t2", "t3"])
+    func testTheTurnStillGoingKeepsOnlyItsLastStepsGroup() {
+        XCTAssertEqual(AgentChatGroup.held(codexTurn, working: true), ["t3"])
         XCTAssertEqual(AgentChatGroup.grouping(codexTurn).filter(\.isSteps).map(\.id), ["t0", "t1", "t2", "t3"])
     }
 
@@ -59,7 +60,7 @@ final class AgentStepsHeldTests: XCTestCase {
         let pending = HerdrChatItem(sending: "next")
         let turn = AgentChatGroup.turn(going, sending: [pending], opening: [])
         XCTAssertEqual(AgentTurnEnd.ends(turn, working: true).count, 0)
-        XCTAssertEqual(AgentChatGroup.held(turn, working: true), ["t0", "t1"])
+        XCTAssertEqual(AgentChatGroup.held(turn, working: true), ["t1"])
     }
 
     func testATurnWithoutStepsHoldsNothing() {

@@ -3,9 +3,10 @@ package me.yetone.alma.agents
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** While a turn goes on, its steps groups keep their latest steps in view, so
- *  the end of the chat doesn't fold and unfold with every call (Codex puts a
- *  message between each call, and the conversation bounced while it worked). */
+/** While a turn goes on, its last steps group keeps its latest steps in view,
+ *  so the end of the chat doesn't fold and unfold with every call (Codex puts
+ *  a message between each call, and the conversation bounced while it
+ *  worked); the turn's earlier groups fold to their line. */
 class AgentStepsHeldTest {
     private fun tool(id: String, done: Boolean) = HerdrToolCall(id, "exec_command", null, emptyMap(), null, emptyList(), false, done)
 
@@ -27,8 +28,8 @@ class AgentStepsHeldTest {
     )
 
     @Test
-    fun theTurnStillGoingKeepsEveryStepsGroup() {
-        assertEquals(setOf("t1", "t2", "t3"), AgentChatGroup.held(codexTurn, working = true))
+    fun theTurnStillGoingKeepsOnlyItsLastStepsGroup() {
+        assertEquals(setOf("t3"), AgentChatGroup.held(codexTurn, working = true))
         // The ids are the groups' ids.
         val groups = AgentChatGroup.grouping(codexTurn).filter { it.isSteps }.map { it.id }
         assertEquals(listOf("t0", "t1", "t2", "t3"), groups)
@@ -82,7 +83,7 @@ class AgentStepsHeldTest {
             item("a0", HerdrChatItem.Kind.Assistant), item("t1", HerdrChatItem.Kind.Tool))
         val turn = AgentChatGroup.turn(going, listOf(item("sending-1", HerdrChatItem.Kind.User)), emptySet())
         assertEquals(0, AgentTurnEnd.ends(turn, working = true).size)
-        assertEquals(setOf("t0", "t1"), AgentChatGroup.held(turn, working = true))
+        assertEquals(setOf("t1"), AgentChatGroup.held(turn, working = true))
     }
 
     @Test

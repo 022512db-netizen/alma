@@ -95,12 +95,6 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
             return out.map { AgentChatGroup(it, runs[it[0].id] ?: 1) }
         }
 
-        /** The steps groups (by id) of the turn still going: they keep their
-         *  latest steps in view until the turn ends, not just while a call
-         *  runs. Folding as each call finished and unfolding as the next one
-         *  started grew and shrank the end of the chat every few seconds —
-         *  with Codex, whose every call sits between two messages, the whole
-         *  conversation bounced up and down while it worked. */
         /** The items a turn is read from: the transcript, then each message
          *  sent while the agent was idle that the transcript doesn't show
          *  yet. Such a message starts the next turn, so the one before stays
@@ -114,17 +108,26 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
             return if (opened.isEmpty()) items else items + opened
         }
 
+        /** The steps group (by id) that keeps its latest steps in view: the
+         *  last one of the turn still going, until the turn ends or the next
+         *  group of calls starts — not just while a call runs. Folding as
+         *  each call finished and unfolding as the next one started grew and
+         *  shrank the end of the chat every few seconds (with Codex, whose
+         *  every call sits between two messages, the whole conversation
+         *  bounced). The turn's earlier groups fold to their line: held open
+         *  too, a long turn stacked the tails of every group and the chat
+         *  read as a wall of calls. */
         fun held(items: List<HerdrChatItem>, working: Boolean): Set<String> {
             if (!working) return emptySet()
             val start = items.indexOfLast { it.kind == HerdrChatItem.Kind.User && !it.queued }
-            val out = HashSet<String>()
+            var last: String? = null
             var prevStep = false
             for (i in (start + 1) until items.size) {
                 val step = items[i].isStep
-                if (step && !prevStep) out.add(items[i].id)
+                if (step && !prevStep) last = items[i].id
                 prevStep = step
             }
-            return out
+            return if (last == null) emptySet() else setOf(last)
         }
     }
 }
