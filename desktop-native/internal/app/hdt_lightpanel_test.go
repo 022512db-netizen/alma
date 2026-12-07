@@ -30,6 +30,17 @@ func TestHdtLightPanel(t *testing.T) {
 	if got := hdtLightPanel(light, own, panel, panelBg); got != panelBg {
 		t.Fatalf("the program's own light text keeps its panel: %v", got)
 	}
+	// codex's unfocused composer (the /btw side chat while the main one has
+	// focus): mid grey text of its own on a dark grey panel.
+	unfocused := herdr.Color{Kind: herdr.ColorRGB, R: 40, G: 40, B: 40}
+	greyText := herdr.AnsiStyle{Bg: unfocused, Fg: herdr.Color{Kind: herdr.ColorRGB, R: 147, G: 147, B: 147}}
+	if got := hdtLightPanel(light, greyText, unfocused, ui.RGB(40, 40, 40)); got != want {
+		t.Fatalf("an unfocused composer's grey text: %v, want %v", got, want)
+	}
+	hued := herdr.AnsiStyle{Bg: panel, Fg: herdr.Color{Kind: herdr.ColorRGB, R: 246, G: 226, B: 120}}
+	if got := hdtLightPanel(light, hued, panel, panelBg); got != panelBg {
+		t.Fatalf("colored text keeps its panel: %v", got)
+	}
 	blue := herdr.Color{Kind: herdr.ColorRGB, R: 30, G: 60, B: 140}
 	if got := hdtLightPanel(light, herdr.AnsiStyle{Bg: blue}, blue, ui.RGB(30, 60, 140)); got != ui.RGB(30, 60, 140) {
 		t.Fatalf("a colored background stays: %v", got)

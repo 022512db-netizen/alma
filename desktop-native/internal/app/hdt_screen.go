@@ -187,14 +187,20 @@ func hdtColorOf(p *theme.Palette, c herdr.Color, def ui.Color) (ui.Color, bool) 
 // dark one) paints a dark grey panel under text it leaves in the default
 // color, which the light theme draws dark: dark on dark. Such a panel, a
 // dark and nearly grey background under text in a theme color, is drawn as
-// the light theme's own panel instead (xsw on Discord). A dark background
-// under text the program colored itself is its own choice and stays.
+// the light theme's own panel instead (xsw on Discord). The composer that
+// is not focused (codex's /btw side chat beside the main one) is the same
+// panel with its text dimmed to a mid grey of its own, which reads on the
+// light panel too. A dark background under text the program colored
+// otherwise (a hue, or near white) is its own choice and stays.
 func hdtLightPanel(p *theme.Palette, style herdr.AnsiStyle, bgc herdr.Color, bg ui.Color) ui.Color {
 	if p.Dark || bgc.Kind != herdr.ColorRGB || style.Inverse {
 		return bg
 	}
 	if fg := style.Fg; fg.Kind == herdr.ColorRGB {
-		return bg
+		fhi, flo := max(fg.R, fg.G, fg.B), min(fg.R, fg.G, fg.B)
+		if fhi-flo > 24 || fhi < 96 || fhi > 176 {
+			return bg
+		}
 	}
 	hi := max(bgc.R, bgc.G, bgc.B)
 	lo := min(bgc.R, bgc.G, bgc.B)
