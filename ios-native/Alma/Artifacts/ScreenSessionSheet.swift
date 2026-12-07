@@ -337,12 +337,17 @@ private struct ScreenSessionSettings: View {
     let live: ScreenLiveModel
     @AppStorage(ScreenLiveModel.naturalScrollKey) private var naturalScroll = true
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
+    @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var fitPhoneError: String?
 
     var body: some View {
         Form {
             Section {
                 Toggle("Fit to phone screen", isOn: $fitPhone)
                 Toggle("Natural scrolling", isOn: $naturalScroll)
+            } footer: {
+                // Why the picture went back to the Mac's own display, where
+                // the switch is (it was only in Settings, Discord: deepdream).
+                if fitPhone, let fitPhoneError { Text(fitPhoneError) }
             }
             if live.hasPicture {
                 Section {

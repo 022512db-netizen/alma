@@ -31,7 +31,16 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         }
     }
 
-    var detail: String {
+    /// Its pixels, frames and bits per second, the bits shown too so a
+    /// choice reads as what it costs (Discord: deepdream).
+    var detail: String { "\(shape) · \(Self.mbps(kbps))" }
+
+    /// 1200 → "1.2 Mbps", 8000 → "8 Mbps".
+    static func mbps(_ kbps: Int) -> String {
+        kbps % 1000 == 0 ? "\(kbps / 1000) Mbps" : "\(kbps / 1000).\((kbps % 1000) / 100) Mbps"
+    }
+
+    private var shape: String {
         switch self {
         case .saver: "720p · 24 fps"
         case .balanced: "1080p · 30 fps"

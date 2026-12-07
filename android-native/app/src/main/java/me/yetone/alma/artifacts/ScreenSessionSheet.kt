@@ -217,6 +217,10 @@ private fun androidx.compose.foundation.layout.RowScope.Round(
 private fun SessionSettings(live: ScreenLiveModel) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ToggleRow("Fit to phone screen", ScreenFitPhone.on, "screen.session.fitPhone") { Haptics.selection(); ScreenFitPhone.set(it) }
+        // Why the picture went back to the Mac's own display, where the
+        // switch is (it was only in Settings, Discord: deepdream).
+        val fitError = ScreenFitPhone.error
+        if (ScreenFitPhone.on && fitError != null) T(fitError, IosFont.footnote, Theme.Text.secondary, Modifier.padding(bottom = 4.dp))
         if (live.hasPicture) {
             T("Quality", IosFont.subheadline.semibold, Theme.Text.primary, Modifier.padding(top = 8.dp, bottom = 4.dp))
             ScreenQuality.entries.forEach { q ->

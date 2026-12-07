@@ -26,12 +26,16 @@ import me.yetone.alma.support.JsonValue
  *  pixels (the picture's short edge), frames and bits the Mac may spend.
  *  The Mac also never sends more pixels than the phone shows the picture
  *  in (`noteView`), so a preset is a ceiling, not a promise. iOS: ScreenQuality.swift. */
-enum class ScreenQuality(val title: String, val detail: String, val maxShort: Int, val fps: Int, val kbps: Int) {
+enum class ScreenQuality(val title: String, private val shape: String, val maxShort: Int, val fps: Int, val kbps: Int) {
     Saver("Data Saver", "720p · 24 fps", 720, 24, 1200),
     Balanced("Balanced", "1080p · 30 fps", 1080, 30, 4000),
     Smooth("Smooth", "1080p · 60 fps", 1080, 60, 8000),
     Hd("HD", "1440p · 60 fps", 1440, 60, 16000),
     Native("Native", "Full · 60 fps", 0, 60, 30000);
+
+    /** Its pixels, frames and bits per second, the bits shown too so a
+     *  choice reads as what it costs (Discord: deepdream). */
+    val detail: String get() = "${me.yetone.alma.support.L10n.tr(shape)} · ${mbps(kbps)}"
 
     /** The stored raw value, the same strings as iOS. */
     val raw: String get() = name.lowercase()
@@ -44,6 +48,9 @@ enum class ScreenQuality(val title: String, val detail: String, val maxShort: In
         /** The last preset that wasn't Data Saver: what Automatic goes back to. */
         const val LAST_FULL_KEY = "screen.qualityFull"
         val lastFull: ScreenQuality get() = of(me.yetone.alma.support.Defaults.string(LAST_FULL_KEY))
+        /** 1200 → "1.2 Mbps", 8000 → "8 Mbps". */
+        fun mbps(kbps: Int): String =
+            if (kbps % 1000 == 0) "${kbps / 1000} Mbps" else "${kbps / 1000}.${(kbps % 1000) / 100} Mbps"
     }
 }
 
