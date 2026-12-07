@@ -2,6 +2,7 @@ package nodebridge
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -106,9 +107,28 @@ func (c *Client) ServePluginSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.plugins.note(epoch, gen, count, time.Now())
+	if c.PluginSetChanged != nil {
+		c.PluginSetChanged() // G46
+	}
 	if count > 0 && c.GoPluginSet != nil && c.GoPluginSet(r.Context()) {
 		log.Printf("[PluginSet] cross-check: Node holds %v plugin provider(s) at gen %v, but no enabled plugin may register one (a permission revoked after registration?)", count, gen)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
+// PluginsSettledPath (G46) answers once the boot's plugin activation and
+// its provider registrations are over.
+const PluginsSettledPath = "/__alma_go/plugins-settled"
+
+// PluginsSettled waits for PluginsSettledPath (ctx bounds it).
+func (c *Client) PluginsSettled(ctx context.Context) error {
+	v, err := c.callWith(ctx, turnHTTP, PluginsSettledPath, jsonx.NewObject())
+	if err != nil {
+		return err
+	}
+	if o, _ := jsonx.AsObject(v); o == nil || o.Val("settled") != true {
+		return fmt.Errorf("nodebridge: plugins-settled: bad answer")
+	}
+	return nil
 }

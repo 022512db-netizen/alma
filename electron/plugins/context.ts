@@ -64,6 +64,96 @@ const globalCommandRegistry = new Map<string, (...args: unknown[]) => Promise<un
 const globalCommandMetadata = new Map<string, CommandMetadata>();
 
 // ============================================================================
+// G46: plugin liveness (what keeps a plugin's code needed while nothing calls it)
+// ============================================================================
+//
+// The Go server starts this process only on demand. A plugin that just
+// registers providers and commands needs it only when one is used, which
+// wakes it anyway; one that registers a hook, a tool, a status-bar item or
+// a theme, or shows UI while it activates, needs it from launch. Each such
+// use is recorded here and reported to Go (server.ts), which then starts
+// this process at launch only for a plugin that has one.
+
+const pluginLiveUses = new Map<string, Set<string>>();
+const activatingPlugins = new Set<string>();
+let pluginRegistryListener: (() => void) | null = null;
+
+/** Called whenever a plugin's liveness or the command registry changes. */
+export function setPluginRegistryListener(fn: (() => void) | null): void {
+    pluginRegistryListener = fn;
+}
+
+function notifyPluginRegistry(): void {
+    try {
+        pluginRegistryListener?.();
+    } catch (error) {
+        console.error('[Plugins] registry listener failed:', error);
+    }
+}
+
+export function markPluginLive(pluginId: string, what: string): void {
+    let uses = pluginLiveUses.get(pluginId);
+    if (!uses) pluginLiveUses.set(pluginId, (uses = new Set()));
+    if (uses.has(what)) return;
+    uses.add(what);
+    notifyPluginRegistry();
+}
+
+export function pluginLiveUsesOf(pluginId: string): string[] {
+    return Array.from(pluginLiveUses.get(pluginId) ?? []).sort();
+}
+
+/** Brackets a plugin's activate(); UI shown inside it makes the plugin live. */
+export function setPluginActivating(pluginId: string, on: boolean): void {
+    if (on) {
+        activatingPlugins.add(pluginId);
+        pluginLiveUses.delete(pluginId); // a fresh activation records afresh
+    } else {
+        activatingPlugins.delete(pluginId);
+    }
+}
+
+export function pluginsActivating(): boolean {
+    return activatingPlugins.size > 0;
+}
+
+// Provider registrations still initializing (providers.register is async).
+const pendingProviderRegistrations = new Set<Promise<unknown>>();
+
+export function providerRegistrationsPending(): boolean {
+    return pendingProviderRegistrations.size > 0;
+}
+
+export async function providerRegistrationsSettled(): Promise<void> {
+    while (pendingProviderRegistrations.size > 0) {
+        await Promise.allSettled(Array.from(pendingProviderRegistrations));
+    }
+}
+
+// The context methods that make a plugin live: always, or when called
+// while it activates (UI at launch).
+function instrumentLiveness(context: PluginContext, pluginId: string): void {
+    const wrap = <T extends object>(target: T, key: string, what: string, always: boolean) => {
+        const rec = target as Record<string, unknown>;
+        const fn = rec[key];
+        if (typeof fn !== 'function') return;
+        rec[key] = function (this: unknown, ...args: unknown[]) {
+            if (always || activatingPlugins.has(pluginId)) markPluginLive(pluginId, what);
+            return (fn as (...a: unknown[]) => unknown).apply(this, args);
+        };
+    };
+    wrap(context.tools, 'register', 'tools.register', true);
+    wrap(context.events, 'on', 'events.on', true);
+    wrap(context.events, 'once', 'events.once', true);
+    wrap(context.ui, 'createStatusBarItem', 'ui.createStatusBarItem', true);
+    wrap(context.ui.theme, 'register', 'ui.theme.register', true);
+    for (const key of Object.keys(context.ui)) {
+        if (key === 'theme' || key === 'createStatusBarItem') continue;
+        wrap(context.ui, key, `ui.${key}`, false);
+    }
+}
+
+// ============================================================================
 // Global Plugin Tool Registry
 // ============================================================================
 
@@ -1213,6 +1303,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     handler,
                 });
                 logger.info(`Registered command: ${fullId}${title ? ` (${title})` : ''}`);
+                notifyPluginRegistry();
 
                 return {
                     dispose: () => {
@@ -1220,6 +1311,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         globalCommandRegistry.delete(fullId);
                         globalCommandMetadata.delete(fullId);
                         logger.info(`Unregistered command: ${fullId}`);
+                        notifyPluginRegistry();
                     },
                 };
             },
@@ -1762,7 +1854,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 let disposeFunc: (() => Promise<void>) | null = null;
 
                 // Start registration (async)
-                providerRegistry
+                const registration = providerRegistry
                     .register(plugin.id, provider, initContext)
                     .then(disposable => {
                         disposeFunc = disposable.dispose as () => Promise<void>;
@@ -1770,7 +1862,9 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     })
                     .catch(error => {
                         logger.error(`Failed to register provider '${provider.name}':`, error);
-                    });
+                    })
+                    .finally(() => pendingProviderRegistrations.delete(registration));
+                pendingProviderRegistrations.add(registration);
 
                 return {
                     dispose: () => {
@@ -1920,5 +2014,6 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
         },
     };
 
+    instrumentLiveness(context, plugin.id);
     return context;
 }

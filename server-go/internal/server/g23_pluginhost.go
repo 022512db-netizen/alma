@@ -53,7 +53,7 @@ func (s *Server) pluginHostBoot(ctx context.Context) {
 	if !ok {
 		return
 	}
-	if !plugins.ReadSet(ctx, s.DB(), dir).Empty() {
+	if !plugins.ReadSet(ctx, s.DB(), dir).NodeFree() { // G46: dormant plugins too
 		return
 	}
 	snap := plugins.IdleBoot(ctx, s.DB(), dir)
@@ -169,5 +169,6 @@ func (s *Server) pluginsPrime(ctx context.Context, port int) {
 func (s *Server) childPrime(ctx context.Context, port int) {
 	s.activityPrime(ctx, port)
 	s.pluginsPrime(ctx, port)
-	s.recorderPrime() // G24
+	s.dormantPrime(ctx, port) // G46b
+	s.recorderPrime()         // G24
 }

@@ -18,10 +18,16 @@ import (
 // enabled imageOutput models. None, without asking, while Go's
 // enabled-plugin set rules out every provider (G1).
 func (c *Client) ImagePluginModels(ctx context.Context) ([]any, error) {
+	const path = "/__alma_go/image/plugin-models"
 	if c.goEmpty(ctx) {
 		return []any{}, nil
 	}
-	v, err := c.callWith(ctx, turnHTTP, "/__alma_go/image/plugin-models", jsonx.NewObject())
+	if c.idle() && c.PluginCache != nil { // G46: dormant plugins' last answer
+		if l, _, ok := c.PluginCache.Get(ctx, path); ok {
+			return jsonx.DeepClone(l).([]any), nil
+		}
+	}
+	v, err := c.callWith(ctx, turnHTTP, path, jsonx.NewObject())
 	if err != nil {
 		return nil, err
 	}
@@ -32,6 +38,9 @@ func (c *Client) ImagePluginModels(ctx context.Context) ([]any, error) {
 	l, ok := o.Val("data").([]any)
 	if !ok {
 		return nil, fmt.Errorf("nodebridge: image/plugin-models: bad answer")
+	}
+	if c.PluginCache != nil && o.Val("settled") == true {
+		c.PluginCache.Put(ctx, path, jsonx.DeepClone(l).([]any), -1)
 	}
 	return l, nil
 }

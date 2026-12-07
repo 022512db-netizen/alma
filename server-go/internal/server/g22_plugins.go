@@ -1,8 +1,10 @@
 package server
 
 // G22: the plugin reads of a lazy Node child that is idle. lazyBootNeed
-// starts Node at boot whenever a plugin it would activate is on disk, so an
-// idle child's plugin host, a Node started now, holds no activated plugin:
+// starts Node at boot whenever a plugin it would activate is on disk (G46:
+// unless every such plugin is dormant, whose commands Go then lists), so
+// an idle child's plugin host, a Node started now, holds no activated
+// plugin that shows anything:
 //
 //   - GET /api/plugin-sign-in/prompts, /api/plugins/ui-host,
 //     /api/plugins/commands and /api/plugin-themes answer what only
@@ -27,13 +29,25 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
-// pluginsIdle: Node is idle and none of the plugins on disk is enabled.
+// pluginsIdle: Node is idle and none of the plugins on disk is enabled,
+// or every enabled one is dormant (G46, plugins/live.go): one that only
+// answers its providers' and commands' calls, each of which wakes Node.
 func (s *Server) pluginsIdle(ctx context.Context) bool {
+	_, ok := s.pluginsIdleSet(ctx)
+	return ok
+}
+
+// pluginsIdleSet is pluginsIdle and the set it read.
+func (s *Server) pluginsIdleSet(ctx context.Context) (plugins.Set, bool) {
 	if !s.idleFor("PLUGINS") || plugins.SetKill() {
-		return false
+		return plugins.Set{}, false
 	}
 	dir, ok := pluginspath.Dir()
-	return ok && plugins.ReadSet(ctx, s.DB(), dir).Empty()
+	if !ok {
+		return plugins.Set{}, false
+	}
+	set := plugins.ReadSet(ctx, s.DB(), dir)
+	return set, set.NodeFree()
 }
 
 // pluginsHost is the B94 host: the idle answers above, else Node's.
@@ -95,9 +109,21 @@ func (s *Server) registerPluginsIdle(r *router.Registry) {
 		o.Set("statusBar", bar)
 		return o
 	}))
-	r.Handle(http.MethodGet, "/api/plugins/commands", g22IdleGroup, false, s.pluginsIdleRead(func() any {
-		return []any{}
-	}))
+	// G46: the commands the dormant plugins registered when Node last
+	// activated them (getAllCommands' order: activation order, which is
+	// scan order).
+	r.Handle(http.MethodGet, "/api/plugins/commands", g22IdleGroup, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+		set, ok := s.pluginsIdleSet(r.Context())
+		if !ok {
+			return httpx.ErrDefer
+		}
+		cmds, ok := plugins.DormantCommands(set)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		httpx.JSON(w, r, http.StatusOK, cmds)
+		return nil
+	})
 	r.Handle(http.MethodGet, "/api/plugin-themes", g22IdleGroup, false, s.pluginsIdleRead(func() any {
 		o := jsonx.NewRecord(4)
 		o.Set("themes", []any{})

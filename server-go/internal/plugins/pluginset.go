@@ -15,8 +15,9 @@ import (
 //   - providers: an enabled plugin with providers:manage granted
 //     (context.providers.register throws without it);
 //   - tools: an enabled plugin with tools:register granted
-//     (context.tools.register throws without it);
-//   - hooks: any enabled plugin (context.events.on is not gated).
+//     (context.tools.register throws without it) that is not dormant;
+//   - hooks: any enabled plugin (context.events.on is not gated) that is
+//     not dormant (G46, live.go: Node saw its code register neither).
 //
 // "May" is an upper bound: a plugin that fails to activate or never calls
 // register contributes nothing, and Node's own registry stays the answer
@@ -40,7 +41,25 @@ type Set struct {
 	Enabled   []string // enabled plugin ids, in scan order
 	Providers bool
 	Tools     bool
-	Hooks     bool
+	Hooks     bool // an enabled plugin that is not dormant (G46)
+
+	dormant []*LiveEntry // per Enabled: its report when dormant, else nil
+	sigs    []string     // per Enabled: its permissions and settings
+}
+
+// NodeFree is a known set whose every enabled plugin is dormant (G46), or
+// none: no plugin needs Node running until one of theirs is used.
+func (s Set) NodeFree() bool { return s.Known && !s.Hooks }
+
+// Dormant lists the enabled plugins that are dormant (G46).
+func (s Set) Dormant() []string {
+	var out []string
+	for i, e := range s.dormant {
+		if e != nil {
+			out = append(out, s.Enabled[i])
+		}
+	}
+	return out
 }
 
 // Empty is a known set with no enabled plugin.
@@ -109,12 +128,23 @@ func ReadSet(ctx context.Context, db *sql.DB, dir string) Set {
 			return manifest[p]
 		}
 		out.Enabled = append(out.Enabled, id)
-		out.Hooks = true
+		// G46: a dormant plugin registered no hook and no tool when Node
+		// last activated its code.
+		e := dormantEntry(d)
+		out.dormant = append(out.dormant, e)
+		sig := permSig(stored)
+		if r := states[id]; r != nil {
+			sig += "\x00" + r.Settings // context.settings.get
+		}
+		out.sigs = append(out.sigs, sig)
+		if e == nil {
+			out.Hooks = true
+			if granted("tools:register") {
+				out.Tools = true
+			}
+		}
 		if granted("providers:manage") {
 			out.Providers = true
-		}
-		if granted("tools:register") {
-			out.Tools = true
 		}
 	}
 	return out

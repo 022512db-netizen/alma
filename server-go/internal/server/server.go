@@ -299,6 +299,7 @@ type Server struct {
 	macNotify macNotify
 	// plugHost (G23) is the plugin host Go stands in for while Node is idle.
 	plugHost pluginHostShadow
+	plugLists *pluginListCache // G46b
 	// lazyResets counts the generations the startup steps reset, which
 	// Node's resume pass picks up (G19: a reason to start Node at boot).
 	lazyResets int
@@ -493,6 +494,7 @@ func New(cfg Config) *Server {
 			return ok && plugins.ReadSet(ctx, s.DB(), dir).NoProviders()
 		}
 	}
+	s.dormantSetup() // G46b: dormant plugins' reports and lists
 	// Tool-model auto-detection that no database provider decides is null
 	// while Node's plugin provider registry is empty (toolmodel).
 	toolmodel.SetPluginsEmpty(func() bool {
@@ -894,7 +896,7 @@ func New(cfg Config) *Server {
 			dir, ok := pluginspath.Dir()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			return ok && plugins.ReadSet(ctx, s.DB(), dir).Empty()
+			return ok && plugins.ReadSet(ctx, s.DB(), dir).NodeFree() // G46: dormant plugins hook nothing
 		}
 	}
 	if threadshttp.GoalEnabled() && s.Registry.Enabled(threadshttp.GroupGoal) {
@@ -2404,6 +2406,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Bridge != nil && r.Method == http.MethodPost && r.URL.Path == nodebridge.PluginSetPath && s.fromNode(r) {
 		s.Bridge.ServePluginSet(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == pluginLivePath && s.fromNode(r) {
+		s.servePluginLive(w, r) // G46b
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == herdrsock.Path && s.fromNode(r) {

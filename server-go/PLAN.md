@@ -22253,3 +22253,38 @@ Node's host, which then holds the activated plugins' status bar and
 requests. A revoked device is Node's (close 4403), as before.
 
 Kill switch ALMA_NODE_GEN_LAZY_PLUGINSWS=1.
+
+## G46b: dormant plugins
+
+Every enabled plugin started Node at launch (lazyBootNeed "plugins
+enabled"), so anyone with a sign-in or provider plugin, one that only does
+something when its provider or command is used, ran Node all day.
+
+Node now records, per plugin, the context calls that need its code running
+with nobody calling it (`context.ts` instrumentLiveness): tools.register,
+events.on/once, ui.createStatusBarItem, ui.theme.register (manifest themes
+included), and any other `ui.*` call while it activates. After activation
+settles (providers registered) it reports them with the registered
+commands to Go (`/__alma_go/plugin-live-node`). Go keeps the report in
+`go-plugin-live.json` under a fingerprint of the plugin's directory
+(`plugins/live.go`): a plugin whose current code Node activated with no
+live call is dormant, and sets neither Hooks nor Tools in the plugin set.
+A set with every enabled plugin dormant is NodeFree: no Node at launch, and
+turns are no-plugin turns unless their model is a plugin provider's.
+
+Anything that uses a dormant plugin wakes Node, as before: a plugin model's
+turn, a command run, a write route. The woken Node is not ready before its
+plugins are activated and their providers registered (`dormantPrime` waits
+on `/__alma_go/plugins-settled`, at most 20 s), so the call that woke it
+finds them. While Node is idle Go answers what a dormant plugin shows with
+no call: /api/plugins/commands (the report's commands), the plugin host
+state (status "enabled", as activated), and the plugin provider, model and
+image model lists (`go-plugin-lists.json`, kept only from answers Node
+marks `settled`, under a key of each plugin's code, permissions, settings
+row and storage directories plus the `plugin-provider-*` settings).
+
+What stays stale while Node is idle: a provider plugin's account or quota
+details until Node next wakes, and a dormant plugin's own timers, which
+only run while Node does. Changed or never-reported code is not dormant.
+
+Kill switch ALMA_NODE_GEN_LAZY_DORMANT=1.

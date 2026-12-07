@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 func TestPluginSet(t *testing.T) {
@@ -127,5 +129,73 @@ func TestGoPluginSetSkipsNode(t *testing.T) {
 	n := asks.Load()
 	if !c.PluginProvidersEmpty(ctx) || asks.Load() != n {
 		t.Fatal("unregistered at gen 2")
+	}
+}
+
+type memListCache struct {
+	lists  map[string][]any
+	counts map[string]int
+	puts   int
+}
+
+func (m *memListCache) Get(_ context.Context, path string) ([]any, int, bool) {
+	l, ok := m.lists[path]
+	return l, m.counts[path], ok
+}
+
+func (m *memListCache) Put(_ context.Context, path string, list []any, count int) {
+	m.puts++
+	m.lists[path] = list
+	m.counts[path] = count
+}
+
+// G46: an idle Node's plugin lists come from what a settled Node answered;
+// an unsettled answer is not kept.
+func TestPluginListCache(t *testing.T) {
+	var asks atomic.Int32
+	var answer atomic.Value
+	answer.Store(`{"data":[{"id":"p"}],"epoch":"e","gen":1,"count":1}`)
+	ns := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asks.Add(1)
+		_, _ = w.Write([]byte(answer.Load().(string)))
+	}))
+	defer ns.Close()
+	c := New(func() string { return strings.TrimPrefix(ns.URL, "http://") }, "s")
+	m := &memListCache{lists: map[string][]any{}, counts: map[string]int{}}
+	c.PluginCache = m
+	var idle atomic.Bool
+	c.Idle = idle.Load
+	ctx := context.Background()
+
+	if _, _ = c.PluginProviders(ctx); m.puts != 0 {
+		t.Fatal("an unsettled answer kept")
+	}
+	answer.Store(`{"data":[{"id":"p"}],"epoch":"e","gen":1,"count":1,"settled":true}`)
+	l, err := c.PluginProviders(ctx)
+	if err != nil || len(l) != 1 || m.puts != 1 || m.counts["/__alma_go/plugin-providers"] != 1 {
+		t.Fatal(l, err, m.puts, m.counts)
+	}
+	l[0].(*jsonx.Object).Set("id", "changed") // the caller's copy
+	if _, err := c.ImagePluginModels(ctx); err != nil || m.puts != 2 {
+		t.Fatal(err, m.puts)
+	}
+
+	idle.Store(true)
+	n := asks.Load()
+	if l, err := c.PluginProviders(ctx); err != nil || len(l) != 1 || l[0].(*jsonx.Object).Val("id") != "p" {
+		t.Fatal(l, err)
+	}
+	if c.PluginProvidersEmpty(ctx) {
+		t.Fatal("empty with a kept provider")
+	}
+	if _, err := c.ImagePluginModels(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if asks.Load() != n {
+		t.Fatalf("an idle Node asked %d times", asks.Load()-n)
+	}
+	m.counts["/__alma_go/plugin-providers"] = 0
+	if !c.PluginProvidersEmpty(ctx) {
+		t.Fatal("a kept empty registry")
 	}
 }

@@ -242,8 +242,11 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if !set.Known {
 		return "plugins unknown"
 	}
-	if len(set.Enabled) > 0 {
+	if !set.NodeFree() {
 		return "plugins enabled"
+	}
+	if d := set.Dormant(); len(d) > 0 { // G46b: each wakes Node when used
+		log.Printf("[GoLazy] plugins dormant until used: %s", strings.Join(d, ", "))
 	}
 	st, err := s.Settings.Stored(ctx)
 	if err != nil {

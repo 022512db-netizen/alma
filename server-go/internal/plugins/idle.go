@@ -47,7 +47,8 @@ func snapshotKey(list []*disk) string {
 // IdleBoot is loadPlugins at an eager Node's boot, for a launch that starts
 // no Node: the scan, and the database writes it makes (a row for a new
 // plugin, a granted record for a manifest permission not stored yet —
-// presync). Run it only when no plugin on disk is enabled.
+// presync). Run it only when no plugin on disk is enabled, or every
+// enabled one is dormant (G46).
 func IdleBoot(ctx context.Context, db *sql.DB, dir string) Snapshot {
 	_, list, err := scan(dir)
 	if err != nil {
@@ -63,10 +64,10 @@ func IdleBoot(ctx context.Context, db *sql.DB, dir string) Snapshot {
 
 // IdleEntries is the host's plugins list (go-b94-bridge pluginEntry of each
 // PluginInfo loadPlugins built) for the plugins of snap, when the disk is
-// still what it was and every plugin there is disabled: status
-// "disabled", no error, no installUrl (getPluginStates leaves it out), the
-// database's permission records, updatedAt and settings. ok=false
-// otherwise.
+// still what it was and every plugin there is disabled (status
+// "disabled") or dormant (G46: "enabled", as activated): no error, no
+// installUrl (getPluginStates leaves it out), the database's permission
+// records, updatedAt and settings. ok=false otherwise.
 func IdleEntries(ctx context.Context, db *sql.DB, dir string, snap Snapshot) ([]any, bool) {
 	if !snap.ok {
 		return nil, false
@@ -88,14 +89,23 @@ func IdleEntries(ctx context.Context, db *sql.DB, dir string, snap Snapshot) ([]
 	}
 	for _, d := range list {
 		r := rs[d.id()]
-		if r == nil || r.Enabled {
+		if r == nil {
 			return nil, false
+		}
+		status := "disabled"
+		if r.Enabled {
+			// G46: a dormant plugin, as the Node that wakes for it holds
+			// it once activated (activatePlugin's status).
+			if dormantEntry(d) == nil {
+				return nil, false
+			}
+			status = "enabled"
 		}
 		perms, ok := permissionRecords(ctx, db, d)
 		if !ok {
 			return nil, false
 		}
-		rt := &runtime{ID: d.id(), Status: "disabled", UpdatedAt: r.UpdatedAt, Permissions: perms}
+		rt := &runtime{ID: d.id(), Status: status, UpdatedAt: r.UpdatedAt, Permissions: perms}
 		p, _ := render(rt, d, r)
 		e := jsonx.NewRecord(5)
 		e.Set("id", rt.ID)

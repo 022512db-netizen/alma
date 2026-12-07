@@ -1,7 +1,8 @@
 package server
 
 // G23: the plugin POSTs (and the theme read) of a lazy Node child that is
-// idle with no plugin enabled on disk (pluginsIdle, g22_plugins.go). Such a
+// idle with no plugin enabled on disk, or only dormant ones (pluginsIdle,
+// g22_plugins.go; execute-command only with none: G46). Such a
 // child would hold no activated plugin: no pending UI request, command,
 // progress task, sign-in prompt or theme, and themeManager's current theme
 // is already null. So, after each route's own body check:
@@ -27,6 +28,8 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/plugins"
+	"github.com/yetone/alma/server-go/internal/pluginspath"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -37,9 +40,9 @@ func (s *Server) registerPluginsIdleG23(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/plugins/progress/cancel", g22IdleGroup, true, s.pluginsIdlePost("progressId", func(string) (int, any) {
 		return http.StatusOK, g23Rec("success", false)
 	}))
-	r.Handle(http.MethodPost, "/api/plugins/execute-command", g22IdleGroup, true, s.pluginsIdlePost("commandId", func(id string) (int, any) {
+	r.Handle(http.MethodPost, "/api/plugins/execute-command", g22IdleGroup, true, s.pluginsNoneIdle(s.pluginsIdlePost("commandId", func(id string) (int, any) {
 		return http.StatusNotFound, g23Rec("error", "Command not found: "+id)
-	}))
+	})))
 	r.Handle(http.MethodPost, "/api/plugins/statusbar/execute", g22IdleGroup, true, s.pluginsIdlePost("command", func(string) (int, any) {
 		return http.StatusOK, g23Rec("success", true)
 	}))
@@ -63,6 +66,18 @@ func (s *Server) registerPluginsIdleG23(r *router.Registry) {
 		return http.StatusOK, g23Rec("success", true)
 	}))
 	r.Handle(http.MethodPost, "/api/hooks/app-will-quit", g22IdleGroup, true, s.appWillQuitIdle)
+}
+
+// pluginsNoneIdle defers h to Node while an enabled plugin is on disk
+// (G46: a dormant plugin's command is run by the Node it wakes).
+func (s *Server) pluginsNoneIdle(h router.Handler) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+		dir, ok := pluginspath.Dir()
+		if !ok || !plugins.ReadSet(r.Context(), s.DB(), dir).Empty() {
+			return httpx.ErrDefer
+		}
+		return h(w, r, b, over)
+	}
 }
 
 func g23Rec(k string, v any) *jsonx.Object {

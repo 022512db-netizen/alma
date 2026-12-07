@@ -17,6 +17,8 @@ export type ImagePickerEntry = { value: string; label: string; provider: string 
 export interface GoMediaHost {
     /** getImageModels' plugin-provider step (shared with that route). */
     pluginImageModels: () => Promise<ImagePickerEntry[]>;
+    /** G46: the boot's plugin activation and provider registrations are over. */
+    pluginsSettled?: () => boolean;
     /** providerRegistry.get(id) is set. */
     hasPluginProvider: (providerId: string) => boolean;
     generateImageViaPluginProvider: (providerId: string, modelId: string, prompt: string, refs: string[], aspectRatio?: string) => Promise<string>;
@@ -50,7 +52,8 @@ export function registerMediaGoBridge(app: express.Express, authorized: (req: ex
     app.post('/__alma_go/image/plugin-models', async (req, res) => {
         if (!authorized(req)) return res.status(403).end();
         try {
-            res.json({ data: await host.pluginImageModels() });
+            const settled = host.pluginsSettled?.() ?? false; // G46: before the read
+            res.json({ data: await host.pluginImageModels(), settled });
         } catch (error) {
             res.status(500).json({ error: message(error) });
         }

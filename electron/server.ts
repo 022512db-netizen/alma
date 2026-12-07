@@ -715,7 +715,17 @@ import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './plugins/statusBarManager';
-import { executeCommand, getAllCommands, hasCommand, respondPluginUIRequest } from './plugins/context';
+import {
+    executeCommand,
+    getAllCommands,
+    hasCommand,
+    pluginLiveUsesOf,
+    pluginsActivating,
+    providerRegistrationsPending,
+    providerRegistrationsSettled,
+    respondPluginUIRequest,
+    setPluginRegistryListener,
+} from './plugins/context';
 import { recordRouteTable, writeRouteTable } from './route-table';
 import { attachPluginUIHostSocket, cancelPluginUIProgress, PLUGIN_UI_HOST_PATH, PLUGIN_UI_HOST_VERSION } from './plugins/uiHost';
 import { providerRegistry } from './plugins/providerRegistry';
@@ -3497,6 +3507,44 @@ delete process.env.ALMA_GO_EMAIL_URL;
 const GO_PLUGIN_SET_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_PLUGIN_SET_URL) || '';
 delete process.env.ALMA_GO_PLUGIN_SET_URL;
 const PLUGIN_SET_EPOCH = `${process.pid}-${Date.now()}`;
+// G46: the boot's plugin activation is over (it may have failed). Go asks
+// for it before it lets anything reach a process it woke for a dormant
+// plugin, and caches only the plugin lists answered after it.
+let pluginsBootSettled = false;
+let markPluginsBootSettled!: () => void;
+const pluginsBootSettledPromise = new Promise<void>(resolve => {
+    markPluginsBootSettled = () => {
+        pluginsBootSettled = true;
+        resolve();
+    };
+});
+const pluginsSettledNow = () => pluginsBootSettled && !pluginsActivating() && !providerRegistrationsPending();
+const pluginsSettle = async () => {
+    await pluginsBootSettledPromise;
+    await providerRegistrationsSettled();
+};
+// G46: which activated plugins need this process running while nothing
+// calls them (context.ts markPluginLive), and the commands they offer.
+let pluginLiveReportTimer: ReturnType<typeof setTimeout> | null = null;
+const reportPluginLiveness = (): void => {
+    if (!GO_PLUGIN_SET_URL || !pluginsBootSettled) return;
+    if (pluginLiveReportTimer) clearTimeout(pluginLiveReportTimer);
+    pluginLiveReportTimer = setTimeout(() => {
+        pluginLiveReportTimer = null;
+        void providerRegistrationsSettled().then(() => {
+            if (pluginsActivating()) return reportPluginLiveness(); // report the finished activation
+            const body = {
+                epoch: PLUGIN_SET_EPOCH,
+                plugins: pluginManager.getActivePluginIds().map(id => ({ id, live: pluginLiveUsesOf(id) })),
+                commands: getAllCommands().map(cmd => ({ id: cmd.id, pluginId: cmd.pluginId, title: cmd.title, description: cmd.description })),
+            };
+            goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/plugin-live-node', body).catch(error =>
+                console.warn('[Plugins] Go server not told of plugin liveness:', error)
+            );
+        });
+    }, 300);
+};
+setPluginRegistryListener(reportPluginLiveness);
 // herdr's one-shot socket calls go through the Go server, which writes the
 // request before herdr's first read; herdr's 100ms poll otherwise delayed a
 // third to half of them (electron/herdr/client.ts setHerdrCallRelay).
@@ -19516,12 +19564,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 }
             }
         );
+        // G46: the boot's plugin activation and its provider registrations
+        // are over (Go's prime for a process woken with dormant plugins).
+        this.app.post('/__alma_go/plugins-settled', async (req, res) => {
+            if (!authorized(req)) return res.status(403).end();
+            await pluginsSettle();
+            res.json({ settled: true });
+        });
         // go-bridge(providers): plugin providers live in this process.
         this.app.post('/__alma_go/plugin-providers', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
+                const settled = pluginsSettledNow(); // G46: before the read, so a late registration is not cached
                 const set = providerRegistry.snapshot();
-                res.json({ data: await this.getPluginProvidersForAPI(), epoch: PLUGIN_SET_EPOCH, ...set });
+                res.json({ data: await this.getPluginProvidersForAPI(), epoch: PLUGIN_SET_EPOCH, ...set, settled });
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
@@ -19529,6 +19585,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // go-bridge(media) B32: image and presentation routes (go-media-bridge.ts).
         registerMediaGoBridge(this.app, authorized, {
             pluginImageModels: () => this.getPluginImageModels(),
+            pluginsSettled: pluginsSettledNow,
             hasPluginProvider: providerId => !!providerRegistry.get(providerId),
             generateImageViaPluginProvider: (providerId, modelId, prompt, refs, aspectRatio) =>
                 this.generateImageViaPluginProvider(providerId, modelId, prompt, refs, aspectRatio),
@@ -19661,8 +19718,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.app.post('/__alma_go/plugin-models', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             try {
+                const settled = pluginsSettledNow(); // G46: before the read, so a late registration is not cached
                 const set = providerRegistry.snapshot();
-                res.json({ data: await this.getPluginModelsForAPI(), epoch: PLUGIN_SET_EPOCH, ...set });
+                res.json({ data: await this.getPluginModelsForAPI(), epoch: PLUGIN_SET_EPOCH, ...set, settled });
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
@@ -34426,10 +34484,17 @@ ${memoryList}`;
             }
         });
 
-        pluginManager.setPluginActivatedListener(id => this.replayThreadActivated(id));
+        pluginManager.setPluginActivatedListener(id => {
+            this.replayThreadActivated(id);
+            reportPluginLiveness(); // G46
+        });
         pluginManager
             .loadPlugins()
             .then(() => pluginManager.activateEnabledPlugins())
+            .finally(() => {
+                markPluginsBootSettled(); // G46
+                reportPluginLiveness();
+            })
             .then(() => pluginHooks.trigger('app.ready', { version: app.getVersion() }))
             .catch(error => {
                 console.error('[Plugins] Background initialization failed:', error);

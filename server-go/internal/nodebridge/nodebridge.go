@@ -45,6 +45,14 @@ type Client struct {
 	// Node as before. Set before serving.
 	GoPluginSet func(ctx context.Context) (noProviders bool)
 
+	// PluginCache (G46): the plugin lists of dormant plugins, answered by
+	// a Node that has since gone (Get only while Idle), and kept when Node
+	// answers with its plugins settled. Nil: always Node's.
+	PluginCache PluginListCache
+	// PluginSetChanged (G46) hears Node's plugin provider registry change
+	// (PluginSetPath), after it is noted. Set before serving.
+	PluginSetChanged func()
+
 	// Idle (G19, lazy Node): no Node child has started yet. The calls that
 	// only bring Node's in-memory copies up to date are then no-ops, as a
 	// Node that starts later reads the database and files fresh. Nil (or

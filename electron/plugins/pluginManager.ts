@@ -19,7 +19,7 @@ import {
 } from './types';
 import { pluginHooks } from './hooks';
 import { resolveBunPath } from '../bunPath';
-import { createPluginContext, type PluginContext, type Thread, type Message } from './context';
+import { createPluginContext, setPluginActivating, type PluginContext, type Thread, type Message } from './context';
 import type { PluginThemeColors } from './themeManager';
 import { networkFetch } from '../network';
 
@@ -605,6 +605,7 @@ export default _default;
             return true;
         }
 
+        setPluginActivating(id, true); // G46
         try {
             console.log(`[Plugins] Activating plugin: ${plugin.name} (${id})`);
 
@@ -719,7 +720,14 @@ export default _default;
             plugin.status = 'error';
             plugin.error = error instanceof Error ? error.message : String(error);
             return false;
+        } finally {
+            setPluginActivating(id, false);
         }
+    }
+
+    /** G46: the plugins activate() returned for, in activation order. */
+    getActivePluginIds(): string[] {
+        return Array.from(this.activePlugins.keys());
     }
 
     /**

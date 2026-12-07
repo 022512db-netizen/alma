@@ -60,6 +60,11 @@ func (c *Client) PluginProvidersEmpty(ctx context.Context) bool {
 	if c.goEmpty(ctx) || c.plugins.knownEmpty(time.Now()) {
 		return true
 	}
+	if c.idle() && c.PluginCache != nil { // G46
+		if _, count, ok := c.PluginCache.Get(ctx, "/__alma_go/plugin-providers"); ok {
+			return count == 0
+		}
+	}
 	if _, err := c.list(ctx, "/__alma_go/plugin-providers"); err != nil {
 		return false
 	}
@@ -78,6 +83,11 @@ func (c *Client) list(ctx context.Context, path string) ([]any, error) {
 	if c.goEmpty(ctx) || c.plugins.knownEmpty(time.Now()) {
 		return []any{}, nil
 	}
+	if c.idle() && c.PluginCache != nil { // G46: dormant plugins' last answer
+		if l, _, ok := c.PluginCache.Get(ctx, path); ok {
+			return jsonx.DeepClone(l).([]any), nil
+		}
+	}
 	v, err := c.call(ctx, path, jsonx.NewObject())
 	if err != nil {
 		return nil, err
@@ -91,7 +101,20 @@ func (c *Client) list(ctx context.Context, path string) ([]any, error) {
 		return nil, fmt.Errorf("nodebridge: %s: bad answer", path)
 	}
 	c.plugins.noteAnswer(o)
+	if c.PluginCache != nil && o.Val("settled") == true {
+		count, _ := o.Val("count").(float64)
+		c.PluginCache.Put(ctx, path, jsonx.DeepClone(l).([]any), int(count))
+	}
 	return l, nil
+}
+
+// PluginListCache (G46) keeps the plugin list answers of a Node whose
+// plugins are all dormant.
+type PluginListCache interface {
+	// Get is path's kept answer and its registry count, when it still holds.
+	Get(ctx context.Context, path string) (list []any, count int, ok bool)
+	// Put keeps a settled answer.
+	Put(ctx context.Context, path string, list []any, count int)
 }
 
 // ProviderModelsWritten tells Node a provider's model list changed (PUT
