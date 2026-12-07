@@ -15,6 +15,13 @@ struct ScreenSessionSheet: View {
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
     @AppStorage(ScreenGameMode.key) private var game = ScreenGameMode.off.rawValue
 
+    // Default Liquid Glass popovers wash out to mid-grey (#8B8C8C) over a
+    // light-mode desktop, where Theme.Text.secondary (#8B8B94) vanishes (1:1).
+    // Pin a dark frosted backdrop and step secondary ink up to foreground2.
+    private static let backdrop = Color(red: 0x1a / 255, green: 0x1a / 255, blue: 0x1e / 255)
+    private static let secondaryInk = Theme.Palette.foreground2
+    private static let tertiaryInk = Theme.Text.secondary
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -44,6 +51,14 @@ struct ScreenSessionSheet: View {
         }
         .frame(idealWidth: 340, idealHeight: 620)
         .presentationCompactAdaptation(.popover)
+        .preferredColorScheme(.dark)
+        .presentationBackground {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Self.backdrop.opacity(0.90)
+            }
+            .environment(\.colorScheme, .dark)
+        }
         .accessibilityIdentifier("screen.session")
     }
 
@@ -61,7 +76,7 @@ struct ScreenSessionSheet: View {
                         .font(.title3)
                         .foregroundStyle(Theme.Text.primary)
                         .frame(width: 40, height: 40)
-                        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(live.computerName.isEmpty ? String(localized: "Computer") : live.computerName)
                             .font(.headline)
@@ -72,7 +87,7 @@ struct ScreenSessionSheet: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.Text.tertiary)
+                        .foregroundStyle(Self.tertiaryInk)
                 }
                 .contentShape(Rectangle())
             }
@@ -82,7 +97,7 @@ struct ScreenSessionSheet: View {
 
             HStack(spacing: 6) {
                 Circle()
-                    .fill(live.bound ? Color.green : Theme.Text.tertiary)
+                    .fill(live.bound ? Color.green : Self.tertiaryInk)
                     .frame(width: 6, height: 6)
                 Text(live.bound ? "Showing the computer's screen" : "Not connected")
                 if live.linkEncrypted {
@@ -92,7 +107,7 @@ struct ScreenSessionSheet: View {
                 }
             }
             .font(.footnote)
-            .foregroundStyle(Theme.Text.secondary)
+            .foregroundStyle(Self.secondaryInk)
         }
     }
 
@@ -104,18 +119,18 @@ struct ScreenSessionSheet: View {
                 if link.rttMs > 0 {
                     Text("\(link.rttMs) ms")
                         .monospacedDigit()
-                        .foregroundStyle(link.rttMs < 40 ? Color.green : link.rttMs < 120 ? Theme.Text.secondary : Color.orange)
+                        .foregroundStyle(link.rttMs < 40 ? Color.green : link.rttMs < 120 ? Self.secondaryInk : Color.orange)
                         .contentTransition(.numericText())
                         .animation(.default, value: link.rttMs)
                 }
             }
             .font(.footnote)
-            .foregroundStyle(Theme.Text.secondary)
+            .foregroundStyle(Self.secondaryInk)
             .accessibilityIdentifier("screen.session.route")
         } else {
             Text(live.connected ? "Connected" : "Connecting…")
                 .font(.footnote)
-                .foregroundStyle(Theme.Text.secondary)
+                .foregroundStyle(Self.secondaryInk)
         }
     }
 
@@ -162,10 +177,10 @@ struct ScreenSessionSheet: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(tint ? Color.white : Theme.Text.primary)
                 .frame(width: 48, height: 48)
-                .background(tint ? Color.red.opacity(0.85) : Color.white.opacity(0.12), in: Circle())
+                .background(tint ? Color.red.opacity(0.88) : Color.white.opacity(0.15), in: Circle())
             Text(title)
                 .font(.caption)
-                .foregroundStyle(Theme.Text.secondary)
+                .foregroundStyle(Self.secondaryInk)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
@@ -187,11 +202,11 @@ struct ScreenSessionSheet: View {
                                 .frame(height: 64)
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(on ? Theme.accent : Color.white.opacity(0.14), lineWidth: on ? 2 : 1)
+                                        .strokeBorder(on ? Theme.accent : Color.white.opacity(0.22), lineWidth: on ? 2 : 1)
                                 }
                             Text(s.title)
                                 .font(.caption)
-                                .foregroundStyle(on ? Theme.Text.primary : Theme.Text.secondary)
+                                .foregroundStyle(on ? Theme.Text.primary : Self.secondaryInk)
                         }
                         .contentShape(Rectangle())
                     }
@@ -217,12 +232,12 @@ struct ScreenSessionSheet: View {
             Toggle("Menu Bar", isOn: Binding(get: { c.menuBar }, set: { Haptics.selection(); live.setMacChrome(menuBar: $0) }))
                 .accessibilityIdentifier("screen.session.menuBar")
                 .padding(.vertical, 8)
-            Divider().opacity(0.5)
+            Divider().overlay(Color.white.opacity(0.14))
             Toggle("Dock", isOn: Binding(get: { c.dock }, set: { Haptics.selection(); live.setMacChrome(dock: $0) }))
                 .accessibilityIdentifier("screen.session.dock")
                 .padding(.vertical, 8)
         }
-        .tint(Theme.accent)
+        .tint(.green)
         .font(.subheadline)
         .foregroundStyle(Theme.Text.primary)
     }
@@ -246,7 +261,7 @@ struct ScreenSessionSheet: View {
                 Text(live.mouseMode ? "Move the pointer like a trackpad; tap to click where it is."
                                     : "Your finger clicks where it lands.")
                     .font(.footnote)
-                    .foregroundStyle(Theme.Text.secondary)
+                    .foregroundStyle(Self.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button {
@@ -304,7 +319,7 @@ struct ScreenSessionSheet: View {
             if let m = ScreenGameMode(rawValue: game), m != .off {
                 Text(m.hint)
                     .font(.footnote)
-                    .foregroundStyle(Theme.Text.secondary)
+                    .foregroundStyle(Self.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -324,7 +339,7 @@ struct ScreenSessionSheet: View {
                     Text(trailing)
                         .font(.footnote)
                         .monospacedDigit()
-                        .foregroundStyle(Theme.Text.secondary)
+                        .foregroundStyle(Self.secondaryInk)
                 }
             }
             content()
@@ -347,8 +362,12 @@ private struct ScreenSessionSettings: View {
             } footer: {
                 // Why the picture went back to the Mac's own display, where
                 // the switch is (it was only in Settings, Discord: deepdream).
-                if fitPhone, let fitPhoneError { Text(fitPhoneError) }
+                if fitPhone, let fitPhoneError {
+                    Text(fitPhoneError).foregroundStyle(Theme.Palette.foreground2)
+                }
             }
+            .tint(.green)
+            .listRowBackground(Color.white.opacity(0.08))
             if live.hasPicture {
                 Section {
                     Picker("Quality", selection: Binding(get: { live.quality }, set: { Haptics.selection(); live.quality = $0 })) {
@@ -357,8 +376,11 @@ private struct ScreenSessionSettings: View {
                         }
                     }
                 } footer: {
-                    if let link = live.link { Text(link.detail) }
+                    if let link = live.link {
+                        Text(link.detail).foregroundStyle(Theme.Palette.foreground2)
+                    }
                 }
+                .listRowBackground(Color.white.opacity(0.08))
             }
             if live.bound, !live.locked, !live.unlockAtComputer {
                 Section {
@@ -369,10 +391,13 @@ private struct ScreenSessionSettings: View {
                         Label("Lock computer", systemImage: "lock")
                     }
                 }
+                .listRowBackground(Color.white.opacity(0.08))
             }
         }
         .tint(Theme.accent)
         .scrollContentBackground(.hidden)
+        .background(Color(red: 0x1a / 255, green: 0x1a / 255, blue: 0x1e / 255).ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -399,16 +424,16 @@ struct ScreenSizePicture: View {
             let line = 3.0 * f
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(0.08))
+                    .fill(Color.white.opacity(0.10))
                 // The menu bar.
                 Rectangle()
-                    .fill(Color.white.opacity(0.22))
+                    .fill(Color.white.opacity(0.28))
                     .frame(height: max(2, 5 * f))
                 // A window of lines of text.
                 VStack(alignment: .leading, spacing: line) {
                     ForEach(0..<Int((g.size.height - 16) / (line * 2)), id: \.self) { i in
                         Capsule()
-                            .fill(Color.white.opacity(0.35))
+                            .fill(Color.white.opacity(0.46))
                             .frame(width: (g.size.width - 24) * (i % 3 == 2 ? 0.55 : 0.85), height: line)
                     }
                 }
@@ -428,7 +453,7 @@ private struct ScreenTouchPicture: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.white.opacity(0.10))
             if trackpad {
                 Image(systemName: "cursorarrow")
                     .font(.footnote.weight(.semibold))
@@ -436,7 +461,7 @@ private struct ScreenTouchPicture: View {
                 Image(systemName: "hand.point.up.left.fill")
                     .font(.title3)
                     .offset(x: 12, y: 8)
-                    .foregroundStyle(Theme.Text.secondary)
+                    .foregroundStyle(Theme.Palette.foreground2)
             } else {
                 Image(systemName: "hand.tap.fill")
                     .font(.title3)

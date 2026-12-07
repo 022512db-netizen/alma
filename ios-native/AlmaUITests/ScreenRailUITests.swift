@@ -17,13 +17,17 @@ final class ScreenRailUITests: XCTestCase {
             .write(to: URL(fileURLWithPath: dir).appendingPathComponent("rail-\(name).png"))
     }
 
-    private func launch(side: Int?, manyApps: Bool = false) -> XCUIApplication {
+    private func launch(side: Int?, manyApps: Bool = false, lightBg: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         var env = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "window",
                    "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1", "ALMA_DEV_SCREEN_MOUSE": "cursor"]
         if let side { env["ALMA_DEV_SCREEN_SIDE_BAR"] = "\(side)" }
         if manyApps { env["ALMA_DEV_SCREEN_MANY_APPS"] = "1" }
+        if lightBg {
+            env["ALMA_DEV_SCREEN_LIGHT_BG"] = "1"
+            env["ALMA_DEV_SCREEN_WINDOWS"] = "desktop"
+        }
         app.launchEnvironment = env
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.fitPhone", "YES",
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
@@ -171,6 +175,57 @@ final class ScreenRailUITests: XCTestCase {
         XCTAssertFalse(app.otherElements["screen.rail"].firstMatch.exists, "a rail with no side column")
         XCTAssertTrue(ScreenFill.handle(app).exists || ScreenFill.isFull(app), "not the full page")
         save("none")
+        app.terminate()
+    }
+
+    /// Over a bright light-mode Mac desktop, the Session popover must keep a
+    /// dark backing rather than washing out to mid-grey Liquid Glass (#8B8C8C)
+    /// where secondary text (#8B8B94) becomes unreadable.
+    func testSessionPopoverStaysDarkOverLightDesktop() {
+        let app = launch(side: 76, lightBg: true)
+        let more = app.buttons["screen.more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "no More")
+        more.tap()
+        let done = app.buttons["screen.session.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "no session sheet")
+        sleep(1)
+        save("session-light")
+
+        let shot = XCUIScreen.main.screenshot().image
+        let session = app.descendants(matching: .any)["screen.session"].firstMatch.frame
+        XCTAssertFalse(session.isEmpty, "empty session popover frame")
+        if let cg = shot.cgImage {
+            let sx = CGFloat(cg.width) / shot.size.width
+            let sy = CGFloat(cg.height) / shot.size.height
+            let luma: (CGRect) -> Double = { rect in
+                let px = CGRect(x: rect.minX * sx, y: rect.minY * sy, width: max(1, rect.width * sx), height: max(1, rect.height * sy))
+                    .integral.intersection(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+                guard let crop = cg.cropping(to: px), let data = crop.dataProvider?.data,
+                      let ptr = CFDataGetBytePtr(data) else { return -1 }
+                let bpp = max(4, crop.bitsPerPixel / 8)
+                let bpr = crop.bytesPerRow
+                var sum = 0.0, count = 0
+                for y in stride(from: 0, to: crop.height, by: 2) {
+                    for x in stride(from: 0, to: crop.width, by: 2) {
+                        let o = y * bpr + x * bpp
+                        let r = Double(ptr[o]) / 255.0
+                        let g = Double(ptr[o + 1]) / 255.0
+                        let b = Double(ptr[o + 2]) / 255.0
+                        sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+                        count += 1
+                    }
+                }
+                return count > 0 ? sum / Double(count) : -1
+            }
+            let bgLuma = luma(CGRect(x: 16, y: max(12, session.minY * 0.45), width: 48, height: 32))
+            let popLuma = luma(CGRect(x: session.midX - 60, y: session.midY - 60, width: 120, height: 120))
+            XCTAssertGreaterThan(bgLuma, 0.75, "expected bright stand-in desktop behind popover, got \(bgLuma)")
+            XCTAssertLessThan(popLuma, 0.30, "session popover washed out over light desktop: luma=\(popLuma)")
+        }
+
+        app.buttons["screen.session.settings"].firstMatch.tap()
+        sleep(1)
+        save("session-settings-light")
         app.terminate()
     }
 }

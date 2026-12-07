@@ -68,6 +68,8 @@ import me.yetone.alma.support.L10n
 // Settings unfolds what is seldom changed.
 
 private val Out = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+private val SecondaryInk: Color @Composable get() = Theme.P.fg2.value
+private val TertiaryInk: Color @Composable get() = Theme.Text.secondary
 
 @Composable
 fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: () -> Unit, onDisconnect: () -> Unit) {
@@ -115,7 +117,7 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TouchPicture(mouse, Modifier.size(64.dp, 44.dp))
                     T(if (mouse) "Move the pointer like a trackpad; tap to click where it is." else "Your finger clicks where it lands.",
-                        IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f))
+                        IosFont.footnote, SecondaryInk, Modifier.weight(1f))
                 }
                 T("Gestures & Shortcuts", IosFont.footnote.medium, Theme.accent,
                     Modifier.clickable(remember { MutableInteractionSource() }, null) {
@@ -142,7 +144,7 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
                     Haptics.selection()
                     ScreenGameMode.choose(it)
                 }, Modifier.testTag("screen.session.games"))
-                if (mode != ScreenGameMode.Off) T(mode.hint, IosFont.footnote, Theme.Text.secondary)
+                if (mode != ScreenGameMode.Off) T(mode.hint, IosFont.footnote, SecondaryInk)
             }
         }
     }
@@ -160,7 +162,7 @@ private fun Computer(live: ScreenLiveModel, onControl: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                 Sym("desktopcomputer", IosFont.title3, Theme.Text.primary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -169,24 +171,24 @@ private fun Computer(live: ScreenLiveModel, onControl: () -> Unit) {
                 val route = link?.route
                 if (link != null && route != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("screen.session.route")) {
-                        Sym(route.symbol, IosFont.caption2, Theme.Text.secondary)
-                        T(route.title, IosFont.footnote, Theme.Text.secondary)
+                        Sym(route.symbol, IosFont.caption2, SecondaryInk)
+                        T(route.title, IosFont.footnote, SecondaryInk)
                         if (link.rttMs > 0) T("${link.rttMs} ms", IosFont.footnote,
-                            if (link.rttMs < 40) Sys.green else if (link.rttMs < 120) Theme.Text.secondary else Sys.orange)
+                            if (link.rttMs < 40) Sys.green else if (link.rttMs < 120) SecondaryInk else Sys.orange)
                     }
                 } else {
-                    T(if (live.connected) "Connected" else "Connecting…", IosFont.footnote, Theme.Text.secondary)
+                    T(if (live.connected) "Connected" else "Connecting…", IosFont.footnote, SecondaryInk)
                 }
             }
-            if (enabled) Sym("chevron.right", IosFont.footnote.semibold, Theme.Text.tertiary)
+            if (enabled) Sym("chevron.right", IosFont.footnote.semibold, TertiaryInk)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Sys.green else Theme.Text.tertiary))
-            T(if (live.bound) "Showing the computer's screen" else "Not connected", IosFont.footnote, Theme.Text.secondary)
+            Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Sys.green else TertiaryInk))
+            T(if (live.bound) "Showing the computer's screen" else "Not connected", IosFont.footnote, SecondaryInk)
             if (live.linkEncrypted) {
-                T("·", IosFont.footnote, Theme.Text.secondary)
-                Sym("lock.fill", IosFont.caption2, Theme.Text.secondary)
-                T("Encrypted", IosFont.footnote, Theme.Text.secondary)
+                T("·", IosFont.footnote, SecondaryInk)
+                Sym("lock.fill", IosFont.caption2, SecondaryInk)
+                T("Encrypted", IosFont.footnote, SecondaryInk)
             }
         }
     }
@@ -205,10 +207,10 @@ private fun androidx.compose.foundation.layout.RowScope.Round(
     ) {
         Box(
             Modifier.size(48.dp).clip(CircleShape)
-                .background(if (tint) Sys.red.copy(alpha = 0.85f) else Color.White.copy(alpha = if (on) 0.22f else 0.12f)),
+                .background(if (tint) Sys.red.copy(alpha = 0.88f) else Color.White.copy(alpha = if (on) 0.24f else 0.15f)),
             contentAlignment = Alignment.Center,
         ) { Sym(symbol, IosFont.body.semibold, if (tint) Color.White else Theme.Text.primary) }
-        T(title, IosFont.caption, Theme.Text.secondary)
+        T(title, IosFont.caption, SecondaryInk)
     }
 }
 
@@ -220,7 +222,7 @@ private fun SessionSettings(live: ScreenLiveModel) {
         // Why the picture went back to the Mac's own display, where the
         // switch is (it was only in Settings, Discord: deepdream).
         val fitError = ScreenFitPhone.error
-        if (ScreenFitPhone.on && fitError != null) T(fitError, IosFont.footnote, Theme.Text.secondary, Modifier.padding(bottom = 4.dp))
+        if (ScreenFitPhone.on && fitError != null) T(fitError, IosFont.footnote, SecondaryInk, Modifier.padding(bottom = 4.dp))
         if (live.hasPicture) {
             T("Quality", IosFont.subheadline.semibold, Theme.Text.primary, Modifier.padding(top = 8.dp, bottom = 4.dp))
             ScreenQuality.entries.forEach { q ->
@@ -231,7 +233,7 @@ private fun SessionSettings(live: ScreenLiveModel) {
                 ) {
                     T(q.title, IosFont.subheadline, Theme.Text.primary)
                     Spacer(Modifier.width(8.dp))
-                    T(q.detail, IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f))
+                    T(q.detail, IosFont.footnote, SecondaryInk, Modifier.weight(1f))
                     if (q == live.quality) Sym("checkmark", IosFont.footnote.semibold, Theme.accent)
                 }
             }
@@ -260,8 +262,8 @@ private fun DisplaySize(live: ScreenLiveModel) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     SizePicture(s, Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(8.dp))
-                        .border(if (on) 2.dp else 1.dp, if (on) Theme.accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp)))
-                    T(sizeTitle(s), IosFont.caption, if (on) Theme.Text.primary else Theme.Text.secondary)
+                        .border(if (on) 2.dp else 1.dp, if (on) Theme.accent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp)))
+                    T(sizeTitle(s), IosFont.caption, if (on) Theme.Text.primary else SecondaryInk)
                 }
             }
         }
@@ -278,8 +280,8 @@ private fun sizeTitle(s: ScreenFitSize) = when (s) {
  *  smaller ones for More Space. */
 @Composable
 private fun SizePicture(s: ScreenFitSize, modifier: Modifier) {
-    val ink = Theme.Text.secondary
-    Canvas(modifier.background(Color.White.copy(alpha = 0.06f))) {
+    val ink = SecondaryInk
+    Canvas(modifier.background(Color.White.copy(alpha = 0.10f))) {
         val k = 1f / s.factor
         val bar = 6.dp.toPx() * k
         drawRect(ink.copy(alpha = 0.35f), size = Size(size.width, bar))
@@ -298,7 +300,7 @@ private fun SizePicture(s: ScreenFitSize, modifier: Modifier) {
 /** A finger on a screen (Direct) or on a pad moving a pointer (Trackpad). */
 @Composable
 private fun TouchPicture(trackpad: Boolean, modifier: Modifier) {
-    val ink = Theme.Text.secondary
+    val ink = SecondaryInk
     Canvas(modifier) {
         val r = CornerRadius(6.dp.toPx())
         drawRoundRect(ink.copy(alpha = 0.5f), style = Stroke(1.dp.toPx()), cornerRadius = r)
@@ -327,7 +329,7 @@ private fun Section(title: String, trailing: String? = null, content: @Composabl
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f))
-            if (trailing != null) T(trailing, IosFont.footnote, Theme.Text.secondary)
+            if (trailing != null) T(trailing, IosFont.footnote, SecondaryInk)
         }
         content()
     }

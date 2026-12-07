@@ -1209,12 +1209,14 @@ final class ScreenLiveModel: Identifiable {
     /// A drawn stand-in desktop for headless runs with no Mac picture.
     private func seedFakeFrame() {
         let size = CGSize(width: 1920, height: 1080)
+        let light = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_LIGHT_BG"] == "1"
         let image = UIGraphicsImageRenderer(size: CGSize(width: 960, height: 540)).image { ctx in
-            UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1).setFill()
+            (light ? UIColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1)
+                   : UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1)).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 960, height: 540))
-            UIColor(white: 1, alpha: 0.9).setFill()
+            UIColor(white: light ? 0.99 : 1, alpha: 0.95).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 960, height: 24))
-            UIColor(white: 1, alpha: 0.12).setFill()
+            UIColor(white: light ? 0.0 : 1.0, alpha: light ? 0.04 : 0.12).setFill()
             ctx.fill(CGRect(x: 120, y: 80, width: 560, height: 380))
             ctx.fill(CGRect(x: 700, y: 140, width: 220, height: 300))
         }
@@ -1433,19 +1435,23 @@ final class ScreenLiveModel: Identifiable {
     /// A stand-in desktop `size` points: a menu bar across the top, two
     /// windows, and an orange edge round the whole.
     private static func debugDesktop(_ size: CGSize) -> UIImage {
-        UIGraphicsImageRenderer(size: size).image { ctx in
+        let light = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_LIGHT_BG"] == "1"
+        return UIGraphicsImageRenderer(size: size).image { ctx in
             let w = size.width, h = size.height
-            UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1).setFill()
+            (light ? UIColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1)
+                   : UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1)).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-            UIColor(white: 1, alpha: 0.9).setFill()
+            UIColor(white: light ? 0.99 : 1, alpha: 0.95).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: 24))
-            UIColor(white: 1, alpha: 0.12).setFill()
+            UIColor(white: light ? 0.0 : 1.0, alpha: light ? 0.04 : 0.12).setFill()
             ctx.fill(CGRect(x: w * 0.08, y: h * 0.2, width: w * 0.55, height: h * 0.6))
             ctx.fill(CGRect(x: w * 0.68, y: h * 0.3, width: w * 0.26, height: h * 0.5))
-            UIColor.orange.setStroke()
-            let edge = UIBezierPath(rect: CGRect(x: 2, y: 2, width: w - 4, height: h - 4))
-            edge.lineWidth = 4
-            edge.stroke()
+            if !light {
+                UIColor.orange.setStroke()
+                let edge = UIBezierPath(rect: CGRect(x: 2, y: 2, width: w - 4, height: h - 4))
+                edge.lineWidth = 4
+                edge.stroke()
+            }
         }
     }
 
