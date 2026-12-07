@@ -5,7 +5,7 @@ import type { LanguageModel } from 'ai';
  * The server populates this before starting a stream, and the agent executor can use it.
  */
 
-type ModelContext = {
+export type ModelContext = {
     /** Unset while resolveModel has not run (go-bridge(turnaimodel): Go built the turn's model). */
     model?: LanguageModel;
     /** Builds the turn's model once, for a context registered without it. */
@@ -39,6 +39,19 @@ export function clearCurrentModelContext(threadId?: string): void {
         threadModelContexts.delete(threadId);
     }
     if (currentModelContext?.threadId === threadId || !threadId) {
+        currentModelContext = null;
+    }
+}
+
+/**
+ * Clears this context only while it is still the one set (G31: a Go-entered
+ * turn's tool shell lets go of its own, never a later turn's).
+ */
+export function releaseModelContext(context: ModelContext): void {
+    if (context.threadId && threadModelContexts.get(context.threadId) === context) {
+        threadModelContexts.delete(context.threadId);
+    }
+    if (currentModelContext === context) {
         currentModelContext = null;
     }
 }

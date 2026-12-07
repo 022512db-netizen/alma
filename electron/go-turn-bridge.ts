@@ -356,6 +356,18 @@ export interface GoTurnHost {
      */
     closeToolContext?(threadId: string): boolean;
     /**
+     * G31: a tool shell's contexts, opened at its first tool: openToolContext's
+     * (subagent events, bash streaming) and the model a Task subagent runs on,
+     * which a bridged turn's prepare registers. The answer lets go of them,
+     * leaving any a later turn of the thread has set.
+     */
+    openShellContext?(
+        turn: TurnContext,
+        attempt: TurnAttempt,
+        prepared: PreparedTurnRequest,
+        hooks: { onApprovalDecision: (toolCallId: string, decision: Record<string, unknown>) => void; onActivity?: () => void }
+    ): () => void;
+    /**
      * Lifecycle endgame F2: the bridge socket handles Go's gen abort / settle
      * frames (genFrame), so a Go turn's stop or supersede needs no
      * /turn/tool-context/close call (begin's `genFrames`).
@@ -525,6 +537,8 @@ interface ToolShell {
     aborted: boolean;
     approvalDecisions: Map<string, Record<string, unknown>>;
     timer: ReturnType<typeof setTimeout> | null;
+    /** G31: lets go of the tool contexts the first tool opened (host.openShellContext). */
+    release: (() => void) | null;
 }
 
 /** What /turn/tool runs a tool against: a bridged turn or a shell. */
@@ -1613,7 +1627,22 @@ export class GoTurnBridge {
         if (shell.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
         const touch = () => this.touchShell(shell);
         touch();
-        return this.execTool(shell, call, touch, () => {});
+        return this.execTool(shell, call, touch, () => this.openShellContext(shell));
+    }
+
+    /**
+     * G31: the shell's tool contexts, as a bridged turn's at its first tool:
+     * a Task subagent needs the model and the subagent events (a Node-less
+     * turn's Task runs whole here), a Bash call its streaming.
+     */
+    private openShellContext(shell: ToolShell): void {
+        if (shell.release || shell.aborted || !this.host.openShellContext) return;
+        shell.release = this.host.openShellContext(shell.turn, shell.attempt, shell.prepared, {
+            // As JSON keeps it (bt.contextHooks).
+            onApprovalDecision: (toolCallId, decision) => shell.approvalDecisions.set(toolCallId, JSON.parse(JSON.stringify(decision))),
+            onActivity: () => this.touchShell(shell),
+        });
+        console.log(`[GoTurn] turn ${shell.id}: tool shell contexts opened`);
     }
 
     /**
@@ -1648,6 +1677,7 @@ export class GoTurnBridge {
             aborted: false,
             approvalDecisions: new Map(),
             timer: null,
+            release: null,
         };
         const names = Object.keys(built.prepared.selectedTools ?? {});
         if (req.tools) {
@@ -1682,6 +1712,8 @@ export class GoTurnBridge {
             shell.aborted = true;
             shell.controller.abort();
         }
+        shell.release?.();
+        shell.release = null;
         console.log(`[GoTurn] turn ${id}: tool shell dropped (${why})`);
         return true;
     }

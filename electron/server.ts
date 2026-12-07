@@ -257,11 +257,12 @@ import { evaluateProjectAffinity, initProjectSuggestionClerk } from './threadBri
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
-import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
-import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
+import { setCurrentModelContext, clearCurrentModelContext, releaseModelContext, type ModelContext } from './tools/modelRegistry';
+import { setSubagentContextForThread, clearSubagentContextForThread, getSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
 import {
     setBashStreamingContextForThread,
     clearBashStreamingContextForThread,
+    getBashStreamingContextForThread,
     setSubagentBashStreamingContext,
     getBashStreamingInfo,
     type BashStreamingContext,
@@ -14882,6 +14883,30 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         return { turn, attempt, prepared };
     }
 
+    /**
+     * G31: a tool shell's model context, the model built only when a Task
+     * subagent asks for it (resolveCurrentModel), as prepareTurnRequest's for
+     * a Go-driven turn. None for an ACP provider (prepare sets none either).
+     */
+    private toolShellModelContext(turn: TurnContext, prepared: PreparedTurnRequest): ModelContext | null {
+        const { providerId, modelId } = prepared;
+        if (!providerId || !modelId) return null;
+        const isPlugin = providerRegistry.isPluginProvider(providerId);
+        const provider = isPlugin ? null : (databaseService.getProviderByIdFromDatabaseOnly(providerId) ?? null);
+        if (!isPlugin && (!provider || !provider.enabled || provider.type === 'acp')) return null;
+        let pending: Promise<LanguageModel> | undefined;
+        const build = async (): Promise<LanguageModel> => {
+            if (!provider) {
+                // usage:false — the turn's own model, accounted per message.
+                const pluginModel = await getAIModelByProviderId(providerId, modelId, { usage: false });
+                if (!pluginModel) throw new Error('Plugin provider not found or not authenticated');
+                return pluginModel;
+            }
+            return this.getAIModel(provider, modelId, { withTools: true, threadId: turn.threadId, workspacePath: turn.workspacePath || undefined });
+        };
+        return { resolveModel: () => (pending ??= build()), providerId, modelId, threadId: turn.threadId };
+    }
+
     /** G7 step 4: the turn's catalog (resolveTurnCatalog), less ToolSearch when the tools were picked by hand. */
     private async turnToolCatalog(
         threadId: string,
@@ -18625,6 +18650,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return { uiMessageId, messageStorageId: attempt.messageStorageId, ...(traceByGo ? { traceByGo } : {}) };
             },
             openToolContext: (turn, attempt, hooks) => openToolContext(turn, attempt, hooks),
+            // G31: a Go-entered turn's shell opens them too, with the model a
+            // Task subagent runs on (prepare registers it for a bridged turn).
+            openShellContext: (turn, attempt, prepared, hooks) => {
+                const { threadId } = turn;
+                openToolContext(turn, attempt, hooks);
+                const subagent = getSubagentContextForThread(threadId);
+                const bash = getBashStreamingContextForThread(threadId);
+                const model = this.toolShellModelContext(turn, prepared);
+                if (model) setCurrentModelContext(model);
+                return () => {
+                    if (subagent && getSubagentContextForThread(threadId) === subagent) clearSubagentContextForThread(threadId);
+                    if (bash && getBashStreamingContextForThread(threadId) === bash) clearBashStreamingContextForThread(threadId);
+                    if (model) releaseModelContext(model);
+                };
+            },
             closeToolContext: threadId => this.closeGenerationContext(threadId),
             genFrames: true,
             // Lifecycle endgame F3: Go deletes a Go turn's generation at its end.

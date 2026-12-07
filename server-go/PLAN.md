@@ -21649,3 +21649,29 @@ PATH; the Node-only list; astral, invalid UTF-8, kill switch),
 
 Still Node's: a background agent's (Task) completion, channel sources,
 the macOS focused-window probe, heartbeat.
+
+## G31: a Node-less turn's Task and run_script ("unknown turn")
+
+A turn Go runs without Node (`p.NodeLess`, the idle drive) answered a
+Task or run_script call with a 404 "unknown turn": native.go sent them to
+/turn/task, /turn/task-run and /turn/ptc, which work on Node's side of a
+bridged turn, and a Node-less turn has none. Since Go turns became the
+default (G24), a sub-agent or a PTC script failed in every such turn.
+
+- **Go** (`turns/native.go`): in a Node-less turn both are not Go's
+  (`execNative` answers not-native), so the call runs whole on Node's tool
+  shell (/turn/tool with the shell keys), which wakes Node.
+- **Node** (`go-turn-bridge.ts` openShellContext, `server.ts`
+  toolShellModelContext): the shell opens at its first tool what a bridged
+  turn's contexts hold: openToolContext's subagent events and bash
+  streaming, and a model context whose model is built only when a Task
+  subagent asks (resolveCurrentModel; none for ACP, as prepare). Without
+  it the subagent ended "No model available. Agent execution requires an
+  active model context." The shell's drop lets go of them only while they
+  are still its own (`releaseModelContext`, identity checks).
+
+Test: `TestCtG31IdleTask` (fresh lazy server: a Task with a mocked
+subprompt reaches output-available with the sub-agent's answer, no
+"unknown turn" in the log).
+
+Next: the Task itself in Go for a Node-less turn (no wake).
