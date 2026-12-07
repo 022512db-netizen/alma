@@ -21537,3 +21537,40 @@ threadSendContext, pickAutoModel and its reads, leadThread, run-status's
 sending, entry (thread-send metadata and ephemeral context).
 
 Alongside slice 5: `loadIdleTasks` leaves a `resumed` task to Node too, because Node's startup cleanup settles it as well (de2cfbc6d). That makes idle run-status count no background tasks. Still Node's job, and a later slice: the startup cleanup itself (tasks.json zombies, `syncTaskResultToCrew`, de2cfbc6d's `settleCutOffCrewRuns`). Until Node first starts, a tasks.json still holding a running, created or resumed record makes idle run-status and agents reads wake Node.
+
+## G28b: a background shell's completion and resume without Node (0.4.1802, 0.4.1804)
+
+A Node-less turn's run_in_background Bash runs in Go (G28a); its notices
+("shell-start", "shell-end", "done", "consumed") went to Node through the
+turn's bridge and woke it. While Node is idle they stop in Go now
+(server/g28_bgresume.go, turns.Runner.BgShells; kill switch
+ALMA_NODE_BG_RESUME=1):
+
+- Node's resume state machine, as it is: the 1500 ms debounce, dedupe by
+  id in insertion order, deferral every 2 s while the thread is busy (at
+  most 900), at most 6 resumes a minute, the 5-minute consumed TTL, a
+  fully-read killed failure suppressed;
+- run-status: pendingResumes and the "resume-pending" reason (after
+  "queued");
+- step 2 (kill switch ALMA_NODE_BG_RESUME_TURN=1): the flush starts the
+  background-resume turn itself — flushBgResume's automated message, the
+  model from automatedTurnModel ("BGResume"), source and metadata
+  background-resume, through StartTurn, which the idle driver runs
+  Node-less (background-resume is an idle source; settings inherited; no
+  harness notice). A model pick Go cannot make hands the completions to
+  Node; a busy thread requeues them;
+- a user's send while completions are pending folds them in as its
+  ephemeral context (drainBgCompletionsForUserTurn's notice), taken once
+  the turn is Go's; a plain send landing on a Node-less background-resume
+  turn stops it first and runs as a fresh turn (localsteer.go);
+- when Node wakes for anything else, Go hands it the running shells
+  ("shell-start") and the pending completions ("done") once it is up.
+
+Contract: TestCtG28bIdleBgShell (lazy fresh: a background shell runs, the
+completion waits as resume-pending, the resume turn answers, Node never
+starts; with ALMA_NODE_BG_RESUME_TURN=1 Node's flush resumes). Unit:
+g28_bgresume_test.go (debounce, dedupe, consumed, suppression, busy,
+rate limit, Node up, texts, drain, requeue), entry (background-resume).
+
+Still Node's: BashOutput's filter and pr, a background agent's (Task)
+completion, the tasks.json startup cleanup (next).
