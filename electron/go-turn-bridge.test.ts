@@ -35,7 +35,7 @@ function makeTurn(threadId = 't1'): TurnContext {
         opts: { source: 'test' },
         perf: { genStart: Date.now(), phaseMark: 0 },
         perfPhase: () => {},
-        refreshMessagesForRetry: () => ({ added: 0, rebased: false }),
+        refreshMessagesForRetry: () => ({ added: 0, rebased: false, progressed: false }),
         thinkingBindingRejectionError: () => null,
         savedUserMessageId: 'u1',
         messages: [],
@@ -2490,7 +2490,7 @@ describe('GoTurnBridge: lifecycle slice D4 (Go ends a failed turn)', () => {
 });
 
 describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
-    function retryHarness(opts: { thrown: Error; holds?: () => boolean; afterBackoff?: () => boolean; added?: number }) {
+    function retryHarness(opts: { thrown: Error; holds?: () => boolean; afterBackoff?: () => boolean; added?: number; progressed?: boolean }) {
         const steps: any[] = [];
         const retry: GoRetryHost = {
             classify: e => {
@@ -2518,7 +2518,11 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
             },
             retry,
         });
-        (h.turn as { refreshMessagesForRetry: TurnContext['refreshMessagesForRetry'] }).refreshMessagesForRetry = () => ({ added: opts.added ?? 0, rebased: false });
+        (h.turn as { refreshMessagesForRetry: TurnContext['refreshMessagesForRetry'] }).refreshMessagesForRetry = () => ({
+            added: opts.added ?? 0,
+            rebased: false,
+            progressed: opts.progressed ?? false,
+        });
         const runs: any[] = [];
         const begin = async () =>
             (await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined, { runTurn: (body, acked) => runs.push([body, acked]) })).body as any;
@@ -2551,7 +2555,7 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
     });
 
     it('a retryable error: reset, then the attempt resumes (progressed) — or gives up', async () => {
-        const { h, steps, runs, begin } = retryHarness({ thrown: new Error('503 overloaded'), added: 2 });
+        const { h, steps, runs, begin } = retryHarness({ thrown: new Error('503 overloaded'), added: 2, progressed: true });
         const a = await begin();
         const fin = (await h.bridge.finish({ turnId: a.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
         expect(fin).toMatchObject({ ok: true, retry: 'retryable', retryAfterMs: 0, errorType: 'retryable error (503 overloaded)' });
@@ -2569,6 +2573,16 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
         expect((await h.bridge.retry({ retryId: fin2.retryId, op: 'giveup', retryState: { empty: 0, attempt: 6, failures: 6 } })).body).toEqual({ ok: true });
         expect(steps.at(-1)).toEqual(['giveUp', '503 overloaded', 'retryable', 6]);
         expect(h.calls.settleTurnEnd).toHaveLength(1);
+    });
+
+    it('a retryable error whose attempt only saved a half-written reply is no progress (Discord: Jerry)', async () => {
+        const { h, runs, begin } = retryHarness({ thrown: new Error('503 overloaded'), added: 1, progressed: false });
+        const a = await begin();
+        const fin = (await h.bridge.finish({ turnId: a.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
+        await h.bridge.retry({ retryId: fin.retryId, op: 'reset' });
+        const st = { empty: 0, attempt: 3, failures: 3 };
+        await h.bridge.retry({ retryId: fin.retryId, op: 'attempt', retryState: st });
+        expect(runs[0][0].retry).toEqual(st);
     });
 
     it('lifecycle endgame F1: a reset hands the new controller the generation Go reserved (a non-Go id is dropped)', async () => {

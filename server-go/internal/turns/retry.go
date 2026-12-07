@@ -100,7 +100,7 @@ type genReserver interface {
 // G7 (c) part 2: gerr is the failed attempt's error when Go agreed with
 // Node's branch for it; the giveup step carries Go's generation_error.
 //
-// wrote: the failed attempt's row was written with parts (the next
+// wrote: the failed attempt's row carried a finished tool step (the next
 // attempt's progressed, as RetryAttempt is told it).
 func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnRetryState, fr *nodebridge.TurnFinishResponse, push bool, gerr *nodebridge.TurnError, wrote bool) {
 	threadID := p.ThreadID
@@ -176,8 +176,8 @@ func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnR
 	if p.GoEntered != nil {
 		r.retryFacts.Store(threadID, p.GoEntered)
 		if r.RetryAttempt != nil {
-			// retryAttempt's progressed: a retryable failure whose row
-			// Node folds in (an empty stream's bubble is discarded).
+			// retryAttempt's progressed: a retryable failure whose folded-in
+			// row finished a tool step (an empty stream's bubble is discarded).
 			next := st
 			next.Progressed = fr.Retry == nodebridge.RetryRetryable && wrote
 			r.RetryAttempt(threadID, next)

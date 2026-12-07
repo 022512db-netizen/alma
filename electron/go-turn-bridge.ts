@@ -2846,11 +2846,10 @@ export class GoTurnBridge {
             // Resume from the partial turn instead of replaying the prompt.
             const resumed = turn.refreshMessagesForRetry({ onlyIfCompacted: false });
             if (resumed.rebased) console.log(`[RETRY] Rebased the retry prompt on the compaction the interrupted attempt persisted`);
-            if (resumed.added > 0) {
-                console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
-                // The provider answered before it failed: a new streak (Go's budget).
-                progressed = true;
-            }
+            if (resumed.added > 0) console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
+            // The attempt finished a tool step before it failed: a new streak
+            // (Go's budget). A half-written reply alone keeps counting.
+            progressed = resumed.progressed;
         } else {
             // The shell has no check here; a stop during the wait ends the next
             // attempt at its head. Go's next attempt never starts on one.

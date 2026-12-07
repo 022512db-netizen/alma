@@ -420,6 +420,7 @@ import {
     turnMayMarkGenerating,
 } from './retryResume';
 import { createReasoningLoopGuard } from './reasoningLoop';
+import { createRepeatedToolCallGuard } from './repeatedToolCall';
 import { OVERFLOW_DIR, OVERFLOW_ENABLED, spillOverflow } from './tools/overflowStore'; // go-bridge(turns) B7: OVERFLOW_ENABLED
 import { cleanToolResult, getToolResultSafetyMode } from './tools/toolResultCleaner'; // go-bridge(turns) B7
 import {
@@ -26336,14 +26337,14 @@ ${memoryList}`;
         // whole history with the new summary appended after it. When the database
         // shows a compaction since the last read, rebase on the fresh view instead
         // (retryPromptAfterFailedAttempt keeps the in-memory user-message edits).
-        const refreshMessagesForRetry = (opts2: { onlyIfCompacted: boolean }): { added: number; rebased: boolean } => {
+        const refreshMessagesForRetry = (opts2: { onlyIfCompacted: boolean }): { added: number; rebased: boolean; progressed: boolean } => {
             const freshRows = sliceBeforeRetriedMessage(databaseService.getThreadWithMessages(threadId)?.messages ?? [], opts?.retryOfMessageId);
             const result = retryPromptAfterFailedAttempt(turn.messages, freshRows, buildEffectiveMessages(freshRows));
-            if (opts2.onlyIfCompacted && !result.rebased) return { added: 0, rebased: false };
+            if (opts2.onlyIfCompacted && !result.rebased) return { added: 0, rebased: false, progressed: false };
             turn.messages = result.messages;
             // G7c: Go's build of the messages (turnprep) reads the database, not this fold.
             if (result.added || result.rebased) turn.goPrepareEdited = 'retry fold';
-            return { added: result.added, rebased: result.rebased };
+            return { added: result.added, rebased: result.rebased, progressed: result.progressed };
         };
 
         // Strip legacy embedded context from older messages (for threads created before ephemeral context fix).
@@ -30223,6 +30224,8 @@ ${memoryList}`;
         // output was truncated at the max-token limit. In those cases we feed the
         // conversation back and keep going, bounded to avoid a true runaway.
         let autoContinueCount = 0;
+        // The same tool call finishing over and over (repeatedToolCall.ts), counted across auto-continue.
+        const repeatedToolCallGuard = createRepeatedToolCallGuard();
         let announcedContinues = 0;
         // Cut-off tool calls in a row (cutOffStreak.ts): the same cut, retried, stops.
         const cutOffStreak = new CutOffStreak();
@@ -31000,6 +31003,13 @@ ${memoryList}`;
                     streamAbortReasonRef.current = 'reasoning_loop';
                     turn.abortController.abort();
                     throw reasoningLoop;
+                }
+                const repeatedCall = repeatedToolCallGuard.check(uiMessage.parts as unknown[]);
+                if (repeatedCall) {
+                    console.warn(`[Stream] thread ${threadId}: the same tool call finished again and again with the same result; stopping the stream`);
+                    streamAbortReasonRef.current = 'repeated_tool_call';
+                    turn.abortController.abort();
+                    throw repeatedCall;
                 }
 
                 // === FAST PATH: Broadcast delta to frontend FIRST ===
@@ -32141,9 +32151,10 @@ ${memoryList}`;
                         }
                         if (resumed.added > 0) {
                             console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
-                            // The provider answered before it failed: a new streak.
-                            retryBudget.progressed();
                         }
+                        // The attempt finished a tool step before it failed: a new
+                        // streak. A half-written reply alone keeps counting.
+                        if (resumed.progressed) retryBudget.progressed();
                         continue;
                     }
 

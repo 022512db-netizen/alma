@@ -111,9 +111,9 @@ func TestLocalRetryRetryable(t *testing.T) {
 		t.Fatal(out)
 	}
 
-	// Rows written with parts: the next attempt is a new streak.
+	// A row with a finished tool step: the next attempt is a new streak.
 	rig2 := localRetryTurn(t)
-	rig2.tr.wroteParts.Store(true)
+	rig2.tr.wroteStep.Store(true)
 	rig2.tr.retryState = nodebridge.TurnRetryState{Attempt: 2, Failures: 3}
 	rig2.finish(&nodebridge.TurnError{Name: "Error", Message: "boom", StatusCode: 503, ResponseHeaders: map[string]string{"retry-after": "7"}})
 	if p := rig2.tr.localRetry; p == nil || !p.next.Progressed || p.next.Attempt != 3 || p.next.Failures != 4 || p.wait != 7*time.Second {

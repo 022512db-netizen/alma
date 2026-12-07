@@ -147,9 +147,9 @@ func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebrid
 		}
 		log.Printf("[RETRY] Waiting %sms before retry...%s", jsMs(delay), suffix)
 		next := st
-		// The provider answered before it failed (the row kept parts the
-		// next attempt resumes from): a new streak.
-		next.Progressed = t.wroteParts.Load()
+		// The attempt finished a tool step before it failed (the row the
+		// next attempt resumes from moved the task on): a new streak.
+		next.Progressed = t.wroteStep.Load()
 		t.localRetry = &localRetryPlan{next: next, wait: time.Duration(delay * float64(time.Millisecond)), err: e}
 		return true
 	}

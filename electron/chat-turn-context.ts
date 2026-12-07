@@ -171,7 +171,7 @@ export interface TurnContext {
     /** Logs a `[PERF]` line for the phase since the previous mark. */
     readonly perfPhase: (label: string) => void;
     /** Re-reads the thread before a retry (resume / compaction rebase); rewrites `messages`. */
-    readonly refreshMessagesForRetry: (opts: { onlyIfCompacted: boolean }) => { added: number; rebased: boolean };
+    readonly refreshMessagesForRetry: (opts: { onlyIfCompacted: boolean }) => { added: number; rebased: boolean; progressed: boolean };
     /** Classifies a stale-thinking-block rejection (bounded to two retries per call). */
     readonly thinkingBindingRejectionError: (error: unknown) => Error | null;
     savedUserMessageId: string | undefined;

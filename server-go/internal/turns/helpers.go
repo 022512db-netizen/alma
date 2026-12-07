@@ -494,3 +494,14 @@ func firstRowWaits(parts []ai.UIMessagePart) bool {
 	last := &parts[len(parts)-1]
 	return (last.Type == "text" || last.Type == "reasoning") && last.Text == "" && last.State == "streaming"
 }
+
+// hasFinishedStep: parts hold a tool call that ran to its output (the
+// retry budget's proof that an attempt moved the task on).
+func hasFinishedStep(parts []ai.UIMessagePart) bool {
+	for _, p := range parts {
+		if isToolType(p.Type) && (p.State == ai.ToolStateOutputAvailable || p.State == ai.ToolStateOutputError) {
+			return true
+		}
+	}
+	return false
+}

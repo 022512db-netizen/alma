@@ -702,7 +702,7 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 			// Lifecycle slice D1: the retry the finish handed Go, after the
 			// turn ended (its registry entry is Node's for the backoff).
 			if t.retryNext != nil {
-				r.runRetry(&p, t.retryState, t.retryNext, r.retryPush(&p), t.giveUpErr, t.wroteParts.Load())
+				r.runRetry(&p, t.retryState, t.retryNext, r.retryPush(&p), t.giveUpErr, t.wroteStep.Load())
 			}
 		}()
 		t.run()
@@ -868,10 +868,16 @@ type turn struct {
 	// (task_run.go). nil (a subagent's own turn, tests): no wait.
 	firstRow     chan struct{}
 	firstRowOnce sync.Once
-	// wroteParts: a row write carried parts. A retryable failure's row
-	// stays, so Node's retry folds it in (retryPromptAfterFailedAttempt's
-	// added) and the next attempt's counts are progressed.
-	wroteParts atomic.Bool
+	// wroteStep: a row write carried a finished tool step (a tool part with
+	// its output). A retryable failure's row stays and the retry folds it
+	// in; only a finished step makes the next attempt's counts progressed. A
+	// half-written reply alone does not: a model that times out before every
+	// Write would otherwise reset the streak forever (Discord: Jerry, 41
+	// timeouts in one turn).
+	wroteStep atomic.Bool
+	// repeats: the turn's identical-tool-call guard (repeatcall.go), kept
+	// across auto-continue.
+	repeats repeatGuard
 
 	// lifecycle slice C (finwindow.go): the finalize window, open from
 	// finalizeGo until /turn/finish returned; a stop that came first claims
@@ -1604,6 +1610,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				iterCancel()
 				break
 			}
+			if loopErr = t.repeats.check(parts); loopErr != nil {
+				log.Printf("[turns] turn %s: the same tool call finished %d times in a row; stopping the stream", p.TurnID, repeatCallMax)
+				iterCancel()
+				break
+			}
 			if acpHost != nil {
 				wd.setInTool(toolPausedExcept(parts, func(id string) bool { return acpHost.Denied(p.ThreadID, id) }))
 			} else {
@@ -2234,8 +2245,8 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) {
 		return
 	}
 	t.r.fence()
-	if len(msg.Parts) > 0 {
-		t.wroteParts.Store(true)
+	if hasFinishedStep(msg.Parts) {
+		t.wroteStep.Store(true)
 	}
 	if t.streamRowGo(msg.ID, body, ended) {
 		t.lastWrite = time.Now()

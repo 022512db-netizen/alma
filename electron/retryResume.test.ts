@@ -98,6 +98,22 @@ describe('retryPromptAfterFailedAttempt', () => {
         expect(out.messages[0]).toBe(current[0]);
     });
 
+    it('counts progress only when the folded-in attempt finished a tool step (Discord: Jerry)', () => {
+        const current = [msg('u1', 'user')];
+        const halfReply = msg('a1', 'assistant', [
+            { type: 'text', text: 'Writing the report now' },
+            { type: 'tool-Write', toolCallId: 'w1', state: 'input-streaming' },
+        ] as unknown as UIMessage['parts']);
+        const half = retryPromptAfterFailedAttempt(current, [rowOf(current[0]), rowOf(halfReply)], [...current, halfReply]);
+        expect(half.added).toBe(1);
+        expect(half.progressed).toBe(false);
+        const stepped = msg('a1', 'assistant', [
+            { type: 'tool-Bash', toolCallId: 'b1', state: 'output-available', input: {}, output: {} },
+        ] as unknown as UIMessage['parts']);
+        const step = retryPromptAfterFailedAttempt(current, [rowOf(current[0]), rowOf(stepped)], [...current, stepped]);
+        expect(step.progressed).toBe(true);
+    });
+
     it('rebases on the compaction the failed attempt persisted instead of appending the summary', () => {
         const edited = msg('u2', 'user', [{ type: 'text', text: 'screen snippet + ask' }] as UIMessage['parts']);
         const current = [msg('u1', 'user'), msg('a1', 'assistant'), edited];

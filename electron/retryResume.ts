@@ -44,6 +44,23 @@ export function messagesToFoldInOnRetry(known: ReadonlySet<string>, effective: U
     });
 }
 
+/**
+ * Whether messages hold a tool call that ran to its output: the retry
+ * budget's proof that a failed attempt moved the task on. A half-written
+ * reply alone is not -- a model that timed out before every Write was folded
+ * back in each time and reset the streak, 41 timeouts in one turn (Discord:
+ * Jerry). Mirrored by server-go/internal/turns hasFinishedStep.
+ */
+export function hasFinishedToolStep(messages: readonly UIMessage[]): boolean {
+    return messages.some(message =>
+        (message.parts ?? []).some(part => {
+            const p = part as { type?: string; state?: string };
+            const isTool = p.type === 'dynamic-tool' || (typeof p.type === 'string' && p.type.startsWith('tool-'));
+            return isTool && (p.state === 'output-available' || p.state === 'output-error');
+        })
+    );
+}
+
 function hasParts(message: UIMessage): boolean {
     return Array.isArray(message.parts) && message.parts.length > 0;
 }
@@ -82,7 +99,7 @@ export function retryPromptAfterFailedAttempt(
     current: UIMessage[],
     freshRows: ReadonlyArray<{ message: UIMessage; metadata?: { isCompacted?: unknown } | null }>,
     fresh: UIMessage[]
-): { messages: UIMessage[]; added: number; rebased: boolean } {
+): { messages: UIMessage[]; added: number; rebased: boolean; progressed: boolean } {
     const currentById = new Map(current.map(message => [message.id, message]));
     const compactedIds = new Set(freshRows.filter(row => row.metadata?.isCompacted).map(row => row.message.id));
 
@@ -96,14 +113,19 @@ export function retryPromptAfterFailedAttempt(
 
     if (!compactedSinceRead) {
         const added = messagesToFoldInOnRetry(new Set(currentById.keys()), fresh);
-        return { messages: added.length > 0 ? [...current, ...added] : current, added: added.length, rebased: false };
+        return {
+            messages: added.length > 0 ? [...current, ...added] : current,
+            added: added.length,
+            rebased: false,
+            progressed: hasFinishedToolStep(added),
+        };
     }
 
-    let added = 0;
+    const newMessages: UIMessage[] = [];
     const messages = fresh.filter(hasParts).map(message => {
         const mine = currentById.get(message.id);
         if (!mine) {
-            added++;
+            newMessages.push(message);
             return message;
         }
         // Whole user rows keep their in-memory version (edits that never
@@ -112,7 +134,7 @@ export function retryPromptAfterFailedAttempt(
             return mine;
         return message;
     });
-    return { messages, added, rebased: true };
+    return { messages, added: newMessages.length, rebased: true, progressed: hasFinishedToolStep(newMessages) };
 }
 
 /**
