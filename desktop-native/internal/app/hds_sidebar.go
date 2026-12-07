@@ -1768,7 +1768,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 					ui.Text(c, i18n.T("herdr.sidebar.needsInput", "Needs input")).FontSize(hdsSubFs()).LineHeight(1.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.55))).NoWrap()
 				})
 			case string(herdr.StatusWorking):
-				hdsSpin(ui.Icon(c, hdsILoader2).Size(12, 12).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.4))).Label(i18n.T("herdr.sidebar.working", "Working…")))
+				hdsWorking(c, hdsPick(p.MutedForeground, p.Foreground.Alpha(0.4)), 12).Label(i18n.T("herdr.sidebar.working", "Working…"))
 			case string(herdr.StatusDone):
 				hdsStatusDot(c, p, herdr.StatusDone)
 			default:

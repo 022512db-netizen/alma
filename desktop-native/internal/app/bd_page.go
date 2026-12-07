@@ -82,10 +82,10 @@ func bdStatus(cd *bdCard) (string, herdr.AgentStatus, bool) {
 	return "", "", false
 }
 
-// bdStatusMark is the status's dot: a turning loader while it works.
+// bdStatusMark is the status's dot: the working matrix while it works.
 func bdStatusMark(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id string) {
 	if status == herdr.StatusWorking {
-		hdsSpin(ui.Icon(c, hdsILoader2).Size(10, 10).Shrink(0).TextColor(p.MutedForeground))
+		hdsWorking(c, p.MutedForeground, 10)
 		return
 	}
 	if status == herdr.StatusUnknown {
