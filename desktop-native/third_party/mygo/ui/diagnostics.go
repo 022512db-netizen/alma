@@ -17,6 +17,12 @@ const maxWarnings = 50
 // the other. A Tester panics (engine.strict), so that tests fail where the
 // key was given; apps log it once, and the inspector lists it.
 func (rt *engine) duplicateKey(id uint64, k any) {
+	// A key reported once is not reported again, and is checked first: the
+	// call site walks the stack, and a duplicate key repeats every frame, so
+	// walking it each time kept a thread busy in runtime.step (EC on Discord).
+	if !rt.strict && rt.dupKeys[id] {
+		return
+	}
 	msg := fmt.Sprintf("ui: two elements under one parent have the key %#v, and share one state: give each a key of its own", k)
 	if at := callSite(); at != "" {
 		msg += " (" + at + ")"
@@ -26,9 +32,6 @@ func (rt *engine) duplicateKey(id uint64, k any) {
 	}
 	if rt.dupKeys == nil {
 		rt.dupKeys = map[uint64]bool{}
-	}
-	if rt.dupKeys[id] {
-		return
 	}
 	rt.dupKeys[id] = true
 	log.Print(msg)
