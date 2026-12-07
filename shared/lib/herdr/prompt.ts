@@ -85,10 +85,44 @@ const CLOSING = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/u;
 const BOX = /^\[([ xX✓✔☒])\]\s+/u;
 
 /** The last numbered list (1, 2, …) on screen, and the line above it. `screen` has no escapes. */
+const HC_OPEN = /<hc(\s[^>]*)?>/;
+
+/**
+ * A HERDR Core note typed into a lead agent (`<hc>t7 build exited. Last lines: …</hc>`,
+ * `<hc from="t6k">…</hc>`) quotes another agent's screen: its numbered choices and "Esc to cancel" are not a
+ * dialog here, so its rows are blanked before reading (X: @Orz_C). A note cut off by the input box ends at
+ * the box's rule. As desktop-native's herdr.blankHcNotes.
+ */
+export function blankHcNotes(lines: string[]): string[] {
+    let out: string[] | null = null;
+    let inside = false;
+    lines.forEach((l, i) => {
+        let blank = false;
+        if (inside) {
+            if (/^[─━═]{3,}$/.test(l.replace(FRAME, ''))) inside = false;
+            else {
+                blank = true;
+                inside = !l.includes('</hc>');
+            }
+        } else {
+            const m = HC_OPEN.exec(l);
+            if (m) {
+                blank = true;
+                inside = !l.slice(m.index + m[0].length).includes('</hc>');
+            }
+        }
+        if (blank) {
+            out ??= lines.slice();
+            out[i] = '';
+        }
+    });
+    return out ?? lines;
+}
+
 export function parsePrompt(screen: string): PendingPrompt | null {
     // The choices are among the last 40 rows; what they are about may reach the top of the screen (a long
     // command), so the whole screen is kept.
-    let whole = screen.split('\n');
+    let whole = blankHcNotes(screen.split('\n'));
     const off = Math.max(0, whole.length - 40);
     let raw = whole.slice(off);
     // A panel beside the prompt (Claude Code's diff view) shares its rows: keep only what is left of the divider.

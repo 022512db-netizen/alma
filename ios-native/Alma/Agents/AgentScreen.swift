@@ -530,7 +530,7 @@ struct PendingPrompt: Equatable, Sendable {
         // The choices are among the last 40 rows; what they are about may
         // reach the top of the screen (a long command), so the whole screen
         // is kept.
-        var whole = screen.components(separatedBy: "\n")
+        var whole = blankHcNotes(screen.components(separatedBy: "\n"))
         let off = max(0, whole.count - 40)
         var raw = Array(whole[off...])
         // A panel beside the prompt (Claude Code's diff view) shares its rows:
@@ -624,7 +624,7 @@ struct PendingPrompt: Equatable, Sendable {
     /// it, and not in the agent's input box: agy says "esc to cancel" under
     /// its input box all through a turn. desktop-native's herdr.ScreenDialog.
     static func screenDialog(_ screen: String) -> Bool {
-        let lines = screen.components(separatedBy: "\n")
+        let lines = blankHcNotes(screen.components(separatedBy: "\n"))
         guard let h = hintRow(lines) else { return false }
         return !underInputBox(lines, h)
     }
@@ -635,6 +635,31 @@ struct PendingPrompt: Equatable, Sendable {
     static func screenAsks(_ plain: String) -> Bool { screenDialog(plain) && parse(plain) != nil }
 
     private static func isRule(_ t: String) -> Bool { t.count >= 3 && t.allSatisfy { "─━═".contains($0) } }
+
+    /// The rows of HERDR Core's messages (`<hc>…</hc>`) blanked, the row
+    /// count kept. Typed into an agent they stay on its screen, and may
+    /// carry another screen's words (a child's last lines, its "Esc to
+    /// cancel"): read as this screen's, they made a dialog that isn't there
+    /// (X: @Orz_C). One cut off by the screen's end stops at a rule.
+    /// desktop-native's herdr.blankHcNotes.
+    static func blankHcNotes(_ lines: [String]) -> [String] {
+        var out = lines
+        var inside = false
+        for (i, l) in lines.enumerated() {
+            if inside {
+                if isRule(l.trimmingCharacters(in: frame)) {
+                    inside = false
+                    continue
+                }
+                out[i] = ""
+                inside = !l.contains("</hc>")
+            } else if let m = l.firstMatch(of: /<hc(\s[^>]*)?>/) {
+                out[i] = ""
+                inside = !l[m.range.upperBound...].contains("</hc>")
+            }
+        }
+        return out
+    }
 
     /// The hint row `h` is the footer of the agent's input box: a prompt
     /// (> or ❯) between two rules right above it, or on the box's bottom

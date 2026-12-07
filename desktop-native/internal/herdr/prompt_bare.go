@@ -37,7 +37,7 @@ var (
 // agent's own suggestions, a question pinned over the composer (Discord,
 // 2026-11-25).
 func ScreenDialog(screen string) bool {
-	lines := strings.Split(PromptStripAnsi(screen), "\n")
+	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
 	h := hintRow(lines)
 	return h >= 0 && !underInputBox(lines, h)
 }

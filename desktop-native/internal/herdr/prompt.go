@@ -193,7 +193,7 @@ func allIn(s, set string) bool {
 func ParsePrompt(screen string) *PendingPrompt {
 	// The choices are among the last 40 rows; what they are about may reach
 	// the top of the screen (a long command), so the whole screen is kept.
-	whole := strings.Split(screen, "\n")
+	whole := blankHcNotes(strings.Split(screen, "\n"))
 	off := max(0, len(whole)-40)
 	raw := whole[off:]
 	d, ok := DividerColumn(raw)

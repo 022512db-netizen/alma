@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { blankHcNotes } from '../../shared/lib/herdr/prompt';
 
 /**
  * An agent's turn as its own transcript tells it, for terminals hc reports
@@ -235,7 +236,9 @@ const OPTION = /^\s*(?:[│|]\s*)?(?:[❯›>]\s*)?(\d+)\.\s+(.*?)\s*(?:│.*)?$
  * to run the following command? › 1. Yes, proceed … No, and tell Codex…".
  */
 export function waitsOnPerson(screen: string): boolean {
-    return numberedApproval(screen) || showsChoice(screen);
+    // A HERDR Core note quotes another agent's screen, its choices too (X: @Orz_C).
+    const own = blankHcNotes(screen.split(/\r?\n/)).join('\n');
+    return numberedApproval(own) || showsChoice(own);
 }
 
 function numberedApproval(screen: string): boolean {

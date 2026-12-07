@@ -647,7 +647,7 @@ data class PendingPrompt(
             // The choices are among the last 40 rows; what they are about may
             // reach the top of the screen (a long command), so the whole
             // screen is kept.
-            var whole = screen.split("\n")
+            var whole = blankHcNotes(screen.split("\n"))
             val off = maxOf(0, whole.size - 40)
             var raw = whole.subList(off, whole.size)
             // A panel beside the prompt (Claude Code's diff view) shares its rows:
@@ -904,7 +904,7 @@ data class PendingPrompt(
          *  under its input box all through a turn. Port of desktop-native's
          *  herdr.ScreenDialog. */
         fun screenDialog(screen: String): Boolean {
-            val lines = screen.split("\n")
+            val lines = blankHcNotes(screen.split("\n"))
             val h = hintRow(lines)
             return h >= 0 && !underInputBox(lines, h)
         }
@@ -915,6 +915,41 @@ data class PendingPrompt(
         fun screenAsks(plain: String): Boolean = screenDialog(plain) && parse(plain) != null
 
         private fun isRule(t: String) = codePointLen(t) >= 3 && allIn(t, "─━═")
+
+        private val hcOpen = Regex("""<hc(\s[^>]*)?>""")
+
+        /** A HERDR Core note typed into a lead agent (`<hc>t7 build exited.
+         *  Last lines: …</hc>`, `<hc from="t6k">…</hc>`) quotes another
+         *  agent's screen: its numbered choices and "Esc to cancel" are not
+         *  a dialog here, so its rows are blanked before reading (X: @Orz_C).
+         *  A note cut off by the input box ends at the box's rule. Port of
+         *  desktop-native's herdr.blankHcNotes. */
+        internal fun blankHcNotes(lines: List<String>): List<String> {
+            var out: MutableList<String>? = null
+            var inside = false
+            for ((i, l) in lines.withIndex()) {
+                var blank = false
+                if (inside) {
+                    if (isRule(trimFrame(l))) {
+                        inside = false
+                    } else {
+                        blank = true
+                        inside = !l.contains("</hc>")
+                    }
+                } else {
+                    val m = hcOpen.find(l)
+                    if (m != null) {
+                        blank = true
+                        inside = !l.substring(m.range.last + 1).contains("</hc>")
+                    }
+                }
+                if (blank) {
+                    if (out == null) out = lines.toMutableList()
+                    out[i] = ""
+                }
+            }
+            return out ?: lines
+        }
 
         /** The hint row `h` is the footer of the agent's input box: a prompt
          *  (> or ❯) between two rules right above it, or on the box's bottom
