@@ -1,9 +1,12 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -156,4 +159,42 @@ func TestPrebuildIsOther(t *testing.T) {
 			t.Errorf("prebuildIsOther(%q) = %v, want %v", name, got, want)
 		}
 	}
+}
+
+// TestRuntimePackagesHaveResolvedFiles: a package the server reaches with
+// require.resolve is left out of server.mjs by esbuild and must be in the
+// sidecar's lib/node_modules. @mozilla/readability was not, so alma browser
+// read answered 500 in every package (Discord: lantian_x).
+func TestRuntimePackagesHaveResolvedFiles(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "scripts", "build-server-package.ts")); err != nil {
+		t.Skip("not in the Alma repo")
+	}
+	pkgs := (&packer{repo: repo}).runtimePackages()
+	// Installed on demand, not shipped.
+	optional := []string{"playwright-core"}
+	re := regexp.MustCompile(`require\.resolve\(['"]([^'"./][^'"]*)['"]`)
+	filepath.WalkDir(filepath.Join(repo, "electron"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ts") || strings.HasSuffix(path, ".test.ts") {
+			return nil
+		}
+		b, _ := os.ReadFile(path)
+		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+			parts := strings.Split(m[1], "/")
+			pkg := parts[0]
+			if strings.HasPrefix(pkg, "@") && len(parts) > 1 {
+				pkg += "/" + parts[1]
+			}
+			if !slices.Contains(pkgs, pkg) && !slices.Contains(optional, pkg) {
+				t.Errorf("%s resolves %s at runtime, but it is not in RUNTIME_PACKAGES", filepath.Base(path), pkg)
+			}
+			if !slices.Contains(defaultRuntimePackages, pkg) && !slices.Contains(optional, pkg) {
+				t.Errorf("defaultRuntimePackages lacks %s", pkg)
+			}
+		}
+		return nil
+	})
 }

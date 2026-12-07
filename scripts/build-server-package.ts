@@ -65,6 +65,9 @@ const RUNTIME_PACKAGES = [
     'turndown',
     'turndown-plugin-gfm',
     'discord.js',
+    // Its source is read through require.resolve and injected into pages
+    // (alma browser read, readability-source).
+    '@mozilla/readability',
     // Memory vector search (resolved with require.resolve, platform package pulled in by npm).
     'sqlite-vec',
     // Faster WebSocket frames; `ws` falls back without them.

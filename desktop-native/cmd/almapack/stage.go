@@ -24,6 +24,7 @@ var defaultRuntimePackages = []string{
 	"better-sqlite3", "node-pty", "@napi-rs/canvas", "jieba-wasm", "font-list",
 	"ws", "turndown", "turndown-plugin-gfm", "discord.js", "sqlite-vec",
 	"bufferutil", "utf-8-validate", "@huggingface/transformers",
+	"@mozilla/readability",
 }
 
 // transformersCheck loads @huggingface/transformers and the natives it
