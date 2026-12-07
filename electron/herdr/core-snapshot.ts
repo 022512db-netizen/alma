@@ -32,6 +32,8 @@ export interface CoreTerminal {
     status?: { app?: string; state?: string; kind?: string; msg?: string } | null;
     /** When the status last changed. */
     status_ms?: number | null;
+    /** The terminal that started it (`t3`): a helper `hc run --bg` made from an agent. */
+    parent?: string | null;
 }
 
 interface LayoutNode {
@@ -213,6 +215,18 @@ function placeName(dir: string | null | undefined, home: string): string {
     return path.basename(dir);
 }
 
+/**
+ * Where a helper's parent is: `parent` is the core's own address, so a
+ * helper on another machine (`m/t7`) has its parent beside it (`m/t3`).
+ */
+function parentIn(t: CoreTerminal, live: ReadonlyMap<string, CoreTerminal>): string | null {
+    const p = t.parent;
+    if (!p || p === t.address) return null;
+    const slash = t.address.lastIndexOf('/');
+    if (slash > 0 && !p.includes('/') && live.has(t.address.slice(0, slash + 1) + p)) return t.address.slice(0, slash + 1) + p;
+    return live.has(p) ? p : null;
+}
+
 export function coreSnapshot(
     terminals: CoreTerminal[],
     layout: HerdrAppLayout | null,
@@ -236,6 +250,23 @@ export function coreSnapshot(
         if (space && !spaces.some(s => s.id === space)) spaces.push({ id: space, folder: t.cwd, name: null, tabs: [] });
     }
 
+    // Helpers an agent started (`hc run --bg`) have no space or tab: Herdr.app
+    // lists them under the agent that started them, so they go in its tab
+    // (Discord: deepdream). One in a tab of its own stays there.
+    const laidOut = new Set<string>();
+    for (const space of spaces) for (const tab of space.tabs ?? []) for (const a of terminalsIn(tab.root)) laidOut.add(a);
+    const helpers = new Map<string, string[]>();
+    for (const t of live.values()) {
+        if (laidOut.has(t.address) || t.labels?.[SPACE_LABEL]) continue;
+        const parent = parentIn(t, live);
+        if (parent) helpers.set(parent, [...(helpers.get(parent) ?? []), t.address]);
+    }
+    const withHelpers = (addresses: string[]): string[] => {
+        const out = [...addresses];
+        for (let i = 0; i < out.length; i++) for (const h of helpers.get(out[i]) ?? []) if (!out.includes(h)) out.push(h);
+        return out;
+    };
+
     for (const space of spaces) {
         const wsId = coreId(space.id);
         const spaceTabs = [...(space.tabs ?? [])].map(tab => ({ id: tab.id, name: tab.name, addresses: terminalsIn(tab.root) }));
@@ -255,7 +286,7 @@ export function coreSnapshot(
             const tabId = coreId(tab.id);
             const statuses: string[] = [];
             const tabPanes: string[] = [];
-            for (const address of tab.addresses) {
+            for (const address of withHelpers(tab.addresses)) {
                 const t = live.get(address);
                 if (!t || placed.has(address)) continue;
                 placed.add(address);
@@ -265,6 +296,7 @@ export function coreSnapshot(
                 firstCwd ??= cwd;
                 const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();
                 const paneId = coreId(address);
+                const parent = parentIn(t, live);
                 panes.push({
                     pane_id: paneId,
                     terminal_id: address,
@@ -280,6 +312,7 @@ export function coreSnapshot(
                     // What it waits for: an answer to its question, or leave to go on.
                     ...(status === 'blocked' ? { blocked_kind: t.status?.kind === 'ask' ? 'ask' : 'approve' } : {}),
                     agent_session: sessionOf(t, agent),
+                    ...(parent && placed.has(parent) ? { parent_pane_id: coreId(parent) } : {}),
                 });
                 statuses.push(status);
                 tabPanes.push(paneId);

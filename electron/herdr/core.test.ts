@@ -223,6 +223,31 @@ describe('coreSnapshot', () => {
         expect(snap.layouts[0]).toMatchObject({ tab_id: 'hc:tb1', panes: [{ pane_id: 'hc:t1', rect: { width: 100, height: 30 } }, { pane_id: 'hc:t2' }] });
     });
 
+    it('lists the helpers an agent started under it, in its tab (Discord: deepdream)', () => {
+        const snap = coreSnapshot(
+            [
+                claude('t1'),
+                term('t2'),
+                // `hc run --bg` from t1, and a helper of that helper: no space, no tab.
+                term('t5', { parent: 't1', foreground: { pid: 5, name: 'codex', argv: ['codex'] } }),
+                term('t6', { parent: 't5' }),
+                // One with a tab of its own stays there; one whose parent is gone isn't shown.
+                term('t3', { parent: 't1', labels: { 'herdr.space': 'sp1' } }),
+                term('t7', { parent: 't40' }),
+            ],
+            layout,
+            () => null,
+            home
+        );
+        expect(snap.tabs).toEqual([
+            expect.objectContaining({ tab_id: 'hc:tb1', pane_count: 4 }),
+            expect.objectContaining({ tab_id: 'hc:new-t3', pane_count: 1 }),
+        ]);
+        expect(snap.panes.map(p => (p as { pane_id: string }).pane_id)).toEqual(['hc:t1', 'hc:t2', 'hc:t5', 'hc:t6', 'hc:t3']);
+        expect(snap.panes[2]).toMatchObject({ tab_id: 'hc:tb1', agent: 'codex', parent_pane_id: 'hc:t1' });
+        expect(snap.panes[3]).toMatchObject({ parent_pane_id: 'hc:t5' });
+    });
+
     it('puts the old herdr first and stands alone without it', () => {
         const core = { workspaces: [{ workspace_id: 'hc:sp1' }], tabs: [], panes: [], layouts: [] };
         expect(mergeSnapshots({ version: 1, workspaces: [{ workspace_id: 'w1' }] }, core).workspaces).toEqual([
