@@ -284,8 +284,7 @@ func hdsWsPress(b ui.Element) {
 }
 
 func hdsWsSpin(c *ui.Context, p *theme.Palette, size float32) {
-	ic := ui.Icon(c, siLoaderCircle).Size(size, size).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
-	g4Spin(ic, ic)
+	hdsWorking(c, p.Foreground.Alpha(0.45), size) // hds_working.go: the rows' working matrix
 }
 
 func hdsWsWaitDot(c *ui.Context) ui.Element {
