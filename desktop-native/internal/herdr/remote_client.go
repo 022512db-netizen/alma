@@ -198,12 +198,31 @@ func (c *RemoteClient) Connect(ctx context.Context) error {
 	return errors.New("E2E tunnel not connected")
 }
 
+// rmtDialCause is why a tunnel socket wasn't opened, short: the HTTP status
+// the server answered, or the network's own error without Go's prefixes.
+func rmtDialCause(resp *http.Response, err error) string {
+	if resp != nil {
+		return fmt.Sprintf("HTTP %d", resp.StatusCode)
+	}
+	cause := err.Error()
+	if i := strings.LastIndex(cause, ": dial "); i >= 0 {
+		cause = cause[i+2:]
+	}
+	cause = strings.TrimPrefix(cause, "failed to WebSocket dial: ")
+	if len(cause) > 160 {
+		cause = cause[:160] + "…"
+	}
+	return cause
+}
+
 func (c *RemoteClient) dial(epoch int) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.opt.ConnectTimeout)
 	defer cancel()
 	conn, resp, err := websocket.Dial(ctx, c.URL(), wsDialOptions(c.opt.HTTPClient))
 	if err != nil {
-		msg := "Failed to open relay tunnel"
+		// The bare words said nothing a self-hosted relay's owner could act
+		// on: say what refused the socket (X: @shenggxhz).
+		msg := "Failed to open relay tunnel (" + rmtDialCause(resp, err) + ")"
 		if ctx.Err() != nil {
 			msg = "Encrypted relay connection timed out"
 		} else if c.opt.DirectURL == "" && resp != nil && resp.StatusCode == http.StatusBadGateway {

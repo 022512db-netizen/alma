@@ -499,7 +499,9 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         viewReport?.cancel()
         viewReport = app.scope.launch {
             delay(300)
-            viewJson?.let { sendQuality("view" to it) }
+            // The preset goes with it: a picture the JPEG carries (no
+            // video) is held to it too, and no rtc_start told it (X: @heyiwei5).
+            viewJson?.let { sendQuality("view" to it, "quality" to quality.json) }
         }
     }
 

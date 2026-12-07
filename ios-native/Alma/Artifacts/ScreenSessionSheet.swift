@@ -24,7 +24,7 @@ struct ScreenSessionSheet: View {
                     if live.bound, fitPhone, live.phoneDisplayOffered { displaySize }
                     if let chrome = live.macChrome { macChrome(chrome) }
                     if live.bound { touch }
-                    if live.rtcActive { picture }
+                    if live.hasPicture { picture }
                     if live.audioTrack != nil { sound }
                     if live.bound { games }
                 }
@@ -344,7 +344,7 @@ private struct ScreenSessionSettings: View {
                 Toggle("Fit to phone screen", isOn: $fitPhone)
                 Toggle("Natural scrolling", isOn: $naturalScroll)
             }
-            if live.rtcActive {
+            if live.hasPicture {
                 Section {
                     Picker("Quality", selection: Binding(get: { live.quality }, set: { Haptics.selection(); live.quality = $0 })) {
                         ForEach(ScreenQuality.allCases) { q in

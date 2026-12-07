@@ -1040,7 +1040,8 @@ func TestRemoteTunnelLeavesABusyRelay(t *testing.T) {
 
 // A relay with no computer behind the code refuses the socket with 502; the
 // error says the computer isn't connected to the relay instead of the bare
-// "Failed to open relay tunnel" (X: @shenggxhz).
+// "Failed to open relay tunnel"; any other refusal says what refused it
+// (X: @shenggxhz).
 func TestRemoteClientRelayRefusesOfflineHost(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/json")
@@ -1057,8 +1058,16 @@ func TestRemoteClientRelayRefusesOfflineHost(t *testing.T) {
 	}))
 	t.Cleanup(other.Close)
 	c2 := NewRemoteClient(RemoteClientOptions{ServerURL: other.URL, Code: strings.Repeat("a", 43), ConnectTimeout: 3 * time.Second})
-	if err := c2.Connect(context.Background()); err == nil || err.Error() != "Failed to open relay tunnel" {
+	if err := c2.Connect(context.Background()); err == nil || err.Error() != "Failed to open relay tunnel (HTTP 404)" {
 		t.Fatalf("other refusal: %v", err)
+	}
+	// Nothing listening: the network's own words.
+	gone := httptest.NewServer(http.NotFoundHandler())
+	goneURL := gone.URL
+	gone.Close()
+	c3 := NewRemoteClient(RemoteClientOptions{ServerURL: goneURL, Code: strings.Repeat("a", 43), ConnectTimeout: 3 * time.Second})
+	if err := c3.Connect(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "Failed to open relay tunnel (dial tcp ") || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("nothing listening: %v", err)
 	}
 }
 

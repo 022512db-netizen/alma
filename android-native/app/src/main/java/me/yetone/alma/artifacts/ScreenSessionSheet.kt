@@ -124,7 +124,7 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
                         ScreenPointerMode.showHint()
                     })
             }
-            if (live.rtcActive) Section("Picture") {
+            if (live.hasPicture) Section("Picture") {
                 SegmentedPicker(listOf(true, false), live.quality != ScreenQuality.Saver, { if (it) L10n.tr("Automatic") else L10n.tr("Low Data") }, { auto ->
                     Haptics.selection()
                     live.chooseQuality(if (auto) ScreenQuality.lastFull.takeIf { it != ScreenQuality.Saver } ?: ScreenQuality.Smooth else ScreenQuality.Saver)
@@ -217,7 +217,7 @@ private fun androidx.compose.foundation.layout.RowScope.Round(
 private fun SessionSettings(live: ScreenLiveModel) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ToggleRow("Fit to phone screen", ScreenFitPhone.on, "screen.session.fitPhone") { Haptics.selection(); ScreenFitPhone.set(it) }
-        if (live.rtcActive) {
+        if (live.hasPicture) {
             T("Quality", IosFont.subheadline.semibold, Theme.Text.primary, Modifier.padding(top = 8.dp, bottom = 4.dp))
             ScreenQuality.entries.forEach { q ->
                 Row(

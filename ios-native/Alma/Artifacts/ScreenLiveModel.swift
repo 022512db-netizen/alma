@@ -2054,7 +2054,9 @@ final class ScreenLiveModel: Identifiable {
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled, let view = viewJSON else { return }
             Log.view.info("screen video: asked the computer for \(Int(rounded.width))×\(Int(rounded.height)) px")
-            sendQuality(["view": view])
+            // The preset goes with it: a picture the JPEG carries (no
+            // video) is held to it too, and no rtc_start told it (X: @heyiwei5).
+            sendQuality(["view": view, "quality": self.quality.json])
         }
     }
 
