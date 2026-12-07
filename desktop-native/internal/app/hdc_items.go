@@ -7,6 +7,7 @@ package app
 import (
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -345,17 +346,28 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 	for _, im := range it.Images {
 		images = append(images, im.URL)
 	}
-	images = append(images, herdr.ImagePathsIn(it.Text)...)
+	// What the composer attached shows as pictures, its paths out of the text.
+	ups, text := herdr.UploadImagesIn(it.Text)
+	for _, u := range ups {
+		if !slices.Contains(images, u) {
+			images = append(images, u)
+		}
+	}
+	for _, u := range herdr.ImagePathsIn(text) {
+		if !slices.Contains(images, u) {
+			images = append(images, u)
+		}
+	}
 	col := ui.Column(c.Key("user")).FillWidth().AlignItems(ui.End).Gap(4.875).Padding(0, 0, 0, 39)
 	hov := col.Hovered()
 	col.Children(func() {
 		for _, src := range images {
 			a.hdcImage(c, p, ps, src, 220, ui.Rect{})
 		}
-		if it.Text != "" {
+		if text != "" {
 			md := a.hdcMarkdown(p)
 			// bd_chatlink.go: what Alma added to a card's message folds away.
-			shown, boardCtx := bdSplitContext(hdcDisplayQueued(it.Text))
+			shown, boardCtx := bdSplitContext(hdcDisplayQueued(text))
 			quote, rest, cited := hdcCiteSplit(shown) // hdc_cite.go: a quote it opens with is a cite
 			if !cited {
 				rest = shown

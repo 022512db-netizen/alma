@@ -385,11 +385,40 @@ func ParseNoticeEvent(text string) *NoticeEvent {
 	return ev
 }
 
+// reUploadImage is a picture the composer attached: the path it was
+// uploaded to, under herdr/uploads, bare or in quotes (a path with a space,
+// as the Mac's "Application Support" has).
+var reUploadImage = regexp.MustCompile(`(?i)"[^"\n]*[\\/]herdr[\\/]uploads[\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\/]herdr[\\/]uploads[\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)`)
+
+// UploadImagesIn finds the pictures the composer attached to a message and
+// gives the text without their paths: the bubble shows them as pictures,
+// not as a line of path (Discord: czr, a Windows path the image scan below
+// didn't take for one).
+func UploadImagesIn(text string) ([]string, string) {
+	locs := reUploadImage.FindAllStringIndex(text, -1)
+	if locs == nil {
+		return nil, text
+	}
+	var paths []string
+	var b strings.Builder
+	last := 0
+	for _, l := range locs {
+		paths = append(paths, strings.Trim(text[l[0]:l[1]], `"`))
+		b.WriteString(text[last:l[0]])
+		last = l[1]
+		if last < len(text) && text[last] == ' ' {
+			last++
+		}
+	}
+	b.WriteString(text[last:])
+	return paths, strings.TrimSpace(b.String())
+}
+
 // ImagePathsIn is imagePathsIn, scanned by hand: Go's regexp has no
-// lookahead. A path starts at ~/ or / (not //) where the character before
-// isn't a word or path character, runs to whitespace or a stop character,
-// and ends in an image extension not followed by a word character or
-// another extension.
+// lookahead. A path starts at ~/ or / (not //), or at a Windows drive
+// (C:\ or C:/), where the character before isn't a word or path character,
+// runs to whitespace or a stop character, and ends in an image extension
+// not followed by a word character or another extension.
 func ImagePathsIn(text string) []string {
 	const stops = "`)]\"'<>，。；、！？）」》"
 	isWordish := func(r rune) bool {
@@ -409,8 +438,10 @@ func ImagePathsIn(text string) []string {
 		j := i
 		if rs[j] == '~' {
 			j++
+		} else if rs[j] < 128 && unicode.IsLetter(rs[j]) && j+2 < len(rs) && rs[j+1] == ':' && (rs[j+2] == '\\' || rs[j+2] == '/') {
+			j += 2 // a Windows drive
 		}
-		if j >= len(rs) || rs[j] != '/' || (j+1 < len(rs) && rs[j+1] == '/') {
+		if j >= len(rs) || (rs[j] != '/' && (j == i || rs[j] != '\\')) || (j+1 < len(rs) && (rs[j+1] == '/' || rs[j+1] == '\\')) {
 			continue
 		}
 		// The longest run of path characters.
