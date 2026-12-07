@@ -75,7 +75,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	// conversation on another computer too: its right-click menu opens
 	// it in that computer's browser (brLinkMenu, hdtRemoteLinkItem).
 	click := func(url string, mods ui.Modifiers) bool {
-		if a.hdcOpenFileLink(url) { // hdc_filelinks.go: a file here opens in the editor
+		if a.hdcOpenFileLink(url, mods) { // hdc_filelinks.go: a picture or a note previews in the dock, code opens in the editor
 			return true
 		}
 		openCodeURL(url)

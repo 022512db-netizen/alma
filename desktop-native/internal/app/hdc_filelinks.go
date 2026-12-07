@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
@@ -279,10 +281,22 @@ var edOpenAt = func(id, path string, line, col int) error {
 	return edOpen(id, path)
 }
 
+// hdcPreviewsInDock is whether a file an agent linked is one to look at
+// rather than edit: a picture, a Markdown note, a page or a PDF. Those
+// open in the dock's preview, as Alma's own chat opens them; code and
+// anything else still goes to the editor, at its line (Discord: Lifesign).
+func hdcPreviewsInDock(abs string) bool {
+	if _, kind := outKind(abs); kind == 1 {
+		return true
+	}
+	return artIsMarkdown(abs) || artIsHTML(abs) || artExt(abs) == "pdf"
+}
+
 // hdcOpenFileLink opens a link in an agent's chat that names a file here,
 // reporting whether it was one. A chat on another computer has its files
-// there: its links are left to the browser.
-func (a *App) hdcOpenFileLink(link string) bool {
+// there: its links are left to the browser. Cmd/Ctrl-click always takes
+// the file to the editor.
+func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 	sel := a.hdcSelection()
 	if sel == nil || sel.Remote {
 		return false
@@ -295,6 +309,10 @@ func (a *App) hdcOpenFileLink(link string) bool {
 			return true
 		}
 		return false
+	}
+	if mods&(ui.Super|ui.Ctrl) == 0 && hdcPreviewsInDock(abs) {
+		a.artOpenChatFile(abs)
+		return true
 	}
 	id, _ := a.edFavorite()
 	if err := edOpenAt(id, abs, line, col); err != nil {
