@@ -391,7 +391,11 @@ func slwListSources(screens, _ bool) ([]herdr.SlSource, error) {
 			continue // a source id holds 32 bits
 		}
 		id := strconv.FormatUint(uint64(m), 10)
-		out = append(out, herdr.SlSource{ID: "screen:" + id + ":0", Name: "Display " + strconv.Itoa(i+1), DisplayID: id})
+		name := "Display " + strconv.Itoa(i+1)
+		if n, w, h := slwMonitorName(m); n != "" {
+			name = n + " (" + strconv.Itoa(w) + "×" + strconv.Itoa(h) + ")"
+		}
+		out = append(out, herdr.SlSource{ID: "screen:" + id + ":0", Name: name, DisplayID: id})
 	}
 	return out, nil
 }

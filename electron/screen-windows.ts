@@ -22,9 +22,13 @@ import {
 export async function windowsDisplays(): Promise<ScreenDisplay[]> {
     const all = screen.getAllDisplays().filter(d => typeof d.id === 'number');
     const primaryId = screen.getPrimaryDisplay()?.id;
+    // The app names each by its adapter (a remote-desktop tool's virtual
+    // display among them, Discord: SongRenShuo); an older app's label is
+    // the bare device name (\\.\DISPLAY1), which tells nobody anything.
+    const labels = all.map(d => (typeof d.label === 'string' && d.label && !d.label.startsWith('\\\\') ? d.label : ''));
     return all.map((d, i) => ({
         id: d.id,
-        name: `Display ${i + 1}`,
+        name: labels[i] ? (labels.filter(l => l === labels[i]).length > 1 ? `${labels[i]} ${i + 1}` : labels[i]) : `Display ${i + 1}`,
         width: d.bounds.width,
         height: d.bounds.height,
         scale: d.scaleFactor || 1,

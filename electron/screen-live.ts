@@ -1776,7 +1776,14 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         rtcNative = kind === 'display';
                         videoHidesCursor = rtcNative && hidesCursor === true;
                         applyCursorPlan();
-                        console.log(`[screen-live] video source: ${kind}${audio ? (withSound ? ', with sound' : ', no sound') : ''}`);
+                        // Which display and at what size: with several (virtual ones
+                        // from remote-desktop tools, Discord: SongRenShuo) a frozen
+                        // picture may just be the wrong one.
+                        const shown = kind === 'display' && windowId === undefined ? displays?.find(d => d.id === display.id) : undefined;
+                        const which = kind === 'display' && windowId === undefined
+                            ? ` ${display.id}${shown ? ` "${shown.name}"` : ''} ${_w}x${_h}${displays && displays.length > 1 ? ` (of ${displays.map(d => `${d.id} "${d.name}" ${d.width}x${d.height}${d.primary ? ' primary' : ''}`).join(', ')})` : ''}`
+                            : '';
+                        console.log(`[screen-live] video source: ${kind}${which}${audio ? (withSound ? ', with sound' : ', no sound') : ''}`);
                     },
                     onRetargetFailed: error => {
                         if (rtc !== session) return;

@@ -39,6 +39,10 @@ func slRectJSON(r mygo.Rectangle) map[string]any {
 	return map[string]any{"x": r.X, "y": r.Y, "width": r.Width, "height": r.Height}
 }
 
+// slDisplayLabel is a display's name for the phone's list; Windows' names
+// its adapter (sl_wdisplayname_windows.go).
+var slDisplayLabel = func(d mygo.Display) string { return d.Label }
+
 // slDisplaysJSON is Electron's Display objects for ds.
 func slDisplaysJSON(ds []mygo.Display) []map[string]any {
 	out := make([]map[string]any, 0, len(ds))
@@ -47,7 +51,7 @@ func slDisplaysJSON(ds []mygo.Display) []map[string]any {
 			continue
 		}
 		out = append(out, map[string]any{
-			"id": d.ID, "label": d.Label,
+			"id": d.ID, "label": slDisplayLabel(d),
 			"bounds": slRectJSON(d.Bounds), "workArea": slRectJSON(d.WorkArea),
 			"scaleFactor": d.ScaleFactor, "rotation": d.Rotation,
 			"internal": d.Internal, "primary": d.Primary,
