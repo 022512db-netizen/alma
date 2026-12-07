@@ -72,8 +72,19 @@ var errDeferred = errors.New("telegram send: Node's")
 // sendFile is TelegramBot.sendPhoto / sendDocument / sendVideo / sendVoice
 // (kind photo, document, video, voice; data is the voice's bytes): the
 // message id, nil when Telegram did not take it.
-func (b *Bot) sendFile(chat float64, kind, path string, data []byte, caption string) (any, error) {
-	if _, handled, _ := b.goBotCall("sendChatAction", []any{chat, "upload_" + kind, nil}); !handled {
+func (b *Bot) sendFile(chat float64, kind, path string, data []byte, caption string, topic any) (any, error) {
+	// `messageThreadId || this.activeTopicId.get(chatId)`
+	tid := topic
+	if !jsTruthy(tid) {
+		tid = nil
+		if chat < 0 {
+			if b.groups == nil {
+				return nil, errDeferred
+			}
+			tid = b.groups.topic(int64(chat))
+		}
+	}
+	if _, handled, _ := b.goBotCall("sendChatAction", []any{chat, "upload_" + kind, topic}); !handled {
 		return nil, errDeferred
 	}
 	if kind != "voice" {
@@ -111,10 +122,8 @@ func (b *Bot) sendFile(chat float64, kind, path string, data []byte, caption str
 	if kind == "video" {
 		_ = w.WriteField("supports_streaming", "true")
 	}
-	if chat < 0 {
-		if tid := b.groups.topic(int64(chat)); jsTruthy(tid) {
-			_ = w.WriteField("message_thread_id", jsonx.ToString(tid))
-		}
+	if jsTruthy(tid) {
+		_ = w.WriteField("message_thread_id", jsonx.ToString(tid))
 	}
 	_ = w.Close()
 	ctx, cancel := context.WithTimeout(b.ctx, 5*time.Minute)
@@ -135,8 +144,8 @@ func (b *Bot) sendFile(chat float64, kind, path string, data []byte, caption str
 
 // sendGroupFile is MessageBridge.sendGroupPhoto and the others: the send,
 // its history line and, with an id, the chat log's "[sent <kind>]".
-func (b *Bot) sendGroupFile(chat float64, kind, path string, data []byte, caption string) (any, error) {
-	mid, err := b.sendFile(chat, kind, path, data, caption)
+func (b *Bot) sendGroupFile(chat float64, kind, path string, data []byte, caption string, topic any) (any, error) {
+	mid, err := b.sendFile(chat, kind, path, data, caption, topic)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +254,7 @@ func (s *Service) GroupRoute(ctx context.Context, route string, chat float64, bo
 			return 0, nil, false
 		}
 		var mid any
-		mid, err = b.sendGroupFile(chat, strings.TrimPrefix(route, "send-"), path, nil, caption)
+		mid, err = b.sendGroupFile(chat, strings.TrimPrefix(route, "send-"), path, nil, caption, nil)
 		out = obj("ok", true, "messageId", mid)
 	default:
 		return 0, nil, false
@@ -291,7 +300,7 @@ func (s *Service) ChatSend(ctx context.Context, req *jsonx.Object) (*jsonx.Objec
 		if path == "" || !capOK {
 			return nil, false
 		}
-		mid, err = b.sendGroupFile(chat, jsonx.ToString(req.Val("kind")), path, nil, caption)
+		mid, err = b.sendGroupFile(chat, jsonx.ToString(req.Val("kind")), path, nil, caption, nil)
 	case "voice", "audio":
 		if path == "" {
 			return nil, false
@@ -305,7 +314,7 @@ func (s *Service) ChatSend(ctx context.Context, req *jsonx.Object) (*jsonx.Objec
 			}
 		}
 		if err == nil {
-			mid, err = b.sendGroupFile(chat, "voice", "", data, "")
+			mid, err = b.sendGroupFile(chat, "voice", "", data, "", nil)
 		}
 	default:
 		return nil, false

@@ -377,7 +377,13 @@ func (b *Bot) watchdogRecover(g *gen, acc string) {
 			return
 		}
 	}
-	if v, err := b.call("images", obj("chatId", g.chatID, "userId", opt(g.userID), "threadId", g.threadID, "topicId", opt(g.topicID))); err == nil && get(v, "sent") == true {
+	var v any
+	if loc := b.mediaGo(g.chatID, g.userID, g.topicID, g.threadID, false); loc != nil {
+		v = loc // G41 (deliver.go)
+	} else if r, err := b.call("images", obj("chatId", g.chatID, "userId", opt(g.userID), "threadId", g.threadID, "topicId", opt(g.topicID))); err == nil {
+		v = r
+	}
+	if get(v, "sent") == true {
 		return
 	}
 	b.privateNotice(g.chatID, "⏰ 响应超时，请重试。", g.topicID)

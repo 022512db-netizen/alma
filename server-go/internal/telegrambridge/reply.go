@@ -405,6 +405,8 @@ func (b *Bot) deliverResponse(g *gen, threadID string) error {
 	var err error
 	if loc := b.mediaLocal(threadID, true); loc != nil {
 		v = loc // G13c: nothing to send (turninput.go)
+	} else if sent := b.mediaGo(g.chatID, g.userID, g.topicID, threadID, true); sent != nil {
+		v = sent // G41 (deliver.go)
 	} else {
 		v, err = b.call("deliver-media", obj("chatId", g.chatID, "userId", opt(g.userID), "threadId", threadID, "topicId", opt(g.topicID)))
 	}
@@ -766,7 +768,7 @@ func (b *Bot) toolWaitRecovery(threadID string, g *gen) {
 			_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)
 			return nil
 		}
-		if b.mediaLocal(threadID, false) != nil {
+		if b.mediaLocal(threadID, false) != nil || b.mediaGo(g.chatID, g.userID, g.topicID, threadID, false) != nil {
 			return nil
 		}
 		_, err = b.call("images", obj("chatId", g.chatID, "userId", opt(g.userID), "threadId", threadID, "topicId", opt(g.topicID)))

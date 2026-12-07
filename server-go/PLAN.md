@@ -22137,4 +22137,17 @@ For the bot Go owns outright (telegrambridge/groupsend.go):
   Go cannot make, or the ledger, group metadata or chat logs kept in Node:
   Node's headless bridge, as before.
 
-Left: the turn's own image and file sends (`b.call("images")`).
+## G41: the turn's image and files sent in Go
+
+deliver-media and images (telegrambridge/deliver.go) when Go sends for
+the bot:
+- A selfie turn (`alma selfie` in a tool's command or result) goes only to
+  the owner (USER.md's telegram_id).
+- The last image file part with a base64 data URL: written to
+  $TMPDIR/alma-gen-<ms>.<ext> (removed after 30 s), sent as a photo into
+  the turn's topic, the generation marked.
+- deliver-media then sends each existing file a tool result names (not
+  the selfie album): photo, video, voice (OGG/Opus by ffmpeg, else the raw
+  file, no history line) or document, each failure logged and skipped.
+- A part Node's scan throws on, no SendForm, or a first upload Go cannot
+  make: Node's, as before.
