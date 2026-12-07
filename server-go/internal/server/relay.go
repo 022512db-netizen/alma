@@ -81,7 +81,11 @@ func (s *Server) newRelaySyncer(port int) *mobilerelay.Syncer {
 		Relay:    s.Relay,
 		Settings: s.Settings.Stored,
 		DeviceName: func(st *jsonx.Object) string {
-			return health.ResolveDeviceName(st.Val("deviceName"), health.AutoDeviceName())
+			var raw any
+			if st != nil {
+				raw = st.Val("deviceName")
+			}
+			return health.ResolveDeviceName(raw, health.AutoDeviceName())
 		},
 		LogFile:      filepath.Join(s.cfg.DataDir, "logs", "mobile-relay.log"),
 		LocalAddr:    "127.0.0.1:" + strconv.Itoa(port),
