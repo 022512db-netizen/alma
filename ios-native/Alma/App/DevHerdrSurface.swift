@@ -445,6 +445,15 @@ enum DevHerdrFixture {
             items.insert(["id": "c3i", "kind": "tool", "time": iso(250), "tool": ["id": "k2i", "name": "Read", "done": true, "input": ["file_path": .string(shot)],
                                                                                  "result_images": [["url": .string("/api/herdr/sent?path=" + shot), "media_type": "image/jpeg"]]]], at: items.count - 1)
         }
+        // ALMA_DEV_HERDR_APPROVAL=busy: herdr has p1 blocked, but its chat
+        // has the call done and the person's message just sent — at work, as
+        // agy drawing that message above its input box (X: @Orz_C). The
+        // screen still draws the dialog: only the chat keeps the card away.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "busy" {
+            items.removeLast()
+            items.append(["id": "c5", "kind": "tool", "time": iso(230), "tool": ["id": "k3", "name": "Bash", "done": true, "input": ["command": "rm -rf Vendor/SQLite.xcframework && ./scripts/build-sqlite.sh", "description": "Rebuild the vendored SQLite"], "result": "ok"]])
+            items.append(["id": "c6", "kind": "user", "time": iso(5), "text": "测试12345，忽略这条消息"])
+        }
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_OFFER"] == "1" {
             items.removeLast()
             items.append(["id": "c6", "kind": "assistant", "time": iso(120), "text": "重建好了，现在 archive 能过。一点副作用：Mac 上原来只在触控板滚动时才浮出来的滚动条，现在会一直留出 8px 的位置。如果你觉得不齐，我可以把命令框的滚动条单独隐藏，改成右边缘渐隐来提示还有内容。要不要我顺便把 Android 也改掉？"])
