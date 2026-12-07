@@ -825,6 +825,8 @@ func (a *App) paletteAction(it *paletteActionItem) {
 		a.palRun("open-gallery", it.tr)
 	case "action:live-coding":
 		a.palRun("open-live-coding", it.tr)
+	case "action:legion":
+		a.lgOpen() // lg_page.go
 	default:
 		a.palRun(it.id, it.tr)
 	}
@@ -846,6 +848,8 @@ func init() {
 			keywords: []string{"next", "turn", "prompt", "message", "down", "jump", "timeline"}, icon: piChevronDown, needsThread: true},
 		paletteActionItem{id: "action:choose-theme", labelKey: "settings.keybindings.themePicker.label", label: "Choose Theme",
 			keywords: []string{"theme", "color", "scheme", "appearance"}, icon: piPalette},
+		paletteActionItem{id: "action:legion", labelKey: "legion.title", label: "Legion",
+			keywords: []string{"legion", "squad", "team", "agents", "deploy", "orchestrate", "军团", "部队"}, icon: lgIFlag},
 	)
 }
 

@@ -542,7 +542,7 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 		return
 	}
 	if !a.hdsHerdrOn() { // hds_off.go: no Herdr side to go to
-		if agents && !hdsOnScreen(route) && route != bdRoute { // boards stay (hdsOn)
+		if agents && !hdsOnScreen(route) && route != bdRoute && route != lgRoute { // boards and legion stay (hdsOn)
 			a.navigate(a.hdsSidePath(false))
 		}
 		return
@@ -616,5 +616,5 @@ func (a *App) hdsSetProject(host, id string) {
 // tovelo, "关掉 herdr 后看板完全打不开").
 func (a *App) hdsOn() bool {
 	r := a.cvRoute()
-	return herdr.IsAgentsPath(r) && (r != bdRoute || a.hdsHerdrOn())
+	return herdr.IsAgentsPath(r) && ((r != bdRoute && r != lgRoute) || a.hdsHerdrOn())
 }

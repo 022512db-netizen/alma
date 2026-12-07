@@ -145,6 +145,8 @@ import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
 import { LeadService } from './lead/lead';
 import { registerLeadRoutes } from './lead/routes';
+import { LegionService } from './legion/legion';
+import { registerLegionRoutes } from './legion/routes';
 import { isLeadThread, setLeadThreadCheck, LEAD_TOOL_KEYS, leadToolGate } from './lead/gate';
 import { HANDOFF_SUMMARY_SYSTEM } from './lead/core';
 import { registerHerdrComputerRoutes } from './herdr/computers';
@@ -9515,6 +9517,38 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         setLeadThreadCheck(threadId => leads.isLeadThread(threadId));
         registerLeadRoutes(this.app, leads);
         leads.start();
+        // Legion: a standing roster of agents, squads per project, operations commanded by a lead (docs/legion.md).
+        const legionProject = (ws: { id: string; name: string; path: string; remoteHostId?: string | null; isTemporary?: boolean } | undefined) =>
+            ws && !ws.remoteHostId && !ws.isTemporary ? { id: ws.id, name: ws.name, cwd: ws.path } : null;
+        const legion = new LegionService({
+            file: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'legion', 'legion.json'),
+            host: {
+                project: id => legionProject(databaseService.getWorkspaceById(id)),
+                projectAt: cwd => legionProject(databaseService.getWorkspaceByPath(cwd, null)),
+                installedAgents: async () => (['claude', 'codex', 'pi', 'agy'] as const).filter(a => agentInstalled(a)),
+                computers: async () => {
+                    if (!iabNativeHost.isConnected()) return [];
+                    const r = await iabNativeHost.request('herdr-computers', {});
+                    const list = (r.body as { computers?: { id: string; label: string; state: string }[] })?.computers;
+                    return Array.isArray(list) ? list.map(c => ({ id: c.id, label: c.label, state: c.state })) : [];
+                },
+                createThread: (title, opts) => {
+                    const project = opts.projectId ? databaseService.getWorkspaceById(opts.projectId) : undefined;
+                    const thread = databaseService.createThread(title, opts.model, (project ?? databaseService.getOrCreateDefaultWorkspace()).id);
+                    this.broadcastThreadSync('thread_created', databaseService.getThreadById(thread.id) ?? thread);
+                    return thread.id;
+                },
+                sendAlma: (threadId, text, opts) => this.threadSendCore(threadId, { text, ...opts }),
+                startHerdr: async body => {
+                    const h = boardHerdrHost();
+                    if (!h || !(await h.ensureOnline())) throw new Error('herdr is not running');
+                    return (await h.start(body)).pane_id;
+                },
+                startLead: b => leads.startLead(b),
+                changed: () => this.broadcastThreadSync('legion_changed', {}),
+            },
+        });
+        registerLegionRoutes(this.app, legion);
         // herdr on other computers, for this desktop's own windows (see electron/herdr-remote).
         registerHerdrRemoteRoutes(this.app);
         // The herdr skill hands coding work to herdr: offered only while herdr answers here

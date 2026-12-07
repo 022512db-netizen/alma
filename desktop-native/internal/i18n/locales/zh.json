@@ -6958,5 +6958,90 @@
             "submit": "交接",
             "noAgents": "没有已安装的智能体"
         }
+    },
+    "legion": {
+        "title": "军团",
+        "unavailable": "军团需要更新版本的 Alma 服务端",
+        "empty": {
+            "title": "组建一支小队",
+            "noProject": "先添加一个项目；小队在项目的文件夹里作战。"
+        },
+        "project": "项目",
+        "blank": "从空白开始",
+        "assemble": "一键组建",
+        "switch": "切换小队",
+        "newSquad": "新小队",
+        "more": "更多",
+        "refresh": "刷新",
+        "deleteSquad": "删除小队",
+        "deploy": "出征",
+        "squad": "编制",
+        "noSlots": "小队还没有成员。用 `alma legion recruit` 招募，或重新一键组建。",
+        "objectives": "战役目标",
+        "noObjectives": "无：由你签收即算胜利。",
+        "orders": "常备命令",
+        "roster": "花名册",
+        "new": "新兵",
+        "record": "{{wins}}/{{ops}} 胜",
+        "undo": "撤销",
+        "justNow": "刚刚",
+        "minutes": "{{n}} 分钟",
+        "deployTitle": "{{name}} 出征",
+        "taskPlaceholder": "这次作战的任务是什么？例如：给 iOS 应用做离线模式",
+        "deleteTitle": "删除 {{name}}？",
+        "deleteDesc": "成员会留在花名册里，战绩保留。",
+        "scaf": {
+            "from": "按 {{name}} 组建",
+            "areas": "{{n}} 个战区",
+            "recruits": "{{n}} 名新兵"
+        },
+        "order": {
+            "budget": "预算 ${{n}}",
+            "time": "{{n}} 分钟",
+            "ask": "只为权限请示",
+            "worktrees": "各自一个 worktree",
+            "noPushMain": "不推 main"
+        },
+        "op": {
+            "active": "作战中",
+            "open": "打开指挥官",
+            "end": "收兵",
+            "debrief": "复盘",
+            "signoff": "签收",
+            "won": "战役胜利",
+            "lost": "战役结束",
+            "failing": "目标仍未达成",
+            "wonShort": "胜",
+            "lostShort": "败",
+            "last": "上一场战役",
+            "mvp": "MVP {{name}}"
+        },
+        "role": {
+            "cmd": "指挥官",
+            "eng": "工兵",
+            "rev": "审查官",
+            "sco": "斥候"
+        },
+        "formation": {
+            "relay": "接力",
+            "pincer": "钳形",
+            "race": "竞速",
+            "cover": "掩护"
+        },
+        "template": {
+            "standard": "标准",
+            "light": "轻装",
+            "assault": "突击"
+        },
+        "rank": {
+            "recruit": "新兵",
+            "corporal": "下士",
+            "sergeant": "中士",
+            "secondLieutenant": "少尉",
+            "lieutenant": "中尉",
+            "captain": "上尉",
+            "major": "少校",
+            "colonel": "上校"
+        }
     }
 }

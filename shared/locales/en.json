@@ -6981,5 +6981,90 @@
             "submit": "Hand off",
             "noAgents": "No agents installed"
         }
+    },
+    "legion": {
+        "title": "Legion",
+        "unavailable": "Legion needs a newer Alma server",
+        "empty": {
+            "title": "Assemble a squad",
+            "noProject": "Add a project first; a squad works in its folder."
+        },
+        "project": "Project",
+        "blank": "Start blank",
+        "assemble": "Assemble",
+        "switch": "Switch squad",
+        "newSquad": "New squad",
+        "more": "More",
+        "refresh": "Refresh",
+        "deleteSquad": "Delete squad",
+        "deploy": "Deploy",
+        "squad": "Squad",
+        "noSlots": "No one in this squad yet. Recruit with `alma legion recruit`, or start again with Assemble.",
+        "objectives": "Objectives",
+        "noObjectives": "None: an operation is won when you sign it off.",
+        "orders": "Standing orders",
+        "roster": "Roster",
+        "new": "new",
+        "record": "{{wins}}/{{ops}} won",
+        "undo": "Undo",
+        "justNow": "just now",
+        "minutes": "{{n}} min",
+        "deployTitle": "Deploy {{name}}",
+        "taskPlaceholder": "What is the operation? e.g. Ship offline mode for the iOS app",
+        "deleteTitle": "Delete {{name}}?",
+        "deleteDesc": "Its units stay on the roster with their record.",
+        "scaf": {
+            "from": "Assembled from {{name}}",
+            "areas": "{{n}} areas",
+            "recruits": "{{n}} new"
+        },
+        "order": {
+            "budget": "Budget ${{n}}",
+            "time": "{{n}} min",
+            "ask": "Asks only for permissions",
+            "worktrees": "A worktree each",
+            "noPushMain": "Never pushes main"
+        },
+        "op": {
+            "active": "In operation",
+            "open": "Open commander",
+            "end": "End",
+            "debrief": "Debrief",
+            "signoff": "Sign off",
+            "won": "Operation won",
+            "lost": "Operation ended",
+            "failing": "Objectives still failing",
+            "wonShort": "Won",
+            "lostShort": "Lost",
+            "last": "Last operation",
+            "mvp": "MVP {{name}}"
+        },
+        "role": {
+            "cmd": "Commander",
+            "eng": "Engineer",
+            "rev": "Reviewer",
+            "sco": "Scout"
+        },
+        "formation": {
+            "relay": "Relay",
+            "pincer": "Pincer",
+            "race": "Race",
+            "cover": "Cover"
+        },
+        "template": {
+            "standard": "Standard",
+            "light": "Light",
+            "assault": "Assault"
+        },
+        "rank": {
+            "recruit": "Recruit",
+            "corporal": "Corporal",
+            "sergeant": "Sergeant",
+            "secondLieutenant": "Second Lieutenant",
+            "lieutenant": "Lieutenant",
+            "captain": "Captain",
+            "major": "Major",
+            "colonel": "Colonel"
+        }
     }
 }

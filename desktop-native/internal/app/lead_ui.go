@@ -517,6 +517,10 @@ func (a *App) leadNewMenu(c *ui.Context, p *theme.Palette, pen ui.Element) {
 				m.open = false
 				a.leadNewLead()
 			}
+			if sbMenuItem(c, p, "legion", lgIFlag, p.Foreground, i18n.T("legion.title", "Legion"), p.Foreground, nil).Clicked() && open {
+				m.open = false
+				a.lgOpen()
+			}
 		})
 	})
 }

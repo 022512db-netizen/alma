@@ -28,7 +28,7 @@ package server
 //     marks the sweep done as Node does when there are none.
 //
 // Done by Go at a lazy boot instead (no wake):
-//   - the alma-send-file, alma-swarm and alma-lead skills (herdr P1): Node's
+//   - the alma-send-file, alma-swarm, alma-lead and alma-legion skills (herdr P1): Node's
 //     registerHerdrRoutes installs them into the agents' skills folders at
 //     every boot, herdr or not; Go installs them the same way
 //     (herdr.InstallBootSkills), and a woken Node finds them current.

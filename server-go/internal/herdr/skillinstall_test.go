@@ -95,6 +95,17 @@ func TestSkillTextsMirrorNode(t *testing.T) {
 	if got := tsTemplate(t, filepath.Join(root, "lead", "skill.ts"), "LEAD_SKILL", subs); got != LeadSkill {
 		t.Errorf("LeadSkill differs from LEAD_SKILL:\n%s", firstDiff(got, LeadSkill))
 	}
+	legion, err := os.ReadFile(filepath.Join(root, "legion", "skill.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(legion), "export const LEGION_SKILL_NAME = '"+LegionSkillName+"';") {
+		t.Fatal("legion/skill.ts lost LEGION_SKILL_NAME")
+	}
+	subs["LEGION_SKILL_BODY"] = tsTemplate(t, filepath.Join(root, "legion", "skill.ts"), "LEGION_SKILL_BODY", subs)
+	if got := tsTemplate(t, filepath.Join(root, "legion", "skill.ts"), "LEGION_SKILL", subs); got != LegionSkill {
+		t.Errorf("LegionSkill differs from LEGION_SKILL:\n%s", firstDiff(got, LegionSkill))
+	}
 	// agentSkillDirs' folders, in its order.
 	for _, want := range []string{
 		"add(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'skills');",
@@ -177,8 +188,8 @@ func TestInstallBootSkills(t *testing.T) {
 	}
 	pending := BootSkillsPending(home, env)
 	written := InstallBootSkills(home, env)
-	if len(written) != 13 || len(pending) != 13 {
-		t.Fatalf("written %d %v, pending %d %v; want 13", len(written), written, len(pending), pending)
+	if len(written) != 18 || len(pending) != 18 {
+		t.Fatalf("written %d %v, pending %d %v; want 18", len(written), written, len(pending), pending)
 	}
 	for _, f := range written {
 		b, _ := os.ReadFile(f)
@@ -188,6 +199,9 @@ func TestInstallBootSkills(t *testing.T) {
 		}
 		if strings.Contains(f, LeadSkillName) {
 			want = LeadSkill
+		}
+		if strings.Contains(f, LegionSkillName) {
+			want = LegionSkill
 		}
 		if string(b) != want {
 			t.Fatalf("%s: not the skill", f)
@@ -289,6 +303,8 @@ func TestSyncAgentSkills(t *testing.T) {
 		filepath.Join(dirs[1], SwarmSkillName, "SKILL.md"),
 		filepath.Join(dirs[0], LeadSkillName, "SKILL.md"),
 		filepath.Join(dirs[1], LeadSkillName, "SKILL.md"),
+		filepath.Join(dirs[0], LegionSkillName, "SKILL.md"),
+		filepath.Join(dirs[1], LegionSkillName, "SKILL.md"),
 	}
 	if !reflect.DeepEqual(on, wantOn) {
 		t.Fatalf("on: %v, want %v", on, wantOn)
@@ -303,7 +319,7 @@ func TestSyncAgentSkills(t *testing.T) {
 	}
 	// off: Alma's copies go, empty skill folders with them.
 	off := SyncAgentSkills(false, dirs)
-	wantOff := []string{claude, filepath.Join(dirs[0], SwarmSkillName, "SKILL.md"), filepath.Join(dirs[0], LeadSkillName, "SKILL.md"), filepath.Join(dirs[1], LeadSkillName, "SKILL.md")}
+	wantOff := []string{claude, filepath.Join(dirs[0], SwarmSkillName, "SKILL.md"), filepath.Join(dirs[0], LeadSkillName, "SKILL.md"), filepath.Join(dirs[1], LeadSkillName, "SKILL.md"), filepath.Join(dirs[0], LegionSkillName, "SKILL.md"), filepath.Join(dirs[1], LegionSkillName, "SKILL.md")}
 	if !reflect.DeepEqual(off, wantOff) {
 		t.Fatalf("off: %v, want %v", off, wantOff)
 	}

@@ -6908,5 +6908,90 @@
             "submit": "引き継ぐ",
             "noAgents": "インストール済みのエージェントがありません"
         }
+    },
+    "legion": {
+        "title": "レギオン",
+        "unavailable": "レギオンには新しい Alma サーバーが必要です",
+        "empty": {
+            "title": "分隊を編成",
+            "noProject": "先にプロジェクトを追加してください。分隊はそのフォルダで動きます。"
+        },
+        "project": "プロジェクト",
+        "blank": "空から始める",
+        "assemble": "ワンクリック編成",
+        "switch": "分隊を切り替え",
+        "newSquad": "新しい分隊",
+        "more": "その他",
+        "refresh": "更新",
+        "deleteSquad": "分隊を削除",
+        "deploy": "出撃",
+        "squad": "編成",
+        "noSlots": "まだ隊員がいません。`alma legion recruit` で採用するか、もう一度編成してください。",
+        "objectives": "作戦目標",
+        "noObjectives": "なし：あなたが承認すれば勝利です。",
+        "orders": "常備命令",
+        "roster": "名簿",
+        "new": "新兵",
+        "record": "{{wins}}/{{ops}} 勝",
+        "undo": "元に戻す",
+        "justNow": "たった今",
+        "minutes": "{{n}} 分",
+        "deployTitle": "{{name}} を出撃",
+        "taskPlaceholder": "作戦の内容は？ 例：iOS アプリにオフラインモードを入れる",
+        "deleteTitle": "{{name}} を削除しますか？",
+        "deleteDesc": "隊員は戦績とともに名簿に残ります。",
+        "scaf": {
+            "from": "{{name}} から編成",
+            "areas": "{{n}} 区域",
+            "recruits": "新兵 {{n}} 名"
+        },
+        "order": {
+            "budget": "予算 ${{n}}",
+            "time": "{{n}} 分",
+            "ask": "権限のときだけ確認",
+            "worktrees": "各自 worktree",
+            "noPushMain": "main に push しない"
+        },
+        "op": {
+            "active": "作戦中",
+            "open": "指揮官を開く",
+            "end": "撤収",
+            "debrief": "報告",
+            "signoff": "承認",
+            "won": "作戦成功",
+            "lost": "作戦終了",
+            "failing": "目標はまだ未達です",
+            "wonShort": "勝利",
+            "lostShort": "敗北",
+            "last": "前回の作戦",
+            "mvp": "MVP {{name}}"
+        },
+        "role": {
+            "cmd": "指揮官",
+            "eng": "工兵",
+            "rev": "査閲官",
+            "sco": "斥候"
+        },
+        "formation": {
+            "relay": "リレー",
+            "pincer": "挟撃",
+            "race": "競走",
+            "cover": "援護"
+        },
+        "template": {
+            "standard": "標準",
+            "light": "軽装",
+            "assault": "突撃"
+        },
+        "rank": {
+            "recruit": "新兵",
+            "corporal": "伍長",
+            "sergeant": "軍曹",
+            "secondLieutenant": "少尉",
+            "lieutenant": "中尉",
+            "captain": "大尉",
+            "major": "少佐",
+            "colonel": "大佐"
+        }
     }
 }

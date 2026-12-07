@@ -850,6 +850,7 @@ Usage:
 
   alma lead start|spawn|wait|send    Lead: this conversation directs threads (Alma chats, coding agents, other computers). See: alma lead help
   alma lead handoff --to AGENT       Continue this conversation in another agent or on another computer
+  alma legion init|status|deploy|debrief   Legion: a standing roster of agents with ranks, squads per project; deploy one on a task. See: alma legion help
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
@@ -5503,6 +5504,207 @@ Environment:
     }
 
     // ── board: coding tasks on a kanban, each run in a herdr chat ────
+    if (cmd === 'legion') {
+        // A standing roster of agents, squads per project, operations commanded by a lead (docs/legion.md; the `legion` skill).
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const flags = name => {
+            const out = [];
+            for (let v = flag(name); v !== undefined; v = flag(name)) out.push(v);
+            return out;
+        };
+        const has = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
+        const usage = `Usage: alma legion <command>
+  init [--template standard|light|assault] [--cwd DIR | --project ID] [--name N]
+                                     one click: read the project, make a default squad (veterans first, recruits for the rest)
+  retemplate --template T [--squad S]   a fresh scaffold, another template
+  undo [--squad S]                   undo a fresh scaffold: the squad and its recruits go
+  squads [--json]                    every squad
+  status [--squad S] [--json]        one squad: members, orders, objectives, its operation
+  roster [--json]                    every unit, its rank and record
+  deploy [--squad S] "<task>"        this conversation commands the squad on the task (prints the orders)
+         [--new]                     or: a new Alma chat in the project commands it
+  debrief [--op ID] [--rework CALLSIGN]… [--signoff] [--end "<why>"]
+                                     run the objectives; all green: won, ranks updated
+  ops [--squad S]                    operations, newest first
+  recruit [--role cmd|eng|rev|sco] [--agent A] [--model M] [--callsign C] [--squad S] [--area DIR]
+  unit <callsign> [--agent A] [--model M] [--role R] [--note "<text>"]…
+  dismiss <callsign>
+  objectives [--squad S] "<cmd>" [--dir DIR] …   replace the objectives (each "<cmd>" or "DIR:<cmd>")
+  orders [--squad S] [--budget USD] [--time MIN] [--worktrees on|off] [--push-main on|off] [--ask-only on|off]
+Without --squad: the squad for this folder, or the only one.`;
+        if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
+            console.log(usage);
+            return;
+        }
+        const pane = herdrChatPane();
+        const self = process.env.ALMA_THREAD_ID ? `alma:${process.env.ALMA_THREAD_ID}` : pane ? `herdr:${pane}` : undefined;
+        const json = has('--json');
+        const call = async (method, p, body) => {
+            let resp;
+            try {
+                resp = await fetch(`${BASE_URL}${p}`, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+                });
+            } catch (err) {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            }
+            const o = await resp.json().catch(() => null);
+            if (!o) {
+                console.error(`Error: HTTP ${resp.status} ${resp.statusText}${resp.status === 404 ? ' (this Alma has no legion yet; update it)' : ''}`);
+                process.exit(1);
+            }
+            if (o.error) {
+                console.error(`Error: ${typeof o.error === 'string' ? o.error : o.error.message}`);
+                process.exit(resp.status === 409 ? 3 : 1);
+            }
+            return o;
+        };
+        const q = o => new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))).toString();
+        const cap = c => c.replace(/(^|-)([a-z])/g, (_, a, b) => a + b.toUpperCase());
+        const AG = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', agy: 'agy' };
+        const ROLE = { cmd: 'commander', eng: 'engineer', rev: 'reviewer', sco: 'scout' };
+        const unitLine = u => `${cap(u.callsign).padEnd(10)} ${(ROLE[u.role] || u.role).padEnd(10)} ${(AG[u.agent] || u.agent)}${u.model ? ` · ${u.model}` : ''}${u.computer ? ` on ${u.computer.label}` : ''} — ${u.rankName}, ${u.stats.wins}/${u.stats.ops} won`;
+        const squadOut = s => {
+            const lines = [`${s.name}  (${s.id})  ${s.cwd}`, `formation: ${s.formation}${s.scaffold ? ` · fresh scaffold (${s.scaffold.template}; \`alma legion undo\` takes it back)` : ''}`];
+            for (const x of s.slots) if (x.unit) lines.push(`  ${unitLine(x.unit)}${x.area ? `  [${x.area}]` : ''}${x.recruit ? '  new' : ''}`);
+            const o = s.orders;
+            lines.push(`orders: $${o.budget} · ${o.timeLimit} min${o.askOnlyForPermissions ? ' · ask only for permissions' : ''}${o.worktrees ? ' · a worktree each' : ''}${o.noPushMain ? ' · no push to main' : ''}`);
+            lines.push(`objectives: ${s.objectives.length ? s.objectives.map(x => (x.dir ? `(${x.dir}) ${x.cmd}` : x.cmd)).join(' · ') : 'none'}`);
+            if (s.activeOp) lines.push(`in operation ${s.activeOp.id}: ${s.activeOp.task.split('\n')[0]}  (${s.activeOp.lead})`);
+            else if (s.lastOp) lines.push(`last operation: ${s.lastOp.state}${s.lastOp.mvp ? ` · MVP ${cap(s.lastOp.mvp)}` : ''}`);
+            return lines.join('\n');
+        };
+        const squadFlag = () => flag('--squad');
+        const here = () => _path.resolve(process.cwd());
+        if (sub === 'init' || sub === 'scaffold') {
+            const projectId = flag('--project');
+            const cwd = flag('--cwd');
+            const s = await call('POST', '/api/legion/scaffold', { template: flag('--template'), name: flag('--name'), ...(projectId ? { projectId } : { cwd: cwd ? _path.resolve(cwd) : here() }) });
+            console.log(json ? JSON.stringify(s, null, 2) : squadOut(s));
+            return;
+        }
+        if (sub === 'retemplate') {
+            const sq = squadFlag() ?? (await call('GET', `/api/legion/squad?${q({ cwd: here() })}`)).id;
+            const s = await call('POST', '/api/legion/scaffold', { squad: sq, template: flag('--template') });
+            console.log(json ? JSON.stringify(s, null, 2) : squadOut(s));
+            return;
+        }
+        if (sub === 'undo') {
+            const sq = squadFlag() ?? (await call('GET', `/api/legion/squad?${q({ cwd: here() })}`)).id;
+            const o = await call('POST', '/api/legion/undo', { squad: sq });
+            console.log(`Undone.${o.removed.length ? ` Recruits removed: ${o.removed.map(cap).join(', ')}` : ''}`);
+            return;
+        }
+        if (sub === 'squads') {
+            const o = await call('GET', '/api/legion/squads');
+            if (json) console.log(JSON.stringify(o, null, 2));
+            else console.log(o.squads.length ? o.squads.map(squadOut).join('\n\n') : 'No squads. `alma legion init` makes one for this project.');
+            return;
+        }
+        if (sub === 'status') {
+            const s = await call('GET', `/api/legion/squad?${q({ squad: squadFlag(), cwd: here() })}`);
+            console.log(json ? JSON.stringify(s, null, 2) : squadOut(s));
+            return;
+        }
+        if (sub === 'roster') {
+            const o = await call('GET', '/api/legion/roster');
+            if (json) console.log(JSON.stringify(o, null, 2));
+            else console.log(o.units.length ? o.units.map(unitLine).join('\n') : 'The roster is empty. `alma legion init` recruits a squad.');
+            return;
+        }
+        if (sub === 'deploy') {
+            const fresh = has('--new');
+            const squad = squadFlag();
+            const task = rest.join(' ').trim();
+            if (!task) {
+                console.error('Usage: alma legion deploy [--squad S] [--new] "<task>"');
+                process.exit(1);
+            }
+            if (!fresh && !self) {
+                console.error('Error: run `alma legion deploy` in an Alma chat or a herdr chat (that conversation commands), or pass --new.');
+                process.exit(1);
+            }
+            const o = await call('POST', '/api/legion/deploy', { squad, cwd: here(), task, ...(fresh ? {} : { lead: self, self: true }) });
+            if (fresh) console.log(`Operation ${o.op.id} started; its commander is ${o.lead}.`);
+            else console.log(o.brief);
+            return;
+        }
+        if (sub === 'debrief') {
+            const end = flag('--end');
+            const o = await call('POST', '/api/legion/debrief', { op: flag('--op'), lead: self, rework: flags('--rework'), signoff: has('--signoff'), ...(end !== undefined ? { end } : {}) });
+            console.log(json ? JSON.stringify(o, null, 2) : o.text);
+            if (o.op.state === 'active' && o.runs.some(r => !r.ok)) process.exit(2);
+            return;
+        }
+        if (sub === 'ops') {
+            const o = await call('GET', `/api/legion/ops?${q({ squad: squadFlag() })}`);
+            if (json) console.log(JSON.stringify(o, null, 2));
+            else
+                for (const op of o.ops)
+                    console.log(`${op.id}  ${op.state.padEnd(6)} ${new Date(op.startedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${op.task.split('\n')[0].slice(0, 80)}${op.mvp ? `  MVP ${cap(op.mvp)}` : ''}`);
+            return;
+        }
+        if (sub === 'recruit') {
+            const u = await call('POST', '/api/legion/unit/recruit', { role: flag('--role'), agent: flag('--agent'), model: flag('--model'), callsign: flag('--callsign'), squad: squadFlag(), area: flag('--area') });
+            console.log(json ? JSON.stringify(u, null, 2) : `Recruited ${unitLine(u)}`);
+            return;
+        }
+        if (sub === 'unit') {
+            const unit = rest.shift();
+            if (!unit) {
+                console.error('Usage: alma legion unit <callsign> [--agent A] [--model M] [--role R] [--note "<text>"]…');
+                process.exit(1);
+            }
+            const notes = flags('--note');
+            const u = await call('POST', '/api/legion/unit/update', { unit, agent: flag('--agent'), model: flag('--model'), role: flag('--role'), ...(notes.length ? { notes } : {}) });
+            console.log(json ? JSON.stringify(u, null, 2) : unitLine(u));
+            return;
+        }
+        if (sub === 'dismiss') {
+            await call('POST', '/api/legion/unit/dismiss', { unit: rest[0] });
+            console.log('Dismissed.');
+            return;
+        }
+        if (sub === 'objectives') {
+            const squad = squadFlag() ?? (await call('GET', `/api/legion/squad?${q({ cwd: here() })}`)).id;
+            const objectives = rest.map(x => {
+                const m = /^([^:\s]+):(.+)$/.exec(x);
+                return m && !/^https?$/.test(m[1]) ? { dir: m[1], cmd: m[2] } : { cmd: x, dir: '' };
+            });
+            const s = await call('POST', '/api/legion/squad/update', { squad, objectives });
+            console.log(squadOut(s));
+            return;
+        }
+        if (sub === 'orders') {
+            const squad = squadFlag() ?? (await call('GET', `/api/legion/squad?${q({ cwd: here() })}`)).id;
+            const onoff = v => (v === undefined ? undefined : v === 'on' || v === 'true' || v === 'yes');
+            const num = v => (v === undefined ? undefined : Number(v));
+            const pm = onoff(flag('--push-main'));
+            const orders = { budget: num(flag('--budget')), timeLimit: num(flag('--time')), worktrees: onoff(flag('--worktrees')), askOnlyForPermissions: onoff(flag('--ask-only')), ...(pm === undefined ? {} : { noPushMain: !pm }) };
+            const s = await call('POST', '/api/legion/squad/update', { squad, orders: Object.fromEntries(Object.entries(orders).filter(([, v]) => v !== undefined)) });
+            console.log(squadOut(s));
+            return;
+        }
+        console.error(usage);
+        process.exit(1);
+    }
+
     if (cmd === 'lead') {
         // A conversation that directs threads in Alma and herdr (docs/lead.md; the `lead` skill).
         const sub = args[1];

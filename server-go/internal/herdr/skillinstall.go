@@ -27,6 +27,9 @@ const SwarmSkillName = "alma-swarm"
 // LeadSkillName is LEAD_SKILL_NAME (electron/lead/skill.ts).
 const LeadSkillName = "alma-lead"
 
+// LegionSkillName is LEGION_SKILL_NAME (electron/legion/skill.ts).
+const LegionSkillName = "alma-legion"
+
 // Marker is send-skill.ts MARKER: a copy without it is the user's own.
 const Marker = "<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->"
 
@@ -89,7 +92,7 @@ func InstallManagedSkill(name, text string, dirs []string) []string {
 }
 
 // bootSkills are the ones registerHerdrRoutes installs, in its order.
-var bootSkills = [][2]string{{SendSkillName, SendSkill}, {SwarmSkillName, SwarmSkill}, {LeadSkillName, LeadSkill}}
+var bootSkills = [][2]string{{SendSkillName, SendSkill}, {SwarmSkillName, SwarmSkill}, {LeadSkillName, LeadSkill}, {LegionSkillName, LegionSkill}}
 
 // InstallBootSkills installs both skills into AgentSkillDirs(home, env).
 func InstallBootSkills(home string, env func(string) string) []string {
@@ -470,3 +473,55 @@ const LeadSkill = "---\n" +
 	"one and your note, and can read more with `alma lead read <ref>`. Use it when\n" +
 	"the user asks, or when the rest of the work belongs in another agent or on\n" +
 	"another computer. Tell the user where it continues.\n"
+
+// LegionSkill is electron/legion/skill.ts LEGION_SKILL.
+const LegionSkill = "---\n" +
+	"name: legion\n" +
+	"description: \"Legion: the user's standing roster of agents with callsigns and ranks, grouped into squads per project. Use when the user mentions a legion, squad, roster or deploying a squad (/legion), or when a message carries <legion-op>.\"\n" +
+	"allowed-tools:\n" +
+	"  - Bash\n" +
+	"---\n" +
+	"<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->\n" +
+	"\n" +
+	"# Legion\n" +
+	"\n" +
+	"A **legion** is the user's standing roster of agents. Each **unit** has a\n" +
+	"callsign (Alpha, Bravo …), a role (commander, engineer, reviewer, scout), an\n" +
+	"agent and model, and a record: operations fought, won, sent back. Wins earn\n" +
+	"ranks, so the units that deliver get picked first. A **squad** is a set of\n" +
+	"units bound to one project, with a **formation** (how they fight), standing\n" +
+	"**orders** (budget, time, worktrees, no push to main) and **objectives**:\n" +
+	"test commands that decide whether an operation is won.\n" +
+	"\n" +
+	"An **operation** is a squad sent on a task. Its commander is a lead\n" +
+	"conversation (the `lead` skill): it starts every other member with\n" +
+	"`alma lead spawn`, using exactly that unit's agent, model and computer.\n" +
+	"\n" +
+	"Everything goes through `alma legion` (`~/.local/bin/alma legion` if `alma`\n" +
+	"is not found).\n" +
+	"\n" +
+	"| Command | What it is for |\n" +
+	"|---|---|\n" +
+	"| `alma legion init [--template standard\\|light\\|assault] [--cwd DIR]` | One click: read the project and make a default squad for it (veterans first, recruits for the rest). |\n" +
+	"| `alma legion undo [--squad S]` | Undo a fresh scaffold: the squad and its recruits go. |\n" +
+	"| `alma legion squads` / `alma legion status [--squad S]` | The squads; one squad, its members and its operation. |\n" +
+	"| `alma legion roster` | Every unit with its rank and record. |\n" +
+	"| `alma legion deploy [--squad S] \"<task>\"` | This conversation commands the squad on the task; prints the orders. |\n" +
+	"| `alma legion debrief [--op ID] [--rework CALLSIGN] [--signoff] [--end \"<why>\"]` | Run the objectives. All green ends it as won and updates ranks. |\n" +
+	"\n" +
+	"## Commanding an operation\n" +
+	"\n" +
+	"1. `alma legion deploy \"<task>\"` (in the squad's project; `--squad` when there\n" +
+	"   are several) and follow the orders it prints: the members, how to start\n" +
+	"   each, the formation's play, the standing orders and the objectives.\n" +
+	"2. Start each member as a lead thread titled `<Callsign>: <its piece>`, with a\n" +
+	"   complete brief. Do not do a member's work yourself.\n" +
+	"3. When the work is in, `alma legion debrief`. Send each failure back to its\n" +
+	"   owner with `alma lead send #n` and record it (`--rework bravo`), then\n" +
+	"   debrief again. If the task cannot be done, `--end \"<why>\"`.\n" +
+	"4. Tell the user the result in two or three lines: won or lost, who did what,\n" +
+	"   the MVP and any promotions.\n" +
+	"\n" +
+	"When the user asks for a legion or a squad and has none for this project,\n" +
+	"`alma legion init` makes one; show them the squad (`alma legion status`)\n" +
+	"before deploying it.\n"

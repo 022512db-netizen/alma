@@ -1,0 +1,1023 @@
+package app
+
+// Legion (docs/legion.md): a standing squad of agents for a project — a
+// commander, engineers, a reviewer, a scout — each with a callsign, a rank
+// and a record, sent out on an operation together. The server is
+// electron/legion (GET/POST /api/legion/*); the commander directs the
+// members through Lead. This is the page on /agents/legion: one click
+// assembles a squad from the project (the scaffold), which can be
+// re-templated or undone until it is changed by hand; Deploy starts an
+// operation in a new commander chat.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const lgRoute = "/agents/legion"
+
+var (
+	lgIFlag    = lucide(`<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>`)
+	lgIUndo    = lucide(`<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>`)
+	lgIMore    = lucide(`<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`)
+	lgIX       = lucide(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
+	lgIPlay    = lucide(`<polygon points="6 3 20 12 6 21 6 3"/>`)
+	lgIOpen    = lucide(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
+	lgITarget  = lucide(`<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>`)
+	lgIRefresh = lucide(`<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>`)
+)
+
+// lgState is the page's state (UI thread).
+type lgState struct {
+	fetched, fetching bool
+	unsupported       bool // a server without /api/legion (an older Alma)
+	err               string
+	seq               int
+	squads            []api.LegionSquad
+	roster            []api.LegionUnit
+	squadID           string
+	prefRead          bool
+
+	place      string // the project a new squad is assembled for
+	assembling bool   // the assemble panel over existing squads (New squad)
+	busy       string // the action in flight: scaffold, blank, template, undo, delete, debrief
+
+	switcher, placeOpen, moreOpen     bool
+	switcherPres, placePres, morePres presence
+	deploy                            lgDeployForm
+	del                               bool
+	delPres                           presence
+	debrief                           *api.LegionDebriefed // the last debrief's answer, for the operation shown
+}
+
+type lgDeployForm struct {
+	open bool
+	pres presence
+	task string
+	busy bool
+	err  string
+}
+
+var (
+	lgStatesMu sync.Mutex
+	lgStates   = map[*App]*lgState{}
+)
+
+func (a *App) lg() *lgState {
+	lgStatesMu.Lock()
+	defer lgStatesMu.Unlock()
+	st := lgStates[a]
+	if st == nil {
+		st = &lgState{}
+		lgStates[a] = st
+	}
+	return st
+}
+
+// ---- data ----
+
+// lgFetch refetches the squads and the roster.
+func (a *App) lgFetch() {
+	st := a.lg()
+	cl := a.client
+	if cl == nil || st.fetching {
+		return
+	}
+	st.fetching = true
+	st.seq++
+	seq := st.seq
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+		defer cancel()
+		squads, err := cl.LegionSquads(ctx)
+		var roster []api.LegionUnit
+		if err == nil {
+			roster, err = cl.LegionRoster(ctx)
+		}
+		a.update(func() {
+			st.fetching = false
+			if seq != st.seq {
+				return
+			}
+			st.fetched = true
+			var ae *api.Error
+			if errors.As(err, &ae) && ae.Status == 404 {
+				st.unsupported = true
+				return
+			}
+			if err != nil {
+				st.err = err.Error()
+				return
+			}
+			st.unsupported, st.err = false, ""
+			st.squads, st.roster = squads, roster
+			a.lgPick()
+		})
+	}()
+}
+
+// lgPick keeps the shown squad one that exists: the last one shown, else
+// the place's, else the first.
+func (a *App) lgPick() {
+	st := a.lg()
+	if !st.prefRead {
+		st.prefRead = true
+		if st.squadID == "" {
+			artPrefGet("alma.legion.last", &st.squadID)
+		}
+	}
+	if st.squad() != nil {
+		return
+	}
+	st.squadID = ""
+	for _, s := range st.squads {
+		if s.ProjectID != nil && *s.ProjectID == st.place && st.place != "" {
+			st.squadID = s.ID
+			break
+		}
+	}
+	if st.squadID == "" && len(st.squads) > 0 {
+		st.squadID = st.squads[0].ID
+	}
+}
+
+func (st *lgState) squad() *api.LegionSquad {
+	for i := range st.squads {
+		if st.squads[i].ID == st.squadID {
+			return &st.squads[i]
+		}
+	}
+	return nil
+}
+
+func (a *App) lgSelect(id string) {
+	st := a.lg()
+	st.squadID, st.debrief, st.assembling = id, nil, false
+	artPrefSet("alma.legion.last", id)
+}
+
+// lgPut puts a squad the server answered with in the list and shows it.
+func (a *App) lgPut(s *api.LegionSquad) {
+	st := a.lg()
+	if s == nil {
+		return
+	}
+	i := slices.IndexFunc(st.squads, func(x api.LegionSquad) bool { return x.ID == s.ID })
+	if i >= 0 {
+		st.squads[i] = *s
+	} else {
+		st.squads = append(st.squads, *s)
+	}
+	a.lgSelect(s.ID)
+}
+
+// lgDo runs an action against the server off the UI thread, with busy set
+// to name until it lands; done runs on the UI thread with its error.
+func (a *App) lgDo(name string, run func(ctx context.Context, cl *api.Client) error, done func(err error)) {
+	st := a.lg()
+	cl := a.client
+	if cl == nil || st.busy != "" {
+		return
+	}
+	st.busy = name
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+		defer cancel()
+		err := run(ctx, cl)
+		a.update(func() {
+			st.busy = ""
+			if err != nil {
+				a.showError(lgErrText(err))
+			}
+			if done != nil {
+				done(err)
+			}
+			a.lgFetch()
+		})
+	}()
+}
+
+// lgErrText is the server's own words.
+func lgErrText(err error) string {
+	var ae *api.Error
+	if errors.As(err, &ae) && ae.Message != "" {
+		return ae.Message
+	}
+	return err.Error()
+}
+
+// lgOnEvent refetches on legion_changed (a CLI edit, a debrief, a
+// promotion) while the page has been opened once.
+func (a *App) lgOnEvent(ev api.Event) {
+	if ev.Type != "legion_changed" {
+		return
+	}
+	if st := a.lg(); st.fetched {
+		a.lgFetch()
+	}
+}
+
+// ---- places ----
+
+// lgProjects are the projects a squad can be assembled for: local folders
+// the sidebar lists.
+func (a *App) lgProjects() []api.Workspace {
+	var out []api.Workspace
+	for _, w := range a.sb.workspaces {
+		if w.RemoteHostID != nil || w.IsTemporary || w.IsDefault || w.Path == "" || sbWsArchived(&w) || w.ParentWorkspaceID != nil {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// lgOpen opens the page, with the project the person was in as the place
+// a new squad is for.
+func (a *App) lgOpen() {
+	st := a.lg()
+	if id := a.ux53OpenProject(); id != "" {
+		st.place = id
+	} else if id := a.ux39Active(); id != "" {
+		st.place = id
+	}
+	if s := st.squadForPlace(); s != "" && !st.prefRead {
+		st.squadID = s
+	}
+	a.navigate(lgRoute)
+}
+
+func (st *lgState) squadForPlace() string {
+	for _, s := range st.squads {
+		if s.ProjectID != nil && *s.ProjectID == st.place && st.place != "" {
+			return s.ID
+		}
+	}
+	return ""
+}
+
+func (a *App) lgPlace() *api.Workspace {
+	st := a.lg()
+	ps := a.lgProjects()
+	for i := range ps {
+		if ps[i].ID == st.place {
+			return &ps[i]
+		}
+	}
+	if len(ps) > 0 {
+		st.place = ps[0].ID
+		return &ps[0]
+	}
+	return nil
+}
+
+// ---- labels ----
+
+func lgRole(r string) string {
+	switch r {
+	case "cmd":
+		return i18n.T("legion.role.cmd", "Commander")
+	case "eng":
+		return i18n.T("legion.role.eng", "Engineer")
+	case "rev":
+		return i18n.T("legion.role.rev", "Reviewer")
+	case "sco":
+		return i18n.T("legion.role.sco", "Scout")
+	}
+	return r
+}
+
+func lgAgent(ag string) string {
+	switch ag {
+	case "alma":
+		return "Alma"
+	case "claude":
+		return "Claude Code"
+	case "codex":
+		return "Codex"
+	case "pi":
+		return "pi"
+	case "agy":
+		return "agy"
+	}
+	return ag
+}
+
+func lgFormation(f string) string {
+	switch f {
+	case "relay":
+		return i18n.T("legion.formation.relay", "Relay")
+	case "pincer":
+		return i18n.T("legion.formation.pincer", "Pincer")
+	case "race":
+		return i18n.T("legion.formation.race", "Race")
+	case "cover":
+		return i18n.T("legion.formation.cover", "Cover")
+	}
+	return f
+}
+
+func lgRank(level int, name string) string {
+	keys := []string{"recruit", "corporal", "sergeant", "secondLieutenant", "lieutenant", "captain", "major", "colonel"}
+	if level >= 0 && level < len(keys) {
+		return i18n.T("legion.rank."+keys[level], name)
+	}
+	return name
+}
+
+func lgCallsign(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func lgTemplates() []selOpt {
+	return []selOpt{
+		{"standard", i18n.T("legion.template.standard", "Standard")},
+		{"light", i18n.T("legion.template.light", "Light")},
+		{"assault", i18n.T("legion.template.assault", "Assault")},
+	}
+}
+
+// ---- the sidebar entry ----
+
+// lgEntry is Legion's row in the herdr sidebar, under Boards.
+func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	if sel.Host != nil && sel.Host.ID != herdr.LocalHostID {
+		return // squads live on this computer's server
+	}
+	st := a.lg()
+	if st.unsupported || a.client == nil {
+		return
+	}
+	if !st.fetched {
+		a.lgFetch()
+	}
+	active := a.cvRoute() == lgRoute
+	label := i18n.T("legion.title", "Legion")
+	b := ui.ButtonBase(c.Key("lg-entry")).FillWidth().Shrink(0).Height(32).Gap(8).Radius(7).Padding(0, 8).
+		AlignItems(ui.Center).Label(label).Margin(0, 0, 4, 0)
+	fg := p.Foreground.Alpha(0.78)
+	if active {
+		fg = p.Foreground
+	} else if b.Hovered() {
+		b.Background(rowHover(p))
+	}
+	b.Transition(colorFade(150 * time.Millisecond))
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	sc := float32(1)
+	if b.Pressed() {
+		sc = .985
+	}
+	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	inOp := 0
+	for _, s := range st.squads {
+		if s.ActiveOp != nil {
+			inOp++
+		}
+	}
+	b.Children(func() {
+		if active && !w3On() {
+			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
+				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
+		}
+		ui.Icon(c, lgIFlag).Size(14, 14).Shrink(0).TextColor(fg)
+		ui.Text(c, label).Grow(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		if inOp > 0 {
+			ui.Text(c, strconv.Itoa(inOp)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+		}
+	})
+	if b.Clicked() {
+		a.lgOpen()
+	}
+}
+
+// ---- the page ----
+
+// lgPage is the main area on /agents/legion.
+func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	a.hds.shownPane = ""
+	root := ui.Column(c.Key("lg-page")).Grow(1).MinHeight(0).FillWidth()
+	if g3Mounted(root) {
+		a.lgFetch() // entered: catch up
+	}
+	if !st.fetched && !st.fetching {
+		a.lgFetch()
+	}
+	root.Children(func() {
+		switch {
+		case !st.fetched:
+			hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "")
+		case st.unsupported:
+			hdsEmpty(c, p, lgIFlag, false, i18n.T("legion.unavailable", "Legion needs a newer Alma server"), "")
+		case len(st.squads) == 0 || st.assembling:
+			a.lgAssemble(c, p)
+		default:
+			a.lgHeader(c, p)
+			a.lgBody(c, p)
+		}
+	})
+	a.lgDeployDialog(c, p)
+	a.lgDeleteDialog(c, p)
+}
+
+// lgAssemble is the empty page: the project, and one click to assemble its
+// squad (or an empty one).
+func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	place := a.lgPlace()
+	ui.Column(c.Key("lg-none")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(13).Padding(32).Children(func() {
+		ui.Icon(c, lgIFlag).Size(22, 22).TextColor(p.MutedForeground.Alpha(0.7))
+		ui.Text(c, i18n.T("legion.empty.title", "Assemble a squad")).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground)
+		if place == nil {
+			ui.Text(c, i18n.T("legion.empty.noProject", "Add a project first; a squad works in its folder.")).MaxWidth(360).FontSize(12.5).LineHeight(1.4).
+				TextColor(p.MutedForeground).TextAlign(ui.Center)
+			if st.assembling && len(st.squads) > 0 {
+				if g4Btn(c.Key("lg-asm-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+					st.assembling = false
+				}
+			}
+			return
+		}
+		// The project it is for: a quiet switcher.
+		pb := ui.ButtonBase(c.Key("lg-place")).Padding(3.25, 8).Gap(4.875).Radius(radiusMd).AlignItems(ui.Center).
+			Label(i18n.T("legion.project", "Project"))
+		if pb.Hovered() || st.placeOpen {
+			pb.Background(p.Foreground.Alpha(.05))
+		}
+		pb.Transition(colorFade(hoverDuration)).Children(func() {
+			ui.Icon(c, bdIFolder).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, place.Name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").MaxWidth(280)
+			ui.Icon(c, bdIChevron).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+		})
+		if pb.Clicked() {
+			st.placeOpen = !st.placeOpen
+		}
+		hdsPopover(c, p, pb, &st.placeOpen, &st.placePres, 240, false, func() {
+			for _, w := range a.lgProjects() {
+				w := w
+				it := hdsPopItem(c, p, "lg-pl:"+w.ID, nil, w.Name, p.Foreground, false)
+				it.Children(func() {
+					if w.ID == st.place {
+						ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
+					}
+				})
+				if it.Clicked() {
+					st.placeOpen = false
+					st.place = w.ID
+				}
+			}
+		})
+		ui.Row(c.Key("lg-asm-btns")).Gap(6.5).AlignItems(ui.Center).Margin(6.5, 0, 0, 0).Children(func() {
+			if st.assembling && len(st.squads) > 0 {
+				if g4Btn(c.Key("lg-asm-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+					st.assembling = false
+				}
+			}
+			if g4Btn(c.Key("lg-blank"), p, g4B{v: g4Outline, label: i18n.T("legion.blank", "Start blank"), spin: st.busy == "blank", disabled: st.busy != ""}).Clicked() {
+				pid := place.ID
+				var made *api.LegionSquad
+				a.lgDo("blank", func(ctx context.Context, cl *api.Client) (err error) {
+					made, err = cl.LegionCreateSquad(ctx, pid, "")
+					return err
+				}, func(err error) {
+					if err == nil {
+						a.lgPut(made)
+					}
+				})
+			}
+			if g4Btn(c.Key("lg-scaffold"), p, g4B{v: g4Primary, icon: lgIFlag, iconSize: 13, label: i18n.T("legion.assemble", "Assemble"), spin: st.busy == "scaffold", disabled: st.busy != ""}).Clicked() {
+				pid := place.ID
+				var made *api.LegionSquad
+				a.lgDo("scaffold", func(ctx context.Context, cl *api.Client) (err error) {
+					made, err = cl.LegionScaffold(ctx, pid, "", "", "standard")
+					return err
+				}, func(err error) {
+					if err == nil {
+						a.lgPut(made)
+					}
+				})
+			}
+		})
+	})
+}
+
+// lgHeader is the squad's strip: the switcher, its formation, Deploy.
+func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	s := st.squad()
+	if s == nil {
+		return
+	}
+	ui.Row(c.Key("lg-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).PaddingStart(16).PaddingEnd(18).Children(func() {
+		sw := ui.ButtonBase(c.Key("lg-switch")).MinWidth(0).Shrink(1).Padding(3.25, 6.5).Gap(4.875).Radius(radiusMd).
+			AlignItems(ui.Center).Label(i18n.T("legion.switch", "Switch squad"))
+		if sw.Hovered() || st.switcher {
+			sw.Background(p.Foreground.Alpha(.05))
+		}
+		sw.Transition(colorFade(hoverDuration))
+		sw.Children(func() {
+			ui.Icon(c, lgIFlag).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, s.Name).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			rot := float32(0)
+			if st.switcher {
+				rot = 180
+			}
+			ic := ui.Icon(c, bdIChevron).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+			ic.Rotate(ic.AnimateWith(bdChevKey{}, rot, 180*time.Millisecond, bdEaseOut))
+		})
+		if sw.Clicked() {
+			st.switcher = !st.switcher
+		}
+		hdsPopover(c, p, sw, &st.switcher, &st.switcherPres, 240, false, func() {
+			for _, x := range st.squads {
+				x := x
+				it := hdsPopItem(c, p, "lg-sw:"+x.ID, nil, x.Name, p.Foreground, false)
+				it.Children(func() {
+					if x.ActiveOp != nil {
+						ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(p.Foreground.Alpha(.55))
+					}
+					if x.ID == st.squadID {
+						ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
+					}
+				})
+				if it.Clicked() {
+					st.switcher = false
+					a.lgSelect(x.ID)
+				}
+			}
+			hdsPopSep(c, p)
+			if hdsPopItem(c, p, "lg-sw-new", bdIPlus, i18n.T("legion.newSquad", "New squad"), p.Foreground, false).Clicked() {
+				st.switcher = false
+				st.assembling = true
+			}
+		})
+		lgChip(c, p, "lg-form", lgFormation(s.Formation))
+		ui.Spacer(c).Grow(1)
+		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
+		more := g.build(c.Key("lg-more"), p, lgIMore, i18n.T("legion.more", "More"))
+		if more.Clicked() {
+			st.moreOpen = !st.moreOpen
+		}
+		hdsPopover(c, p, more, &st.moreOpen, &st.morePres, 200, true, func() {
+			if hdsPopItem(c, p, "lg-refresh", lgIRefresh, i18n.T("legion.refresh", "Refresh"), p.Foreground, false).Clicked() {
+				st.moreOpen = false
+				a.lgFetch()
+			}
+			hdsPopSep(c, p)
+			if hdsPopItem(c, p, "lg-del", bdITrash, i18n.T("legion.deleteSquad", "Delete squad"), p.Destructive, s.ActiveOp != nil).Clicked() && s.ActiveOp == nil {
+				st.moreOpen = false
+				st.del = true
+			}
+		})
+		if s.ActiveOp == nil {
+			if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.deploy", "Deploy"), disabled: len(s.Slots) == 0}).Clicked() {
+				st.deploy = lgDeployForm{open: true, pres: st.deploy.pres}
+			}
+		}
+	})
+}
+
+func lgChip(c *ui.Context, p *theme.Palette, key, label string) {
+	ui.Row(c.Key(key)).Shrink(0).AlignItems(ui.Center).Padding(0, 6.5).Height(20).Radius(10).
+		Background(p.Foreground.Alpha(.05)).Children(func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+	})
+}
+
+// lgBody is the squad: the scaffold's bar, the operation, the slots, the
+// objectives and orders, the roster.
+func (a *App) lgBody(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	s := st.squad()
+	if s == nil {
+		return
+	}
+	ui.Scroll(c.Key("lg-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Column(c.Key("lg-in")).FillWidth().MaxWidth(820).AlignSelf(ui.Center).Gap(22).Padding(8, 20, 32, 20).Children(func() {
+			if s.Scaffold != nil && s.ActiveOp == nil {
+				a.lgScaffoldBar(c, p, s)
+			}
+			switch {
+			case s.ActiveOp != nil:
+				a.lgOpBanner(c, p, s, s.ActiveOp)
+			case s.LastOp != nil:
+				lgLastOp(c, p, s.LastOp)
+			}
+			lgSection(c, p, "lg-sec-squad", i18n.T("legion.squad", "Squad"), func() {
+				if len(s.Slots) == 0 {
+					ui.Text(c, i18n.T("legion.noSlots", "No one in this squad yet. Recruit with `alma legion recruit`, or start again with Assemble.")).
+						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+					return
+				}
+				ui.Row(c.Key("lg-slots")).FillWidth().Wrap().GapX(8).GapY(8).Children(func() {
+					for i, sl := range s.Slots {
+						lgSlotCard(c, p, i, sl)
+					}
+				})
+			})
+			lgSection(c, p, "lg-sec-obj", i18n.T("legion.objectives", "Objectives"), func() {
+				if len(s.Objectives) == 0 {
+					ui.Text(c, i18n.T("legion.noObjectives", "None: an operation is won when you sign it off.")).
+						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+					return
+				}
+				ui.Column(c.Key("lg-objs")).FillWidth().Gap(4).Children(func() {
+					for i, o := range s.Objectives {
+						ui.Row(c.Key("obj-" + strconv.Itoa(i))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c, lgITarget).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+							ui.Text(c, o.Cmd).Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+							if o.Dir != "" {
+								ui.Text(c, o.Dir+"/").Font(theme.FontMono).FontSize(12).LineHeight(1.5).TextColor(p.MutedForeground).Shrink(0)
+							}
+						})
+					}
+				})
+			})
+			lgSection(c, p, "lg-sec-orders", i18n.T("legion.orders", "Standing orders"), func() {
+				ui.Row(c.Key("lg-orders")).FillWidth().Wrap().GapX(6).GapY(6).Children(func() {
+					o := s.Orders
+					lgChip(c, p, "o-budget", i18n.T("legion.order.budget", "Budget ${{n}}", "n", strconv.FormatFloat(o.Budget, 'f', -1, 64)))
+					lgChip(c, p, "o-time", i18n.T("legion.order.time", "{{n}} min", "n", strconv.Itoa(o.TimeLimit)))
+					if o.AskOnlyForPermissions {
+						lgChip(c, p, "o-ask", i18n.T("legion.order.ask", "Asks only for permissions"))
+					}
+					if o.Worktrees {
+						lgChip(c, p, "o-wt", i18n.T("legion.order.worktrees", "A worktree each"))
+					}
+					if o.NoPushMain {
+						lgChip(c, p, "o-push", i18n.T("legion.order.noPushMain", "Never pushes main"))
+					}
+				})
+			})
+			if len(st.roster) > 0 {
+				lgSection(c, p, "lg-sec-roster", i18n.T("legion.roster", "Roster"), func() {
+					ui.Column(c.Key("lg-roster")).FillWidth().Children(func() {
+						for i, u := range st.roster {
+							lgRosterRow(c, p, i, u)
+						}
+					})
+				})
+			}
+		})
+	})
+}
+
+func lgSection(c *ui.Context, p *theme.Palette, key, title string, fn func()) {
+	ui.Column(c.Key(key)).FillWidth().Gap(8).Children(func() {
+		ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+		fn()
+	})
+}
+
+// lgScaffoldBar is a fresh scaffold's bar: what it was assembled from, the
+// template, Undo.
+func (a *App) lgScaffoldBar(c *ui.Context, p *theme.Palette, s *api.LegionSquad) {
+	st := a.lg()
+	sc := s.Scaffold
+	ui.Row(c.Key("lg-scaf")).FillWidth().Wrap().GapX(10).GapY(8).AlignItems(ui.Center).Padding(8, 10).Radius(9).Border(1, p.Border).Children(func() {
+		parts := []string{i18n.T("legion.scaf.areas", "{{n}} areas", "n", strconv.Itoa(sc.Scan.Regions))}
+		if n := len(sc.Scan.Agents); n > 0 {
+			names := make([]string, 0, n)
+			for _, ag := range sc.Scan.Agents {
+				names = append(names, lgAgent(ag))
+			}
+			parts = append(parts, strings.Join(names, ", "))
+		}
+		if n := len(sc.Recruits); n > 0 {
+			parts = append(parts, i18n.T("legion.scaf.recruits", "{{n}} new", "n", strconv.Itoa(n)))
+		}
+		ui.Text(c, i18n.T("legion.scaf.from", "Assembled from {{name}}", "name", sc.Scan.Name)+" · "+strings.Join(parts, " · ")).
+			Grow(1).MinWidth(160).Shrink(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(2)
+		if v, ok := sSegmented(c, p, "lg-tpl", sc.Template, lgTemplates()); ok && st.busy == "" {
+			id := s.ID
+			var made *api.LegionSquad
+			a.lgDo("template", func(ctx context.Context, cl *api.Client) (err error) {
+				made, err = cl.LegionScaffold(ctx, "", "", id, v)
+				return err
+			}, func(err error) {
+				if err == nil {
+					a.lgPut(made)
+				}
+			})
+		}
+		if g4Btn(c.Key("lg-undo"), p, g4B{v: g4Ghost, sm: true, icon: lgIUndo, iconSize: 12, label: i18n.T("legion.undo", "Undo"), spin: st.busy == "undo", disabled: st.busy != ""}).Clicked() {
+			id := s.ID
+			a.lgDo("undo", func(ctx context.Context, cl *api.Client) error { return cl.LegionUndo(ctx, id) }, func(err error) {
+				if err == nil {
+					st.squads = slices.DeleteFunc(st.squads, func(x api.LegionSquad) bool { return x.ID == id })
+					st.squadID = ""
+					a.lgPick()
+				}
+			})
+		}
+	})
+}
+
+// lgSlotCard is one member: callsign, role, agent and model, rank, area.
+func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) {
+	u := sl.Unit
+	ui.Column(c.Key("slot-"+strconv.Itoa(i))).Width(190).Grow(1).MaxWidth(260).Gap(6).Padding(10, 12).Radius(9).Border(1, p.Border).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			name := "—"
+			if u != nil {
+				name = lgCallsign(u.Callsign)
+			}
+			ui.Text(c, name).FontSize(14).FontWeight(600).LineHeight(1.3).TextColor(p.Foreground).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+			if sl.Recruit {
+				ui.Text(c, i18n.T("legion.new", "new")).FontSize(10.5).LineHeight(1.3).TextColor(p.MutedForeground).
+					Padding(0, 5).Radius(4).Border(1, p.Border).Shrink(0)
+			}
+			ui.Spacer(c).Grow(1)
+			if u != nil {
+				ui.Text(c, lgRole(u.Role)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+			}
+		})
+		if u == nil {
+			return
+		}
+		who := lgAgent(u.Agent)
+		if u.Model != "" {
+			who += " · " + u.Model
+		}
+		if u.Computer != nil && u.Computer.Label != "" {
+			who += " · " + u.Computer.Label
+		}
+		ui.Text(c, who).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.86)).SingleLine().Ellipsis("…")
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			lgPips(c, p, u.Rank)
+			ui.Text(c, lgRank(u.Rank, u.RankName)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		})
+		if sl.Area != "" || sl.Why != "" {
+			line := sl.Area
+			if sl.Why != "" {
+				if line != "" {
+					line += " — "
+				}
+				line += sl.Why
+			}
+			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2).Ellipsis("…")
+		}
+	})
+}
+
+// lgPips is a rank as up to seven small bars, the earned ones solid.
+func lgPips(c *ui.Context, p *theme.Palette, rank int) {
+	ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
+		for i := 1; i <= 7; i++ {
+			col := p.Foreground.Alpha(.12)
+			if i <= rank {
+				col = p.Foreground.Alpha(.7)
+			}
+			ui.Box(c).Size(3, 9).Radius(1).Background(col)
+		}
+	})
+}
+
+func lgRosterRow(c *ui.Context, p *theme.Palette, i int, u api.LegionUnit) {
+	ui.Row(c.Key("ro-" + strconv.Itoa(i))).FillWidth().Height(30).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, lgCallsign(u.Callsign)).Width(84).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…")
+		ui.Text(c, lgRole(u.Role)).Width(84).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+		who := lgAgent(u.Agent)
+		if u.Model != "" {
+			who += " · " + u.Model
+		}
+		ui.Text(c, who).Grow(1).MinWidth(0).Shrink(1).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+		lgPips(c, p, u.Rank)
+		rec := ""
+		if u.Stats.Ops > 0 {
+			rec = i18n.T("legion.record", "{{wins}}/{{ops}} won", "wins", strconv.Itoa(u.Stats.Wins), "ops", strconv.Itoa(u.Stats.Ops))
+		}
+		ui.Text(c, rec).Width(76).TextAlign(ui.End).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+	})
+	ui.Box(c.Key("ro-hr-" + strconv.Itoa(i))).FillWidth().Height(1).Background(p.Border.Alpha(.6))
+}
+
+// lgOpBanner is the operation in progress: its task, its commander,
+// Debrief and End, and the last debrief's objectives.
+func (a *App) lgOpBanner(c *ui.Context, p *theme.Palette, s *api.LegionSquad, op *api.LegionOp) {
+	st := a.lg()
+	ui.Column(c.Key("lg-op")).FillWidth().Gap(8).Padding(10, 12).Radius(9).Border(1, p.Foreground.Alpha(.18)).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(p.Foreground.Alpha(.7))
+			ui.Text(c, i18n.T("legion.op.active", "In operation")+" · "+lgSince(op.StartedAt)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Grow(1).MinWidth(0)
+		})
+		ui.Text(c, op.Task).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(3).Ellipsis("…")
+		if d := st.debrief; d != nil && d.Op.ID == op.ID && len(d.Runs) > 0 {
+			ui.Column(c.Key("lg-runs")).FillWidth().Gap(3).Children(func() {
+				for i, r := range d.Runs {
+					mark := "✓"
+					fg := p.MutedForeground
+					if !r.OK {
+						mark, fg = "✗", p.Destructive
+					}
+					ui.Text(c.Key("run-"+strconv.Itoa(i)), mark+" "+r.Cmd).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…")
+				}
+			})
+		}
+		ui.Row(c.Key("lg-op-btns")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			if g4Btn(c.Key("lg-op-open"), p, g4B{v: g4Outline, sm: true, icon: lgIOpen, iconSize: 12, label: i18n.T("legion.op.open", "Open commander")}).Clicked() {
+				a.lgOpenLead(op.Lead)
+			}
+			ui.Spacer(c).Grow(1)
+			if g4Btn(c.Key("lg-op-end"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.op.end", "End"), spin: st.busy == "end", disabled: st.busy != ""}).Clicked() {
+				a.lgRunDebrief(op.ID, false, true)
+			}
+			signoff := len(s.Objectives) == 0
+			label := i18n.T("legion.op.debrief", "Debrief")
+			if signoff {
+				label = i18n.T("legion.op.signoff", "Sign off")
+			}
+			if g4Btn(c.Key("lg-op-debrief"), p, g4B{v: g4Primary, sm: true, label: label, spin: st.busy == "debrief", disabled: st.busy != ""}).Clicked() {
+				a.lgRunDebrief(op.ID, signoff, false)
+			}
+		})
+	})
+}
+
+func (a *App) lgRunDebrief(opID string, signoff, end bool) {
+	st := a.lg()
+	name := "debrief"
+	if end {
+		name = "end"
+	}
+	var out *api.LegionDebriefed
+	a.lgDo(name, func(ctx context.Context, cl *api.Client) (err error) {
+		out, err = cl.LegionDebrief(ctx, opID, signoff, end)
+		return err
+	}, func(err error) {
+		if err != nil || out == nil {
+			return
+		}
+		st.debrief = out
+		switch out.Op.State {
+		case "won":
+			a.showToast(i18n.T("legion.op.won", "Operation won"))
+		case "lost":
+			a.showToast(i18n.T("legion.op.lost", "Operation ended"))
+		default:
+			a.showError(i18n.T("legion.op.failing", "Objectives still failing"))
+		}
+	})
+}
+
+// lgOpenLead opens a commander: an Alma chat, or this computer's herdr
+// pane.
+func (a *App) lgOpenLead(ref string) {
+	switch {
+	case strings.HasPrefix(ref, "alma:"):
+		a.navigate(strings.TrimPrefix(ref, "alma:"))
+	case strings.HasPrefix(ref, "herdr:"):
+		a.hdsOpenPane(herdr.LocalHostID, strings.TrimPrefix(ref, "herdr:"))
+	}
+}
+
+func lgLastOp(c *ui.Context, p *theme.Palette, op *api.LegionOp) {
+	state := i18n.T("legion.op.wonShort", "Won")
+	if op.State == "lost" {
+		state = i18n.T("legion.op.lostShort", "Lost")
+	}
+	line := i18n.T("legion.op.last", "Last operation") + " · " + state
+	if op.MVP != "" {
+		line += " · " + i18n.T("legion.op.mvp", "MVP {{name}}", "name", lgCallsign(op.MVP))
+	}
+	ui.Column(c.Key("lg-last")).FillWidth().Gap(3).Children(func() {
+		ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		ui.Text(c, op.Task).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.86)).SingleLine().Ellipsis("…")
+	})
+}
+
+func lgSince(ms int64) string {
+	if ms <= 0 {
+		return ""
+	}
+	d := time.Since(time.UnixMilli(ms))
+	switch {
+	case d < time.Minute:
+		return i18n.T("legion.justNow", "just now")
+	case d < time.Hour:
+		return i18n.T("legion.minutes", "{{n}} min", "n", strconv.Itoa(int(d.Minutes())))
+	default:
+		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+	}
+}
+
+// ---- dialogs ----
+
+// lgDeployDialog is Deploy: the task, then a new commander chat briefed
+// with the squad.
+func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	f := &st.deploy
+	s := st.squad()
+	close := func() { f.open = false }
+	send := func() {
+		task := strings.TrimSpace(f.task)
+		if task == "" || f.busy || s == nil || a.client == nil {
+			return
+		}
+		f.busy, f.err = true, ""
+		cl, id := a.client, s.ID
+		go func() {
+			ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+			defer cancel()
+			out, err := cl.LegionDeploy(ctx, id, task)
+			a.update(func() {
+				f.busy = false
+				if err != nil {
+					f.err = lgErrText(err)
+					return
+				}
+				close()
+				f.task = ""
+				a.lgFetch()
+				if out.ThreadID != "" {
+					a.navigate(out.ThreadID)
+				} else {
+					a.lgOpenLead(out.Lead)
+				}
+			})
+		}()
+	}
+	name := ""
+	if s != nil {
+		name = s.Name
+	}
+	bdDialog(c, p, "lg-deploy-dlg", &f.pres, f.open, close, 480, func() {
+		g4DlgHeader(c, p, i18n.T("legion.deployTitle", "Deploy {{name}}", "name", name), "")
+		ui.Column(c).Gap(10).Padding(6.5, 19.5).Children(func() {
+			in := g3Textarea(c.Key("lg-task"), p, &f.task, i18n.T("legion.taskPlaceholder", "What is the operation? e.g. Ship offline mode for the iOS app"), 8)
+			if f.pres.entering {
+				in.Focus()
+			}
+			if s != nil {
+				parts := []string{}
+				for _, sl := range s.Slots {
+					if sl.Unit != nil {
+						parts = append(parts, lgCallsign(sl.Unit.Callsign))
+					}
+				}
+				ui.Text(c, lgFormation(s.Formation)+" · "+strings.Join(parts, ", ")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2)
+			}
+			if f.err != "" {
+				g4Xs(c, f.err, p.Destructive)
+			}
+		})
+		g4DlgFooter(c, func() {
+			ui.Box(c).Grow(1)
+			if g4Btn(c.Key("lg-dep-cancel"), p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+				close()
+			}
+			if g4Btn(c.Key("lg-dep-go"), p, g4B{v: g4Primary, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.deploy", "Deploy"), spin: f.busy, disabled: strings.TrimSpace(f.task) == "" || f.busy}).Clicked() {
+				send()
+			}
+		})
+	})
+}
+
+func (a *App) lgDeleteDialog(c *ui.Context, p *theme.Palette) {
+	st := a.lg()
+	s := st.squad()
+	close := func() { st.del = false }
+	name := ""
+	if s != nil {
+		name = s.Name
+	}
+	bdDialog(c, p, "lg-del-dlg", &st.delPres, st.del, close, 400, func() {
+		g4DlgHeader(c, p, i18n.T("legion.deleteTitle", "Delete {{name}}?", "name", name), i18n.T("legion.deleteDesc", "Its units stay on the roster with their record."))
+		g4DlgFooter(c, func() {
+			ui.Box(c).Grow(1)
+			if g4Btn(c.Key("lg-del-cancel"), p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+				close()
+			}
+			if g4Btn(c.Key("lg-del-ok"), p, g4B{v: g4Danger, label: i18n.T("common.delete", "Delete"), spin: st.busy == "delete", disabled: st.busy != "" || s == nil}).Clicked() && s != nil {
+				id := s.ID
+				a.lgDo("delete", func(ctx context.Context, cl *api.Client) error { return cl.LegionDeleteSquad(ctx, id) }, func(err error) {
+					if err == nil {
+						close()
+						st.squads = slices.DeleteFunc(st.squads, func(x api.LegionSquad) bool { return x.ID == id })
+						st.squadID = ""
+						a.lgPick()
+					}
+				})
+			}
+		})
+	})
+}

@@ -931,6 +931,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			in := ui.Column(c.Key("hds-nav-in")).FillWidth().Padding(0, 8, 10, 8)
 			in.Children(func() {
 				a.bdEntry(c, p, sel)
+				a.lgEntry(c, p, sel)
 				a.hdsList(c, p, sel)
 				a.hdsArchivedRow(c, p, sel)
 			})

@@ -66,6 +66,7 @@ import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSki
 import { PiLiveFollow, piSessionIdOf, readPiPidSession, syncPiLiveExtension } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import { LEAD_SKILL, LEAD_SKILL_NAME } from '../lead/skill';
+import { LEGION_SKILL, LEGION_SKILL_NAME } from '../legion/skill';
 import { probeCodexNoDaemon } from './codex-no-daemon';
 import {
     HerdrTaskWatches,
@@ -3334,8 +3335,8 @@ export function syncAgentSkills(on: boolean, dirs?: string[]): string[] {
 }
 
 function syncSkills(on: boolean, dirs: string[]): string[] {
-    if (on) return [...installSendSkill(dirs), ...installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs), ...installManagedSkill(LEAD_SKILL_NAME, LEAD_SKILL, dirs)];
-    return [...removeManagedSkill(SEND_SKILL_NAME, dirs), ...removeManagedSkill(SWARM_SKILL_NAME, dirs), ...removeManagedSkill(LEAD_SKILL_NAME, dirs)];
+    if (on) return [...installSendSkill(dirs), ...installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs), ...installManagedSkill(LEAD_SKILL_NAME, LEAD_SKILL, dirs), ...installManagedSkill(LEGION_SKILL_NAME, LEGION_SKILL, dirs)];
+    return [...removeManagedSkill(SEND_SKILL_NAME, dirs), ...removeManagedSkill(SWARM_SKILL_NAME, dirs), ...removeManagedSkill(LEAD_SKILL_NAME, dirs), ...removeManagedSkill(LEGION_SKILL_NAME, dirs)];
 }
 
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {

@@ -30,6 +30,7 @@ func (a *App) handleEvent(ev api.Event) {
 	a.y2OnEvent(ev)  // y2_origin.go: generating_snapshot compacting, typing-indicator state
 	a.extOnEvent(ev) // ext_live.go: a bot chat new to the list, with Show External Chats on
 	a.bdOnEvent(ev)  // bd_api.go: board_changed
+	a.lgOnEvent(ev)  // lg_page.go: legion_changed
 	if sbWorkspaceEvent(ev.Type) {
 		a.sbFetchWorkspaces() // a project made, changed or removed elsewhere (alma project create)
 	}
