@@ -63,6 +63,9 @@ enum DevFlags {
         let v = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_WINDOWS"] ?? ""
         return v == "1" ? "picker" : v
     }()
+    /// The stand-in computer runs more apps than a folded Duo's rail column
+    /// has room for (13).
+    static let screenManyApps = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_MANY_APPS"] != nil
     /// The stand-in computer's window x: "mac" (the default) or "windows".
     static let screenWindowClose: String? = screenWindows == "" ? nil
         : (ProcessInfo.processInfo.environment["ALMA_DEV_WINDOW_CLOSE"] ?? "mac")
@@ -130,6 +133,7 @@ enum DevFlags {
     static let screenFakeFrame = false
     static let screenLocked = false
     static let screenWindows = ""
+    static let screenManyApps = false
     static let screenWindowClose: String? = nil
     static let screenPaged = false
     static let screenMouse = ""

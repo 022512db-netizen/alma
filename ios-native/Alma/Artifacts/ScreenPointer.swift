@@ -274,3 +274,62 @@ struct ScreenMouseHint: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+/// Where the zoomed view is on the whole screen (Yosei's): the screen
+/// small in a corner and the part shown outlined on it, while the zoom
+/// moves and a moment after, then gone.
+struct ScreenMinimap: View {
+    let live: ScreenLiveModel
+    let zoom: PageZoom
+    let fit: CGSize
+    let viewport: CGSize
+    @State private var shown = false
+    @State private var tick = 0
+
+    private var zoomed: Bool { zoom.scale > 1.01 && fit.width > 0 && fit.height > 0 }
+
+    var body: some View {
+        let w: CGFloat = min(120, max(60, viewport.width * 0.28))
+        let h = fit.width > 0 ? w * fit.height / fit.width : 0
+        ZStack(alignment: .topLeading) {
+            if let image = live.frame {
+                Image(uiImage: image).resizable().interpolation(.medium)
+            } else {
+                Color.white.opacity(0.08)
+            }
+            if zoomed {
+                let k = w / (fit.width * zoom.scale)
+                let r = CGRect(x: -zoom.offset.width * k, y: -zoom.offset.height * k,
+                               width: viewport.width * k, height: viewport.height * k)
+                    .intersection(CGRect(x: 0, y: 0, width: w, height: h))
+                if !r.isNull {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .strokeBorder(Color.white, lineWidth: 1.5)
+                        .frame(width: r.width, height: r.height)
+                        .offset(x: r.minX, y: r.minY)
+                }
+            }
+        }
+        .frame(width: w, height: h)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+        .opacity(shown && zoomed ? 1 : 0)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: shown ? 0.16 : 0.24), value: shown)
+        .allowsHitTesting(false)
+        .onChange(of: zoom) { _, _ in
+            guard zoomed else { shown = false; return }
+            shown = true
+            tick += 1
+        }
+        .task(id: tick) {
+            guard tick > 0 else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            shown = false
+        }
+        .accessibilityHidden(!shown)
+        .accessibilityElement()
+        .accessibilityIdentifier("screen.minimap")
+    }
+}

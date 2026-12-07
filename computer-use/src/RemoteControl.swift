@@ -276,6 +276,20 @@ enum RemoteControl {
         post(up)
     }
 
+    /// One half of a key: down or up alone, for a key held as long as the
+    /// phone's finger stays on it (a game's arrows and WASD). A game reads
+    /// which keys are down, not their characters; the modifiers named in
+    /// the combo ride along as flags.
+    static func keyPhase(_ combo: String, down: Bool) throws {
+        let parsed = try KeyParser.parse(combo)
+        lock.lock(); defer { lock.unlock() }
+        guard let src = CGEventSource(stateID: .hidSystemState),
+              let ev = CGEvent(keyboardEventSource: src, virtualKey: parsed.keyCode, keyDown: down)
+        else { throw CUError.internalError("CGEvent creation failed (key phase)") }
+        ev.flags = parsed.flags
+        post(ev)
+    }
+
     static func text(_ text: String) throws {
         guard !text.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }

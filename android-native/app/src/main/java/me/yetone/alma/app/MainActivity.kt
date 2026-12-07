@@ -176,12 +176,19 @@ class MainActivity : ComponentActivity() {
      *  screen took the key first: a terminal or a computer's screen keeps
      *  its own Ctrl keys. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // A game controller plays the computer's keys (the full screen's
+        // Games: Controller) before anything else can take its buttons.
+        if (me.yetone.alma.artifacts.ScreenGameController.onKey(event)) return true
         if (super.dispatchKeyEvent(event)) return true
         if (event.action != android.view.KeyEvent.ACTION_DOWN || event.repeatCount != 0 || app.pairing == null) return false
         val command = KeyCommands.command(event.keyCode, event.isCtrlPressed, event.isMetaPressed, event.isShiftPressed, event.isAltPressed) ?: return false
         app.keyRequest = KeyRequest(command)
         return true
     }
+
+    /** A controller's stick and hat, for the full screen's Games. */
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean =
+        me.yetone.alma.artifacts.ScreenGameController.onMotion(event) || super.dispatchGenericMotionEvent(event)
 
     /** Meta+/ lists them, as holding ⌘ does on an iPad. */
     override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {

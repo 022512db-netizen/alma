@@ -975,6 +975,11 @@ struct ScreenStage: View {
                 .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                 .clipped()
                 .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil && !live.unlockAtComputer).padding(.top, 10) }
+                .overlay(alignment: .topLeading) {
+                    ScreenMinimap(live: live, zoom: zoom, fit: fit, viewport: viewport)
+                        .padding(.leading, 12)
+                        .padding(.top, max(12, room.safeAreaInsets.top - g.lift + 8))
+                }
                 // A view, not a colour: a colour background runs into the
                 // safe area its box touches. Fitted sideways with the keys
                 // bar, the box (749.9 of a 750 room) met both sides' edges

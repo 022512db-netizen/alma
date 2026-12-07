@@ -56,6 +56,9 @@ struct ScreenFullView: View {
     /// with the device and has room either way, so no rotate button.
     @Environment(\.horizontalSizeClass) private var horizontal
     @State private var zoom = PageZoom()
+    @State private var sessionShown = false
+    @AppStorage(ScreenGameMode.key) private var gameRaw = ScreenGameMode.off.rawValue
+    @State private var gameController = ScreenGameController()
     /// The key bar as it was last left: shut until it is first opened.
     @AppStorage("screen.keysShown") private var keysShown = false
     /// Tap the status pill: codec, frame rate and path instead of just the rate.
@@ -104,6 +107,7 @@ struct ScreenFullView: View {
     private var orbShown: Bool {
         live.windowOrbSupported && live.windowTarget == nil && live.hasPicture && !live.locked
             && !shownLaptop && !deckShown
+            && !railed // the rail's app button is the orb's: one is enough
     }
     /// The hinge says how far it is folded: the keys are built ahead.
     @State private var deckReady = false
@@ -258,12 +262,41 @@ struct ScreenFullView: View {
                 ScreenRail(live: live, keysUp: showsKeys, onKeyboard: railKeyboard) { moreMenu(rail: true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, max(0, (housing.right - ScreenRailMetrics.width) / 2))
+                    // Its room: the apps' column scrolls in it, never runs
+                    // off the top of the screen.
+                    .padding(.top, housing.top + 18)
                     .padding(.bottom, 18)
                     .ignoresSafeArea()
                     .transition(.opacity)
             }
         }
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: railed)
+        // Games: held keys over the picture, or a controller's note while
+        // none is connected. Out of the way of typing.
+        .overlay {
+            if live.bound, live.hasPicture, !live.keyboardShown, !showsKeys {
+                switch game {
+                case .keys:
+                    ScreenGamePad(live: live)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.trailing, railed ? ScreenRailMetrics.width + 12 : 0)
+                        .transition(.opacity)
+                case .controller where gameController.connected == nil:
+                    ScreenGameControllerChip(controller: gameController)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 28)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                default:
+                    EmptyView()
+                }
+            }
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: gameRaw)
+        .onChange(of: game == .controller && live.bound, initial: true) { _, on in
+            if on { gameController.start(live) } else { gameController.stop() }
+        }
+        .onDisappear { gameController.stop() }
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: live.keyboardShown)
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { wide = $0 }
         .background {
@@ -776,6 +809,7 @@ struct ScreenFullView: View {
     private var keyboardButtonShown: Bool {
         flat && live.bound && live.hasPicture && !showsKeys && !chromeShown && !railed
             && live.dictation.state == .idle && !live.locked && !live.unlockAtComputer && !live.mouseHintShown
+            && game != .keys // the D-pad has the corner; the bar keeps the keys
     }
 
     private var floatingKeyboardButton: some View {
@@ -969,56 +1003,34 @@ struct ScreenFullView: View {
 
     /// What the Computer page's status line had besides (it is gone: the
     /// full page is the only one): the quality, the sound, the lock.
+    private var game: ScreenGameMode { ScreenGameMode(rawValue: gameRaw) ?? .off }
+
     private var moreShown: Bool {
-        live.rtcActive || live.audioTrack != nil || (live.bound && !live.locked && !live.unlockAtComputer)
+        live.connected || live.bound || live.rtcActive
     }
 
-    /// On the rail it is also where Close is: the bar waits behind its handle.
+    /// The session's sheet (Yosei's): the computer and its road, the
+    /// microphone, settings and disconnect, then display size, the Mac's
+    /// menu bar and Dock, touch, picture, audio and games. A popover from
+    /// the button on an iPad, a sheet on a phone. On the rail it is also
+    /// where leaving is: Disconnect at the top.
     private func moreMenu(rail: Bool) -> some View {
-        Menu {
-            if rail {
-                Button(role: .destructive, action: close) {
-                    Label("Close", systemImage: "xmark")
-                }
-            }
-            if live.rtcActive {
-                Picker(selection: Binding(get: { live.quality }, set: { Haptics.selection(); live.quality = $0 })) {
-                    ForEach(ScreenQuality.allCases) { q in
-                        Text(q.title).tag(q)
-                    }
-                } label: {
-                    Label("Quality", systemImage: "gauge.with.dots.needle.33percent")
-                }
-                .pickerStyle(.menu)
-            }
-            if live.audioTrack != nil {
-                Button {
-                    Haptics.selection()
-                    live.soundMuted.toggle()
-                } label: {
-                    Label(live.soundMuted ? "Unmute" : "Mute",
-                          systemImage: live.soundMuted ? "speaker.wave.2" : "speaker.slash")
-                }
-            }
-            if live.bound, !live.locked, !live.unlockAtComputer {
-                Button {
-                    Haptics.impact(.medium)
-                    live.lockComputer()
-                } label: {
-                    Label("Lock computer", systemImage: "lock")
-                }
-            }
+        Button {
+            Haptics.selection()
+            sessionShown = true
         } label: {
             Image(systemName: "ellipsis")
                 .font(rail ? .body.weight(.semibold) : .footnote.weight(.semibold))
                 .frame(width: rail ? ScreenRailMetrics.width : 30, height: rail ? ScreenRailMetrics.button : 30)
                 .contentShape(Rectangle())
         }
-        .menuOrder(.fixed)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .foregroundStyle(Theme.Text.primary)
         .floatingChrome(Circle(), interactive: false, when: !rail)
-        .accessibilityLabel("More")
+        .popover(isPresented: $sessionShown, arrowEdge: rail ? .trailing : .top) {
+            ScreenSessionSheet(live: live, onDisconnect: close)
+        }
+        .accessibilityLabel("Session")
         .accessibilityIdentifier("screen.more")
     }
 

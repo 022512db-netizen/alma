@@ -91,6 +91,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession, type VirtualDisplayInfo } from './iab-rtc-bridge';
 import { parsePhoneSize, PhoneDisplays } from './screen-phone-display';
+import { MacChromeControl, type MacChrome } from './screen-mac-chrome';
 import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { linuxSessionLocked, lockLinuxSession, openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
@@ -277,6 +278,12 @@ const watchCursorShape = (who: symbol, deliver: ((msg: CursorShapeMsg) => void) 
     }
 };
 let liveSockets = 0;
+// The menu bar and Dock the phone hid (screen-mac-chrome.ts): put back a
+// moment after the last phone leaves, so one stepping out to the home
+// screen and straight back doesn't make the Mac's bars jump.
+const macChrome = new MacChromeControl();
+let macChromeRestore: ReturnType<typeof setTimeout> | null = null;
+const MAC_CHROME_RESTORE_MS = 20_000;
 
 // ---- diagnostics (GET /api/screen-live/diag) ----
 const diagSessions = new Map<number, () => Record<string, unknown>>();
@@ -557,6 +564,23 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (process.platform === 'linux' && Date.now() - lastInputAt < 10_000) unlockedByPhone = true;
     };
     liveSockets += 1;
+    if (macChromeRestore) {
+        clearTimeout(macChromeRestore);
+        macChromeRestore = null;
+    }
+    // Its keys held down (a game's), let go when the phone leaves.
+    const heldKeys = new Set<string>();
+    let macChromeState: MacChrome | null = null;
+    if (process.platform === 'darwin' && !INPUT_DRY_RUN) {
+        void macChrome
+            .read()
+            .then(now => {
+                if (closed || !now || ownGrabs) return;
+                macChromeState = now;
+                sendStatus();
+            })
+            .catch(() => undefined);
+    }
     const tmpPath = path.join(os.tmpdir(), `alma-screen-${randomBytes(6).toString('hex')}.jpg`);
     // Linux settles which monitor once the desktop answers (Wayland has no primary of its own).
     let displayId = options.displayId;
@@ -625,6 +649,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // The helper sends the top row's sound, brightness and media keys.
             ...(process.platform === 'darwin' && !ownGrabs && helper ? { mediaKeys: true } : {}),
             ...(phoneError ? { phoneDisplayError: phoneError } : {}),
+            // The menu bar and Dock, shown or auto-hidden (the phone's Session sheet).
+            ...(macChromeState ? { macChrome: macChromeState } : {}),
             ...(ownGrabs ? { unlockAtComputer: lockedAtComputer !== null } : {}),
             // Linux's lock screen can't be captured, but keys still reach it:
             // the password typed blind unlocks it (Discord: tangcuyu).
@@ -1392,6 +1418,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (typeof msg.text === 'string' && msg.text) remote({ kind: 'text', text: msg.text, display_id, window_id });
                 break;
             case 'key':
+                if (typeof msg.key === 'string' && msg.key && (msg.phase === 'down' || msg.phase === 'up')) {
+                    // A key held for as long as a finger stays on it (the
+                    // phone's game pad). Without the helper's halves the
+                    // way down is one press.
+                    const down = msg.phase === 'down';
+                    if (down) heldKeys.add(msg.key);
+                    else if (!heldKeys.delete(msg.key)) break;
+                    if (ownScreen) {
+                        if (down) remote({ kind: 'key', key: msg.key, display_id, window_id });
+                    } else remote({ kind: 'key', key: msg.key, phase: msg.phase, display_id, window_id });
+                    break;
+                }
                 if (typeof msg.key === 'string' && msg.key) {
                     remote({ kind: 'key', key: msg.key, display_id, window_id });
                     // Tab, ⌘L, Esc and the like move the focus too.
@@ -1416,6 +1454,21 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             case 'phone_display':
                 void setPhoneDisplay(parsePhoneSize(msg.size));
                 break;
+            case 'mac_chrome': {
+                if (process.platform !== 'darwin' || ownGrabs || INPUT_DRY_RUN) break;
+                const want: Partial<MacChrome> = {};
+                if (typeof msg.menuBar === 'boolean') want.menuBar = msg.menuBar;
+                if (typeof msg.dock === 'boolean') want.dock = msg.dock;
+                void macChrome
+                    .set(want)
+                    .then(now => {
+                        if (closed || !now) return;
+                        macChromeState = now;
+                        sendStatus();
+                    })
+                    .catch(e => sendError(e instanceof Error ? e.message : String(e), true));
+                break;
+            }
             case 'rtc_start':
                 videoView = parseVideoView(msg.view);
                 videoQuality = parseVideoQuality(msg.quality);
@@ -1981,6 +2034,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         setCursorHiddenBy(cursorClaim, false);
         watchCursorShape(cursorClaim, null);
         liveSockets = Math.max(0, liveSockets - 1);
+        // A key still held (a finger on the game pad as the link dropped)
+        // would repeat on the Mac for good.
+        if (!ownScreen && !INPUT_DRY_RUN) {
+            for (const key of heldKeys) void computerUseManager.remoteInput({ kind: 'key', key, phase: 'up' }).catch(() => undefined);
+        }
+        heldKeys.clear();
+        if (liveSockets === 0 && macChrome.changed) {
+            if (macChromeRestore) clearTimeout(macChromeRestore);
+            macChromeRestore = setTimeout(() => {
+                macChromeRestore = null;
+                if (liveSockets === 0) void macChrome.restore().catch(e => console.warn('[screen-live] menu bar/Dock not restored', e));
+            }, MAC_CHROME_RESTORE_MS);
+            macChromeRestore.unref?.();
+        }
         // Unlocked from the phone and the phone has gone: lock it again.
         if (unlockedByPhone) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS);
         ownScreen?.close();

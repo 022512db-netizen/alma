@@ -1288,7 +1288,11 @@ final class Daemon {
                 // go there, rather than the target window being brought
                 // back in front of the prompt that asked for them.
                 if let target, !RemoteControl.passwordEntry { RemoteWindows.ensureFrontmostApp(target) }
-                if kind == "key" {
+                if kind == "key", let phase = req.args.str("phase") {
+                    // A held key's halves: the window was brought forward
+                    // on the way down; the way up goes wherever it is.
+                    try RemoteControl.keyPhase(try requireStr(req, "key"), down: phase == "down")
+                } else if kind == "key" {
                     try RemoteControl.key(try requireStr(req, "key"))
                 } else {
                     try RemoteControl.text(try requireStr(req, "text"))

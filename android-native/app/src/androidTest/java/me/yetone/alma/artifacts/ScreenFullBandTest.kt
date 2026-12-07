@@ -57,8 +57,12 @@ class ScreenFullBandTest {
             // The keys bar shown, hidden, shown again: the picture fills
             // each room it is left, never the last one's.
             for (step in 1..2) {
+                // Flat, the toggle is in the bar behind its handle.
+                live.fullBarShown = true
+                rule.waitForIdle()
                 val label = if (rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Hide keys")).fetchSemanticsNodes().isNotEmpty()) "Hide keys" else "Show keys"
-                rule.onNode(androidx.compose.ui.test.hasContentDescription(label)).performClick()
+                // (with the keys up, the keys bar has a Hide keys of its own)
+                rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(label))[0].performClick()
                 rule.waitForIdle()
                 bands("$name-$step-${if (label == "Hide keys") "nokeys" else "keys"}")
             }
@@ -70,12 +74,22 @@ class ScreenFullBandTest {
         val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
         File(dir, "band-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
-        val bar = rule.onNodeWithTag("screen.topBar").fetchSemanticsNode().boundsInRoot
+        // Flat, the page is all picture: no band of buttons, the bar waits
+        // behind its handle (a0449ffbf). Held half open, the bar keeps its band.
+        val bars = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("screen.topBar")).fetchSemanticsNodes()
         val picture = rule.onNodeWithTag("screen.pictureArea").fetchSemanticsNode().boundsInRoot
-        android.util.Log.i("Alma", "screen band test $name: bar $bar picture $picture")
-        check(bar.bottom <= picture.top + 0.5f) { "$name: the top bar $bar over the picture $picture" }
-        check(bar.top <= with(rule.density) { 70.dp.toPx() }) { "$name: the top bar $bar not at the top" }
         check(picture.height > 0f) { "$name: no room for the picture $picture" }
+        val bar = if (bars.isEmpty()) {
+            rule.onNodeWithTag("screen.controlsHandle").assertExists()
+            check(picture.top <= with(rule.density) { 70.dp.toPx() }) { "$name: a band $picture above the picture" }
+            androidx.compose.ui.geometry.Rect(0f, 0f, picture.right, picture.top)
+        } else {
+            val bar = bars.first().boundsInRoot
+            android.util.Log.i("Alma", "screen band test $name: bar $bar picture $picture")
+            check(bar.bottom <= picture.top + 0.5f) { "$name: the top bar $bar over the picture $picture" }
+            check(bar.top <= with(rule.density) { 70.dp.toPx() }) { "$name: the top bar $bar not at the top" }
+            bar
+        }
         // The picture fills the room the bars leave: one side edge to edge,
         // the black on the other even (iOS: ScreenFill).
         val room = rule.onNodeWithTag("screen.room", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -87,6 +101,7 @@ class ScreenFullBandTest {
         check(kotlin.math.abs((shown.left - room.left) - (room.right - shown.right)) <= px) { "$name: uneven sides, $shown in $room" }
         check(kotlin.math.abs((shown.top - room.top) - (room.bottom - shown.bottom)) <= px) { "$name: uneven ends, $shown in $room" }
         for (label in listOf("Close", "Show keys", "Hide keys")) {
+            if (bars.isEmpty()) break
             val nodes = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(label)).fetchSemanticsNodes()
             for (n in nodes) {
                 val b = n.boundsInRoot
@@ -105,17 +120,18 @@ class ScreenFullBandTest {
         val picture = rule.onNodeWithTag("screen.pictureArea").fetchSemanticsNode().boundsInRoot
         val status = rule.onNodeWithTag("screen.status", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val node = { label: String -> rule.onNode(androidx.compose.ui.test.hasContentDescription(label)).fetchSemanticsNode().boundsInRoot }
-        val close = node("Close"); val keys = node("Hide keys"); val mouse = node(pointerModeLabel(ScreenPointerMode.mouse))
+        // (the mouse mode is the deck's, 9625dca2b)
+        val close = node("Close"); val keys = node("Hide keys")
         val dp = { px: Float -> with(rule.density) { px.toDp().value } }
-        android.util.Log.i("Alma", "screen lid bar test $name: bar $bar (${dp(bar.height)}dp) picture $picture close $close status $status mouse $mouse keys $keys")
+        android.util.Log.i("Alma", "screen lid bar test $name: bar $bar (${dp(bar.height)}dp) picture $picture close $close status $status keys $keys")
         check(dp(bar.bottom - bar.top) >= 43.5f) { "$name: a band ${dp(bar.height)}dp tall" }
         check(bar.bottom <= picture.top + 0.5f) { "$name: the bar $bar over the picture $picture" }
-        for ((label, b) in listOf("Close" to close, "status" to status, "mouse" to mouse, "keys" to keys)) {
+        for ((label, b) in listOf("Close" to close, "status" to status, "keys" to keys)) {
             check(b.top >= bar.top - 0.5f && b.bottom <= bar.bottom + 0.5f && b.left >= bar.left - 0.5f && b.right <= bar.right + 0.5f) { "$name: $label $b out of the bar $bar" }
             check(b.bottom <= picture.top + 0.5f) { "$name: $label $b on the picture or the deck" }
         }
         check(status.left < bar.center.x && status.left - close.right <= with(rule.density) { 12.dp.toPx() }) { "$name: the status $status not beside Close $close" }
-        check(keys.left > bar.center.x && mouse.left > bar.center.x) { "$name: the toggles $mouse $keys not at the right" }
+        check(keys.left > bar.center.x) { "$name: the keys toggle $keys not at the right" }
     }
 
     @Test fun tabletopBarIsTheLidsBand() = check("tabletop", null, tabletop = true)

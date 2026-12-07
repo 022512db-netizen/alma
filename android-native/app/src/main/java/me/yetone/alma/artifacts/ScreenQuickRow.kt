@@ -482,7 +482,7 @@ internal fun ScreenEndSwitch(live: ScreenLiveModel) {
 
 /** One piece of the row's glass: dark and see-through, so the picture
  *  under it reads, with a hairline rim. Monochrome, no gradient. */
-private fun Modifier.quickGlass(shape: Shape, solid: Boolean = false): Modifier =
+internal fun Modifier.quickGlass(shape: Shape, solid: Boolean = false): Modifier =
     this.clip(shape)
         .background(if (solid) Color(0xF2161616) else Color(0xB8141414))
         .border(1.dp, Color.White.copy(alpha = 0.09f), shape)

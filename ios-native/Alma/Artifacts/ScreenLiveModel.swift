@@ -314,6 +314,10 @@ final class ScreenLiveModel: Identifiable {
     private(set) var phoneDisplayShown = false
     /// The Mac takes the top row's sound, brightness and media keys.
     private(set) var mediaKeysOffered = false
+    /// The Mac's menu bar and Dock, shown or auto-hidden (the Session
+    /// sheet's switches); nil where the Mac can't say (Windows, Linux).
+    private(set) var macChrome: ScreenMacChrome?
+    @ObservationIgnored private var macChromeAsked = false
     /// The room last told the Mac to make its display at ("Fit to phone
     /// screen"): what the picture's container measured, less the bars.
     private(set) var phoneCanvasTold: CGSize?
@@ -435,6 +439,7 @@ final class ScreenLiveModel: Identifiable {
         didSet {
             guard quality != oldValue else { return }
             UserDefaults.standard.set(quality.rawValue, forKey: ScreenQuality.key)
+            if quality != .saver { UserDefaults.standard.set(quality.rawValue, forKey: ScreenQuality.lastFullKey) }
             sendQuality(["quality": quality.json])
         }
     }
@@ -1147,6 +1152,7 @@ final class ScreenLiveModel: Identifiable {
                     socket = s
                     connected = true
                     phoneFit.sent = nil
+                    macChromeAsked = false
                     lastError = nil
                     attempt = 0
                     freeze.reset(now: Date())
@@ -1517,7 +1523,14 @@ final class ScreenLiveModel: Identifiable {
             ("Messages", "Mia", 820, 620, 0x34c759, "message.fill"),
             ("Finder", "Downloads", 980, 600, 0x4aa3f0, "folder.fill"),
             ("System Settings", "Wi-Fi", 716, 800, 0x8e8e93, "gearshape.fill"),
-        ]
+        ] + (DevFlags.screenManyApps ? [
+            ("Mail", "Inbox", 1100, 760, 0x1e90ff, "envelope.fill"),
+            ("Calendar", "December", 1000, 720, 0xff3b30, "calendar"),
+            ("Music", "", 980, 640, 0xfa2d48, "music.note"),
+            ("Photos", "Library", 1200, 800, 0xffcc00, "photo.fill"),
+            ("Preview", "invoice.pdf", 760, 900, 0x5ac8fa, "doc.richtext"),
+            ("Maps", "", 1100, 760, 0x34c759, "map.fill"),
+        ] : [])
         return apps.enumerated().map { i, a in
             ScreenWindowChoice(id: 4100 + i, app: a.0, title: a.1, width: a.2, height: a.3, focused: i == 0,
                                icon: debugIcon(a.4, symbol: a.5), thumb: debugThumb(a.4, width: a.2, height: a.3, dark: a.0 == "Terminal" || a.0 == "Xcode"))
@@ -1609,6 +1622,8 @@ final class ScreenLiveModel: Identifiable {
             if bound { requestRTC() }
             if bound { sendMouseMode() }
             if bound { syncPhoneDisplay() }
+            if let c = json["macChrome"].flatMap(ScreenMacChrome.init) { macChrome = c }
+            if bound { syncMacChrome() }
             if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }
         case "frame":
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
@@ -2440,6 +2455,61 @@ final class ScreenLiveModel: Identifiable {
         send(["type": "key", "key": .string(combo)])
     }
 
+    /// One half of a key held as long as a finger stays on it (the game
+    /// pad): "down" as it lands, "up" as it lifts.
+    func keyPhase(_ name: String, down: Bool) {
+        send(["type": "key", "key": .string(name), "phase": .string(down ? "down" : "up")])
+    }
+
+    // MARK: Menu bar and Dock
+
+    static let macMenuBarKey = "screen.macMenuBar"
+    static let macDockKey = "screen.macDock"
+
+    /// Shows or auto-hides the Mac's menu bar or Dock; the choice is kept
+    /// and asked for again each time the phone comes back (the Mac puts
+    /// its own back once the phone has been gone a while).
+    func setMacChrome(menuBar: Bool? = nil, dock: Bool? = nil) {
+        var msg: [String: JSONValue] = ["type": "mac_chrome"]
+        if let menuBar {
+            UserDefaults.standard.set(menuBar, forKey: Self.macMenuBarKey)
+            msg["menuBar"] = .bool(menuBar)
+        }
+        if let dock {
+            UserDefaults.standard.set(dock, forKey: Self.macDockKey)
+            msg["dock"] = .bool(dock)
+        }
+        if var c = macChrome {
+            if let menuBar { c.menuBar = menuBar }
+            if let dock { c.dock = dock }
+            macChrome = c
+        }
+        sendOnSocket(.object(msg))
+    }
+
+    /// The phone's choice, once a connection: only what the user switched.
+    private func syncMacChrome() {
+        guard !macChromeAsked, let c = macChrome else { return }
+        macChromeAsked = true
+        let d = UserDefaults.standard
+        let menuBar = d.object(forKey: Self.macMenuBarKey) == nil ? nil : d.bool(forKey: Self.macMenuBarKey)
+        let dock = d.object(forKey: Self.macDockKey) == nil ? nil : d.bool(forKey: Self.macDockKey)
+        let wantMenu = menuBar.flatMap { $0 == c.menuBar ? nil : $0 }
+        let wantDock = dock.flatMap { $0 == c.dock ? nil : $0 }
+        guard wantMenu != nil || wantDock != nil else { return }
+        var msg: [String: JSONValue] = ["type": "mac_chrome"]
+        if let wantMenu { msg["menuBar"] = .bool(wantMenu) }
+        if let wantDock { msg["dock"] = .bool(wantDock) }
+        sendOnSocket(.object(msg))
+    }
+
+    // MARK: The Session sheet's facts
+
+    /// The computer's name, as its pairing has it.
+    var computerName: String { backend?.displayName ?? "" }
+    /// The link to the computer is end-to-end encrypted.
+    var linkEncrypted: Bool { backend?.isEncrypted ?? false }
+
     /// Bring an app's window to the front, the whole desktop shown (the
     /// laptop's dock of apps).
     func focus(window id: Int) {
@@ -2465,6 +2535,23 @@ final class ScreenLiveModel: Identifiable {
         guard let text = UIPasteboard.general.string, !text.isEmpty else { return false }
         send(["type": "clipboard", "text": .string(text), "paste": .bool(true)])
         return true
+    }
+}
+
+/// The Mac's menu bar and Dock: shown (true) or auto-hidden.
+struct ScreenMacChrome: Equatable {
+    var menuBar: Bool
+    var dock: Bool
+
+    init(menuBar: Bool, dock: Bool) {
+        self.menuBar = menuBar
+        self.dock = dock
+    }
+
+    init?(_ json: JSONValue) {
+        guard let m = json["menuBar"]?.bool, let d = json["dock"]?.bool else { return nil }
+        menuBar = m
+        dock = d
     }
 }
 
@@ -2516,6 +2603,14 @@ struct ScreenLinkStats: Equatable {
         }
     }
 
+    /// The road the picture takes, in words: the local network, straight
+    /// across the internet, or through the relay.
+    var route: ScreenLinkRoute? {
+        if path.contains("relay") { return .relay }
+        if path.contains("srflx") || path.contains("prflx") { return .internet }
+        return path.isEmpty || path.contains("?") ? nil : .local
+    }
+
     private var pathName: String {
         if path.contains("relay") { return "relay" }
         if path.contains("srflx") || path.contains("prflx") { return "direct" }
@@ -2551,5 +2646,25 @@ enum ScreenAwake {
     static func hold(_ on: Bool) {
         count = max(0, count + (on ? 1 : -1))
         UIApplication.shared.isIdleTimerDisabled = count > 0
+    }
+}
+
+enum ScreenLinkRoute {
+    case local, internet, relay
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .local: "Local Network"
+        case .internet: "Internet"
+        case .relay: "Relay"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .local: "wifi"
+        case .internet: "globe"
+        case .relay: "point.3.connected.trianglepath.dotted"
+        }
     }
 }

@@ -119,6 +119,11 @@ internal object ScreenPointerMode {
         Defaults.set(PAD_KEY, on)
     }
 
+    /** The gestures card again, from the Session sheet. */
+    fun showHint() {
+        hint = true
+    }
+
     fun dismissHint() {
         hint = false
         Defaults.set(HINT_KEY, true)

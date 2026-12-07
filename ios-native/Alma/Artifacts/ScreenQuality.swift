@@ -13,6 +13,12 @@ enum ScreenQuality: String, CaseIterable, Identifiable {
         UserDefaults.standard.string(forKey: key).flatMap(ScreenQuality.init(rawValue:)) ?? .smooth
     }
 
+    /// The last preset that wasn't Data Saver: what Automatic goes back to.
+    static let lastFullKey = "screen.qualityFull"
+    static var lastFull: ScreenQuality? {
+        UserDefaults.standard.string(forKey: lastFullKey).flatMap(ScreenQuality.init(rawValue:))
+    }
+
     var id: String { rawValue }
 
     var title: LocalizedStringKey {

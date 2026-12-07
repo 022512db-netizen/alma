@@ -200,6 +200,8 @@ private const val TIMEOUT_RETRY_DELAY_MS = 800L
 private const val UNLOCK_TIMEOUT_MS = 30_000L
 
 private const val SOUND_MUTED_KEY = "screen.soundMuted"
+private const val MAC_MENU_BAR_KEY = "screen.macMenuBar"
+private const val MAC_DOCK_KEY = "screen.macDock"
 
 /** [computer]: another paired computer's screen, beside the one on screen
  *  (its pairing's id); null for the computer on screen. */
@@ -365,6 +367,11 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     }
     var rtcState: String by mutableStateOf("idle")
         private set
+    /** The Mac's menu bar and Dock, shown or auto-hidden (the Session
+     *  sheet's switches); null from a computer that can't say. */
+    var macChrome: ScreenMacChrome? by mutableStateOf(null)
+        private set
+    private var macChromeAsked = false
     /** The video preset (Airhand's presets): a ceiling on pixels, frames
      *  and bits. Kept across launches; switched live. */
     var quality: ScreenQuality by mutableStateOf(ScreenQuality.of(Defaults.string(ScreenQuality.KEY)))
@@ -374,6 +381,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         if (q == quality) return
         quality = q
         Defaults.set(ScreenQuality.KEY, q.raw)
+        if (q != ScreenQuality.Saver) Defaults.set(ScreenQuality.LAST_FULL_KEY, q.raw)
         sendQuality("quality" to q.json)
     }
 
@@ -759,6 +767,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         lastError = null
         unlockAtComputer = false
         typeToUnlock = false
+        macChrome = null
+        macChromeAsked = false
         socketLoop = app.scope.launch {
             // "Fit to phone screen" switched in Settings while the screen is open.
             launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on to ScreenFitPhone.size }.collect { syncPhoneDisplay() } }
@@ -915,6 +925,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?: false)
                 typeToUnlock = unlockAtComputer && (json["typeToUnlock"]?.bool ?: false)
                 applyWindowStatus(json)
+                json["macChrome"]?.let(ScreenMacChrome::from)?.let { macChrome = it }
+                if (bound) syncMacChrome()
                 // A clean status clears a complaint from before, such as the
                 // ask to approve sharing, so it isn't shown as a failure later.
                 lastError = json["error"]?.string ?: (if (bound) null else lastError)
@@ -1825,6 +1837,39 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     /** A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c",
      *  "up". The bar's held modifiers join it, then let go. */
+    /** A key's down or up alone: a game holds it for as long as a finger does. */
+    fun keyPhase(name: String, down: Boolean) {
+        send(JsonValue.of("type" to "key", "key" to name, "phase" to if (down) "down" else "up"))
+    }
+
+    /** The Mac's menu bar and Dock from the Session sheet; the phone's choice
+     *  is kept and asked for again on the next connection. */
+    fun setMacChrome(menuBar: Boolean? = null, dock: Boolean? = null) {
+        val fields = mutableListOf<Pair<String, Any?>>("type" to "mac_chrome")
+        if (menuBar != null) { Defaults.set(MAC_MENU_BAR_KEY, menuBar); fields.add("menuBar" to menuBar) }
+        if (dock != null) { Defaults.set(MAC_DOCK_KEY, dock); fields.add("dock" to dock) }
+        macChrome?.let { c -> macChrome = c.copy(menuBar = menuBar ?: c.menuBar, dock = dock ?: c.dock) }
+        sendOnSocket(JsonValue.of(*fields.toTypedArray()))
+    }
+
+    private fun syncMacChrome() {
+        val c = macChrome ?: return
+        if (macChromeAsked) return
+        macChromeAsked = true
+        val wantMenu = if (Defaults.contains(MAC_MENU_BAR_KEY)) Defaults.bool(MAC_MENU_BAR_KEY).takeIf { it != c.menuBar } else null
+        val wantDock = if (Defaults.contains(MAC_DOCK_KEY)) Defaults.bool(MAC_DOCK_KEY).takeIf { it != c.dock } else null
+        if (wantMenu == null && wantDock == null) return
+        val fields = mutableListOf<Pair<String, Any?>>("type" to "mac_chrome")
+        wantMenu?.let { fields.add("menuBar" to it) }
+        wantDock?.let { fields.add("dock" to it) }
+        sendOnSocket(JsonValue.of(*fields.toTypedArray()))
+    }
+
+    /** The computer's name, as its pairing has it. */
+    val computerName: String get() = backend?.displayName ?: ""
+    /** The link to the computer is end-to-end encrypted. */
+    val linkEncrypted: Boolean get() = backend?.isEncrypted ?: false
+
     fun key(name: String) {
         if (modifiers.isActive) {
             rawKey(RemoteKeyMap.join(name, modifiers.held))
@@ -1867,6 +1912,14 @@ data class ScreenLinkStats(
     var path: String = "",
     var limit: String = "",
 ) {
+    val route: ScreenLinkRoute?
+        get() = when {
+            path.isEmpty() || path.contains("?") -> null
+            path.contains("relay") -> ScreenLinkRoute.Relay
+            path.contains("srflx") || path.contains("prflx") -> ScreenLinkRoute.Internet
+            else -> ScreenLinkRoute.Local
+        }
+
     /** "4.2 Mbit/s" (what is actually arriving right now). */
     val brief: String
         get() = if (kbps >= 1000) String.format(Locale.US, "%.1f Mbit/s", kbps / 1000.0) else "$kbps kbit/s"
@@ -1919,6 +1972,24 @@ data class ScreenLinkStats(
             limit = json["limit"]?.string ?: "",
         )
     }
+}
+
+/** The Mac's menu bar and Dock: true is kept on screen, false auto-hidden. */
+data class ScreenMacChrome(val menuBar: Boolean, val dock: Boolean) {
+    companion object {
+        fun from(json: JsonValue): ScreenMacChrome? {
+            val m = json["menuBar"]?.bool ?: return null
+            val d = json["dock"]?.bool ?: return null
+            return ScreenMacChrome(m, d)
+        }
+    }
+}
+
+/** The road the picture takes, as the Session sheet names it. */
+enum class ScreenLinkRoute(val title: String, val symbol: String) {
+    Local("Local Network", "wifi"),
+    Internet("Internet", "globe"),
+    Relay("Relay", "arrow.triangle.swap"),
 }
 
 sealed interface ScreenUnlockState {

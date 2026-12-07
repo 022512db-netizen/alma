@@ -27,6 +27,9 @@ struct ScreenRail<More: View>: View {
     @ViewBuilder let more: () -> More
 
     @State private var appsOpen = false
+    /// The open apps' list at its own height: it scrolls when the column
+    /// is shorter than that (12 apps run past a folded Duo's screen).
+    @State private var listHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: ScreenRailMetrics.gap) {
@@ -113,18 +116,27 @@ struct ScreenRail<More: View>: View {
         if let front = list.first {
             VStack(spacing: 6) {
                 if appsOpen {
-                    ForEach(list) { c in
-                        Button {
-                            Haptics.selection()
-                            live.open(dockApp: c)
-                            appsOpen = false
-                        } label: {
-                            ScreenAppIcon(choice: c, side: 34)
+                    ScrollView(.vertical) {
+                        VStack(spacing: 6) {
+                            ForEach(list) { c in
+                                Button {
+                                    Haptics.selection()
+                                    live.open(dockApp: c)
+                                    appsOpen = false
+                                } label: {
+                                    ScreenAppIcon(choice: c, side: 34)
+                                }
+                                .buttonStyle(ScreenRailStyle(height: 40))
+                                .accessibilityLabel(c.app)
+                                .accessibilityIdentifier("screen.rail.app")
+                            }
                         }
-                        .buttonStyle(ScreenRailStyle(height: 40))
-                        .accessibilityLabel(c.app)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                     }
+                    .frame(maxHeight: listHeight > 0 ? listHeight : nil)
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     if live.windowOrbSupported {
                         Button {
                             Haptics.selection()
@@ -150,9 +162,9 @@ struct ScreenRail<More: View>: View {
                         appsOpen = true
                         live.requestOrbWindows()
                     } label: {
-                        ScreenAppIcon(choice: front, side: 34)
+                        stack(list)
                     }
-                    .buttonStyle(ScreenRailStyle(height: 50))
+                    .buttonStyle(ScreenRailStyle(height: list.count > 1 ? 62 : 50))
                     .accessibilityLabel(String(localized: "Apps, \(front.app) in front"))
                 }
             }
@@ -160,6 +172,21 @@ struct ScreenRail<More: View>: View {
             .quickGlass(RoundedRectangle(cornerRadius: 25, style: .continuous))
             .accessibilityIdentifier("screen.rail.apps")
         }
+    }
+}
+
+extension ScreenRail {
+    /// The app in front over the next two, fanned down the column (the
+    /// row's stack, turned).
+    func stack(_ list: [ScreenWindowChoice]) -> some View {
+        ZStack(alignment: .top) {
+            ForEach(Array(list.prefix(3).enumerated().reversed()), id: \.element.id) { i, c in
+                ScreenAppIcon(choice: c, side: 32 - CGFloat(i) * 4)
+                    .offset(y: CGFloat(i) * 11)
+                    .shadow(color: .black.opacity(i == 0 ? 0 : 0.35), radius: 2, y: -1)
+            }
+        }
+        .frame(height: 54, alignment: .top)
     }
 }
 

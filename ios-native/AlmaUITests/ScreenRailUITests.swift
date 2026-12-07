@@ -17,12 +17,13 @@ final class ScreenRailUITests: XCTestCase {
             .write(to: URL(fileURLWithPath: dir).appendingPathComponent("rail-\(name).png"))
     }
 
-    private func launch(side: Int?) -> XCUIApplication {
+    private func launch(side: Int?, manyApps: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         var env = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "window",
                    "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1", "ALMA_DEV_SCREEN_MOUSE": "cursor"]
         if let side { env["ALMA_DEV_SCREEN_SIDE_BAR"] = "\(side)" }
+        if manyApps { env["ALMA_DEV_SCREEN_MANY_APPS"] = "1" }
         app.launchEnvironment = env
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.fitPhone", "YES",
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
@@ -43,6 +44,9 @@ final class ScreenRailUITests: XCTestCase {
         XCTAssertGreaterThan(r.minY, w.midY - r.height, "the rail \(r) runs up into the status at the column's top")
         let stage = app.otherElements["screen.stage"].firstMatch.frame
         XCTAssertLessThanOrEqual(stage.maxX, w.maxX - 76 + 1, "the picture \(stage) runs under the column of \(w)")
+        // The rail's app button is the window orb's: no orb over the picture
+        // as well (2026-12-07, "这两个是不是重复了？").
+        XCTAssertFalse(app.descendants(matching: .any)["screen.windowOrb"].exists, "the window orb doubles the rail's app")
         // The bar's own keyboard button is the rail's: no corner button.
         XCTAssertFalse(app.buttons["screen.keyboardButton"].exists, "the corner keyboard button is still there")
 
@@ -69,7 +73,7 @@ final class ScreenRailUITests: XCTestCase {
             XCTAssertFalse(app.otherElements["screen.rail"].firstMatch.exists, "the rail stays under the keyboard")
         }
 
-        // More holds Close, as the bar waits behind its handle.
+        // More is the session: Disconnect is how the page is left.
         let more = app.buttons["screen.more"].firstMatch
         if app.keyboards.firstMatch.exists, app.buttons["screen.keyboardToggle"].exists {
             app.buttons["screen.keyboardToggle"].firstMatch.tap()
@@ -79,8 +83,85 @@ final class ScreenRailUITests: XCTestCase {
         save("keys-down")
         XCTAssertTrue(more.waitForExistence(timeout: 3), "no More on the rail")
         more.tap()
-        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 3), "no Close in More")
+        XCTAssertTrue(app.buttons["screen.session.disconnect"].firstMatch.waitForExistence(timeout: 3), "no Disconnect in the session")
         save("more")
+        app.terminate()
+    }
+
+    /// The session sheet (Yosei's): its sections, and a game's keys over
+    /// the picture once Games is on Keys; Disconnect leaves the page.
+    /// 12 apps and the column's buttons run taller than a folded Duo's
+    /// screen: the column scrolls inside the rail's room, and every button
+    /// in sight can be tapped (2026-12-07: the top app was off the screen).
+    func testTheOpenAppsStayOnScreen() {
+        let app = launch(side: 76, manyApps: true)
+        let rail = app.otherElements["screen.rail"].firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 10), "no rail")
+        let apps = rail.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Apps'")).firstMatch
+        XCTAssertTrue(apps.waitForExistence(timeout: 10), "no app in front on the rail")
+        apps.tap()
+        sleep(1)
+        save("apps-many")
+        let w = app.windows.firstMatch.frame
+        let r = rail.frame
+        XCTAssertGreaterThanOrEqual(r.minY, w.minY, "the open rail \(r) runs off the top of \(w)")
+        XCTAssertLessThanOrEqual(r.maxY, w.maxY, "the open rail \(r) runs off the bottom of \(w)")
+        let close = rail.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 3), "the apps did not open")
+        XCTAssertTrue(close.isHittable, "Close is out of reach")
+        let first = rail.buttons["Safari"].firstMatch
+        XCTAssertTrue(first.exists && first.isHittable, "the app in front is out of reach at the column's top")
+        XCTAssertGreaterThanOrEqual(first.frame.minY, w.minY, "the first app \(first.frame) is above the screen")
+        // The last one scrolls into reach.
+        // (the rail keeps 12 of the 13 apps)
+        let column = rail.buttons.matching(identifier: "screen.rail.app")
+        XCTAssertEqual(column.count, 12, "the column does not hold 12 apps")
+        let last = column.element(boundBy: column.count - 1)
+        for _ in 0..<4 where !last.isHittable { rail.swipeUp() }
+        XCTAssertTrue(last.isHittable, "the last app never scrolls into reach")
+        save("apps-many-scrolled")
+        last.tap()
+        sleep(1)
+        XCTAssertFalse(close.exists, "picking an app did not close the column")
+    }
+
+    func testTheSessionSheet() {
+        let app = launch(side: nil)
+        let more = app.buttons["screen.more"].firstMatch
+        // Flat, the bar waits behind its handle.
+        func openMore() {
+            if !more.isHittable, ScreenFill.handle(app).exists { ScreenFill.handle(app).tap(); sleep(1) }
+            XCTAssertTrue(more.waitForExistence(timeout: 10), "no More")
+            more.tap()
+        }
+        openMore()
+        let done = app.buttons["screen.session.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "no session sheet")
+        save("session")
+        for id in ["screen.session.computer", "screen.session.settings", "screen.session.disconnect", "screen.session.touch"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.exists, "no \(id) in the session")
+        }
+        let games = app.descendants(matching: .any)["screen.session.games"].firstMatch
+        for _ in 0..<6 where !games.isHittable { app.swipeUp() }
+        save("session-bottom")
+        let keys = games.buttons["Keys"].firstMatch
+        XCTAssertTrue(keys.waitForExistence(timeout: 3), "no Keys in Games")
+        keys.tap()
+        done.tap()
+        sleep(1)
+        let pad = app.descendants(matching: .any)["screen.game.dpad"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 5), "Keys brought no game pad")
+        save("game-keys")
+        // Back off, then Disconnect.
+        openMore()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        for _ in 0..<6 where !games.isHittable { app.swipeUp() }
+        games.buttons["Off"].firstMatch.tap()
+        for _ in 0..<6 where !app.buttons["screen.session.disconnect"].firstMatch.isHittable { app.swipeDown() }
+        app.buttons["screen.session.disconnect"].firstMatch.tap()
+        sleep(2)
+        XCTAssertFalse(app.otherElements["screen.stage"].firstMatch.exists && app.buttons["screen.more"].firstMatch.isHittable,
+                       "Disconnect left the page up")
         app.terminate()
     }
 

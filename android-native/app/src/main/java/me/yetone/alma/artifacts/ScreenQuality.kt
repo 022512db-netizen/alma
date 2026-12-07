@@ -41,6 +41,9 @@ enum class ScreenQuality(val title: String, val detail: String, val maxShort: In
     companion object {
         const val KEY = "screen.quality"
         fun of(raw: String?): ScreenQuality = entries.firstOrNull { it.raw == raw } ?: Smooth
+        /** The last preset that wasn't Data Saver: what Automatic goes back to. */
+        const val LAST_FULL_KEY = "screen.qualityFull"
+        val lastFull: ScreenQuality get() = of(me.yetone.alma.support.Defaults.string(LAST_FULL_KEY))
     }
 }
 

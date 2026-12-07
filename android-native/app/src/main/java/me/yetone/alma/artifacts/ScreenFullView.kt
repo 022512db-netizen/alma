@@ -112,6 +112,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     var linkDetail by remember { mutableStateOf(false) }
     /** The sheet choosing the whole screen or one window. */
     var picking by remember { mutableStateOf(false) }
+    /** The \u2026 button's Session sheet. */
+    var sessionShown by remember { mutableStateOf(false) }
+    val game = ScreenGameMode.current
     /** A foldable propped half open on a desk: the computer's screen on the
      *  upper half and the keys on the lower one, like a laptop. */
     val tabletop = me.yetone.alma.support.LocalFold.current?.takeIf { it.tabletop }
@@ -331,38 +334,11 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 if (flat) live.fullBarShown = false
             }
 
-            // Quality, sound and lock, which had the Computer page's status
-            // line, in a menu of their own (as on iOS).
-            val canLock = live.bound && !live.locked && !live.unlockAtComputer
-            if (live.rtcActive || live.audioTrack != null || canLock) {
-                var moreMenu by remember { mutableStateOf(false) }
-                Box {
-                    ChromeCircle("ellipsis", "More", modifier = Modifier.testTag("screen.more")) {
-                        Haptics.selection()
-                        moreMenu = true
-                    }
-                    me.yetone.alma.design.IosMenu(
-                        moreMenu, { moreMenu = false },
-                        buildList {
-                            if (live.rtcActive) add(me.yetone.alma.design.MenuItem(
-                                "Quality", symbol = "gauge.with.dots.needle.33percent", subtitle = live.quality.title,
-                                children = ScreenQuality.entries.map { q ->
-                                    me.yetone.alma.design.MenuItem(q.title, subtitle = q.detail, checked = q == live.quality) { live.chooseQuality(q) }
-                                },
-                            ))
-                            if (live.audioTrack != null) add(me.yetone.alma.design.MenuItem(
-                                if (live.soundMuted) "Unmute" else "Mute",
-                                symbol = if (live.soundMuted) "speaker.wave.2" else "speaker.slash",
-                            ) { live.toggleSound() })
-                            if (canLock) add(me.yetone.alma.design.MenuItem("Lock computer", symbol = "lock") {
-                                Haptics.impact(Haptics.Impact.Medium)
-                                live.lockComputer()
-                            })
-                        },
-                        offset = androidx.compose.ui.unit.DpOffset(0.dp, 36.dp),
-                        alignment = Alignment.TopEnd,
-                    )
-                }
+            // Everything about the session in one sheet, as Yosei's 会话
+            // (and iOS's ScreenSessionSheet).
+            ChromeCircle("ellipsis", "Session", modifier = Modifier.testTag("screen.more")) {
+                Haptics.selection()
+                sessionShown = true
             }
         }
     }
@@ -599,7 +575,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     // away: the keys and the phone's keyboard come up together.
     AnimatedVisibility(
         flat && live.bound && live.hasPicture && !showsKeys && !live.fullBarShown && !dictating &&
-            !live.locked && !live.unlockAtComputer,
+            !live.locked && !live.unlockAtComputer && game != ScreenGameMode.Keys,
         modifier = Modifier.align(Alignment.BottomStart)
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
             .padding(start = 14.dp, bottom = 8.dp),
@@ -620,7 +596,30 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Sym("keyboard", IosFont.footnote.semibold, Theme.Text.primary) }
     }
+    // Games: held keys over the picture, or a controller's note while none
+    // is connected. Out of the way of typing.
+    val gameShown = live.bound && live.hasPicture && !live.keyboardShown && !showsKeys
+    AnimatedVisibility(
+        gameShown && game == ScreenGameMode.Keys,
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+        enter = fadeIn(androidx.compose.animation.core.tween(200, easing = Motion.enter)),
+        exit = fadeOut(androidx.compose.animation.core.tween(150, easing = Motion.enter)),
+    ) { ScreenGamePad(live) }
+    AnimatedVisibility(
+        gameShown && game == ScreenGameMode.Controller && !ScreenGameController.connected,
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(bottom = 28.dp),
+        enter = fadeIn(androidx.compose.animation.core.tween(200, easing = Motion.enter)),
+        exit = fadeOut(androidx.compose.animation.core.tween(150, easing = Motion.enter)),
+    ) { ScreenGameControllerChip() }
+    val controllerOn = game == ScreenGameMode.Controller && live.bound
+    DisposableEffect(controllerOn) {
+        if (controllerOn) ScreenGameController.start(live)
+        onDispose { ScreenGameController.stop() }
     }
+    }
+    if (sessionShown) ScreenSessionSheet(live, onDismiss = { sessionShown = false }, onControl = { picking = true }, onDisconnect = { close() })
     if (picking) ScreenTargetSheet(live) { picking = false }
     if (live.windowWallOn) ScreenTargetSheet(live, wall = true) { live.closeWindowWall() }
 }

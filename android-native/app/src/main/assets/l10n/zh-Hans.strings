@@ -1413,3 +1413,37 @@
 /* A message's menu: a new chat that starts from it (desktop: chat.createBranch). */
 "Branch" = "创建分支";
 "Branching…" = "正在创建分支…";
+
+/* Remote screen: the Session sheet and the game keys (Yosei, 2026-12-07) */
+"A connected game controller plays as the keyboard: the pad and stick are the arrows, A is Space." = "连接的游戏手柄当作键盘用：方向键和摇杆是方向键，A 是空格。";
+"A pad of arrow keys and buttons over the picture, held as long as your fingers are." = "画面上的方向键和按钮，手指按住多久，按键就按住多久。";
+"Arrow keys" = "方向键";
+"Audio" = "音频";
+"Connect a game controller" = "连接一个游戏手柄";
+"Controller" = "控制器";
+"Direct" = "直接";
+"Direction pad" = "方向盘";
+"Disconnect" = "断开连接";
+"Display Size" = "显示大小";
+"Dock" = "程序坞";
+"Encrypted" = "已加密";
+"Gestures & Shortcuts" = "手势与快捷方式";
+"Keys" = "按键";
+"Larger Text" = "更大字体";
+"Low Data" = "低数据";
+"Mac" = "Mac";
+"Menu Bar" = "菜单栏";
+"Microphone" = "麦克风";
+"More Space" = "更多空间";
+"Move the pointer like a trackpad; tap to click where it is." = "像触控板一样移动指针，轻点即在指针处点按。";
+"Picture" = "画面";
+"Showing the computer's screen" = "正在显示电脑屏幕";
+"This Device" = "此设备";
+"W A S D" = "W A S D";
+"Your finger clicks where it lands." = "手指点到哪里就点按哪里。";
+"Internet" = "互联网";
+"Local Network" = "局域网";
+"Games" = "小游戏";
+"Touch" = "触控";
+"Default" = "默认";
+"Not connected" = "未连接";

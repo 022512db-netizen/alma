@@ -167,7 +167,8 @@ export type RemoteInputArgs =
     | { kind: 'scroll'; x: number; y: number; dx: number; dy: number; display_id?: number; window_id?: number }
     /** The scroll area at x, y to `value` (0 top … 1 bottom): the phone's mirrored scrollbar (macOS). */
     | { kind: 'scroll_to'; x: number; y: number; value: number; display_id?: number; window_id?: number }
-    | { kind: 'key'; key: string; display_id?: number; window_id?: number }
+    /** `phase`: only the key's down or up half, for a key the phone holds (a game's). */
+    | { kind: 'key'; key: string; phase?: 'down' | 'up'; display_id?: number; window_id?: number }
     | { kind: 'text'; text: string; display_id?: number; window_id?: number };
 
 /** The vertical scrollbar of the scroll area under a point (RemoteScroll.swift). */
