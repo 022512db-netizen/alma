@@ -12,6 +12,10 @@ package threadshttp
 //   - DiscardFailedAssistant is databaseService.discardFailedAssistantMessage
 //     for an empty stream: the attempt's assistant row, only while it is the
 //     thread's active tail, leaves the path (and savedTails) and the table in
+//     one transaction, then its gallery rows, FTS row and reference links;
+//   - RollbackFailedReplacement (G26) is rollbackFailedReplacement, the
+//     empty stream of a retry: the replacement row leaves the path for the
+//     row it replaced (and that row's saved tail) and leaves the table, in
 //     one transaction, then its gallery rows, FTS row and reference links.
 //
 // The caller broadcasts what comes back on the turn's socket.
@@ -183,6 +187,100 @@ func (s *Service) DiscardFailedAssistant(ctx context.Context, threadID, rowID st
 		}
 		deleteMessageFTS(ctx, tx, rowID)
 		tx.ExecContext(ctx, `DELETE FROM reference_links WHERE message_id = ?`, rowID) //nolint:errcheck
+		thread, err = threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		return err
+	})
+	if err != nil {
+		return nil
+	}
+	return thread
+}
+
+// RollbackFailedReplacement undoes threadID's replacement row replacementID
+// of targetID (a retry's empty attempt): targetID and its saved tail take
+// the replacement's place on the active path, and the replacement row goes.
+// The thread row to broadcast as thread_updated after message_deleted, nil
+// when nothing was rolled back (Node's false: the rows are not the same
+// slot's, the replacement is not on the path, or the target already is).
+func (s *Service) RollbackFailedReplacement(ctx context.Context, threadID, targetID, replacementID string) *jsonx.Object {
+	db, err := s.db()
+	if err != nil {
+		return nil
+	}
+	var thread *jsonx.Object
+	err = writeTx(ctx, db, func(tx *sql.Tx) error {
+		target, err := messagesTable.One(tx, `WHERE "id" = ?`, targetID)
+		if err != nil || target == nil || target.Val("threadId") != threadID {
+			return errDefer
+		}
+		repl, err := messagesTable.One(tx, `WHERE "id" = ?`, replacementID)
+		if err != nil || repl == nil || repl.Val("threadId") != threadID {
+			return errDefer
+		}
+		// (slotId ?? id) of each.
+		slot := func(row *jsonx.Object, id string) any {
+			if v := row.Val("slotId"); v != nil {
+				return v
+			}
+			return id
+		}
+		if slot(target, targetID) != slot(repl, replacementID) {
+			return errDefer
+		}
+		t, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		if err != nil || t == nil {
+			return errDefer
+		}
+		meta, ok := spreadBase(t.Val("metadata"))
+		if !ok {
+			return errDefer
+		}
+		path := []any{}
+		if p, ok := meta.Val("activePath").([]any); ok {
+			path = append(path, p...)
+		}
+		at := -1
+		for i, id := range path {
+			if id == targetID {
+				return errDefer
+			}
+			if id == replacementID && at < 0 {
+				at = i
+			}
+		}
+		if at < 0 {
+			return errDefer
+		}
+		tails, ok := spreadBase(meta.Val("savedTails"))
+		if !ok {
+			return errDefer
+		}
+		restored := []any{}
+		if tl, ok := tails.Val(targetID).([]any); ok {
+			restored = tl
+		}
+		next := append(append(append([]any{}, path[:at]...), targetID), restored...)
+		tails.Delete(targetID)
+		tails.Delete(replacementID)
+		meta.Set("activePath", next)
+		meta.Set("savedTails", tails)
+		u := jsonx.NewObject()
+		u.Set("metadata", meta)
+		if row, err := updateRow(tx, threadID, u, false); err != nil || row == nil {
+			return errDefer
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM "chat_messages" WHERE "id" = ?`, replacementID)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return errDefer
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM gallery_images WHERE message_id = ?`, replacementID); err != nil {
+			return err
+		}
+		deleteMessageFTS(ctx, tx, replacementID)
+		tx.ExecContext(ctx, `DELETE FROM reference_links WHERE message_id = ?`, replacementID) //nolint:errcheck
 		thread, err = threadsTable.One(tx, `WHERE "id" = ?`, threadID)
 		return err
 	})

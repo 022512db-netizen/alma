@@ -14,7 +14,8 @@ func TestIdleFrameWhy(t *testing.T) {
 	}{
 		{`{"type":"generate_response","data":{"threadId":"t","userMessage":{"parts":[]}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","regenerate":false,"source":""}}`, ""},
-		{`{"type":"generate_response","data":{"threadId":"t","retryOfMessageId":"m"}}`, "retryOfMessageId"},
+		{`{"type":"generate_response","data":{"threadId":"t","retryOfMessageId":"m"}}`, ""}, // G26
+		{`{"type":"generate_response","data":{"threadId":"t","regenerate":true,"replaceMessageId":"u"}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","source":"cron"}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","noTools":true}}`, "noTools"},
 		{`{"type":"generate_response","data":{"threadId":"t","fromQuickChat":true}}`, "fromQuickChat"},
@@ -81,6 +82,37 @@ func TestIdleMessageText(t *testing.T) {
 	} {
 		if got := idleMessageText([]byte(frame)); got != want {
 			t.Errorf("%s: %q, want %q", frame, got, want)
+		}
+	}
+}
+
+// G26: the WS handler's retryNamesTrailingUserMessage.
+func TestTrailingUserMessage(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, metadata TEXT)`,
+		`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, message TEXT)`,
+		`INSERT INTO chat_threads VALUES ('t', '{"activePath":["u1","a1","u2"]}'), ('o', '{"activePath":["x"]}'), ('n', NULL)`,
+		`INSERT INTO chat_messages VALUES ('u1', 't', '{"role":"user"}'), ('a1', 't', '{"role":"assistant"}'), ('u2', 't', '{"role":"user"}'),
+			('x', 'o', '{"role":"user"}'), ('y', 'n', '{"role":"user"}')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		thread, row string
+		want        bool
+	}{
+		{"t", "u2", true}, {"t", "u1", false}, {"t", "a1", false}, {"t", "x", false}, {"t", "gone", false}, {"n", "y", false}, {"o", "x", true},
+	} {
+		got, why := trailingUserMessage(context.Background(), db, c.thread, c.row)
+		if got != c.want || why != "" {
+			t.Errorf("%s/%s: %v %q", c.thread, c.row, got, why)
 		}
 	}
 }

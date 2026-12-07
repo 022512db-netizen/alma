@@ -9,7 +9,8 @@ package turns
 //   - finalizeTurnError's head on every error: fixMessageStuckToolStates on
 //     the attempt's row ("Stream timed out (…)" for the inactivity timeout,
 //     else "Generation failed"; message_updated), and for an empty stream
-//     discardFailedAssistantMessage (message_deleted, then thread_updated);
+//     discardFailedAssistantMessage (message_deleted, then thread_updated),
+//     or for a retry's replacement rollbackFailedReplacement (G26);
 //   - the rethrow of an empty stream, the inactivity timeout and a retryable
 //     error, and finalizeTurn's captured stream error when it is retryable
 //     (as an Error: a plain value's formatGenerationError text);
@@ -79,16 +80,27 @@ func (t *turn) localAttemptCleanup(ctx context.Context, storageID string, e *nod
 	if e.Message != "LLM_EMPTY_STREAM" {
 		return
 	}
-	if t.p.RetryReplacementStorageID != nil {
-		localGap(t, "the failed replacement is not rolled back")
+	var th *jsonx.Object
+	// A retry restores the row it replaced; a plain turn discards its own
+	// active-tail row.
+	if t.p.RetryReplacementStorageID != nil && t.p.RetryOf != "" {
+		rb := t.r.RollbackReplacement
+		if rb == nil {
+			localGap(t, "the failed replacement is not rolled back")
+			return
+		}
+		th = rb(ctx, t.p.ThreadID, t.p.RetryOf, *t.p.RetryReplacementStorageID)
+	} else if t.p.RetryReplacementStorageID != nil {
+		localGap(t, "the failed replacement is not rolled back (no retried row)")
 		return
+	} else {
+		d := t.r.DiscardFailed
+		if d == nil {
+			localGap(t, "the empty attempt's row is not discarded")
+			return
+		}
+		th = d(ctx, t.p.ThreadID, storageID)
 	}
-	d := t.r.DiscardFailed
-	if d == nil {
-		localGap(t, "the empty attempt's row is not discarded")
-		return
-	}
-	th := d(ctx, t.p.ThreadID, storageID)
 	if th == nil {
 		return
 	}

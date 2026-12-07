@@ -1,7 +1,8 @@
 package threads
 
 // G7 (d) step 7, the idle driver (PLAN.md "(d) handoff"): a plain send that
-// reaches Go's hub while Node never came up runs as a Node-less turn. Go
+// reaches Go's hub while Node never came up runs as a Node-less turn; so do
+// a retry, an edit and a regenerate (G26, sendBranch). Go
 // takes the send's claim (ClaimIdle, so a busy thread is never entered),
 // writes its user row (entryClaim, as for a forwarded send), and hands the
 // rest to the server's builder (IdleBuild, server/idledrive.go): analyses,
@@ -65,7 +66,7 @@ func (s *Service) idleSend(st *clientState, id string, msg []byte) bool {
 	if s.IdleBuild == nil || s.ctl == nil || !s.local() || !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() || s.UserSave == nil {
 		return false
 	}
-	threadID := plainSendThread(msg)
+	threadID := idleSendThread(msg)
 	if threadID == "" {
 		return false
 	}
@@ -91,15 +92,16 @@ func (s *Service) idleSend(st *clientState, id string, msg []byte) bool {
 	return true
 }
 
-// plainSendThread is the thread of a plain new message (a generate_response
-// with a user message, no retry, edit or regenerate); "" for anything else.
-func plainSendThread(msg []byte) string {
+// idleSendThread is the thread of a send the idle driver takes: a plain new
+// message, an edit, a retry or a regenerate (sendBranch); "" for anything
+// else.
+func idleSendThread(msg []byte) string {
 	var f clientFrame
 	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" || f.Data.ThreadID == "" {
 		return ""
 	}
 	d := f.Data
-	if !truthy(d.UserMessage) || truthy(d.RetryOfMessageID) || truthy(d.ReplaceMessageID) || string(d.Regenerate) == "true" {
+	if sendBranch(d.UserMessage, d.RetryOfMessageID, d.ReplaceMessageID, d.Regenerate) == "" {
 		return ""
 	}
 	return d.ThreadID
@@ -114,14 +116,18 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		}
 	}
 	plugins := s.pluginGate(msg, cl)
-	row := s.entryClaim(msg, cl, plugins)
+	row := s.entryClaimAs(msg, cl, plugins, true)
 	if s.OnEntry != nil {
 		s.OnEntry(cl.ThreadID, msg, row != nil)
 	}
 	toNode := func(why string) {
 		log.Printf("[GoIdle] send %s on thread %s: Node prepares it (%s)", cl.ID, cl.ThreadID, why)
+		fwd := row
+		if fwd != nil && fwd.ID == "" {
+			fwd = nil // a retry or a regenerate: no row for Node to take
+		}
 		st.amu.Lock()
-		st.pre = &preClaim{msg: msg, cl: cl, plugins: plugins, row: row}
+		st.pre = &preClaim{msg: msg, cl: cl, plugins: plugins, row: fwd}
 		st.amu.Unlock()
 		s.attach(st, id, "generate_response")
 	}
@@ -149,7 +155,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		}
 		s.sends.claimEnded(cl.ID, "stopped")
 		s.ctl.Gen.Release(cl.ID, "stopped during prepare")
-		log.Printf("[GoIdle] send %s on thread %s: stopped during prepare; no turn started (user row %s)", cl.ID, cl.ThreadID, row.ID)
+		log.Printf("[GoIdle] send %s on thread %s: stopped during prepare; no turn started (%s)", cl.ID, cl.ThreadID, row.label())
 		if row.TimeClues {
 			go s.idleTimeClues(cl.ThreadID, row.ID)
 		}
@@ -184,7 +190,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 	run()
 	s.sends.claimEnded(cl.ID, "turn")
 	s.ctl.Gen.Release(cl.ID, "turn")
-	log.Printf("[GoIdle] send %s on thread %s: Node-less turn %s (user row %s)", cl.ID, cl.ThreadID, turnID, row.ID)
+	log.Printf("[GoIdle] send %s on thread %s: Node-less turn %s (%s)", cl.ID, cl.ThreadID, turnID, row.label())
 	if row.TimeClues {
 		go s.idleTimeClues(cl.ThreadID, row.ID)
 	}

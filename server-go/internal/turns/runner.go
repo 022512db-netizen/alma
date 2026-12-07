@@ -164,8 +164,11 @@ type Runner struct {
 	// thread's generation to the next attempt (genreg.Retake).
 	FixStuck      func(ctx context.Context, rowID, errorText string) *jsonx.Object
 	DiscardFailed func(ctx context.Context, threadID, rowID string) *jsonx.Object
-	LocalRetry    func(ctx context.Context, threadID string, st nodebridge.TurnRetryState) (*nodebridge.TurnPrepareResponse, string)
-	RetakeGen     func(threadID, oldTurn, newTurn string) bool
+	// RollbackReplacement (G26) is rollbackFailedReplacement for a retry's
+	// empty attempt (the thread row for thread_updated, or nil).
+	RollbackReplacement func(ctx context.Context, threadID, targetID, replacementID string) *jsonx.Object
+	LocalRetry          func(ctx context.Context, threadID string, st nodebridge.TurnRetryState) (*nodebridge.TurnPrepareResponse, string)
+	RetakeGen           func(threadID, oldTurn, newTurn string) bool
 	// PushCall (lifecycle endgame F4, finishpush.go): a turn's finish or end
 	// state as a push on the bridge socket (threads.Service.PushTurnCall).
 	PushCall func(ctx context.Context, call string, body, out any) error

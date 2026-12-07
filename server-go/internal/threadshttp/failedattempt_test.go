@@ -80,3 +80,59 @@ func TestG25DiscardFailedAssistant(t *testing.T) {
 		t.Fatalf("thread row %s", jsonx.Marshal(row))
 	}
 }
+
+func TestG26RollbackFailedReplacement(t *testing.T) {
+	db, _, svc := setupB26(t)
+	// a1 was retried: its replacement a2 (slot a1) took its place, a1's
+	// tail [u2 a3] saved under a1.
+	thread(t, db, "t", "T", `{"activePath":["u1","a2"],"savedTails":{"a1":["u2","a3"],"a2":[],"x":["y"]},"k":1}`)
+	message(t, db, "u1", "t", "", ts, ts)
+	message(t, db, "a1", "t", "", ts, ts)
+	message(t, db, "a2", "t", "a1", ts, ts)
+	message(t, db, "u2", "t", "", ts, ts)
+	message(t, db, "a3", "t", "", ts, ts)
+	message(t, db, "b", "t", "", ts, ts) // another slot
+	ctx := context.Background()
+	if svc.RollbackFailedReplacement(ctx, "t", "a1", "b") != nil {
+		t.Fatal("a row of another slot was rolled back")
+	}
+	if svc.RollbackFailedReplacement(ctx, "other", "a1", "a2") != nil {
+		t.Fatal("another thread's rows were rolled back")
+	}
+	if svc.RollbackFailedReplacement(ctx, "t", "a1", "missing") != nil {
+		t.Fatal("a missing replacement was rolled back")
+	}
+	row := svc.RollbackFailedReplacement(ctx, "t", "a1", "a2")
+	if row == nil {
+		t.Fatal("not rolled back")
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE id = 'a2'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("the replacement is still there")
+	}
+	var meta string
+	db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = 't'`).Scan(&meta)
+	if meta != `{"activePath":["u1","a1","u2","a3"],"savedTails":{"x":["y"]},"k":1}` {
+		t.Fatalf("metadata %s", meta)
+	}
+	if m, _ := jsonx.AsObject(row.Val("metadata")); m == nil || len(m.Val("activePath").([]any)) != 4 {
+		t.Fatalf("thread row %s", jsonx.Marshal(row))
+	}
+
+	// The target back on the path: nothing to roll back.
+	message(t, db, "a4", "t", "a1", ts, ts)
+	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["u1","a1","a4"]}' WHERE id = 't'`)
+	if svc.RollbackFailedReplacement(ctx, "t", "a1", "a4") != nil {
+		t.Fatal("rolled back with the target on the path")
+	}
+	// The replacement off the path (another version selected).
+	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["u1"]}' WHERE id = 't'`)
+	if svc.RollbackFailedReplacement(ctx, "t", "a1", "a4") != nil {
+		t.Fatal("rolled back a replacement off the path")
+	}
+	db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE id = 'a4'`).Scan(&n)
+	if n != 1 {
+		t.Fatal("a refused rollback deleted the row")
+	}
+}

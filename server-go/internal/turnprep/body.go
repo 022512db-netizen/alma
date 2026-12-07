@@ -41,8 +41,9 @@ func BodySkillsInGo() bool {
 }
 
 // EnteredSend is what Go's entry knew of a send it took: the frame's model
-// string and effort. An entered send has no retry, source, ephemeral
-// fields, QuickChat context or message metadata (entryFallback).
+// string and effort. An entered send has no source, ephemeral fields,
+// QuickChat context or message metadata (entryFallback); a retry, an edit
+// or a regenerate only when the idle driver took it (G26).
 type EnteredSend struct {
 	Model  string
 	Effort any // data.reasoningEffort as the frame had it (nil: none)
@@ -63,6 +64,15 @@ type EnteredSend struct {
 	// Retry (G7 (d) step 5) is the counts a retry attempt Go's shell
 	// started goes on from (nil: the send's first attempt).
 	Retry *nodebridge.TurnRetryState
+	// G26, a branch send the idle driver took: RetryOf is
+	// opts.retryOfMessageId (the row the reply replaces), Replace
+	// opts.replaceMessageId (an edit: the user row's slot), Regenerate
+	// opts.regenerate; NoUser: the send has no user message (a retry or a
+	// regenerate: turn.withUserMessage is false).
+	RetryOf    string
+	Replace    string
+	Regenerate bool
+	NoUser     bool
 }
 
 // SplitModel is parseModelString for a database provider's model string
@@ -185,7 +195,11 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		out["history"] = Body{Why: "model " + e.Model}
 	} else {
 		h := jsonx.NewObject()
-		h.Set("retryOfMessageId", nil)
+		if e.RetryOf != "" {
+			h.Set("retryOfMessageId", e.RetryOf)
+		} else {
+			h.Set("retryOfMessageId", nil)
+		}
 		h.Set("source", nil)
 		if in.Ephemeral != "" {
 			h.Set("ephemeralContext", in.Ephemeral)
@@ -198,7 +212,7 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		h.Set("modelId", modelID)
 		h.Set("model", e.Model)
 		h.Set("reasoningEffort", e.Effort)
-		h.Set("userMessage", true)
+		h.Set("userMessage", !e.NoUser)
 		out["history"] = Body{Value: h}
 	}
 	return out

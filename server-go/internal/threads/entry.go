@@ -77,6 +77,37 @@ type entryInputs struct {
 	held     bool
 	live     bool // a Go turn of the thread is still in the runner (step 2)
 	provider func(id string) (typ string, found bool, err error)
+	// branches (G26, the idle driver only): a retry, an edit or a
+	// regenerate may be entered too (sendBranch).
+	branches bool
+}
+
+// sendBranch is the kind of send a generate_response's fields make, as
+// Node's prepareTurn on an idle thread reads them: "plain" (a user message,
+// no retry or edit), "edit" (a user message replacing replaceMessageId's
+// slot), "retry" (no user message: a new reply in retryOfMessageId's
+// slot), "regenerate" (no user message, regenerate true: a new reply at the
+// end). "" for any other mix (a user message with a retry, a replace
+// without one, a non-string id): Node's.
+func sendBranch(user, retryOf, replace, regenerate json.RawMessage) string {
+	isStr := func(r json.RawMessage) bool {
+		var s string
+		return json.Unmarshal(r, &s) == nil && s != ""
+	}
+	regen := string(regenerate) == "true"
+	switch {
+	case truthy(user) && !truthy(retryOf) && !truthy(replace):
+		return "plain"
+	case truthy(user) && !truthy(retryOf) && isStr(replace):
+		return "edit"
+	case truthy(user) || truthy(replace):
+		return ""
+	case isStr(retryOf):
+		return "retry"
+	case !truthy(retryOf) && regen:
+		return "regenerate"
+	}
+	return ""
 }
 
 // entryFallback is why a claimed send stays in Node; "" = Go may enter it.
@@ -86,14 +117,19 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "not a generate_response"
 	}
 	d := f.Data
+	branch := ""
+	if in.branches {
+		branch = sendBranch(d.UserMessage, d.RetryOfMessageID, d.ReplaceMessageID, d.Regenerate)
+	}
+	noUserOK := branch == "retry" || branch == "regenerate"
 	switch {
-	case truthy(d.RetryOfMessageID) || truthy(d.ReplaceMessageID) || string(d.Regenerate) == "true":
+	case branch == "" && (truthy(d.RetryOfMessageID) || truthy(d.ReplaceMessageID) || string(d.Regenerate) == "true"):
 		return "retry fold"
 	case in.decision == genreg.DecisionFold:
 		return "steer" // 4.3 step 5
 	case in.decision != genreg.DecisionTurn:
 		return "decision " + in.decision
-	case !truthy(d.UserMessage):
+	case !truthy(d.UserMessage) && !noUserOK:
 		return "no user message"
 	case truthy(d.Source):
 		return "source"
@@ -159,6 +195,15 @@ type enteredRow struct {
 	TurnStartedAtMs int64 `json:"turnStartedAtMs,omitempty"`
 }
 
+// label names the row in a log line ("" ID: a retry or a regenerate the
+// idle driver entered, which saves no user row).
+func (r *enteredRow) label() string {
+	if r.ID == "" {
+		return "no user row"
+	}
+	return "user row " + r.ID
+}
+
 // entryRowInGo: step 2 runs for the sends the claim gives Go (kill switch
 // ALMA_NODE_GEN_TURN_ENTRY_ROW=1: the claim only decides, as in step 1).
 func entryRowInGo() bool {
@@ -178,6 +223,13 @@ type threadIdleWaiter interface {
 // own save put it (prepareTurn's first write and first broadcast of a send
 // on an idle thread). nil: Node writes or asks for the row as before.
 func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow {
+	return s.entryClaimAs(msg, cl, plugins, false)
+}
+
+// entryClaimAs is entryClaim; idle (the idle driver's, G26): a retry, an
+// edit or a regenerate is entered too. A retry or a regenerate saves no
+// user row: its enteredRow has no ID (Broadcast true: nothing to wait on).
+func (s *Service) entryClaimAs(msg []byte, cl claimRef, plugins *bool, idle bool) *enteredRow {
 	if cl.ID == "" || s.ctl == nil || !EntryClaimEnabled() {
 		return nil
 	}
@@ -185,7 +237,7 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 		log.Printf("[GoTurn] send %s on thread %s: entry stays in Node (a repeat send)", cl.ID, cl.ThreadID)
 		return nil
 	}
-	in := entryInputs{decision: cl.Decision, plugins: plugins}
+	in := entryInputs{decision: cl.Decision, plugins: plugins, branches: idle}
 	// Node's held threads (G6a) are unknown until it reports them; with
 	// Node never up (the idle driver, localhub.go) it holds none.
 	local := s.local()
@@ -226,6 +278,15 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 	if !entryRowInGo() || s.UserSave == nil {
 		log.Printf("[GoTurn] send %s on thread %s: entry would be Go's (forwarded: steps 2-4 not built)", cl.ID, cl.ThreadID)
 		return nil
+	}
+	if idle {
+		var f clientFrame
+		if json.Unmarshal(msg, &f) == nil {
+			if b := sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate); b == "retry" || b == "regenerate" {
+				log.Printf("[GoTurn] send %s on thread %s: entry is Go's (a %s: no user row)", cl.ID, cl.ThreadID, b)
+				return &enteredRow{Broadcast: true}
+			}
+		}
 	}
 	row, why := s.entryUserRow(msg, cl)
 	if row == nil {
@@ -386,6 +447,11 @@ func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string)
 	in.Set("message", string(jsonx.Marshal(m)))
 	in.Set("metadata", string(jsonx.Marshal(meta)))
 	in.Set("userParticipation", participation)
+	// G26, an edit the idle driver entered: the row goes in the target's
+	// slot (prepareTurn's userInsertOptions for opts.replaceMessageId).
+	if r, ok := d.Val("replaceMessageId").(string); ok && r != "" {
+		in.Set("replaceMessageId", r)
+	}
 	return in, ""
 }
 

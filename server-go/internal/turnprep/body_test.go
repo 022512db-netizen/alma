@@ -80,3 +80,12 @@ func TestPromptBodiesBorrowEphemeral(t *testing.T) {
 		t.Errorf("history: %+v", o)
 	}
 }
+
+// G26: a retry the idle driver took names its row and has no user message.
+func TestPromptBodiesRetryHistory(t *testing.T) {
+	b := PromptBodies(EnteredSend{Model: "p:m", RetryOf: "t--a1", NoUser: true}, BodyInputs{ThreadID: "t", Activity: false, Sections: map[string]bool{"history": true}})
+	want := `{"retryOfMessageId":"t--a1","source":null,"ephemeralContext":null,"quickChat":false,"activityRecorder":false,"providerId":"p","modelId":"m","model":"p:m","reasoningEffort":null,"userMessage":false}`
+	if o := CompareBody("t", "history", b["history"], bodyObj(t, want)); !o.Agrees {
+		t.Errorf("history: %+v", o)
+	}
+}

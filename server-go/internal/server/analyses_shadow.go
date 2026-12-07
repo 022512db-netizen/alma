@@ -83,7 +83,7 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 	if ephWhy != "" {
 		return a, "ephemeral context: " + ephWhy
 	}
-	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{Ephemeral: eph, HostZone: threadshttp.HostZone()})
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Ephemeral: eph, HostZone: threadshttp.HostZone()})
 	if err != nil {
 		return a, "messages: " + err.Error()
 	}

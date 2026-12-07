@@ -21292,3 +21292,45 @@ empty streams then an answer: the empty rows discarded) passes with Node
 never started, as do TestCtG7dIdleTurn, TestCtG19LazyNoNode and, in go
 mode, TestCtLifecycleRetry*, TestCtLifecycleStopDuringRetry,
 TestB5RetryEmptyStreamRollback and TestCtTurnFinalizeGo.
+
+## G26: retry, edit and regenerate of an idle thread without Node (Node 86e662141)
+
+The idle driver (G7 (d) step 7) took only a plain send; a retry, an edit
+or a regenerate started Node. Now, on an idle thread (ClaimIdle: no
+generation to supersede), Go enters them too (threads/idleturn.go
+`idleSendThread`, entry.go `sendBranch`, mirroring the WS handler and
+prepareTurn):
+
+- the kinds: an edit (a user message with replaceMessageId), a retry
+  (retryOfMessageId, no user message), a regenerate (regenerate true, no
+  user message); any other mix stays in Node; forwarded sends are as
+  before (`entryInputs.branches` is the idle driver's only);
+- the WS handler's conversion: a Retry naming the user message the thread
+  ends on is a regenerate from the end (`server.trailingUserMessage`,
+  logged as Node logs it);
+- an edit's user row goes in its target's slot through user_save with
+  replaceMessageId (the path cut, the insert and the append in one
+  transaction, rule 9); a retry or a regenerate saves no user row
+  (withUserMessage false: no title scheduling, no archived revive);
+- the history section carries retryOfMessageId and userMessage, the
+  messages are cut before the retried row (TurnMessages RetryOf), and the
+  reply takes the retried row's slot (turnInsertOptions);
+- finalizeTurnError's rollbackFailedReplacement for an empty stream of a
+  retry (threadshttp.RollbackFailedReplacement: the target back on the
+  path with its saved tail, the replacement deleted, one transaction; then
+  message_deleted and thread_updated), replacing G25's gap.
+
+Left in Node: a retry, edit or regenerate of a generating thread (the
+supersede stop), and the rest of idleNodeFields (source, noTools,
+ephemeral fields, QuickChat, goal and settle sends).
+
+Results (mac1): unit tests of threads (TestG26SendBranch, TestEntryFallback),
+threadshttp (TestG26RollbackFailedReplacement), turnprep
+(TestPromptBodiesRetryHistory), server (TestIdleFrameWhy,
+TestTrailingUserMessage), turns, nodebridge and genreg green; the new
+lazy-fresh TestCtG26IdleBranch (a retry whose first attempt is empty, an
+edit, a give-up then a regenerate, an edit give-up then a trailing-user
+Retry) passes with Node never started, as do TestCtG25IdleRetry,
+TestCtG7dIdleTurn, TestCtG19LazyNoNode and TestB5RetryEmptyStreamRollback;
+in go mode TestCtEntryClaimSends, TestCtGenB25SendRetryEdit,
+TestCtGenB25RetryRacesSwitch, TestCtGenB27 and TestCtLifecycleRetry* pass.

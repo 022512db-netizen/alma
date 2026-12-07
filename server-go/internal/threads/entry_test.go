@@ -223,3 +223,52 @@ func TestEntryTurnClock(t *testing.T) {
 		t.Fatalf("off with ALMA_GO_TURN_BEGIN=0: %+v", row)
 	}
 }
+
+// G26: the sends the idle driver enters besides a plain one.
+func TestG26SendBranch(t *testing.T) {
+	r := func(s string) json.RawMessage {
+		if s == "" {
+			return nil
+		}
+		return json.RawMessage(s)
+	}
+	for _, c := range []struct{ user, retry, replace, regen, want string }{
+		{`{"role":"user"}`, ``, ``, ``, "plain"},
+		{`{"role":"user"}`, `null`, `null`, `false`, "plain"},
+		{`{"role":"user"}`, ``, `"u0"`, ``, "edit"},
+		{`{"role":"user"}`, ``, `"u0"`, `true`, "edit"},
+		{`{"role":"user"}`, `"a1"`, ``, ``, ""},
+		{`{"role":"user"}`, ``, `7`, ``, ""},
+		{`null`, `"a1"`, ``, ``, "retry"},
+		{``, `"a1"`, ``, `true`, "retry"},
+		{``, `"a1"`, `"u0"`, ``, ""},
+		{``, ``, ``, `true`, "regenerate"},
+		{``, ``, ``, ``, ""},
+		{``, `7`, ``, ``, ""},
+		{``, ``, `"u0"`, `true`, ""},
+	} {
+		if got := sendBranch(r(c.user), r(c.retry), r(c.replace), r(c.regen)); got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+	no := false
+	provider := func(string) (string, bool, error) { return "openai", true, nil }
+	in := entryInputs{decision: genreg.DecisionTurn, plugins: &no, provider: provider, branches: true}
+	for _, c := range []struct{ msg, want string }{
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1"}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","regenerate":true}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"replaceMessageId":"u0"}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"retryOfMessageId":"a1"}}`, "retry fold"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m"}}`, "no user message"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"telegram"}}`, "source"},
+	} {
+		if got := entryFallback([]byte(c.msg), in); got != c.want {
+			t.Errorf("%s: %q, want %q", c.msg, got, c.want)
+		}
+	}
+	// Forwarded sends: unchanged.
+	in.branches = false
+	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1"}}`), in); got != "retry fold" {
+		t.Errorf("forwarded retry: %q", got)
+	}
+}

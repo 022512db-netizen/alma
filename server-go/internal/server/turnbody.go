@@ -66,6 +66,9 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			User       json.RawMessage `json:"userMessage"`
 			Source     json.RawMessage `json:"source"`
 			UserMeta   json.RawMessage `json:"userMessageMetadata"`
+			RetryOf    json.RawMessage `json:"retryOfMessageId"`
+			Replace    json.RawMessage `json:"replaceMessageId"`
+			Regenerate json.RawMessage `json:"regenerate"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -107,8 +110,12 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 		zone = md.Val("sentAtTimeZone") // the guide's sourceZone (group 4)
 	}
 	now := time.Now()
+	// G26: a branch send (only the idle driver enters one).
+	retryOf, _ := raw(f.Data.RetryOf).(string)
+	replace, _ := raw(f.Data.Replace).(string)
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
-		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone}, at: now}
+		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
+		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User))}, at: now}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -147,6 +154,17 @@ func (e *enteredSends) retake(threadID string, st nodebridge.TurnRetryState) {
 		e.m = map[string]enteredSend{}
 	}
 	e.m[threadID] = r
+}
+
+// retarget replaces the thread's taken send with e (G26: a retry the idle
+// driver read as a regenerate): its retry attempts are e's.
+func (e *enteredSends) retarget(threadID string, send turnprep.EnteredSend) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if r, ok := e.taken[threadID]; ok {
+		r.send = send
+		e.taken[threadID] = r
+	}
 }
 
 // bodySections is turnprep.BodyInputs.Sections: the section routes Node's
@@ -231,7 +249,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	}
 	bi.Workspace = turnWorkspace(ctx, db, threadID)
 	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
-	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{Ephemeral: bi.Ephemeral, HostZone: threadshttp.HostZone()})
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Ephemeral: bi.Ephemeral, HostZone: threadshttp.HostZone()})
 	if err != nil {
 		bi.MessagesWhy = err.Error()
 		res = nil

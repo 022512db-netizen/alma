@@ -8,8 +8,11 @@ package server
 // hooks; the turn_run is composed in Go (turnprep.Compose) and run by the
 // runner as a Node-less turn. ALMA_GO_IDLE_TURN=1 turns it on.
 //
-// What prepareTurn does that this does not, a send that needs it goes to
-// Node: a retry, an edit or a regenerate; a send with a source; noTools,
+// A retry, an edit or a regenerate of an idle thread runs here too (G26):
+// no user row for a retry or a regenerate, the edit's at its target's slot
+// (threads/entry.go), the reply in the retried row's slot, the history cut
+// before it. What prepareTurn does that this does not, a send that needs it
+// goes to Node: a send with a source; noTools,
 // an ephemeral model or context, Quick Chat, hummingbird; a model not
 // named provider:model; a remote workspace or an auto worktree to make; and
 // any turn_run key Go could not compose (turnprep.IdleGaps). A thread with
@@ -43,7 +46,7 @@ func idleTurnEnabled() bool { return os.Getenv("ALMA_GO_IDLE_TURN") != "0" }
 var idleSeq atomic.Uint64
 
 // idleNodeFields are the send's fields whose turns stay in Node.
-var idleNodeFields = []string{"replaceMessageId", "retryOfMessageId", "regenerate", "source", "noTools", "ephemeralModel",
+var idleNodeFields = []string{"source", "noTools", "ephemeralModel",
 	"ephemeralContext", "fromQuickChat", "hummingbirdContext", "goalContinue", "goalStart", "goSettle"}
 
 // idleFrameWhy is why the send's frame is not one the idle driver takes.
@@ -108,6 +111,21 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if !ok {
 		return "", nil, nil, "no entered send"
 	}
+	if e.RetryOf != "" && e.NoUser && e.Replace == "" {
+		// The WS handler's: a Retry naming the user message the thread ends
+		// on (its turn failed before replying) answers that message again;
+		// as a retry it would cut the question out and put the reply in its
+		// place.
+		trailing, why := trailingUserMessage(ctx, db, in.ThreadID, e.RetryOf)
+		if why != "" {
+			return "", nil, nil, "retry target: " + why
+		}
+		if trailing {
+			log.Printf("[WS] Retry of trailing user message %s → regenerate from the end", e.RetryOf)
+			e.RetryOf, e.Regenerate = "", true
+			s.entered.retarget(in.ThreadID, e)
+		}
+	}
 	if _, _, ok := turnprep.SplitModel(e.Model); !ok {
 		return "", nil, nil, "model " + fmt.Sprintf("%q", e.Model) + " not provider:model"
 	}
@@ -130,13 +148,17 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	// title from the user message alone, then the archived chat's revive
 	// and thread_updated. Both are no-ops when done again (a send handed
 	// to Node below: the title is in flight or set; the chat is revived).
-	var msg any
-	var raw sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT "message" FROM "chat_messages" WHERE "id" = ?`, in.RowID).Scan(&raw); err == nil && raw.Valid {
-		msg, _ = jsonx.Parse([]byte(raw.String))
+	// A retry or a regenerate saved no user row: neither (Node's
+	// savedUserMessageId gate).
+	if in.RowID != "" {
+		var msg any
+		var raw sql.NullString
+		if err := db.QueryRowContext(ctx, `SELECT "message" FROM "chat_messages" WHERE "id" = ?`, in.RowID).Scan(&raw); err == nil && raw.Valid {
+			msg, _ = jsonx.Parse([]byte(raw.String))
+		}
+		s.titles.ScheduleSendTitle(ctx, in.ThreadID, msg)
+		s.titles.ReviveOnSend(ctx, in.ThreadID)
 	}
-	s.titles.ScheduleSendTitle(ctx, in.ThreadID, msg)
-	s.titles.ReviveOnSend(ctx, in.ThreadID)
 
 	// prepareTurn's first write: the thread is generating (and on the
 	// send's model) before the workspace, the analyses and the prompt,
@@ -280,6 +302,7 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	p.GoEntered = q.Entered
 	p.GoPrepare.ID = id
 	p.NodeLess = true
+	p.RetryOf = q.RetryOf
 	if p.TurnID == "" || p.ThreadID != threadID {
 		return nil, nil, "turn_run: no turn id"
 	}
@@ -435,4 +458,49 @@ func (s *Server) idleToolSelection(ctx context.Context, db *sql.DB, threadID str
 	}
 	outTools, outMCP, resolved = turnprep.ResolveClientToolSelection(tools, enabledMCP, threadTools, def, mcp)
 	return outTools, outMCP, resolved, ""
+}
+
+// trailingUserMessage is the WS handler's retryNamesTrailingUserMessage for
+// a retry of rowID on threadID: the row is the thread's user row and the
+// last on its active path. A row that is not the thread's is no such row
+// (the handler's target check).
+func trailingUserMessage(ctx context.Context, db *sql.DB, threadID, rowID string) (bool, string) {
+	var tid, raw sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT "thread_id", "message" FROM "chat_messages" WHERE "id" = ?`, rowID).Scan(&tid, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ""
+	}
+	if err != nil {
+		return false, "row: " + err.Error()
+	}
+	if !tid.Valid || tid.String != threadID || !raw.Valid {
+		return false, ""
+	}
+	v, err := jsonx.Parse([]byte(raw.String))
+	if err != nil {
+		return false, "row message: bad JSON"
+	}
+	if m, _ := jsonx.AsObject(v); m == nil || m.Val("role") != "user" {
+		return false, ""
+	}
+	var meta sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&meta); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ""
+		}
+		return false, "thread row: " + err.Error()
+	}
+	if !meta.Valid {
+		return false, ""
+	}
+	mv, err := jsonx.Parse([]byte(meta.String))
+	if err != nil {
+		return false, "thread metadata: bad JSON"
+	}
+	md, _ := jsonx.AsObject(mv)
+	if md == nil {
+		return false, ""
+	}
+	path, _ := md.Val("activePath").([]any)
+	return len(path) > 0 && path[len(path)-1] == rowID, ""
 }
