@@ -380,6 +380,8 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 					a.chIDList(c, p, st, brand, "allowedUserIds", nil, q("userAllowlist", "Direct Message Allowlist"), "", q("userIdPlaceholder", "Open ID, e.g. ou_xxxxx"), nil)
 					a.chIDList(c, p, st, brand, "allowedChatIds", nil, q("chatAllowlist", "Group Allowlist"), "", q("chatIdPlaceholder", "Chat ID, e.g. oc_xxxxx"), nil)
 				}
+				// Groups where every message is answered, @ or not (Discord: immaculate_moose_46947).
+				a.chIDList(c, p, st, brand, "noMentionChatIds", nil, q("noMentionChats", "Groups Answered Without @"), q("noMentionChatsHint", "Every message in these groups gets a reply; other groups still need the bot @-mentioned"), q("chatIdPlaceholder", "Chat ID, e.g. oc_xxxxx"), nil)
 				otherRegion := q("regionLark", "Lark (international)")
 				if isLark {
 					otherRegion = q("regionFeishu", "Feishu (China)")

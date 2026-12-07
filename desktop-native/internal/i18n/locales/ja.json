@@ -3130,6 +3130,8 @@
             "allowlistOnlyDescription": "オンにすると、許可リストのユーザーからの DM と許可リストのグループにだけ返信します",
             "userAllowlist": "DM 許可リスト",
             "chatAllowlist": "グループ許可リスト",
+            "noMentionChats": "@なしで返信するグループ",
+            "noMentionChatsHint": "これらのグループではすべてのメッセージに返信します。ほかのグループでは引き続きボットへの @ が必要です",
             "userIdPlaceholder": "Open ID（例: ou_xxxxx）",
             "chatIdPlaceholder": "Chat ID（例: oc_xxxxx）",
             "independent": "{{other}} との接続とは独立しており、同時に使えます。",

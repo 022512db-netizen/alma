@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FeishuBot, feishuAllowlistAllows, type FeishuSettings } from './feishu-bot';
+import { FeishuBot, feishuAllowlistAllows, feishuAnswersUnaddressed, type FeishuSettings } from './feishu-bot';
 
 // The allowlist (Discord: closedai777): with allowlistOnly on, only a direct
 // message from a listed user and a group message in a listed group reach Alma.
@@ -26,7 +26,7 @@ describe('feishuAllowlistAllows', () => {
 });
 
 describe('FeishuBot under the allowlist', () => {
-    const settings: Partial<FeishuSettings> = { allowlistOnly: true, allowedUserIds: ['ou_a'], allowedChatIds: ['oc_g'] };
+    const settings: Partial<FeishuSettings> = { allowlistOnly: true, allowedUserIds: ['ou_a'], allowedChatIds: ['oc_g', 'oc_free'], noMentionChatIds: ['oc_free', 'oc_out'] };
     function bot() {
         const onMessage = vi.fn();
         const addToGroupHistory = vi.fn();
@@ -43,10 +43,11 @@ describe('FeishuBot under the allowlist', () => {
             blocked: [],
             addToGroupHistory,
             allows: (isGroup: boolean, chatId: string, userId: string) => feishuAllowlistAllows(settings, isGroup, chatId, userId),
+            unaddressed: (chatId: string) => feishuAnswersUnaddressed(settings, chatId),
         });
         return { b, onMessage, addToGroupHistory };
     }
-    const ev = (id: string, chatType: string, chatId: string, userId: string, text: string) => ({
+    const ev = (id: string, chatType: string, chatId: string, userId: string, text: string, mentioned = true) => ({
         sender: { sender_type: 'user', sender_id: { open_id: userId } },
         message: {
             message_id: id,
@@ -54,7 +55,7 @@ describe('FeishuBot under the allowlist', () => {
             chat_type: chatType,
             message_type: 'text',
             content: JSON.stringify({ text }),
-            mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot' }, name: 'Alma' }],
+            mentions: mentioned ? [{ key: '@_user_1', id: { open_id: 'ou_bot' }, name: 'Alma' }] : [],
         },
     });
     const handle = (b: FeishuBot, e: unknown) => (b as unknown as { handleMessageEvent(e: unknown): Promise<void> }).handleMessageEvent(e);
@@ -77,5 +78,17 @@ describe('FeishuBot under the allowlist', () => {
             { kind: 'user', id: 'ou_x', preview: 'again' },
             { kind: 'group', id: 'oc_x', preview: 'hi all' },
         ]);
+    });
+
+    // Discord: immaculate_moose_46947 — a listed group answers without an @;
+    // the others still need one, and the allowlist still turns groups away.
+    it('answers every message in a group that needs no @, and only there', async () => {
+        const { b, onMessage } = bot();
+        await handle(b, ev('om_6', 'group', 'oc_free', 'ou_x', 'what time is it', false));
+        expect(onMessage).toHaveBeenCalledTimes(1);
+        onMessage.mockClear();
+        await handle(b, ev('om_7', 'group', 'oc_g', 'ou_x', 'what time is it', false));
+        await handle(b, ev('om_8', 'group', 'oc_out', 'ou_x', 'what time is it', false));
+        expect(onMessage).not.toHaveBeenCalled();
     });
 });

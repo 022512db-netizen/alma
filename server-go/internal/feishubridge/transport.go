@@ -645,6 +645,19 @@ func (t *transport) handleConsumeEvent(v any) {
 	go t.b.recoverGo("consume event", func() { t.fetchAndHandle(ev, messageID) })
 }
 
+// answersUnaddressed is feishuAnswersUnaddressed (feishu-bot.ts): a group in
+// noMentionChatIds has every message answered, @ or not (Discord:
+// immaculate_moose_46947). The allowlist has already been applied.
+func answersUnaddressed(brand any, chatID string) bool {
+	list, _ := get(brand, "noMentionChatIds").([]any)
+	for _, v := range list {
+		if s, ok := v.(string); ok && s == chatID {
+			return true
+		}
+	}
+	return false
+}
+
 // feishuAtAll is how a group message's text carries @所有人.
 const feishuAtAll = "@_all"
 
@@ -880,7 +893,7 @@ func (t *transport) handleMessageEvent(e *event) {
 		topicID = s
 	}
 	if isGroup {
-		addressed := groupAddressed(e.mentions, botOpenID, text)
+		addressed := groupAddressed(e.mentions, botOpenID, text) || answersUnaddressed(get(t.b.settings(), t.b.platform), chatID)
 		for _, m := range e.mentions {
 			text = jsonx.TrimJS(strings.Replace(text, undef(m.key, m.hasKey), "", 1))
 		}

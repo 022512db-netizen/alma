@@ -3177,6 +3177,8 @@
             "allowlistOnlyDescription": "开启后只回复白名单里用户的私聊和白名单里的群",
             "userAllowlist": "私聊白名单",
             "chatAllowlist": "群聊白名单",
+            "noMentionChats": "免 @ 回复的群",
+            "noMentionChatsHint": "这些群里的每条消息都会回复，其他群仍需 @ 机器人",
             "userIdPlaceholder": "Open ID，如 ou_xxxxx",
             "chatIdPlaceholder": "Chat ID，如 oc_xxxxx",
             "independent": "与 {{other}} 的连接相互独立，可同时使用。",

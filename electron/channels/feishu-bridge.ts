@@ -16,6 +16,7 @@ import { promisify } from 'util';
 import {
     FeishuBot,
     feishuAllowlistAllows,
+    feishuAnswersUnaddressed,
     type FeishuBlocked,
     feishuMappingUserId,
     feishuNewTopicMappingUserId,
@@ -150,6 +151,7 @@ export class FeishuBridge {
                 this.handleMessage(chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
             allows: (isGroup, chatId, userId) => this.allowlistAllows(isGroup, chatId, userId),
+            unaddressed: chatId => feishuAnswersUnaddressed(this.brandSettings(), chatId),
         });
 
         this.connectWebSocket();
@@ -222,6 +224,7 @@ export class FeishuBridge {
             onCommand: (chatId, userId, command, args) => forward({ op: 'command', chatId, userId, command, args }),
             goLedger,
             allows: (isGroup, chatId, userId) => this.allowlistAllows(isGroup, chatId, userId),
+            unaddressed: chatId => feishuAnswersUnaddressed(this.brandSettings(), chatId),
         });
         await this.bot.start();
         this.startHealthCheck();
@@ -229,6 +232,17 @@ export class FeishuBridge {
     }
 
     /** The brand's allowlist over the settings as they are now (a change applies to the next message). */
+    /** The brand's settings as they are now (Settings may have changed them since start). */
+    private brandSettings(): Partial<FeishuSettings> | undefined {
+        try {
+            const row = databaseService.getSettings();
+            const settings = row ? JSON.parse(row.settingsData) : {};
+            return (this.platform === 'lark' ? settings?.lark : settings?.feishu) as Partial<FeishuSettings> | undefined;
+        } catch {
+            return this.settings;
+        }
+    }
+
     private allowlistAllows(isGroup: boolean, chatId: string, userId: string): boolean {
         try {
             const row = databaseService.getSettings();

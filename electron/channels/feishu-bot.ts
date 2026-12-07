@@ -52,6 +52,12 @@ export interface FeishuSettings {
     allowedUserIds?: string[];
     /** Groups (chat_id, oc_…) whose messages are answered under allowlistOnly. */
     allowedChatIds?: string[];
+    /**
+     * Groups (chat_id, oc_…) where every message is answered, @ or not; the
+     * rest still need the bot @-mentioned. The allowlist still decides who is
+     * answered at all (Discord: immaculate_moose_46947).
+     */
+    noMentionChatIds?: string[];
 }
 
 /**
@@ -68,6 +74,12 @@ export function feishuAllowlistAllows(
     if (s?.allowlistOnly !== true) return true;
     const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
     return isGroup ? list(s.allowedChatIds).includes(chatId) : list(s.allowedUserIds).includes(userId);
+}
+
+/** Whether a group answers every message without the bot being @-mentioned. */
+export function feishuAnswersUnaddressed(s: Partial<FeishuSettings> | undefined, chatId: string): boolean {
+    const l = s?.noMentionChatIds;
+    return Array.isArray(l) && l.includes(chatId);
 }
 
 /** A message the allowlist turned away, shown in Settings to add its sender or group. */
@@ -180,6 +192,7 @@ export class FeishuBot {
     private blocked: FeishuBlocked[] = [];
     private static readonly BLOCKED_MAX = 10;
     private allows?: (isGroup: boolean, chatId: string, userId: string) => boolean;
+    private unaddressed?: (chatId: string) => boolean;
     private static readonly GROUP_HISTORY_MAX = 50;
     private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000;
     private stateSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -216,6 +229,8 @@ export class FeishuBot {
             goLedger?: (call: string, args: Record<string, unknown>) => Promise<unknown>;
             /** The allowlist, read when each message arrives (feishuAllowlistAllows over the current settings). */
             allows?: (isGroup: boolean, chatId: string, userId: string) => boolean;
+            /** A group answered without an @ (feishuAnswersUnaddressed over the current settings). */
+            unaddressed?: (chatId: string) => boolean;
         }
     ) {
         this.brand = settings.brand === 'lark' ? 'lark' : 'feishu';
@@ -227,6 +242,7 @@ export class FeishuBot {
         this.onCommand = opts.onCommand;
         this.goLedger = opts.goLedger;
         this.allows = opts.allows;
+        this.unaddressed = opts.unaddressed;
         // go-bridge(fs ledger): Go loads and saves the state file itself.
         if (!this.goLedger) this.loadState();
     }
@@ -513,7 +529,7 @@ export class FeishuBot {
             // 记录群聊历史
             this.addToGroupHistory(chatId, senderName, text || '[media]', false, undefined, userId, messageId);
 
-            if (!isMentioned && !isNameMentioned && !isAllMentioned) {
+            if (!isMentioned && !isNameMentioned && !isAllMentioned && !this.unaddressed?.(chatId)) {
                 // 未被 @ 且未提到名字，不响应 — track as skipped for heartbeat patrol
                 if (!this.skippedMessages.has(chatId)) this.skippedMessages.set(chatId, []);
                 const skippedList = this.skippedMessages.get(chatId)!;

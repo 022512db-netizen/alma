@@ -59,3 +59,11 @@ func TestAllowlistTurnsAway(t *testing.T) {
 		t.Errorf("blocked %q, want %q", got, want)
 	}
 }
+
+// A group in noMentionChatIds is answered without an @ (Discord: immaculate_moose_46947).
+func TestAnswersUnaddressed(t *testing.T) {
+	brand := parseObj(t, `{"noMentionChatIds":["oc_free"]}`)
+	if !answersUnaddressed(brand, "oc_free") || answersUnaddressed(brand, "oc_g") || answersUnaddressed(nil, "oc_free") {
+		t.Fatal("noMentionChatIds")
+	}
+}

@@ -87,8 +87,8 @@ func (st *chState) bind(key string) *chBindState {
 var chDefaults = map[string]map[string]any{
 	"telegram": {"enabled": false, "botToken": "", "allowedUserIds": []any{}, "defaultModel": ""},
 	"discord":  {"enabled": false, "botToken": "", "allowedGuildIds": []any{}, "allowedChannelIds": []any{}, "defaultModel": ""},
-	"feishu":   {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
-	"lark":     {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
+	"feishu":   {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}, "noMentionChatIds": []any{}},
+	"lark":     {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}, "noMentionChatIds": []any{}},
 	"weixin":   {"enabled": false, "defaultModel": ""},
 	"raft":     {"enabled": false, "credential": "", "defaultModel": ""},
 }
@@ -147,6 +147,7 @@ func chUpdate(s *settingsWindow, section, key string, v any) {
 	case "feishu", "lark":
 		m["allowedUserIds"] = chAnyList(chStrList(m["allowedUserIds"]))
 		m["allowedChatIds"] = chAnyList(chStrList(m["allowedChatIds"]))
+		m["noMentionChatIds"] = chAnyList(chStrList(m["noMentionChatIds"]))
 	}
 	m[key] = v
 	s.set(section, m)
