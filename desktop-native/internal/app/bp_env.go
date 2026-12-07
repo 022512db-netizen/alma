@@ -50,12 +50,35 @@ func (a *App) bpEnvs() []bpEnv {
 		if id == "" || strings.TrimSpace(name) == "" {
 			continue
 		}
-		if col == "" {
-			col = bpEnvColors[0]
-		}
-		out = append(out, bpEnv{ID: id, Name: name, Color: col})
+		out = append(out, bpEnv{ID: id, Name: name, Color: bpEnvHex(col)})
 	}
 	return out
+}
+
+// bpEnvNamed maps CSS colour names, which `alma iab env` and older
+// clients store as given, onto the palette.
+var bpEnvNamed = map[string]string{
+	"blue": "#3b82f6", "green": "#22a55b", "orange": "#f08c2e", "red": "#e5484d",
+	"purple": "#8e5cd9", "violet": "#8e5cd9", "pink": "#e2559c", "magenta": "#e2559c",
+	"teal": "#14a3a3", "cyan": "#14a3a3", "yellow": "#d6a616", "gold": "#d6a616",
+	"gray": "#8b8d98", "grey": "#8b8d98", "black": "#1f2023", "white": "#f4f4f5",
+}
+
+// bpEnvHex is an environment's colour as a hex ui.Hex takes: a palette
+// colour for a CSS name, the first one for anything else. Painting
+// ui.Hex("pink") panicked, and the whole app went down the moment a tab
+// of that environment was drawn (Discord: Been, `--env TU`).
+func bpEnvHex(col string) string {
+	col = strings.TrimSpace(col)
+	if h, ok := bpEnvNamed[strings.ToLower(col)]; ok {
+		return h
+	}
+	if h := strings.TrimPrefix(col, "#"); len(col) == len(h)+1 && (len(h) == 3 || len(h) == 4 || len(h) == 6 || len(h) == 8) {
+		if _, err := strconv.ParseUint(h, 16, 64); err == nil {
+			return col
+		}
+	}
+	return bpEnvColors[0]
 }
 
 // bpSaveEnvs writes the list to settings (and the local tree at once).
