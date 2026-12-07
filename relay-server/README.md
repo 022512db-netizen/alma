@@ -21,7 +21,7 @@ tests (below), and deploy.
 
 What relay.alma.now sets on top of the defaults:
 
-- `LOCATION_HINT=apac`: tunnels live in Asia-Pacific, near the phones.
+- `LOCATION_HINT=auto` (`DEFAULT_LOCATION_HINT=apac`): each desktop's tunnel lives in its nearest macro-region (`apac`, `enam`, `wnam`, `weur`), with parallel cross-region discovery and `apac:<hash>` backward compatibility. Roll back to single-region by setting `LOCATION_HINT=apac`.
 - `RELAY_TOKEN_SECRET`: the community-account gate (below).
 - APNs, FCM and TURN, for iPhone and Android notifications and the live browser view.
 

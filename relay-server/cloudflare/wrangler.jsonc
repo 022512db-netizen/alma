@@ -18,8 +18,12 @@
     //   FCM_SERVICE_ACCOUNT < firebase-adminsdk.json   Android notifications (project alma-1ea26)
     //   TURN_SECRET         coturn static-auth-secret on the VPS
     "vars": {
-        // Phones are mostly in Asia; tunnels are `apac:<hash>` Durable Objects.
-        "LOCATION_HINT": "apac",
+        // Multi-region DO placement: each desktop lands in its nearest macro-region
+        // (apac, enam, wnam, weur) with 1-hop same-region routing, parallel cross-region
+        // fallback (keeping existing `apac:<hash>` tunnels reachable during rollout),
+        // and cross-region 4000 takeover. Set back to "apac" to pin single-region.
+        "LOCATION_HINT": "auto",
+        "DEFAULT_LOCATION_HINT": "apac",
         "RELAY_TOKEN_MESSAGE": "Sign in with your Alma account to use this relay",
         "APNS_TOPIC": "me.yetone.alma",
         "TURN_URLS": "stun:104.194.93.45:3478,turn:104.194.93.45:3478?transport=udp,turn:104.194.93.45:3478?transport=tcp"
