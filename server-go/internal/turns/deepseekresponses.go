@@ -291,7 +291,7 @@ func reorderDeepSeekResponsesInput(input []any) ([]any, bool) {
 		case rec != nil && typ == "function_call_output" && hasCID:
 			delete(pending, cid)
 			out = append(out, item)
-		case len(pending) > 0 && rec != nil && (typ == "message" || roleIsStr):
+		case len(pending) > 0 && rec != nil && (typ == "message" || typ == "reasoning" || roleIsStr):
 			out = append(out, nil)
 			copy(out[batchStart+1:], out[batchStart:])
 			out[batchStart] = item

@@ -1,53 +1,144 @@
 /**
- * DeepSeek's DSML tool calls leaked as plain text, recovered as real calls.
+ * DeepSeek & Qwen tool calls leaked as plain text, recovered as real calls.
  *
- *     <｜DSML｜ calls>
- *     <｜DSML｜ invoke name="Bash">
- *     <｜DSML｜ parameter name="command" string="true">ls</｜DSML｜ parameter>
- *     </｜DSML｜ invoke>
- *     </｜DSML｜ calls>
+ * Handles three upstream/router leak formats:
+ * 1. DeepSeek V4 DSML (including double full-width bars, ASCII bars with
+ *    spaces, full-width angle brackets, single/double quoted attributes):
+ *        <｜DSML｜ calls>
+ *        <｜DSML｜ invoke name="Bash">
+ *        <｜DSML｜ parameter name="command" string="true">ls</｜DSML｜ parameter>
+ *        </｜DSML｜ invoke>
+ *        </｜DSML｜ calls>
+ * 2. DeepSeek V3/R1 raw special tokens (vLLM/SGLang/Ollama leaks):
+ *        <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>Bash
+ *        ```json
+ *        {"command":"ls"}
+ *        ```<｜tool▁call▁end｜><｜tool▁calls▁end｜>
+ * 3. Qwen `<tool_call>` blocks (full-width brackets supported):
+ *    - Qwen3-Coder XML:
+ *        <tool_call>
+ *        <function=Bash>
+ *        <parameter=command>
+ *        ls
+ *        </parameter>
+ *        </function>
+ *        </tool_call>
+ *    - Qwen2.5/Qwen3 JSON (skipped when hermesToolMiddleware is active below
+ *      us so hermes retains exact ownership of its own `<tool_call>` JSON):
+ *        <tool_call>{"name": "Bash", "arguments": {"command": "ls"}}</tool_call>
  *
- * The upstream (DeepSeek's API, or a router in front of it) should turn that
- * into structured tool_calls; some don't, now and then — two bars where the
- * parser expects one (`<｜｜DSML｜｜ calls>`), ASCII bars with spaces
- * (`< | DSML | calls>`), full-width angle brackets (`＜｜DSML｜ calls＞`).
- * The markup then reaches the user as text and no tool runs (Discord: WuSix).
- *
- * This is the Node half of server-go/internal/turns/dsml.go, for the turns
- * that stay in Node: DSML in the text is held back while it streams, parsed
- * when its block closes, and emitted as tool calls. Text that only starts like
- * DSML is released unchanged, and so is a block naming no tool of the call (a
- * model quoting DSML in prose, `invoke name="..."`, is not calling "...").
+ * This is the Node half of server-go/internal/turns/dsml.go. Markup is held
+ * back while streaming, parsed when its block closes, and emitted as tool
+ * calls ONLY when the call names a declared tool of the request. Prose that
+ * merely starts like markup or quotes an unknown tool stays verbatim text.
  */
 import type { LanguageModelV3Middleware, LanguageModelV3StreamPart } from '@ai-sdk/provider';
 import { wrapLanguageModel } from 'ai';
+import { jsonrepair } from 'jsonrepair';
+import { resolveToolName, sanitizeRelaxedStringLiterals } from './tools/toolCallRepair';
 
 const BARS = '[|｜]';
 const OPEN = '[<＜]';
 const CLOSE = '[>＞]';
+const SEP = '[▁_]';
 
 function tag(closing: boolean, name: string): string {
     return `${OPEN}\\s*${closing ? '/\\s*' : ''}${BARS}[|｜\\s]*DSML[|｜\\s]*${BARS}\\s*${name}`;
 }
 
 const CALLS_CLOSE = new RegExp(`${tag(true, '(?:function_)?calls')}\\s*${CLOSE}`);
-const INVOKE = new RegExp(`${tag(false, 'invoke')}\\s+name\\s*=\\s*"([^"]*)"\\s*${CLOSE}([\\s\\S]*?)${tag(true, 'invoke')}\\s*${CLOSE}`, 'g');
-const PARAM = new RegExp(`${tag(false, 'parameter')}\\s+name\\s*=\\s*"([^"]*)"([^>＞]*)${CLOSE}([\\s\\S]*?)${tag(true, 'parameter')}\\s*${CLOSE}`, 'g');
-const STRING_ATTR = /string\s*=\s*"(true|false)"/;
+const INVOKE = new RegExp(
+    `${tag(false, 'invoke')}\\s+name\\s*=\\s*(?:"([^"]*)"|'([^']*)')\\s*${CLOSE}([\\s\\S]*?)${tag(true, 'invoke')}\\s*${CLOSE}`,
+    'g'
+);
+const PARAM = new RegExp(
+    `${tag(false, 'parameter')}\\s+name\\s*=\\s*(?:"([^"]*)"|'([^']*)')([^>＞]*)${CLOSE}([\\s\\S]*?)${tag(true, 'parameter')}\\s*${CLOSE}`,
+    'g'
+);
+const STRING_ATTR = /string\s*=\s*["'](true|false)["']/;
+
+const DS_CALLS_END = new RegExp(`${OPEN}\\s*${BARS}\\s*tool${SEP}calls${SEP}end\\s*${BARS}\\s*${CLOSE}`);
+const DS_CALL_END = new RegExp(`${OPEN}\\s*${BARS}\\s*tool${SEP}call${SEP}end\\s*${BARS}\\s*${CLOSE}`);
+const DS_TOKEN_CALL = new RegExp(
+    `${OPEN}\\s*${BARS}\\s*tool${SEP}call${SEP}begin\\s*${BARS}\\s*${CLOSE}\\s*(?:function\\s*)?${OPEN}\\s*${BARS}\\s*tool${SEP}sep\\s*${BARS}\\s*${CLOSE}\\s*([^\\s<＜\`]+)([\\s\\S]*?)${OPEN}\\s*${BARS}\\s*tool${SEP}call${SEP}end\\s*${BARS}\\s*${CLOSE}`,
+    'g'
+);
+
+const TOOL_CALL_OPEN = new RegExp(`^${OPEN}\\s*tool_call\\s*${CLOSE}`, 'i');
+const TOOL_CALL_CLOSE = new RegExp(`${OPEN}\\s*/\\s*tool_call\\s*${CLOSE}`, 'i');
+const TOOL_CALL_CLOSE_END = new RegExp(`${OPEN}\\s*/\\s*tool_call\\s*${CLOSE}$`, 'i');
+const QWEN_FUNC = new RegExp(
+    `${OPEN}\\s*function(?:\\s*=\\s*([^>＞\\s]+)|\\s+name\\s*=\\s*(?:"([^"]*)"|'([^']*)'))\\s*${CLOSE}([\\s\\S]*?)${OPEN}\\s*/\\s*function\\s*${CLOSE}`,
+    'gi'
+);
+const QWEN_PARAM = new RegExp(
+    `${OPEN}\\s*parameter(?:\\s*=\\s*([^>＞\\s]+)|\\s+name\\s*=\\s*(?:"([^"]*)"|'([^']*)'))\\s*${CLOSE}([\\s\\S]*?)${OPEN}\\s*/\\s*parameter\\s*${CLOSE}`,
+    'gi'
+);
+const QWEN_PARAM_OPEN = new RegExp(`^${OPEN}\\s*parameter(?:\\s*=|\\s+name\\s*=)`, 'i');
+const QWEN_PARAM_CLOSE = new RegExp(`${OPEN}\\s*/\\s*parameter\\s*${CLOSE}`, 'i');
+const FENCE_RE = /^```(?:json|jsonc|json5)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/i;
 
 /** How long a partial opener is held back. */
 const OPENER_MAX = 64;
 const KEYWORDS = ['calls', 'function_calls', 'invoke'];
+const DS_TOKEN_KEYWORDS = ['tool_calls_begin', 'tool_call_begin'];
+
+type BlockKind = 'dsml' | 'ds-calls' | 'ds-call' | 'tool-call';
 
 const isBar = (c: string) => c === '|' || c === '｜';
 const isSpace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+const isCloseBracket = (c: string) => c === '>' || c === '＞';
+const isProtoKey = (k: string) => k === '__proto__' || k === 'constructor' || k === 'prototype';
 
-/**
- * Reads s (starting with '<' or '＜') as a DSML block opener: full when it is
- * one, partial when s is too short to tell yet.
- */
-export function dsmlOpener(s: string): { full: boolean; partial: boolean } {
-    const rs = Array.from(s);
+function matchDsTokenOpener(rs: string[]): { kind?: 'ds-calls' | 'ds-call'; full: boolean; partial: boolean } {
+    let i = 1;
+    while (i < rs.length && isSpace(rs[i])) i++;
+    if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+    if (!isBar(rs[i])) return { full: false, partial: false };
+    i++;
+    while (i < rs.length && isSpace(rs[i])) i++;
+    if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+
+    let norm = '';
+    while (i < rs.length && !isBar(rs[i]) && !isSpace(rs[i]) && norm.length < 24) {
+        norm += rs[i] === '▁' ? '_' : rs[i];
+        i++;
+    }
+    const exact = DS_TOKEN_KEYWORDS.find((kw) => kw === norm);
+    if (!exact) {
+        if (i === rs.length && DS_TOKEN_KEYWORDS.some((kw) => kw.startsWith(norm))) {
+            return { full: false, partial: rs.length < OPENER_MAX };
+        }
+        return { full: false, partial: false };
+    }
+    while (i < rs.length && isSpace(rs[i])) i++;
+    if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+    if (!isBar(rs[i])) return { full: false, partial: false };
+    i++;
+    while (i < rs.length && isSpace(rs[i])) i++;
+    if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+    if (!isCloseBracket(rs[i])) return { full: false, partial: false };
+    return { kind: exact === 'tool_calls_begin' ? 'ds-calls' : 'ds-call', full: true, partial: false };
+}
+
+function matchToolCallOpener(rs: string[]): { full: boolean; partial: boolean } {
+    let i = 1;
+    while (i < rs.length && isSpace(rs[i])) i++;
+    if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+    const target = 'tool_call';
+    for (let k = 0; k < target.length; k++) {
+        if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+        if (rs[i].toLowerCase() !== target[k]) return { full: false, partial: false };
+        i++;
+    }
+    while (i < rs.length && isSpace(rs[i])) i++;
+    if (i === rs.length) return { full: false, partial: rs.length < OPENER_MAX };
+    if (!isCloseBracket(rs[i])) return { full: false, partial: false };
+    return { full: true, partial: false };
+}
+
+function matchDsmlOnlyOpener(rs: string[]): { full: boolean; partial: boolean } {
     let i = 1;
     while (i < rs.length && isSpace(rs[i])) i++;
     let bars = 0;
@@ -75,6 +166,39 @@ export function dsmlOpener(s: string): { full: boolean; partial: boolean } {
     return { full: false, partial: false };
 }
 
+function matchAnyOpener(s: string): { kind?: BlockKind; full: boolean; partial: boolean } {
+    const rs = Array.from(s);
+    const d = matchDsmlOnlyOpener(rs);
+    if (d.full) return { kind: 'dsml', full: true, partial: false };
+    const t = matchDsTokenOpener(rs);
+    if (t.full) return { kind: t.kind, full: true, partial: false };
+    const q = matchToolCallOpener(rs);
+    if (q.full) return { kind: 'tool-call', full: true, partial: false };
+    return { full: false, partial: d.partial || t.partial || q.partial };
+}
+
+/**
+ * Reads s (starting with '<' or '＜') as a DSML block opener: full when it is
+ * one, partial when s is too short to tell yet.
+ */
+export function dsmlOpener(s: string): { full: boolean; partial: boolean } {
+    return matchDsmlOnlyOpener(Array.from(s));
+}
+
+function scanAnyOpener(s: string): { start: number; kind?: BlockKind; full: boolean } {
+    for (let off = 0; off < s.length; ) {
+        const a = s.indexOf('<', off);
+        const b = s.indexOf('＜', off);
+        const at = a < 0 ? b : b < 0 ? a : Math.min(a, b);
+        if (at < 0) return { start: -1, full: false };
+        const o = matchAnyOpener(s.slice(at));
+        if (o.full) return { start: at, kind: o.kind, full: true };
+        if (o.partial) return { start: at, full: false };
+        off = at + 1;
+    }
+    return { start: -1, full: false };
+}
+
 /** The first DSML opener in s: its offset (or -1) and whether it is whole. */
 export function dsmlScan(s: string): { start: number; full: boolean } {
     for (let off = 0; off < s.length; ) {
@@ -98,28 +222,153 @@ export interface DsmlCall {
 
 type Known = ((name: string) => boolean) | null;
 
-/** Every complete invoke in block that names a known tool. */
+export interface DsmlToolCallOptions {
+    /**
+     * When true (default, native function-calling mode), also recover Qwen /
+     * Hermes JSON `<tool_call>{"name":…,"arguments":…}</tool_call>` blocks
+     * leaked into plain text. Set to false when wrapping `hermesToolMiddleware`
+     * so hermes retains exact ownership of JSON `<tool_call>` parsing.
+     */
+    allowJsonToolCall?: boolean;
+}
+
+function parseJsonSafe(raw: string): { ok: true; value: unknown } | { ok: false } {
+    const parse = (text: string): { ok: true; value: unknown } | { ok: false } => {
+        let sawProto = false;
+        try {
+            const value = JSON.parse(text, (key, v) => {
+                if (isProtoKey(key)) {
+                    sawProto = true;
+                    return undefined;
+                }
+                return v;
+            });
+            return sawProto ? { ok: false } : { ok: true, value };
+        } catch {
+            return { ok: false };
+        }
+    };
+    const trimmed = raw.trim();
+    const fence = FENCE_RE.exec(trimmed);
+    const body = fence ? fence[1].trim() : trimmed;
+    const strict = parse(body);
+    if (strict.ok) return strict;
+    if (!body.startsWith('{') && !body.startsWith('[')) return { ok: false };
+    const sanitized = sanitizeRelaxedStringLiterals(body);
+    if (sanitized !== body) {
+        const strictSanitized = parse(sanitized);
+        if (strictSanitized.ok) return strictSanitized;
+    }
+    try {
+        return parse(jsonrepair(sanitized));
+    } catch {
+        return { ok: false };
+    }
+}
+
+function stripOuterSingleNewlines(raw: string): string {
+    let s = raw;
+    if (s.startsWith('\r\n')) s = s.slice(2);
+    else if (s.startsWith('\n')) s = s.slice(1);
+    if (s.endsWith('\r\n')) s = s.slice(0, -2);
+    else if (s.endsWith('\n')) s = s.slice(0, -1);
+    return s;
+}
+
+function findToolCallCloseEnd(block: string): number {
+    const openMatch = TOOL_CALL_OPEN.exec(block);
+    const bodyStart = openMatch ? openMatch[0].length : 0;
+    let i = bodyStart;
+    while (i < block.length && isSpace(block[i])) i++;
+    if (i >= block.length) return -1;
+
+    const first = block[i];
+    if (first === '{' || first === '[') {
+        let inStr = false;
+        let escaped = false;
+        for (; i < block.length; i++) {
+            const c = block[i];
+            if (inStr) {
+                if (escaped) escaped = false;
+                else if (c === '\\') escaped = true;
+                else if (c === '"') inStr = false;
+                continue;
+            }
+            if (c === '"') {
+                inStr = true;
+            } else if (c === '<' || c === '＜') {
+                const m = TOOL_CALL_CLOSE.exec(block.slice(i));
+                if (m && m.index === 0) return i + m[0].length;
+            }
+        }
+        return -1;
+    }
+
+    if (first === '<' || first === '＜') {
+        for (; i < block.length; i++) {
+            const c = block[i];
+            if (c !== '<' && c !== '＜') continue;
+            const tail = block.slice(i);
+            if (QWEN_PARAM_OPEN.test(tail)) {
+                const pm = QWEN_PARAM_CLOSE.exec(tail);
+                if (!pm) return -1;
+                i += pm.index + pm[0].length - 1;
+                continue;
+            }
+            const cm = TOOL_CALL_CLOSE.exec(tail);
+            if (cm && cm.index === 0) return i + cm[0].length;
+        }
+        return -1;
+    }
+
+    const m = TOOL_CALL_CLOSE.exec(block.slice(bodyStart));
+    return m ? bodyStart + m.index + m[0].length : -1;
+}
+
+function findBlockCloseEnd(kind: BlockKind, block: string): number {
+    switch (kind) {
+        case 'dsml': {
+            const m = CALLS_CLOSE.exec(block);
+            return m ? m.index + m[0].length : -1;
+        }
+        case 'ds-calls': {
+            const m = DS_CALLS_END.exec(block);
+            return m ? m.index + m[0].length : -1;
+        }
+        case 'ds-call': {
+            const m = DS_CALL_END.exec(block);
+            return m ? m.index + m[0].length : -1;
+        }
+        case 'tool-call':
+            return findToolCallCloseEnd(block);
+    }
+}
+
+/** Every complete DSML invoke in block that names a known tool. */
 export function parseDsmlCalls(block: string, known: Known): DsmlCall[] {
     const calls: DsmlCall[] = [];
     for (const m of block.matchAll(INVOKE)) {
-        const name = m[1].trim();
+        const name = (m[1] ?? m[2] ?? '').trim();
         if (!name || (known && !known(name))) continue;
         let args: Record<string, unknown> = {};
-        for (const pm of m[2].matchAll(PARAM)) {
-            const pname = pm[1].trim();
+        let sawProto = false;
+        for (const pm of m[3].matchAll(PARAM)) {
+            const pname = (pm[1] ?? pm[2] ?? '').trim();
             if (!pname) continue;
-            const raw = pm[3];
-            const sm = STRING_ATTR.exec(pm[2]);
+            if (isProtoKey(pname)) {
+                sawProto = true;
+                break;
+            }
+            const raw = pm[4];
+            const sm = STRING_ATTR.exec(pm[3]);
             let v: unknown = raw;
             if (sm && sm[1] === 'false') {
-                try {
-                    v = JSON.parse(raw.trim());
-                } catch {
-                    v = raw;
-                }
+                const parsed = parseJsonSafe(raw);
+                v = parsed.ok ? parsed.value : raw;
             }
             args[pname] = v;
         }
+        if (sawProto) continue;
         // A model that leaked the OpenAI shape writes the whole argument
         // object as one parameter called "arguments".
         const keys = Object.keys(args);
@@ -132,16 +381,143 @@ export function parseDsmlCalls(block: string, known: Known): DsmlCall[] {
     return calls;
 }
 
-/** Splits a finished text around its DSML block; null when it holds no call. */
-export function splitDsmlText(text: string, known: Known): { before: string; after: string; calls: DsmlCall[] } | null {
-    const { start, full } = dsmlScan(text);
-    if (start < 0 || !full) return null;
-    const rest = text.slice(start);
-    const m = CALLS_CLOSE.exec(rest);
-    const end = m ? m.index + m[0].length : rest.length;
-    const calls = parseDsmlCalls(rest.slice(0, end), known);
+function parseDsTokenCalls(block: string, known: Known): DsmlCall[] {
+    const calls: DsmlCall[] = [];
+    for (const m of block.matchAll(DS_TOKEN_CALL)) {
+        const name = m[1].trim();
+        if (!name || (known && !known(name))) continue;
+        const body = m[2].trim();
+        if (body === '') {
+            calls.push({ name, input: '{}' });
+            continue;
+        }
+        const parsed = parseJsonSafe(body);
+        if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
+            continue;
+        }
+        calls.push({ name, input: JSON.stringify(parsed.value) });
+    }
+    return calls;
+}
+
+function extractJsonCallObject(entry: unknown, known: Known): DsmlCall | null {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.name !== 'string') return null;
+    const name = rec.name.trim();
+    if (!name || (known && !known(name))) return null;
+    const rawArgs = rec.arguments !== undefined ? rec.arguments : rec.parameters;
+    let argsObj: Record<string, unknown>;
+    if (rawArgs === undefined || rawArgs === null || rawArgs === '') {
+        argsObj = {};
+    } else if (typeof rawArgs === 'string') {
+        const parsed = parseJsonSafe(rawArgs);
+        if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
+            return null;
+        }
+        argsObj = parsed.value as Record<string, unknown>;
+    } else if (typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
+        argsObj = rawArgs as Record<string, unknown>;
+    } else {
+        return null;
+    }
+    return { name, input: JSON.stringify(argsObj) };
+}
+
+function parseToolCallBlock(block: string, known: Known, allowJson: boolean): DsmlCall[] {
+    const inner = block.replace(TOOL_CALL_OPEN, '').replace(TOOL_CALL_CLOSE_END, '');
+
+    // Qwen3-Coder XML format: <function=Name><parameter=k>v</parameter></function>
+    const xmlCalls: DsmlCall[] = [];
+    for (const fm of inner.matchAll(QWEN_FUNC)) {
+        const name = (fm[1] ?? fm[2] ?? fm[3] ?? '').trim();
+        if (!name || (known && !known(name))) continue;
+        const args: Record<string, unknown> = {};
+        let sawProto = false;
+        for (const pm of fm[4].matchAll(QWEN_PARAM)) {
+            const pname = (pm[1] ?? pm[2] ?? pm[3] ?? '').trim();
+            if (!pname) continue;
+            if (isProtoKey(pname)) {
+                sawProto = true;
+                break;
+            }
+            args[pname] = stripOuterSingleNewlines(pm[4]);
+        }
+        if (sawProto) continue;
+        xmlCalls.push({ name, input: JSON.stringify(args) });
+    }
+    if (xmlCalls.length > 0) return xmlCalls;
+
+    if (!allowJson) return [];
+
+    // Qwen2.5 / Qwen3 JSON format: {"name": "Bash", "arguments": {...}}
+    const parsed = parseJsonSafe(inner);
+    if (!parsed.ok) return [];
+    if (Array.isArray(parsed.value)) {
+        const out: DsmlCall[] = [];
+        for (const item of parsed.value) {
+            const c = extractJsonCallObject(item, known);
+            if (c) out.push(c);
+        }
+        return out;
+    }
+    const single = extractJsonCallObject(parsed.value, known);
+    return single ? [single] : [];
+}
+
+function parseBlockCalls(kind: BlockKind, block: string, known: Known, allowJson: boolean): DsmlCall[] {
+    switch (kind) {
+        case 'dsml':
+            return parseDsmlCalls(block, known);
+        case 'ds-calls':
+        case 'ds-call':
+            return parseDsTokenCalls(block, known);
+        case 'tool-call':
+            return parseToolCallBlock(block, known, allowJson);
+    }
+}
+
+/** Splits a finished text around its leaked tool-call blocks; null when none hold a call. */
+export function splitDsmlText(
+    text: string,
+    known: Known,
+    options?: DsmlToolCallOptions
+): { before: string; after: string; calls: DsmlCall[] } | null {
+    const allowJson = options?.allowJsonToolCall !== false;
+    const calls: DsmlCall[] = [];
+    let before = '';
+    let after = '';
+    let rest = text;
+    let foundFirst = false;
+
+    while (rest.length > 0) {
+        const { start, kind, full } = scanAnyOpener(rest);
+        if (start < 0 || !full || !kind) {
+            if (foundFirst) after += rest;
+            break;
+        }
+        const tail = rest.slice(start);
+        const closeEnd = findBlockCloseEnd(kind, tail);
+        const end = closeEnd >= 0 ? closeEnd : tail.length;
+        const parsed = parseBlockCalls(kind, tail.slice(0, end), known, allowJson);
+        if (parsed.length > 0) {
+            if (!foundFirst) {
+                before += rest.slice(0, start);
+                foundFirst = true;
+            } else if (rest.slice(0, start).trim() !== '') {
+                after += rest.slice(0, start);
+            }
+            calls.push(...parsed);
+        } else {
+            const chunk = rest.slice(0, start + end);
+            if (foundFirst) after += chunk;
+            else before += chunk;
+        }
+        rest = tail.slice(end);
+    }
+
     if (calls.length === 0) return null;
-    return { before: text.slice(0, start), after: rest.slice(end), calls };
+    return { before, after, calls };
 }
 
 let seq = 0;
@@ -168,12 +544,17 @@ function asToolCalls<T>(finishReason: T): T {
 interface TextState {
     pending: string;
     block: string;
-    inBlock: boolean;
+    kind: BlockKind | null;
     calls: DsmlCall[];
 }
 
-/** A TransformStream converting DSML in text parts to tool calls. */
-export function dsmlTransform(known: Known): TransformStream<Part, Part> {
+/** A TransformStream converting leaked DeepSeek/Qwen markup in text parts to tool calls. */
+export function dsmlTransform(
+    known: Known,
+    options?: DsmlToolCallOptions & { canonicalize?: (name: string) => string }
+): TransformStream<Part, Part> {
+    const allowJson = options?.allowJsonToolCall !== false;
+    const canonicalize = options?.canonicalize;
     const states = new Map<string, TextState>();
     let converted = 0;
     type Ctl = TransformStreamDefaultController<Part>;
@@ -181,16 +562,17 @@ export function dsmlTransform(known: Known): TransformStream<Part, Part> {
         if (s) ctl.enqueue({ type: 'text-delta', id, delta: s } as Part);
     };
     const feed = (ctl: Ctl, id: string, st: TextState, s: string, final: boolean): void => {
-        if (st.inBlock) {
+        if (st.kind) {
             st.block += s;
-            const m = CALLS_CLOSE.exec(st.block);
-            if (!m && !final) return;
-            const end = m ? m.index + m[0].length : st.block.length;
+            const closeEnd = findBlockCloseEnd(st.kind, st.block);
+            if (closeEnd < 0 && !final) return;
+            const end = closeEnd >= 0 ? closeEnd : st.block.length;
+            const kind = st.kind;
             const block = st.block.slice(0, end);
             const rest = st.block.slice(end);
             st.block = '';
-            st.inBlock = false;
-            const calls = parseDsmlCalls(block, known);
+            st.kind = null;
+            const calls = parseBlockCalls(kind, block, known, allowJson);
             if (calls.length > 0) st.calls.push(...calls);
             else text(ctl, id, block);
             if (rest) feed(ctl, id, st, rest, final);
@@ -198,16 +580,18 @@ export function dsmlTransform(known: Known): TransformStream<Part, Part> {
         }
         const buf = st.pending + s;
         st.pending = '';
-        const { start, full } = dsmlScan(buf);
+        const { start, kind, full } = scanAnyOpener(buf);
         if (start < 0) {
             // After a recovered block, hold whitespace-only tails back.
             if (st.calls.length > 0 && buf.trim() === '') st.pending = buf;
             else text(ctl, id, buf);
             return;
         }
-        if (full) {
-            text(ctl, id, buf.slice(0, start));
-            st.inBlock = true;
+        if (full && kind) {
+            if (st.calls.length === 0 || buf.slice(0, start).trim() !== '') {
+                text(ctl, id, buf.slice(0, start));
+            }
+            st.kind = kind;
             feed(ctl, id, st, buf.slice(start), final);
             return;
         }
@@ -215,7 +599,9 @@ export function dsmlTransform(known: Known): TransformStream<Part, Part> {
             text(ctl, id, buf);
             return;
         }
-        text(ctl, id, buf.slice(0, start));
+        if (st.calls.length === 0 || buf.slice(0, start).trim() !== '') {
+            text(ctl, id, buf.slice(0, start));
+        }
         st.pending = buf.slice(start);
     };
     const finishText = (ctl: Ctl, id: string, st: TextState) => {
@@ -225,7 +611,8 @@ export function dsmlTransform(known: Known): TransformStream<Part, Part> {
     };
     const emitCalls = (ctl: Ctl, st: TextState) => {
         for (const c of st.calls) {
-            for (const p of callParts(c)) ctl.enqueue(p);
+            const call = canonicalize ? { ...c, name: canonicalize(c.name) } : c;
+            for (const p of callParts(call)) ctl.enqueue(p);
             converted++;
         }
         st.calls = [];
@@ -237,7 +624,7 @@ export function dsmlTransform(known: Known): TransformStream<Part, Part> {
         }
         states.clear();
     };
-    const fresh = (): TextState => ({ pending: '', block: '', inBlock: false, calls: [] });
+    const fresh = (): TextState => ({ pending: '', block: '', kind: null, calls: [] });
     return new TransformStream<Part, Part>({
         transform(chunk, ctl) {
             const c = chunk as Part & { id?: string; delta?: string; finishReason?: unknown };
@@ -275,18 +662,27 @@ export function dsmlTransform(known: Known): TransformStream<Part, Part> {
     });
 }
 
-function knownTools(tools: ReadonlyArray<{ name?: string }> | undefined): Known {
-    const names = new Set((tools ?? []).map((t) => t.name ?? ''));
-    return (name) => names.has(name);
+function knownToolsResolver(tools: ReadonlyArray<{ name?: string }> | undefined): {
+    known: Known;
+    canonicalize: (name: string) => string;
+} {
+    const nameList = (tools ?? []).map((t) => t.name ?? '').filter(Boolean);
+    const names = new Set(nameList);
+    const canonicalize = (name: string): string => {
+        if (!name || names.has(name)) return name;
+        return resolveToolName(name, nameList) ?? name;
+    };
+    const known: Known = (name) => !!name && (names.has(name) || resolveToolName(name, nameList) !== null);
+    return { known, canonicalize };
 }
 
-export function createDsmlToolCallMiddleware(): LanguageModelV3Middleware {
+export function createDsmlToolCallMiddleware(options?: DsmlToolCallOptions): LanguageModelV3Middleware {
     return {
         specificationVersion: 'v3',
         wrapGenerate: async ({ doGenerate, params }) => {
             const result = await doGenerate();
             if (!params.tools?.length) return result;
-            const known = knownTools(params.tools as Array<{ name?: string }>);
+            const { known, canonicalize } = knownToolsResolver(params.tools as Array<{ name?: string }>);
             const content: typeof result.content = [];
             let converted = 0;
             for (const part of result.content) {
@@ -294,14 +690,14 @@ export function createDsmlToolCallMiddleware(): LanguageModelV3Middleware {
                     content.push(part);
                     continue;
                 }
-                const split = splitDsmlText(part.text, known);
+                const split = splitDsmlText(part.text, known, options);
                 if (!split) {
                     content.push(part);
                     continue;
                 }
                 if ((split.before + split.after).trim() !== '') content.push({ ...part, text: split.before.trim() + split.after });
                 for (const c of split.calls) {
-                    content.push({ type: 'tool-call', toolCallId: callId(), toolName: c.name, input: c.input } as (typeof content)[number]);
+                    content.push({ type: 'tool-call', toolCallId: callId(), toolName: canonicalize(c.name), input: c.input } as (typeof content)[number]);
                     converted++;
                 }
             }
@@ -311,14 +707,15 @@ export function createDsmlToolCallMiddleware(): LanguageModelV3Middleware {
         wrapStream: async ({ doStream, params }) => {
             const result = await doStream();
             if (!params.tools?.length) return result;
-            return { ...result, stream: result.stream.pipeThrough(dsmlTransform(knownTools(params.tools as Array<{ name?: string }>))) };
+            const { known, canonicalize } = knownToolsResolver(params.tools as Array<{ name?: string }>);
+            return { ...result, stream: result.stream.pipeThrough(dsmlTransform(known, { ...options, canonicalize })) };
         },
     };
 }
 
-/** Wraps a v3 or v4 model so DSML tool calls leaked as text run as tools. */
-export function withDsmlToolCalls<T>(model: T): T {
+/** Wraps a v3 or v4 model so DeepSeek/Qwen tool calls leaked as text run as tools. */
+export function withDsmlToolCalls<T>(model: T, options?: DsmlToolCallOptions): T {
     const version = (model as { specificationVersion?: string } | null | undefined)?.specificationVersion;
     if (version !== 'v3' && version !== 'v4') return model;
-    return wrapLanguageModel({ model: model as never, middleware: createDsmlToolCallMiddleware() as never }) as unknown as T;
+    return wrapLanguageModel({ model: model as never, middleware: createDsmlToolCallMiddleware(options) as never }) as unknown as T;
 }

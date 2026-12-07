@@ -460,7 +460,7 @@ func (m *ChatModel) DoStream(ctx context.Context, opts provider.CallOptions) (*p
 				pending[idx] = p
 				pendingOrder = append(pendingOrder, idx)
 			} else {
-				if p.id == nil && d.ID != nil {
+				if (p.id == nil || *p.id == "") && d.ID != nil && *d.ID != "" {
 					p.id = d.ID
 				}
 				if p.extra == nil && d.ExtraContent != nil {
@@ -470,7 +470,7 @@ func (m *ChatModel) DoStream(ctx context.Context, opts provider.CallOptions) (*p
 			if d.Function != nil && d.Function.Arguments != nil {
 				p.args += *d.Function.Arguments
 			}
-			if d.Function != nil && d.Function.Name != nil {
+			if d.Function != nil && d.Function.Name != nil && *d.Function.Name != "" {
 				a := p.args
 				fwd := providerutils.ToolCallDelta{Index: provider.Int(idx), ID: p.id, Function: &providerutils.ToolCallDeltaFunction{Name: d.Function.Name, Arguments: &a}, ExtraContent: p.extra}
 				err := tracker.ProcessDelta(fwd)

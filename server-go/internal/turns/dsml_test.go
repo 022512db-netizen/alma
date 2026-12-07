@@ -182,3 +182,112 @@ func TestDSMLFullWidthBracketsAndUnknownTools(t *testing.T) {
 		t.Fatalf("quoted DSML changed: %+v", res)
 	}
 }
+
+func TestQwenAndDeepSeekTokenRecovery(t *testing.T) {
+	run := func(payload string, size int, known dsmlKnown, allowJSON bool) (string, []provider.StreamPart, string) {
+		src := func(yield func(provider.StreamPart) bool) {
+			parts := []provider.StreamPart{{Type: provider.StreamStreamStart}, {Type: provider.StreamTextStart, ID: "t"}}
+			for _, d := range chunked(payload, size) {
+				parts = append(parts, provider.StreamPart{Type: provider.StreamTextDelta, ID: "t", Delta: d})
+			}
+			parts = append(parts, provider.StreamPart{Type: provider.StreamTextEnd, ID: "t"},
+				provider.StreamPart{Type: provider.StreamFinish, FinishReason: &provider.FinishReason{Unified: provider.FinishStop}})
+			for _, p := range parts {
+				if !yield(p) {
+					return
+				}
+			}
+		}
+		var out []provider.StreamPart
+		for p := range dsmlStreamOpts(src, known, allowJSON) {
+			out = append(out, p)
+		}
+		return summarize(out)
+	}
+	knownRead := dsmlToolNames([]provider.Tool{{Name: "Read"}})
+	knownBash := dsmlToolNames([]provider.Tool{{Name: "Bash"}})
+
+	// Qwen3-Coder XML recovered in both native and hermes modes.
+	qwenXML := "先看一下。\n<tool_call>\n<function=Read>\n<parameter=file_path>\nsrc/app.ts\n</parameter>\n<parameter=offset>\n10\n</parameter>\n</function>\n</tool_call>"
+	for _, allowJSON := range []bool{true, false} {
+		for _, n := range []int{1, 3, 1000} {
+			text, calls, finish := run(qwenXML, n, knownRead, allowJSON)
+			if text != "先看一下。\n" || len(calls) != 1 || calls[0].ToolName != "Read" || calls[0].Input != `{"file_path":"src/app.ts","offset":"10"}` || finish != provider.FinishToolCalls {
+				t.Fatalf("qwenXML allowJSON=%v n=%d: text=%q calls=%+v finish=%q", allowJSON, n, text, calls, finish)
+			}
+		}
+	}
+
+	// Qwen JSON <tool_call> with literal </tool_call> inside string: recovered only when allowJSON=true.
+	qwenJSON := "Checking.\n<tool_call>\n{\"name\": \"Bash\", \"arguments\": {\"command\": \"echo </tool_call>\"}}\n</tool_call>"
+	for _, n := range []int{1, 4, 1000} {
+		text, calls, finish := run(qwenJSON, n, knownBash, true)
+		if text != "Checking.\n" || len(calls) != 1 || calls[0].ToolName != "Bash" || calls[0].Input != `{"command":"echo </tool_call>"}` || finish != provider.FinishToolCalls {
+			t.Fatalf("qwenJSON n=%d: text=%q calls=%+v finish=%q", n, text, calls, finish)
+		}
+	}
+	text, calls, finish := run(qwenJSON, 5, knownBash, false)
+	if len(calls) != 0 || text != qwenJSON || finish != provider.FinishStop {
+		t.Fatalf("qwenJSON under hermes should pass through: text=%q calls=%+v finish=%q", text, calls, finish)
+	}
+
+	// DeepSeek V3/R1 raw special tokens.
+	dsTok := "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>Bash\n```json\n{\"command\":\"ls -la\"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>"
+	for _, n := range []int{2, 7, 1000} {
+		text, calls, finish := run(dsTok, n, knownBash, true)
+		if text != "" || len(calls) != 1 || calls[0].ToolName != "Bash" || calls[0].Input != `{"command":"ls -la"}` || finish != provider.FinishToolCalls {
+			t.Fatalf("dsTok n=%d: text=%q calls=%+v finish=%q", n, text, calls, finish)
+		}
+	}
+
+	// Single-quoted DSML attributes.
+	sq := "<｜DSML｜ calls><｜DSML｜ invoke name='Bash'><｜DSML｜ parameter name='command' string='true'>pwd</｜DSML｜ parameter></｜DSML｜ invoke></｜DSML｜ calls>"
+	_, calls, finish = run(sq, 3, knownBash, true)
+	if len(calls) != 1 || calls[0].ToolName != "Bash" || calls[0].Input != `{"command":"pwd"}` || finish != provider.FinishToolCalls {
+		t.Fatalf("single-quoted DSML: calls=%+v finish=%q", calls, finish)
+	}
+
+	// Unknown tool prose & prototype keys stay untouched.
+	prose := `Use <tool_call>{"name":"example_tool","arguments":{}}</tool_call> and <table>x</table>.`
+	text, calls, finish = run(prose, 3, knownBash, true)
+	if len(calls) != 0 || text != prose || finish != provider.FinishStop {
+		t.Fatalf("prose changed: text=%q calls=%+v finish=%q", text, calls, finish)
+	}
+	proto := `<tool_call>{"name":"Bash","arguments":{"command":"ls","__proto__":{"x":1}}}</tool_call>`
+	text, calls, _ = run(proto, 4, knownBash, true)
+	if len(calls) != 0 || text != proto {
+		t.Fatalf("proto leaked: text=%q calls=%+v", text, calls)
+	}
+
+	// Multiple blocks in wrapGenerate.
+	multi := "Two:\n<tool_call>{\"name\":\"Read\",\"arguments\":{\"file_path\":\"a.ts\"}}</tool_call>\n<tool_call><function=Read><parameter=file_path>b.ts</parameter></function></tool_call>"
+	res := dsmlGenerate(&provider.GenerateResult{
+		Content:      []provider.Content{{Type: provider.ContentText, Text: multi}},
+		FinishReason: provider.FinishReason{Unified: provider.FinishStop},
+	}, knownRead)
+	if res.FinishReason.Unified != provider.FinishToolCalls || len(res.Content) != 3 ||
+		res.Content[1].Input != `{"file_path":"a.ts"}` || res.Content[2].Input != `{"file_path":"b.ts"}` {
+		t.Fatalf("multi generate: %+v", res)
+	}
+
+	// Leaked tool-name aliases are canonicalized & invalid JSON regex backslash escapes preserved.
+	knownAliased, canonicalizeAliased := dsmlToolResolver([]provider.Tool{{Name: "Bash"}, {Name: "Read"}, {Name: "Grep"}})
+	aliased := "<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}</tool_call>\n" +
+		"<｜DSML｜ calls><｜DSML｜ invoke name=\"read_file\"><｜DSML｜ parameter name=\"file_path\" string=\"true\">x.ts</｜DSML｜ parameter></｜DSML｜ invoke></｜DSML｜ calls>\n" +
+		"<tool_call>{\"name\":\"Grep\",\"arguments\":{\"pattern\":\"\\d+\\s+\"}}</tool_call>"
+	res = dsmlGenerateResolved(&provider.GenerateResult{
+		Content:      []provider.Content{{Type: provider.ContentText, Text: aliased}},
+		FinishReason: provider.FinishReason{Unified: provider.FinishStop},
+	}, knownAliased, true, canonicalizeAliased)
+	if res.FinishReason.Unified != provider.FinishToolCalls || len(res.Content) != 3 ||
+		res.Content[0].ToolName != "Bash" || res.Content[0].Input != `{"command":"ls"}` ||
+		res.Content[1].ToolName != "Read" || res.Content[1].Input != `{"file_path":"x.ts"}` ||
+		res.Content[2].ToolName != "Grep" || res.Content[2].Input != `{"pattern":"\\d+\\s+"}` {
+		t.Fatalf("aliased+regex generate: %+v", res)
+	}
+	dots := `Example <tool_call>{"name":"...","arguments":{}}</tool_call> and <tool_call>{"name":"example_tool","arguments":{}}</tool_call>`
+	text, calls, finish = run(dots, 4, knownAliased, true)
+	if len(calls) != 0 || text != dots || finish != provider.FinishStop {
+		t.Fatalf("aliased prose changed: text=%q calls=%+v finish=%q", text, calls, finish)
+	}
+}

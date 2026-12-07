@@ -532,7 +532,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 // as text — a routing-group DeepSeek with no catalog entry answered a few
 // words, then DSML the reply hides, and no tool ran (Discord: WuSix).
 func withHermesDSML(m provider.LanguageModel, hermesOn bool) provider.LanguageModel {
-	return withDSMLToolCalls(withHermes(m, hermesOn))
+	return withDSMLToolCallsOpts(withHermes(m, hermesOn), !hermesOn)
 }
 
 // withHermes is getAIModel's hermesToolMiddleware wrap (withTools and no
@@ -1949,6 +1949,12 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			}
 			return nil, &nodebridge.TurnError{Message: msg, Name: "Error"}
 		}
+		for _, s := range steps {
+			if len(s.ToolCalls()) > 0 {
+				announced = 0
+				break
+			}
+		}
 		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
 		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && (shouldAutoContinue(last, cut) || announces) {
 			autoContinues++
@@ -2081,8 +2087,8 @@ func copyMap[K comparable](m map[K]float64) map[K]float64 {
 	return out
 }
 
-// maxAnnouncedContinues caps announcedNextStep's continuations in a turn.
-const maxAnnouncedContinues = 2
+// maxAnnouncedContinues caps consecutive announcedNextStep continuations (reset whenever a step calls a tool).
+const maxAnnouncedContinues = 4
 
 // maxCutOffContinues is MAX_CUT_OFF_CONTINUES (electron/cutOffStreak.ts): a
 // tool call cut off in transit is issued again this many times in a row, and

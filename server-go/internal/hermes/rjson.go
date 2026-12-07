@@ -70,6 +70,14 @@ func isPrototypeSensitiveArgumentKey(key string) bool {
 	return key == "__proto__" || key == "constructor" || key == "prototype"
 }
 
+// ParseRelaxedJSON parses relaxed JSON (single quotes, unquoted keys,
+// trailing commas, comments) while dropping prototype-sensitive keys
+// (__proto__, constructor, prototype). Exported for tool-call input repair
+// and leaked text tool-call recovery.
+func ParseRelaxedJSON(text string) (value any, sawPrototypeSensitiveKey bool, err error) {
+	return rjsonParsePrototypeSafe(text)
+}
+
 // rjsonParsePrototypeSafe is parseRelaxedJsonText: it parses with a reviver
 // that drops every __proto__/constructor/prototype pair and reports whether it
 // saw one (also when the parse then fails).

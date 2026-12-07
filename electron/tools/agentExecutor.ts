@@ -14,6 +14,7 @@ import {
 } from 'ai';
 import { describeEmptySubagentResult, budgetStep } from './emptySubagentResult';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
+import { withDsmlToolCalls } from '../dsml-tool-calls';
 
 import type { SubagentType, TaskRecord } from './taskManager';
 import { coalesceLatest } from './coalesceStream';
@@ -220,6 +221,7 @@ export async function resolvePreferredBuiltinModel(
                 middleware: hermesToolMiddleware as LanguageModelMiddleware,
             });
         }
+        preferredModel = withDsmlToolCalls(preferredModel, { allowJsonToolCall: supportsTools });
 
         note(`Using preferred agent model: ${rawModel}`);
         return preferredModel;

@@ -13781,6 +13781,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
         // If tools are being used but model doesn't support function calling natively,
         // wrap it with tool call middleware to enable tool support
+        let usedHermes = false;
         if (options?.withTools) {
             // Honor the per-model capabilityOverrides (the user's explicit
             // "this model can call tools") instead of only the auto-detected
@@ -13794,19 +13795,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
                     middleware: hermesToolMiddleware as any,
                 });
+                usedHermes = true;
             }
         }
 
-        // DeepSeek's DSML tool calls that an upstream leaves in the text
-        // become real tool calls (dsml-tool-calls.ts, the Node half of
-        // server-go/internal/turns/dsml.go). Outside the hermes wrapper above,
-        // like Go's withDSMLToolCalls(withHermes(...)): hermes takes the tools
-        // out of the call's params and puts them in the prompt, so inside it
-        // the middleware saw no tools and let the markup through as text — a
-        // routing-group model with no catalog entry (hermes) answered a few
-        // words, then DSML the reply view hides, and no tool ran (Discord: WuSix).
+        // DeepSeek's DSML/raw-token and Qwen's <tool_call> blocks that an upstream
+        // leaves in plain text become real tool calls (dsml-tool-calls.ts, the Node
+        // half of server-go/internal/turns/dsml.go). Outside the hermes wrapper
+        // above, like Go's withHermesDSML: hermes takes the tools out of the call's
+        // params and puts them in the prompt, so inside it the middleware saw no
+        // tools and let the markup through as text (Discord: WuSix). When hermes is
+        // active, leave JSON <tool_call> blocks to hermes itself so its contract stays
+        // intact while DSML and Qwen3-Coder XML are still recovered.
         if (provider.type !== 'acp') {
-            model = withDsmlToolCalls(model);
+            model = withDsmlToolCalls(model, { allowJsonToolCall: !usedHermes });
         }
 
         // Normalize provider-executed ("hosted") tools the upstream runs on its
@@ -31704,6 +31706,9 @@ ${memoryList}`;
                     throw new Error(
                         runawayUnit !== null ? runawayStopMessage(cutOffTool!, runawayUnit, cutOffStreak.count) : cutOffStopMessage(cutOffTool!, cutOffStreak.count)
                     );
+                }
+                if (allSteps.some(s => (s?.toolCalls?.length ?? 0) > 0)) {
+                    announcedContinues = 0;
                 }
                 const stoppedUnfinished = stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0) || !!cutOffTool;
                 const announced =

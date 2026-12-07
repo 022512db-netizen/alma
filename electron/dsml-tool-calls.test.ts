@@ -142,3 +142,124 @@ describe('DSML under hermes (Discord: WuSix)', () => {
         expect(out.filter((p) => p.type === 'text-delta').map((p) => p.delta).join('')).not.toContain('DSML');
     });
 });
+
+describe('Qwen <tool_call> and DeepSeek raw token recovery', () => {
+    const collect = async (text: string, size: number, known: (n: string) => boolean, opts?: { allowJsonToolCall?: boolean }) => {
+        const { dsmlTransform } = await import('./dsml-tool-calls');
+        const src = new ReadableStream<any>({
+            start(c) {
+                c.enqueue({ type: 'stream-start', warnings: [] });
+                c.enqueue({ type: 'text-start', id: 't' });
+                for (const d of chunked(text, size)) c.enqueue({ type: 'text-delta', id: 't', delta: d });
+                c.enqueue({ type: 'text-end', id: 't' });
+                c.enqueue({ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: {} });
+                c.close();
+            },
+        });
+        const out: any[] = [];
+        const reader = src.pipeThrough(dsmlTransform(known, opts)).getReader();
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            out.push(value);
+        }
+        return {
+            text: out.filter((p) => p.type === 'text-delta').map((p) => p.delta).join(''),
+            calls: out.filter((p) => p.type === 'tool-call').map((p) => [p.toolName, p.input]),
+            finish: out.find((p) => p.type === 'finish')?.finishReason?.unified,
+        };
+    };
+
+    it('recovers Qwen3-Coder XML <tool_call><function=...> across arbitrary chunks (even with allowJsonToolCall=false)', async () => {
+        const payload = '先看一下。\n<tool_call>\n<function=Read>\n<parameter=file_path>\nsrc/app.ts\n</parameter>\n<parameter=offset>\n10\n</parameter>\n</function>\n</tool_call>';
+        for (const allowJson of [true, false]) {
+            for (const n of [1, 3, 1000]) {
+                const res = await collect(payload, n, (name) => name === 'Read', { allowJsonToolCall: allowJson });
+                expect(res.text).toBe('先看一下。\n');
+                expect(res.calls).toEqual([['Read', '{"file_path":"src/app.ts","offset":"10"}']]);
+                expect(res.finish).toBe('tool-calls');
+            }
+        }
+    });
+
+    it('recovers Qwen2.5/Qwen3 JSON <tool_call> in native mode and skips it when allowJsonToolCall=false', async () => {
+        const payload = 'Checking.\n<tool_call>\n{"name": "Bash", "arguments": {"command": "echo </tool_call>"}}\n</tool_call>';
+        for (const n of [1, 4, 1000]) {
+            const native = await collect(payload, n, (name) => name === 'Bash', { allowJsonToolCall: true });
+            expect(native.text).toBe('Checking.\n');
+            expect(native.calls).toEqual([['Bash', '{"command":"echo </tool_call>"}']]);
+            expect(native.finish).toBe('tool-calls');
+        }
+        const underHermes = await collect(payload, 5, (name) => name === 'Bash', { allowJsonToolCall: false });
+        expect(underHermes.calls).toEqual([]);
+        expect(underHermes.text).toBe(payload);
+        expect(underHermes.finish).toBe('stop');
+    });
+
+    it('recovers DeepSeek V3/R1 raw special token tool calls', async () => {
+        const payload = '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>Bash\n```json\n{"command":"ls -la"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>';
+        for (const n of [2, 7, 1000]) {
+            const res = await collect(payload, n, (name) => name === 'Bash');
+            expect(res.text).toBe('');
+            expect(res.calls).toEqual([['Bash', '{"command":"ls -la"}']]);
+            expect(res.finish).toBe('tool-calls');
+        }
+    });
+
+    it('leaves unknown tools, prototype keys, and normal HTML/prose untouched', async () => {
+        const prose = 'Use <tool_call>{"name":"example_tool","arguments":{}}</tool_call> and <table>x</table>.';
+        const res = await collect(prose, 3, (name) => name === 'Bash');
+        expect(res.calls).toEqual([]);
+        expect(res.text).toBe(prose);
+        expect(res.finish).toBe('stop');
+
+        const proto = '<tool_call>{"name":"Bash","arguments":{"command":"ls","__proto__":{"x":1}}}</tool_call>';
+        const pres = await collect(proto, 4, (name) => name === 'Bash');
+        expect(pres.calls).toEqual([]);
+        expect(pres.text).toBe(proto);
+    });
+
+    it('recovers multiple blocks in wrapGenerate', async () => {
+        const mw = createDsmlToolCallMiddleware();
+        const text =
+            'Running two:\n' +
+            '<tool_call>{"name":"Read","arguments":{"file_path":"a.ts"}}</tool_call>\n' +
+            '<tool_call><function=Read><parameter=file_path>b.ts</parameter></function></tool_call>';
+        const res: any = await mw.wrapGenerate!({
+            doGenerate: async () => ({ content: [{ type: 'text', text }], finishReason: 'stop' }) as any,
+            params: { tools: [{ name: 'Read' }] } as any,
+        } as any);
+        expect(res.finishReason).toBe('tool-calls');
+        expect(res.content.filter((p: any) => p.type === 'tool-call').map((p: any) => p.input)).toEqual([
+            '{"file_path":"a.ts"}',
+            '{"file_path":"b.ts"}',
+        ]);
+    });
+
+    it('recovers aliased tool names and preserves invalid JSON regex backslashes', async () => {
+        const mw = createDsmlToolCallMiddleware();
+        const text =
+            '<tool_call>{"name":"bash","arguments":{"command":"ls"}}</tool_call>\n' +
+            '<｜DSML｜ calls><｜DSML｜ invoke name="read_file"><｜DSML｜ parameter name="file_path" string="true">x.ts</｜DSML｜ parameter></｜DSML｜ invoke></｜DSML｜ calls>\n' +
+            String.raw`<tool_call>{"name":"Grep","arguments":{"pattern":"\d+\s+"}}</tool_call>`;
+        const res: any = await mw.wrapGenerate!({
+            doGenerate: async () => ({ content: [{ type: 'text', text }], finishReason: 'stop' }) as any,
+            params: { tools: [{ name: 'Bash' }, { name: 'Read' }, { name: 'Grep' }] } as any,
+        } as any);
+        expect(res.finishReason).toBe('tool-calls');
+        expect(res.content.filter((p: any) => p.type === 'tool-call').map((p: any) => [p.toolName, p.input])).toEqual([
+            ['Bash', '{"command":"ls"}'],
+            ['Read', '{"file_path":"x.ts"}'],
+            ['Grep', '{"pattern":"\\\\d+\\\\s+"}'],
+        ]);
+
+        // Prose quoting an unknown tool stays untouched
+        const prose = 'Do not call <tool_call>{"name":"example_tool","arguments":{}}</tool_call> or <tool_call>{"name":"...","arguments":{}}</tool_call>.';
+        const pres: any = await mw.wrapGenerate!({
+            doGenerate: async () => ({ content: [{ type: 'text', text: prose }], finishReason: 'stop' }) as any,
+            params: { tools: [{ name: 'Bash' }, { name: 'Read' }] } as any,
+        } as any);
+        expect(pres.finishReason).toBe('stop');
+        expect(pres.content).toEqual([{ type: 'text', text: prose }]);
+    });
+});

@@ -65,18 +65,25 @@ func (t *StreamingToolCallTracker) ProcessDelta(d ToolCallDelta) error {
 	}
 	tc := t.calls[index]
 	if tc == nil {
-		if d.ID == nil {
-			return provider.NewInvalidResponseDataError(d, "Expected 'id' to be a string.")
+		id := ""
+		if d.ID != nil {
+			id = *d.ID
+		}
+		if id == "" {
+			if t.GenerateID == nil {
+				return provider.NewInvalidResponseDataError(d, "Expected 'id' to be a string.")
+			}
+			id = t.GenerateID()
 		}
 		if d.Function == nil || d.Function.Name == nil {
 			return provider.NewInvalidResponseDataError(d, "Expected 'function.name' to be a string.")
 		}
-		t.Emit(provider.StreamPart{Type: provider.StreamToolInputStart, ID: *d.ID, ToolName: *d.Function.Name})
+		t.Emit(provider.StreamPart{Type: provider.StreamToolInputStart, ID: id, ToolName: *d.Function.Name})
 		var md provider.ProviderMetadata
 		if t.ExtractMetadata != nil {
 			md = t.ExtractMetadata(d)
 		}
-		tc = &trackedToolCall{id: *d.ID, name: *d.Function.Name, metadata: md}
+		tc = &trackedToolCall{id: id, name: *d.Function.Name, metadata: md}
 		if d.Function.Arguments != nil {
 			tc.args = *d.Function.Arguments
 		}

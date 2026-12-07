@@ -541,6 +541,39 @@ function withInferredVision(modelId: string, capabilities: ModelCapabilities): M
     return inferred === undefined ? capabilities : { ...capabilities, vision: inferred };
 }
 
+/**
+ * Last-resort native function-calling detection by model name when no
+ * authoritative source answered (no hardcoded entry, no models.dev cache, no
+ * DB cache). Without this, hosts that cannot reach models.dev (e.g. in China,
+ * offline, or custom gateways / Ollama tags) silently drop native `tools` and
+ * route DeepSeek, Qwen, GPT, Claude, Gemini, etc. through Hermes XML prompt
+ * middleware, degrading long-horizon tool calling (X: @Paidaixinbao).
+ *
+ * Excludes non-tool modalities (embedding, rerank, TTS/ASR/audio, OCR, guard,
+ * image/video generation, base/math/translation, distilled R1) and legacy
+ * bare `deepseek-r1`.
+ */
+const NON_FUNCTION_CALLING_MODEL_NAME_PATTERN =
+    /(?:^|[-_/:])(?:embed|embedding|rerank|reranker|tts|asr|whisper|audio|realtime|transcribe|moderation|guard|ocr|imagen|image|dall[-.]?e|diffusion|sdxl|flux|veo|wan|seedream|seedance|cogview|base|math|voice|mt|distill|captioner)(?:$|[-_/:.])|(?:^|[-_/:])o1-(?:preview|mini)(?:$|[-_/:.])|^chatgpt-4o-latest$/i;
+
+const FUNCTION_CALLING_MODEL_NAME_PATTERN =
+    /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-5|(?:^|[/:])o[34](?:$|[-_.:/])|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-[234]|deepseek[-_](?:chat|reasoner|flash|v?[34](?:[._-]\d+)?|r1-0528)|qwen(?:-?2\.5|-?[34](?:\.\d+)?|-(?:plus|max|turbo|flash|coder|long|vl-max|vl-plus))|qwq(?:-32b|-plus|$)|glm-[45]|kimi-k2|moonshot-v1|minimax-m[12]|doubao-(?:seed|1\.5)|mistral-(?:small|medium|large)|devstral|codestral|llama-?3\.[1-9]|llama-?4)/i;
+
+function inferFunctionCallingFromModelId(modelId: string): boolean | undefined {
+    if (NON_FUNCTION_CALLING_MODEL_NAME_PATTERN.test(modelId)) return undefined;
+    return FUNCTION_CALLING_MODEL_NAME_PATTERN.test(modelId) ? true : undefined;
+}
+
+/**
+ * Fill in `functionCalling` from the model name when no authoritative source
+ * supplied it. Never overrides an explicit `false`, nor an image-output model.
+ */
+function withInferredFunctionCalling(modelId: string, capabilities: ModelCapabilities): ModelCapabilities {
+    if (capabilities.functionCalling !== undefined || capabilities.imageOutput === true) return capabilities;
+    const inferred = inferFunctionCallingFromModelId(modelId);
+    return inferred === undefined ? capabilities : { ...capabilities, functionCalling: inferred };
+}
+
 /** Hardcoded capability overrides for specific models (pattern -> partial capabilities) */
 const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partial<ModelCapabilities> }> = [
     {
@@ -747,7 +780,11 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     }
 
     // Return default for unknown models (also apply overrides in case default needs modification)
-    return applyProviderCatalogCapabilities(providerType, modelId, withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES)));
+    return applyProviderCatalogCapabilities(
+        providerType,
+        modelId,
+        withInferredFunctionCalling(modelId, withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES)))
+    );
 }
 
 /**
@@ -785,7 +822,11 @@ export function getModelCapabilitiesSync(modelId: string, providerType?: string)
 
     // Skip extractKnownModelId for sync version - it's O(n) per call and causes performance issues
     // For unknown models, just return defaults
-    return applyCachedProviderCatalogCapabilities(providerType, modelId, withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES)));
+    return applyCachedProviderCatalogCapabilities(
+        providerType,
+        modelId,
+        withInferredFunctionCalling(modelId, withInferredVision(modelId, applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES)))
+    );
 }
 
 /**
@@ -874,18 +915,32 @@ export interface GetCapabilitiesOptions {
 }
 
 /**
- * Saved capabilities (a provider /models fetch) often carry no `vision` at all —
- * e.g. just {streaming, functionCallingViaXml} when models.dev was unreachable
- * at fetch time. That says nothing about images, so it must not hide what
- * models.dev or the model name knows: fill `vision` from the lookup. A saved
- * `vision` (true or false) is authoritative and stays.
+ * Saved capabilities (a provider /models fetch) often carry no `vision` or
+ * `functionCalling` at all — e.g. just {streaming, functionCallingViaXml} when
+ * models.dev was unreachable at fetch time. That says nothing authoritative,
+ * so it must not hide what models.dev or the model name knows: backfill
+ * missing `vision` / `functionCalling` from the lookup (clearing the stale
+ * `functionCallingViaXml` stub when native `functionCalling: true` is
+ * resolved). An explicit saved boolean (`true` or `false`) stays untouched.
  */
-function savedCapsLackVision(saved: unknown): saved is ModelCapabilities {
-    return !!saved && typeof saved === 'object' && !Array.isArray(saved) && (saved as ModelCapabilities).vision === undefined;
+function savedCapsNeedLookup(saved: unknown): saved is ModelCapabilities {
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
+    const c = saved as ModelCapabilities;
+    return c.vision === undefined || c.functionCalling === undefined;
 }
 
-function withLookedUpVision(saved: ModelCapabilities, vision: boolean | undefined): ModelCapabilities {
-    return vision === undefined ? saved : { ...saved, vision };
+function withLookedUpMissing(saved: ModelCapabilities, looked: ModelCapabilities): ModelCapabilities {
+    let next: ModelCapabilities | undefined;
+    if (saved.vision === undefined && looked.vision !== undefined) {
+        next = { ...saved, vision: looked.vision };
+    }
+    if (saved.functionCalling === undefined && looked.functionCalling !== undefined) {
+        next = { ...(next ?? saved), functionCalling: looked.functionCalling };
+        if (looked.functionCalling === true) {
+            delete next.functionCallingViaXml;
+        }
+    }
+    return next ?? saved;
 }
 
 /**
@@ -907,8 +962,8 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
             ? forApiResponse
                 ? await getModelCapabilitiesForApi(modelId, providerType)
                 : await getModelCapabilities(modelId, providerType)
-            : savedCapsLackVision(injectedAuto)
-              ? withLookedUpVision(injectedAuto, (await getModelCapabilities(modelId, providerType)).vision)
+            : savedCapsNeedLookup(injectedAuto)
+              ? withLookedUpMissing(injectedAuto, await getModelCapabilities(modelId, providerType))
               : injectedAuto;
     const autoCapabilities = await applyProviderCatalogCapabilities(providerType, modelId, resolvedAutoCapabilities);
 
@@ -962,8 +1017,8 @@ export function getModelCapabilitiesWithOverridesSync(modelId: string, providerT
             ? forApiResponse
                 ? getModelCapabilitiesForApiSync(modelId, providerType)
                 : getModelCapabilitiesSync(modelId, providerType)
-            : savedCapsLackVision(injectedAuto)
-              ? withLookedUpVision(injectedAuto, getModelCapabilitiesSync(modelId, providerType).vision)
+            : savedCapsNeedLookup(injectedAuto)
+              ? withLookedUpMissing(injectedAuto, getModelCapabilitiesSync(modelId, providerType))
               : injectedAuto
     );
 

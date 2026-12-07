@@ -186,7 +186,7 @@ func TestRefreshBackoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := jsonx.MarshalString(v); got != `{"streaming":true,"vision":true,"functionCallingViaXml":true}` {
+	if got := jsonx.MarshalString(v); got != `{"streaming":true,"vision":true,"functionCalling":true}` {
 		t.Fatal(got)
 	}
 }
@@ -237,16 +237,28 @@ func TestVisionNameFamilies(t *testing.T) {
 	}
 }
 
-// Saved caps with no vision key (a /models fetch while models.dev was down)
-// take vision from the name; a saved answer stays.
+// Saved caps without vision or functionCalling (a /models fetch while
+// models.dev was down) backfill both from the name and clear the stale
+// functionCallingViaXml stub; explicit saved booleans stay untouched.
 func TestSavedCapsWithoutVisionInferFromName(t *testing.T) {
 	c := &Catalog{Fetch: func(context.Context, string, [][2]string) (any, error) { return nil, errors.New("down") }}
 	ctx := context.Background()
 	c.Ensure(ctx)
 	for _, tc := range []struct{ id, saved, want string }{
-		{"qwen3.5-plus", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCallingViaXml":true,"vision":true}`},
+		{"qwen3.5-plus", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"vision":true,"functionCalling":true}`},
+		{"deepseek-v4.1-flash", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"vision":true,"functionCalling":true}`},
+		{"kiro/deepseek-3.2", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":true}`},
+		{"volcengine-2/deepseek-v4-1-flash-260910", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":true}`},
+		{"aihubmix/qwen-3.8-27b", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":true}`},
+		{"qwen-2.5-72b-instruct", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":true}`},
+		{"kiro/qwen3-coder-next", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":true}`},
+		{"qwen4-plus", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":true}`},
+		{"qwen3-coder-plus", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":true}`},
+		{"qwen3-coder-plus", `{"streaming":true,"functionCalling":false,"functionCallingViaXml":true}`, `{"streaming":true,"functionCalling":false,"functionCallingViaXml":true}`},
 		{"my-relay-model", `{"streaming":true}`, `{"streaming":true}`},
-		{"qwen3.5-plus", `{"streaming":true,"vision":false}`, `{"streaming":true,"vision":false}`},
+		{"qwen3.5-plus", `{"streaming":true,"vision":false}`, `{"streaming":true,"vision":false,"functionCalling":true}`},
+		{"qwen3-tts", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCallingViaXml":true}`},
+		{"deepseek-r1", `{"streaming":true,"functionCallingViaXml":true}`, `{"streaming":true,"functionCallingViaXml":true}`},
 	} {
 		for _, sync := range []bool{false, true} {
 			saved, err := jsonx.Parse([]byte(tc.saved))

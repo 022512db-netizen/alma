@@ -5,6 +5,14 @@ const { getAihubmixModelMetadata, getCachedAihubmixModelMetadata } = vi.hoisted(
     getCachedAihubmixModelMetadata: vi.fn(),
 }));
 
+vi.mock('./database-sqlite', () => ({
+    databaseService: {
+        getAllModelCapabilitiesCache: () => [],
+        getModelCapabilitiesFromCache: () => undefined,
+        bulkSetModelCapabilitiesCache: () => undefined,
+    },
+}));
+vi.mock('./network', () => ({ networkFetch: () => Promise.reject(new TypeError('fetch failed')) }));
 vi.mock('./aihubmix-model-catalog', () => ({ getAihubmixModelMetadata, getCachedAihubmixModelMetadata }));
 
 import { getModelCapabilitiesWithOverrides, getModelCapabilitiesWithOverridesSync } from './model-capabilities';

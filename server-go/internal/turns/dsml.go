@@ -13,10 +13,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/hermes"
 )
 
-// DeepSeek V4's tool calls are DSML ("DeepSeek Markup Language"):
+// DeepSeek & Qwen tool calls leaked as plain text, recovered as real calls.
+//
+// 1. DeepSeek V4 DSML ("DeepSeek Markup Language"):
 //
 //	<｜DSML｜ calls>
 //	<｜DSML｜ invoke name="Bash">
@@ -24,25 +28,40 @@ import (
 //	</｜DSML｜ invoke>
 //	</｜DSML｜ calls>
 //
-// The upstream (DeepSeek's API, or a router in front of it) is supposed to
-// turn that into structured tool_calls. Some of them don't, every time or
-// now and then — routed groups, older gateway builds, a channel whose parser
-// expects one bar where the model wrote two (`<｜｜DSML｜｜ calls>`) or ASCII
-// bars with spaces (`< | DSML | calls>`). The markup then arrives as plain
-// assistant text: the user sees it, no tool runs, the turn ends, and the
-// leaked text in history teaches the model to do it again.
+//    Includes double full-width bars (`<｜｜DSML｜｜ calls>`), ASCII bars with
+//    spaces (`< | DSML | calls>`), full-width angle brackets (`＜｜DSML｜ calls＞`),
+//    and single- or double-quoted attributes.
 //
-// withDSMLToolCalls recovers those calls at the provider boundary: DSML in
-// the text is held back as it streams, parsed when its block closes, and
-// emitted as real tool calls, so the turn runs the tool and continues.
-// Text that only starts like DSML is released unchanged, and so is a block
-// whose invokes name no tool of the call: a model quoting DSML in prose (a
-// bug report it was asked to write, `invoke name="..."`) is not calling "...".
+// 2. DeepSeek V3/R1 raw special tokens (vLLM / SGLang / Ollama leaks):
 //
-// The angle brackets may be full-width too (＜｜DSML｜ calls＞): models that
-// write the bars full-width sometimes do the same to the brackets.
+//	<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>Bash
+//	```json
+//	{"command":"ls"}
+//	```<｜tool▁call▁end｜><｜tool▁calls▁end｜>
+//
+// 3. Qwen `<tool_call>` blocks (full-width brackets supported):
+//    - Qwen3-Coder XML:
+//	<tool_call>
+//	<function=Bash>
+//	<parameter=command>
+//	ls
+//	</parameter>
+//	</function>
+//	</tool_call>
+//    - Qwen2.5/Qwen3 JSON (disabled when wrapping hermesToolMiddleware so
+//      hermes retains exact ownership of its own `<tool_call>` JSON):
+//	<tool_call>{"name": "Bash", "arguments": {"command": "ls"}}</tool_call>
+//
+// Text that only starts like markup is released unchanged, and so is a block
+// whose calls name no declared tool of the call (a model quoting markup in
+// prose is not calling a tool).
 
-const dsmlBars = `[|｜]`
+const (
+	dsmlBars  = `[|｜]`
+	dsmlOpen  = `[<＜]`
+	dsmlClose = `[>＞]`
+	dsTokSep  = `[▁_]`
+)
 
 // dsmlTag builds a tag pattern: < [/] bars DSML bars <name>.
 func dsmlTag(closing bool, name string) string {
@@ -50,36 +69,78 @@ func dsmlTag(closing bool, name string) string {
 	if closing {
 		slash = `/\s*`
 	}
-	return `[<＜]\s*` + slash + dsmlBars + `[|｜\s]*DSML[|｜\s]*` + dsmlBars + `\s*` + name
+	return dsmlOpen + `\s*` + slash + dsmlBars + `[|｜\s]*DSML[|｜\s]*` + dsmlBars + `\s*` + name
 }
 
 var (
-	dsmlCallsCloseRE = regexp.MustCompile(dsmlTag(true, `(?:function_)?calls`) + `\s*[>＞]`)
-	dsmlInvokeRE     = regexp.MustCompile(`(?s)` + dsmlTag(false, `invoke`) + `\s+name\s*=\s*"([^"]*)"\s*[>＞](.*?)` + dsmlTag(true, `invoke`) + `\s*[>＞]`)
-	dsmlParamRE      = regexp.MustCompile(`(?s)` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*"([^"]*)"([^>＞]*)[>＞](.*?)` + dsmlTag(true, `parameter`) + `\s*[>＞]`)
-	dsmlStringAttrRE = regexp.MustCompile(`string\s*=\s*"(true|false)"`)
+	dsmlCallsCloseRE = regexp.MustCompile(dsmlTag(true, `(?:function_)?calls`) + `\s*` + dsmlClose)
+	dsmlInvokeRE     = regexp.MustCompile(`(?s)` + dsmlTag(false, `invoke`) + `\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')\s*` + dsmlClose + `(.*?)` + dsmlTag(true, `invoke`) + `\s*` + dsmlClose)
+	dsmlParamRE      = regexp.MustCompile(`(?s)` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*(?:"([^"]*)"|'([^']*)')([^>＞]*)` + dsmlClose + `(.*?)` + dsmlTag(true, `parameter`) + `\s*` + dsmlClose)
+	dsmlStringAttrRE = regexp.MustCompile(`string\s*=\s*["'](true|false)["']`)
+
+	dsTokenCallsEndRE = regexp.MustCompile(dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `calls` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
+	dsTokenCallEndRE  = regexp.MustCompile(dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
+	dsTokenCallRE     = regexp.MustCompile(`(?s)` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `begin\s*` + dsmlBars + `\s*` + dsmlClose + `\s*(?:function\s*)?` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `sep\s*` + dsmlBars + `\s*` + dsmlClose + `\s*([^\s<＜` + "`" + `]+)(.*?)` + dsmlOpen + `\s*` + dsmlBars + `\s*tool` + dsTokSep + `call` + dsTokSep + `end\s*` + dsmlBars + `\s*` + dsmlClose)
+
+	qwenToolCallOpenRE     = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*tool_call\s*` + dsmlClose)
+	qwenToolCallCloseRE    = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose)
+	qwenToolCallCloseEndRE = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*tool_call\s*` + dsmlClose + `$`)
+	qwenFuncRE          = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*function(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*function\s*` + dsmlClose)
+	qwenParamRE         = regexp.MustCompile(`(?is)` + dsmlOpen + `\s*parameter(?:\s*=\s*([^>＞\s]+)|\s+name\s*=\s*(?:"([^"]*)"|'([^']*)'))\s*` + dsmlClose + `(.*?)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
+	qwenParamOpenRE     = regexp.MustCompile(`(?i)^` + dsmlOpen + `\s*parameter(?:\s*=|\s+name\s*=)`)
+	qwenParamCloseRE    = regexp.MustCompile(`(?i)` + dsmlOpen + `\s*/\s*parameter\s*` + dsmlClose)
 )
 
 // dsmlOpenerMax bounds how long a partial opener is held back.
 const dsmlOpenerMax = 64
 
-var dsmlKeywords = []string{"calls", "function_calls", "invoke"}
+var (
+	dsmlKeywords    = []string{"calls", "function_calls", "invoke"}
+	dsTokenKeywords = []string{"tool_calls_begin", "tool_call_begin"}
+)
+
+type leakedBlockKind int
+
+const (
+	blockNone leakedBlockKind = iota
+	blockDSML
+	blockDSTokenCalls
+	blockDSTokenCall
+	blockToolCall
+)
+
+func isDSMLBar(r rune) bool   { return r == '|' || r == '｜' }
+func isDSMLSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
+func isDSMLClose(r rune) bool { return r == '>' || r == '＞' }
+
+func isLeakedProtoKey(k string) bool {
+	return k == "__proto__" || k == "constructor" || k == "prototype"
+}
+
+func firstNonEmpty(vs ...string) string {
+	for _, v := range vs {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
 
 // dsmlOpener reads s (which starts with '<' or '＜') as a DSML block opener:
 // full=true with n = the opener's length when it is one, partial=true when s
 // is too short to tell yet, both false when it is not DSML.
 func dsmlOpener(s string) (n int, full, partial bool) {
-	rs := []rune(s)
+	return matchDSMLOnlyOpener([]rune(s))
+}
+
+func matchDSMLOnlyOpener(rs []rune) (n int, full, partial bool) {
 	i := 1 // past '<'
-	isBar := func(r rune) bool { return r == '|' || r == '｜' }
-	isSpace := func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
-	// spaces, then bars (at least one), spaces between allowed
-	for i < len(rs) && isSpace(rs[i]) {
+	for i < len(rs) && isDSMLSpace(rs[i]) {
 		i++
 	}
 	bars := 0
-	for i < len(rs) && (isBar(rs[i]) || isSpace(rs[i])) {
-		if isBar(rs[i]) {
+	for i < len(rs) && (isDSMLBar(rs[i]) || isDSMLSpace(rs[i])) {
+		if isDSMLBar(rs[i]) {
 			bars++
 		}
 		i++
@@ -100,8 +161,8 @@ func dsmlOpener(s string) (n int, full, partial bool) {
 		i++
 	}
 	bars = 0
-	for i < len(rs) && (isBar(rs[i]) || isSpace(rs[i])) {
-		if isBar(rs[i]) {
+	for i < len(rs) && (isDSMLBar(rs[i]) || isDSMLSpace(rs[i])) {
+		if isDSMLBar(rs[i]) {
 			bars++
 		}
 		i++
@@ -124,6 +185,150 @@ func dsmlOpener(s string) (n int, full, partial bool) {
 		}
 	}
 	return 0, false, false
+}
+
+func matchDSTokenOpener(rs []rune) (kind leakedBlockKind, full, partial bool) {
+	i := 1
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+	}
+	if i == len(rs) {
+		return blockNone, false, len(rs) < dsmlOpenerMax
+	}
+	if !isDSMLBar(rs[i]) {
+		return blockNone, false, false
+	}
+	i++
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+	}
+	if i == len(rs) {
+		return blockNone, false, len(rs) < dsmlOpenerMax
+	}
+	var sb strings.Builder
+	for i < len(rs) && !isDSMLBar(rs[i]) && !isDSMLSpace(rs[i]) && sb.Len() < 24 {
+		if rs[i] == '▁' {
+			sb.WriteByte('_')
+		} else {
+			sb.WriteRune(rs[i])
+		}
+		i++
+	}
+	norm := sb.String()
+	exact := ""
+	for _, kw := range dsTokenKeywords {
+		if norm == kw {
+			exact = kw
+			break
+		}
+	}
+	if exact == "" {
+		if i == len(rs) {
+			for _, kw := range dsTokenKeywords {
+				if strings.HasPrefix(kw, norm) {
+					return blockNone, false, len(rs) < dsmlOpenerMax
+				}
+			}
+		}
+		return blockNone, false, false
+	}
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+	}
+	if i == len(rs) {
+		return blockNone, false, len(rs) < dsmlOpenerMax
+	}
+	if !isDSMLBar(rs[i]) {
+		return blockNone, false, false
+	}
+	i++
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+	}
+	if i == len(rs) {
+		return blockNone, false, len(rs) < dsmlOpenerMax
+	}
+	if !isDSMLClose(rs[i]) {
+		return blockNone, false, false
+	}
+	if exact == "tool_calls_begin" {
+		return blockDSTokenCalls, true, false
+	}
+	return blockDSTokenCall, true, false
+}
+
+func matchToolCallOpener(rs []rune) (full, partial bool) {
+	i := 1
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+	}
+	if i == len(rs) {
+		return false, len(rs) < dsmlOpenerMax
+	}
+	const target = "tool_call"
+	for k := 0; k < len(target); k++ {
+		if i == len(rs) {
+			return false, len(rs) < dsmlOpenerMax
+		}
+		r := rs[i]
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		if r != rune(target[k]) {
+			return false, false
+		}
+		i++
+	}
+	for i < len(rs) && isDSMLSpace(rs[i]) {
+		i++
+	}
+	if i == len(rs) {
+		return false, len(rs) < dsmlOpenerMax
+	}
+	if !isDSMLClose(rs[i]) {
+		return false, false
+	}
+	return true, false
+}
+
+func matchAnyLeakedOpener(s string) (kind leakedBlockKind, full, partial bool) {
+	rs := []rune(s)
+	if _, f, p := matchDSMLOnlyOpener(rs); f {
+		return blockDSML, true, false
+	} else if p {
+		partial = true
+	}
+	if k, f, p := matchDSTokenOpener(rs); f {
+		return k, true, false
+	} else if p {
+		partial = true
+	}
+	if f, p := matchToolCallOpener(rs); f {
+		return blockToolCall, true, false
+	} else if p {
+		partial = true
+	}
+	return blockNone, false, partial
+}
+
+func scanAnyLeakedOpener(s string) (start int, kind leakedBlockKind, full bool) {
+	for off := 0; off < len(s); {
+		j := strings.IndexAny(s[off:], "<＜")
+		if j < 0 {
+			return -1, blockNone, false
+		}
+		at := off + j
+		k, f, p := matchAnyLeakedOpener(s[at:])
+		if f {
+			return at, k, true
+		}
+		if p {
+			return at, blockNone, false
+		}
+		_, size := utf8.DecodeRuneInString(s[at:])
+		off = at + size
+	}
+	return -1, blockNone, false
 }
 
 // dsmlScan finds the first DSML opener in s. start is its byte offset and
@@ -158,31 +363,174 @@ type dsmlCall struct {
 // dsmlKnown says whether a tool name is one the call declared; nil takes any.
 type dsmlKnown func(name string) bool
 
-// parseDSMLCalls reads every complete invoke in block that names a known tool.
+func parseLeakedJSONSafe(raw string) (any, bool) {
+	body := stripMarkdownFence(strings.TrimSpace(raw))
+	if body == "" {
+		return nil, false
+	}
+	if v, err := jsjson.DecodeString(body); err == nil {
+		if hasProtoKeyDeep(v) {
+			return nil, false
+		}
+		return v, true
+	}
+	if !strings.HasPrefix(body, "{") && !strings.HasPrefix(body, "[") {
+		return nil, false
+	}
+	if strings.HasPrefix(body, "{") {
+		if o := tryParseRelaxedObject(body); o != nil {
+			return o, true
+		}
+		return nil, false
+	}
+	escaped := escapeControlCharsInStrings(body)
+	if v, sawProto, err := hermes.ParseRelaxedJSON(escaped); err == nil && !sawProto {
+		return v, true
+	}
+	return nil, false
+}
+
+func stripOuterSingleNewlines(s string) string {
+	if strings.HasPrefix(s, "\r\n") {
+		s = s[2:]
+	} else if strings.HasPrefix(s, "\n") {
+		s = s[1:]
+	}
+	if strings.HasSuffix(s, "\r\n") {
+		s = s[:len(s)-2]
+	} else if strings.HasSuffix(s, "\n") {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func findToolCallCloseEnd(block string) int {
+	bodyStart := 0
+	if loc := qwenToolCallOpenRE.FindStringIndex(block); loc != nil {
+		bodyStart = loc[1]
+	}
+	i := bodyStart
+	for i < len(block) {
+		r, sz := utf8.DecodeRuneInString(block[i:])
+		if !isDSMLSpace(r) {
+			break
+		}
+		i += sz
+	}
+	if i >= len(block) {
+		return -1
+	}
+	first, _ := utf8.DecodeRuneInString(block[i:])
+	if first == '{' || first == '[' {
+		inStr := false
+		escaped := false
+		for i < len(block) {
+			r, sz := utf8.DecodeRuneInString(block[i:])
+			if inStr {
+				if escaped {
+					escaped = false
+				} else if r == '\\' {
+					escaped = true
+				} else if r == '"' {
+					inStr = false
+				}
+				i += sz
+				continue
+			}
+			if r == '"' {
+				inStr = true
+			} else if r == '<' || r == '＜' {
+				if loc := qwenToolCallCloseRE.FindStringIndex(block[i:]); loc != nil && loc[0] == 0 {
+					return i + loc[1]
+				}
+			}
+			i += sz
+		}
+		return -1
+	}
+	if first == '<' || first == '＜' {
+		for i < len(block) {
+			r, sz := utf8.DecodeRuneInString(block[i:])
+			if r != '<' && r != '＜' {
+				i += sz
+				continue
+			}
+			tail := block[i:]
+			if qwenParamOpenRE.MatchString(tail) {
+				pm := qwenParamCloseRE.FindStringIndex(tail)
+				if pm == nil {
+					return -1
+				}
+				i += pm[1]
+				continue
+			}
+			if cm := qwenToolCallCloseRE.FindStringIndex(tail); cm != nil && cm[0] == 0 {
+				return i + cm[1]
+			}
+			i += sz
+		}
+		return -1
+	}
+	if loc := qwenToolCallCloseRE.FindStringIndex(block[bodyStart:]); loc != nil {
+		return bodyStart + loc[1]
+	}
+	return -1
+}
+
+func findLeakedBlockCloseEnd(kind leakedBlockKind, block string) int {
+	switch kind {
+	case blockDSML:
+		if loc := dsmlCallsCloseRE.FindStringIndex(block); loc != nil {
+			return loc[1]
+		}
+	case blockDSTokenCalls:
+		if loc := dsTokenCallsEndRE.FindStringIndex(block); loc != nil {
+			return loc[1]
+		}
+	case blockDSTokenCall:
+		if loc := dsTokenCallEndRE.FindStringIndex(block); loc != nil {
+			return loc[1]
+		}
+	case blockToolCall:
+		return findToolCallCloseEnd(block)
+	}
+	return -1
+}
+
+// parseDSMLCalls reads every complete DSML invoke in block that names a known tool.
 func parseDSMLCalls(block string, known dsmlKnown) []dsmlCall {
 	var calls []dsmlCall
 	for _, m := range dsmlInvokeRE.FindAllStringSubmatch(block, -1) {
-		name := strings.TrimSpace(m[1])
+		name := strings.TrimSpace(firstNonEmpty(m[1], m[2]))
 		if name == "" || (known != nil && !known(name)) {
 			continue
 		}
 		args := map[string]any{}
 		var order []string
-		for _, pm := range dsmlParamRE.FindAllStringSubmatch(m[2], -1) {
-			pname := strings.TrimSpace(pm[1])
+		sawProto := false
+		for _, pm := range dsmlParamRE.FindAllStringSubmatch(m[3], -1) {
+			pname := strings.TrimSpace(firstNonEmpty(pm[1], pm[2]))
 			if pname == "" {
 				continue
 			}
-			raw := pm[3]
+			if isLeakedProtoKey(pname) {
+				sawProto = true
+				break
+			}
+			raw := pm[4]
 			isString := true
-			if sm := dsmlStringAttrRE.FindStringSubmatch(pm[2]); sm != nil {
+			if sm := dsmlStringAttrRE.FindStringSubmatch(pm[3]); sm != nil {
 				isString = sm[1] == "true"
 			}
 			var v any = raw
 			if !isString {
 				var parsed any
 				if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &parsed); err == nil {
-					v = parsed
+					if !hasProtoKeyDeep(parsed) {
+						v = parsed
+					}
+				} else if rparsed, ok := parseLeakedJSONSafe(raw); ok {
+					v = rparsed
 				}
 			}
 			if _, seen := args[pname]; !seen {
@@ -190,12 +538,19 @@ func parseDSMLCalls(block string, known dsmlKnown) []dsmlCall {
 			}
 			args[pname] = v
 		}
+		if sawProto {
+			continue
+		}
 		// A model that leaked the OpenAI shape writes the whole argument
 		// object as one parameter called "arguments".
 		if len(order) == 1 && order[0] == "arguments" {
-			if obj, ok := args["arguments"].(map[string]any); ok {
+			switch obj := args["arguments"].(type) {
+			case map[string]any:
 				args = obj
 				order = nil
+			case *jsjson.Object:
+				calls = append(calls, dsmlCall{Name: name, Input: jsjson.MarshalString(obj)})
+				continue
 			}
 		}
 		input, err := marshalOrdered(args, order)
@@ -205,6 +560,158 @@ func parseDSMLCalls(block string, known dsmlKnown) []dsmlCall {
 		calls = append(calls, dsmlCall{Name: name, Input: input})
 	}
 	return calls
+}
+
+func parseDSTokenCalls(block string, known dsmlKnown) []dsmlCall {
+	var calls []dsmlCall
+	for _, m := range dsTokenCallRE.FindAllStringSubmatch(block, -1) {
+		name := strings.TrimSpace(m[1])
+		if name == "" || (known != nil && !known(name)) {
+			continue
+		}
+		body := strings.TrimSpace(m[2])
+		if body == "" {
+			calls = append(calls, dsmlCall{Name: name, Input: "{}"})
+			continue
+		}
+		v, ok := parseLeakedJSONSafe(body)
+		if !ok {
+			continue
+		}
+		obj, ok := v.(*jsjson.Object)
+		if !ok {
+			continue
+		}
+		calls = append(calls, dsmlCall{Name: name, Input: jsjson.MarshalString(obj)})
+	}
+	return calls
+}
+
+func extractJSONCallObject(entry any, known dsmlKnown) (dsmlCall, bool) {
+	obj, ok := entry.(*jsjson.Object)
+	if !ok {
+		return dsmlCall{}, false
+	}
+	nameRaw, ok := obj.Get("name")
+	if !ok {
+		return dsmlCall{}, false
+	}
+	nameStr, ok := nameRaw.(string)
+	if !ok {
+		return dsmlCall{}, false
+	}
+	name := strings.TrimSpace(nameStr)
+	if name == "" || (known != nil && !known(name)) {
+		return dsmlCall{}, false
+	}
+	rawArgs, hasArgs := obj.Get("arguments")
+	if !hasArgs {
+		rawArgs, hasArgs = obj.Get("parameters")
+	}
+	if !hasArgs || rawArgs == nil {
+		return dsmlCall{Name: name, Input: "{}"}, true
+	}
+	switch a := rawArgs.(type) {
+	case string:
+		if strings.TrimSpace(a) == "" {
+			return dsmlCall{Name: name, Input: "{}"}, true
+		}
+		parsed, ok := parseLeakedJSONSafe(a)
+		if !ok {
+			return dsmlCall{}, false
+		}
+		innerObj, ok := parsed.(*jsjson.Object)
+		if !ok {
+			return dsmlCall{}, false
+		}
+		return dsmlCall{Name: name, Input: jsjson.MarshalString(innerObj)}, true
+	case *jsjson.Object:
+		return dsmlCall{Name: name, Input: jsjson.MarshalString(a)}, true
+	default:
+		return dsmlCall{}, false
+	}
+}
+
+func parseToolCallBlock(block string, known dsmlKnown, allowJSON bool) []dsmlCall {
+	inner := block
+	if loc := qwenToolCallOpenRE.FindStringIndex(inner); loc != nil {
+		inner = inner[loc[1]:]
+	}
+	if loc := qwenToolCallCloseEndRE.FindStringIndex(inner); loc != nil {
+		inner = inner[:loc[0]]
+	}
+
+	// Qwen3-Coder XML format: <function=Name><parameter=k>v</parameter></function>
+	var xmlCalls []dsmlCall
+	for _, fm := range qwenFuncRE.FindAllStringSubmatch(inner, -1) {
+		name := strings.TrimSpace(firstNonEmpty(fm[1], fm[2], fm[3]))
+		if name == "" || (known != nil && !known(name)) {
+			continue
+		}
+		args := map[string]any{}
+		var order []string
+		sawProto := false
+		for _, pm := range qwenParamRE.FindAllStringSubmatch(fm[4], -1) {
+			pname := strings.TrimSpace(firstNonEmpty(pm[1], pm[2], pm[3]))
+			if pname == "" {
+				continue
+			}
+			if isLeakedProtoKey(pname) {
+				sawProto = true
+				break
+			}
+			if _, seen := args[pname]; !seen {
+				order = append(order, pname)
+			}
+			args[pname] = stripOuterSingleNewlines(pm[4])
+		}
+		if sawProto {
+			continue
+		}
+		input, err := marshalOrdered(args, order)
+		if err != nil {
+			continue
+		}
+		xmlCalls = append(xmlCalls, dsmlCall{Name: name, Input: input})
+	}
+	if len(xmlCalls) > 0 {
+		return xmlCalls
+	}
+
+	if !allowJSON {
+		return nil
+	}
+
+	// Qwen2.5 / Qwen3 JSON format: {"name": "Bash", "arguments": {...}}
+	v, ok := parseLeakedJSONSafe(inner)
+	if !ok {
+		return nil
+	}
+	if arr, isArr := v.([]any); isArr {
+		var out []dsmlCall
+		for _, item := range arr {
+			if c, ok := extractJSONCallObject(item, known); ok {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	if c, ok := extractJSONCallObject(v, known); ok {
+		return []dsmlCall{c}
+	}
+	return nil
+}
+
+func parseLeakedBlockCalls(kind leakedBlockKind, block string, known dsmlKnown, allowJSON bool) []dsmlCall {
+	switch kind {
+	case blockDSML:
+		return parseDSMLCalls(block, known)
+	case blockDSTokenCalls, blockDSTokenCall:
+		return parseDSTokenCalls(block, known)
+	case blockToolCall:
+		return parseToolCallBlock(block, known, allowJSON)
+	}
+	return nil
 }
 
 // marshalOrdered keeps the parameters in the order the model wrote them.
@@ -219,9 +726,15 @@ func marshalOrdered(args map[string]any, order []string) (string, error) {
 			sb.WriteByte(',')
 		}
 		kb, _ := dsmlJSON(k)
-		vb, err := dsmlJSON(args[k])
-		if err != nil {
-			return "", err
+		var vb string
+		if jo, ok := args[k].(*jsjson.Object); ok {
+			vb = jsjson.MarshalString(jo)
+		} else {
+			var err error
+			vb, err = dsmlJSON(args[k])
+			if err != nil {
+				return "", err
+			}
 		}
 		sb.WriteString(kb)
 		sb.WriteByte(':')
@@ -258,35 +771,71 @@ func dsmlToolCallParts(c dsmlCall) []provider.StreamPart {
 	}
 }
 
-// splitDSMLText splits a finished text into the text around its DSML blocks
-// and the calls in them. ok=false when it holds no parsable call.
+// splitDSMLText splits a finished text into the text around its leaked
+// tool-call blocks and the calls in them. ok=false when it holds no call.
 func splitDSMLText(text string, known dsmlKnown) (before, after string, calls []dsmlCall, ok bool) {
-	start, full := dsmlScan(text)
-	if start < 0 || !full {
-		return text, "", nil, false
+	return splitLeakedToolText(text, known, true)
+}
+
+func splitLeakedToolText(text string, known dsmlKnown, allowJSON bool) (before, after string, calls []dsmlCall, ok bool) {
+	rest := text
+	foundFirst := false
+	for len(rest) > 0 {
+		start, kind, full := scanAnyLeakedOpener(rest)
+		if start < 0 || !full || kind == blockNone {
+			if foundFirst {
+				after += rest
+			}
+			break
+		}
+		tail := rest[start:]
+		end := len(tail)
+		if closeEnd := findLeakedBlockCloseEnd(kind, tail); closeEnd >= 0 {
+			end = closeEnd
+		}
+		parsed := parseLeakedBlockCalls(kind, tail[:end], known, allowJSON)
+		if len(parsed) > 0 {
+			if !foundFirst {
+				before += rest[:start]
+				foundFirst = true
+			} else if strings.TrimSpace(rest[:start]) != "" {
+				after += rest[:start]
+			}
+			calls = append(calls, parsed...)
+		} else {
+			chunk := rest[:start+end]
+			if foundFirst {
+				after += chunk
+			} else {
+				before += chunk
+			}
+		}
+		rest = tail[end:]
 	}
-	rest := text[start:]
-	end := len(rest)
-	if loc := dsmlCallsCloseRE.FindStringIndex(rest); loc != nil {
-		end = loc[1]
-	}
-	calls = parseDSMLCalls(rest[:end], known)
 	if len(calls) == 0 {
 		return text, "", nil, false
 	}
-	return text[:start], rest[end:], calls, true
+	return before, after, calls, true
 }
 
 // dsmlTextState is one open text part's state in the stream.
 type dsmlTextState struct {
 	pending string // released text held back: a possible opener's start
-	block   string // a DSML block being captured
-	inBlock bool
+	block   string // a markup block being captured
+	kind    leakedBlockKind
 	calls   []dsmlCall
 }
 
-// dsmlStream converts DSML in text parts to tool calls.
+// dsmlStream converts leaked DeepSeek/Qwen markup in text parts to tool calls.
 func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[provider.StreamPart] {
+	return dsmlStreamOpts(src, known, true)
+}
+
+func dsmlStreamOpts(src iter.Seq[provider.StreamPart], known dsmlKnown, allowJSON bool) iter.Seq[provider.StreamPart] {
+	return dsmlStreamResolved(src, known, allowJSON, nil)
+}
+
+func dsmlStreamResolved(src iter.Seq[provider.StreamPart], known dsmlKnown, allowJSON bool, canonicalize func(string) string) iter.Seq[provider.StreamPart] {
 	return func(yield func(provider.StreamPart) bool) {
 		states := map[string]*dsmlTextState{}
 		converted := 0
@@ -309,12 +858,13 @@ func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[pro
 		// feed processes released text for id.
 		var feed func(id string, st *dsmlTextState, s string, final bool) bool
 		feed = func(id string, st *dsmlTextState, s string, final bool) bool {
-			if st.inBlock {
+			if st.kind != blockNone {
 				st.block += s
-				if loc := dsmlCallsCloseRE.FindStringIndex(st.block); loc != nil {
-					block, rest := st.block[:loc[1]], st.block[loc[1]:]
-					st.block, st.inBlock = "", false
-					if calls := parseDSMLCalls(block, known); len(calls) > 0 {
+				if closeEnd := findLeakedBlockCloseEnd(st.kind, st.block); closeEnd >= 0 {
+					kind := st.kind
+					block, rest := st.block[:closeEnd], st.block[closeEnd:]
+					st.block, st.kind = "", blockNone
+					if calls := parseLeakedBlockCalls(kind, block, known, allowJSON); len(calls) > 0 {
 						st.calls = append(st.calls, calls...)
 					} else if !text(id, block) {
 						return false
@@ -322,9 +872,10 @@ func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[pro
 					return feed(id, st, rest, final)
 				}
 				if final {
+					kind := st.kind
 					block := st.block
-					st.block, st.inBlock = "", false
-					if calls := parseDSMLCalls(block, known); len(calls) > 0 {
+					st.block, st.kind = "", blockNone
+					if calls := parseLeakedBlockCalls(kind, block, known, allowJSON); len(calls) > 0 {
 						st.calls = append(st.calls, calls...)
 						return true
 					}
@@ -334,7 +885,7 @@ func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[pro
 			}
 			buf := st.pending + s
 			st.pending = ""
-			start, full := dsmlScan(buf)
+			start, kind, full := scanAnyLeakedOpener(buf)
 			switch {
 			case start < 0:
 				// Text after a recovered block is usually just the newline
@@ -345,18 +896,22 @@ func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[pro
 					return true
 				}
 				return text(id, buf)
-			case full:
-				if !text(id, buf[:start]) {
-					return false
+			case full && kind != blockNone:
+				if len(st.calls) == 0 || strings.TrimSpace(buf[:start]) != "" {
+					if !text(id, buf[:start]) {
+						return false
+					}
 				}
-				st.inBlock = true
+				st.kind = kind
 				return feed(id, st, buf[start:], final)
 			default:
 				if final {
 					return text(id, buf)
 				}
-				if !text(id, buf[:start]) {
-					return false
+				if len(st.calls) == 0 || strings.TrimSpace(buf[:start]) != "" {
+					if !text(id, buf[:start]) {
+						return false
+					}
 				}
 				st.pending = buf[start:]
 				return true
@@ -376,6 +931,9 @@ func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[pro
 		}
 		emitCalls := func(st *dsmlTextState) bool {
 			for _, c := range st.calls {
+				if canonicalize != nil {
+					c.Name = canonicalize(c.Name)
+				}
 				for _, p := range dsmlToolCallParts(c) {
 					if !emit(p) {
 						return false
@@ -446,6 +1004,14 @@ func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[pro
 
 // dsmlGenerate is wrapGenerate's half.
 func dsmlGenerate(res *provider.GenerateResult, known dsmlKnown) *provider.GenerateResult {
+	return dsmlGenerateOpts(res, known, true)
+}
+
+func dsmlGenerateOpts(res *provider.GenerateResult, known dsmlKnown, allowJSON bool) *provider.GenerateResult {
+	return dsmlGenerateResolved(res, known, allowJSON, nil)
+}
+
+func dsmlGenerateResolved(res *provider.GenerateResult, known dsmlKnown, allowJSON bool, canonicalize func(string) string) *provider.GenerateResult {
 	var content []provider.Content
 	converted := 0
 	for _, part := range res.Content {
@@ -453,7 +1019,7 @@ func dsmlGenerate(res *provider.GenerateResult, known dsmlKnown) *provider.Gener
 			content = append(content, part)
 			continue
 		}
-		before, after, calls, ok := splitDSMLText(part.Text, known)
+		before, after, calls, ok := splitLeakedToolText(part.Text, known, allowJSON)
 		if !ok {
 			content = append(content, part)
 			continue
@@ -465,7 +1031,11 @@ func dsmlGenerate(res *provider.GenerateResult, known dsmlKnown) *provider.Gener
 			content = append(content, t)
 		}
 		for _, c := range calls {
-			content = append(content, provider.Content{Type: provider.StreamToolCall, ToolCallID: dsmlToolCallID(), ToolName: c.Name, Input: c.Input})
+			name := c.Name
+			if canonicalize != nil {
+				name = canonicalize(name)
+			}
+			content = append(content, provider.Content{Type: provider.StreamToolCall, ToolCallID: dsmlToolCallID(), ToolName: name, Input: c.Input})
 			converted++
 		}
 	}
@@ -480,35 +1050,73 @@ func dsmlGenerate(res *provider.GenerateResult, known dsmlKnown) *provider.Gener
 	return &out
 }
 
-// withDSMLToolCalls wraps m so DSML tool calls leaked as text run as tools.
-// Only calls that declare tools are touched: a tool-less call has nothing
-// to run, and its text stays exactly as the model wrote it.
+// withDSMLToolCalls wraps m so DeepSeek/Qwen tool calls leaked as text run as
+// tools. Only calls that declare tools are touched: a tool-less call has
+// nothing to run, and its text stays exactly as the model wrote it.
 func withDSMLToolCalls(m provider.LanguageModel) provider.LanguageModel {
+	return withDSMLToolCallsOpts(m, true)
+}
+
+func withDSMLToolCallsOpts(m provider.LanguageModel, allowJSON bool) provider.LanguageModel {
 	return ai.WrapLanguageModel(ai.WrapLanguageModelOptions{Model: m, Middleware: []ai.LanguageModelMiddleware{{
 		WrapGenerate: func(_ context.Context, w ai.WrapCall) (*provider.GenerateResult, error) {
 			res, err := w.DoGenerate()
 			if err != nil || res == nil || len(w.Params.Tools) == 0 {
 				return res, err
 			}
-			return dsmlGenerate(res, dsmlToolNames(w.Params.Tools)), nil
+			known, canonicalize := dsmlToolResolver(w.Params.Tools)
+			return dsmlGenerateResolved(res, known, allowJSON, canonicalize), nil
 		},
 		WrapStream: func(_ context.Context, w ai.WrapCall) (*provider.StreamResult, error) {
 			res, err := w.DoStream()
 			if err != nil || res == nil || len(w.Params.Tools) == 0 {
 				return res, err
 			}
+			known, canonicalize := dsmlToolResolver(w.Params.Tools)
 			out := *res
-			out.Stream = dsmlStream(res.Stream, dsmlToolNames(w.Params.Tools))
+			out.Stream = dsmlStreamResolved(res.Stream, known, allowJSON, canonicalize)
 			return &out, nil
 		},
 	}}})
 }
 
+// dsmlToolResolver returns a predicate matching declared tools (including
+// aliases resolved by resolveToolName) and a canonicalizer mapping aliases to
+// the declared tool name so streamed UI cards use the real tool type.
+func dsmlToolResolver(tools []provider.Tool) (dsmlKnown, func(string) string) {
+	names := make(map[string]bool, len(tools))
+	nameList := make([]string, 0, len(tools))
+	for _, t := range tools {
+		if t.Name == "" {
+			continue
+		}
+		names[t.Name] = true
+		nameList = append(nameList, t.Name)
+	}
+	canonicalize := func(name string) string {
+		if name == "" || names[name] {
+			return name
+		}
+		if resolved, err := resolveToolName(name, nameList); err == nil && resolved != "" {
+			return resolved
+		}
+		return name
+	}
+	known := func(name string) bool {
+		if name == "" {
+			return false
+		}
+		if names[name] {
+			return true
+		}
+		resolved, err := resolveToolName(name, nameList)
+		return err == nil && resolved != ""
+	}
+	return known, canonicalize
+}
+
 // dsmlToolNames is the call's declared tools as a dsmlKnown.
 func dsmlToolNames(tools []provider.Tool) dsmlKnown {
-	names := make(map[string]bool, len(tools))
-	for _, t := range tools {
-		names[t.Name] = true
-	}
-	return func(name string) bool { return names[name] }
+	known, _ := dsmlToolResolver(tools)
+	return known
 }

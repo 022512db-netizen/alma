@@ -728,6 +728,29 @@ func withInferredVision(id string, caps any) (any, error) {
 	return out, nil
 }
 
+// withInferredFunctionCalling mirrors withInferredFunctionCalling in
+// model-capabilities.ts: fills functionCalling from the model name when no
+// authoritative source supplied it (and never on an image-output model).
+func withInferredFunctionCalling(id string, caps any) (any, error) {
+	o, err := asCaps(caps)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := get(o, "functionCalling"); ok {
+		return caps, nil
+	}
+	if v, ok := get(o, "imageOutput"); ok && v == true {
+		return caps, nil
+	}
+	l := asciiLower(id)
+	if nonFunctionCallingName.MatchString(l) || !functionCallingName.MatchString(l) {
+		return caps, nil
+	}
+	out := o.Clone()
+	out.Set("functionCalling", true)
+	return out, nil
+}
+
 func isType(pt, want string) bool { return jsLower(trimJS(pt)) == want }
 
 // acpCatalog is acpCatalogCapabilities; c.mu is held.
@@ -842,6 +865,9 @@ func (c *Catalog) lookup(ctx context.Context, sync bool, id, pt string) (any, er
 	if v, err = withInferredVision(id, v); err != nil {
 		return nil, err
 	}
+	if v, err = withInferredFunctionCalling(id, v); err != nil {
+		return nil, err
+	}
 	return c.providerCatalog(ctx, sync, pt, id, v)
 }
 
@@ -886,17 +912,37 @@ func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, o
 			return nil, err
 		}
 	} else if saved, ok := jsonx.AsObject(auto); ok {
-		// Saved caps with no vision (a /models fetch while models.dev was
-		// unreachable) say nothing about images: models.dev / the name answers.
-		if _, has := get(saved, "vision"); !has {
+		// Saved caps with no vision or functionCalling (a /models fetch while
+		// models.dev was unreachable) say nothing authoritative: backfill from
+		// models.dev / the model name, clearing the stale functionCallingViaXml
+		// stub when native functionCalling: true is resolved.
+		_, hasVision := get(saved, "vision")
+		_, hasFC := get(saved, "functionCalling")
+		if !hasVision || !hasFC {
 			looked, err := c.lookup(ctx, sync, id, pt)
 			if err != nil {
 				return nil, err
 			}
 			if lo, ok := jsonx.AsObject(looked); ok {
-				if v, has := get(lo, "vision"); has {
-					out := saved.Clone()
-					out.Set("vision", v)
+				var out *object
+				if !hasVision {
+					if v, has := get(lo, "vision"); has {
+						out = saved.Clone()
+						out.Set("vision", v)
+					}
+				}
+				if !hasFC {
+					if fc, has := get(lo, "functionCalling"); has {
+						if out == nil {
+							out = saved.Clone()
+						}
+						out.Set("functionCalling", fc)
+						if fc == true {
+							out.Delete("functionCallingViaXml")
+						}
+					}
+				}
+				if out != nil {
 					auto = out
 				}
 			}

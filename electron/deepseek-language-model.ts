@@ -249,7 +249,7 @@ export function reorderDeepSeekResponsesInput(input: unknown[]): unknown[] {
         } else if (record?.type === 'function_call_output' && typeof record.call_id === 'string') {
             pending.delete(record.call_id);
             out.push(item);
-        } else if (pending.size > 0 && record && (record.type === 'message' || typeof record.role === 'string')) {
+        } else if (pending.size > 0 && record && (record.type === 'message' || record.type === 'reasoning' || typeof record.role === 'string')) {
             out.splice(batchStart, 0, item);
             batchStart++;
             moved = true;

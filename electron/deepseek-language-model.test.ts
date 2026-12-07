@@ -412,9 +412,11 @@ describe('reorderDeepSeekResponsesInput', () => {
     const output = (id: string) => ({ type: 'function_call_output', call_id: id, output: '5' });
     const text = { role: 'assistant', content: [{ type: 'output_text', text: 'hmm' }] };
 
-    it('moves assistant text written after the tool calls to before them', () => {
-        expect(reorderDeepSeekResponsesInput([user, call('a'), call('b'), text, output('a'), output('b'), user])).toEqual([
+    it('moves assistant text and interleaved reasoning items before the pending tool calls', () => {
+        const reasoning = { type: 'reasoning', id: 'r1', summary: [{ type: 'summary_text', text: 'think' }] };
+        expect(reorderDeepSeekResponsesInput([user, call('a'), reasoning, call('b'), text, output('a'), output('b'), user])).toEqual([
             user,
+            reasoning,
             text,
             call('a'),
             call('b'),

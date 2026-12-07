@@ -1,4 +1,5 @@
 import { NoSuchToolError, type ToolCallRepairFunction, type ToolSet } from 'ai';
+import { jsonrepair } from 'jsonrepair';
 
 /**
  * Self-healing for malformed tool calls.
@@ -49,50 +50,152 @@ const KEY_ALIASES: Record<string, string[]> = {
     file: ['file_path'],
     filename: ['file_path'],
     targetfile: ['file_path'],
+    targetpath: ['file_path'],
+    absolutepath: ['file_path'],
+    startline: ['offset'],
+    fromline: ['offset'],
+    numlines: ['limit'],
+    maxlines: ['limit'],
+    linecount: ['limit'],
     globpattern: ['pattern'],
     searchpattern: ['pattern'],
+    glob: ['pattern'],
     regex: ['pattern'],
     regexp: ['pattern'],
+    keyword: ['pattern', 'query'],
     query: ['pattern'],
     targetdirectory: ['path'],
     directory: ['path'],
     dir: ['path'],
     folder: ['path'],
+    caseinsensitive: ['i'],
+    ignorecase: ['i'],
+    linenumbers: ['n'],
+    showlinenumbers: ['n'],
+    aftercontext: ['a'],
+    beforecontext: ['b'],
+    context: ['c'],
+    contextlines: ['c'],
+    include: ['glob'],
+    filepattern: ['glob'],
+    globfilter: ['glob'],
     uri: ['url'],
     link: ['url'],
     maxresults: ['head_limit', 'limit'],
     maxcount: ['head_limit', 'limit'],
     cmd: ['command'],
+    shellcommand: ['command'],
+    bashcommand: ['command'],
+    script: ['command'],
+    desc: ['description'],
+    summary: ['description'],
+    background: ['run_in_background'],
+    async: ['run_in_background'],
+    shellid: ['shell_id', 'bash_id'],
+    bashid: ['bash_id', 'shell_id'],
+    id: ['bash_id', 'shell_id', 'task_id'],
+    skillname: ['skill'],
+    name: ['skill'],
     contents: ['content'],
     body: ['content'],
     text: ['content'],
+    data: ['content'],
+    oldstr: ['old_string'],
+    oldtext: ['old_string'],
+    original: ['old_string'],
+    originalstring: ['old_string'],
+    targetstring: ['old_string'],
+    searchtext: ['old_string'],
+    find: ['old_string'],
+    before: ['old_string'],
+    search: ['old_string', 'pattern', 'query'],
+    newstr: ['new_string'],
+    newtext: ['new_string'],
+    replacement: ['new_string'],
+    replacementstring: ['new_string'],
+    replacetext: ['new_string'],
+    replace: ['new_string'],
+    updated: ['new_string'],
+    after: ['new_string'],
+    all: ['replace_all'],
+    global: ['replace_all'],
 };
 
 /** Common wrong tool names → candidate canonical tool names (normalized keys). */
 const TOOL_NAME_ALIASES: Record<string, string[]> = {
     readfile: ['Read'],
+    readfilecontent: ['Read'],
     openfile: ['Read'],
+    viewfile: ['Read'],
+    getfile: ['Read'],
+    showfile: ['Read'],
     cat: ['Read'],
     writefile: ['Write'],
+    writetofile: ['Write'],
     createfile: ['Write'],
+    savefile: ['Write'],
+    createorupdatefile: ['Write'],
     editfile: ['Edit'],
+    strreplace: ['Edit'],
+    strreplaceeditor: ['Edit'],
+    searchreplace: ['Edit'],
+    replaceinfile: ['Edit'],
+    patchfile: ['Edit'],
+    modifyfile: ['Edit'],
+    updatefile: ['Edit'],
     grepsearch: ['Grep'],
     ripgrep: ['Grep'],
     rg: ['Grep'],
+    searchcontent: ['Grep'],
+    searchtext: ['Grep'],
+    findinfiles: ['Grep'],
+    textsearch: ['Grep'],
     findfiles: ['Glob'],
+    listfiles: ['Glob'],
+    searchfiles: ['Glob'],
+    globfiles: ['Glob'],
     globsearch: ['Glob'],
     fileglob: ['Glob'],
     fetch: ['WebFetch'],
     fetchurl: ['WebFetch'],
+    searchweb: ['WebSearch'],
+    googlesearch: ['WebSearch'],
+    internetsearch: ['WebSearch'],
     shell: ['Bash'],
     terminal: ['Bash'],
     runcommand: ['Bash'],
+    bashcommand: ['Bash'],
+    exec: ['Bash'],
+    execute: ['Bash'],
+    executecommand: ['Bash'],
+    runbash: ['Bash'],
+    runshell: ['Bash'],
+    runterminalcommand: ['Bash'],
+    runcmd: ['Bash'],
+    useskill: ['Skill'],
+    invokeskill: ['Skill'],
+    loadskill: ['Skill'],
+    runskill: ['Skill'],
+};
+
+const summarizeFirstLine = (raw: unknown, maxRunes: number, fallback: string, minRunes = 1): string => {
+    if (typeof raw !== 'string') return fallback;
+    const first = raw
+        .split(/\r?\n/)
+        .map(line => line.trim().replace(/\s+/g, ' '))
+        .find(line => line.length > 0);
+    if (!first) return fallback;
+    const chars = Array.from(first);
+    if (chars.length < minRunes) return fallback;
+    if (chars.length <= maxRunes) return first;
+    return `${chars.slice(0, maxRunes - 3).join('')}...`;
 };
 
 /**
  * Safe generic values for required fields that models chronically omit.
  * Keyed by tool name; only used when the field is required and still missing
- * after key renames, so it can never override a model-provided value.
+ * (or blank/null) after key renames, so it can never override a real value.
+ * Returning undefined leaves the field unset.
  */
 const REQUIRED_FALLBACKS: Record<string, Record<string, (input: Record<string, unknown>) => unknown>> = {
     WebFetch: {
@@ -100,6 +203,18 @@ const REQUIRED_FALLBACKS: Record<string, Record<string, (input: Record<string, u
             typeof input.url === 'string' && input.url
                 ? `Extract the main content of ${input.url} as concise markdown.`
                 : 'Extract the main content of this page as concise markdown.',
+    },
+    Bash: {
+        description: input =>
+            typeof input.command === 'string' && input.command.trim() !== ''
+                ? summarizeFirstLine(input.command, 80, 'Run shell command')
+                : undefined,
+    },
+    Task: {
+        description: input =>
+            typeof input.prompt === 'string' && input.prompt.trim() !== ''
+                ? summarizeFirstLine(input.prompt, 80, 'Run subtask', 3)
+                : undefined,
     },
 };
 
@@ -194,17 +309,184 @@ const maybeFixEnumCase = (value: unknown, prop: JsonSchemaLike): unknown => {
     return match !== undefined ? match : value;
 };
 
-const parseRawInput = (rawInput: unknown): { parsed: Record<string, unknown> | null; reparsed: boolean } => {
+const isProtoKey = (key: string): boolean => key === '__proto__' || key === 'constructor' || key === 'prototype';
+
+const stripMarkdownFence = (s: string): string => {
+    const m = /^```(?:json|jsonc|json5)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/i.exec(s);
+    return m ? m[1].trim() : s;
+};
+
+/**
+ * Trim excess trailing `}` (e.g. `{"command":"ls"}}`) or append up to 2 missing
+ * closing `}` when the object stopped cleanly outside a string literal.
+ */
+const normalizeObjectBraces = (s: string): string | null => {
+    if (!s.startsWith('{')) return null;
+    let inStr: '"' | "'" | null = null;
+    let escaped = false;
+    let depth = 0;
+    let firstBalancedEnd = -1;
+    for (let i = 0; i < s.length; i++) {
+        const c = s[i];
+        if (inStr) {
+            if (escaped) {
+                escaped = false;
+            } else if (c === '\\') {
+                escaped = true;
+            } else if (c === inStr) {
+                inStr = null;
+            }
+            continue;
+        }
+        if (c === '"' || c === "'") {
+            inStr = c;
+        } else if (c === '{') {
+            depth++;
+        } else if (c === '}') {
+            depth--;
+            if (depth === 0) {
+                firstBalancedEnd = i + 1;
+                break;
+            }
+            if (depth < 0) return null;
+        }
+    }
+    if (firstBalancedEnd > 0) {
+        const tail = s.slice(firstBalancedEnd).trim();
+        if (tail === '' || /^\}+$/u.test(tail)) {
+            return s.slice(0, firstBalancedEnd);
+        }
+        return null;
+    }
+    if (!inStr && depth > 0 && depth <= 2) {
+        const last = s[s.length - 1];
+        if (last === '"' || last === "'" || last === ']' || last === '}' || (last >= '0' && last <= '9') || last === 'e' || last === 'l') {
+            return s + '}'.repeat(depth);
+        }
+    }
+    return null;
+};
+
+const parseObjectStrictSafe = (s: string): Record<string, unknown> | null => {
+    let sawProto = false;
+    try {
+        const parsed = JSON.parse(s, (key, value) => {
+            if (isProtoKey(key)) {
+                sawProto = true;
+                return undefined;
+            }
+            return value;
+        });
+        if (!sawProto && typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+            return parsed as Record<string, unknown>;
+        }
+    } catch {
+        // ignore
+    }
+    return null;
+};
+
+const isHexByte = (c: string): boolean => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+
+/**
+ * Inside quoted string literals, preserve invalid backslash escapes (such as
+ * regex `\d`, `\s`, `\(` or Windows `C:\Users`) by doubling the backslash
+ * instead of letting `jsonrepair` silently strip it, and escape raw ASCII
+ * control characters (`\n`, `\r`, `\t`, etc.).
+ */
+export const sanitizeRelaxedStringLiterals = (s: string): string => {
+    let out = '';
+    let inStr: '"' | "'" | null = null;
+    let changed = false;
+    let lastFlush = 0;
+    for (let i = 0; i < s.length; i++) {
+        const c = s[i];
+        if (inStr) {
+            if (c === '\\') {
+                if (i + 1 < s.length) {
+                    const next = s[i + 1];
+                    if (next === inStr || next === '\\' || next === '/' || next === 'b' || next === 'f' || next === 'n' || next === 'r' || next === 't') {
+                        i++;
+                        continue;
+                    }
+                    if (
+                        next === 'u' &&
+                        i + 5 < s.length &&
+                        isHexByte(s[i + 2]) &&
+                        isHexByte(s[i + 3]) &&
+                        isHexByte(s[i + 4]) &&
+                        isHexByte(s[i + 5])
+                    ) {
+                        i += 5;
+                        continue;
+                    }
+                }
+                out += s.slice(lastFlush, i) + '\\\\';
+                lastFlush = i + 1;
+                changed = true;
+                continue;
+            }
+            if (c === inStr) {
+                inStr = null;
+                continue;
+            }
+            const code = c.charCodeAt(0);
+            if (code < 0x20) {
+                const rep =
+                    code === 0x0a ? '\\n' : code === 0x0d ? '\\r' : code === 0x09 ? '\\t' : `\\u00${code.toString(16).padStart(2, '0')}`;
+                out += s.slice(lastFlush, i) + rep;
+                lastFlush = i + 1;
+                changed = true;
+            }
+            continue;
+        }
+        if (c === '"' || c === "'") {
+            inStr = c;
+        }
+    }
+    if (!changed) return s;
+    return out + s.slice(lastFlush);
+};
+
+const tryParseRelaxedObject = (raw: string): Record<string, unknown> | null => {
+    const unfenced = stripMarkdownFence(raw.trim());
+    const candidate = normalizeObjectBraces(unfenced);
+    if (!candidate) return null;
+    const strict = parseObjectStrictSafe(candidate);
+    if (strict) return strict;
+    const sanitized = sanitizeRelaxedStringLiterals(candidate);
+    if (sanitized !== candidate) {
+        const sanitizedStrict = parseObjectStrictSafe(sanitized);
+        if (sanitizedStrict) return sanitizedStrict;
+    }
+    try {
+        const repaired = jsonrepair(sanitized);
+        return parseObjectStrictSafe(repaired);
+    } catch {
+        return null;
+    }
+};
+
+const parseRawInput = (rawInput: unknown): { parsed: Record<string, unknown> | null; reparsed: boolean; note?: string } => {
     if (typeof rawInput === 'string') {
         const trimmed = rawInput.trim();
-        if (trimmed === '') return { parsed: {}, reparsed: true };
+        if (trimmed === '') return { parsed: {}, reparsed: true, note: 'recovered empty/invalid input as {}' };
         try {
             const parsed = JSON.parse(trimmed);
             if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
                 return { parsed: parsed as Record<string, unknown>, reparsed: false };
             }
+            if (typeof parsed === 'string') {
+                const unwrapped = tryParseRelaxedObject(parsed);
+                if (unwrapped) {
+                    return { parsed: unwrapped, reparsed: true, note: 'recovered double-encoded JSON tool input' };
+                }
+            }
         } catch {
-            // fall through to unparseable
+            const relaxed = tryParseRelaxedObject(trimmed);
+            if (relaxed) {
+                return { parsed: relaxed, reparsed: true, note: 'recovered malformed JSON tool input' };
+            }
         }
         return { parsed: null, reparsed: false };
     }
@@ -217,16 +499,17 @@ const parseRawInput = (rawInput: unknown): { parsed: Record<string, unknown> | n
 
 /**
  * Deterministically repair a tool input against its JSON Schema:
- * rename obviously-misnamed keys, coerce scalar types, fix enum casing,
- * and fill curated fallbacks for missing required fields.
+ * recover malformed/relaxed JSON, rename obviously-misnamed keys, strip null
+ * optional fields, coerce scalar types, fix enum casing, and fill curated
+ * fallbacks for missing required fields.
  */
 export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unknown, toolName?: string): HealResult {
     const notes: string[] = [];
-    const { parsed, reparsed } = parseRawInput(rawInput);
+    const { parsed, reparsed, note } = parseRawInput(rawInput);
     if (parsed === null) {
         return { input: {}, changed: false, notes };
     }
-    if (reparsed) notes.push('recovered empty/invalid input as {}');
+    if (reparsed && note) notes.push(note);
 
     const properties = schema?.properties && typeof schema.properties === 'object' ? schema.properties : undefined;
     if (!properties) {
@@ -267,10 +550,22 @@ export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unkn
         }
     }
 
-    // Pass 2: coerce values toward their declared types.
+    const required = Array.isArray(schema?.required) ? schema.required : [];
+    const requiredSet = new Set(required);
+
+    // Pass 2: strip null on optional non-nullable fields and coerce values toward declared types.
     for (const [key, value] of Object.entries(healed)) {
         const prop = properties[key];
         if (!prop) continue;
+        if (value === null && !requiredSet.has(key)) {
+            const types = collectCandidateTypes(prop);
+            if (types.size > 0 && !types.has('null')) {
+                delete healed[key];
+                changed = true;
+                notes.push(`stripped null optional '${key}'`);
+                continue;
+            }
+        }
         const coerced = coerceValue(value, prop);
         if (coerced !== value) {
             healed[key] = coerced;
@@ -279,16 +574,31 @@ export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unkn
         }
     }
 
-    // Pass 3: fill curated fallbacks for still-missing required fields.
+    // Pass 3: fill curated fallbacks for still-missing (or blank/null) required fields.
     const fallbacks = toolName ? REQUIRED_FALLBACKS[toolName] : undefined;
     if (fallbacks) {
-        const required = Array.isArray(schema?.required) ? schema.required : [];
         for (const field of required) {
-            if (healed[field] === undefined && fallbacks[field]) {
-                healed[field] = fallbacks[field](healed);
-                changed = true;
-                notes.push(`filled required '${field}' with fallback`);
+            const current = healed[field];
+            const missing = current === undefined || current === null || (typeof current === 'string' && current.trim() === '');
+            if (missing && fallbacks[field]) {
+                const fb = fallbacks[field](healed);
+                if (fb !== undefined) {
+                    healed[field] = fb;
+                    changed = true;
+                    notes.push(`filled required '${field}' with fallback`);
+                }
             }
+        }
+    }
+
+    // Task.description enforces maxLength: 80; trim verbose descriptions rather than failing the call.
+    if (toolName === 'Task' && typeof healed.description === 'string') {
+        const collapsed = healed.description.trim().replace(/\s+/g, ' ');
+        const chars = Array.from(collapsed);
+        if (chars.length > 80) {
+            healed.description = `${chars.slice(0, 77).join('')}...`;
+            changed = true;
+            notes.push("truncated 'description' to 80 chars");
         }
     }
 

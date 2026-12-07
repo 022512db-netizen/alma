@@ -86,3 +86,117 @@ describe('saved capabilities without a vision key', () => {
         expect((await caps.getModelCapabilitiesWithOverrides('qwen3.5-plus', 'openai', opts)).vision).toBe(false);
     });
 });
+
+describe('functionCalling from the model name (offline fallback)', () => {
+    it.each([
+        'deepseek-chat',
+        'deepseek-reasoner',
+        'deepseek-flash',
+        'deepseek-v3',
+        'deepseek-v3.2',
+        'deepseek-ai/DeepSeek-V3.2',
+        'deepseek-v4-pro',
+        'deepseek-v4-flash',
+        'deepseek-v4.1-flash',
+        'deepseek-3.2',
+        'volcengine-2/deepseek-v4-1-flash-260910',
+        'deepseek-r1-0528',
+        'qwen-plus',
+        'qwen-plus-latest',
+        'qwen-max',
+        'qwen-turbo',
+        'qwen-flash',
+        'qwen-coder-plus',
+        'qwen-long',
+        'qwen2.5-72b-instruct',
+        'qwen-2.5-72b-instruct',
+        'qwen2.5-coder:32b',
+        'qwen2.5-vl-72b',
+        'qwen3:32b',
+        'qwen3-235b-a22b',
+        'qwen3-coder-plus',
+        'kiro/qwen3-coder-next',
+        'qwen3.5-plus',
+        'qwen3.8-flash',
+        'aihubmix/qwen-3.8-27b',
+        'qwen4-plus',
+        'qwq-32b',
+        'glm-4.6',
+        'glm-5',
+        'kimi-k2',
+        'kimi-k2.5',
+        'minimax-m2',
+        'gpt-4o',
+        'claude-sonnet-4-5',
+        'gemini-2.5-pro',
+    ])('%s infers native functionCalling: true', async id => {
+        const c = await caps.getModelCapabilitiesForApi(id, 'custom');
+        expect(c.functionCalling).toBe(true);
+        expect(c.functionCallingViaXml).toBeUndefined();
+    });
+
+    it.each([
+        'deepseek-r1',
+        'deepseek-r1-distill-qwen-32b',
+        'qwen3-tts',
+        'qwen3-asr',
+        'qwen-audio-turbo',
+        'qwen3-embedding-8b',
+        'qwen3-reranker-8b',
+        'qwen-mt-plus',
+        'qwen-vl-ocr',
+        'qwen2.5-math-72b',
+        'qwen2.5-72b-base',
+        'qwen3-guard-8b',
+        'qwen-image',
+        'gpt-4o-audio-preview',
+        'gpt-4o-mini-tts',
+        'gpt-4o-realtime-preview',
+        'glm-4-voice',
+        'doubao-seedream-3-0',
+        'my-relay-model',
+        'mock-ct-hermes',
+    ])('%s stays unknown (falls back to XML)', async id => {
+        expect((await caps.getModelCapabilities(id, 'custom')).functionCalling).toBeUndefined();
+    });
+
+    it('keeps hardcoded functionCalling: false on chatgpt-4o-latest and image models', async () => {
+        expect((await caps.getModelCapabilities('chatgpt-4o-latest', 'openai')).functionCalling).toBe(false);
+        expect((await caps.getModelCapabilities('gemini-2.5-flash-image', 'google')).functionCalling).toBe(false);
+        expect((await caps.getModelCapabilities('gpt-image-1', 'openai')).functionCalling).toBe(false);
+    });
+
+    it('backfills stale saved XML-only caps and clears functionCallingViaXml without overriding explicit false', async () => {
+        const stale = { streaming: true, functionCallingViaXml: true };
+        const asyncRes = await caps.getModelCapabilitiesWithOverrides('deepseek-v4.1-flash', 'custom', {
+            autoCapabilities: stale,
+            forApiResponse: true,
+        });
+        expect(asyncRes.functionCalling).toBe(true);
+        expect(asyncRes.functionCallingViaXml).toBeUndefined();
+
+        const syncRes = caps.getModelCapabilitiesWithOverridesSync('qwen3-coder-plus', 'custom', {
+            autoCapabilities: stale,
+            forApiResponse: true,
+        });
+        expect(syncRes.functionCalling).toBe(true);
+        expect(syncRes.functionCallingViaXml).toBeUndefined();
+
+        // Authoritative saved false stays false.
+        const savedFalse = await caps.getModelCapabilitiesWithOverrides('qwen3-coder-plus', 'custom', {
+            autoCapabilities: { streaming: true, functionCalling: false, functionCallingViaXml: true },
+            forApiResponse: true,
+        });
+        expect(savedFalse.functionCalling).toBe(false);
+        expect(savedFalse.functionCallingViaXml).toBe(true);
+
+        // User override disabling function calling always wins.
+        const userFalse = await caps.getModelCapabilitiesWithOverrides('qwen3-coder-plus', 'custom', {
+            autoCapabilities: stale,
+            userCapabilities: { functionCalling: false },
+            forApiResponse: true,
+        });
+        expect(userFalse.functionCalling).toBe(false);
+        expect(userFalse.functionCallingViaXml).toBe(true);
+    });
+});

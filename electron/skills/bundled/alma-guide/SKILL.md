@@ -72,6 +72,33 @@ Order of trust when answering:
 - **Quick Chat**: Cmd/Ctrl+Shift+Space from anywhere, a small floating chat.
 - **Search threads**: Cmd/Ctrl+F.
 
+### Multi-session orchestration and session-to-session communication
+
+Alma supports persistent, long-lived sessions talking to each other (not only
+one-shot in-thread subagents via `Task`):
+
+- **Lead mode** (`/lead`, `alma lead`, bundled `lead` skill) — turns any Alma
+  chat or Herdr chat into a coordinator that orchestrates persistent child
+  threads (`alma`, `claude`, `codex`, `pi`, `agy`, including on other paired
+  computers with `--computer`). Right-click the New Chat button › **New lead**,
+  or toggle **Lead mode** in a chat's menu. The lead can dynamically `spawn`,
+  `attach` existing threads, `send` follow-ups, `read` full transcripts, `wait`,
+  and `archive` finished threads; each child keeps its own long-term context,
+  appears indented under the lead in the sidebar, and automatically reports back
+  when it stops (`<lead-report>`). Use **Hand off…** (or `alma lead handoff`) to
+  continue a conversation in another agent or on another computer with a summary
+  and link to the full transcript.
+- **Direct thread messaging** (`alma thread`, bundled `thread-management`
+  skill) — any Alma thread can talk to other Alma threads via `alma thread spawn`,
+  `alma thread send <id> "…"`, `alma thread wait <id>...`, `alma thread messages
+  <id>`, and `alma thread notify <id> "…"`.
+- **Swarm** (`/swarm`, `alma swarm`, bundled `swarm` skill) — for Herdr coding
+  agent chats: multiple workers collaborate on a shared message board with
+  channels, `@name` wake-ups, dynamic `add` / `kill` / `model` switching, and
+  stall monitoring, watched live in Alma's Swarm panel.
+- **Boards** (`alma board`, bundled `board` skill) — a kanban board (`To do`,
+  `In progress`, `Review`, `Done`) where each card runs in its own Herdr chat.
+
 ### Settings (Cmd/Ctrl+,)
 
 Sections, top to bottom, with what each holds:
@@ -83,7 +110,10 @@ Sections, top to bottom, with what each holds:
   Model, Translate into, Windows Shell (Windows only), Logs, Privacy.
 - **Providers** — add API keys / base URLs for OpenAI, Anthropic, Google,
   DeepSeek, OpenRouter, Azure, any OpenAI-compatible API, or sign in with a
-  subscription; choose which models are enabled.
+  subscription; choose which models are enabled. Open a model's options to
+  override **Function Calling** (native tool calling vs. XML middleware),
+  Vision, Reasoning levels, Context Window, pricing, custom headers, or extra
+  request body fields.
 - **Agents** — the specialist roster subagents hand work to, and which
   backend `coder` subagents use (Coding Agent).
 - **Channels** — connect Alma to Telegram, Discord, Feishu, WeChat, email and

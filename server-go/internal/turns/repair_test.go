@@ -124,3 +124,45 @@ func TestRepairToolCall(t *testing.T) {
 		t.Fatalf("unrepairable = %+v, %v", got, err)
 	}
 }
+
+func TestHealToolInputDeepSeekQwenCases(t *testing.T) {
+	const (
+		editSchema = `{"type":"object","properties":{"file_path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["file_path","old_string"]}`
+		bashSchema = `{"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string"},"timeout":{"type":"integer"},"run_in_background":{"type":"boolean"}},"required":["command","description"]}`
+		taskSchema = `{"type":"object","properties":{"description":{"type":"string","minLength":3,"maxLength":80},"prompt":{"type":"string"}},"required":["description","prompt"]}`
+	)
+	cases := []struct {
+		name, schema, tool, raw, want string
+		changed                       bool
+	}{
+		{"edit relaxed+aliases", editSchema, "Edit", "{path: '/tmp/a.ts', old_str: 'foo', new_str: 'bar', all: 'true',}", `{"file_path":"/tmp/a.ts","old_string":"foo","new_string":"bar","replace_all":true}`, true},
+		{"bash extra brace+desc fallback", bashSchema, "Bash", `{"cmd":"git status"}}`, `{"command":"git status","description":"git status"}`, true},
+		{"bash blank desc+null timeout", bashSchema, "Bash", `{"command":"npm test","description":"  ","timeout":null}`, `{"command":"npm test","description":"npm test"}`, true},
+		{"bash empty no fake desc", bashSchema, "Bash", `{}`, `{}`, false},
+		{"missing closing brace", readSchema, "Read", `{"file_path":"/tmp/a.ts","offset":2`, `{"file_path":"/tmp/a.ts","offset":2}`, true},
+		{"markdown fence", readSchema, "Read", "```json\n{\"file_path\":\"/tmp/a.ts\"}\n```", `{"file_path":"/tmp/a.ts"}`, true},
+		{"double encoded json", readSchema, "Read", `"{\"file_path\":\"/tmp/a.ts\",\"limit\":null}"`, `{"file_path":"/tmp/a.ts"}`, true},
+		{"literal newline in string", editSchema, "Edit", "{\"file_path\":\"/tmp/a.ts\",\"old_string\":\"a\nb\",\"new_string\":\"a\nc\"}", `{"file_path":"/tmp/a.ts","old_string":"a\nb","new_string":"a\nc"}`, true},
+		{"proto key rejected", readSchema, "Read", "{file_path: '/tmp/a.ts', '__proto__': {x: 1}}", `{}`, false},
+		{"task missing desc", taskSchema, "Task", `{"prompt":"Investigate flaky test\nline 2"}`, `{"prompt":"Investigate flaky test\nline 2","description":"Investigate flaky test"}`, true},
+		{"task long desc clamped", taskSchema, "Task", `{"description":"` + strings.Repeat("x", 95) + `","prompt":"do work"}`, `{"description":"` + strings.Repeat("x", 77) + `...","prompt":"do work"}`, true},
+		{"regex backslash preserved", `{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}`, "Grep", `{"pattern":"\d+\s+"}`, `{"pattern":"\\d+\\s+"}`, true},
+		{"regex parens preserved", `{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}`, "Grep", `{"pattern":"foo\(bar\)"}`, `{"pattern":"foo\\(bar\\)"}`, true},
+		{"windows path preserved", readSchema, "Read", `{"file_path":"C:\Users\alice\app.ts"}`, `{"file_path":"C:\\Users\\alice\\app.ts"}`, true},
+		{"task id not mapped to agent_id", `{"type":"object","properties":{"description":{"type":"string"},"prompt":{"type":"string"},"agent_id":{"type":"string"}},"required":["description","prompt"]}`, "Task", `{"description":"run","prompt":"go","id":"123"}`, `{"description":"run","prompt":"go","id":"123"}`, false},
+	}
+	for _, c := range cases {
+		got, changed, _ := healed(t, c.schema, c.tool, c.raw)
+		if changed != c.changed || !sameObject(t, got, c.want) {
+			t.Errorf("%s: got %s changed=%v, want %s changed=%v", c.name, got, changed, c.want, c.changed)
+		}
+	}
+	for req, want := range map[string]string{
+		"str_replace": "Edit", "view_file": "Read", "execute_command": "Bash", "use_skill": "Skill",
+	} {
+		got, err := resolveToolName(req, []string{"Read", "Edit", "Bash", "Skill"})
+		if err != nil || got != want {
+			t.Errorf("resolveToolName(%q) = %q, %v; want %q", req, got, err, want)
+		}
+	}
+}

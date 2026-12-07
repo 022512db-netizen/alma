@@ -5,7 +5,7 @@
  * type 继续 again and again (Discord: signalhill, DeepSeek V4.1 Flash).
  * Go's runner has the same rule (server-go/internal/turns/runner.go).
  */
-export const MAX_ANNOUNCED_CONTINUES = 2;
+export const MAX_ANNOUNCED_CONTINUES = 4;
 
 export const ANNOUNCED_NUDGE =
     'Your message ended by announcing your next step, but you made no tool call, so that step never ran. Carry it out now with your tools; if there is nothing left to do, say so in one sentence.';

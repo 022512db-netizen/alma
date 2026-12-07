@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/hermes"
 )
 
 // Port of electron/tools/toolCallRepair.ts: streamTurn's repairToolCall.
@@ -30,47 +31,135 @@ func normalizeKey(key string) string {
 }
 
 var keyAliases = map[string][]string{
-	"path":            {"file_path"},
-	"file":            {"file_path"},
-	"filename":        {"file_path"},
-	"targetfile":      {"file_path"},
-	"globpattern":     {"pattern"},
-	"searchpattern":   {"pattern"},
-	"regex":           {"pattern"},
-	"regexp":          {"pattern"},
-	"query":           {"pattern"},
-	"targetdirectory": {"path"},
-	"directory":       {"path"},
-	"dir":             {"path"},
-	"folder":          {"path"},
-	"uri":             {"url"},
-	"link":            {"url"},
-	"maxresults":      {"head_limit", "limit"},
-	"maxcount":        {"head_limit", "limit"},
-	"cmd":             {"command"},
-	"contents":        {"content"},
-	"body":            {"content"},
-	"text":            {"content"},
+	"path":              {"file_path"},
+	"file":              {"file_path"},
+	"filename":          {"file_path"},
+	"targetfile":        {"file_path"},
+	"targetpath":        {"file_path"},
+	"absolutepath":      {"file_path"},
+	"startline":         {"offset"},
+	"fromline":          {"offset"},
+	"numlines":          {"limit"},
+	"maxlines":          {"limit"},
+	"linecount":         {"limit"},
+	"globpattern":       {"pattern"},
+	"searchpattern":     {"pattern"},
+	"glob":              {"pattern"},
+	"regex":             {"pattern"},
+	"regexp":            {"pattern"},
+	"keyword":           {"pattern", "query"},
+	"query":             {"pattern"},
+	"targetdirectory":   {"path"},
+	"directory":         {"path"},
+	"dir":               {"path"},
+	"folder":            {"path"},
+	"caseinsensitive":   {"i"},
+	"ignorecase":        {"i"},
+	"linenumbers":       {"n"},
+	"showlinenumbers":   {"n"},
+	"aftercontext":      {"a"},
+	"beforecontext":     {"b"},
+	"context":           {"c"},
+	"contextlines":      {"c"},
+	"include":           {"glob"},
+	"filepattern":       {"glob"},
+	"globfilter":        {"glob"},
+	"uri":               {"url"},
+	"link":              {"url"},
+	"maxresults":        {"head_limit", "limit"},
+	"maxcount":          {"head_limit", "limit"},
+	"cmd":               {"command"},
+	"shellcommand":      {"command"},
+	"bashcommand":       {"command"},
+	"script":            {"command"},
+	"desc":              {"description"},
+	"summary":           {"description"},
+	"background":        {"run_in_background"},
+	"async":             {"run_in_background"},
+	"shellid":           {"shell_id", "bash_id"},
+	"bashid":            {"bash_id", "shell_id"},
+	"id":                {"bash_id", "shell_id", "task_id"},
+	"skillname":         {"skill"},
+	"name":              {"skill"},
+	"contents":          {"content"},
+	"body":              {"content"},
+	"text":              {"content"},
+	"data":              {"content"},
+	"oldstr":            {"old_string"},
+	"oldtext":           {"old_string"},
+	"original":          {"old_string"},
+	"originalstring":    {"old_string"},
+	"targetstring":      {"old_string"},
+	"searchtext":        {"old_string"},
+	"find":              {"old_string"},
+	"before":            {"old_string"},
+	"search":            {"old_string", "pattern", "query"},
+	"newstr":            {"new_string"},
+	"newtext":           {"new_string"},
+	"replacement":       {"new_string"},
+	"replacementstring": {"new_string"},
+	"replacetext":       {"new_string"},
+	"replace":           {"new_string"},
+	"updated":           {"new_string"},
+	"after":             {"new_string"},
+	"all":               {"replace_all"},
+	"global":            {"replace_all"},
 }
 
 var toolNameAliases = map[string][]string{
-	"readfile":   {"Read"},
-	"openfile":   {"Read"},
-	"cat":        {"Read"},
-	"writefile":  {"Write"},
-	"createfile": {"Write"},
-	"editfile":   {"Edit"},
-	"grepsearch": {"Grep"},
-	"ripgrep":    {"Grep"},
-	"rg":         {"Grep"},
-	"findfiles":  {"Glob"},
-	"globsearch": {"Glob"},
-	"fileglob":   {"Glob"},
-	"fetch":      {"WebFetch"},
-	"fetchurl":   {"WebFetch"},
-	"shell":      {"Bash"},
-	"terminal":   {"Bash"},
-	"runcommand": {"Bash"},
+	"readfile":           {"Read"},
+	"readfilecontent":    {"Read"},
+	"openfile":           {"Read"},
+	"viewfile":           {"Read"},
+	"getfile":            {"Read"},
+	"showfile":           {"Read"},
+	"cat":                {"Read"},
+	"writefile":          {"Write"},
+	"writetofile":        {"Write"},
+	"createfile":         {"Write"},
+	"savefile":           {"Write"},
+	"createorupdatefile": {"Write"},
+	"editfile":           {"Edit"},
+	"strreplace":         {"Edit"},
+	"strreplaceeditor":   {"Edit"},
+	"searchreplace":      {"Edit"},
+	"replaceinfile":      {"Edit"},
+	"patchfile":          {"Edit"},
+	"modifyfile":         {"Edit"},
+	"updatefile":         {"Edit"},
+	"grepsearch":         {"Grep"},
+	"ripgrep":            {"Grep"},
+	"rg":                 {"Grep"},
+	"searchcontent":      {"Grep"},
+	"searchtext":         {"Grep"},
+	"findinfiles":        {"Grep"},
+	"textsearch":         {"Grep"},
+	"findfiles":          {"Glob"},
+	"listfiles":          {"Glob"},
+	"searchfiles":        {"Glob"},
+	"globfiles":          {"Glob"},
+	"globsearch":         {"Glob"},
+	"fileglob":           {"Glob"},
+	"fetch":              {"WebFetch"},
+	"fetchurl":           {"WebFetch"},
+	"searchweb":          {"WebSearch"},
+	"googlesearch":       {"WebSearch"},
+	"internetsearch":     {"WebSearch"},
+	"shell":              {"Bash"},
+	"terminal":           {"Bash"},
+	"runcommand":         {"Bash"},
+	"bashcommand":        {"Bash"},
+	"exec":               {"Bash"},
+	"execute":            {"Bash"},
+	"executecommand":     {"Bash"},
+	"runbash":            {"Bash"},
+	"runshell":           {"Bash"},
+	"runterminalcommand": {"Bash"},
+	"runcmd":             {"Bash"},
+	"useskill":           {"Skill"},
+	"invokeskill":        {"Skill"},
+	"loadskill":          {"Skill"},
+	"runskill":           {"Skill"},
 }
 
 // errAliasLookup: KEY_ALIASES / TOOL_NAME_ALIASES are plain JS objects, so
@@ -94,13 +183,58 @@ var jsProtoKeys = map[string]bool{
 
 func jsIn(o *jsjson.Object, key string) bool { return o.Has(key) || jsProtoKeys[key] }
 
-var requiredFallbacks = map[string]map[string]func(input *jsjson.Object) any{
+func collapseSpaces(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func summarizeFirstLine(raw any, maxRunes int, fallback string, minRunes int) string {
+	s, ok := raw.(string)
+	if !ok {
+		return fallback
+	}
+	first := ""
+	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		if c := collapseSpaces(line); c != "" {
+			first = c
+			break
+		}
+	}
+	if first == "" {
+		return fallback
+	}
+	rs := []rune(first)
+	if len(rs) < minRunes {
+		return fallback
+	}
+	if len(rs) <= maxRunes {
+		return first
+	}
+	return string(rs[:maxRunes-3]) + "..."
+}
+
+var requiredFallbacks = map[string]map[string]func(input *jsjson.Object) (any, bool){
 	"WebFetch": {
-		"prompt": func(input *jsjson.Object) any {
+		"prompt": func(input *jsjson.Object) (any, bool) {
 			if u, ok := mustGet(input, "url").(string); ok && u != "" {
-				return "Extract the main content of " + u + " as concise markdown."
+				return "Extract the main content of " + u + " as concise markdown.", true
 			}
-			return "Extract the main content of this page as concise markdown."
+			return "Extract the main content of this page as concise markdown.", true
+		},
+	},
+	"Bash": {
+		"description": func(input *jsjson.Object) (any, bool) {
+			if cmd, ok := mustGet(input, "command").(string); ok && jsTrim(cmd) != "" {
+				return summarizeFirstLine(cmd, 80, "Run shell command", 1), true
+			}
+			return nil, false
+		},
+	},
+	"Task": {
+		"description": func(input *jsjson.Object) (any, bool) {
+			if prompt, ok := mustGet(input, "prompt").(string); ok && jsTrim(prompt) != "" {
+				return summarizeFirstLine(prompt, 80, "Run subtask", 3), true
+			}
+			return nil, false
 		},
 	},
 }
@@ -261,29 +395,230 @@ func maybeFixEnumCase(value any, prop *jsjson.Object) (any, bool) {
 	return value, false
 }
 
-// parseRawInput: (nil, false) = unparseable.
-func parseRawInput(raw string) (*jsjson.Object, bool) {
+var repairFenceRE = regexp.MustCompile(`(?is)^` + "```" + `(?:json|jsonc|json5)?[ \t]*\r?\n(.*?)\r?\n?` + "```" + `$`)
+
+func stripMarkdownFence(s string) string {
+	if m := repairFenceRE.FindStringSubmatch(s); m != nil {
+		return jsTrim(m[1])
+	}
+	return s
+}
+
+func hasProtoKeyDeep(v any) bool {
+	switch x := v.(type) {
+	case *jsjson.Object:
+		for _, k := range x.Keys() {
+			if k == "__proto__" || k == "constructor" || k == "prototype" {
+				return true
+			}
+			if val, ok := x.Get(k); ok && hasProtoKeyDeep(val) {
+				return true
+			}
+		}
+	case map[string]any:
+		for k, val := range x {
+			if k == "__proto__" || k == "constructor" || k == "prototype" || hasProtoKeyDeep(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if hasProtoKeyDeep(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// normalizeObjectBraces trims excess trailing `}` (e.g. `{"command":"ls"}}`)
+// or appends up to 2 missing closing `}` when the object stopped cleanly
+// outside a string literal.
+func normalizeObjectBraces(s string) (string, bool) {
+	if !strings.HasPrefix(s, "{") {
+		return "", false
+	}
+	var inStr byte
+	escaped := false
+	depth := 0
+	firstBalancedEnd := -1
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr != 0 {
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == inStr {
+				inStr = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			inStr = c
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				firstBalancedEnd = i + 1
+			} else if depth < 0 {
+				return "", false
+			}
+		}
+		if firstBalancedEnd > 0 {
+			break
+		}
+	}
+	if firstBalancedEnd > 0 {
+		tail := jsTrim(s[firstBalancedEnd:])
+		for i := 0; i < len(tail); i++ {
+			if tail[i] != '}' {
+				return "", false
+			}
+		}
+		return s[:firstBalancedEnd], true
+	}
+	if inStr == 0 && depth > 0 && depth <= 2 {
+		last := s[len(s)-1]
+		if last == '"' || last == '\'' || last == ']' || last == '}' || (last >= '0' && last <= '9') || last == 'e' || last == 'l' {
+			return s + strings.Repeat("}", depth), true
+		}
+	}
+	return "", false
+}
+
+func isRepairHex(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+// escapeControlCharsInStrings escapes raw ASCII control characters (\n, \r, \t,
+// etc.) AND doubles invalid backslash escapes (such as regex \d, \s, \( or
+// Windows C:\Users) inside quoted string literals so JSON / relaxed JSON
+// parsers accept them without dropping literal backslashes.
+func escapeControlCharsInStrings(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	var inStr byte
+	changed := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr != 0 {
+			if c == '\\' {
+				if i+1 < len(s) {
+					next := s[i+1]
+					if next == inStr || next == '\\' || next == '/' || next == 'b' || next == 'f' || next == 'n' || next == 'r' || next == 't' {
+						b.WriteByte('\\')
+						b.WriteByte(next)
+						i++
+						continue
+					}
+					if next == 'u' && i+5 < len(s) && isRepairHex(s[i+2]) && isRepairHex(s[i+3]) && isRepairHex(s[i+4]) && isRepairHex(s[i+5]) {
+						b.WriteString(s[i : i+6])
+						i += 5
+						continue
+					}
+				}
+				b.WriteString(`\\`)
+				changed = true
+				continue
+			}
+			if c == inStr {
+				b.WriteByte(c)
+				inStr = 0
+				continue
+			}
+			if c < 0x20 {
+				changed = true
+				switch c {
+				case '\n':
+					b.WriteString(`\n`)
+				case '\r':
+					b.WriteString(`\r`)
+				case '\t':
+					b.WriteString(`\t`)
+				default:
+					b.WriteString(`\u00`)
+					const hex = "0123456789abcdef"
+					b.WriteByte(hex[c>>4])
+					b.WriteByte(hex[c&0x0f])
+				}
+				continue
+			}
+			b.WriteByte(c)
+			continue
+		}
+		if c == '"' || c == '\'' {
+			inStr = c
+		}
+		b.WriteByte(c)
+	}
+	if !changed {
+		return s
+	}
+	return b.String()
+}
+
+func tryParseRelaxedObject(raw string) *jsjson.Object {
+	unfenced := stripMarkdownFence(jsTrim(raw))
+	candidate, ok := normalizeObjectBraces(unfenced)
+	if !ok {
+		return nil
+	}
+	if v, err := jsjson.DecodeString(candidate); err == nil {
+		if o, ok := v.(*jsjson.Object); ok && !hasProtoKeyDeep(o) {
+			return o
+		}
+	}
+	escaped := escapeControlCharsInStrings(candidate)
+	if escaped != candidate {
+		if v, err := jsjson.DecodeString(escaped); err == nil {
+			if o, ok := v.(*jsjson.Object); ok && !hasProtoKeyDeep(o) {
+				return o
+			}
+		}
+	}
+	if v, sawProto, err := hermes.ParseRelaxedJSON(escaped); err == nil && !sawProto {
+		if o, ok := v.(*jsjson.Object); ok {
+			return o
+		}
+	}
+	return nil
+}
+
+// parseRawInput: (nil, false, "") = unparseable.
+func parseRawInput(raw string) (*jsjson.Object, bool, string) {
 	trimmed := jsTrim(raw)
 	if trimmed == "" {
-		return jsjson.NewObject(), true
+		return jsjson.NewObject(), true, "recovered empty/invalid input as {}"
 	}
 	if v, err := jsjson.DecodeString(trimmed); err == nil {
 		if o, ok := v.(*jsjson.Object); ok {
-			return o, false
+			return o, false, ""
 		}
+		if s, ok := v.(string); ok {
+			if unwrapped := tryParseRelaxedObject(s); unwrapped != nil {
+				return unwrapped, true, "recovered double-encoded JSON tool input"
+			}
+		}
+		return nil, false, ""
 	}
-	return nil, false
+	if relaxed := tryParseRelaxedObject(trimmed); relaxed != nil {
+		return relaxed, true, "recovered malformed JSON tool input"
+	}
+	return nil, false, ""
 }
 
 // healToolInput is healToolInput (the raw input is the call's JSON text).
 func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object, bool, []string, error) {
 	var notes []string
-	parsed, reparsed := parseRawInput(rawInput)
+	parsed, reparsed, note := parseRawInput(rawInput)
 	if parsed == nil {
 		return jsjson.NewObject(), false, notes, nil
 	}
-	if reparsed {
-		notes = append(notes, "recovered empty/invalid input as {}")
+	if reparsed && note != "" {
+		notes = append(notes, note)
 	}
 	so, _ := schema.(*jsjson.Object)
 	var properties *jsjson.Object
@@ -329,13 +664,30 @@ func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object
 		}
 	}
 
-	// Pass 2: coerce values toward their declared types.
+	required, _ := mustGet(so, "required").([]any)
+	requiredSet := make(map[string]bool, len(required))
+	for _, f := range required {
+		if field, ok := f.(string); ok {
+			requiredSet[field] = true
+		}
+	}
+
+	// Pass 2: strip null on optional non-nullable fields and coerce values toward declared types.
 	for _, key := range healed.Keys() {
 		prop, ok := properties.Get(key)
 		if !ok {
 			continue
 		}
 		value := mustGet(healed, key)
+		if value == nil && !requiredSet[key] {
+			types := collectCandidateTypes(prop)
+			if len(types) > 0 && !types["null"] {
+				healed.Delete(key)
+				changed = true
+				notes = append(notes, "stripped null optional '"+key+"'")
+				continue
+			}
+		}
 		if coerced, did := coerceValue(value, prop); did {
 			healed.Set(key, coerced)
 			changed = true
@@ -347,18 +699,40 @@ func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object
 		}
 	}
 
-	// Pass 3: curated fallbacks for still-missing required fields.
+	// Pass 3: curated fallbacks for still-missing (or blank/null) required fields.
 	if fallbacks := requiredFallbacks[toolName]; fallbacks != nil {
-		required, _ := mustGet(so, "required").([]any)
 		for _, f := range required {
 			field, ok := f.(string)
 			if !ok {
 				continue
 			}
-			if fb := fallbacks[field]; fb != nil && !healed.Has(field) {
-				healed.Set(field, fb(healed))
+			fb := fallbacks[field]
+			if fb == nil {
+				continue
+			}
+			cur, has := healed.Get(field)
+			blankStr := false
+			if s, ok := cur.(string); ok && jsTrim(s) == "" {
+				blankStr = true
+			}
+			if !has || cur == nil || blankStr {
+				if val, ok := fb(healed); ok {
+					healed.Set(field, val)
+					changed = true
+					notes = append(notes, "filled required '"+field+"' with fallback")
+				}
+			}
+		}
+	}
+
+	// Task.description enforces maxLength: 80; trim verbose descriptions rather than failing the call.
+	if toolName == "Task" {
+		if desc, ok := mustGet(healed, "description").(string); ok {
+			rs := []rune(collapseSpaces(desc))
+			if len(rs) > 80 {
+				healed.Set("description", string(rs[:77])+"...")
 				changed = true
-				notes = append(notes, "filled required '"+field+"' with fallback")
+				notes = append(notes, "truncated 'description' to 80 chars")
 			}
 		}
 	}

@@ -220,4 +220,124 @@ describe('repairToolCall', () => {
 
         expect(received).toEqual([{ file_path: '/tmp/a.ts', limit: 20 }]);
     });
+
+    it('heals DeepSeek/Qwen relaxed JSON, Edit aliases, null optionals, and Bash/Task description fallbacks', () => {
+        const editSchema = {
+            type: 'object',
+            properties: {
+                file_path: { type: 'string' },
+                old_string: { type: 'string' },
+                new_string: { type: 'string' },
+                replace_all: { type: 'boolean' },
+            },
+            required: ['file_path', 'old_string'],
+        };
+        const bashSchema = {
+            type: 'object',
+            properties: {
+                command: { type: 'string' },
+                description: { type: 'string' },
+                timeout: { type: 'integer' },
+                run_in_background: { type: 'boolean' },
+            },
+            required: ['command', 'description'],
+        };
+        const taskSchema = {
+            type: 'object',
+            properties: {
+                description: { type: 'string', minLength: 3, maxLength: 80 },
+                prompt: { type: 'string' },
+            },
+            required: ['description', 'prompt'],
+        };
+
+        // Edit aliases + trailing comma + single quotes + unquoted keys
+        const edit = healToolInput(editSchema, "{path: '/tmp/a.ts', old_str: 'foo', new_str: 'bar', all: 'true',}", 'Edit');
+        expect(edit.changed).toBe(true);
+        expect(edit.input).toEqual({ file_path: '/tmp/a.ts', old_string: 'foo', new_string: 'bar', replace_all: true });
+
+        // Extra trailing brace + missing Bash description
+        const bash1 = healToolInput(bashSchema, '{"cmd": "git status && git diff --stat"}}', 'Bash');
+        expect(bash1.changed).toBe(true);
+        expect(bash1.input).toEqual({ command: 'git status && git diff --stat', description: 'git status && git diff --stat' });
+
+        // Blank Bash description + null optional timeout
+        const bash2 = healToolInput(bashSchema, '{"command": "npm test", "description": "  ", "timeout": null}', 'Bash');
+        expect(bash2.changed).toBe(true);
+        expect(bash2.input).toEqual({ command: 'npm test', description: 'npm test' });
+        expect('timeout' in bash2.input).toBe(false);
+
+        // Missing single closing brace + fenced JSON + double-encoded JSON
+        const missingBrace = healToolInput(schemaOf(readTool), '{"file_path": "/tmp/a.ts", "offset": 2', 'Read');
+        expect(missingBrace.changed).toBe(true);
+        expect(missingBrace.input).toEqual({ file_path: '/tmp/a.ts', offset: 2 });
+
+        const fenced = healToolInput(schemaOf(readTool), '```json\n{"file_path": "/tmp/a.ts"}\n```', 'Read');
+        expect(fenced.changed).toBe(true);
+        expect(fenced.input).toEqual({ file_path: '/tmp/a.ts' });
+
+        const doubleEncoded = healToolInput(schemaOf(readTool), JSON.stringify('{"file_path":"/tmp/a.ts","limit":null}'), 'Read');
+        expect(doubleEncoded.changed).toBe(true);
+        expect(doubleEncoded.input).toEqual({ file_path: '/tmp/a.ts' });
+
+        // Literal newline inside quoted string
+        const multiline = healToolInput(editSchema, '{"file_path":"/tmp/a.ts","old_string":"line1\nline2","new_string":"line1\nline3"}', 'Edit');
+        expect(multiline.changed).toBe(true);
+        expect(multiline.input).toEqual({ file_path: '/tmp/a.ts', old_string: 'line1\nline2', new_string: 'line1\nline3' });
+
+        // Prototype-sensitive keys rejected during relaxed parse
+        const proto = healToolInput(schemaOf(readTool), "{file_path: '/tmp/a.ts', '__proto__': {x: 1}}", 'Read');
+        expect(proto.changed).toBe(false);
+
+        // Task missing description & overly long description clamped to 80 runes
+        const taskMissing = healToolInput(taskSchema, { prompt: 'Investigate flaky auth test\nCheck race in token cache.' }, 'Task');
+        expect(taskMissing.changed).toBe(true);
+        expect(taskMissing.input.description).toBe('Investigate flaky auth test');
+
+        const longDesc = 'x'.repeat(95);
+        const taskLong = healToolInput(taskSchema, { description: longDesc, prompt: 'do work' }, 'Task');
+        expect(taskLong.changed).toBe(true);
+        expect((taskLong.input.description as string).length).toBe(80);
+
+        // Empty Bash call without command stays untouched (does not fabricate description)
+        const bashEmpty = healToolInput(bashSchema, {}, 'Bash');
+        expect(bashEmpty.changed).toBe(false);
+
+        // Invalid JSON backslash escapes inside regexes & Windows paths are preserved literally
+        const grepSchema = {
+            type: 'object',
+            properties: { pattern: { type: 'string' } },
+            required: ['pattern'],
+        };
+        const regexRes = healToolInput(grepSchema, String.raw`{"pattern": "\d+\s+"}`, 'Grep');
+        expect(regexRes.changed).toBe(true);
+        expect(regexRes.input).toEqual({ pattern: String.raw`\d+\s+` });
+
+        const parensRes = healToolInput(grepSchema, String.raw`{"pattern": "foo\(bar\)"}`, 'Grep');
+        expect(parensRes.changed).toBe(true);
+        expect(parensRes.input).toEqual({ pattern: String.raw`foo\(bar\)` });
+
+        const winPath = healToolInput(schemaOf(readTool), String.raw`{"file_path": "C:\Users\alice\app.ts"}`, 'Read');
+        expect(winPath.changed).toBe(true);
+        expect(winPath.input).toEqual({ file_path: String.raw`C:\Users\alice\app.ts` });
+
+        // Accidental `id` on Task must NOT be renamed to `agent_id`
+        const taskWithAgentId = {
+            type: 'object',
+            properties: {
+                description: { type: 'string' },
+                prompt: { type: 'string' },
+                agent_id: { type: 'string' },
+            },
+            required: ['description', 'prompt'],
+        };
+        const taskId = healToolInput(taskWithAgentId, { description: 'run', prompt: 'go', id: '123' }, 'Task');
+        expect(taskId.input.agent_id).toBeUndefined();
+        expect(taskId.input.id).toBe('123');
+
+        // Tool name aliases
+        expect(resolveToolName('str_replace', ['Edit', 'Read'])).toBe('Edit');
+        expect(resolveToolName('view_file', ['Edit', 'Read'])).toBe('Read');
+        expect(resolveToolName('execute_command', ['Bash'])).toBe('Bash');
+    });
 });
