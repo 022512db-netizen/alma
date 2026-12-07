@@ -99,6 +99,8 @@ func TestRunStatusIdle(t *testing.T) {
 			`{"id":"t","title":"T","busy":true,"reasons":["generating","sending"],"activity":{"generating":true,"sending":1,"queuedSteers":0,"pendingResumes":0,"backgroundShells":0,"backgroundTasks":0,"goalRunning":false},"state":"running"}`},
 		{status(runActivity{generating: true, backgroundShells: 2, backgroundTasks: 1, goalRunning: true}, nil, nil, false, false, false),
 			`{"id":"t","title":"T","busy":true,"reasons":["generating","background-shell","background-task","goal"],"activity":{"generating":true,"sending":0,"queuedSteers":0,"pendingResumes":0,"backgroundShells":2,"backgroundTasks":1,"goalRunning":true},"state":"running"}`},
+		{status(runActivity{pendingResumes: 1, backgroundShells: 1}, nil, nil, false, false, false),
+			`{"id":"t","title":"T","busy":true,"reasons":["resume-pending","background-shell"],"activity":{"generating":false,"sending":0,"queuedSteers":0,"pendingResumes":1,"backgroundShells":1,"backgroundTasks":0,"goalRunning":false},"state":"running"}`},
 		{status(runActivity{backgroundShells: 2}, nil, nil, false, false, true),
 			`{"id":"t","title":"T","busy":false,"reasons":[],"activity":{"generating":false,"sending":0,"queuedSteers":0,"pendingResumes":0,"backgroundShells":2,"backgroundTasks":0,"goalRunning":false},"state":"idle"}`},
 		{status(quiet, &threads.TurnOutcome{Status: "error", At: 1, Error: "boom"}, okReply, false, false, false),

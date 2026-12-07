@@ -63,6 +63,7 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 		generating:       gen.Busy(threadID),
 		sending:          s.threadSends.get(threadID),
 		queuedSteers:     len(gen.Steers(threadID)),
+		pendingResumes:   s.bgResume.pendingResumes(threadID),
 		backgroundShells: turns.RunningBackgroundShells(threadID),
 		backgroundTasks:  tasks,
 		goalRunning:      thread.goalRunning,
@@ -82,12 +83,13 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 	return nil
 }
 
-// runActivity is ThreadActivity; pendingResumes is Node's and 0 while it
-// is idle; sending counts the thread-send turns Go started (threadsend.go).
+// runActivity is ThreadActivity; pendingResumes counts the completions Go
+// keeps while Node is idle (G28b, g28_bgresume.go); sending counts the
+// thread-send turns Go started (threadsend.go).
 type runActivity struct {
-	generating                                               bool
-	sending, queuedSteers, backgroundShells, backgroundTasks int
-	goalRunning                                              bool
+	generating                                                               bool
+	sending, queuedSteers, pendingResumes, backgroundShells, backgroundTasks int
+	goalRunning                                                              bool
 }
 
 // runStatusThread is what threadRunStatusOf reads of the thread row.
@@ -270,6 +272,9 @@ func threadRunStatus(id, title string, a runActivity, outcome *threads.TurnOutco
 	if a.queuedSteers > 0 {
 		reasons = append(reasons, "queued")
 	}
+	if a.pendingResumes > 0 {
+		reasons = append(reasons, "resume-pending")
+	}
 	if a.backgroundShells > 0 && !ignoreShells {
 		reasons = append(reasons, "background-shell")
 	}
@@ -309,7 +314,7 @@ func threadRunStatus(id, title string, a runActivity, outcome *threads.TurnOutco
 	act.Set("generating", a.generating)
 	act.Set("sending", a.sending)
 	act.Set("queuedSteers", a.queuedSteers)
-	act.Set("pendingResumes", 0)
+	act.Set("pendingResumes", a.pendingResumes)
 	act.Set("backgroundShells", a.backgroundShells)
 	act.Set("backgroundTasks", a.backgroundTasks)
 	act.Set("goalRunning", a.goalRunning)

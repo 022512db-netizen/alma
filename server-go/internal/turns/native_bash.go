@@ -849,14 +849,53 @@ func bashNotify(b BashBridge, req nodebridge.TurnBashRequest) {
 	if b == nil {
 		return
 	}
-	bashNotifyQ.once.Do(func() { go bashNotifyWorker() })
-	bashNotifyQ.Lock()
-	bashNotifyQ.pending++
-	bashNotifyQ.q = append(bashNotifyQ.q, func() {
+	bashNotifyQueue(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_, _ = b.TurnBash(ctx, req)
 	})
+}
+
+// NotifyBash is bashNotify for the server's resume (G28b): the op takes its
+// place in the queue behind the shells' own notices.
+func NotifyBash(b BashBridge, req nodebridge.TurnBashRequest) { bashNotify(b, req) }
+
+// HandShellsTo (G28b) tells Node, once it is up, of the running shells Go
+// counted alone while it was idle: a "shell-start" each, sent in the queue
+// only if the shell still runs by then (one that ended first had its
+// "shell-end" go ahead of it).
+func HandShellsTo(b BashBridge) {
+	if b == nil {
+		return
+	}
+	bashShells.Lock()
+	var all []*bashShell
+	for _, s := range bashShells.m {
+		if s.threadID != "" {
+			all = append(all, s)
+		}
+	}
+	bashShells.Unlock()
+	for _, s := range all {
+		bashNotifyQueue(func() {
+			s.mu.Lock()
+			running := !s.finished
+			s.mu.Unlock()
+			if !running {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			_, _ = b.TurnBash(ctx, nodebridge.TurnBashRequest{Op: "shell-start", ID: s.id, ThreadID: s.threadID})
+		})
+	}
+}
+
+func bashNotifyQueue(f func()) {
+	bashNotifyQ.once.Do(func() { go bashNotifyWorker() })
+	bashNotifyQ.Lock()
+	bashNotifyQ.pending++
+	bashNotifyQ.q = append(bashNotifyQ.q, f)
 	bashNotifyQ.Unlock()
 	select {
 	case bashNotifyQ.kick <- struct{}{}:
@@ -1189,9 +1228,10 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		}
 	}
 	bg, _ := in.Get("run_in_background")
-	if bg == true && t.nodeLess() && t.bashCtx == nil {
+	if bg == true && t.nodeLess() && t.bashCtx == nil && t.r.BgShells == nil {
 		// G28a: a background shell's completion resumes the thread from
-		// Node's shell bookkeeping; Node runs it (G28b moves that to Go).
+		// Node's shell bookkeeping; Node runs it unless Go keeps that
+		// (G28b, Runner.BgShells).
 		return nil, errNativeFallback
 	}
 	if err := t.bashGate(ctx, b, command, root, toolCallID); err != nil {

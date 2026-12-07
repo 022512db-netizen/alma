@@ -275,6 +275,9 @@ type Server struct {
 	nodeScript string
 	// nodeBin is the Node child's binary (G28a).
 	nodeBin string
+	// G28b: the background shells' resume while Node is idle (g28_bgresume.go).
+	bgResume   bgResumes
+	bgResumeOn bool
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
@@ -555,6 +558,7 @@ func New(cfg Config) *Server {
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
 		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
 		tr.NeedNode = s.Child.Need
+		s.wireBgResume(tr) // G28b
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
 		// go-bridge(row-reindex): the settle-time search reindex in Go.
@@ -2002,6 +2006,7 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 func (s *Server) Run(ctx context.Context) error {
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
+	s.bgResumeHandover(ctx)
 	if s.Registry.Enabled(webhooks.Group) {
 		s.Webhooks.Start()
 	}

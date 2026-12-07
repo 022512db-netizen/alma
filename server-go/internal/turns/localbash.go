@@ -7,8 +7,9 @@ package turns
 // message_delta per chunk with the turn's own bashDeltaSeq, and the
 // watchdog reset hooks.onActivity does. "end" has no parts queued for Go's
 // row (a send-photo for the thread is Node's, B97). "gate" is Node's
-// (bashGate runs the whole call on Node instead). The host ops (filter, pr,
-// the background shells' bookkeeping, consumed) wake Node and run there.
+// (bashGate runs the whole call on Node instead). The background shells'
+// notices are Go's while Node is idle (G28b, Runner.BgShells); the other
+// host ops (filter, pr) wake Node and run there.
 
 import (
 	"context"
@@ -44,6 +45,14 @@ func (b localBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashReques
 			t.bashDelta(ctx, "tool_output_streaming", req.ToolCallID, "stream", jsjson.Obj("stderr", req.Stderr))
 		}
 		return &nodebridge.TurnBashResponse{}, nil
+	}
+	switch req.Op {
+	case "done", "consumed", "shell-start", "shell-end":
+		// G28b: while Node is idle the shells' bookkeeping and the resume
+		// their completion queues are Go's (server/g28_bgresume.go).
+		if h := t.r.BgShells; h != nil && h(req) {
+			return &nodebridge.TurnBashResponse{}, nil
+		}
 	}
 	nb, ok := t.r.Bridge.(BashBridge)
 	if !ok || t.r.Bridge == nil {

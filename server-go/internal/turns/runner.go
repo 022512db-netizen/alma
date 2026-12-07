@@ -138,6 +138,10 @@ type Runner struct {
 	// waits for it (nodechild.Supervisor.Need): a Node-less turn's tool call
 	// runs on Node's tool shell. nil: Node is not lazy.
 	NeedNode func(ctx context.Context, reason string) error
+	// BgShells (G28b), when set, keeps a Node-less turn's background-shell
+	// notices in Go while Node is idle ("done", "consumed", "shell-start",
+	// "shell-end"): true = Go took the op, false = Node's, as before.
+	BgShells func(req nodebridge.TurnBashRequest) bool
 	// SteerBodies (B30), when set, is the registry's queue and its bodies
 	// from one read (genreg.SteerSnapshot): the take carries both, and Node
 	// folds Go's bodies.
