@@ -401,9 +401,17 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 		name, mark, tile = p.Foreground, p.Foreground, base
 	}
 	name = fadeColor(b, fgKey{}, name, 200*time.Millisecond)
+	logo := a.hdsWsIcon(sel, id) // hds_wsicons.go: the project's own logo
 	b.Children(func() {
-		ui.Box(c.Key("wsmark:"+id)).Size(22, 22).Shrink(0).Radius(6).Background(tile).Transition(colorFade(200 * time.Millisecond)).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		mk := ui.Box(c.Key("wsmark:"+id)).Size(22, 22).Shrink(0).Radius(6).Justify(ui.Center).AlignItems(ui.Center)
+		if logo == nil { // a logo goes without the tile, as a project's in the sidebar
+			mk.Background(tile).Transition(colorFade(200 * time.Millisecond))
+		}
+		mk.Children(func() {
+			if logo != nil {
+				ui.Image(c, logo).Size(22, 22).Fit(ui.Contain).Radius(5)
+				return
+			}
 			if ws == nil {
 				ui.Icon(c, hdsILayers).Size(11, 11).TextColor(mark)
 				return

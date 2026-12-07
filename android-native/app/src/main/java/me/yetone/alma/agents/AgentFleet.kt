@@ -140,6 +140,10 @@ class AgentFleet(val members: List<Member>) {
 
     fun startable(workspaceID: String): List<AgentKind> = member(workspaceID)?.model?.startable ?: startable
 
+    /** Every computer's workspace logos, by the ids the list knows. */
+    val workspaceIcons: Map<String, androidx.compose.ui.graphics.ImageBitmap>
+        get() = members.flatMap { m -> m.model.workspaceIcons.map { (id, img) -> HerdrScope.scoped(id, m.scope) to img } }.toMap()
+
     /** Every muted space, as the list knows them; null where no computer mutes. */
     val muted: Set<String>?
         get() {

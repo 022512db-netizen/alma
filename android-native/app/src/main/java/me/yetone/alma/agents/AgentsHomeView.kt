@@ -926,7 +926,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     val menu = { ws: HerdrWorkspace -> muteItem(agents, ws, scope) }
                     when (workspaceStyle) {
                         WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, menu) { select(it) }
-                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted), selected, menu) { select(it) }
+                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, agents?.workspaceIcons ?: emptyMap()), selected, menu) { select(it) }
                         WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted), selected, menu) { select(it) }
                     }
                 }
@@ -1606,15 +1606,23 @@ private class SpaceFace(
     val working: Int,
     val waiting: Boolean,
     val muted: Boolean,
+    /** The project's own logo, shown in place of the letter. */
+    val icon: androidx.compose.ui.graphics.ImageBitmap? = null,
 )
 
-private fun spaceFaces(snapshot: HerdrSnapshot, sort: AgentSort, muted: Set<String>): List<SpaceFace> {
+private fun spaceFaces(
+    snapshot: HerdrSnapshot, sort: AgentSort, muted: Set<String>,
+    icons: Map<String, androidx.compose.ui.graphics.ImageBitmap> = emptyMap(),
+): List<SpaceFace> {
     fun working(ids: Collection<String>?) = snapshot.panes.count { (ids == null || it.workspaceID in ids) && it.agent != null && it.agentStatus == AgentStatus.Working }
     fun waiting(ids: Collection<String>?) = snapshot.panes.any { (ids == null || it.workspaceID in ids) && it.agentStatus == AgentStatus.Blocked }
     val all = SpaceFace("", "All", null, snapshot.tabs.size, working(null), waiting(null), false)
     return listOf(all) + snapshot.workspaces(sort).map { ws ->
         val ids = ws.ids.toSet()
-        SpaceFace(ws.id, ws.label, ws, snapshot.tabs.count { it.workspaceID in ids }, working(ids), waiting(ids), ws.ids.any { it in muted })
+        SpaceFace(
+            ws.id, ws.label, ws, snapshot.tabs.count { it.workspaceID in ids }, working(ids), waiting(ids), ws.ids.any { it in muted },
+            ws.ids.firstNotNullOfOrNull { icons[it] },
+        )
     }
 }
 
@@ -1631,6 +1639,16 @@ private fun tabsText(n: Int) = if (n == 1) "1 tab" else "$n tabs"
 /** The serif first letter, in a hairline square; All has the stack mark. */
 @Composable
 private fun SpaceMonogram(face: SpaceFace, on: Boolean) {
+    // The project's own logo goes without the tile.
+    face.icon?.let { icon ->
+        androidx.compose.foundation.Image(
+            icon, contentDescription = null,
+            modifier = Modifier.size(24.dp).clip(RoundedCornerShape(5.5.dp)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+        )
+        return
+    }
     // The letter's tile swaps with the card: --card on the pill, --pill on
     // the chosen card; a plain semibold letter, as the sidebar's.
     val shape = RoundedCornerShape(6.dp)

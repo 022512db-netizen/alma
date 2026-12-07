@@ -1641,7 +1641,7 @@ struct AgentsHomeView: View {
         case .chips:
             WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter) { muteButton($0) }
         case .cards:
-            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort), selected: $selected, inset: boxGutter) { muteButton($0) }
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, icons: fleet?.workspaceIcons ?? [:]), selected: $selected, inset: boxGutter) { muteButton($0) }
         case .deck:
             WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort), selected: $selected, inset: boxGutter) { muteButton($0) }
         }

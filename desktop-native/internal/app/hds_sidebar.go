@@ -180,6 +180,7 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	})
 	if sel.Reg != nil {
 		a.hdsPollPRs(sel)
+		a.hdsPollWsIcons(sel)
 		a.hdsPollOngoing(sel) // hd_ongoing.go
 		a.hdsCtxMenuView(c, p, sel)
 		a.hdsDialogs(c, p, sel)

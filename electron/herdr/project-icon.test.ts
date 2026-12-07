@@ -1,0 +1,130 @@
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createCanvas } from '@napi-rs/canvas';
+import { findProjectIcon, HerdrProjectIcons, ICON_PX, rankIconPath, rankIconPaths } from './project-icon';
+
+const best = (files: string[], project = 'app') => rankIconPaths(files, project, 1)[0]?.rel;
+
+describe('rankIconPath', () => {
+    it('takes app icons, logos and favicons, and nothing else', () => {
+        expect(rankIconPath('README.md', 'x')).toBeNull();
+        expect(rankIconPath('docs/screenshot.png', 'x')).toBeNull();
+        expect(rankIconPath('public/favicon.ico', 'x')).not.toBeNull();
+        expect(rankIconPath('logo.svg', 'x')).not.toBeNull();
+        expect(rankIconPath('build/icon.png', 'x')).not.toBeNull();
+    });
+
+    it('never looks in tests, vendored code or dependencies', () => {
+        for (const p of ['node_modules/pkg/logo.png', 'test/fixtures/logo.png', 'vendor/x/icon.png', 'third_party/mygo/logo.svg', 'examples/demo/favicon.ico', '.cache/icon.png'])
+            expect(rankIconPath(p, 'x'), p).toBeNull();
+    });
+
+    it("skips an icon set's pictures of other things", () => {
+        expect(rankIconPath('src/assets/icons/github.svg', 'myapp')).toBeNull();
+        expect(rankIconPath('src/assets/icons/myapp.svg', 'myapp')).not.toBeNull(); // named for the project
+    });
+
+    it('prefers the app icon to a favicon, and a near one to a deep one', () => {
+        expect(best(['public/favicon.ico', 'ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'])).toContain('appiconset');
+        expect(best(['build/icon.png', 'packages/ui/src/components/brand/icon.png'])).toBe('build/icon.png');
+        expect(best(['site/public/favicon.png', 'build/windows/icon-256.png', 'build/windows/icon-16.png'])).toBe('build/windows/icon-256.png');
+    });
+
+    it('knows a picture named for the project', () => {
+        expect(best(['public/AppIcons/alma.png', 'desktop/resources/icon.png'], 'alma')).toBe('public/AppIcons/alma.png');
+        expect(best(['docs/assets/moejs-logo.svg', 'docs/assets/banner.png'], 'moejs')).toBe('docs/assets/moejs-logo.svg');
+    });
+
+    it("takes a browser extension's sized icons", () => {
+        expect(best(['extension/icons/16.png', 'extension/icons/128.png', 'store/marquee-1400x560.png'])).toBe('extension/icons/128.png');
+    });
+
+    it('passes over a wordmark for the mark', () => {
+        expect(best(['logo-wordmark.svg', 'logo-mark.svg'])).toBe('logo-mark.svg');
+    });
+});
+
+describe('findProjectIcon', () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+        for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+    });
+
+    function project(files: Record<string, Buffer | string>, gitInit = true): string {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-icon-'));
+        dirs.push(root);
+        for (const [rel, data] of Object.entries(files)) {
+            fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+            fs.writeFileSync(path.join(root, rel), data);
+        }
+        if (gitInit) execFileSync('git', ['init', '-q'], { cwd: root });
+        return root;
+    }
+
+    function png(w: number, h: number, fill = '#3a7'): Buffer {
+        const c = createCanvas(w, h);
+        const g = c.getContext('2d');
+        g.fillStyle = fill;
+        g.fillRect(0, 0, w, h);
+        return c.toBuffer('image/png');
+    }
+
+    it('draws the best candidate as a small square PNG', async () => {
+        const root = project({ 'build/icon.png': png(512, 512), 'public/favicon.png': png(16, 16) });
+        const icon = await findProjectIcon(root);
+        expect(icon?.file).toBe('build/icon.png');
+        expect(icon!.png.readUInt32BE(16)).toBe(ICON_PX); // IHDR width
+        expect(icon!.png.readUInt32BE(20)).toBe(ICON_PX);
+    });
+
+    it('reads an SVG logo', async () => {
+        const root = project({ 'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#e33"/></svg>' });
+        expect((await findProjectIcon(root))?.file).toBe('logo.svg');
+    });
+
+    it('sinks a wide banner below a square icon', async () => {
+        const root = project({ 'logo.png': png(800, 200), 'assets/icon.png': png(256, 256) });
+        expect((await findProjectIcon(root))?.file).toBe('assets/icon.png');
+    });
+
+    it('finds nothing in a folder without a logo, and looks without git', async () => {
+        expect(await findProjectIcon(project({ 'docs/screenshot.png': png(100, 100) }))).toBeNull();
+        expect((await findProjectIcon(project({ 'public/favicon.png': png(64, 64) }, false)))?.file).toBe('public/favicon.png');
+    });
+
+    it('skips an image that does not decode', async () => {
+        const root = project({ 'logo.png': 'not a png', 'build/icon.png': png(128, 128) });
+        expect((await findProjectIcon(root))?.file).toBe('build/icon.png');
+    });
+});
+
+describe('HerdrProjectIcons', () => {
+    it("gives each workspace its folder's logo, looking once per folder", async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-icons-'));
+        const a = path.join(root, 'a');
+        const b = path.join(root, 'b');
+        fs.mkdirSync(path.join(a, 'src'), { recursive: true });
+        fs.mkdirSync(b);
+        execFileSync('git', ['init', '-q'], { cwd: a });
+        const looked: string[] = [];
+        const icons = new HerdrProjectIcons(async dir => {
+            looked.push(path.basename(dir));
+            return path.basename(dir) === 'a' ? { png: Buffer.from('A'), file: 'icon.png' } : null;
+        });
+        try {
+            const out = await icons.forPanes([
+                { workspace: 'w1', cwd: a },
+                { workspace: 'w1', cwd: path.join(a, 'src') },
+                { workspace: 'w2', cwd: b },
+            ]);
+            expect(out).toEqual({ w1: `data:image/png;base64,${Buffer.from('A').toString('base64')}` });
+            await icons.forPanes([{ workspace: 'w1', cwd: a }]);
+            expect(looked.sort()).toEqual(['a', 'b']);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});

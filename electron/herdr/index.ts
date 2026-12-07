@@ -45,6 +45,7 @@ import { HerdrPins } from './pins';
 import { deleteSessionRecord, hasSessionRecord } from './delete-chat';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
+import { HerdrProjectIcons } from './project-icon';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan, type OngoingDetail } from './keep-going';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
@@ -1690,6 +1691,14 @@ export class HerdrService {
         return (snap?.panes ?? []).filter(p => p.cwd && !this.remoteAddress(p.pane_id)).map(p => ({ pane: p.pane_id, cwd: p.cwd as string }));
     }
 
+    /** localPaneCwds with each pane's workspace: the folders a workspace's logo is looked for in. */
+    localPaneSpaces(): { workspace: string; cwd: string }[] {
+        const snap = this.hub.currentSnapshot() as { panes?: (PaneSession & { workspace_id?: string })[] } | null;
+        return (snap?.panes ?? [])
+            .filter(p => p.cwd && p.workspace_id && !this.remoteAddress(p.pane_id))
+            .map(p => ({ workspace: p.workspace_id as string, cwd: p.cwd as string }));
+    }
+
     /** cwdOf for a pane on this machine only. */
     localCwdOf(paneId: string): string | null {
         return this.remoteAddress(paneId) ? null : this.cwdOf(paneId);
@@ -3246,6 +3255,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (on) syncAgentSkills(true);
     }, 0);
     const prs = new HerdrPRs();
+    const projectIcons = new HerdrProjectIcons();
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).
     const openedFile = path.join(options.dataDir, 'opened-workspaces.json');
     servicesOpenedFile = openedFile;
@@ -3958,6 +3968,18 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/prs', async (_req: Request, res: Response) => {
         try {
             res.json({ prs: await prs.forPanes(svc.localPaneCwds()) });
+        } catch (err) {
+            res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    // Each workspace's own logo, found in the folder its panes are in
+    // (project-icon.ts): the Agents screen's cards show it in place of the
+    // name's first letter. { icons: { [workspace_id]: data:image/png URL } },
+    // a workspace with no logo left out.
+    app.get('/api/herdr/workspace-icons', async (_req: Request, res: Response) => {
+        try {
+            res.json({ icons: await projectIcons.forPanes(svc.localPaneSpaces()) });
         } catch (err) {
             res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
         }

@@ -4,6 +4,7 @@
 
 import Foundation
 import Observation
+import UIKit
 import UserNotifications
 
 /// Herdr Core on the computer while herdr isn't running there.
@@ -106,6 +107,10 @@ final class AgentsModel {
     /// The pull request each pane's folder is on, by pane id. Empty from an
     /// older Alma, or a computer without `gh`.
     private(set) var prs: [String: HerdrPR] = [:]
+    /// Each workspace's own logo, found by the computer's Alma in the folder
+    /// its panes are in (an app icon, a logo, a favicon), by workspace id:
+    /// the cards show it in place of the letter. Empty from an older Alma.
+    private(set) var workspaceIcons: [String: UIImage] = [:]
     /// Each chat's goal and loop, by pane id: only the panes that have one.
     /// Empty from an older Alma.
     private(set) var ongoing: [String: HerdrOngoing] = [:]
@@ -260,6 +265,7 @@ final class AgentsModel {
         guard loop == nil else { return }
         loop = Task { [weak self] in await self?.run() }
         prLoop = Task { [weak self] in await self?.pollPRs() }
+        iconLoop = Task { [weak self] in await self?.pollIcons() }
         swarmLoop = Task { [weak self] in await self?.pollSwarms() }
         ongoingLoop = Task { [weak self] in await self?.pollOngoing() }
     }
@@ -273,6 +279,8 @@ final class AgentsModel {
         dropTimer = nil
         prLoop?.cancel()
         prLoop = nil
+        iconLoop?.cancel()
+        iconLoop = nil
         swarmLoop?.cancel()
         swarmLoop = nil
         ongoingLoop?.cancel()
@@ -836,6 +844,56 @@ final class AgentsModel {
         }
         let next = map.compactMapValues(HerdrPR.init)
         if next != prs { prs = next }
+    }
+
+    // MARK: Workspace logos
+
+    @ObservationIgnored private var iconLoop: Task<Void, Never>?
+    /// The data: URL each logo was decoded from, so an unchanged answer
+    /// decodes nothing.
+    @ObservationIgnored private var iconURLs: [String: String] = [:]
+
+    /// Every five minutes while connected (a logo rarely changes), and at
+    /// once when a pane opens in a folder not asked about yet.
+    private func pollIcons() async {
+        var folders: Set<String> = []
+        while !Task.isCancelled {
+            if available == true, connected, herdrOnline {
+                folders = Set(snapshot.panes.compactMap(\.cwd))
+                if await !loadIcons() { return }
+            }
+            for _ in 0..<150 {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+                if connected, !Set(snapshot.panes.compactMap(\.cwd)).isSubset(of: folders) { break }
+            }
+        }
+    }
+
+    /// False when the computer's Alma doesn't know the route.
+    private func loadIcons() async -> Bool {
+        guard let r = try? await backend.get("/api/herdr/workspace-icons") else { return true }
+        guard r.isOK, let map = r.json?["icons"]?.object else {
+            return !(r.status == 404 || (r.isOK && r.json?["icons"] == nil))
+        }
+        let urls = map.compactMapValues(\.string)
+        guard urls != iconURLs else { return true }
+        var next: [String: UIImage] = [:]
+        for (ws, url) in urls {
+            if url == iconURLs[ws], let old = workspaceIcons[ws] { next[ws] = old; continue }
+            if let img = Self.dataImage(url) { next[ws] = img }
+        }
+        iconURLs = urls
+        workspaceIcons = next
+        return true
+    }
+
+    /// A data: URL's picture, at the screen's scale for a 24pt tile.
+    static func dataImage(_ url: String) -> UIImage? {
+        guard url.hasPrefix("data:"), let comma = url.firstIndex(of: ","),
+              let data = Data(base64Encoded: String(url[url.index(after: comma)...])),
+              let img = UIImage(data: data, scale: 3) else { return nil }
+        return img
     }
 
     // MARK: Goals and loops

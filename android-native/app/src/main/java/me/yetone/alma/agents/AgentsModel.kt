@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -361,6 +362,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (loop != null) return
         loop = scope.launch { run() }
         prLoop = scope.launch { pollPRs() }
+        iconLoop = scope.launch { pollIcons() }
         swarmLoop = scope.launch { pollSwarms() }
         goalLoop = scope.launch { pollGoalLoops() }
     }
@@ -372,6 +374,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         dropTimer = null
         prLoop?.cancel()
         prLoop = null
+        iconLoop?.cancel()
+        iconLoop = null
         swarmLoop?.cancel()
         swarmLoop = null
         goalLoop?.cancel()
@@ -792,6 +796,52 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         val next = map.mapNotNull { (k, v) -> HerdrPR.from(v)?.let { k to it } }.toMap()
         if (next != prs) prs = next
+    }
+
+    // Workspace logos
+
+    /** Each workspace's own logo, found by the computer's Alma in the
+     *  folder its panes are in (an app icon, a logo, a favicon), by
+     *  workspace id: the cards show it in place of the letter. Empty from
+     *  an older Alma. */
+    var workspaceIcons by mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()); private set
+    private var iconLoop: Job? = null
+    /** The data: URL each logo was decoded from, so an unchanged answer decodes nothing. */
+    private var iconURLs: Map<String, String> = emptyMap()
+
+    /** Every five minutes while connected (a logo rarely changes), and at
+     *  once when a pane opens in a folder not asked about yet. */
+    private suspend fun pollIcons() {
+        var folders: Set<String> = emptySet()
+        while (coroutineContext.isActive) {
+            if (available == true && connected && herdrOnline) {
+                folders = snapshot.panes.mapNotNull { it.cwd }.toSet()
+                if (!loadIcons()) return
+            }
+            for (i in 0 until 150) {
+                delay(2_000)
+                if (connected && !folders.containsAll(snapshot.panes.mapNotNull { it.cwd })) break
+            }
+        }
+    }
+
+    /** False when the computer's Alma doesn't know the route. */
+    private suspend fun loadIcons(): Boolean {
+        val r = try { backend.get("/api/herdr/workspace-icons") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return true
+        val map = r.json?.get("icons")?.obj
+        if (!r.isOK || map == null) return !(r.status == 404 || (r.isOK && r.json?.get("icons") == null))
+        val urls = map.mapNotNull { (k, v) -> v.string?.let { k to it } }.toMap()
+        if (urls == iconURLs) return true
+        val old = workspaceIcons
+        val next = withContext(Dispatchers.Default) {
+            urls.mapNotNull { (ws, url) ->
+                val img = if (url == iconURLs[ws]) old[ws] else dataImage(url)
+                img?.let { ws to it }
+            }.toMap()
+        }
+        iconURLs = urls
+        workspaceIcons = next
+        return true
     }
 
     // Goals and loops
@@ -1779,4 +1829,13 @@ sealed class HerdrSendOutcome {
             if (error is DeliveryUnknown) MaybeSent
             else NotSent("Not sent; it's back in the field: ${me.yetone.alma.support.ErrorText.of(error, error.toString())}")
     }
+}
+
+/** A data: URL's picture (the workspace logos), null when it isn't one. */
+internal fun dataImage(url: String): androidx.compose.ui.graphics.ImageBitmap? {
+    if (!url.startsWith("data:")) return null
+    val comma = url.indexOf(',').takeIf { it > 0 } ?: return null
+    val bytes = try { android.util.Base64.decode(url.substring(comma + 1), android.util.Base64.DEFAULT) } catch (_: IllegalArgumentException) { return null }
+    val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    return bmp.asImageBitmap()
 }

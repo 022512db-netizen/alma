@@ -34,6 +34,8 @@ struct WorkspaceFace: Identifiable, Equatable {
     var working: Int
     var waiting: Bool
     var muted: Bool
+    /// The project's own logo, shown in place of the letter.
+    var icon: UIImage? = nil
 
     /// The serif letter on the card.
     var mono: String {
@@ -46,7 +48,7 @@ struct WorkspaceFace: Identifiable, Equatable {
     }
 
     /// All, then each workspace in the bar's order.
-    static func all(_ snapshot: HerdrSnapshot, muted: Set<String>, sort: AgentSort) -> [WorkspaceFace] {
+    static func all(_ snapshot: HerdrSnapshot, muted: Set<String>, sort: AgentSort, icons: [String: UIImage] = [:]) -> [WorkspaceFace] {
         let agents = snapshot.panes.filter { $0.agent != nil }
         var faces = [WorkspaceFace(
             id: "", label: String(localized: "All"), ws: nil, tabs: snapshot.tabs.count,
@@ -61,7 +63,8 @@ struct WorkspaceFace: Identifiable, Equatable {
                 tabs: snapshot.tabs.filter { ids.contains($0.workspaceID) }.count,
                 working: mine.filter { $0.agentStatus == .working }.count,
                 waiting: mine.contains { $0.agentStatus == .blocked },
-                muted: ws.ids.contains(where: muted.contains)
+                muted: ws.ids.contains(where: muted.contains),
+                icon: ws.ids.lazy.compactMap { icons[$0] }.first
             ))
         }
         return faces
@@ -147,17 +150,27 @@ struct WorkspaceCards<Menu: View>: View {
             HStack(spacing: 9) {
                 // The letter's tile swaps with the card: --card on the
                 // pill, --pill on the chosen card.
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(on ? Ink.rest : Ink.lifted)
-                    .frame(width: 24, height: 24)
-                    .overlay {
-                        if f.ws == nil {
-                            Image(systemName: "square.stack").font(.system(size: 11, weight: .medium))
-                        } else {
-                            Text(f.mono).font(.system(size: 12, weight: .semibold))
+                if let icon = f.icon {
+                    // The project's own logo goes without the tile.
+                    Image(uiImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 24, height: 24)
+                        .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(on ? Ink.rest : Ink.lifted)
+                        .frame(width: 24, height: 24)
+                        .overlay {
+                            if f.ws == nil {
+                                Image(systemName: "square.stack").font(.system(size: 11, weight: .medium))
+                            } else {
+                                Text(f.mono).font(.system(size: 12, weight: .semibold))
+                            }
                         }
-                    }
-                    .foregroundStyle(on ? Theme.Text.primary : Theme.Palette.control)
+                        .foregroundStyle(on ? Theme.Text.primary : Theme.Palette.control)
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
                         Text(f.label)

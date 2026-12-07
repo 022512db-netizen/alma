@@ -5,6 +5,7 @@
 // and a route says whose agent it opens.
 
 import Foundation
+import UIKit
 
 enum HerdrScope {
     /// An id as the merged list knows it: as is for the computer on screen.
@@ -208,6 +209,13 @@ struct AgentFleet {
     func spaceMuted(_ ws: HerdrWorkspace) -> Bool? {
         guard let muted = member(for: ws.id)?.model.muted else { return nil }
         return ws.local.ids.contains(where: muted.contains)
+    }
+
+    /// Every computer's workspace logos, by the ids the list knows.
+    var workspaceIcons: [String: UIImage] {
+        var out: [String: UIImage] = [:]
+        for m in members { for (id, img) in m.model.workspaceIcons { out[HerdrScope.scoped(id, m.scope)] = img } }
+        return out
     }
 
     /// Every muted space, as the list knows them.

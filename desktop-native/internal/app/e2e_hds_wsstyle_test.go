@@ -7,6 +7,7 @@ package app
 // deck that deals the next space on a click.
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -39,7 +40,10 @@ func hdsWsStyleSnapshot(s string) string {
 func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	scheme := map[bool]string{false: "light", true: "dark"}[dark]
 	hdcE2ESnapshot = hdsWsStyleSnapshot
-	t.Cleanup(func() { hdcE2ESnapshot = nil })
+	// herdr and magpie have logos of their own; the rest keep the letter.
+	png := func(b []byte) string { return `"data:image/png;base64,` + base64.StdEncoding.EncodeToString(b) + `"` }
+	hdcFakeWsIcons = `{"icons":{"w2":` + png(hdsHerdrPNG) + `,"w3":` + png(hdsAlmaPNG) + `}}`
+	t.Cleanup(func() { hdcE2ESnapshot, hdcFakeWsIcons = nil, "" })
 	e := hdcE2ESetup(t, dark)
 	tt := e.tt
 	a := e.a
@@ -80,6 +84,18 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	pick("Cards", hdsWsCards)
 	if !tt.HasText("2 more") {
 		t.Fatalf("no fold: %q", tt.Texts())
+	}
+	// The workspaces' own logos (hds_wsicons.go) in place of their letters.
+	e.until(t, "the logos", func() bool {
+		for _, h := range a.hds.wsIcons {
+			if len(h.byWs) == 2 {
+				return true
+			}
+		}
+		return false
+	})
+	if a.hdsWsIcon(a.hdsSelected(), "w3") == nil || a.hdsWsIcon(a.hdsSelected(), "w4") != nil {
+		t.Fatal("magpie should show its logo and mygo its letter")
 	}
 	tt.Move(640, 5)
 	e.idle(300 * time.Millisecond)
