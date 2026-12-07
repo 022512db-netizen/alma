@@ -287,6 +287,9 @@ type Runner struct {
 	// taskRuns: the subagent runs Go's own Task drives (task_run.go), task
 	// id → context.CancelFunc, which Node's abort cancels.
 	taskRuns sync.Map
+	// subStreams: a Node-less run's subagent message accumulators
+	// (subagent_stream.go), subagent message id → *subagentStream.
+	subStreams sync.Map
 
 	mu    sync.Mutex
 	turns map[string]*turn

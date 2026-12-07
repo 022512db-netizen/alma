@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/yetone/alma/server-go/internal/turns"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -232,6 +233,12 @@ func TestSubagentsLiveIdle(t *testing.T) {
 	if c, b := get("t2"); c != 200 || b != "[]" {
 		t.Fatalf("other thread: %d %s", c, b)
 	}
+	// With Go's turn runner, a held thread lists Go's own subagent streams.
+	svc.Turns = &turns.Runner{}
+	if c, b := get("t1"); c != 200 || b != "[]" {
+		t.Fatalf("Go runner, claimed thread: %d %s", c, b)
+	}
+	svc.Turns = nil
 	t.Setenv("ALMA_NODE_GEN_LAZY_SUBAGENTS", "1")
 	if _, b := get("t2"); b != "defer" {
 		t.Fatalf("kill switch: %s", b)

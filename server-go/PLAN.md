@@ -21713,3 +21713,19 @@ and its setup from Go, and the Task stays in Go when every part is Go's
   Kill switch ALMA_NODE_NODELESS_TASK=1 (G31's shell).
 
 Order: a, b, c, d, e; each tested alone, the contract test with e.
+
+### G32 progress
+
+- **a. done (0.4.1812)** — the records without Node.
+- **b. done (0.4.1813)** — turns/task_template.go builds the template;
+  bridged turns shadow it against Node's (the contract run logs "template
+  agrees with Node's" for every Task, ct_g3c_task_setup_test.go).
+- **c1. done** — turns/subagent_stream.go is handleSubagentStreamEvent:
+  the three broadcasts with Node's storage and broadcast truncation (the
+  spill file under the overflow dir, tool "storage"), the accumulator
+  with the seq rules, the subagent row (added inserts or updates;
+  deltas update at most once a second, no FTS; completed updates with
+  FTS; a missing row stays missing, as updateMessageContent does; the
+  gallery sync), and GET /subagents/live while Node is idle lists Go's
+  accumulators (Runner.LiveSubagentSnapshots). Nothing calls it yet; c2
+  (Node's run state: startRun, handleEvent, finishRun, applyRecord) does.

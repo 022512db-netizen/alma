@@ -343,15 +343,23 @@ func threadRunStatus(id, title string, a runActivity, outcome *threads.TurnOutco
 
 // subagentsLiveIdle is GET /api/threads/:threadId/subagents/live while
 // Node is idle (server.ts getLiveSubagentSnapshots): Node's
-// subagentAccumulators of a process that never started are empty, and no
-// turn has run since (every turn still asks for Node), so the list is [].
-// A thread Go's registry holds a turn of defers (a Node-less turn's
-// subagents would be Go's to list). Kill switch
+// subagentAccumulators of a process that never started are empty, so the
+// list is the subagent messages Go itself streams (a Node-less turn's Task,
+// turns.Runner.LiveSubagentSnapshots, G32c), [] when none. Kill switch
 // ALMA_NODE_GEN_LAZY_SUBAGENTS=1.
 func (s *Server) subagentsLiveIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if !s.idleFor("SUBAGENTS") || s.Threads == nil || s.Threads.Gen() == nil || s.Threads.Gen().Busy(router.Param(r, "threadId")) {
+	if !s.idleFor("SUBAGENTS") || s.Threads == nil || s.Threads.Gen() == nil {
 		return httpx.ErrDefer
 	}
-	httpx.JSON(w, r, http.StatusOK, []any{})
+	threadID := router.Param(r, "threadId")
+	tr, _ := s.Threads.Turns.(*turns.Runner)
+	if tr == nil {
+		if s.Threads.Gen().Busy(threadID) {
+			return httpx.ErrDefer
+		}
+		httpx.JSON(w, r, http.StatusOK, []any{})
+		return nil
+	}
+	httpx.JSON(w, r, http.StatusOK, tr.LiveSubagentSnapshots(threadID))
 	return nil
 }
