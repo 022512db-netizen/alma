@@ -1314,6 +1314,16 @@ final class AppModel {
         return ws
     }
 
+    /// Saves a project's more folders and keeps the list's copy in step;
+    /// the folders as the computer kept them.
+    @discardableResult
+    func setProjectFolders(_ id: String, _ paths: [String]) async throws -> [String] {
+        guard let api else { throw RelayError.notConnected }
+        let ws = try await api.setProjectFolders(id, paths: paths)
+        if let i = workspaces.firstIndex(where: { $0.id == id }) { workspaces[i].folders = ws.folders }
+        return ws.folders
+    }
+
     /// Bumped when a chat is deleted here or on the Mac: Recently Deleted,
     /// if open, reads its list again.
     private(set) var deletedTick = 0

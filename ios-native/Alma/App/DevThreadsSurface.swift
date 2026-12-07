@@ -204,7 +204,8 @@ struct DevThreadsSurface: View {
     }
 
     private static let workspaces: [JSONValue] = [
-        ["id": "w1", "name": "alma", "path": "/Users/me/code/alma", "threadCount": 5],
+        ["id": "w1", "name": "alma", "path": "/Users/me/code/alma", "threadCount": 5,
+         "additionalPaths": "[\"/Users/me/code/alma-server\",\"/Users/me/code/design-tokens\"]"],
         ["id": "w2", "name": "website", "path": "/Users/me/code/website", "threadCount": 2],
     ]
 

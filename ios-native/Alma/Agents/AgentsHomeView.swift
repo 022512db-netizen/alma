@@ -106,6 +106,8 @@ struct AgentsHomeView: View {
     private var rowInset: CGFloat { sidebarSelection != nil ? Self.fillInset : 0 }
     @State private var renaming: HerdrTab?
     @State private var closing: HerdrTab?
+    /// The workspace whose more folders are being edited.
+    @State private var foldersOf: HerdrWorkspace?
     @State private var merging: PRTarget?
     /// The workspace a new Claude tab is starting in.
     @State private var starting: String?
@@ -342,11 +344,17 @@ struct AgentsHomeView: View {
         #if DEBUG
         // A search already typed, for a simulator run: ALMA_DEV_HERDR_SEARCH=<query>.
         .onAppear { if let q = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SEARCH"], query.isEmpty { query = q } }
-        // ALMA_DEV_HERDR_NEWWS=1|browse: the New Workspace sheet opens (walking the Mac's folders).
+        // ALMA_DEV_HERDR_NEWWS=1|browse|folders: the New Workspace sheet opens (walking the Mac's folders, or with More Folders open).
         .task {
             guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_NEWWS"] != nil else { return }
             try? await Task.sleep(for: .seconds(1))
             creatingWorkspace = true
+        }
+        // ALMA_DEV_HERDR_FOLDERS=<workspace>: that workspace's Folders sheet opens.
+        .task {
+            guard let id = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_FOLDERS"] else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            foldersOf = fleet?.snapshot.workspace(id)
         }
         .task {
             guard !DevFlags.simulator.isEmpty else { return }
@@ -367,6 +375,14 @@ struct AgentsHomeView: View {
                     selected = ws.map { HerdrScope.scoped($0, target.scope) } ?? selected
                     if let pane { app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(pane, target.scope)) }
                 }
+            }
+        }
+        .sheet(item: $foldersOf) { ws in
+            let member = fleet?.member(for: ws.id)
+            MoreFoldersSheet(title: ws.label, initial: ws.extraDirs,
+                             api: member.flatMap { $0.scope == nil ? nil : AlmaAPI(backend: $0.model.backend) }) { dirs in
+                guard let fleet else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+                return try await fleet.setWorkspaceDirs(ws, dirs)
             }
         }
         .refreshable { agents?.kick() }
@@ -1309,6 +1325,15 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// A workspace's own items: its notifications, and the folders it spans.
+    @ViewBuilder
+    private func workspaceMenu(_ ws: HerdrWorkspace) -> some View {
+        muteButton(ws)
+        if fleet?.isLive(ws.id) == true {
+            Button("Folders…", systemImage: "folder.badge.gearshape") { foldersOf = ws }
+        }
+    }
+
     /// The title: the space shown, else the computers listed, as the chat
     /// list's title names its computer (X: @Orz_C).
     private func title(_ snapshot: HerdrSnapshot) -> String {
@@ -1486,7 +1511,7 @@ struct AgentsHomeView: View {
         if (workspaceID == nil && !snapshot.workspaces.isEmpty) || archived != nil { Divider() }
         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
             .disabled(agents?.connected != true || agents?.herdrOnline == false)
-        if let ws = current(snapshot) { muteButton(ws) }
+        if let ws = current(snapshot) { workspaceMenu(ws) }
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
         // is seen here (Discord: fengweilin).
@@ -1639,11 +1664,11 @@ struct AgentsHomeView: View {
     private func workspaces(_ snapshot: HerdrSnapshot) -> some View {
         switch workspaceStyle {
         case .chips:
-            WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter) { muteButton($0) }
+            WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter) { workspaceMenu($0) }
         case .cards:
-            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, icons: fleet?.workspaceIcons ?? [:]), selected: $selected, inset: boxGutter) { muteButton($0) }
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, icons: fleet?.workspaceIcons ?? [:]), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         case .deck:
-            WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort), selected: $selected, inset: boxGutter) { muteButton($0) }
+            WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         }
     }
 
@@ -2319,6 +2344,18 @@ private struct NewWorkspaceSheet: View {
     @State private var agent: AgentKind? = .claude
     @State private var creating = false
     @State private var error: String?
+    /// More folders the workspace spans, shown once asked for: most
+    /// workspaces have one folder, so the form starts without them.
+    @State private var extraDirs: [String] = []
+    @State private var extraTyped = ""
+    @State private var extraShown: Bool = {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_NEWWS"] == "folders" { return true }
+        #endif
+        return false
+    }()
+    /// Whether the walk picks one of the more folders, not the main one.
+    @State private var browsingExtra = false
     /// The folders being walked on the computer; the first is where the walk began.
     @State private var browse: [String] = {
         #if DEBUG
@@ -2326,7 +2363,13 @@ private struct NewWorkspaceSheet: View {
         #endif
         return []
     }()
-    @State private var detent: PresentationDetent = .medium
+    @State private var detent: PresentationDetent = {
+        #if DEBUG
+        // The More Folders run shows the whole form.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_NEWWS"] == "folders" { return .large }
+        #endif
+        return .medium
+    }()
     @AppStorage("newProject.showHidden") private var showHidden = false
 
     var body: some View {
@@ -2344,6 +2387,7 @@ private struct NewWorkspaceSheet: View {
                 Section {
                     Button {
                         Haptics.selection()
+                        browsingExtra = false
                         browse = [folder.isEmpty ? "~" : folder]
                     } label: {
                         HStack(spacing: 12) {
@@ -2390,6 +2434,34 @@ private struct NewWorkspaceSheet: View {
                         ForEach(agents.startable) { Label($0.title, image: $0.menuImage).tag(Optional($0)) }
                     }
                 }
+                if extraShown {
+                    MoreFoldersSection(
+                        folders: extraDirs, typed: $extraTyped, header: "More Folders",
+                        onAdd: { p in
+                            withAnimation(Motion.snappy) { extraDirs = MoreFolders.adding(p, to: extraDirs) }
+                            extraTyped = ""
+                        },
+                        onRemove: { p in withAnimation(Motion.snappy) { extraDirs.removeAll { $0 == p } } },
+                        onBrowse: {
+                            browsingExtra = true
+                            browse = ["~"]
+                        }
+                    )
+                } else {
+                    // Quiet until wanted: a workspace that spans a backend
+                    // and a frontend repo, a shared library.
+                    Section {
+                        Button {
+                            Haptics.selection()
+                            withAnimation(Motion.snappy) { extraShown = true }
+                        } label: {
+                            Label("More Folders", systemImage: "plus")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.Text.secondary)
+                        }
+                        .accessibilityIdentifier("newWorkspace.moreFolders")
+                    }
+                }
                 if let error {
                     Section { Text(error).foregroundStyle(Theme.Text.destructive) }
                 }
@@ -2410,6 +2482,7 @@ private struct NewWorkspaceSheet: View {
                 ComputerFolderPage(
                     api: api,
                     path: p, isRoot: p == browse.first, showHidden: $showHidden, busy: false,
+                    pickTitle: { _ in browsingExtra ? "Add Folder" : "Use This Folder" },
                     onUp: { listing in
                         guard let parent = listing.parent, !browse.isEmpty else { return }
                         Haptics.selection()
@@ -2421,7 +2494,11 @@ private struct NewWorkspaceSheet: View {
                     },
                     onPick: { p in
                         Haptics.selection()
-                        folder = p
+                        if browsingExtra {
+                            extraDirs = MoreFolders.adding(p, to: extraDirs)
+                        } else {
+                            folder = p
+                        }
                         browse = []
                     },
                     onOpen: { browse.append($0) }
@@ -2443,6 +2520,8 @@ private struct NewWorkspaceSheet: View {
         }
         .onChange(of: computerID) {
             folder = ""
+            extraDirs = []
+            extraTyped = ""
             error = nil
             if let a = agent, !agents.startable.contains(a) { agent = agents.startable.first }
         }
@@ -2461,6 +2540,9 @@ private struct NewWorkspaceSheet: View {
     private func create() {
         let label = name.trimmingCharacters(in: .whitespaces)
         let cwd = folder.trimmingCharacters(in: .whitespaces)
+        // A folder still in the field counts as added.
+        let typed = extraTyped.trimmingCharacters(in: .whitespaces)
+        let dirs = typed.isEmpty ? extraDirs : MoreFolders.adding(typed, to: extraDirs)
         creating = true
         error = nil
         let computer = computer
@@ -2469,7 +2551,7 @@ private struct NewWorkspaceSheet: View {
             defer { creating = false }
             do {
                 let before = Set(agents.snapshot.workspaces.map(\.id))
-                let pane = try await agents.newWorkspace(label: label.isEmpty ? nil : label, cwd: cwd.isEmpty ? nil : cwd, agent: agent)
+                let pane = try await agents.newWorkspace(label: label.isEmpty ? nil : label, cwd: cwd.isEmpty ? nil : cwd, agent: agent, extraDirs: dirs)
                 let ws = pane.flatMap { agents.snapshot.pane($0)?.workspaceID } ?? agents.snapshot.workspaces.first { !before.contains($0.id) }?.id
                 Haptics.notify(.success)
                 dismiss()

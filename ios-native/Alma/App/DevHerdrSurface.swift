@@ -7,7 +7,9 @@ import SwiftUI
 /// last time's. ALMA_DEV_HERDR_OPEN=<pane>: opens that agent's page.
 /// ALMA_DEV_HERDR_LATER=<tab>: that chat is put off until tomorrow 9:00.
 /// ALMA_DEV_HERDR_SEARCH=<query>: the list opens with that search typed.
-/// ALMA_DEV_HERDR_NEWWS=1|browse: New Workspace opens (walking the folders).
+/// ALMA_DEV_HERDR_NEWWS=1|browse|folders: New Workspace opens (walking the
+/// folders, or with More Folders open).
+/// ALMA_DEV_HERDR_FOLDERS=<workspace>: that workspace's Folders sheet opens.
 /// ALMA_DEV_HERDR_SENT=1: p3's agent has sent files with `alma send`.
 /// ALMA_DEV_HERDR_MERMAID=1: p3's reply holds a mermaid flowchart.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
@@ -211,7 +213,7 @@ enum DevHerdrFixture {
             panes.append(pane("p9", "t9", "w2", "agy", "done", "/Users/me/magpie", "测试一下"))
         }
         var spaces: [JSONValue] = [
-            ["workspace_id": "w1", "label": "alma", "tab_count": 5],
+            ["workspace_id": "w1", "label": "alma", "tab_count": 5, "extra_dirs": ["/Users/me/alma-server", "/Users/me/design-tokens"]],
             ["workspace_id": "w2", "label": "magpie", "tab_count": 2],
             ["workspace_id": "w3", "label": "website", "tab_count": 1],
         ]
@@ -1101,6 +1103,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["online": true]
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
+        } else if path.hasPrefix("/api/herdr/workspace-dirs") {
+            // The folders as sent, `~` spelled out, as the Mac keeps them.
+            let put = body.flatMap { JSONValue.parse($0) }
+            let dirs = (put?["dirs"]?.array ?? []).compactMap(\.string).map { $0.hasPrefix("~/") ? "/Users/me" + $0.dropFirst() : $0 }
+            json = ["workspace": put?["workspace"] ?? .null, "dirs": .array(dirs.map(JSONValue.string))]
         } else if path.hasPrefix("/api/herdr/pins") {
             let put = method == "PUT" ? body.flatMap { JSONValue.parse($0) } : nil
             json = ["tabs": .array(lock.withLock {

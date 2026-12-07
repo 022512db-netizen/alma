@@ -744,11 +744,14 @@ final class AgentsModel {
 
     /// Opens a workspace in `cwd` and, when asked, starts an agent in its
     /// first pane. Returns that pane once the snapshot shows it.
+    /// `extraDirs`: more folders the workspace spans (paths on the computer),
+    /// handed to every agent started in it.
     @discardableResult
-    func newWorkspace(label: String?, cwd: String?, agent: AgentKind?) async throws -> String? {
+    func newWorkspace(label: String?, cwd: String?, agent: AgentKind?, extraDirs: [String] = []) async throws -> String? {
         var params: [String: JSONValue] = ["focus": false]
         if let label, !label.isEmpty { params["label"] = .string(label) }
         if let cwd, !cwd.isEmpty { params["cwd"] = .string(cwd) }
+        if !extraDirs.isEmpty { params["extra_dirs"] = .array(extraDirs.map(JSONValue.string)) }
         let res = try await rpc("workspace.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
         if let agent { start(agent, in: paneID) }
@@ -756,6 +759,22 @@ final class AgentsModel {
             try await Task.sleep(for: .milliseconds(100))
         }
         return paneID
+    }
+
+    /// Sets the folders a workspace spans besides its own (PUT
+    /// /api/herdr/workspace-dirs); the folders as the computer kept them.
+    /// The snapshot that follows carries them; the list takes them now.
+    @discardableResult
+    func setWorkspaceDirs(_ workspace: HerdrWorkspace, _ dirs: [String]) async throws -> [String] {
+        let r = try await backend.put("/api/herdr/workspace-dirs", json: ["workspace": .string(workspace.id), "dirs": .array(dirs.map(JSONValue.string))])
+        guard r.isOK else {
+            if let msg = r.json?["error"]?["message"]?.string ?? r.json?["error"]?.string { throw AgentError(message: msg) }
+            if r.status == 404 { throw AgentError(message: String(localized: "Update Alma on that computer to give a workspace more folders.")) }
+            throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+        }
+        let out = (r.json?["dirs"]?.array ?? []).compactMap(\.string)
+        if let i = snapshot.workspaces.firstIndex(where: { $0.id == workspace.id }) { snapshot.workspaces[i].extraDirs = out }
+        return out
     }
 
     /// Starts the agent in a fresh pane with herdr's `agent.start`. herdr

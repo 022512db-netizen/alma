@@ -112,6 +112,12 @@ struct Workspace: Identifiable, Sendable, Equatable {
     var isWorktree: Bool
     var parentWorkspaceId: String?
     var threadCount: Int
+    /// The folders the project spans besides its own (`path` stays the
+    /// working directory). The server sends them JSON-encoded in a string.
+    var folders: [String]
+    /// Set for a project on another host (SSH): its folders are typed, not
+    /// walked on the computer.
+    var remoteHostId: String?
 
     /// Mirrors src/lib/workspaceDisplay.ts: session workspaces and names
     /// that are really paths show as the folder's basename.
@@ -133,6 +139,24 @@ struct Workspace: Identifiable, Sendable, Equatable {
         isWorktree = json["isWorktree"]?.bool ?? false
         parentWorkspaceId = json["parentWorkspaceId"]?.string
         threadCount = json["threadCount"]?.int ?? 0
+        folders = Self.folders(json["additionalPaths"])
+        remoteHostId = json["remoteHostId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// `additionalPaths` as a list: a JSON-encoded string (or, should a
+    /// server ever send it so, an array), repeats and blanks dropped.
+    static func folders(_ raw: JSONValue?) -> [String] {
+        let list: [JSONValue]
+        if let text = raw?.string, let parsed = JSONValue.parse(text)?.array {
+            list = parsed
+        } else if let array = raw?.array {
+            list = array
+        } else {
+            return []
+        }
+        var out: [String] = []
+        for case let .string(p) in list where !p.isEmpty && !out.contains(p) { out.append(p) }
+        return out
     }
 }
 

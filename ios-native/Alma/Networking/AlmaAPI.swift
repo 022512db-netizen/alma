@@ -219,6 +219,18 @@ final class AlmaAPI: Sendable {
         return ws
     }
 
+    /// The folders a project spans besides its own (PUT
+    /// /api/workspaces/:id/additional-paths); the project comes back as
+    /// saved, the server having dropped repeats and the project's own
+    /// folder. An empty list clears them.
+    func setProjectFolders(_ id: String, paths: [String]) async throws -> Workspace {
+        let r = try await backend.put("/api/workspaces/\(id)/additional-paths", json: .object(["paths": .array(paths.map(JSONValue.string))]))
+        // A Mac on an older Alma has no such route.
+        if r.status == 404, r.json?["error"] == nil { throw APIError(status: 404, message: String(localized: "Update Alma on your computer to give a project more folders.")) }
+        guard let ws = try check(r).json.flatMap(Workspace.init) else { throw APIError(status: r.status, message: "Bad project payload") }
+        return ws
+    }
+
     func thread(_ id: String) async throws -> (ChatThread, [ChatMessage]) {
         let r = try check(await backend.get("/api/threads/\(id)"))
         guard let json = r.json, let t = ChatThread(json) else { throw APIError(status: r.status, message: "Bad thread payload") }

@@ -50,6 +50,8 @@ struct ThreadsView: View {
     @State private var rail = false
     @State private var reordering = false
     @State private var creatingProject = false
+    /// The project whose more folders are being edited.
+    @State private var foldersOf: Workspace?
     /// Pairing another computer, from the device switcher.
     @State private var addingMac = false
     @State private var rename = RenameDraft()
@@ -975,6 +977,13 @@ struct ThreadsView: View {
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "newproject" { creatingProject = true }
+            // ALMA_DEV_PROJECT_FOLDERS=<project id>: its More Folders sheet opens.
+            if let id = ProcessInfo.processInfo.environment["ALMA_DEV_PROJECT_FOLDERS"], !id.isEmpty {
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    foldersOf = app.workspaces.first { $0.id == id }
+                }
+            }
             // Stand-in for tapping a notification (the headless simulator
             // shows no banners): the same call the delegate makes.
             if let id = ProcessInfo.processInfo.environment["ALMA_DEV_NOTIFY_THREAD"], !id.isEmpty {
@@ -1260,6 +1269,13 @@ struct ThreadsView: View {
             // The new project opens as a new chat in it, and shows in the list.
             NewProjectSheet { ws in newChat(in: ws.id) }
         }
+        .sheet(item: $foldersOf) { ws in
+            // A project on another host: its folders are typed, as the
+            // phone can only walk this computer's.
+            MoreFoldersSheet(title: ws.displayName, initial: ws.folders, browsable: ws.remoteHostId == nil) { paths in
+                try await app.setProjectFolders(ws.id, paths)
+            }
+        }
         .renameThreadSheet($rename)
     }
 
@@ -1355,6 +1371,9 @@ struct ThreadsView: View {
                         }
                         if g.isProject {
                             projectFilterMenu(g.id, filter)
+                        }
+                        if g.isProject && app.status.isOnline, let ws = app.workspaces.first(where: { $0.id == g.id }) {
+                            Button { foldersOf = ws } label: { Label("More Folders…", systemImage: "folder.badge.gearshape") }
                         }
                         if g.isProject && projects.count > 1 {
                             Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }

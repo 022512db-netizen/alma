@@ -316,6 +316,13 @@ struct AgentFleet {
         return try await m.model.newAgentTab(in: ws.local, cwd: cwd, agent: agent).map { HerdrScope.scoped($0, m.scope) }
     }
 
+    /// The workspace's more folders, set on its computer.
+    @discardableResult
+    func setWorkspaceDirs(_ ws: HerdrWorkspace, _ dirs: [String]) async throws -> [String] {
+        guard let m = member(for: ws.id) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        return try await m.model.setWorkspaceDirs(ws.local, dirs)
+    }
+
     func kick() { for m in members { m.model.kick() } }
 
     func loadAgents() async {
