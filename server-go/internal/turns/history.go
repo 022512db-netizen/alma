@@ -65,6 +65,10 @@ type TurnHistoryRequest struct {
 	Messages []json.RawMessage `json:"messages"`
 	// ReadTools names the selected tools whose toModelOutput is read.ts's.
 	ReadTools []string `json:"readTools"`
+	// MCPTools names the selected MCP tools Go calls, whose toModelOutput is
+	// getMCPToolSet's (mcpModelOutput); Go's own field (G35), Node's wire has
+	// none.
+	MCPTools []string `json:"mcpTools,omitempty"`
 	// VisionInput is the turn's visionInput (null = unknown).
 	VisionInput     *bool  `json:"visionInput"`
 	GalleryCacheDir string `json:"galleryCacheDir"`
@@ -95,6 +99,11 @@ func ConvertHistory(req *TurnHistoryRequest) ([]ai.ModelMessage, error) {
 	ts := &ai.ToolSet{Tools: map[string]*ai.Tool{}}
 	for _, name := range req.ReadTools {
 		ts.Add(name, &ai.Tool{ToModelOutput: readToolModelOutput(req.VisionInput)})
+	}
+	for _, name := range req.MCPTools {
+		ts.Add(name, &ai.Tool{ToModelOutput: func(o ai.ToModelOutputOptions) (provider.ToolResultOutput, error) {
+			return mcpModelOutput(o.Output), nil
+		}})
 	}
 	out, err := ai.ConvertToModelMessages(msgs, &ai.ConvertToModelMessagesOptions{Tools: ts})
 	if err != nil {

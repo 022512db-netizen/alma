@@ -5,13 +5,14 @@ package turnprep
 // AI SDK tool objects; compactOverheadForWire (electron/go-turn-bridge.ts)
 // sends each selectedTools entry as [name, UTF-16 length of `"name":<JSON>`,
 // CJK characters]. Go prices a built-in from turntools' recorded table
-// (builtin_tool_tokens.json); any other tool (MCP, a plugin's, a built-in
-// whose definition differs from the catalog's) is not priced in Go, and Node's
-// entries stay in use.
+// (builtin_tool_tokens.json) and an MCP tool from its entry (G35); any other
+// tool (a plugin's, a built-in whose definition differs from the catalog's)
+// is not priced in Go, and Node's entries stay in use.
 
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turntools"
@@ -31,7 +32,12 @@ func PriceTools(tools []nodebridge.TurnTool) ([]ToolEntry, string) {
 	for i := range tools {
 		t := &tools[i]
 		if t.MCP != nil {
-			return nil, "mcp tool " + t.Name
+			e, ok := priceMCP(t)
+			if !ok {
+				return nil, "mcp tool " + t.Name
+			}
+			out = append(out, e)
+			continue
 		}
 		if t.Name == "run_script" && t.Builtin == "" {
 			e, ok := priceRunScript(t)
@@ -68,6 +74,32 @@ func priceRunScript(t *nodebridge.TurnTool) (ToolEntry, bool) {
 		return ToolEntry{}, false
 	}
 	return ToolEntry{Name: t.Name, Units: f.Units + jsStringUnits(t.Description), CJK: f.CJK + cjkChars(t.Description)}, true
+}
+
+// priceMCP (G35) prices an MCP tool as getMCPToolSet's tool object
+// stringifies: {"description":…,"inputSchema":{"jsonSchema":<the schema>}}
+// (execute, toModelOutput and the symbol-keyed meta are left out).
+func priceMCP(t *nodebridge.TurnTool) (ToolEntry, bool) {
+	if t.Type != "function" || t.ID != "" || len(t.Args) != 0 || t.Strict != nil || len(t.ProviderOptions) != 0 ||
+		t.Description == "" || len(t.InputSchema) == 0 || !utf8.Valid(t.InputSchema) {
+		return ToolEntry{}, false
+	}
+	schema := string(t.InputSchema)
+	const head, mid, tail = `{"description":`, `,"inputSchema":{"jsonSchema":`, `}}`
+	units := jsStringUnits(t.Name) + 1 + len(head) + jsStringUnits(t.Description) + len(mid) + utf16Len(schema) + len(tail)
+	return ToolEntry{Name: t.Name, Units: units, CJK: cjkChars(t.Name) + cjkChars(t.Description) + cjkChars(schema)}, true
+}
+
+// utf16Len is a JS string's length.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r >= 0x10000 {
+			n++
+		}
+	}
+	return n
 }
 
 // jsStringUnits is the UTF-16 length of JSON.stringify(s).

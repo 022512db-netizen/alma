@@ -21839,6 +21839,32 @@ woke Node. Now also in Go:
 testdata/native_validate.json pins it to the real schemas (both sides), and
 a case marked `"go": "node"` is one zod accepts that Go leaves to Node.
 
-MCP tools need no Go validator yet: Go composes only built-ins, so a turn
+MCP tools: see G35 (turns/mcp_validate.go). Before G35, Go composed only built-ins, so a turn
 with an MCP tool is Node's anyway. When MCP defs are composed in Go, mirror
 mcp-client.ts jsonSchemaToZod over the server's raw inputSchema.
+
+## G35: a turn with MCP tools composed in Go
+
+Before, Go composed a turn's tools only when all were built-ins (or
+run_script): one enabled MCP tool sent the whole prepare, and the turn, to
+Node. Now, when Go holds the MCP connections (s.MCP) and the catalog was
+read at Go's current MCP state (mcpSeq), Go writes each MCP tool's wire
+entry itself (server/g35_mcpdefs.go): toolSchemas' {name, type, description,
+inputSchema, mcp: {server, tool, safetyMode}} for getMCPToolSet's tools and
+{resource: list|read} for the resource tools. composeTools takes it when
+Node would have passed mcpDirect (mcpDirectAllowed, the direct limits) and
+the safety table is held.
+
+- Price (turnprep priceMCP): compactOverheadForWire's length of
+  `"name":JSON.stringify(tool)`, where the tool stringifies as
+  {"description":…,"inputSchema":{"jsonSchema":…}}.
+- Input (turns/mcp_validate.go): the zod vocabulary z.toJSONSchema writes,
+  read back and parsed like zod (unknown keys stripped, z.any() keys
+  optional, int = safe integer, -0 → 0). A record input with `__proto__`
+  and every input zod rejects go to Node.
+- History (turns/history.go MCPTools): a replayed MCP result converts with
+  mcpModelOutput; one with an image, audio or blob keeps the conversion
+  Node's; so does pre-send compaction of such a history.
+- testdata/g35_mcp.json is Node's answer (electron/mcp-turn-defs.golden.test.ts,
+  `G35_GOLDEN_UPDATE=1`) for defs, prices and parse cases; the Go tests read it.
+- Kill switch ALMA_NODE_MCP_DEFS=1.

@@ -767,8 +767,10 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 		turnprep.MCPSafety.Update(s.MCP.View())
 	}
 	keys, auto, keysWhy := turnprep.KeysAnswer(out.Val("keys"), in.Val("toolKeys"))
+	mcpDefs, mcpDefsWhy := s.turnMCPDefs(in, res) // G35
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.Tools, q.ToolsWhy = names, why
+		q.MCPDefs, q.MCPDefsWhy = mcpDefs, mcpDefsWhy
 		q.Catalog = nil
 		if res != nil {
 			q.Catalog, _ = res.Val("tools").([]string)

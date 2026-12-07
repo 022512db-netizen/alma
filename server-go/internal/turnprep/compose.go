@@ -71,8 +71,8 @@ type Composed struct {
 	late []string
 	// ToolShellWhy is why P.ToolShell is nil (toolshell.go).
 	ToolShellWhy string
-	// readTools is historyInGo's readTools.
-	readTools []string
+	// readTools is historyInGo's readTools; mcpTools its mcpTools (G35).
+	readTools, mcpTools []string
 }
 
 func (c *Composed) own(keys ...string) {
@@ -439,9 +439,9 @@ func composeGated2(q *Request, c *Composed) {
 }
 
 // composeTools is the tool list as Node's toolSchemas sends it for a turn
-// whose tools are all catalog built-ins (each by its catalog key) and
-// run_script (its recorded wire entry), with the native tags over Go's
-// nativeTools config.
+// whose tools are all catalog built-ins (each by its catalog key),
+// run_script (its recorded wire entry) and MCP tools Go calls directly
+// (G35, q.MCPDefs), with the native tags over Go's nativeTools config.
 func composeTools(q *Request, c *Composed) {
 	p := c.P
 	switch {
@@ -474,8 +474,33 @@ func composeTools(q *Request, c *Composed) {
 			tools = append(tools, nodebridge.TurnTool{Name: n, Type: d.Type, Description: *d.Description, InputSchema: d.InputSchema})
 			continue
 		}
+		if def, isMCP := q.MCPDefs[n]; isMCP {
+			// G35: an MCP tool Go calls itself (B7's mcpDirect), its entry
+			// written from the connections Go holds.
+			mode, ok := MCPSafety.Mode(n)
+			switch {
+			case q.Native == nil || !q.Native.Allowed:
+				c.not("MCP tool "+n+": Node calls it (mcpDirectAllowed)", "tools", "nativeTools")
+				return
+			case p.MCPDirect == nil:
+				c.not("MCP tool "+n+": no mcpDirect", "tools", "nativeTools")
+				return
+			case !ok:
+				c.not("MCP tool "+n+": no safety mode", "tools", "nativeTools")
+				return
+			}
+			m := *def.MCP
+			m.SafetyMode = mode
+			def.MCP = &m
+			tools = append(tools, def)
+			continue
+		}
 		if _, ok := turntools.Builtin(key); !ok {
-			c.not(n+" is not a catalog built-in", "tools", "nativeTools")
+			reason := n + " is not a catalog built-in"
+			if q.MCPDefsWhy != "" {
+				reason += " (MCP: " + q.MCPDefsWhy + ")"
+			}
+			c.not(reason, "tools", "nativeTools")
 			return
 		}
 		tools = append(tools, nodebridge.TurnTool{Name: n, Builtin: key})
@@ -1021,8 +1046,8 @@ func composeHistory(q *Request, c *Composed) {
 		c.not(orWhy(q.MessagesWhy, "no history section"), keys...)
 		return
 	case !c.Owned["tools"]:
-		// The tool list Go composed is the turn's selectedTools, all of them
-		// built-ins (a replayed MCP result's toModelOutput is Node's).
+		// The tool list Go composed is the turn's selectedTools: built-ins,
+		// run_script and MCP tools Go calls (whose toModelOutput Go has).
 		c.not(orWhy(c.Not["tools"], "tools not composed"), keys...)
 		return
 	case !c.Owned["providerOptionsInGo"]:
@@ -1041,7 +1066,7 @@ func composeHistory(q *Request, c *Composed) {
 		c.not("no data dir (galleryCacheDir)", keys...)
 		return
 	}
-	readTools, why := historyReadTools(q.Messages, q.Tools)
+	readTools, mcpTools, why := historyReadTools(q.Messages, q.Tools, q.MCPDefs)
 	if why != "" {
 		c.not(why, keys...)
 		return
@@ -1053,6 +1078,9 @@ func composeHistory(q *Request, c *Composed) {
 	w := jsonx.NewObject()
 	w.Set("messages", q.Messages)
 	w.Set("readTools", stringsAny(readTools))
+	if len(mcpTools) > 0 {
+		w.Set("mcpTools", stringsAny(mcpTools)) // G35: Node's wire has none (it converts)
+	}
 	if p.TurnVisionInput != nil {
 		w.Set("visionInput", *p.TurnVisionInput)
 	} else {
@@ -1066,7 +1094,7 @@ func composeHistory(q *Request, c *Composed) {
 	}
 	p.HistoryInGo = json.RawMessage(b)
 	p.ModelMessages = json.RawMessage(`[]`)
-	c.readTools = readTools
+	c.readTools, c.mcpTools = readTools, mcpTools
 	c.own(keys...)
 }
 
@@ -1076,16 +1104,16 @@ func composeHistory(q *Request, c *Composed) {
 // toModelOutput is read.ts's (Read); a replayed built-in with another
 // toModelOutput (BrowserScreenshot, ChromeRelayScreenshot) or a tool that is
 // not a catalog built-in keeps the conversion Node's.
-func historyReadTools(msgs []any, tools []string) ([]string, string) {
+func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.TurnTool) (readTools, mcpTools []string, why string) {
 	if tools == nil {
-		return nil, "no turn_tools"
+		return nil, nil, "no turn_tools"
 	}
-	readTools := []string{}
+	readTools = []string{}
 	seen := map[string]bool{}
 	for _, m := range msgs {
 		mo, ok := jsonx.AsObject(m)
 		if !ok {
-			return nil, "a message that is not an object"
+			return nil, nil, "a message that is not an object"
 		}
 		parts, ok := mo.Val("parts").([]any)
 		if !ok {
@@ -1094,13 +1122,13 @@ func historyReadTools(msgs []any, tools []string) ([]string, string) {
 		for _, part := range parts {
 			po, ok := jsonx.AsObject(part)
 			if !ok {
-				return nil, "a part that is not an object"
+				return nil, nil, "a part that is not an object"
 			}
 			typ, _ := po.Val("type").(string)
 			var name any
 			switch {
 			case typ == "file" || typ == "reasoning-file":
-				return nil, "a file part: Node converts the history"
+				return nil, nil, "a file part: Node converts the history"
 			case strings.HasPrefix(typ, "tool-"):
 				name = strings.TrimPrefix(typ, "tool-")
 			case typ == "dynamic-tool":
@@ -1110,7 +1138,13 @@ func historyReadTools(msgs []any, tools []string) ([]string, string) {
 			}
 			n, ok := name.(string)
 			if !ok {
-				return nil, "a dynamic tool without a name"
+				return nil, nil, "a dynamic tool without a name"
+			}
+			def, isMCP := mcp[n]
+			isMCP = isMCP && def.MCP != nil && def.MCP.Resource == "" && slices.Contains(tools, n)
+			if isMCP && mcpOutputHasBinary(po.Val("output")) {
+				// getMCPToolSet's toModelOutput makes it a file part.
+				return nil, nil, "a replayed " + n + " result with an image, audio or blob: Node converts the history"
 			}
 			if seen[n] {
 				continue
@@ -1124,14 +1158,46 @@ func historyReadTools(msgs []any, tools []string) ([]string, string) {
 				readTools = append(readTools, n)
 				continue
 			case "BrowserScreenshot", "ChromeRelayScreenshot":
-				return nil, "a replayed " + n + " result: its toModelOutput is Node's"
+				return nil, nil, "a replayed " + n + " result: its toModelOutput is Node's"
+			}
+			if isMCP {
+				mcpTools = append(mcpTools, n)
+				continue
+			}
+			if def, ok := mcp[n]; ok && def.MCP != nil && def.MCP.Resource != "" {
+				continue // the resource tools have no toModelOutput
 			}
 			if _, ok := turntools.Builtin(n); !ok && n != "run_script" {
-				return nil, "a replayed " + n + " result: not a catalog built-in"
+				return nil, nil, "a replayed " + n + " result: not a catalog built-in"
 			}
 		}
 	}
-	return readTools, ""
+	return readTools, mcpTools, ""
+}
+
+// mcpOutputHasBinary reports an MCP result whose content has an image or
+// audio item, or a resource with a blob.
+func mcpOutputHasBinary(output any) bool {
+	o, ok := jsonx.AsObject(output)
+	if !ok {
+		return false
+	}
+	content, _ := o.Val("content").([]any)
+	for _, item := range content {
+		c, ok := jsonx.AsObject(item)
+		if !ok {
+			continue
+		}
+		switch c.Val("type") {
+		case "image", "audio":
+			return true
+		case "resource":
+			if r, ok := jsonx.AsObject(c.Val("resource")); ok && r.Has("blob") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // composePresend is prepare's R7a handoff (presendInGo): the pre-send
@@ -1154,6 +1220,9 @@ func composePresend(q *Request, c *Composed) {
 		return
 	case len(c.readTools) > 0:
 		c.not("a Read result to replay: Node compacts before it converts", k)
+		return
+	case len(c.mcpTools) > 0:
+		c.not("an MCP result to replay: Node compacts before it converts", k)
 		return
 	case !c.Owned["initialActiveTools"]:
 		// toolDefinitionTokens prices the active tools only.

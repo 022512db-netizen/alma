@@ -34,8 +34,15 @@ func TestPriceTools(t *testing.T) {
 	if got, why := PriceTools(nil); got == nil || len(got) != 0 || why != "" {
 		t.Fatalf("no tools = %v %q", got, why)
 	}
+	// An MCP tool is priced as getMCPToolSet's (G35); one with a field that
+	// tool never has is not.
 	mcp := filled("Grep")
 	mcp.MCP = &nodebridge.TurnMCPTool{Server: "s", Tool: "Grep"}
+	if got, why := PriceTools([]nodebridge.TurnTool{mcp}); why != "" || len(got) != 1 || got[0].Name != "Grep" {
+		t.Fatalf("mcp: %v %q", got, why)
+	}
+	strict := true
+	mcp.Strict = &strict
 	for _, c := range []struct {
 		tool nodebridge.TurnTool
 		why  string

@@ -2496,11 +2496,22 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 	name := def.Name
 	// The AI SDK validates a call's input when it parses it (and repairs it
 	// on failure); the validator is the tool's real schema in Node, or for a
-	// native tool Go's copy of it (native_validate.go) when the input passes.
+	// native or MCP tool Go's copy of it (native_validate.go, mcp_validate.go)
+	// when the input passes.
 	nativeKind := nativeKindOf(def)
+	// G35: an MCP tool's zod, read back from its schema (mcp_validate.go).
+	var mcpZod *zodNode
+	if def.MCP != nil {
+		mcpZod, _ = compileMCPSchema(schema)
+	}
 	tool.InputSchema = &ai.Schema{JSONSchema: schema, Validate: func(v any) (any, error) {
 		if nativeKind != "" {
 			if out, ok := nativeValidate(nativeKind, v); ok {
+				return out, nil
+			}
+		}
+		if mcpZod != nil {
+			if out, ok := mcpZod.parse(v); ok {
 				return out, nil
 			}
 		}

@@ -1,0 +1,521 @@
+{
+  "servers": [
+    {
+      "name": "Files Hub",
+      "tools": [
+        {
+          "name": "search",
+          "description": "Search the 文档 \"index\".\n\tFast 🔍",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "查询 \"q\" 🔍\n"
+              },
+              "limit": {
+                "type": "integer",
+                "description": "max hits"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "fast",
+                  "deep"
+                ],
+                "description": "dropped"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "filters": {
+                "type": "object",
+                "properties": {
+                  "since": {
+                    "type": "number"
+                  },
+                  "flag": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "since"
+                ]
+              },
+              "meta": {
+                "type": "object"
+              },
+              "anything": {
+                "description": "untyped"
+              },
+              "nil": {
+                "type": "null"
+              },
+              "rows": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "query",
+              "anything",
+              "missing"
+            ]
+          }
+        },
+        {
+          "name": "ping",
+          "inputSchema": {
+            "type": "object"
+          }
+        },
+        {
+          "name": "num keys",
+          "description": "keys",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "2": {
+                "type": "string"
+              },
+              "a": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "2"
+            ]
+          }
+        }
+      ],
+      "resources": []
+    },
+    {
+      "name": "web",
+      "tools": [
+        {
+          "name": "fetch",
+          "description": "Fetch 🌐 a page",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "URL"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        }
+      ],
+      "resources": [
+        {
+          "uri": "x://a",
+          "name": "a"
+        }
+      ]
+    }
+  ],
+  "defs": [
+    {
+      "name": "files-hub__search",
+      "type": "function",
+      "description": "Search the 文档 \"index\".\n\tFast 🔍",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "查询 \"q\" 🔍\n"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "max hits"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "deep"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "flag": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "since"
+            ],
+            "additionalProperties": false
+          },
+          "meta": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": false,
+            "required": []
+          },
+          "anything": {},
+          "nil": {
+            "type": "null"
+          },
+          "rows": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "query",
+          "anything"
+        ],
+        "additionalProperties": false
+      },
+      "mcp": {
+        "server": "Files Hub",
+        "tool": "search",
+        "safetyMode": "compact"
+      }
+    },
+    {
+      "name": "files-hub__ping",
+      "type": "function",
+      "description": "Tool from MCP server: Files Hub",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "required": []
+      },
+      "mcp": {
+        "server": "Files Hub",
+        "tool": "ping",
+        "safetyMode": "compact"
+      }
+    },
+    {
+      "name": "files-hub__num_keys",
+      "type": "function",
+      "description": "keys",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "2": {
+            "type": "string"
+          },
+          "a": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "2"
+        ],
+        "additionalProperties": false
+      },
+      "mcp": {
+        "server": "Files Hub",
+        "tool": "num keys",
+        "safetyMode": "compact"
+      }
+    },
+    {
+      "name": "web__fetch",
+      "type": "function",
+      "description": "Fetch 🌐 a page",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "mcp": {
+        "server": "web",
+        "tool": "fetch",
+        "safetyMode": "compact"
+      }
+    },
+    {
+      "name": "mcp_list_resources",
+      "type": "function",
+      "description": "List available resources from MCP servers. Use this to discover what resources (files, documents, data) are available for reading.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "server_name": {
+            "description": "Filter by specific MCP server name. Omit to list resources from all servers.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      },
+      "mcp": {
+        "resource": "list",
+        "safetyMode": "exact"
+      }
+    },
+    {
+      "name": "mcp_read_resource",
+      "type": "function",
+      "description": "Read content from an MCP resource. Use this to access the actual content of files, documents, or data exposed by MCP servers.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "server_name": {
+            "type": "string",
+            "description": "Name of the MCP server providing the resource"
+          },
+          "uri": {
+            "type": "string",
+            "description": "URI of the resource to read (from mcp_list_resources)"
+          }
+        },
+        "required": [
+          "server_name",
+          "uri"
+        ],
+        "additionalProperties": false
+      },
+      "mcp": {
+        "resource": "read",
+        "safetyMode": "exact"
+      }
+    }
+  ],
+  "prices": [
+    [
+      "files-hub__search",
+      827,
+      4
+    ],
+    [
+      "files-hub__ping",
+      225,
+      0
+    ],
+    [
+      "files-hub__num_keys",
+      248,
+      0
+    ],
+    [
+      "web__fetch",
+      252,
+      0
+    ],
+    [
+      "mcp_list_resources",
+      451,
+      0
+    ],
+    [
+      "mcp_read_resource",
+      527,
+      0
+    ]
+  ],
+  "cases": [
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1}",
+      "ok": true,
+      "out": "{\"query\":\"q\",\"anything\":1}"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\"}",
+      "ok": true,
+      "out": "{\"query\":\"q\"}"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":1,\"anything\":1}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"anything\":1}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"extra\":2,\"query\":\"q\",\"anything\":null,\"limit\":3,\"mode\":\"fast\",\"tags\":[\"a\"],\"filters\":{\"x\":1,\"since\":1.5,\"flag\":true},\"meta\":{\"k\":[1],\"j\":{\"x\":null}},\"nil\":null,\"rows\":[1,\"a\",{}]}",
+      "ok": true,
+      "out": "{\"query\":\"q\",\"limit\":3,\"mode\":\"fast\",\"tags\":[\"a\"],\"filters\":{\"since\":1.5,\"flag\":true},\"meta\":{\"k\":[1],\"j\":{\"x\":null}},\"anything\":null,\"nil\":null,\"rows\":[1,\"a\",{}]}"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":1.5}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":9007199254740991}",
+      "ok": true,
+      "out": "{\"query\":\"q\",\"limit\":9007199254740991,\"anything\":1}"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":9007199254740992}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":-0}",
+      "ok": true,
+      "out": "{\"query\":\"q\",\"limit\":0,\"anything\":1}"
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"limit\":1e400}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"mode\":\"slow\"}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"tags\":[1]}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"tags\":\"a\"}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"filters\":{}}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"filters\":null}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"meta\":\"x\"}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"meta\":[]}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"meta\":null}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"meta\":{\"__proto__\":{\"a\":1}}}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "{\"query\":\"q\",\"anything\":1,\"nil\":0}",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "[]",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "\"s\"",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__search",
+      "input": "null",
+      "ok": false
+    },
+    {
+      "tool": "files-hub__ping",
+      "input": "{}",
+      "ok": true,
+      "out": "{}"
+    },
+    {
+      "tool": "files-hub__ping",
+      "input": "{\"a\":1}",
+      "ok": true,
+      "out": "{}"
+    },
+    {
+      "tool": "files-hub__num_keys",
+      "input": "{\"a\":1e2,\"2\":\"x\"}",
+      "ok": true,
+      "out": "{\"2\":\"x\",\"a\":100}"
+    },
+    {
+      "tool": "files-hub__num_keys",
+      "input": "{\"a\":\"1\",\"2\":\"x\"}",
+      "ok": false
+    },
+    {
+      "tool": "web__fetch",
+      "input": "{\"url\":\"https://example.com\"}",
+      "ok": true,
+      "out": "{\"url\":\"https://example.com\"}"
+    },
+    {
+      "tool": "mcp_read_resource",
+      "input": "{\"server_name\":\"web\",\"uri\":\"x://a\"}",
+      "ok": true,
+      "out": "{\"server_name\":\"web\",\"uri\":\"x://a\"}"
+    },
+    {
+      "tool": "mcp_read_resource",
+      "input": "{\"uri\":\"x://a\"}",
+      "ok": false
+    },
+    {
+      "tool": "mcp_list_resources",
+      "input": "{}",
+      "ok": true,
+      "out": "{}"
+    },
+    {
+      "tool": "mcp_list_resources",
+      "input": "{\"server_name\":3}",
+      "ok": false
+    }
+  ]
+}

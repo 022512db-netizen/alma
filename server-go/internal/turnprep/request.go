@@ -91,6 +91,12 @@ type Request struct {
 	// gate, turnCatalogForChosen, gateChosenTools): run_script's siblings
 	// are its names before it (injectPtcExecutor in resolveTurnCatalog).
 	Catalog []string
+	// MCPDefs (G35) are the wire entries of the catalog's MCP tools Go can
+	// write (getMCPToolSet's and the resource tools' toolSchemas entries,
+	// without the safety mode); a missing name stays Node's. MCPDefsWhy says
+	// why there are none.
+	MCPDefs    map[string]nodebridge.TurnTool
+	MCPDefsWhy string
 	// chosenActive is gateChosenTools' active list and chosenGated whether
 	// it ran (applyChosen); chosenWhy why Go could not run it.
 	chosenActive []string
