@@ -15,6 +15,7 @@ import { relayLog } from './mobile-relay-log';
 import { deriveRoutingToken } from '../shared/lib/relayE2E/crypto';
 import { RelayE2EResponder } from './relay-e2e-responder';
 import type { MobilePushFrame, MobilePushResultFrame } from './mobile-push';
+import { relayErrorMessage } from './relay-error-chain';
 
 /** Path of the single bridged socket the phone uses for the E2E tunnel. */
 const E2E_TUNNEL_PATH = '/__alma_e2e__';
@@ -987,7 +988,9 @@ export class MobileRelayClient {
             this.send({ t: 'hend', id });
         } catch (error) {
             if (!controller.signal.aborted) {
-                this.send({ t: 'herr', id, message: error instanceof Error ? error.message : String(error) });
+                const message = relayErrorMessage(error);
+                relayLog('warn', `request ${id} failed: ${message}`);
+                this.send({ t: 'herr', id, message });
             }
         } finally {
             this.httpAborts.delete(id);

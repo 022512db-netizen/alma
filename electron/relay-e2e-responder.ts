@@ -14,6 +14,8 @@ import WebSocket from 'ws';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { ResponseWindow } from './relay-response-window';
+import { relayErrorMessage } from './relay-error-chain';
+import { relayLog } from './mobile-relay-log';
 import { E2ESession } from '../shared/lib/relayE2E/session';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../shared/lib/handoffApprovals';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
@@ -431,7 +433,9 @@ export class RelayE2EResponder {
             this.send({ t: 'hend', id });
         } catch (error) {
             if (!controller.signal.aborted) {
-                this.send({ t: 'herr', id, message: error instanceof Error ? error.message : String(error) });
+                const message = relayErrorMessage(error);
+                relayLog('warn', `e2e request ${id} failed: ${message}`);
+                this.send({ t: 'herr', id, message });
             }
         } finally {
             this.httpAborts.delete(id);

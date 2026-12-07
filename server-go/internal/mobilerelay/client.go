@@ -1227,6 +1227,7 @@ func (c *Client) openE2EResponderLocked(id string) {
 		// A tunneled socket is not read while the tunnel's stream is out of credit.
 		Hold:    func(ctx context.Context) { c.waitForCredit(ctx, id) },
 		OnError: func(msg string) { c.log("error", "E2E tunnel error:", msg) },
+		Warn:    func(msg string) { c.log("warn", msg) },
 		OnBroken: func(msg string) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -1305,19 +1306,20 @@ func (c *Client) openHTTPRequestLocked(req *jsonx.Object) func() {
 		aborted := func() bool { return ctx.Err() != nil }
 		herr := func(msg string) {
 			if !aborted() {
+				c.log("warn", "request", id, method, logPath(path), "failed:", msg)
 				c.send(frameOf("t", "herr", "id", rawID, "message", msg))
 			}
 		}
 		hreq, err := http.NewRequestWithContext(ctx, method, "http://"+c.cfg.LocalAddr+path, body)
 		if err != nil {
-			herr(fetchFailed)
+			herr(failure(fetchFailed, err))
 			return
 		}
 		hreq.Header = headers
 		markPhone(hreq.Header, c.cfg.Phone)
 		resp, err := localHTTP.Do(hreq)
 		if err != nil {
-			herr(fetchFailed)
+			herr(failure(fetchFailed, err))
 			return
 		}
 		defer resp.Body.Close()
@@ -1349,7 +1351,7 @@ func (c *Client) openHTTPRequestLocked(req *jsonx.Object) func() {
 				break
 			}
 			if rerr != nil {
-				herr(terminated)
+				herr(failure(terminated, rerr))
 				return
 			}
 		}

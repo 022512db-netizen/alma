@@ -59,6 +59,8 @@ type ResponderConfig struct {
 	Phone   bool
 	Retired bool
 	Send    func(data []byte, text bool)
+	// Warn logs a line to the relay log (nil: nowhere).
+	Warn func(msg string)
 	// Drain returns once the relay socket has room.
 	Drain func(ctx context.Context)
 	// Hold returns once a tunneled socket may be read again (the tunnel's
@@ -381,6 +383,9 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 		aborted := func() bool { return ctx.Err() != nil }
 		herr := func(msg string) {
 			if !aborted() {
+				if r.cfg.Warn != nil {
+					r.cfg.Warn("e2e request " + id + " " + method + " " + logPath(path) + " failed: " + msg)
+				}
 				r.send(frameOf("t", "herr", "id", rawID, "message", msg))
 			}
 		}
@@ -432,14 +437,14 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 			}
 			hreq, err := http.NewRequestWithContext(ctx, method, "http://"+r.cfg.LocalAddr+path, body)
 			if err != nil {
-				herr(fetchFailed)
+				herr(failure(fetchFailed, err))
 				return
 			}
 			hreq.Header = headers
 			markPhone(hreq.Header, r.cfg.Phone)
 			resp, err := localHTTP.Do(hreq)
 			if err != nil {
-				herr(fetchFailed)
+				herr(failure(fetchFailed, err))
 				return
 			}
 			status, resHeaders, resBody = resp.StatusCode, responseHeaders(resp.Header), resp.Body
@@ -448,7 +453,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 		if GzipsAnswer(wantsGzip, resHeaders) {
 			raw, err := io.ReadAll(resBody)
 			if err != nil {
-				herr(terminated)
+				herr(failure(terminated, err))
 				return
 			}
 			if packed := gzipBytes(raw); len(packed) < len(raw) {
@@ -483,7 +488,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 				break
 			}
 			if rerr != nil {
-				herr(terminated)
+				herr(failure(terminated, rerr))
 				return
 			}
 		}

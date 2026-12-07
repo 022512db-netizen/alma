@@ -408,6 +408,26 @@ const (
 	terminated  = "terminated"
 )
 
+// logPath is a request path for the relay log: the query may carry a token.
+func logPath(path string) string {
+	p, _, _ := strings.Cut(path, "?")
+	return p
+}
+
+// failure is the herr message for a local request that failed: undici's word
+// for it, then what actually went wrong. The word alone ("terminated") told
+// neither the phone nor the relay log what ended the stream (alma-relay#31).
+func failure(kind string, err error) string {
+	if err == nil {
+		return kind
+	}
+	msg := kind + ": " + err.Error()
+	if len(msg) > 300 {
+		msg = msg[:300]
+	}
+	return msg
+}
+
 // ---- strings like JS ----------------------------------------------------------
 
 // jsField is String(frame[k]) (undefined for a missing key).
