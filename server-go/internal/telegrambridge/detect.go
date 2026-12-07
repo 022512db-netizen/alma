@@ -1,6 +1,8 @@
 package telegrambridge
 
 import (
+	"context"
+	"encoding/base64"
 	"errors"
 	"math"
 	"math/rand/v2"
@@ -11,8 +13,11 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 	"golang.org/x/text/cases"
@@ -33,7 +38,7 @@ import (
 // Node keeps, and Go calls it for (this.bot.<method> over the 'bot' call):
 //
 //	goDetected(chatId, senderName, msg)  the directed branch: media download, the turn's text, onMessage
-//	goDecideWithImages(...)              a batch with photos: their bytes go to the classifier
+//	goDecideWithImages(...)              a batch with photos for a bot whose media is Node's (Go's own bot downloads them and asks the classifier here)
 //	goIsDirected(...)                    isDirectedAtBot when Go cannot build the tool model (a plugin provider)
 //	groupMemberCount(chatId)             the member count from groupMeta (when Node keeps it)
 //
@@ -267,16 +272,43 @@ func (b *Bot) processDetection(chatID int64) {
 	}
 	var directed bool
 	if photos {
-		items := make([]any, len(pending))
-		for i, p := range pending {
-			items[i] = obj("senderName", p.senderName, "text", p.text, "msg", p.msg)
+		// node is goDecideWithImages; called is false when the call failed
+		// (the batch is then dropped, not tracked as skipped).
+		node := func() (directed, called bool) {
+			items := make([]any, len(pending))
+			for i, p := range pending {
+				items[i] = obj("senderName", p.senderName, "text", p.text, "msg", p.msg)
+			}
+			v, err := b.botCall("goDecideWithImages", chatID, items, explicitMention, shortcut, isReplyToOtherPerson)
+			if err != nil {
+				b.logf("detection with images failed: %v", err)
+				return false, false
+			}
+			return v == true, true
 		}
-		v, err := b.botCall("goDecideWithImages", chatID, items, explicitMention, shortcut, isReplyToOtherPerson)
-		if err != nil {
-			b.logf("detection with images failed: %v", err)
+		called := true
+		var images []string
+		ok := b.own != nil && b.s.groupMediaInGo()
+		if ok {
+			images, ok = b.detectionImages(pending)
+		}
+		switch {
+		case !ok:
+			directed, called = node()
+		default:
+			b.logf("Debounced detection: %d messages from group %d, explicitMention: %v, images: %d", len(pending), chatID, explicitMention, len(images))
+			if shortcut {
+				directed = true
+			} else if d, why := b.directedGo(chatID, latest.senderName, combinedText, isReplyToOtherPerson, images); why != "" {
+				b.logf("isDirectedAtBot with images in Node (%s)", why)
+				directed, called = node()
+			} else {
+				directed = d
+			}
+		}
+		if !called {
 			return
 		}
-		directed = v == true
 	} else {
 		b.logf("Debounced detection: %d messages from group %d, explicitMention: %v, images: 0", len(pending), chatID, explicitMention)
 		directed = shortcut || b.isDirected(chatID, latest.senderName, combinedText, isReplyToOtherPerson)
@@ -323,15 +355,54 @@ func (b *Bot) addSkippedLocked(chatID int64, pending []detectItem, now int64) {
 // cannot build the tool model it asks Node (goIsDirected), before any
 // request is sent.
 func (b *Bot) isDirected(chatID int64, senderName, text string, isReplyToOtherPerson bool) bool {
-	node := func(why string) bool {
-		b.logf("isDirectedAtBot in Node (%s)", why)
-		v, err := b.botCall("goIsDirected", chatID, senderName, text, isReplyToOtherPerson)
-		if err != nil {
-			b.logf("isDirectedAtBot in Node failed: %v", err)
-			return false
-		}
-		return v == true
+	d, why := b.directedGo(chatID, senderName, text, isReplyToOtherPerson, nil)
+	if why == "" {
+		return d
 	}
+	b.logf("isDirectedAtBot in Node (%s)", why)
+	v, err := b.botCall("goIsDirected", chatID, senderName, text, isReplyToOtherPerson)
+	if err != nil {
+		b.logf("isDirectedAtBot in Node failed: %v", err)
+		return false
+	}
+	return v == true
+}
+
+// detectionImages is detectionImages: each photo's largest size, as a
+// data:image/jpeg URL (a failed download is left out). ok is false where
+// Go cannot fetch them as Node would (the whole decision is Node's then).
+func (b *Bot) detectionImages(pending []detectItem) (images []string, ok bool) {
+	for _, p := range pending {
+		sizes, _ := get(p.msg, "photo").([]any)
+		if len(sizes) == 0 {
+			continue
+		}
+		fileID, isStr := get(sizes[len(sizes)-1], "file_id").(string)
+		if !isStr {
+			continue // getFileUrl(undefined) fails; the catch skips it
+		}
+		ctx, cancel := context.WithTimeout(b.ctx, 2*time.Minute)
+		u, err := b.fileURL(ctx, b.own.token, fileID)
+		if err == nil && u != "" {
+			var res *providers.FetchResult
+			res, err = providers.NetForward(ctx, b.s.cfg.DB, "GET", authbase.URL(u), nil, nil)
+			if err == nil {
+				images = append(images, "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(res.Body))
+			}
+		}
+		cancel()
+		if errors.Is(err, providers.ErrUnportedFetch) {
+			return nil, false
+		}
+	}
+	return images, true
+}
+
+// directedGo is isDirectedAtBot in Go: why is non-empty where Go cannot
+// build the tool model (Node decides then, before any request is sent).
+// images (data: URLs) go first in a multimodal user message, at most two.
+func (b *Bot) directedGo(chatID int64, senderName, text string, isReplyToOtherPerson bool, images []string) (directed bool, why string) {
+	node := func(w string) (bool, string) { return false, w }
 	gen := b.s.cfg.Gen
 	var db = b.s.cfg.DB
 	if gen == nil || db == nil || db() == nil {
@@ -350,11 +421,11 @@ func (b *Bot) isDirected(chatID int64, senderName, text string, isReplyToOtherPe
 		return node("tool model")
 	}
 	if model == "" {
-		return false
+		return false, ""
 	}
 	pid, mid, ok := embeddings.ParseModelString(model)
 	if !ok {
-		return false
+		return false, ""
 	}
 	lm, err := gen.Model(b.ctx, pid, mid, toolgen.Usage{})
 	if err != nil {
@@ -362,21 +433,35 @@ func (b *Bot) isDirected(chatID int64, senderName, text string, isReplyToOtherPe
 	}
 	if lm == nil {
 		b.logf("isDirectedAtBot: no AI model")
-		return false
+		return false, ""
 	}
 	prompt := b.directedPrompt(chatID, senderName, text, isReplyToOtherPerson)
 	maxOut := 16
-	raw, ok, err := gen.TextMax(b.ctx, pid, mid, directedSystem, prompt, &maxOut, toolgen.Usage{})
+	var raw string
+	if len(images) > 0 {
+		var parts []ai.ModelPart
+		for i, img := range images {
+			if i == 2 {
+				break
+			}
+			parts = append(parts, ai.ModelPart{Type: "image", Data: img})
+		}
+		parts = append(parts, ai.TextPart(prompt))
+		b.logf("isDirectedAtBot: sending %d image(s) with multimodal prompt", len(images))
+		raw, ok, err = gen.TextParts(b.ctx, pid, mid, directedSystem, parts, &maxOut, toolgen.Usage{})
+	} else {
+		raw, ok, err = gen.TextMax(b.ctx, pid, mid, directedSystem, prompt, &maxOut, toolgen.Usage{})
+	}
 	if errors.Is(err, toolgen.ErrNode) {
 		return node("model build")
 	}
 	if err != nil {
 		b.logf("isDirectedAtBot error: %v", err)
-		return false
+		return false, ""
 	}
 	if !ok {
 		b.logf("isDirectedAtBot: no AI model")
-		return false
+		return false, ""
 	}
 	answer := jsUpper(jsonx.TrimJS(raw))
 	aiYes := strings.HasPrefix(answer, "YES")
@@ -391,7 +476,7 @@ func (b *Bot) isDirected(chatID int64, senderName, text string, isReplyToOtherPe
 		finalText = "YES"
 	}
 	b.logf("isDirectedAtBot: \"%s\" → AI:%s %s final:%s", u16cut(text, 50), answer, boostText, finalText)
-	return final
+	return final, ""
 }
 
 // directedPrompt is isDirectedAtBot's prompt.

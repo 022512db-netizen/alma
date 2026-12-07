@@ -22092,7 +22092,6 @@ With the ledger, group metadata or reactions kept in Node
 whole to Node as in G39.
 
 - Left:
-  - goDecideWithImages in Go
   - Go's own fetch for media
   - /api/groups in Go
 
@@ -22108,3 +22107,16 @@ transcribeGroupVoice is Go's (telegrambridge/groupvoice.go):
   becomes `🎤 "text"` and the chat log gets the same line.
 - A proxy setting Go cannot reproduce, no userData path, or the chat logs
   kept in Node: Node's, as before.
+
+## G39d: a detection batch with photos decided in Go
+
+goDecideWithImages is Go's for Go's own bot (telegrambridge/detect.go):
+- detectionImages: each photo's largest size through getFile and the file
+  URL, as a data:image/jpeg URL; a failed download is left out.
+- The `Debounced detection: … images: K` line, then a mention, a reply to
+  the bot or a recent reply answers YES at once.
+- Otherwise isDirectedAtBot with the first two images before the prompt
+  (toolgen.TextParts, maxOutputTokens 16), and the random boost as before.
+- A proxy Go cannot reproduce, no tool model service, or a model Go
+  cannot build: Node's goDecideWithImages, as before. A bot Node handed
+  over, or the group media kept in Node: Node's too.

@@ -210,6 +210,21 @@ func (s *Service) generate(ctx context.Context, providerID, modelID, instruction
 }
 
 func (s *Service) generateWith(ctx context.Context, providerID, modelID, instructions, prompt string, maxOutputTokens, maxRetries *int, headers map[string]string, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
+	return s.generateMsg(ctx, providerID, modelID, instructions, ai.ModelMessage{Role: "user", Content: prompt}, maxOutputTokens, maxRetries, headers, u, ready)
+}
+
+// TextParts is TextMax with the user message's content as parts:
+// generateText({ model, instructions, messages: [{ role: 'user', content:
+// parts }], maxOutputTokens }).text (images as data: URLs, then the text).
+func (s *Service) TextParts(ctx context.Context, providerID, modelID, instructions string, parts []ai.ModelPart, maxOutputTokens *int, u Usage) (text string, ok bool, err error) {
+	res, ok, err := s.generateMsg(ctx, providerID, modelID, instructions, ai.ModelMessage{Role: "user", Parts: parts}, maxOutputTokens, nil, nil, u, nil)
+	if err != nil || !ok {
+		return "", ok, err
+	}
+	return res.Text(), true, nil
+}
+
+func (s *Service) generateMsg(ctx context.Context, providerID, modelID, instructions string, msg ai.ModelMessage, maxOutputTokens, maxRetries *int, headers map[string]string, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
 	m, err := s.Model(ctx, providerID, modelID, u)
 	if err != nil || m == nil {
 		return nil, false, err
@@ -221,7 +236,7 @@ func (s *Service) generateWith(ctx context.Context, providerID, modelID, instruc
 		Model: m,
 		PromptOptions: ai.PromptOptions{
 			Instructions: ai.InstructionsText(instructions),
-			Messages:     []ai.ModelMessage{{Role: "user", Content: prompt}},
+			Messages:     []ai.ModelMessage{msg},
 		},
 		CallSettings: ai.CallSettings{MaxOutputTokens: maxOutputTokens},
 		MaxRetries:   maxRetries,
