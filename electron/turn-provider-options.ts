@@ -11,7 +11,7 @@
  * golden (server-go/internal/turns/testdata/provider_options_golden.json).
  */
 import type { ReasoningEffort } from './database-schema';
-import { buildDeepSeekProviderOptions, supportsDeepSeekResponsesApi } from './deepseek-language-model';
+import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek, supportsDeepSeekResponsesApi } from './deepseek-language-model';
 import { resolveReasoningEffort } from './effective-reasoning-effort';
 import { resolveNativeContextManagement } from './native-context-management';
 import { getOpenCodeGoModelApiFormat } from './opencode-go-provider';
@@ -409,6 +409,15 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                 promptCacheKey: req.promptCacheKey || threadId,
                 ...(compatibleReasoningEffort ? { reasoningEffort: compatibleReasoningEffort } : {}),
             };
+        } else if (modelSupportsReasoning && isOpenCodeGoDeepSeek(modelId)) {
+            // DeepSeek behind OpenCode Go reads `thinking` like DeepSeek's own
+            // API: without it Off still thought and a level only nudged the
+            // provider's default. Map and clamp to low/high/max as the deepseek
+            // provider does (Discord: Bmj0yp, #860).
+            const deepseekOptions = buildDeepSeekProviderOptions(effectiveReasoningEffort);
+            if (deepseekOptions) {
+                providerOptions['opencode-go'] = { ...(providerOptions['opencode-go'] || {}), ...deepseekOptions };
+            }
         } else if (compatibleReasoningEffort) {
             providerOptions['opencode-go'] = {
                 ...(providerOptions['opencode-go'] || {}),

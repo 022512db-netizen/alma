@@ -670,6 +670,14 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 			if err := poMerge(po, "openai", o); err != nil {
 				return nil, err
 			}
+		case reasoning && isOpenCodeGoDeepSeek(modelID):
+			// turn-provider-options.ts: DeepSeek behind OpenCode Go takes
+			// `thinking` + low/high/max (Discord: Bmj0yp, #860).
+			if ds := deepSeekProviderOptions(effort); ds != nil {
+				if err := poMerge(po, "opencode-go", ds); err != nil {
+					return nil, err
+				}
+			}
 		case oe != "":
 			if err := poMerge(po, "opencode-go", jsjson.Obj("reasoningEffort", oe)); err != nil {
 				return nil, err
@@ -810,4 +818,10 @@ func ServeProviderOptions(w http.ResponseWriter, r *http.Request) {
 		b, _ = jsjson.Marshal(jsjson.Obj("fallback", "turnprovideropts: encode"))
 	}
 	_, _ = w.Write(b)
+}
+
+// isOpenCodeGoDeepSeek is deepseek-language-model.ts isOpenCodeGoDeepSeek.
+func isOpenCodeGoDeepSeek(modelID string) bool {
+	id := strings.ToLower(strings.TrimSpace(modelID))
+	return strings.HasPrefix(id, "deepseek-")
 }

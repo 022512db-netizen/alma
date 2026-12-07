@@ -143,6 +143,13 @@ describe('buildReasoningProviderOptions', () => {
             anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } },
         });
     });
+
+    it('sends DeepSeek thinking on OpenCode Go, so Off turns it off (Discord: Bmj0yp)', () => {
+        const ds = { ...base, providerType: 'opencode-go', openCodeGoFormat: 'openai-chat', modelId: 'deepseek-v4.1-flash' };
+        expect(buildReasoningProviderOptions(ds, 'off')).toEqual({ 'opencode-go': { thinking: { type: 'disabled' } } });
+        expect(buildReasoningProviderOptions(ds, 'medium')).toEqual({ 'opencode-go': { thinking: { type: 'enabled' }, reasoningEffort: 'high' } });
+        expect(buildReasoningProviderOptions(ds, 'max')).toEqual({ 'opencode-go': { thinking: { type: 'enabled' }, reasoningEffort: 'max' } });
+    });
 });
 
 describe('mergeProviderOptions', () => {

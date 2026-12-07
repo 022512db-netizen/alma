@@ -12,7 +12,7 @@
  */
 
 import type { JSONObject } from '@ai-sdk/provider';
-import { buildDeepSeekProviderOptions } from './deepseek-language-model';
+import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
 import type { ReasoningEffort } from './database-schema';
 
 export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
@@ -316,9 +316,14 @@ export function buildReasoningProviderOptions(ctx: ReasoningProviderContext, eff
     if (ctx.providerType === 'opencode-go' && openaiEffort) {
         if (ctx.openCodeGoFormat === 'openai-responses') {
             options.openai = { ...(options.openai || {}), reasoningEffort: openaiEffort };
-        } else if (ctx.openCodeGoFormat !== 'anthropic' && ctx.openCodeGoFormat !== 'google') {
+        } else if (ctx.openCodeGoFormat !== 'anthropic' && ctx.openCodeGoFormat !== 'google' && !isOpenCodeGoDeepSeek(ctx.modelId)) {
             options['opencode-go'] = { reasoningEffort: openaiEffort };
         }
+    }
+    // DeepSeek on OpenCode Go: `thinking` plus a low/high/max effort, so Off turns it off (Discord: Bmj0yp).
+    if (ctx.providerType === 'opencode-go' && ctx.openCodeGoFormat !== 'anthropic' && ctx.openCodeGoFormat !== 'google' && ctx.openCodeGoFormat !== 'openai-responses' && isOpenCodeGoDeepSeek(ctx.modelId)) {
+        const deepseek = buildDeepSeekProviderOptions(effort);
+        if (deepseek) options['opencode-go'] = deepseek as unknown as JSONObject;
     }
 
     return Object.keys(options).length > 0 ? options : undefined;

@@ -49,6 +49,11 @@ export function mapDeepSeekReasoningEffort(effort: string | undefined): DeepSeek
     }
 }
 
+/** DeepSeek models served by OpenCode Go take the same `thinking` switch on Chat Completions (Discord: Bmj0yp). */
+export function isOpenCodeGoDeepSeek(modelId: string | null | undefined): boolean {
+    return /^deepseek-/i.test((modelId || '').trim());
+}
+
 // Provider options for a DeepSeek call, keyed the way each transport reads
 // them. Chat Completions (@ai-sdk/deepseek) reads `providerOptions.deepseek`
 // directly; the Responses wrapper below translates the same object into
