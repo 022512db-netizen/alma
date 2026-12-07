@@ -52,3 +52,37 @@ func TestHdsRenameSessionTitles(t *testing.T) {
 		}
 	}
 }
+
+// TestHdsRenameTurnTitleSuggestion: a pi tab whose terminal title only names
+// the agent ("π - alma") still offers its latest turn's title under the name
+// field, and clicking it takes it as the name.
+func TestHdsRenameTurnTitleSuggestion(t *testing.T) {
+	tab := herdr.Tab{ID: "t1", WorkspaceID: "w", Number: 159}
+	var sel hdsSel
+	sel.State.Snapshot = herdr.Snapshot{Tabs: []herdr.Tab{tab}, Panes: []herdr.Pane{
+		{ID: "p1", WorkspaceID: "w", TabID: "t1", Agent: "pi", Title: "π - alma", TurnTitle: "恢复重命名名称建议"},
+	}}
+	p := theme.Light()
+	a := &App{ctx: context.Background()}
+	a.hdsAsk(&hdsPending{kind: "renameTab", tab: tab})
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).FillWidth().FillHeight().Background(p.Background)
+		a.hdsDialogs(c, p, sel)
+	}, 640, 420)
+	for i := 0; i < 30; i++ {
+		tt.Frame()
+		tt.Advance(16 * time.Millisecond)
+	}
+	if dir := os.Getenv("HDS_SHOTS"); dir != "" {
+		var buf bytes.Buffer
+		_ = png.Encode(&buf, tt.Image())
+		_ = os.WriteFile(dir+"/rename-pi-turn.png", buf.Bytes(), 0o644)
+	}
+	if err := tt.Click("恢复重命名名称建议"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.hds.renameText != "恢复重命名名称建议" {
+		t.Errorf("name %q", a.hds.renameText)
+	}
+}

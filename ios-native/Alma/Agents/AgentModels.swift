@@ -213,13 +213,17 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         options: [.caseInsensitive]
     )
 
+    static func isGenericTitle(_ text: String) -> Bool {
+        genericTitleRe.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
     /// The terminal title when it names a topic, not only the agent, the
     /// shell or a path: on Windows a pi run from PowerShell leaves the
     /// shell's title up (the path to powershell.exe).
     var topicTitle: String? {
         guard let title else { return nil }
         let t = String(title.drop { !$0.isLetter && !$0.isNumber && $0 != "π" }).trimmingCharacters(in: .whitespaces)
-        if t.isEmpty || Self.genericTitleRe.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil {
+        if t.isEmpty || Self.isGenericTitle(t) {
             return nil
         }
         return t
@@ -372,6 +376,27 @@ struct HerdrSnapshot: Equatable, Sendable {
         if let title = pane.topicTitle { return title }
         if let turn = pane.turnTitle?.trimmingCharacters(in: .whitespaces), !turn.isEmpty { return turn }
         return tab?.displayName ?? pane.displayName
+    }
+
+    /// What the tab's agents named their sessions and latest turns, the lead
+    /// pane first, without the tab's own label or a title that only names the
+    /// agent or the shell: the names the rename sheet offers in a tap.
+    func sessionTitles(of tab: HerdrTab) -> [String] {
+        let panes = panes(in: tab)
+        let lead = panes.first { $0.agent != nil } ?? panes.first
+        let label = tab.label.trimmingCharacters(in: .whitespaces)
+        var seen = Set<String>()
+        var out: [String] = []
+        func add(_ raw: String?) {
+            guard let title = raw?.trimmingCharacters(in: .whitespaces), !title.isEmpty,
+                  title != label, !HerdrPane.isGenericTitle(title), seen.insert(title).inserted else { return }
+            out.append(title)
+        }
+        for pane in [lead].compactMap({ $0 }) + panes {
+            add(pane.topicTitle)
+            add(pane.turnTitle)
+        }
+        return out
     }
 
     /// Agents waiting on the user, most urgent first.

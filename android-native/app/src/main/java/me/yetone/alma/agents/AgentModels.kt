@@ -258,6 +258,27 @@ data class HerdrSnapshot(
         return name(lead)
     }
 
+    /** What the tab's agents named their sessions and latest turns, the lead
+     *  pane first, without the tab's own label or a title that only names the
+     *  agent or the shell: the names the rename sheet offers in a tap. */
+    fun sessionTitles(tab: HerdrTab): List<String> {
+        val panes = panes(tab)
+        val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
+        val label = tab.label.trim()
+        val seen = HashSet<String>()
+        val out = ArrayList<String>()
+        fun add(raw: String?) {
+            val title = raw?.trim() ?: return
+            if (title.isEmpty() || title == label || GENERIC_TITLE.matches(title) || !seen.add(title)) return
+            out.add(title)
+        }
+        for (pane in listOfNotNull(lead) + panes) {
+            add(pane.topicTitle)
+            add(pane.turnTitle)
+        }
+        return out
+    }
+
     fun workspaces(sort: AgentSort): List<HerdrWorkspace> = when (sort) {
         // sortedWith is stable: ties keep their order.
         AgentSort.Herdr -> workspaces

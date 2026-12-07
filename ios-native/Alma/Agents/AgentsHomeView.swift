@@ -1763,19 +1763,6 @@ enum AgentAttention {
     }
 }
 
-/// What the tab's agents named their sessions, the lead pane first: the
-/// names the rename sheet offers.
-private func sessionTitles(_ tab: HerdrTab, in snapshot: HerdrSnapshot) -> [String] {
-    let panes = snapshot.panes(in: tab)
-    let lead = panes.first { $0.agent != nil } ?? panes.first
-    var seen = Set<String>()
-    return ([lead].compactMap { $0 } + panes).compactMap { pane in
-        guard let title = pane.title?.trimmingCharacters(in: .whitespaces), !title.isEmpty,
-              !pane.titleIsAgentName, title != tab.label, seen.insert(title).inserted else { return nil }
-        return title
-    }
-}
-
 /// Rename a tab: type a name, or take one of the session titles in a tap.
 private struct RenameTabSheet: View {
     let tab: HerdrTab
@@ -1863,7 +1850,7 @@ private struct TabDialogs: ViewModifier {
             // wider than the alert, and an alert has no room for the titles
             // the tab's agents gave their sessions.
             .sheet(item: $renaming) { tab in
-                RenameTabSheet(tab: tab, titles: agents.map { sessionTitles(tab, in: $0.snapshot) } ?? []) { label in
+                RenameTabSheet(tab: tab, titles: agents?.snapshot.sessionTitles(of: tab) ?? []) { label in
                     Task { try? await agents?.rename(tab, to: label) }
                 }
             }

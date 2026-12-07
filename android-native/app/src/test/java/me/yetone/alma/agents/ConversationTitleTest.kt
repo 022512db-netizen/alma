@@ -37,4 +37,47 @@ class ConversationTitleTest {
         assertEquals("Fix the toast", snap.name(snap.pane("p3")!!))
         assertEquals("Release notes", snap.name(snap.pane("p4")!!))
     }
+
+    @Test fun sessionTitlesIncludeTurnTitlesAndSkipGenericTitles() {
+        val snap = HerdrSnapshot.from(
+            JsonValue.of(
+                "tabs" to JsonValue.Arr(
+                    listOf(
+                        JsonValue.of("tab_id" to "t1", "workspace_id" to "w1", "number" to 159, "label" to ""),
+                        JsonValue.of("tab_id" to "t2", "workspace_id" to "w1", "number" to 160, "label" to " 恢复重命名名称建议 "),
+                    ),
+                ),
+                "panes" to JsonValue.Arr(
+                    listOf(
+                        JsonValue.of("pane_id" to "p0", "workspace_id" to "w1", "tab_id" to "t1", "terminal_title_stripped" to "zsh"),
+                        JsonValue.of(
+                            "pane_id" to "p1", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "pi",
+                            "terminal_title_stripped" to "π - alma", "turn_title" to "恢复重命名名称建议",
+                        ),
+                        JsonValue.of(
+                            "pane_id" to "p2", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "agy",
+                            "terminal_title_stripped" to "agy", "turn_title" to "整理发布脚本",
+                        ),
+                        JsonValue.of(
+                            "pane_id" to "p3", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "claude",
+                            "terminal_title_stripped" to "✳ Toggle 绿色配色统一", "turn_title" to "统一两个 toggle 的绿色",
+                        ),
+                        JsonValue.of(
+                            "pane_id" to "p4", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "claude",
+                            "terminal_title_stripped" to "✳ Lead mode is on for this conversation…", "turn_title" to "修复更新下载",
+                        ),
+                        JsonValue.of(
+                            "pane_id" to "p5", "workspace_id" to "w1", "tab_id" to "t2", "agent" to "pi",
+                            "terminal_title_stripped" to "π - alma", "turn_title" to "恢复重命名名称建议",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf("恢复重命名名称建议", "整理发布脚本", "Toggle 绿色配色统一", "统一两个 toggle 的绿色", "修复更新下载"),
+            snap.sessionTitles(snap.tab("t1")!!),
+        )
+        assertEquals(emptyList<String>(), snap.sessionTitles(snap.tab("t2")!!))
+    }
 }

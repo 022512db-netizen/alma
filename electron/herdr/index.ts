@@ -55,7 +55,7 @@ import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTur
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
-import { askTitle, latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
+import { askTitle, PaneTurnTitles, readLatestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
@@ -1516,7 +1516,7 @@ export class HerdrService {
             await this.prepareTranscript(paneId);
             const found = this.transcriptFor(paneId);
             if ('error' in found) return null;
-            const turn = latestTurn(found.transcript.readBefore(-1, 60).items);
+            const turn = readLatestTurn(found.transcript);
             const named = turn ? await this.turnTitles.titleOf(found.sessionId, turn, timeoutMs) : null;
             const title = named ?? (orAsk && turn ? askTitle(turn.asked) : null);
             return title ? { title, session: found.sessionId } : null;

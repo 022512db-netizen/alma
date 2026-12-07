@@ -86,6 +86,80 @@ export function latestTurn(all: HerdrChatItem[]): LatestTurn | null {
     return { id: items[first].id, text, asked };
 }
 
+const LATEST_TURN_FIRST_WANT = 60;
+const LATEST_TURN_STEP_WANT = 256;
+const LATEST_TURN_MAX_PAGES = 16;
+
+export interface TranscriptTailReader {
+    readBefore(end: number, want: number): { items: HerdrChatItem[]; start: number; end: number };
+}
+
+/**
+ * Finds the latest non-note turn in `transcript`. A single tail read of 60
+ * items (~480 KB) covers short turns; a tool-heavy turn can write megabytes
+ * of tool calls and results after the user's message, so keep stepping
+ * backwards until a real user ask turns up (or the file/page budget ends).
+ */
+export function readLatestTurn(
+    transcript: TranscriptTailReader,
+    firstWant = LATEST_TURN_FIRST_WANT,
+    stepWant = LATEST_TURN_STEP_WANT,
+    maxPages = LATEST_TURN_MAX_PAGES
+): LatestTurn | null {
+    let end = -1;
+    let tailReply = '';
+    for (let pageNo = 0; pageNo < maxPages; pageNo++) {
+        const want = pageNo === 0 ? firstWant : stepWant;
+        const page = transcript.readBefore(end, want);
+        const items = page.items;
+        let u = -1;
+        for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i];
+            if (it.kind === 'user' && it.text?.trim()) {
+                if (isAlmaNote(it.text)) {
+                    // Replies after an Alma lead-mode note belong to that note.
+                    tailReply = '';
+                    continue;
+                }
+                u = i;
+                break;
+            }
+            if (!tailReply && it.kind === 'assistant' && it.text?.trim()) {
+                tailReply = it.text.trim();
+            }
+        }
+        if (u >= 0) {
+            let first = u;
+            while (first > 0 && items[first - 1].kind === 'user' && items[first - 1].text?.trim() && !isAlmaNote(items[first - 1].text)) {
+                first--;
+            }
+            let asks = items.slice(first, u + 1).map(i => ({ id: i.id, text: i.text!.trim() }));
+            let curStart = page.start;
+            for (let extra = pageNo + 1; first === 0 && curStart > 0 && extra < maxPages; extra++) {
+                const prev = transcript.readBefore(curStart, stepWant);
+                if (prev.start >= curStart) break;
+                const pi = prev.items;
+                let k = pi.length;
+                while (k > 0 && pi[k - 1].kind === 'user' && pi[k - 1].text?.trim() && !isAlmaNote(pi[k - 1].text)) {
+                    k--;
+                }
+                if (k < pi.length) {
+                    asks = [...pi.slice(k).map(i => ({ id: i.id, text: i.text!.trim() })), ...asks];
+                }
+                first = k;
+                curStart = prev.start;
+                if (k > 0 || pi.length === 0) break;
+            }
+            const asked = asks.map(a => a.text).join('\n\n');
+            const text = [`User: ${clip(asked, USER_CHARS)}`, tailReply ? `Agent: ${clip(tailReply, REPLY_CHARS)}` : ''].filter(Boolean).join('\n\n');
+            return { id: asks[0].id, text, asked };
+        }
+        if (page.start === 0 || (end >= 0 && page.start >= end)) break;
+        end = page.start;
+    }
+    return null;
+}
+
 const ASK_TITLE_CHARS = 40;
 
 /**

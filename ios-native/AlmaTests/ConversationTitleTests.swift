@@ -28,4 +28,31 @@ final class ConversationTitleTests: XCTestCase {
         XCTAssertEqual(snap.name(of: p["p3"]!), "Fix the toast")
         XCTAssertEqual(snap.name(of: p["p4"]!), "Release notes")
     }
+
+    func testSessionTitlesIncludeTurnTitlesAndSkipGenericTitles() {
+        let snap = HerdrSnapshot(.object([
+            "tabs": .array([
+                .object(["tab_id": "t1", "workspace_id": "w1", "number": 159, "label": ""]),
+                .object(["tab_id": "t2", "workspace_id": "w1", "number": 160, "label": " 恢复重命名名称建议 "]),
+            ]),
+            "panes": .array([
+                .object(["pane_id": "p0", "workspace_id": "w1", "tab_id": "t1", "terminal_title_stripped": "zsh"]),
+                .object(["pane_id": "p1", "workspace_id": "w1", "tab_id": "t1", "agent": "pi",
+                         "terminal_title_stripped": "π - alma", "turn_title": "恢复重命名名称建议"]),
+                .object(["pane_id": "p2", "workspace_id": "w1", "tab_id": "t1", "agent": "agy",
+                         "terminal_title_stripped": "agy", "turn_title": "整理发布脚本"]),
+                .object(["pane_id": "p3", "workspace_id": "w1", "tab_id": "t1", "agent": "claude",
+                         "terminal_title_stripped": "✳ Toggle 绿色配色统一", "turn_title": "统一两个 toggle 的绿色"]),
+                .object(["pane_id": "p4", "workspace_id": "w1", "tab_id": "t1", "agent": "claude",
+                         "terminal_title_stripped": "✳ Lead mode is on for this conversation…", "turn_title": "修复更新下载"]),
+                .object(["pane_id": "p5", "workspace_id": "w1", "tab_id": "t2", "agent": "pi",
+                         "terminal_title_stripped": "π - alma", "turn_title": "恢复重命名名称建议"]),
+            ]),
+        ]))
+        XCTAssertEqual(
+            snap.sessionTitles(of: snap.tab("t1")!),
+            ["恢复重命名名称建议", "整理发布脚本", "Toggle 绿色配色统一", "统一两个 toggle 的绿色", "修复更新下载"]
+        )
+        XCTAssertEqual(snap.sessionTitles(of: snap.tab("t2")!), [])
+    }
 }

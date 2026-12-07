@@ -500,9 +500,10 @@ func conversationTitle(label string, number int, hasTab bool, title, turn, fallb
 
 var sessionTitleOnlyAgent = regexp.MustCompile(`^π( - .*)?$`)
 
-// SessionTitles is what the tab's agents named their sessions, the lead
-// pane first, without the tab's own label or a title that only names the
-// agent or the shell: the names the rename dialog offers in a click.
+// SessionTitles is what the tab's agents named their sessions and latest
+// turns, the lead pane first, without the tab's own label or a title that
+// only names the agent or the shell: the names the rename dialog offers in
+// a click.
 func SessionTitles(s Snapshot, t Tab) []string {
 	panes := s.PanesOf(t.ID)
 	if lead := PrimaryPane(s, t); lead != nil {
@@ -511,14 +512,18 @@ func SessionTitles(s Snapshot, t Tab) []string {
 	label := strings.TrimSpace(t.Label)
 	seen := map[string]bool{}
 	var out []string
-	for _, p := range panes {
-		// Claude Code leads its title with a spinner glyph.
-		title := strings.TrimSpace(strings.TrimLeftFunc(p.Title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != 'π' }))
+	add := func(title string) {
 		if title == "" || title == label || seen[title] || genericTitle.MatchString(title) || sessionTitleOnlyAgent.MatchString(title) {
-			continue
+			return
 		}
 		seen[title] = true
 		out = append(out, title)
+	}
+	for _, p := range panes {
+		// Claude Code leads its title with a spinner glyph.
+		title := strings.TrimSpace(strings.TrimLeftFunc(p.Title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != 'π' }))
+		add(title)
+		add(strings.TrimSpace(p.TurnTitle))
 	}
 	return out
 }

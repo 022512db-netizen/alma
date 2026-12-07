@@ -1403,7 +1403,7 @@ private fun TabDialogs(
     }
     if (renaming != null) {
         RenameTabSheet(
-            renaming, sessionTitles(renaming, agents?.snapshot ?: HerdrSnapshot.empty), newLabel, setNewLabel,
+            renaming, (agents?.snapshot ?: HerdrSnapshot.empty).sessionTitles(renaming), newLabel, setNewLabel,
             onDismiss = { setRenaming(null) },
         ) { name -> scope.launch { runCatching { agents?.rename(renaming, name) } } }
     }
@@ -2429,18 +2429,6 @@ private fun muteItem(agents: AgentFleet?, tab: HerdrTab, scope: kotlinx.coroutin
         scope.launch {
             try { agents.setMuted(tab, !on) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { Haptics.notify(Haptics.Notify.Error) }
         }
-    }
-}
-
-/** What the tab's agents named their sessions, the lead pane first: the
- *  names the rename sheet offers. */
-private fun sessionTitles(tab: HerdrTab, snapshot: HerdrSnapshot): List<String> {
-    val panes = snapshot.panes(tab)
-    val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
-    val seen = HashSet<String>()
-    return (listOfNotNull(lead) + panes).mapNotNull { pane ->
-        val title = pane.title?.trim()
-        if (title.isNullOrEmpty() || pane.titleIsAgentName || title == tab.label || !seen.add(title)) null else title
     }
 }
 

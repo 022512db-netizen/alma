@@ -2,8 +2,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
-import type { HerdrChatItem } from './transcript';
-import { askTitle, cleanTitle, grounded, latestTurn, PaneTurnTitles, TurnTitles } from './turn-title';
+import { HerdrTranscript, type HerdrChatItem } from './transcript';
+import { askTitle, cleanTitle, grounded, latestTurn, PaneTurnTitles, readLatestTurn, TurnTitles } from './turn-title';
 
 const user = (id: string, text: string): HerdrChatItem => ({ id, kind: 'user', text });
 const said = (id: string, text: string): HerdrChatItem => ({ id, kind: 'assistant', text });
@@ -44,6 +44,102 @@ describe('latestTurn', () => {
 
     it('is null without a user message', () => {
         expect(latestTurn([said('a1', 'hello')])).toBeNull();
+    });
+});
+
+describe('readLatestTurn', () => {
+    it('steps backwards across pages when a long turn has no user message in the tail', () => {
+        const calls: [number, number][] = [];
+        const reader = {
+            readBefore(end: number, want: number) {
+                calls.push([end, want]);
+                if (end === -1) return { items: [tool('t1'), tool('t2'), said('a2', '已修好')], start: 500, end: 1000 };
+                return { items: [user('u1', '恢复重命名名称建议'), said('a1', '我先排查'), tool('t0')], start: 0, end: 500 };
+            },
+        };
+        expect(readLatestTurn(reader)).toEqual({
+            id: 'u1',
+            asked: '恢复重命名名称建议',
+            text: 'User: 恢复重命名名称建议\n\nAgent: 已修好',
+        });
+        expect(calls).toEqual([
+            [-1, 60],
+            [500, 256],
+        ]);
+    });
+
+    it('drops a newer page reply when separated by an Alma lead-mode note', () => {
+        const reader = {
+            readBefore(end: number) {
+                if (end === -1) return { items: [tool('t2'), said('a_note', 'OK, lead mode off.')], start: 500, end: 1000 };
+                return {
+                    items: [
+                        user('u1', '修一下通知标题'),
+                        said('a1', '真实回复'),
+                        user('n1', 'Lead mode is off for this conversation: you can do the work yourself again.'),
+                        tool('t1'),
+                    ],
+                    start: 0,
+                    end: 500,
+                };
+            },
+        };
+        expect(readLatestTurn(reader)).toEqual({
+            id: 'u1',
+            asked: '修一下通知标题',
+            text: 'User: 修一下通知标题\n\nAgent: 真实回复',
+        });
+    });
+
+    it('joins consecutive user messages split across a page boundary', () => {
+        const reader = {
+            readBefore(end: number) {
+                if (end === -1) return { items: [user('u2', 'and the tests'), said('a1', 'done')], start: 500, end: 1000 };
+                return { items: [said('a0', 'hi'), user('u1', 'fix the build')], start: 0, end: 500 };
+            },
+        };
+        expect(readLatestTurn(reader)).toEqual({
+            id: 'u1',
+            asked: 'fix the build\n\nand the tests',
+            text: 'User: fix the build\n\nand the tests\n\nAgent: done',
+        });
+    });
+
+    it('finds the user ask in a pi transcript with more than 480 KB of tool calls after it', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-turn-title-'));
+        try {
+            const file = path.join(dir, 'session.jsonl');
+            const pad = 'x'.repeat(6 * 1024);
+            const lines = [
+                JSON.stringify({ type: 'session', version: 3, id: 's1' }),
+                JSON.stringify({ type: 'message', id: 'u1', message: { role: 'user', content: [{ type: 'text', text: '恢复重命名名称建议' }] } }),
+            ];
+            for (let i = 0; i < 120; i++) {
+                lines.push(
+                    JSON.stringify({
+                        type: 'message',
+                        id: `a${i}`,
+                        message: { role: 'assistant', content: [{ type: 'toolCall', id: `c${i}`, name: 'bash', arguments: { command: 'echo hi' } }] },
+                    }),
+                    JSON.stringify({
+                        type: 'message',
+                        id: `r${i}`,
+                        message: { role: 'toolResult', toolCallId: `c${i}`, toolName: 'bash', content: [{ type: 'text', text: pad }] },
+                    })
+                );
+            }
+            lines.push(JSON.stringify({ type: 'message', id: 'af', message: { role: 'assistant', content: [{ type: 'text', text: '已恢复' }] } }));
+            fs.writeFileSync(file, `${lines.join('\n')}\n`);
+            const transcript = new HerdrTranscript(file, null, false, 'pi');
+            expect(latestTurn(transcript.readBefore(-1, 60).items)).toBeNull();
+            expect(readLatestTurn(transcript)).toEqual({
+                id: 'u1',
+                asked: '恢复重命名名称建议',
+                text: 'User: 恢复重命名名称建议\n\nAgent: 已恢复',
+            });
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });
 
