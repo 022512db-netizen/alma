@@ -65,12 +65,27 @@ object ThreadGrouping {
         threads.sortedWith(compareByDescending<ChatThread> { isFavorited(it) }.thenByDescending { it.updatedAt })
 
     /**
+     * A project's chats in the order they were dragged to on the computer
+     * (desktop z9_threadorder.go; Discord: zyd147_79408): chats the order
+     * doesn't know (newer ones) lead in their usual order, the rest follow
+     * in the dragged order.
+     */
+    fun dragOrdered(threads: List<ChatThread>, order: List<String>?): List<ChatThread> {
+        if (order.isNullOrEmpty() || threads.size < 2) return threads
+        val rank = HashMap<String, Int>()
+        order.forEachIndexed { i, id -> rank.putIfAbsent(id, i) }
+        val (known, fresh) = threads.partition { rank.containsKey(it.id) }
+        return fresh + known.sortedBy { rank.getValue(it.id) }
+    }
+
+    /**
      * Non-empty groups, projects in `order` (then A→Z by name), "No project"
      * last. Threads inside a project are favorites first, then newest first;
      * "No project" is newest first.
      */
     fun groups(
         threads: List<ChatThread>, workspaces: List<Workspace>, order: List<String> = emptyList(),
+        threadOrder: Map<String, List<String>> = emptyMap(),
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<Group> {
         val map = workspaces.associateBy { it.id }
@@ -81,7 +96,7 @@ object ThreadGrouping {
             buckets.getOrPut(key) { mutableListOf() }.add(t)
         }
         var out = buckets.filterKeys { it != UNCATEGORIZED }.map { (k, ts) ->
-            Group(k, map[k], projectOrdered(ts, isFavorited))
+            Group(k, map[k], dragOrdered(projectOrdered(ts, isFavorited), threadOrder[k]))
         }
         out = ordered(out, order, { it.id }, { it.workspace?.name ?: "" })
         val rest = buckets[UNCATEGORIZED]

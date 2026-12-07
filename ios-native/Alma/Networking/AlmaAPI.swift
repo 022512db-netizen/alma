@@ -13,6 +13,9 @@ struct AppSettings: Sendable, Equatable {
     var lightTheme: String?
     /// The Mac sidebar's project order (workspace ids), as dragged there.
     var projectOrder: [String]
+    /// Each project's chats in the order they were dragged to on the Mac
+    /// (settings.ui.projectThreadOrder, {projectId: [threadId, …]}).
+    var projectThreadOrder: [String: [String]]
     /// Models starred on the Mac (`providerId:modelId`), in starred order.
     var favoriteModels: [String]
     /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
@@ -27,6 +30,12 @@ struct AppSettings: Sendable, Equatable {
         darkTheme = json?["themeConfig"]?["darkTheme"]?.string
         lightTheme = json?["themeConfig"]?["lightTheme"]?.string
         projectOrder = json?["ui"]?["projectSidebarOrder"]?.array?.compactMap(\.string) ?? []
+        var threadOrder: [String: [String]] = [:]
+        for (k, v) in json?["ui"]?["projectThreadOrder"]?.object ?? [:] {
+            let ids = v.array?.compactMap(\.string) ?? []
+            if !ids.isEmpty { threadOrder[k] = ids }
+        }
+        projectThreadOrder = threadOrder
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])

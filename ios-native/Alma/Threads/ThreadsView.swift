@@ -387,7 +387,7 @@ struct ThreadsView: View {
 
     private func isFolded(_ g: ThreadGrouping.Group) -> Bool { collapsed.contains(g.id) && !searching }
 
-    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited) }
+    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, isFavorited: app.isFavorited) }
     private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
     /// With no projects at all, section headers would only add noise.
     /// Decided from every chat, not the search results: a search that
@@ -1266,7 +1266,7 @@ struct ThreadsView: View {
         let replies = newReplies
         let firstId = replies.isEmpty ? shown.first?.id : nil
         let scope = searching ? [] : listScope
-        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited)
+        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, isFavorited: app.isFavorited)
             .filter { scope.isEmpty || scope.contains($0.id) } : []
         let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited) : []
         let projectFilters = layout == .projects ? ProjectChatFilter.decode(projectFiltersRaw) : [:]

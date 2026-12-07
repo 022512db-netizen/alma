@@ -60,10 +60,24 @@ enum ThreadGrouping {
         }
     }
 
+    /// A project's chats in the order they were dragged to on the Mac
+    /// (desktop z9_threadorder.go; Discord: zyd147_79408): chats the order
+    /// doesn't know (newer ones) lead in their usual order, the rest follow
+    /// in the dragged order.
+    static func dragOrdered(_ threads: [ChatThread], order: [String]?) -> [ChatThread] {
+        guard let order, !order.isEmpty, threads.count > 1 else { return threads }
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let fresh = threads.filter { rank[$0.id] == nil }
+        let known = threads.enumerated().filter { rank[$0.element.id] != nil }
+            .sorted { (rank[$0.element.id]!, $0.offset) < (rank[$1.element.id]!, $1.offset) }.map(\.element)
+        return fresh + known
+    }
+
     /// Non-empty groups, projects in `order` (then A→Z by name), "No
     /// project" last. Threads inside a project are favorites first, then
     /// newest first; "No project" is newest first.
     static func groups(threads: [ChatThread], workspaces: [Workspace], order: [String] = [],
+                       threadOrder: [String: [String]] = [:],
                        isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [Group] {
         let map = Dictionary(workspaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var buckets: [String: [ChatThread]] = [:]
@@ -74,7 +88,7 @@ enum ThreadGrouping {
         }
         var out: [Group] = []
         for (key, ts) in buckets where key != uncategorized {
-            out.append(Group(id: key, workspace: map[key], threads: projectOrdered(ts, isFavorited: isFavorited)))
+            out.append(Group(id: key, workspace: map[key], threads: dragOrdered(projectOrdered(ts, isFavorited: isFavorited), order: threadOrder[key])))
         }
         out = ordered(out, order: order, id: \.id, name: { $0.workspace?.name ?? "" })
         if let rest = buckets[uncategorized], !rest.isEmpty {

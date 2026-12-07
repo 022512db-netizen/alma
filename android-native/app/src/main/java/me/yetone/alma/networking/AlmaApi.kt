@@ -34,6 +34,9 @@ data class AppSettings(
     val autoCollapseReasoning: Boolean = false,
     /** The Mac sidebar's workspaces: named groups of its projects. */
     val spaces: List<SidebarSpace> = emptyList(),
+    /** Each project's chats in the order they were dragged to on the computer
+     *  (settings.ui.projectThreadOrder, {projectId: [threadId, …]}). */
+    val projectThreadOrder: Map<String, List<String>> = emptyMap(),
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -46,6 +49,9 @@ data class AppSettings(
             favoriteModels = json?.get("favoriteModels")?.array?.mapNotNull { it.string } ?: emptyList(),
             autoCollapseReasoning = json?.get("chat")?.get("autoCollapseReasoning")?.bool ?: false,
             spaces = SidebarSpace.decode(json?.get("ui")?.get("sidebarSpaces")),
+            projectThreadOrder = json?.get("ui")?.get("projectThreadOrder")?.obj.orEmpty()
+                .mapValues { (_, v) -> v.array?.mapNotNull { it.string }.orEmpty() }
+                .filterValues { it.isNotEmpty() },
         )
     }
 }

@@ -29,6 +29,20 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertEqual(groups[1].threads.map(\.id), ["y", "x"])
     }
 
+    /// The order a project's chats were dragged to on the Mac (Discord: zyd147_79408).
+    func testMacDraggedOrderWithinAProject() {
+        let ws = Workspace(.object(["id": "p", "name": "Proj"]))!
+        let threads = [
+            thread("a", day: 5, ws: "p"),
+            thread("b", day: 4, ws: "p"),
+            thread("c", day: 3, ws: "p"),
+            thread("n", day: 9, ws: "p"),
+        ]
+        let groups = ThreadGrouping.groups(threads: threads, workspaces: [ws], threadOrder: ["p": ["c", "a", "b"]])
+        XCTAssertEqual(groups[0].threads.map(\.id), ["n", "c", "a", "b"])
+        XCTAssertEqual(AppSettings(.object(["ui": .object(["projectThreadOrder": .object(["p": .array([.string("c")])])])])).projectThreadOrder, ["p": ["c"]])
+    }
+
     func testPendingFavoriteStateDecides() {
         let threads = [thread("a", day: 2, ws: "p"), thread("b", day: 1, ws: "p")]
         XCTAssertEqual(ThreadGrouping.projectOrdered(threads, isFavorited: { $0.id == "b" }).map(\.id), ["b", "a"])

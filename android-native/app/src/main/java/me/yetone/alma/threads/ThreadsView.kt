@@ -336,8 +336,9 @@ fun ThreadsView(app: AppModel) {
         val known = workspacesNow.mapTo(HashSet()) { it.id } + ThreadGrouping.UNCATEGORIZED
         sp.projects.filter { it in known }.toSet().ifEmpty { setOf("\u0000none") }
     } ?: projectScope
-    val groups = remember(filtered, workspacesNow, orderNow, scopeNow) {
-        ThreadGrouping.groups(filtered, workspacesNow, orderNow) { app.isFavorited(it) }
+    val threadOrderNow = app.settings.projectThreadOrder
+    val groups = remember(filtered, workspacesNow, orderNow, threadOrderNow, scopeNow) {
+        ThreadGrouping.groups(filtered, workspacesNow, orderNow, threadOrderNow) { app.isFavorited(it) }
             .filter { scopeNow.isEmpty() || it.id in scopeNow }
     }
     val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
