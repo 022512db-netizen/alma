@@ -218,6 +218,10 @@ describe('MacNotificationWatcher', () => {
         const reader: RecordReader = (_file, after) => ({
             maxRecId: rows.reduce((m, r) => Math.max(m, r.recId), 0),
             rows: after == null ? [] : rows.filter(r => r.recId > after),
+            apps:
+                after == null
+                    ? [...new Set(rows.map(r => r.bundleId))].map(b => ({ bundleId: b, count: rows.filter(r => r.bundleId === b).length }))
+                    : undefined,
         });
         const w = new MacNotificationWatcher({
             enabled: () => enabled,
@@ -266,6 +270,26 @@ describe('MacNotificationWatcher', () => {
         expect(batches).toHaveLength(1);
         expect(batches[0].items.map(i => i.body)).toEqual(['new one', 'another']);
         expect(w.seenApps()).toEqual([expect.objectContaining({ bundleId: 'com.tinyspeck.slackmacgap', app: 'Slack', count: 2 })]);
+    });
+
+    it('lists the apps already in the database right away, for muting', () => {
+        const rows = [
+            slack(1, 'old'),
+            { recId: 2, bundleId: 'com.tencent.xinWeChat', data: record('com.tencent.xinWeChat', { titl: 'A', body: 'b' }) },
+            { recId: 3, bundleId: 'com.apple.controlcenter', data: record('com.apple.controlcenter', { titl: 'x', body: 'y' }) },
+        ];
+        const { w, batches, touch } = setup(rows);
+        w.poll();
+        expect(batches).toHaveLength(0);
+        expect(w.seenApps().map(a => [a.bundleId, a.count])).toEqual([
+            ['com.tinyspeck.slackmacgap', 0],
+            ['com.tencent.xinwechat', 0],
+        ]);
+        rows.push(slack(4, 'new one'));
+        touch('v2');
+        w.poll();
+        expect(w.seenApps()[0]).toMatchObject({ bundleId: 'com.tinyspeck.slackmacgap', app: 'Slack', count: 1 });
+        expect(w.seenApps()).toHaveLength(2);
     });
 
     it('skips muted apps but still lists them', () => {

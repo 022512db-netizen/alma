@@ -280,7 +280,15 @@ export function batchText(b: NotificationBatch): { subject?: string; text: strin
 // ── the watcher ─────────────────────────────────────────────────────────
 
 /** Rows newer than `afterRecId`, read from a database file. Injected in tests. */
-export type RecordReader = (dbFile: string, afterRecId: number | null) => { maxRecId: number; rows: { recId: number; bundleId: string; data: Buffer }[] };
+export type RecordReader = (
+    dbFile: string,
+    afterRecId: number | null
+) => {
+    maxRecId: number;
+    rows: { recId: number; bundleId: string; data: Buffer }[];
+    /** On the first read: the apps the database already holds notifications from, busiest first. */
+    apps?: { bundleId: string; count: number }[];
+};
 
 export interface WatcherOptions {
     enabled(): boolean;
@@ -353,13 +361,19 @@ export class MacNotificationWatcher {
             const stamp = statStamp(src);
             if (stamp === this.lastStamp && this.cursor != null) return this.setStatus('ok');
             const copy = this.copyDb(src);
-            const { maxRecId, rows } = this.opts.reader(copy, this.cursor);
+            const { maxRecId, rows, apps } = this.opts.reader(copy, this.cursor);
             this.lastStamp = stamp;
             const first = this.cursor == null;
             // A flood past the read limit is dropped, and a rebuilt database starts over.
             this.cursor = maxRecId;
             this.setStatus('ok');
-            if (first) return; // History is not news.
+            if (first) {
+                // History is not news, but its apps belong in the mute list:
+                // otherwise the list is empty after every restart until each
+                // app happens to post again (Discord: Linka).
+                if (this.seedSeen(apps ?? [])) this.opts.onSeen?.();
+                return;
+            }
             const decoded = rows
                 .filter(r => !isSystemApp(r.bundleId))
                 .map(r => decodeRecord(r.recId, r.bundleId, r.data))
@@ -379,6 +393,18 @@ export class MacNotificationWatcher {
             this._error = err instanceof Error ? err.message : String(err);
             this.setStatus('error');
         }
+    }
+
+    private seedSeen(apps: { bundleId: string; count: number }[]): boolean {
+        let added = false;
+        for (const a of apps) {
+            const id = a.bundleId.trim().toLowerCase();
+            if (!id || isSystemApp(id) || this.seen.has(id)) continue;
+            // count 0: the list's numbers stay "since Alma started".
+            this.seen.set(id, { bundleId: id, app: appName(id), count: 0, lastAt: '' });
+            added = true;
+        }
+        return added;
     }
 
     private copyDb(src: string): string {
@@ -422,7 +448,14 @@ export function sqliteRecordReader(open: (file: string) => SqliteLike): RecordRe
         const db = open(file);
         try {
             const max = (db.prepare('SELECT MAX(rec_id) AS m FROM record').get() as { m: number | null } | undefined)?.m ?? 0;
-            if (after == null) return { maxRecId: max, rows: [] };
+            if (after == null) {
+                const apps = db
+                    .prepare(
+                        'SELECT a.identifier AS bundleId, COUNT(*) AS count FROM record r JOIN app a ON a.app_id = r.app_id GROUP BY a.app_id ORDER BY count DESC LIMIT 60'
+                    )
+                    .all() as { bundleId: string; count: number }[];
+                return { maxRecId: max, rows: [], apps: apps.filter(x => typeof x.bundleId === 'string') };
+            }
             const rows = db
                 .prepare(
                     'SELECT r.rec_id AS recId, a.identifier AS bundleId, r.data AS data FROM record r JOIN app a ON a.app_id = r.app_id WHERE r.rec_id > ? ORDER BY r.rec_id LIMIT 300'
