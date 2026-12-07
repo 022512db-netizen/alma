@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+
+	"github.com/egoist/mygo"
 )
 
 // x3SafeStorageUnsealer opens Electron's safeStorage with the login
@@ -33,3 +35,19 @@ func x3SafeStorageUnsealer(string) (func(string) (string, error), error) {
 // x3SafeStorageGCMKey is Windows' (x3_safestorage_windows.go): here
 // Electron's key is not handed to the server.
 func x3SafeStorageGCMKey(string) ([]byte, error) { return nil, errors.ErrUnsupported }
+
+// x3SafeStorageCBCKey is Electron Alma's safeStorage key, from the login
+// Keychain's "alma Safe Storage" item (account "alma Key"), read in this
+// process: the app has Electron Alma's identity (com.yetone.alma, the same
+// team), so the item's access list lets it in without /usr/bin/security's
+// prompt; where macOS still asks, it asks for Alma.
+func x3SafeStorageCBCKey() ([]byte, error) {
+	pw, err := mygo.Secrets.Service("alma Safe Storage").Get("alma Key")
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(string(pw)) == "" {
+		return nil, errors.New(`"alma Safe Storage" is empty`)
+	}
+	return x3SSKey(string(pw), 1003), nil
+}

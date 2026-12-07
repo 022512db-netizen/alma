@@ -42,6 +42,17 @@ const safeStorage: SafeStorageLike = (electron as unknown as { keychainSafeStora
 const PLAIN_PREFIX = 'plain:';
 const ENC_PREFIX = 'enc:';
 
+/**
+ * A value Electron Alma's own safeStorage sealed ("v10"/"v11"). It opens
+ * only while the native app passes Electron's key (safe-storage.ts), so it
+ * is resealed with the native key as soon as it has been read.
+ */
+function electronSealed(stored: string): boolean {
+    if (!stored.startsWith(ENC_PREFIX)) return false;
+    const prefix = Buffer.from(stored.slice(ENC_PREFIX.length, ENC_PREFIX.length + 4), 'base64').subarray(0, 3).toString('latin1');
+    return prefix === 'v10' || prefix === 'v11';
+}
+
 class SecretsService {
     private cache: Map<string, { value: string; env: boolean }> | null = null;
 
@@ -143,10 +154,10 @@ class SecretsService {
 
     /**
      * A value stored before OS encryption was available (the native app's
-     * server had none until it got the keychain key) is sealed now that it
-     * is. The sealed form is checked to open to the same value before it
-     * replaces the plain one, so a secret is never traded for one that can't
-     * be read back.
+     * server had none until it got the keychain key), or sealed by Electron
+     * Alma's safeStorage, is sealed with the native key now. The sealed form
+     * is checked to open to the same value before it replaces the old one,
+     * so a secret is never traded for one that can't be read back.
      */
     private encryptValue(value: string): string | null {
         if (!safeStorage.isEncryptionAvailable()) return null;
@@ -172,7 +183,7 @@ class SecretsService {
                 const value = this.decrypt(row.encryptedValue);
                 if (value) {
                     map.set(row.name, { value, env: !!row.env });
-                    if (row.encryptedValue.startsWith(PLAIN_PREFIX)) this.migratePlain(row, value);
+                    if (row.encryptedValue.startsWith(PLAIN_PREFIX) || electronSealed(row.encryptedValue)) this.migratePlain(row, value);
                 }
             }
         } catch (err) {

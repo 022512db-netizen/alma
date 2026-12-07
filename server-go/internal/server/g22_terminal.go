@@ -277,6 +277,7 @@ func (s *Server) nodeProcessEnv() (*orderedEnv, bool) {
 	// keychain keys out at load (safe-storage.ts takeKey).
 	e.del("ALMA_SAFE_STORAGE_KEY")
 	e.del("ALMA_SAFE_STORAGE_ELECTRON_KEY")
+	e.del("ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY")
 	if runtime.GOOS == "darwin" && e.get("__CF_USER_TEXT_ENCODING") == "" {
 		v, ok := cfUserTextEncoding()
 		if !ok {

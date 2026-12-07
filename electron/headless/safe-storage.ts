@@ -19,8 +19,11 @@
  *   - Electron's own safeStorage ("v10"/"v11"): on Windows with Electron's
  *     key, which the native app unseals with DPAPI and passes in
  *     ALMA_SAFE_STORAGE_ELECTRON_KEY; on Linux "v10" (Chromium's fixed
- *     "peanuts" password). macOS's needs Electron Alma's Keychain item,
- *     which another app can only read after asking the user, so it throws;
+ *     "peanuts" password); on macOS "v10" with the AES-128-CBC key of
+ *     Electron Alma's "alma Safe Storage" Keychain password, which the
+ *     native app reads only while something it can see still holds such
+ *     a value (plugin secrets) and passes in
+ *     ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY. Without it, it throws;
  *   - anything else is bytes the key-less shim wrote (UTF-8), returned as is.
  *
  * The keys are taken out of process.env as soon as they are read, so the
@@ -30,6 +33,7 @@ import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:
 
 export const SAFE_STORAGE_KEY_ENV = 'ALMA_SAFE_STORAGE_KEY';
 export const SAFE_STORAGE_ELECTRON_KEY_ENV = 'ALMA_SAFE_STORAGE_ELECTRON_KEY';
+export const SAFE_STORAGE_ELECTRON_CBC_KEY_ENV = 'ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY';
 
 const MAGIC = Buffer.from([0x00, 0x61, 0x6e, 0x31]); // "\0an1"
 const NONCE = 12;
@@ -41,14 +45,14 @@ export interface SafeStorageLike {
     decryptString(encrypted: Buffer): string;
 }
 
-/** Reads a base64 32-byte key from env and removes it from env. */
-export function takeKey(env: Record<string, string | undefined>, name: string): Buffer | null {
+/** Reads a base64 key of size bytes from env and removes it from env. */
+export function takeKey(env: Record<string, string | undefined>, name: string, size = 32): Buffer | null {
     const v = env[name];
     delete env[name];
     if (!v) return null;
     const key = Buffer.from(v, 'base64');
-    if (key.length !== 32) {
-        console.warn(`[safeStorage] ${name} is not a 32-byte key; ignoring it`);
+    if (key.length !== size) {
+        console.warn(`[safeStorage] ${name} is not a ${size}-byte key; ignoring it`);
         return null;
     }
     return key;
@@ -61,15 +65,21 @@ function openGcm(key: Buffer, nonce: Buffer, body: Buffer): string {
     return Buffer.concat([d.update(body.subarray(0, body.length - TAG)), d.final()]).toString('utf-8');
 }
 
-function openElectron(enc: Buffer, platform: NodeJS.Platform, electronKey: Buffer | null): string {
+function openCbc(key: Buffer, body: Buffer): string {
+    const d = createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, ' '));
+    return Buffer.concat([d.update(body), d.final()]).toString('utf-8');
+}
+
+function openElectron(enc: Buffer, platform: NodeJS.Platform, electronKey: Buffer | null, cbcKey: Buffer | null): string {
     if (platform === 'win32' && electronKey) {
         // "v10" | 12-byte nonce | AES-256-GCM ciphertext | tag
         return openGcm(electronKey, enc.subarray(3, 3 + NONCE), enc.subarray(3 + NONCE));
     }
     if (platform === 'linux' && enc.subarray(0, 3).toString('latin1') === 'v10') {
-        const key = pbkdf2Sync('peanuts', 'saltysalt', 1, 16, 'sha1');
-        const d = createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, ' '));
-        return Buffer.concat([d.update(enc.subarray(3)), d.final()]).toString('utf-8');
+        return openCbc(pbkdf2Sync('peanuts', 'saltysalt', 1, 16, 'sha1'), enc.subarray(3));
+    }
+    if (platform === 'darwin' && cbcKey && enc.subarray(0, 3).toString('latin1') === 'v10') {
+        return openCbc(cbcKey, enc.subarray(3));
     }
     throw new Error("safeStorage: sealed by Electron Alma's safeStorage, whose key is not available here");
 }
@@ -77,6 +87,7 @@ function openElectron(enc: Buffer, platform: NodeJS.Platform, electronKey: Buffe
 export function createSafeStorage(env: Record<string, string | undefined>, platform: NodeJS.Platform = process.platform): SafeStorageLike {
     const key = takeKey(env, SAFE_STORAGE_KEY_ENV);
     const electronKey = takeKey(env, SAFE_STORAGE_ELECTRON_KEY_ENV);
+    const cbcKey = takeKey(env, SAFE_STORAGE_ELECTRON_CBC_KEY_ENV, 16);
     return {
         isEncryptionAvailable(): boolean {
             return key !== null;
@@ -95,7 +106,7 @@ export function createSafeStorage(env: Record<string, string | undefined>, platf
                 return openGcm(key, enc.subarray(MAGIC.length, MAGIC.length + NONCE), enc.subarray(MAGIC.length + NONCE));
             }
             const prefix = enc.subarray(0, 3).toString('latin1');
-            if (prefix === 'v10' || prefix === 'v11') return openElectron(enc, platform, electronKey);
+            if (prefix === 'v10' || prefix === 'v11') return openElectron(enc, platform, electronKey, cbcKey);
             return enc.toString('utf-8');
         },
     };

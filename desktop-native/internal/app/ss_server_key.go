@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -25,6 +26,9 @@ const (
 	// SAFE_STORAGE_KEY_ENV and SAFE_STORAGE_ELECTRON_KEY_ENV.
 	ssServerKeyEnv   = "ALMA_SAFE_STORAGE_KEY"
 	ssElectronKeyEnv = "ALMA_SAFE_STORAGE_ELECTRON_KEY"
+	// ssElectronCBCKeyEnv is SAFE_STORAGE_ELECTRON_CBC_KEY_ENV: macOS
+	// Electron Alma's 16-byte safeStorage key (x3SafeStorageCBCKey).
+	ssElectronCBCKeyEnv = "ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY"
 	// ssKeyWait bounds the credential store: a Secret Service that never
 	// answers must not hold the server back.
 	ssKeyWait = 8 * time.Second
@@ -62,13 +66,16 @@ func ssServerKey(store ssSecretStore) ([]byte, error) {
 }
 
 // ssEnv is the environment the keys go in.
-func ssEnv(key, electronKey []byte) []string {
+func ssEnv(key, electronKey []byte, cbcKey ...[]byte) []string {
 	var env []string
 	if len(key) == 32 {
 		env = append(env, ssServerKeyEnv+"="+base64.StdEncoding.EncodeToString(key))
 	}
 	if len(electronKey) == 32 {
 		env = append(env, ssElectronKeyEnv+"="+base64.StdEncoding.EncodeToString(electronKey))
+	}
+	if len(cbcKey) > 0 && len(cbcKey[0]) == 16 {
+		env = append(env, ssElectronCBCKeyEnv+"="+base64.StdEncoding.EncodeToString(cbcKey[0]))
 	}
 	return env
 }
@@ -81,11 +88,18 @@ func SafeStorageEnv() []string {
 		key []byte
 		err error
 	}
+	dir := x3ElectronUserData()
+	// Electron Alma's macOS key, when needed, is looked up meanwhile: a
+	// Keychain that asks the user holds the launch back once, not twice.
+	cbc := make(chan []byte, 1)
+	go func() { cbc <- ssElectronCBCKey(dir) }()
 	ch := make(chan result, 1)
 	go func() {
 		k, err := ssServerKey(mygo.Secrets)
 		ch <- result{k, err}
 	}()
+	deadline := time.NewTimer(ssKeyWait)
+	defer deadline.Stop()
 	var key []byte
 	select {
 	case r := <-ch:
@@ -93,12 +107,33 @@ func SafeStorageEnv() []string {
 			log.Printf("[safeStorage] no credential store key, secrets stay unencrypted: %v", r.err)
 		}
 		key = r.key
-	case <-time.After(ssKeyWait):
+	case <-deadline.C:
 		log.Printf("[safeStorage] the credential store did not answer in %s, secrets stay unencrypted", ssKeyWait)
+		deadline.Reset(0) // the Electron key's wait is over too
 	}
-	var electronKey []byte
-	if dir := x3ElectronUserData(); dir != "" {
+	var electronKey, cbcKey []byte
+	if dir != "" {
 		electronKey, _ = x3SafeStorageGCMKey(dir)
 	}
-	return ssEnv(key, electronKey)
+	select {
+	case cbcKey = <-cbc:
+	case <-deadline.C:
+		log.Printf("[safeStorage] the Keychain did not give Electron Alma's key in %s; its plugin secrets stay sealed", ssKeyWait)
+	}
+	return ssEnv(key, electronKey, cbcKey)
+}
+
+// ssElectronCBCKey is macOS Electron Alma's safeStorage key, read only
+// while a plugin's secrets or a row of the secrets table are still sealed
+// with it (Node reseals them with the server's key once it has opened
+// them).
+func ssElectronCBCKey(dir string) []byte {
+	if runtime.GOOS != "darwin" || dir == "" || !x3ElectronSealedPluginSecrets(dir) && !x3ElectronSealedSecretRows(dir) {
+		return nil
+	}
+	k, err := x3SafeStorageCBCKey()
+	if err != nil {
+		log.Printf("[safeStorage] Electron Alma's secrets stay sealed: %v", err)
+	}
+	return k
 }

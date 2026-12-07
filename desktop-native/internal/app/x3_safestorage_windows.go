@@ -77,3 +77,6 @@ func x3SafeStorageGCMKey(dir string) ([]byte, error) {
 	}
 	return key, nil
 }
+
+// x3SafeStorageCBCKey is macOS's (x3_safestorage_darwin.go).
+func x3SafeStorageCBCKey() ([]byte, error) { return nil, errors.ErrUnsupported }

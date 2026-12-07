@@ -7,7 +7,14 @@ import (
 	"crypto/pbkdf2"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 )
 
 // Electron's safeStorage (Chromium's os_crypt), as far as opening what
@@ -84,4 +91,70 @@ func x3SSBase64(open func([]byte) (string, error)) func(string) (string, error) 
 		}
 		return open(b)
 	}
+}
+
+// x3ElectronSealedPluginSecrets reports whether a plugin's secrets.json
+// under dir/plugin-storage (the plugin's own, or one of its providers')
+// still holds what macOS Electron Alma's safeStorage sealed ("v10"), which
+// only Electron's key opens (electron/plugins/context.ts
+// createPluginSecretStorage).
+func x3ElectronSealedPluginSecrets(dir string) bool {
+	root := filepath.Join(dir, "plugin-storage")
+	found := false
+	seen := 0
+	_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil || found {
+			return filepath.SkipDir
+		}
+		if seen++; seen > 5000 {
+			return filepath.SkipAll
+		}
+		if e.IsDir() {
+			if rel, _ := filepath.Rel(root, p); rel != "." && strings.Count(filepath.ToSlash(rel), "/") >= 3 {
+				return filepath.SkipDir // <plugin>/providers/<provider> is as deep as they go
+			}
+			return nil
+		}
+		if e.Name() == "secrets.json" && x3ElectronSealedSecretsFile(p) {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+func x3ElectronSealedSecretsFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	if err != nil {
+		return false
+	}
+	var env struct {
+		Format string `json:"format"`
+		Data   string `json:"data"`
+	}
+	if json.Unmarshal(b, &env) != nil || env.Format != "alma-safestorage-v1" {
+		return false
+	}
+	sealed, err := base64.StdEncoding.DecodeString(env.Data)
+	return err == nil && bytes.HasPrefix(sealed, []byte("v10"))
+}
+
+// x3ElectronSealedSecretRows reports whether the secrets table
+// (electron/services/secretsService.ts) holds a value Electron Alma's
+// safeStorage sealed ("enc:" + base64 of "v10"), read with macOS's
+// /usr/bin/sqlite3 before the server opens the database.
+func x3ElectronSealedSecretRows(dir string) bool {
+	db := gd1SettingsDBPath(dir)
+	if _, err := os.Stat(db); err != nil {
+		return false
+	}
+	out, err := exec.Command("/usr/bin/sqlite3", "-readonly", db,
+		`SELECT 1 FROM secrets WHERE substr(encrypted_value, 1, 8) = 'enc:djEw' LIMIT 1`).Output()
+	return err == nil && strings.TrimSpace(string(out)) == "1"
 }

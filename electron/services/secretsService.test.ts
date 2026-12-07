@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSafeStorage, type SafeStorageLike } from '../headless/safe-storage';
 
@@ -57,6 +57,22 @@ describe('secretsService with the native keychain key', () => {
         expect(row.env).toBe(1);
         expect(svc.getEnvSecrets()).toEqual({ GH_TOKEN: 'ghp_1234567890' });
         expect(svc.list()[0].encrypted).toBe(true);
+    });
+
+    it("reseals what macOS Electron Alma's safeStorage sealed, while Electron's key is passed", async () => {
+        const macKey = pbkdf2Sync('keychain-password', 'saltysalt', 1003, 16, 'sha1');
+        const c = createCipheriv('aes-128-cbc', macKey, Buffer.alloc(16, ' '));
+        const v10 = Buffer.concat([Buffer.from('v10'), c.update('ghp_electron'), c.final()]);
+        h.rows.set('GH_TOKEN', { ...plainRow('GH_TOKEN', ''), encryptedValue: 'enc:' + v10.toString('base64') });
+        const key = randomBytes(32).toString('base64');
+        vi.resetModules();
+        h.ss = createSafeStorage({ ALMA_SAFE_STORAGE_KEY: key, ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY: macKey.toString('base64') }, 'darwin');
+        const svc = (await import('./secretsService')).secretsService;
+        expect(svc.getEnvSecrets()).toEqual({ GH_TOKEN: 'ghp_electron' });
+        const row = h.rows.get('GH_TOKEN')!;
+        expect(Buffer.from(row.encryptedValue.slice(4), 'base64').subarray(0, 4)).toEqual(Buffer.from([0, 0x61, 0x6e, 0x31]));
+        // The next launch, with no Electron key, still reads it.
+        expect((await load(key)).getEnvSecrets()).toEqual({ GH_TOKEN: 'ghp_electron' });
     });
 
     it('writes new values sealed', async () => {

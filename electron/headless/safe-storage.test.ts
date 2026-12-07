@@ -1,6 +1,6 @@
 import { createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { SAFE_STORAGE_ELECTRON_KEY_ENV, SAFE_STORAGE_KEY_ENV, createSafeStorage } from './safe-storage';
+import { SAFE_STORAGE_ELECTRON_CBC_KEY_ENV, SAFE_STORAGE_ELECTRON_KEY_ENV, SAFE_STORAGE_KEY_ENV, createSafeStorage } from './safe-storage';
 
 const keyEnv = () => ({ [SAFE_STORAGE_KEY_ENV]: randomBytes(32).toString('base64') });
 
@@ -59,5 +59,18 @@ describe('headless safeStorage', () => {
         const blob = Buffer.concat([Buffer.from('v10'), c.update('linux-era'), c.final()]);
         expect(createSafeStorage(keyEnv(), 'linux').decryptString(blob)).toBe('linux-era');
         expect(() => createSafeStorage(keyEnv(), 'darwin').decryptString(blob)).toThrow();
+    });
+
+    it("opens Electron's macOS v10 with the Keychain password's key the native app passes", () => {
+        const key = pbkdf2Sync('keychain-password', 'saltysalt', 1003, 16, 'sha1');
+        const c = createCipheriv('aes-128-cbc', key, Buffer.alloc(16, ' '));
+        const blob = Buffer.concat([Buffer.from('v10'), c.update('mac-era'), c.final()]);
+        const env: Record<string, string | undefined> = { ...keyEnv(), [SAFE_STORAGE_ELECTRON_CBC_KEY_ENV]: key.toString('base64') };
+        expect(createSafeStorage(env, 'darwin').decryptString(blob)).toBe('mac-era');
+        expect(env[SAFE_STORAGE_ELECTRON_CBC_KEY_ENV]).toBeUndefined();
+        const wrong = pbkdf2Sync('other', 'saltysalt', 1003, 16, 'sha1').toString('base64');
+        expect(() => createSafeStorage({ ...keyEnv(), [SAFE_STORAGE_ELECTRON_CBC_KEY_ENV]: wrong }, 'darwin').decryptString(blob)).toThrow();
+        // A 32-byte value is not a CBC key.
+        expect(() => createSafeStorage({ ...keyEnv(), [SAFE_STORAGE_ELECTRON_CBC_KEY_ENV]: randomBytes(32).toString('base64') }, 'darwin').decryptString(blob)).toThrow();
     });
 });

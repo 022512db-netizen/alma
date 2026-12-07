@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as http from 'http';
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from '../headless/electron-shim';
+import { app, BrowserWindow, ipcMain, keychainSafeStorage, safeStorage as shimSafeStorage, shell } from '../headless/electron-shim';
+import type { SafeStorageLike } from '../headless/safe-storage';
 import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
 import type { ToolResultSafetyMode } from '../tools/toolResultCleaner';
@@ -1115,6 +1116,102 @@ interface PluginContextOptions {
     getProviders?: () => Promise<Provider[]>;
 }
 
+// Secret storage encrypted at rest with the key the native app keeps in
+// the OS credential store (headless/safe-storage.ts; the shim's own
+// safeStorage has no key and seals nothing). Legacy plaintext
+// secrets.json files, and those Electron Alma's safeStorage sealed
+// ("v10"/"v11", opened when the native app passed Electron's key), are
+// adopted and rewritten with the native key on first load, so existing
+// logins survive. A file that cannot be read is kept aside
+// (secrets.json.unreadable, the first one) before anything is written
+// over it, so a sign-in sealed with a key this launch lacks is never
+// destroyed.
+const SECRETS_FORMAT = 'alma-safestorage-v1';
+const NATIVE_SEAL = Buffer.from([0x00, 0x61, 0x6e, 0x31]); // safe-storage.ts MAGIC
+
+export function createPluginSecretStorage(basePath: string, pluginId: string, safeStorage: SafeStorageLike): SecretStorage {
+    const secretsFile = path.join(basePath, 'secrets.json');
+    let secrets: Record<string, string> = {};
+    let unreadable = false;
+
+    const encryptionAvailable = (): boolean => {
+        try {
+            return safeStorage.isEncryptionAvailable();
+        } catch {
+            return false;
+        }
+    };
+
+    const save = () => {
+        if (unreadable) {
+            unreadable = false;
+            const aside = `${secretsFile}.unreadable`;
+            try {
+                if (!fs.existsSync(aside)) fs.renameSync(secretsFile, aside);
+            } catch (error) {
+                console.warn(`[Plugins] Could not keep the unreadable secrets of '${pluginId}' aside:`, error);
+            }
+        }
+        let payload: string;
+        if (encryptionAvailable()) {
+            const data = safeStorage.encryptString(JSON.stringify(secrets)).toString('base64');
+            payload = JSON.stringify({ format: SECRETS_FORMAT, data }, null, 2);
+        } else {
+            // No OS keystore (e.g. headless Linux without libsecret):
+            // plaintext is the only option that keeps logins working.
+            console.warn(`[Plugins] safeStorage unavailable; writing secrets for '${pluginId}' unencrypted`);
+            payload = JSON.stringify(secrets, null, 2);
+        }
+        fs.writeFileSync(secretsFile, payload, { mode: 0o600 });
+        // writeFileSync only applies mode on creation; tighten pre-existing files too.
+        try {
+            fs.chmodSync(secretsFile, 0o600);
+        } catch {
+            /* best-effort on non-POSIX filesystems */
+        }
+    };
+
+    if (fs.existsSync(secretsFile)) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(secretsFile, 'utf-8'));
+            if (parsed && typeof parsed === 'object' && parsed.format === SECRETS_FORMAT && typeof parsed.data === 'string') {
+                const sealed = Buffer.from(parsed.data, 'base64');
+                secrets = JSON.parse(safeStorage.decryptString(sealed));
+                if (encryptionAvailable() && !sealed.subarray(0, NATIVE_SEAL.length).equals(NATIVE_SEAL)) {
+                    // Electron's safeStorage, or the key-less shim's bytes.
+                    save();
+                    console.log(`[Plugins] Resealed the secrets of '${pluginId}' with the native key`);
+                }
+            } else if (parsed && typeof parsed === 'object') {
+                // Legacy plaintext layout — migrate to encrypted at rest.
+                secrets = parsed as Record<string, string>;
+                save();
+                console.log(`[Plugins] Migrated plaintext secrets for '${pluginId}' to safeStorage encryption`);
+            }
+        } catch (error) {
+            // Unreadable or undecryptable (e.g. OS keychain reset): start
+            // fresh — the plugin will ask the user to re-authenticate.
+            console.error(`[Plugins] Failed to load secrets for '${pluginId}', resetting:`, error);
+            secrets = {};
+            unreadable = true;
+        }
+    }
+
+    return {
+        async get(key: string): Promise<string | undefined> {
+            return secrets[key];
+        },
+        async set(key: string, value: string): Promise<void> {
+            secrets[key] = value;
+            save();
+        },
+        async delete(key: string): Promise<void> {
+            delete secrets[key];
+            save();
+        },
+    };
+}
+
 export function createPluginContext(options: PluginContextOptions): PluginContext {
     const { plugin, checkPermission, getSettings, saveSettings } = options;
 
@@ -1133,76 +1230,8 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
         debug: (message, ...args) => console.debug(`[Plugin:${plugin.id}]`, message, ...args),
     };
 
-    // Secret storage encrypted at rest with Electron's safeStorage (Keychain
-    // on macOS, DPAPI on Windows, libsecret/kwallet on Linux). Legacy
-    // plaintext secrets.json files are adopted and immediately rewritten in
-    // the encrypted format on first load, so existing logins survive.
-    const SECRETS_FORMAT = 'alma-safestorage-v1';
-    const createSecretStorage = (basePath: string): SecretStorage => {
-        const secretsFile = path.join(basePath, 'secrets.json');
-        let secrets: Record<string, string> = {};
-
-        const encryptionAvailable = (): boolean => {
-            try {
-                return safeStorage.isEncryptionAvailable();
-            } catch {
-                return false;
-            }
-        };
-
-        const save = () => {
-            let payload: string;
-            if (encryptionAvailable()) {
-                const data = safeStorage.encryptString(JSON.stringify(secrets)).toString('base64');
-                payload = JSON.stringify({ format: SECRETS_FORMAT, data }, null, 2);
-            } else {
-                // No OS keystore (e.g. headless Linux without libsecret):
-                // plaintext is the only option that keeps logins working.
-                console.warn(`[Plugins] safeStorage unavailable; writing secrets for '${plugin.id}' unencrypted`);
-                payload = JSON.stringify(secrets, null, 2);
-            }
-            fs.writeFileSync(secretsFile, payload, { mode: 0o600 });
-            // writeFileSync only applies mode on creation; tighten pre-existing files too.
-            try {
-                fs.chmodSync(secretsFile, 0o600);
-            } catch {
-                /* best-effort on non-POSIX filesystems */
-            }
-        };
-
-        if (fs.existsSync(secretsFile)) {
-            try {
-                const parsed = JSON.parse(fs.readFileSync(secretsFile, 'utf-8'));
-                if (parsed && typeof parsed === 'object' && parsed.format === SECRETS_FORMAT && typeof parsed.data === 'string') {
-                    secrets = JSON.parse(safeStorage.decryptString(Buffer.from(parsed.data, 'base64')));
-                } else if (parsed && typeof parsed === 'object') {
-                    // Legacy plaintext layout — migrate to encrypted at rest.
-                    secrets = parsed as Record<string, string>;
-                    save();
-                    console.log(`[Plugins] Migrated plaintext secrets for '${plugin.id}' to safeStorage encryption`);
-                }
-            } catch (error) {
-                // Unreadable or undecryptable (e.g. OS keychain reset): start
-                // fresh — the plugin will ask the user to re-authenticate.
-                console.error(`[Plugins] Failed to load secrets for '${plugin.id}', resetting:`, error);
-                secrets = {};
-            }
-        }
-
-        return {
-            async get(key: string): Promise<string | undefined> {
-                return secrets[key];
-            },
-            async set(key: string, value: string): Promise<void> {
-                secrets[key] = value;
-                save();
-            },
-            async delete(key: string): Promise<void> {
-                delete secrets[key];
-                save();
-            },
-        };
-    };
+    const safeStorage = keychainSafeStorage.isEncryptionAvailable() ? keychainSafeStorage : shimSafeStorage;
+    const createSecretStorage = (basePath: string): SecretStorage => createPluginSecretStorage(basePath, plugin.id, safeStorage);
 
     // Tool registry
     const registeredTools = new Map<string, ToolDefinition>();

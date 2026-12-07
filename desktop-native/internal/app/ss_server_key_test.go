@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -90,4 +92,81 @@ func TestSSServerKeyRealStore(t *testing.T) {
 		t.Fatalf("read back: %v", err)
 	}
 	t.Logf("credential store key ok; env %d entries", len(ssEnv(k1, nil)))
+}
+
+// Electron Alma's Keychain key is read only while a plugin's secrets are
+// still sealed with it (macOS "v10" in context.ts's envelope).
+func TestX3ElectronSealedPluginSecrets(t *testing.T) {
+	dir := t.TempDir()
+	if x3ElectronSealedPluginSecrets(dir) {
+		t.Fatal("no plugin-storage")
+	}
+	put := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, "plugin-storage", filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	envelope := func(sealed string) string {
+		return `{"format":"alma-safestorage-v1","data":"` + base64.StdEncoding.EncodeToString([]byte(sealed)) + `"}`
+	}
+	put("a/secrets.json", `{"token":"plain"}`)
+	put("a/storage.json", envelope("v10xxxx"))
+	put("b/secrets.json", envelope("\x00an1native"))
+	put("b/providers/p/secrets.json", envelope("plain-shim"))
+	if x3ElectronSealedPluginSecrets(dir) {
+		t.Fatal("nothing Electron sealed")
+	}
+	put("c/providers/p/secrets.json", envelope("v10sealed"))
+	if !x3ElectronSealedPluginSecrets(dir) {
+		t.Fatal("a provider's Electron-sealed secrets")
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "plugin-storage", "c")); err != nil {
+		t.Fatal(err)
+	}
+	put("d/secrets.json", envelope("v10sealed"))
+	if !x3ElectronSealedPluginSecrets(dir) {
+		t.Fatal("a plugin's Electron-sealed secrets")
+	}
+	if env := ssEnv(nil, nil, bytes.Repeat([]byte{1}, 16)); len(env) != 1 || !strings.HasPrefix(env[0], ssElectronCBCKeyEnv+"=") {
+		t.Fatalf("cbc key env = %v", env)
+	}
+	if env := ssEnv(nil, nil, bytes.Repeat([]byte{1}, 32)); len(env) != 0 {
+		t.Fatalf("a 32-byte cbc key: %v", env)
+	}
+}
+
+func TestX3ElectronSealedSecretRows(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sqlite3"); err != nil {
+		t.Skip("no /usr/bin/sqlite3")
+	}
+	dir := t.TempDir()
+	if x3ElectronSealedSecretRows(dir) {
+		t.Fatal("no database")
+	}
+	db := gd1SettingsDBPath(dir)
+	sql := func(q string) {
+		t.Helper()
+		if out, err := exec.Command("/usr/bin/sqlite3", db, q).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", q, err, out)
+		}
+	}
+	sql(`CREATE TABLE app_settings (id TEXT)`)
+	if x3ElectronSealedSecretRows(dir) {
+		t.Fatal("no secrets table")
+	}
+	native := base64.StdEncoding.EncodeToString([]byte("\x00an1sealed"))
+	electron := base64.StdEncoding.EncodeToString([]byte("v10sealed"))
+	sql(`CREATE TABLE secrets (name TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL); INSERT INTO secrets VALUES ('A', 'plain:aGk='), ('B', 'enc:` + native + `')`)
+	if x3ElectronSealedSecretRows(dir) {
+		t.Fatal("nothing Electron sealed")
+	}
+	sql(`INSERT INTO secrets VALUES ('C', 'enc:` + electron + `')`)
+	if !x3ElectronSealedSecretRows(dir) {
+		t.Fatal("an Electron-sealed row")
+	}
 }

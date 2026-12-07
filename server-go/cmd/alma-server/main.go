@@ -221,6 +221,7 @@ func main() {
 	// starts (terminals, CLIs) inherits them.
 	os.Unsetenv("ALMA_SAFE_STORAGE_KEY")
 	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_KEY")
+	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY")
 	// The package launcher's wiring for the self-updater
 	// (electron/headless/self-update.ts) is Node's too.
 	os.Unsetenv("ALMA_SERVER_VERSIONS")

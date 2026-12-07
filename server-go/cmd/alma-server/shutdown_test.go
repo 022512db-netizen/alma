@@ -134,7 +134,7 @@ func TestSigtermExitsPromptly(t *testing.T) {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
 		case "XDG_STATE_HOME", "XDG_CONFIG_HOME", "HERDR_SESSION", "HERDR_SOCKET_PATH", "HERDR_SOCKET", "HC_SESSION", "HC_SOCKET",
-			"ALMA_SAFE_STORAGE_KEY", "ALMA_SAFE_STORAGE_ELECTRON_KEY", "ALMA_GO_ROUTES", "ALMA_NODE_PORT":
+			"ALMA_SAFE_STORAGE_KEY", "ALMA_SAFE_STORAGE_ELECTRON_KEY", "ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY", "ALMA_GO_ROUTES", "ALMA_NODE_PORT":
 			continue
 		}
 		env = append(env, kv)
