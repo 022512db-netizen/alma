@@ -8,6 +8,9 @@ import SwiftUI
 /// idle, and the last turn quotes a passage of an earlier answer (a cite).
 /// ALMA_DEV_DESIGN_FOLD=1: idle, and the last turn has two activity
 /// segments with thinking, for the turn's fold-all button (TurnFold).
+/// ALMA_DEV_DESIGN_LAND=1: idle, and the last reply is unread: a line,
+/// nineteen folded tool calls and thinking, then a long answer, which the
+/// page opens at (ChatView.landOnAnswer; Been's blank page).
 struct DevDesignSurface: View {
     @AppEnvironment private var app
     @State private var model: ThreadModel?
@@ -24,17 +27,19 @@ struct DevDesignSurface: View {
             let env = ProcessInfo.processInfo.environment
             let cite = env["ALMA_DEV_DESIGN_CITE"] != nil
             let fold = env["ALMA_DEV_DESIGN_FOLD"] != nil
-            let generating = env["ALMA_DEV_DESIGN_IDLE"] == nil && !cite && !fold
+            let land = env["ALMA_DEV_DESIGN_LAND"] != nil
+            let generating = env["ALMA_DEV_DESIGN_IDLE"] == nil && !cite && !fold && !land
             // ALMA_DEV_DESIGN_LONG=N: N earlier exchanges before it, so the
             // lazy stack and its history page are in play.
             let long = Int(env["ALMA_DEV_DESIGN_LONG"] ?? "") ?? 0
-            let rows = Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : []) + (fold ? Self.foldTurn : [])
+            let rows = Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : []) + (fold ? Self.foldTurn : []) + (land ? Self.landTurn : [])
             m.devSeed(thread: ChatThread(Self.thread)!, messages: rows.compactMap(ChatMessage.init), generating: generating)
             for q in (ProcessInfo.processInfo.environment["ALMA_DEV_QUEUED"] ?? "").split(separator: "|") {
                 m.enqueue(text: String(q), files: [])
             }
             // ALMA_DEV_DESIGN_TURN=1: a send plays a reply instead of failing.
             m.devTurn = env["ALMA_DEV_DESIGN_TURN"] != nil
+            if land { app.landOnAnswerThreadId = "design" }
             model = m
         }
     }
@@ -86,6 +91,29 @@ struct DevDesignSurface: View {
                 ["type": "reasoning", "text": "The retry hid a race on the cache; the lock belongs in Get.", "state": "done"],
                 ["type": "text", "text": "Fixed: Get now takes the lock, and the test passes 200 runs in a row."],
             ]]],
+        ]
+    }
+
+    /// Been's reply: a line, then nineteen tool calls with thinking among
+    /// them (one folded segment), then an answer several screens long.
+    private static var landTurn: [JSONValue] {
+        var parts: [JSONValue] = [["type": "text", "text": "Let me look up this year's figures, then read section 9."]]
+        for i in 0..<19 {
+            if i % 4 == 3 {
+                parts.append(["type": "reasoning", "text": .string("Checking source \(i) against the earlier figure."), "state": "done"])
+            }
+            parts.append(["type": "tool-WebSearch", "toolCallId": .string("lw\(i)"), "state": "output-available",
+                          "input": ["query": .string("municipal bond defaults 2026 query \(i)")], "output": "…"])
+        }
+        let answer = (0..<14).map { i in
+            "## Section \(i)\n\n" + String(repeating: "Paragraph \(i) weighs the public figures against what the article claims, and says which of them still hold. ", count: 4)
+        }.joined(separator: "\n\n")
+        parts.append(["type": "text", "text": .string("LANDING START. " + answer + "\n\nLANDING END.")])
+        return [
+            ["id": "u4", "threadId": "design", "createdAt": iso(30), "message": ["role": "user", "parts": [
+                ["type": "text", "text": "Are defaults speeding up lately?"],
+            ]]],
+            ["id": "a4", "threadId": "design", "createdAt": iso(20), "message": ["role": "assistant", "parts": .array(parts)]],
         ]
     }
 

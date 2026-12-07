@@ -666,7 +666,26 @@ struct ChatView: View {
             follow = false
             try? await Task.sleep(for: .milliseconds(300))
             logLayout("landed")
+            guard !dragging, model.messages.last?.id == last.id else { return }
+            // The answer's start must be on screen now. On a phone the page
+            // came to rest where the lazy stack had realized no row: all
+            // blank but the composer, until the reader unfolded the tool
+            // rows above (Been, a reply after 19 tool calls). No page rests
+            // like that: back to the end, where the page always lays out.
+            let y = AnswerProbe.minY[last.id]
+            guard !Self.answerOnScreen(y, viewport: viewport) else { return }
+            Log.view.error("landing left the answer off screen \(model.threadId.suffix(8)) y=\(y.map { Int($0) } ?? -1) viewport=\(Int(viewport)); back to the end")
+            follow = true
+            proxy.scrollTo("bottom", anchor: .bottom)
+            try? await Task.sleep(for: .milliseconds(400))
+            rescueBlankRows(proxy)
         }
+    }
+
+    /// Whether an answer marker last laid out inside the reading area.
+    static func answerOnScreen(_ y: CGFloat?, viewport: CGFloat) -> Bool {
+        guard let y, viewport > 0 else { return viewport <= 0 }
+        return y > -40 && y < viewport
     }
 
     /// One line of layout truth for the connection log, so a "no

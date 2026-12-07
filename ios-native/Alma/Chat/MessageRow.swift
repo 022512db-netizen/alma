@@ -1020,7 +1020,7 @@ private struct AssistantRow: View {
                     }
                 }
                 .background(alignment: .top) {
-                    if g.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
+                    if g.id == answer { AnswerMarker(messageId: message.id) }
                 }
                 .transition(.asymmetric(insertion: .scale(scale: 0.94, anchor: .bottomLeading).combined(with: .opacity), removal: .identity))
             }
@@ -1112,7 +1112,7 @@ private struct AssistantRow: View {
                 // identity when a later tool call moves the answer on.
                 groupView(group, isLast: group.id == groups.last?.id)
                     .background(alignment: .top) {
-                        if group.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
+                        if group.id == answer { AnswerMarker(messageId: message.id) }
                     }
             }
             if cut != nil, seamAt == nil, let compaction { CompactionRow(message: compaction) }
@@ -2333,4 +2333,27 @@ extension TurnFold {
         flush()
         return out
     }
+}
+
+/// Where a reply's answer starts: the target of the landing on an unread
+/// reply (ChatView.landOnAnswer), which also reads back where it last laid
+/// out, to tell a landing that put it on screen from one that left the
+/// page blank.
+struct AnswerMarker: View {
+    let messageId: String
+
+    var body: some View {
+        Color.clear.frame(height: 1)
+            .id(ChatView.answerAnchor(messageId))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("chatScroll")).minY } action: { y in
+                AnswerProbe.minY[messageId] = y
+            }
+    }
+}
+
+/// The answer markers' last laid-out tops in the chat's reading area. A
+/// marker the lazy stack has not realized keeps its old value (or none).
+@MainActor
+enum AnswerProbe {
+    static var minY: [String: CGFloat] = [:]
 }
