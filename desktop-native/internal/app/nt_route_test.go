@@ -70,3 +70,31 @@ func TestHdnRoutedClose(t *testing.T) {
 		t.Fatalf("closed %v", closed)
 	}
 }
+
+// TestQwNtDismissRouteOtherWindow: a window opened with New Window that
+// shows the thread puts away the first window's card for it (Discord:
+// jym); a Quick Chat-like App of its own does not.
+func TestQwNtDismissRouteOtherWindow(t *testing.T) {
+	chime, speak, use := qwNtChime, qwNtSpeak, hdnUseSystem
+	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
+	hdnUseSystem = func() bool { return false }
+	qwNt = qwNtManager{}
+	t.Cleanup(func() {
+		qwNtChime, qwNtSpeak, hdnUseSystem = chime, speak, use
+		qwNt = qwNtManager{}
+	})
+	main := &App{settingsTree: map[string]any{"general": map[string]any{"notificationsStay": true}}}
+	main.qwNtNotify(qwNtNotification{Title: "a", Route: "t1"})
+	if len(qwNt.visible) != 1 {
+		t.Fatalf("visible = %d", len(qwNt.visible))
+	}
+	(&App{}).qwNtDismissRoute("t1")
+	if len(qwNt.visible) != 1 {
+		t.Fatal("an unrelated App put the card away")
+	}
+	second := &App{nw: nwState{parent: main}}
+	second.qwNtDismissRoute("t1")
+	if len(qwNt.visible) != 0 || len(qwNt.leaving) != 1 {
+		t.Fatalf("second window left the card: visible %d leaving %d", len(qwNt.visible), len(qwNt.leaving))
+	}
+}

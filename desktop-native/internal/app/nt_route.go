@@ -42,13 +42,18 @@ func (a *App) qwNtDismissRoute(route string) {
 			hdnClose(id)
 		}
 	}
-	if qwNt.owner != a {
+	// The cards belong to the window that raised them first (qwNtClaim),
+	// but any window of this computer showing the conversation puts them
+	// away: one opened with New Window left them up (Discord: jym). The
+	// owner swipes them out, on its own panel.
+	o := qwNt.owner
+	if o == nil || (o != a && o.nwRoot() != a.nwRoot()) {
 		return
 	}
 	m := &qwNt
 	for _, it := range slices.Clone(m.visible) {
 		if it.n.Route == route && !it.exiting {
-			a.qwNtDismiss(it, it.x)
+			o.qwNtDismiss(it, it.x)
 		}
 	}
 	kept := m.queue[:0]
