@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	gwTlW     = 44 // the rail's width, beside the grid
+	gwTlW     = 48 // the rail's width, beside the grid
 	gwTlMin   = 60 // how many pictures make the Gallery long enough for it
-	gwTlLabel = 15 // the room a label takes on the rail
+	gwTlTickR = 6  // the notches' right edge, left of the scroll thumb
+	gwTlTextR = 17 // the labels' right edge, left of the notches
+	gwTlLabel = 26 // the room a label keeps around it on the rail
 )
 
 type gwTl struct {
@@ -108,9 +110,16 @@ type gwTlText struct {
 	year bool
 }
 
+// gwTlTick is a month's notch on the rail; a year's is longer.
+type gwTlTick struct {
+	y    float32
+	year bool
+}
+
 // gwTlLabels places the marks' labels on a rail h tall from top, years
-// first, then the months that fit between them; the rest show as dots.
-func gwTlLabels(marks []gwTlMark, maxY, top, h float32, thisYear int) (labels []gwTlText, dots []float32) {
+// first, then the months that fit between them, and a notch for every
+// month.
+func gwTlLabels(marks []gwTlMark, maxY, top, h float32, thisYear int) (labels []gwTlText, ticks []gwTlTick) {
 	if maxY <= 0 || len(marks) == 0 {
 		return nil, nil
 	}
@@ -153,11 +162,9 @@ func gwTlLabels(marks []gwTlMark, maxY, top, h float32, thisYear int) (labels []
 		}
 	}
 	for i, m := range marks {
-		if !placed[i] {
-			dots = append(dots, pos(m))
-		}
+		ticks = append(ticks, gwTlTick{y: pos(m), year: isYear(i)})
 	}
-	return labels, dots
+	return labels, ticks
 }
 
 // gwTimeline is the rail at the grid's right edge, and the bubble naming
@@ -190,25 +197,32 @@ func (a *App) gwTimeline(c *ui.Context, p *theme.Palette) {
 		tl.pres.shown(false)
 		return
 	}
-	labels, dots := gwTlLabels(tl.marks, maxY, top, h, time.Now().Year())
-	muted := p.MutedForeground
+	labels, ticks := gwTlLabels(tl.marks, maxY, top, h, time.Now().Year())
 	rail.Children(func() {
-		for i, l := range labels {
-			fg := muted
-			if l.year {
-				fg = p.Foreground.Alpha(.7)
+		// A ruler down the edge: a notch per month, a longer one per year,
+		// and the labels in their own column left of it.
+		for i, k := range ticks {
+			w, fg := float32(4), p.Foreground.Alpha(.22)
+			if k.year {
+				w, fg = 7, p.Foreground.Alpha(.32)
 			}
-			ui.Text(c.Key("l"+strconv.Itoa(i)), l.text).FontSize(10.5).LineHeight(13 / 10.5).FontFeatures("tnum").TextColor(fg).NoWrap().
-				Absolute().Right(8).Top(l.y - 6.5).PassThrough()
+			ui.Box(c.Key("k"+strconv.Itoa(i))).Absolute().Right(gwTlTickR).Top(k.y-.5).Size(w, 1).Background(fg).PassThrough()
 		}
-		for i, y := range dots {
-			ui.Box(c.Key("d"+strconv.Itoa(i))).Absolute().Right(14).Top(y-1.5).Size(3, 3).Radius(1.5).Background(muted.Alpha(.35)).PassThrough()
+		for i, l := range labels {
+			fg, wt := p.MutedForeground.Alpha(.85), 400
+			if l.year {
+				fg, wt = p.Foreground.Alpha(.75), 500
+			}
+			ui.Text(c.Key("l"+strconv.Itoa(i)), l.text).FontSize(10.5).FontWeight(wt).LineHeight(13 / 10.5).FontFeatures("tnum").TextColor(fg).NoWrap().
+				Absolute().Right(gwTlTextR).Top(l.y - 6.5).PassThrough()
 		}
-		// Where the grid is now.
-		at := top + h*min(1, max(0, g.sc.Y/maxY))
-		ui.Box(c.Key("at")).Absolute().Right(2).Top(at-1).Size(3, 2).Radius(1).Background(p.Foreground.Alpha(.6)).PassThrough()
+		// Where the grid is now, sized as the window onto it: the rail
+		// stands for the scroll bar.
+		th := max(18, min(h, h*rb.H/(maxY+rb.H)))
+		ty := top + (h-th)*min(1, max(0, g.sc.Y/maxY))
+		ui.Box(c.Key("at")).Absolute().Right(2).Top(ty).Size(2, th).Radius(1).Background(p.Foreground.Alpha(.3)).PassThrough()
 		if hot {
-			ui.Box(c.Key("hair")).Absolute().Right(0).Top(tl.y-.5).Size(gwTlW, 1).Background(p.Foreground.Alpha(.35)).PassThrough()
+			ui.Box(c.Key("hair")).Absolute().Right(gwTlTickR-2).Top(tl.y-.5).Size(12, 1).Background(p.Foreground.Alpha(.7)).PassThrough()
 		}
 	})
 	if !tl.pres.shown(hot && tl.text != "") {

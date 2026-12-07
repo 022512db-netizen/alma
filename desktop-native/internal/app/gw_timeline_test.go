@@ -19,16 +19,16 @@ import (
 )
 
 // The rail labels each year where it begins and as many months as fit
-// between, a label's height apart; the months that don't fit are dots.
+// between, with room around each; every month has a notch.
 func TestGwTimelineLabels(t *testing.T) {
 	var marks []gwTlMark
 	ym := 2026*12 + 11 // December 2026
 	for i := range 30 {
 		marks = append(marks, gwTlMark{ym: ym - i, y: float32(i) * 1000})
 	}
-	labels, dots := gwTlLabels(marks, 29000, 10, 300, 2026)
-	if len(labels)+len(dots) != len(marks) {
-		t.Fatalf("%d labels + %d dots for %d marks", len(labels), len(dots), len(marks))
+	labels, ticks := gwTlLabels(marks, 29000, 10, 300, 2026)
+	if len(ticks) != len(marks) || len(labels) > len(marks) {
+		t.Fatalf("%d labels, %d ticks for %d marks", len(labels), len(ticks), len(marks))
 	}
 	years := map[string]bool{}
 	for i, l := range labels {
