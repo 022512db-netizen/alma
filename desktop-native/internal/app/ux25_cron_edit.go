@@ -205,6 +205,14 @@ func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
 		st.editID, st.form = "", cronNewForm(now)
 	} else {
 		st.editID, st.form = j.ID, cronFormFor(*j, now)
+		// A job made in Settings has no conversation of its own; in the
+		// main session it posts in the heartbeat's, so with one set every
+		// job can switch (Discord: QC).
+		if hb, ok := a.settingsTree["heartbeat"].(map[string]any); ok {
+			if id, _ := hb["threadId"].(string); id != "" {
+				st.form.switchable = true
+			}
+		}
 	}
 	st.saving = false
 	st.edit.open = true
@@ -257,77 +265,83 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 			title = T("settings.cron.editTitle", "Edit scheduled task")
 		}
 		g4AlertHeader(c, p, title, nil)
-		ui.Column(c).Gap(sgStep12).Children(func() {
-			mcField(c, p, T("settings.cron.prompt", "What to do"), true, "", func() {
-				in := g4Area(c.Key("cron-ed-prompt"), p, &f.prompt, T("settings.cron.promptPlaceholder", "Summarize my unread email"))
-				in.MinHeight(78)
-				if open && st.edit.pres.entering && st.editID == "" {
-					in.Focus()
-				}
-			})
-			mcField(c, p, T("settings.cron.when", "When"), true, "", func() {
-				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-					opts := []selOpt{
-						{"daily", T("settings.cron.daily", "Every day")},
-						{"weekdays", T("settings.cron.weekdays", "Weekdays")},
-						{"every", T("settings.cron.interval", "Repeat every")},
-						{"at", T("settings.cron.once", "Once")},
-						{"cron", T("settings.cron.cronExpr", "Cron expression")},
+		// The fields scroll between the fixed title and buttons, and a long
+		// prompt scrolls inside its box: the dialog never runs past the
+		// window (Discord: QC). The 3px inset keeps the focus ring in view.
+		_, wh := c.Size()
+		ui.Scroll(c.Key("cron-ed-body")).AlignSelf(ui.Stretch).Shrink(1).MinHeight(0).Padding(3).Margin(-3).Children(func() {
+			ui.Column(c).Gap(sgStep12).Children(func() {
+				mcField(c, p, T("settings.cron.prompt", "What to do"), true, "", func() {
+					in := g4Area(c.Key("cron-ed-prompt"), p, &f.prompt, T("settings.cron.promptPlaceholder", "Summarize my unread email"))
+					in.MinHeight(78).Lines(3, 12).MaxHeight(max(78, min(wh*0.4, 260)))
+					if open && st.edit.pres.entering && st.editID == "" {
+						in.Focus()
 					}
-					ui.Column(c).Width(150).Shrink(0).Children(func() {
-						if v, ok := a.sw.sSelect(c, p, "cron-ed-kind", f.kind, opts); ok && open {
-							f.kind = v
+				})
+				mcField(c, p, T("settings.cron.when", "When"), true, "", func() {
+					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+						opts := []selOpt{
+							{"daily", T("settings.cron.daily", "Every day")},
+							{"weekdays", T("settings.cron.weekdays", "Weekdays")},
+							{"every", T("settings.cron.interval", "Repeat every")},
+							{"at", T("settings.cron.once", "Once")},
+							{"cron", T("settings.cron.cronExpr", "Cron expression")},
 						}
-					})
-					switch f.kind {
-					case "daily", "weekdays":
-						ui.Column(c).Width(90).Shrink(0).Children(func() {
-							g4Input(c.Key("cron-ed-clock"), p, &f.clock, "09:00")
-						})
-					case "every":
-						ui.Column(c).Width(64).Shrink(0).Children(func() {
-							g4Input(c.Key("cron-ed-n"), p, &f.n, "30")
-						})
-						units := []selOpt{
-							{"m", T("settings.cron.minutes", "minutes")},
-							{"h", T("settings.cron.hours", "hours")},
-							{"d", T("settings.cron.days", "days")},
-						}
-						ui.Column(c).Width(100).Shrink(0).Children(func() {
-							if v, ok := a.sw.sSelect(c, p, "cron-ed-unit", f.unit, units); ok && open {
-								f.unit = v
+						ui.Column(c).Width(150).Shrink(0).Children(func() {
+							if v, ok := a.sw.sSelect(c, p, "cron-ed-kind", f.kind, opts); ok && open {
+								f.kind = v
 							}
 						})
-					case "at":
-						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-							g4Input(c.Key("cron-ed-at"), p, &f.at, "2026-12-04 09:00")
-						})
-					default:
-						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-							mcMonoInput(c.Key("cron-ed-expr"), p, &f.expr, "0 9 * * 1-5")
-						})
+						switch f.kind {
+						case "daily", "weekdays":
+							ui.Column(c).Width(90).Shrink(0).Children(func() {
+								g4Input(c.Key("cron-ed-clock"), p, &f.clock, "09:00")
+							})
+						case "every":
+							ui.Column(c).Width(64).Shrink(0).Children(func() {
+								g4Input(c.Key("cron-ed-n"), p, &f.n, "30")
+							})
+							units := []selOpt{
+								{"m", T("settings.cron.minutes", "minutes")},
+								{"h", T("settings.cron.hours", "hours")},
+								{"d", T("settings.cron.days", "days")},
+							}
+							ui.Column(c).Width(100).Shrink(0).Children(func() {
+								if v, ok := a.sw.sSelect(c, p, "cron-ed-unit", f.unit, units); ok && open {
+									f.unit = v
+								}
+							})
+						case "at":
+							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+								g4Input(c.Key("cron-ed-at"), p, &f.at, "2026-12-04 09:00")
+							})
+						default:
+							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+								mcMonoInput(c.Key("cron-ed-expr"), p, &f.expr, "0 9 * * 1-5")
+							})
+						}
+					})
+					_, _, bad := f.schedule(time.Now())
+					switch {
+					case bad != "":
+						g4Xs(c, bad, p.Destructive).Margin(sgStep4, 0, 0, 0)
+					case f.kind == "cron":
+						g4Xs(c, T("settings.cron.exprHint", "minute hour day month weekday"), p.MutedForeground).Margin(sgStep4, 0, 0, 0)
 					}
 				})
-				_, _, bad := f.schedule(time.Now())
-				switch {
-				case bad != "":
-					g4Xs(c, bad, p.Destructive).Margin(sgStep4, 0, 0, 0)
-				case f.kind == "cron":
-					g4Xs(c, T("settings.cron.exprHint", "minute hour day month weekday"), p.MutedForeground).Margin(sgStep4, 0, 0, 0)
+				mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
+					g4Input(c.Key("cron-ed-name"), p, &f.name, cronAutoName(f.prompt))
+				})
+				if f.switchable {
+					label := T("settings.cron.postToThread", "Post the result in the conversation")
+					ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
+						g4Text(c, label, textSm, 16.25, 500, p.Foreground).Shrink(1).MinWidth(0)
+						if sSwitch(c.Key("cron-ed-post"), p, label, f.post) && open {
+							f.post = !f.post
+						}
+					})
 				}
 			})
-			mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
-				g4Input(c.Key("cron-ed-name"), p, &f.name, cronAutoName(f.prompt))
-			})
-			if f.switchable {
-				label := T("settings.cron.postToThread", "Post the result in the conversation")
-				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
-					g4Text(c, label, textSm, 16.25, 500, p.Foreground).Shrink(1).MinWidth(0)
-					if sSwitch(c.Key("cron-ed-post"), p, label, f.post) && open {
-						f.post = !f.post
-					}
-				})
-			}
 		})
 		g4AlertFooter(c, func() {
 			if g4Btn(c.Key("cron-ed-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {
