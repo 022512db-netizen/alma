@@ -152,7 +152,7 @@ fun rememberTurnRailCurrent(
                 }
                 if (top <= line) found = i else break
             }
-            found ?: maxOf(0, (firstPlaced ?: 0) - 1)
+            found ?: if (firstPlaced == null) ms.lastIndex else maxOf(0, firstPlaced - 1)
         }
     }
     return current

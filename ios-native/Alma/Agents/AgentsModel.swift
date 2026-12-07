@@ -1574,10 +1574,13 @@ final class AgentChatModel {
         if nudges != seen { try? await Task.sleep(for: .milliseconds(400)) }
     }
 
-    private func chatPath(before: Int64? = nil, since: Int64? = nil) -> String {
+    /// Max page size `/api/herdr/chat` serves when seeking an older turn.
+    static let seekPageLimit = 400
+
+    private func chatPath(before: Int64? = nil, since: Int64? = nil, limit: Int = 60) -> String {
         var c = URLComponents()
         c.path = "/api/herdr/chat"
-        c.queryItems = [URLQueryItem(name: "pane", value: paneID), URLQueryItem(name: "limit", value: "60")]
+        c.queryItems = [URLQueryItem(name: "pane", value: paneID), URLQueryItem(name: "limit", value: String(limit))]
         if let before { c.queryItems?.append(URLQueryItem(name: "before", value: String(before))) }
         if let since { c.queryItems?.append(URLQueryItem(name: "since", value: String(since))) }
         return c.string ?? c.path
@@ -1751,12 +1754,12 @@ final class AgentChatModel {
         return false
     }
 
-    func loadOlder(_ backend: any Backend) async {
+    func loadOlder(_ backend: any Backend, limit: Int = 60) async {
         guard hasOlder, !loadingOlder else { return }
         loadingOlder = true
         defer { loadingOlder = false }
         let asked = generation
-        guard let r = try? await backend.get(chatPath(before: start)), let page = HerdrChatPage(r.json?["page"]) else { return }
+        guard let r = try? await backend.get(chatPath(before: start, limit: limit)), let page = HerdrChatPage(r.json?["page"]) else { return }
         // The pane moved to another session meanwhile: this page is the old one's.
         guard asked == generation else { return }
         // Each id once: a row twice in a ForEach is undefined, and a page
@@ -1767,6 +1770,58 @@ final class AgentChatModel {
         guard !fresh.isEmpty else { return }
         replace(with: fresh + items)
         olderCount += fresh.count
+    }
+
+    /// Loads earlier pages (at `seekPageLimit` items per request) until `id`
+    /// is present or history runs out, committing all fetched pages in one
+    /// prepend so the transcript does not rebuild on every page.
+    func loadUntil(_ id: String, backend: any Backend, maxPages: Int = 100) async -> Bool {
+        if has(id) { return true }
+        while loadingOlder && !Task.isCancelled && !has(id) {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        if has(id) { return true }
+        guard hasOlder, !Task.isCancelled else { return false }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        let asked = generation
+        var cursor = start
+        var seen = Set(index.keys)
+        var chunks: [[HerdrChatItem]] = []
+        for _ in 0..<maxPages where cursor > 0 && !Task.isCancelled {
+            guard let r = try? await backend.get(chatPath(before: cursor, limit: Self.seekPageLimit)),
+                  let page = HerdrChatPage(r.json?["page"]),
+                  asked == generation
+            else { break }
+            let fresh = page.items.filter { seen.insert($0.id).inserted }
+            if !fresh.isEmpty { chunks.append(fresh) }
+            let next = page.start
+            if fresh.contains(where: { $0.id == id }) {
+                cursor = next
+                break
+            }
+            if next >= cursor {
+                cursor = next
+                break
+            }
+            cursor = next
+        }
+        guard asked == generation else { return has(id) }
+        if cursor < start { start = cursor }
+        if !chunks.isEmpty {
+            var currentSeen = Set(index.keys)
+            var prepended: [HerdrChatItem] = []
+            for chunk in chunks.reversed() {
+                for item in chunk where currentSeen.insert(item.id).inserted {
+                    prepended.append(item)
+                }
+            }
+            if !prepended.isEmpty {
+                replace(with: prepended + items)
+                olderCount += prepended.count
+            }
+        }
+        return has(id)
     }
 
     private func setQueued(_ list: [HerdrQueuedMessage]) {

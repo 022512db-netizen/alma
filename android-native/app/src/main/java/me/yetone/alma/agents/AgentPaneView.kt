@@ -1598,27 +1598,27 @@ private fun AgentTranscript(
         return if (s >= 0) older + gs.size + s else null
     }
     val railCurrent = me.yetone.alma.chat.rememberTurnRailCurrent(list, railMarks, ::railRow)
+    var railJumpJob by remember(model.paneID) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     me.yetone.alma.chat.TurnRail(
         if (find.open) emptyList() else railMarks,
         railCurrent,
         Modifier.padding(top = top, bottom = inset),
     ) { id ->
+        railJumpJob?.cancel()
         following = false
-        scope.launch {
-            // A message on an earlier page: those load first, the row being
-            // read staying put, until it's there.
+        railJumpJob = scope.launch {
             var row = railRow(id)
-            var pages = 0
-            while (row == null && model.hasOlder && pages < 40) {
-                val had = model.items.size
-                if (!loadOlderHolding() || model.items.size == had) break
-                pages += 1
+            var loaded = false
+            if (row == null && model.hasOlder) {
+                val backend = app.backend(computer) ?: return@launch
+                if (!model.loadUntil(id, backend)) return@launch
+                loaded = true
                 row = railRow(id)
             }
             row ?: return@launch
             // The rows just loaded are in the list from the next frame.
-            if (pages > 0) withFrameNanos { }
-            if (reduceMotion) list.scrollToItem(row) else list.animateScrollToItem(row)
+            if (loaded) withFrameNanos { }
+            if (reduceMotion || loaded || model.items.size > 200) list.scrollToItem(row) else list.animateScrollToItem(row)
             // Again, where it really is once the rows on the way measured.
             delay(350)
             if (!list.isScrollInProgress) list.scrollToItem(row)

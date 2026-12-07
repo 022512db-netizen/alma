@@ -75,6 +75,77 @@ final class HerdrRailHoldUITests: XCTestCase {
         }
     }
 
+    /// A human thumb aiming at the ticks beside an iPhone Duo's vertical bar
+    /// often lands in the empty margin just to the right of `rail.frame.maxX`
+    /// (left of the bar capsules). Holding and scrubbing there takes the rail
+    /// without firing Back or opening More, while tapping a bar button still works.
+    func testHoldInTrailingGutterBesideTheBarAndDrag() throws {
+        let app = launch(open: false, split: true)
+        try XCTSkipUnless(app.windows.firstMatch.frame.width > 440, "an iPhone Duo's split view")
+        let agents = app.buttons["Agents"].firstMatch
+        if agents.waitForExistence(timeout: 10) { agents.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Settings redesign'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "no row for p3")
+        sleep(2)
+        for group in ["Needs You", "Working"] {
+            let header = app.buttons[group].firstMatch
+            if header.exists && header.isHittable { header.tap(); sleep(1) }
+        }
+        row.tap()
+        let rail = app.descendants(matching: .any).matching(identifier: "turnRail").firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 30), "no rail")
+        sleep(2)
+        let back = app.buttons["Back"].firstMatch
+        let more = app.buttons["More"].firstMatch
+        XCTAssertTrue(back.exists && more.exists, "expected Back and More beside the rail")
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let before = rail.value as? String ?? ""
+        // Hold +6pt past rail.frame.maxX beside Back (still left of capsule).
+        origin.withOffset(CGVector(dx: rail.frame.maxX + 6, dy: back.frame.midY)).press(forDuration: 0.5)
+        let movedTop = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before), object: rail)
+        XCTAssertEqual(XCTWaiter().wait(for: [movedTop], timeout: 4), .completed, "hold in trailing gutter beside Back did nothing (\(before))")
+        XCTAssertTrue(rail.exists, "hold in trailing gutter popped Back")
+        let afterTop = rail.value as? String ?? ""
+        // Hold +8pt past rail.frame.maxX beside More and scrub upward.
+        origin.withOffset(CGVector(dx: rail.frame.maxX + 8, dy: more.frame.midY))
+            .press(forDuration: 0.45, thenDragTo: origin.withOffset(CGVector(dx: rail.frame.maxX + 8, dy: (back.frame.midY + more.frame.midY) / 2)), withVelocity: 200, thenHoldForDuration: 0.2)
+        let movedMid = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", afterTop), object: rail)
+        XCTAssertEqual(XCTWaiter().wait(for: [movedMid], timeout: 4), .completed, "scrub from trailing gutter beside More did nothing (\(afterTop))")
+        // Tapping Back directly still navigates back.
+        back.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "tapping Back stopped working")
+    }
+
+    /// A 3,000-item paged herdr session (600 turns, >40 old 60-item pages):
+    /// holding near the top of the rail loads earlier pages and jumps there
+    /// instead of silently stopping at page 40.
+    func testHoldOnLongPagedSessionJumpsPastOldPageCap() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = [
+            "ALMA_DEV_SCREEN": "herdr",
+            "ALMA_DEV_NO_SAFE_MODE": "1",
+            "ALMA_DEV_HERDR_SPLIT": "1",
+            "ALMA_DEV_HERDR_OPEN": "p4",
+            "ALMA_DEV_HERDR_LONG": "3000",
+            "ALMA_DEV_HERDR_LONG_RICH": "1",
+            "ALMA_DEV_HERDR_LONG_TURNS": "0",
+        ]
+        app.launch()
+        let rail = app.descendants(matching: .any).matching(identifier: "turnRail").firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 30), "no rail on long session")
+        sleep(3)
+        let before = rail.value as? String ?? ""
+        XCTAssertEqual(before, "600 / 600", "expected to start at the last turn, got \(before)")
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: rail.frame.maxX - 5, dy: rail.frame.minY + 50)).press(forDuration: 0.5)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before), object: rail)
+        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 15), .completed, "hold near top of 3,000-item session did not jump (\(before))")
+        let after = rail.value as? String ?? ""
+        let idx = Int(after.components(separatedBy: " / ").first ?? "") ?? 600
+        XCTAssertLessThan(idx, 120, "expected jump near top of 600 turns, landed at \(after)")
+    }
+
     private func launch(open: Bool, split: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]

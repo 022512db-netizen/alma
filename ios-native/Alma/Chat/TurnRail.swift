@@ -28,7 +28,22 @@ final class TurnRailTracker {
     /// a weeks-long agy loop's has thousands of marks (X: @Orz_C); only the
     /// rows laid out are looked at now.
     private var positions: [String: Int] = [:]
-    private var positionsOf: (count: Int, first: String?, last: String?) = (0, nil, nil)
+    private var positionsOf = TurnRailMarksKey.empty
+    /// The last resolved mark id: kept so scrolling inside a long turn whose
+    /// opening user row left the lazy stack (or before `turns` expanded the
+    /// rail) holds its place instead of snapping to tick 0.
+    private var lastId: String?
+
+    /// Resets cached positions when switching to another conversation.
+    func reset() {
+        tops.removeAll(keepingCapacity: true)
+        positions.removeAll(keepingCapacity: true)
+        positionsOf = .empty
+        lastId = nil
+    }
+
+    /// True while the row for `id` is currently laid out in the transcript.
+    func hasLaidOut(_ id: String) -> Bool { tops[id] != nil }
 
     /// The message being read: the last one whose top is above the upper
     /// part of the reading area; at the end, the last one in view. A top
@@ -36,34 +51,82 @@ final class TurnRailTracker {
     /// forgotten. Kept, a row laid out once far below kept that old top
     /// after a jump took the conversation past it, and the lit tick stayed
     /// on the message before it whatever was read (Discord: Been).
-    func report(_ id: String, top: CGFloat, marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool) -> Int? {
+    func report(_ id: String, top: CGFloat, marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool, firstLoadedId: String? = nil) -> Int? {
         if top.isFinite {
             tops[id] = top
         } else {
             tops[id] = nil
         }
-        return current(marks: marks, viewport: viewport, atEnd: atEnd)
+        return current(marks: marks, viewport: viewport, atEnd: atEnd, firstLoadedId: firstLoadedId)
     }
 
-    func current(marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool) -> Int? {
+    func current(marks: [TurnRailMark], viewport: CGFloat, atEnd: Bool, firstLoadedId: String? = nil) -> Int? {
         guard !marks.isEmpty, viewport > 0 else { return nil }
         let line = atEnd ? viewport : viewport * 0.4
-        if positionsOf.count != marks.count || positionsOf.first != marks.first?.id || positionsOf.last != marks.last?.id {
+        let key = TurnRailMarksKey(marks)
+        if positionsOf != key {
             positions.removeAll(keepingCapacity: true)
             for (i, m) in marks.enumerated() where positions[m.id] == nil { positions[m.id] = i }
-            positionsOf = (marks.count, marks.first?.id, marks.last?.id)
+            positionsOf = key
         }
         // The rows laid out, in rail order: the last whose top is above the
         // line, before the first one below it.
         let laidOut = tops.compactMap { id, y in positions[id].map { (i: $0, y: y) } }.sorted { $0.i < $1.i }
-        var found: Int?
-        for row in laidOut {
-            if row.y <= line { found = row.i } else { break }
+        if let first = laidOut.first?.i {
+            var found: Int?
+            for row in laidOut {
+                if row.y <= line { found = row.i } else { break }
+            }
+            // Above the first message laid out is the reply to the one before
+            // it, which may be one not loaded yet.
+            let picked = found ?? max(0, first - 1)
+            lastId = marks[picked].id
+            return picked
         }
-        let first = laidOut.first?.i
-        // Above the first message laid out is the reply to the one before
-        // it, which may be one not loaded yet.
-        return found ?? max(0, (first ?? 0) - 1)
+        // No user message is currently laid out (e.g. a long active turn whose
+        // opening message sits above the loaded page or left the lazy stack).
+        // Never snap to tick 0 at the tail of the conversation.
+        if atEnd {
+            let last = marks.count - 1
+            lastId = marks[last].id
+            return last
+        }
+        if let lastId, let idx = positions[lastId] {
+            return idx
+        }
+        if let firstLoadedId, let idx = positions[firstLoadedId] {
+            let picked = max(0, idx - 1)
+            lastId = marks[picked].id
+            return picked
+        }
+        let last = marks.count - 1
+        lastId = marks[last].id
+        return last
+    }
+}
+
+/// Cheap O(1) signature for recomputing `railCurrent` when the rail's mark
+/// list changes (for instance when `/api/herdr/chat/turns` lands).
+struct TurnRailMarksKey: Equatable {
+    let count: Int
+    let first: String?
+    let middle: String?
+    let last: String?
+
+    static let empty = TurnRailMarksKey(count: 0, first: nil, middle: nil, last: nil)
+
+    init(count: Int, first: String?, middle: String?, last: String?) {
+        self.count = count
+        self.first = first
+        self.middle = middle
+        self.last = last
+    }
+
+    init(_ marks: [TurnRailMark]) {
+        self.count = marks.count
+        self.first = marks.first?.id
+        self.middle = marks.isEmpty ? nil : marks[marks.count / 2].id
+        self.last = marks.last?.id
     }
 }
 
@@ -98,8 +161,20 @@ extension View {
 @MainActor
 final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     static let hold: TimeInterval = 0.22
+    /// Slightly wider than 10pt so a thumb flattening onto the ticks beside a
+    /// Duo side bar (where scroll.pan isn't attached) does not cancel the hold;
+    /// inside the scroll view a quick swipe still trips `panGestureRecognizer`
+    /// first because simultaneous recognition is off for it.
+    static let movementSlop: CGFloat = 14
+    /// Extra hit room to the right of the ticks when a vertical side bar sits
+    /// beside the conversation (iPhone Duo): on a regular phone the screen's
+    /// bezel clamps the thumb, while on a Duo 12+ pt of blank margin sit
+    /// between the ticks and the bar's capsules, and thumbs routinely land
+    /// just past `anchor.maxX`. Clamped before any visible bar button.
+    static let trailingGutterReach: CGFloat = 12
     private weak var scroll: UIScrollView?
     private var press: UILongPressGestureRecognizer?
+    private var pausedPan = false
     /// A view laid over the rail's box (`TurnRailAnchor`): touches are
     /// read in it. The box used to be SwiftUI's `.global` frame, which is
     /// only read again when SwiftUI lays the rail out; a page UIKit moved
@@ -107,14 +182,18 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     /// sidebar sliding away) kept the frame it had mid-slide, the strip
     /// sat off the screen, and no hold on the rail did anything.
     weak var anchor: UIView?
-    /// The rail's size, and the strip a finger takes it by, in its box.
+    /// The rail's size and mark count, kept live from both SwiftUI and
+    /// `Anchor.layoutSubviews` so `strip` never lags a UIKit resize/move.
     var size: CGSize = .zero
-    var strip: CGRect = .null
+    var markCount: Int = 0
     /// The press, at a place in the rail's box.
     var onPress: ((UIGestureRecognizer.State, CGPoint) -> Void)?
 
     /// The scroll view the rail is over (a `ScrollViewFinder` in its content).
     func attach(_ s: UIScrollView) {
+        if scroll !== s, pausedPan {
+            restorePan()
+        }
         scroll = s
     }
 
@@ -122,37 +201,210 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     func place() {
         let window = anchor?.window
         guard press?.view !== window else { return }
+        restorePan()
         if let press { press.view?.removeGestureRecognizer(press) }
         guard let window else { return }
         let p = press ?? UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
         p.minimumPressDuration = Self.hold
-        p.allowableMovement = 10
+        p.allowableMovement = Self.movementSlop
         p.delegate = self
         window.addGestureRecognizer(p)
         press = p
     }
 
     isolated deinit {
+        restorePan()
         if let press { press.view?.removeGestureRecognizer(press) }
     }
 
+    private func restorePan() {
+        guard pausedPan else { return }
+        pausedPan = false
+        scroll?.panGestureRecognizer.isEnabled = true
+    }
+
+    /// Live rail box size in `anchor`'s coordinate space.
+    var liveSize: CGSize {
+        if let b = anchor?.bounds.size, b.width > 0, b.height > 0 { return b }
+        return size
+    }
+
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let anchor, let window = anchor.window, let scroll, onPress != nil, !strip.isNull,
-              strip.contains(touch.location(in: anchor)), let view = touch.view,
-              view.isDescendant(of: scroll) || Self.inBar(view, beside: scroll, in: window)
+        guard let anchor, let window = anchor.window, onPress != nil, markCount > 1,
+              Self.isVisible(anchor),
+              let scroll = resolvedScroll(for: anchor, in: window)
+        else { return false }
+        let box = liveSize
+        let base = TurnRail.strip(box, count: markCount)
+        guard !base.isNull else { return false }
+        let loc = touch.location(in: anchor)
+        guard loc.y >= base.minY, loc.y <= base.maxY, loc.x >= base.minX else { return false }
+        let windowPt = touch.location(in: window)
+        if loc.x > base.maxX {
+            // Only reach into the blank gutter beside a vertical side rail,
+            // never onto a bar button's own frame.
+            let anchorInWindow = anchor.convert(anchor.bounds, to: window)
+            guard window.bounds.maxX - anchorInWindow.maxX >= 40 else { return false }
+            let cap = Self.trailingAllowance(anchorMaxX: anchorInWindow.maxX, atWindowY: windowPt.y, in: window)
+            guard loc.x <= base.maxX + cap else { return false }
+        }
+        guard let view = touch.view,
+              Self.acceptsTouch(view, at: windowPt, anchor: anchor, scroll: scroll, in: window)
         else { return false }
         self.touch = touch
         return true
     }
 
-    /// The view is in a bar of the page the conversation is on: under the
-    /// same top view of the window (a sheet or menu has its own).
-    private static func inBar(_ view: UIView, beside scroll: UIView, in window: UIWindow) -> Bool {
-        func top(_ v: UIView) -> UIView? { sequence(first: v, next: \.superview).first { $0.superview === window } }
-        guard let root = top(view), root === top(scroll) else { return false }
-        return sequence(first: view, next: \.superview).contains {
-            $0 is UINavigationBar || $0 is UIToolbar || String(describing: type(of: $0)).contains("FloatingBar")
+    private func resolvedScroll(for anchor: UIView, in window: UIWindow) -> UIScrollView? {
+        if let scroll, scroll.window === window { return scroll }
+        // Fallback if SwiftUI recreated HostingScrollView before ScrollViewFinder ran.
+        let target = anchor.convert(anchor.bounds, to: window)
+        var cursor: UIView? = anchor.superview
+        for _ in 0..<5 {
+            guard let cur = cursor else { break }
+            if let found = Self.firstScrollView(in: cur, covering: target, window: window) {
+                self.scroll = found
+                return found
+            }
+            cursor = cur.superview
         }
+        return nil
+    }
+
+    private static func firstScrollView(in root: UIView, covering target: CGRect, window: UIWindow) -> UIScrollView? {
+        if let s = root as? UIScrollView, !s.isHidden, s.alpha >= 0.01 {
+            let f = s.convert(s.bounds, to: window)
+            if f.width >= target.width - 2, f.height >= target.height - 2, f.intersects(target) { return s }
+        }
+        for sub in root.subviews {
+            if let found = firstScrollView(in: sub, covering: target, window: window) { return found }
+        }
+        return nil
+    }
+
+    private static func isVisible(_ view: UIView) -> Bool {
+        var v: UIView? = view
+        while let cur = v {
+            if cur.isHidden || cur.alpha < 0.01 { return false }
+            v = cur.superview
+        }
+        return true
+    }
+
+    /// How far past `anchorMaxX` the hit strip may extend into a side-rail
+    /// gutter without stepping onto any visible bar button at `y`.
+    static func trailingAllowance(anchorMaxX: CGFloat, atWindowY y: CGFloat, in window: UIWindow) -> CGFloat {
+        let band = CGRect(x: anchorMaxX, y: y - 6, width: window.bounds.maxX - anchorMaxX, height: 12)
+        guard band.width > 0 else { return 0 }
+        var nearest = anchorMaxX + trailingGutterReach + 2
+        func scan(_ v: UIView) {
+            guard !v.isHidden, v.alpha >= 0.01 else { return }
+            let f = v.convert(v.bounds, to: window)
+            guard f.maxX > anchorMaxX, f.minX < nearest, f.maxY >= band.minY, f.minY <= band.maxY else { return }
+            if isBarItemView(v) {
+                if f.minX > anchorMaxX { nearest = min(nearest, f.minX) }
+                return
+            }
+            for sub in v.subviews { scan(sub) }
+        }
+        for sub in window.subviews { scan(sub) }
+        return max(0, min(trailingGutterReach, nearest - 2 - anchorMaxX))
+    }
+
+    private static func baseTypeName(_ view: UIView) -> Substring {
+        let raw = String(describing: type(of: view))
+        return raw.split(separator: "<", maxSplits: 1).first ?? Substring(raw)
+    }
+
+    private static func isBarItemView(_ view: UIView) -> Bool {
+        if view is UIControl { return true }
+        let name = baseTypeName(view)
+        return name.contains("ButtonBarButton") || name.contains("BarItemHost")
+    }
+
+    private static func isBarView(_ view: UIView) -> Bool {
+        sequence(first: view, next: \.superview).contains {
+            if $0 is UINavigationBar || $0 is UIToolbar { return true }
+            let name = baseTypeName($0)
+            return name.contains("FloatingBar") || name.contains("ButtonBar") || name.contains("BarItemHost") || name.contains("NavigationBar")
+        }
+    }
+
+    /// True only when `view` sits inside a modal/menu/dimming container above
+    /// `scroll` (never matching shared ancestors of `scroll` or SwiftUI generic
+    /// type parameters inside `<...>`).
+    private static func isModalContainer(_ view: UIView, above scroll: UIScrollView) -> Bool {
+        var shared: Set<ObjectIdentifier> = []
+        for v in sequence(first: scroll as UIView, next: \.superview) {
+            shared.insert(ObjectIdentifier(v))
+        }
+        return sequence(first: view, next: \.superview)
+            .prefix { !shared.contains(ObjectIdentifier($0)) }
+            .contains {
+                let name = baseTypeName($0)
+                return name.contains("ContextMenu") || name.contains("Popover") || name.contains("AlertController") || name.contains("DimmingView") || name.contains("SheetPresentation")
+            }
+    }
+
+    private static func hasPresentationOver(_ anchor: UIView, in window: UIWindow) -> Bool {
+        var r: UIResponder? = anchor
+        while let cur = r {
+            if let vc = cur as? UIViewController,
+               let presented = vc.presentedViewController,
+               !presented.isBeingDismissed,
+               presented.viewIfLoaded?.window === window {
+                return true
+            }
+            r = cur.next
+        }
+        return false
+    }
+
+    private static func isInTopNavigationPage(_ anchor: UIView) -> Bool {
+        var r: UIResponder? = anchor
+        while let cur = r {
+            if let vc = cur as? UIViewController,
+               let nav = vc.parent as? UINavigationController,
+               let top = nav.topViewController,
+               top !== vc,
+               nav.viewControllers.contains(vc) {
+                return false
+            }
+            r = cur.next
+        }
+        return true
+    }
+
+    /// True when a touch on the strip belongs to this conversation's page:
+    /// directly in its scroll view, spilled onto its navigation/floating bar
+    /// by system hit-test expansion, or geometrically over the scroll view on
+    /// exact hit-testing — never in a sheet, popover, menu, lightbox, or the
+    /// scroll-to-end button.
+    private static func acceptsTouch(_ view: UIView, at windowPt: CGPoint, anchor: UIView, scroll: UIScrollView, in window: UIWindow) -> Bool {
+        if view.isDescendant(of: scroll) { return true }
+        guard !isModalContainer(view, above: scroll), !hasPresentationOver(anchor, in: window), isInTopNavigationPage(anchor) else { return false }
+        func top(_ v: UIView) -> UIView? { sequence(first: v, next: \.superview).first { $0.superview === window } }
+        guard let scrollTop = top(scroll), let viewTop = top(view) else { return false }
+        if viewTop === scrollTop {
+            if isBarView(view) { return true }
+            if let exact = window.hitTest(windowPt, with: nil), exact.isDescendant(of: scroll) { return true }
+            return false
+        }
+        // If iOS hosts the vertical floating bar in a sibling direct subview of
+        // UIWindow, still accept it when no non-bar modal overlay sits above
+        // the conversation.
+        guard isBarView(view),
+              let si = window.subviews.firstIndex(of: scrollTop),
+              let vi = window.subviews.firstIndex(of: viewTop)
+        else { return false }
+        for idx in (si + 1)..<window.subviews.count where idx != vi {
+            let sibling = window.subviews[idx]
+            if !sibling.isHidden, sibling.alpha >= 0.01, !isBarView(sibling),
+               sibling.hitTest(window.convert(windowPt, to: sibling), with: nil) != nil {
+                return false
+            }
+        }
+        return true
     }
 
     /// A button under the strip — the "Collapse all" at the end of a turn's
@@ -175,14 +427,28 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         other !== scroll?.panGestureRecognizer && other !== scroll?.pinchGestureRecognizer
     }
 
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        false
+    }
+
     /// The finger the press is following.
     private weak var touch: UITouch?
 
     @objc private func pressed(_ g: UILongPressGestureRecognizer) {
         switch g.state {
-        // Held: the scroll lets go of the finger until it lifts.
-        case .began: scroll?.panGestureRecognizer.isEnabled = false
-        case .ended, .cancelled, .failed: scroll?.panGestureRecognizer.isEnabled = true
+        // Held: cancel any bar/button control tracking the touch and let the
+        // scroll go until the finger lifts.
+        case .began:
+            if let v = touch?.view,
+               let control = sequence(first: v, next: \.superview).first(where: { $0 is UIControl }) as? UIControl {
+                control.cancelTracking(with: nil)
+            }
+            if let scroll {
+                scroll.panGestureRecognizer.isEnabled = false
+                pausedPan = true
+            }
+        case .ended, .cancelled, .failed:
+            restorePan()
         default: break
         }
         onPress?(g.state, g.location(in: anchor))
@@ -242,7 +508,7 @@ struct TurnRail: View {
             }
             .animation(pick == nil ? Self.leave : Self.enter, value: pick == nil)
         }
-        .background { TurnRailAnchor(grip: grip) }
+        .background { TurnRailAnchor(grip: grip, onSync: arm) }
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             grip.size = $0
             arm()
@@ -434,28 +700,29 @@ struct TurnRail: View {
     // MARK: Touch
 
     /// The strip a finger takes the rail by, in the rail's box: well past
-    /// its first and last ticks (a hold there picks the end one), clear of
-    /// the scroll-to-end arrow below. It used to reach 18pt past them, so a
-    /// finger a little below the last ticks scrolled the conversation instead.
-    private static func strip(_ size: CGSize, count: Int) -> CGRect {
+    /// its first and last ticks (a hold there picks the end one). The
+    /// scroll-to-end arrow is a separate overlay button outside the scroll
+    /// view, so `TurnRailGrip` leaves taps on it alone even when the strip
+    /// reaches closer to the bottom on a short screen (iPhone Duo).
+    static func strip(_ size: CGSize, count: Int) -> CGRect {
         guard size.height.isFinite, size.height > 0, count > 1 else { return .null }
         let room = max(size.height - 160, 40)
         let step = min(gap, room / CGFloat(count - 1))
         let span = step * CGFloat(count - 1)
         let railTop = (size.height - span) / 2
         let top = max(railTop - 44, 0)
-        let bottom = max(min(railTop + span + 44, size.height - 64), top + span)
+        let bottom = max(min(railTop + span + 44, size.height - 20), top + span)
         return CGRect(x: size.width - touchWidth, y: top, width: touchWidth, height: max(bottom - top, 0))
     }
 
-    /// Hands the grip where the strip is and what a press on it does.
+    /// Hands the grip the mark count and what a press on the strip does.
     private func arm() {
-        grip.strip = Self.strip(grip.size, count: marks.count)
+        grip.markCount = marks.count
         grip.onPress = { state, at in press(state, at) }
     }
 
     private func press(_ state: UIGestureRecognizer.State, _ at: CGPoint) {
-        let rail = railFrame(grip.size)
+        let rail = railFrame(grip.liveSize)
         switch state {
         case .began:
             dropped = false
@@ -523,12 +790,19 @@ struct TurnRail: View {
 /// The rail's box as a UIKit view, for the grip to read touches in.
 private struct TurnRailAnchor: UIViewRepresentable {
     let grip: TurnRailGrip
+    let onSync: () -> Void
 
     final class Anchor: UIView {
         weak var grip: TurnRailGrip?
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if grip?.anchor === self { grip?.place() }
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if grip?.anchor === self, bounds.width > 0, bounds.height > 0 {
+                grip?.size = bounds.size
+            }
         }
     }
 
@@ -537,6 +811,7 @@ private struct TurnRailAnchor: UIViewRepresentable {
         v.isUserInteractionEnabled = false
         v.grip = grip
         grip.anchor = v
+        onSync()
         grip.place()
         return v
     }
@@ -544,6 +819,10 @@ private struct TurnRailAnchor: UIViewRepresentable {
     func updateUIView(_ v: Anchor, context: Context) {
         v.grip = grip
         grip.anchor = v
+        if v.bounds.width > 0, v.bounds.height > 0 {
+            grip.size = v.bounds.size
+        }
+        onSync()
         grip.place()
     }
 

@@ -29,6 +29,7 @@ struct ChatView: View {
     /// sits, and the one being read.
     @State private var railTracker = TurnRailTracker()
     @State private var railCurrent: Int?
+    @State private var railRevealTask: Task<Void, Never>?
     /// The first row the lazy stack holds, fixed once the list has loaded;
     /// older ones wait behind "Load earlier messages". Nil until then: the
     /// newest `historyPage` rows before the tail.
@@ -878,9 +879,12 @@ struct ChatView: View {
         let compactions = CompactionInline.place(walked)
         // A long thread is held a page at a time: the rail marks every
         // message sent on its path (ThreadModel.fetchTurns), not only those.
+        let loadedMarks = personalChat ? [] : model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) }
+        let firstLoadedUserId = loadedMarks.first?.id
         let marks = personalChat ? [] : TurnRailMark.merged(
-            model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) },
+            loadedMarks,
             all: model.earlierCount > 0 ? model.allTurns : nil)
+        let marksKey = TurnRailMarksKey(marks)
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -957,7 +961,7 @@ struct ChatView: View {
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                         .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
                                         .id(r.id)
-                                        .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
+                                        .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
                                 }
                                 ZStack(alignment: .top) {
                                     // The hold: while the newest exchange is
@@ -983,7 +987,7 @@ struct ChatView: View {
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                                 .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
                                                 .id(r.id)
-                                                .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks) }
+                                                .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
                                                 // Not targets of the lazy stack (they share
                                                 // one child of it), so each says when it is
                                                 // on screen: a width change keeps a reader
@@ -1102,17 +1106,24 @@ struct ChatView: View {
                     // state a rail-width/2 left of the reading area's centre.
                 }
                 .turnRail(marks, current: railCurrent, grip: railGrip, hold: { railHeld = $0 }) { id in
+                    railRevealTask?.cancel()
+                    railRevealTask = nil
                     if model.isListed(id) {
                         model.jump(to: id, top: true)
                     } else {
                         // Not held yet: earlier pages are read until it is.
-                        Task { await model.reveal(id, pages: 40, top: true) }
+                        railRevealTask = Task { await model.reveal(id, pages: 100, top: true) }
                     }
                 }
                 .task(id: personalChat || model.earlierCount == 0 ? "" : (model.messages.last(where: { $0.role == .user })?.id ?? "-")) {
                     if !personalChat { await model.fetchTurns() }
                 }
-                .onChange(of: atBottom) { railCurrent = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom) }
+                .modifier(TurnRailSync(marksKey: marksKey, atBottom: atBottom, viewport: viewport) {
+                    syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId)
+                } onLeave: {
+                    railRevealTask?.cancel()
+                    railRevealTask = nil
+                })
                 // A sent message's wave runs up through the rows from the composer.
                 .sendRippleHost(ripple)
                 // A finger sliding over it leaves a wake through the rows.
@@ -1712,9 +1723,30 @@ func hideKeyboard() {
 /// The spinner says why it is spinning once the link is the reason: a
 /// page that waits on a tunnel still being dialled must not look hung.
 extension ChatView {
-    fileprivate func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark]) {
-        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom)
+    fileprivate func syncRailCurrent(_ marks: [TurnRailMark], firstLoadedUserId: String?) {
+        let now = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
         if now != railCurrent { railCurrent = now }
+    }
+
+    fileprivate func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark], firstLoadedUserId: String?) {
+        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
+        if now != railCurrent { railCurrent = now }
+    }
+}
+
+private struct TurnRailSync: ViewModifier {
+    let marksKey: TurnRailMarksKey
+    let atBottom: Bool
+    let viewport: CGFloat
+    let sync: () -> Void
+    let onLeave: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: atBottom) { sync() }
+            .onChange(of: viewport) { sync() }
+            .onChange(of: marksKey, initial: true) { sync() }
+            .onDisappear { onLeave() }
     }
 }
 

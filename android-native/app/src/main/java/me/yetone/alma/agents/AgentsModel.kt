@@ -1552,8 +1552,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         if (nudges != seen) delay(400)
     }
 
-    private fun chatPath(before: Long? = null, since: Long? = null): String {
-        var p = "/api/herdr/chat?pane=${queryEncode(paneID)}&limit=60"
+    private fun chatPath(before: Long? = null, since: Long? = null, limit: Int = 60): String {
+        var p = "/api/herdr/chat?pane=${queryEncode(paneID)}&limit=$limit"
         if (before != null) p += "&before=$before"
         if (since != null) p += "&since=$since"
         return p
@@ -1739,12 +1739,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         turns = j?.get("turns")?.array?.mapNotNull { HerdrChatTurn.from(it) }
     }
 
-    suspend fun loadOlder(backend: Backend) {
+    suspend fun loadOlder(backend: Backend, limit: Int = 60) {
         if (!hasOlder || loadingOlder) return
         loadingOlder = true
         val asked = generation
         try {
-            val r = try { backend.get(chatPath(before = start)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val r = try { backend.get(chatPath(before = start, limit = limit)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             val page = HerdrChatPage.from(r?.json?.get("page")) ?: return
             // The pane moved to another session meanwhile: this page is the old one's.
             if (asked != generation) return
@@ -1759,6 +1759,63 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         } finally {
             loadingOlder = false
         }
+    }
+
+    /**
+     * Loads earlier pages (up to 400 items each, matching `/api/herdr/chat`)
+     * until [id] is loaded or history runs out, committing all fetched pages
+     * once so the list does not rebuild on every page.
+     */
+    suspend fun loadUntil(id: String, backend: Backend, maxPages: Int = 100): Boolean {
+        if (index.containsKey(id)) return true
+        while (loadingOlder && coroutineContext.isActive && !index.containsKey(id)) {
+            delay(50)
+        }
+        if (index.containsKey(id)) return true
+        if (!hasOlder || !coroutineContext.isActive) return false
+        loadingOlder = true
+        val asked = generation
+        var cursor = start
+        val seen = HashSet(index.keys)
+        val chunks = ArrayList<List<HerdrChatItem>>()
+        try {
+            var pages = 0
+            while (pages < maxPages && cursor > 0 && coroutineContext.isActive) {
+                pages += 1
+                val r = try { backend.get(chatPath(before = cursor, limit = 400)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                val page = HerdrChatPage.from(r?.json?.get("page")) ?: break
+                if (asked != generation) break
+                val fresh = page.items.filter { seen.add(it.id) }
+                if (fresh.isNotEmpty()) chunks.add(fresh)
+                val next = page.start
+                if (fresh.any { it.id == id }) {
+                    cursor = next
+                    break
+                }
+                if (next >= cursor) {
+                    cursor = next
+                    break
+                }
+                cursor = next
+            }
+            if (asked == generation) {
+                if (cursor < start) start = cursor
+                if (chunks.isNotEmpty()) {
+                    val currentSeen = HashSet(index.keys)
+                    val prepended = ArrayList<HerdrChatItem>()
+                    for (c in chunks.asReversed()) {
+                        for (item in c) if (currentSeen.add(item.id)) prepended.add(item)
+                    }
+                    if (prepended.isNotEmpty()) {
+                        replace(prepended + items)
+                        olderCount += prepended.size
+                    }
+                }
+            }
+        } finally {
+            loadingOlder = false
+        }
+        return index.containsKey(id)
     }
 
     private fun applyQueued(list: List<HerdrQueuedMessage>) {

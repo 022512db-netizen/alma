@@ -555,8 +555,9 @@ enum DevHerdrFixture {
     }
 
     /// One page of the rich chat: the 60 before `before` (the latest, without).
-    static func richPage(_ n: Int, before: Int?) -> JSONValue {
-        let end = min(before ?? n, n), start = max(0, end - 60)
+    static func richPage(_ n: Int, before: Int?, limit: Int? = nil) -> JSONValue {
+        let size = max(1, min(limit ?? 60, 400))
+        let end = min(before ?? n, n), start = max(0, end - size)
         return ["start": .number(Double(start)), "end": .number(Double(before == nil ? 1_000_000 : end)),
                 "items": .array((start..<end).map(richItem))]
     }
@@ -1188,7 +1189,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             if q.contains(where: { $0.name == "since" }) {
                 json = ["page": ["start": .number(Double(n)), "end": 1_000_000, "items": []], "session_id": "s-p4"]
             } else {
-                json = ["page": DevHerdrFixture.richPage(n, before: q.first { $0.name == "before" }?.value.flatMap(Int.init)), "session_id": "s-p4"]
+                json = ["page": DevHerdrFixture.richPage(
+                    n,
+                    before: q.first { $0.name == "before" }?.value.flatMap(Int.init),
+                    limit: q.first { $0.name == "limit" }?.value.flatMap(Int.init)
+                ), "session_id": "s-p4"]
             }
         } else if path.hasPrefix("/api/herdr/chat"), let file = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CHAT_FILE"],
                   let data = FileManager.default.contents(atPath: file) {

@@ -802,7 +802,9 @@ private struct AgentChatView: View {
     @State private var ripple = SendRipple()
     /// The wake a finger leaves as it slides over the conversation.
     @State private var touchRipples = TouchRipples()
+    @State private var railHeld = false
     @State private var railGrip = TurnRailGrip()
+    @State private var railJumpTask: Task<Void, Never>?
     @State private var composerFrame: CGRect = .zero
     /// The reply chips over the composer, and the band they're in: the ↓
     /// sits on the chips' line when they leave room for it, rather than
@@ -864,6 +866,7 @@ private struct AgentChatView: View {
             let ends: [String: AgentTurnEnd]
             let held: Set<String>
             let marks: [TurnRailMark]
+            let firstLoadedUserId: String?
             let runs: CommandRuns
             let cites: [String: Cite]
         }
@@ -909,6 +912,7 @@ private struct AgentChatView: View {
             let ends = AgentTurnEnd.ends(turn, working: working)
             let held = AgentChatGroup.held(turn, working: working)
             let marks = AgentRail.marks(items, sending: sending, all: turns)
+            let firstLoadedUserId = items.first(where: { $0.kind == .user })?.id ?? sending.first?.id
             let olderGroups = AgentChatGroup.grouping(items[..<split])
             let liveGroups = AgentChatGroup.grouping(items[split...])
             // Unchanged, the ones handed down before: rows read them from
@@ -924,6 +928,7 @@ private struct AgentChatView: View {
                 ends: ends,
                 held: held,
                 marks: marks,
+                firstLoadedUserId: firstLoadedUserId,
                 runs: runs,
                 cites: cites
             )
@@ -1733,6 +1738,8 @@ private struct AgentChatView: View {
         let ends = derived.ends
         let held = derived.held
         let marks = derived.marks
+        let firstLoadedUserId = derived.firstLoadedUserId
+        let marksKey = TurnRailMarksKey(marks)
         renewActions()
         return ScrollViewReader { proxy in
             ScrollView {
@@ -1746,20 +1753,20 @@ private struct AgentChatView: View {
                             .padding(.vertical, 6)
                         }
                         ForEach(derived.olderGroups) { group in
-                            entry(group, held: held, end: ends[group.id], marks: marks)
+                            entry(group, held: held, end: ends[group.id], marks: marks, firstLoadedUserId: firstLoadedUserId)
                         }
                     }
                     // Tool calls and thinking between two messages fold into one line.
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(derived.liveGroups) { group in
-                            entry(group, held: held, end: ends[group.id], marks: marks)
+                            entry(group, held: held, end: ends[group.id], marks: marks, firstLoadedUserId: firstLoadedUserId)
                         }
                     }
                     // Rows from "Load earlier" land above it.
                     .holdsPlace(prependHold)
                     ForEach(model.sending) { item in
                         AgentChatItemView(item: item).sendRippleRow().id(item.id)
-                            .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks) }
+                            .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
                             .transition(.offset(y: 10).combined(with: .opacity))
                     }
                     if let failure { AgentFailureRow(failure: failure).transition(.opacity) }
@@ -1810,7 +1817,15 @@ private struct AgentChatView: View {
             .chatScrollAnchor(following: following)
             // Coming to rest resumes following only at the very end: within
             // the arrow's slack, a short pull up was snapped straight back.
-            .onScrollDrag { dragging in following = dragging ? false : endGap.value <= 2 }
+            .onScrollDrag { dragging in
+                if dragging {
+                    railJumpTask?.cancel()
+                    railJumpTask = nil
+                    following = false
+                } else if !railHeld, railJumpTask == nil {
+                    following = endGap.value <= 2
+                }
+            }
             .scrollDismissesKeyboard(.interactively)
             // A tap on the conversation puts the keyboard away, as in Alma's own chats.
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
@@ -1885,6 +1900,13 @@ private struct AgentChatView: View {
             }
             .onChange(of: pane.id) { _, _ in
                 unseenBelow = 0
+                railJumpTask?.cancel()
+                railJumpTask = nil
+                railTracker.reset()
+            }
+            .onDisappear {
+                railJumpTask?.cancel()
+                railJumpTask = nil
             }
             .onChange(of: following, initial: true) { _, now in model.readerAtEnd = now }
             // The history started over: what was held is gone.
@@ -1896,11 +1918,15 @@ private struct AgentChatView: View {
                 self.jump(jump, proxy)
             }
             .onChange(of: findReveal) { revealFind(proxy) }
-            .onChange(of: atBottom) { railCurrent = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom) }
-            .turnRail(marks, current: railCurrent, hidden: finding, grip: railGrip) { railJump($0, proxy) }
+            .onChange(of: atBottom) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
+            .onChange(of: viewport) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
+            .onChange(of: marksKey, initial: true) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
+            .turnRail(marks, current: railCurrent, hidden: finding, grip: railGrip, hold: { railHeld = $0 }) { railJump($0, proxy) }
             .onChange(of: sentCount) { _, _ in
                 // A message sent is a message the reader wants to see land,
                 // wherever they were reading.
+                railJumpTask?.cancel()
+                railJumpTask = nil
                 following = true
                 scrollToEnd(proxy)
             }
@@ -1915,6 +1941,8 @@ private struct AgentChatView: View {
                 .animation(Motion.snappy, value: showsEndArrow)
             }
             .onChange(of: endTaps) {
+                railJumpTask?.cancel()
+                railJumpTask = nil
                 following = true
                 scrollToEnd(proxy)
             }
@@ -1965,43 +1993,62 @@ private struct AgentChatView: View {
     }
 
 
-    private func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark]) {
-        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom)
+    private func syncRailCurrent(_ marks: [TurnRailMark], firstLoadedUserId: String?) {
+        let now = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
+        if now != railCurrent { railCurrent = now }
+    }
+
+    private func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark], firstLoadedUserId: String?) {
+        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
         if now != railCurrent { railCurrent = now }
     }
 
     /// Lands the message picked on the rail at the top of the reading area.
-    /// One from before the pages read is loaded first, page by page.
+    /// One from before the pages read is loaded first in large pages and
+    /// committed once; a newer pick or manual drag cancels the seek in flight.
     private func railJump(_ id: String, _ proxy: ScrollViewProxy) {
+        railJumpTask?.cancel()
         following = false
-        Task { @MainActor in
-            if !model.has(id) {
-                let backend = agents.backend
-                for _ in 0..<40 where !model.has(id) && model.hasOlder {
-                    // A page the scroll asked for is on its way: that one first.
-                    while model.loadingOlder { try? await Task.sleep(for: .milliseconds(50)) }
-                    guard !model.has(id) else { break }
-                    let before = model.olderCount
-                    prependHold.hold()
-                    await model.loadOlder(backend)
-                    if model.olderCount == before && model.hasOlder { break }
-                }
-                guard model.has(id) else { return }
-                // The rows just laid out before they are scrolled to.
-                try? await Task.sleep(for: .milliseconds(60))
+        let task = Task { @MainActor in
+            let loadedPages = !model.has(id)
+            if loadedPages {
+                prependHold.hold()
+                let loaded = await model.loadUntil(id, backend: agents.backend)
+                guard !Task.isCancelled, loaded else { return }
+                // Let the lazy stack commit the prepended rows before jumping.
+                try? await Task.sleep(for: .milliseconds(80))
             }
+            guard !Task.isCancelled else { return }
             // Off to another place: nothing on screen is to be kept still.
             // A hold left from "Load earlier" moved the offset back by every
             // row measured above on the way, against the scroll, and a
             // scrub up the rail through a long history never came to rest.
             prependHold.end()
-            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .top) }
-            // Rows the lazy stack only estimated are measured on the way:
-            // once more, where they really are.
-            try? await Task.sleep(for: .milliseconds(350))
-            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .top) }
+            // Animating a spring across hundreds of newly-prepended lazy rows
+            // stalls UIKit while estimating intermediate frames; jump directly
+            // when loading pages or jumping inside a large transcript.
+            let animate = !reduceMotion && !loadedPages && model.items.count <= 200
+            if animate {
+                withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .top) }
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .top) }
+            } else {
+                proxy.scrollTo(id, anchor: .top)
+                for wait in [180, 350] {
+                    try? await Task.sleep(for: .milliseconds(wait))
+                    guard !Task.isCancelled else { return }
+                    proxy.scrollTo(id, anchor: .top)
+                    if railTracker.hasLaidOut(id) { break }
+                }
+            }
             flashedRow = id
             impactToken += 1
+        }
+        railJumpTask = task
+        Task { @MainActor in
+            await task.value
+            if railJumpTask == task { railJumpTask = nil }
         }
     }
 
@@ -2037,10 +2084,10 @@ private struct AgentChatView: View {
     /// how many views it makes, so an element of one to three had it walk
     /// the whole history on every pass, and a long chat dropped frames all
     /// the way up.
-    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark]) -> some View {
+    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             row(group, held: held)
-                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks) }
+                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
             if let end { AgentTurnFooter(end: end) }
             restartLine(after: group)
         }
