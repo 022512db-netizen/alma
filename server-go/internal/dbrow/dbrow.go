@@ -51,6 +51,7 @@ type Table struct {
 // Columns is the select list Drizzle sends: "a", "b", ...
 func (t *Table) Columns() string {
 	var b strings.Builder
+	b.Grow(len(t.Cols) * 14)
 	for i, c := range t.Cols {
 		if i > 0 {
 			b.WriteString(", ")
@@ -85,6 +86,10 @@ func (t *Table) scan(s scanner, raw bool) (*jsonx.Object, error) {
 	for i := range vals {
 		ptrs[i] = &vals[i]
 	}
+	return t.scanInto(s, raw, vals, ptrs)
+}
+
+func (t *Table) scanInto(s scanner, raw bool, vals, ptrs []any) (*jsonx.Object, error) {
 	if err := s.Scan(ptrs...); err != nil {
 		return nil, err
 	}
@@ -176,8 +181,15 @@ func (t *Table) all(q interface {
 	}
 	defer rows.Close()
 	out := []any{}
+	n := len(t.Cols)
+	vals := make([]any, n)
+	ptrs := make([]any, n)
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
 	for rows.Next() {
-		o, err := t.scan(rows, raw)
+		clear(vals)
+		o, err := t.scanInto(rows, raw, vals, ptrs)
 		if err != nil {
 			return nil, err
 		}

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -238,6 +239,7 @@ var (
 	rmtTailnetProbe     = 2 * time.Second // once no LAN host answered
 	rmtLanHandshake     = 3 * time.Second
 	rmtRelayHandshake   = 20 * time.Second
+	rmtRelayHedge       = 3500 * time.Millisecond
 	rmtLanUpgrade       = 60 * time.Second
 	rmtLanFailureMemory = 180 * time.Second
 	rmtHeartbeat        = 20 * time.Second
@@ -818,9 +820,57 @@ func (t *RemoteTunnel) explain(probe RemoteLan, wait bool) {
 	}
 }
 
+func (t *RemoteTunnel) dialRelayHedged(epoch int) (*RemoteClient, error) {
+	hedge := rmtRelayHedge
+	if hedge <= 0 || hedge >= rmtRelayHandshake || os.Getenv("ALMA_NO_RELAY_DIAL_HEDGE") == "1" {
+		return t.dialClient("", rmtRelayHandshake)
+	}
+	resCh := make(chan rmtRaced, 2)
+	launch := func() {
+		go func() {
+			c, err := t.dialClient("", rmtRelayHandshake)
+			resCh <- rmtRaced{c, err}
+		}()
+	}
+	launch()
+	launched, finished := 1, 0
+	var lastErr error
+	timer := time.NewTimer(hedge)
+	defer timer.Stop()
+	for finished < launched {
+		select {
+		case r := <-resCh:
+			finished++
+			if r.c != nil {
+				if rem := launched - finished; rem > 0 {
+					go func(n int) {
+						for range n {
+							if late := <-resCh; late.c != nil {
+								late.c.Close()
+							}
+						}
+					}(rem)
+				}
+				return r.c, nil
+			}
+			lastErr = r.err
+			// Fail fast if the only in-flight dial returned an error before the hedge fired.
+			if finished >= launched {
+				return nil, lastErr
+			}
+		case <-timer.C:
+			if launched < 2 && t.current(epoch) {
+				launched++
+				launch()
+			}
+		}
+	}
+	return nil, lastErr
+}
+
 func (t *RemoteTunnel) dialRelay(epoch int) (*RemoteClient, error) {
 	for attempt := 0; ; attempt++ {
-		c, err := t.dialClient("", rmtRelayHandshake)
+		c, err := t.dialRelayHedged(epoch)
 		if err == nil {
 			return c, nil
 		}

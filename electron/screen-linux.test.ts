@@ -6,7 +6,7 @@ vi.mock('./headless/electron-shim', async () => ({ app: {}, desktopCapturer: {},
 /** A w×h JPEG of one grey level. */
 const jpeg = (width: number, height: number, level: number) => Buffer.from(jpegJs.encode({ data: Buffer.alloc(width * height * 4, level), width, height }, 90).data);
 
-const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
+const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseSwayFocused, parseSwayOutputs, waylandGrimArgs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
     await import('./screen-linux');
 
 describe('the lock screen (KDE, GNOME)', () => {
@@ -192,10 +192,10 @@ const HYPR = JSON.stringify([
 ]);
 
 describe('parseHyprMonitors', () => {
-    it('gives the logical layout and which monitor has focus', () => {
+    it('gives the logical layout, real scale, and which monitor has focus', () => {
         expect(parseHyprMonitors(HYPR)).toEqual([
-            { name: 'Virtual-1', description: undefined, x: 0, y: 0, width: 1600, height: 900, focused: false },
-            { name: 'HEADLESS-1', description: undefined, x: -1280, y: -300, width: 1280, height: 720, focused: true },
+            { name: 'Virtual-1', description: undefined, x: 0, y: 0, width: 1600, height: 900, scale: 1, focused: false },
+            { name: 'HEADLESS-1', description: undefined, x: -1280, y: -300, width: 1280, height: 720, scale: 1.5, focused: true },
         ]);
     });
 
@@ -204,7 +204,56 @@ describe('parseHyprMonitors', () => {
             { name: 'DP-2', description: 'Dell U2720Q', width: 3840, height: 2160, x: 1600, y: 0, scale: 2, transform: 1, focused: false },
             { name: 'DP-3', width: 1920, height: 1080, x: 0, y: 0, scale: 1, transform: 0, disabled: true },
         ]);
-        expect(parseHyprMonitors(json)).toEqual([{ name: 'DP-2', description: 'Dell U2720Q', x: 1600, y: 0, width: 1080, height: 1920, focused: false }]);
+        expect(parseHyprMonitors(json)).toEqual([{ name: 'DP-2', description: 'Dell U2720Q', x: 1600, y: 0, width: 1080, height: 1920, scale: 2, focused: false }]);
+    });
+});
+
+describe('waylandGrimArgs (Omarchy / Hyprland HiDPI sharpness)', () => {
+    it('omits -s for native integer-scale -o capture to avoid pixman resampling', () => {
+        const res = waylandGrimArgs({
+            bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+            nativeScale: 2,
+            maxWidth: 3840,
+            quality: 0.95,
+            outputName: 'DP-1',
+        });
+        expect(res.scale).toBe(2);
+        expect(res.args).toEqual(['-t', 'jpeg', '-q', '95', '-o', 'DP-1', '-']);
+    });
+
+    it('uses exact fractional compositor scale (e.g. 1.6 on 4K Omarchy) instead of GTK3 integer 1', () => {
+        const res = waylandGrimArgs({
+            bounds: { x: 1920, y: 0, width: 2400, height: 1350 },
+            nativeScale: 1.6,
+            maxWidth: 3840,
+            quality: 0.95,
+            outputName: 'DP-2',
+        });
+        expect(res.scale).toBe(1.6);
+        expect(res.args).toEqual(['-t', 'jpeg', '-q', '95', '-s', '1.6000', '-o', 'DP-2', '-']);
+    });
+
+    it('downscales cleanly when maxWidth is smaller than physical pixels', () => {
+        const res = waylandGrimArgs({
+            bounds: { x: 0, y: 0, width: 2400, height: 1350 },
+            nativeScale: 1.6,
+            maxWidth: 1920,
+            quality: 0.88,
+            outputName: 'DP-2',
+        });
+        expect(res.scale).toBeCloseTo(0.8, 3);
+        expect(res.args).toEqual(['-t', 'jpeg', '-q', '88', '-s', '0.800', '-o', 'DP-2', '-']);
+    });
+
+    it('falls back to -g region when outputName is absent', () => {
+        const res = waylandGrimArgs({
+            bounds: { x: 10, y: 20, width: 1280, height: 720 },
+            nativeScale: 1.5,
+            maxWidth: 1920,
+            quality: 0.9,
+        });
+        expect(res.scale).toBe(1.5);
+        expect(res.args).toEqual(['-t', 'jpeg', '-q', '90', '-s', '1.500', '-g', '10,20 1280x720', '-']);
     });
 });
 

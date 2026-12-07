@@ -5776,6 +5776,7 @@ export class DatabaseService {
     ensureActivityOcrFts(): number {
         if (!this.sqlite) throw new Error('Database not initialized');
         const sqlite = this.sqlite;
+        sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_session_created ON activity_ocr_frames(session_id, created_at)`);
         const done = sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'").get() as { value?: string } | undefined;
         if (done?.value === '1') return 0;
         sqlite.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS activity_ocr_fts USING fts5(frame_id UNINDEXED, text, tokenize='trigram')`);
@@ -5787,6 +5788,102 @@ export class DatabaseService {
             sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '1')").run();
         })();
         return rows.length;
+    }
+
+    /**
+     * Deferred O(1) total `size_bytes` counter for `activity_snapshots` kept in
+     * sync by SQLite triggers (including ON DELETE CASCADE from `activity_sessions`).
+     */
+    ensureActivitySnapshotStats(): boolean {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const sqlite = this.sqlite;
+        const hasVal = sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'activity_snapshots_total_bytes'").get() as
+            | { value?: string }
+            | undefined;
+        const trigCount = sqlite
+            .prepare(
+                `SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'trigger'
+                 AND name IN ('trg_activity_snapshots_bytes_ai','trg_activity_snapshots_bytes_ad','trg_activity_snapshots_bytes_au')`
+            )
+            .get() as { c?: number } | undefined;
+        if (hasVal?.value !== undefined && trigCount?.c === 3) return false;
+        sqlite.transaction(() => {
+            sqlite.exec(`
+                CREATE TRIGGER IF NOT EXISTS trg_activity_snapshots_bytes_ai
+                AFTER INSERT ON activity_snapshots
+                BEGIN
+                    UPDATE fts_metadata
+                       SET value = CAST(CAST(value AS INTEGER) + COALESCE(NEW.size_bytes, 0) AS TEXT)
+                     WHERE key = 'activity_snapshots_total_bytes';
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_activity_snapshots_bytes_ad
+                AFTER DELETE ON activity_snapshots
+                BEGIN
+                    UPDATE fts_metadata
+                       SET value = CAST(MAX(0, CAST(value AS INTEGER) - COALESCE(OLD.size_bytes, 0)) AS TEXT)
+                     WHERE key = 'activity_snapshots_total_bytes';
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_activity_snapshots_bytes_au
+                AFTER UPDATE OF size_bytes ON activity_snapshots
+                WHEN COALESCE(OLD.size_bytes, 0) != COALESCE(NEW.size_bytes, 0)
+                BEGIN
+                    UPDATE fts_metadata
+                       SET value = CAST(MAX(0, CAST(value AS INTEGER) - COALESCE(OLD.size_bytes, 0) + COALESCE(NEW.size_bytes, 0)) AS TEXT)
+                     WHERE key = 'activity_snapshots_total_bytes';
+                END;
+                INSERT OR REPLACE INTO fts_metadata (key, value)
+                VALUES ('activity_snapshots_total_bytes', CAST((SELECT COALESCE(SUM(size_bytes), 0) FROM activity_snapshots) AS TEXT));
+            `);
+        })();
+        return true;
+    }
+
+    /**
+     * Deferred trigram FTS5 index over `chat_threads(title)` with O(log N)
+     * rowid-keyed sync triggers so title substring searches avoid full scans.
+     */
+    ensureChatThreadsTitleFts(): number {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const sqlite = this.sqlite;
+        const done = sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'threads_title_fts_trigram'").get() as
+            | { value?: string }
+            | undefined;
+        if (done?.value === '1') return 0;
+        sqlite.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS chat_threads_title_fts USING fts5(thread_id UNINDEXED, title, tokenize='trigram')`);
+        let count = 0;
+        sqlite.transaction(() => {
+            sqlite.exec(`
+                CREATE TRIGGER IF NOT EXISTS trg_chat_threads_title_fts_ai
+                AFTER INSERT ON chat_threads
+                WHEN NEW.title IS NOT NULL AND NEW.title != ''
+                BEGIN
+                    INSERT OR REPLACE INTO chat_threads_title_fts (rowid, thread_id, title) VALUES (NEW.rowid, NEW.id, NEW.title);
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_chat_threads_title_fts_ad
+                AFTER DELETE ON chat_threads
+                BEGIN
+                    DELETE FROM chat_threads_title_fts WHERE rowid = OLD.rowid;
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_chat_threads_title_fts_au
+                AFTER UPDATE OF title ON chat_threads
+                WHEN COALESCE(OLD.title, '') != COALESCE(NEW.title, '')
+                BEGIN
+                    DELETE FROM chat_threads_title_fts WHERE rowid = OLD.rowid;
+                    INSERT OR REPLACE INTO chat_threads_title_fts (rowid, thread_id, title)
+                    SELECT NEW.rowid, NEW.id, NEW.title WHERE NEW.title IS NOT NULL AND NEW.title != '';
+                END;
+                DELETE FROM chat_threads_title_fts;
+            `);
+            const res = sqlite
+                .prepare(
+                    `INSERT INTO chat_threads_title_fts (rowid, thread_id, title)
+                     SELECT rowid, id, title FROM chat_threads WHERE title IS NOT NULL AND title != ''`
+                )
+                .run();
+            count = Number(res.changes) || 0;
+            sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('threads_title_fts_trigram', '1')").run();
+        })();
+        return count;
     }
 
     /** NULL metadata/updated_at fix for rows found by the off-thread scan (messageScan.worker.ts). */

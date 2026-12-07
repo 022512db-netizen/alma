@@ -233,7 +233,7 @@ func (e *errDimMismatch) Error() string {
 }
 
 // searchTx is memoryService.searchMemories inside tx.
-func searchTx(tx *sql.Tx, vec []float32, o searchOpts) ([]any, error) {
+func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error) {
 	if err := ensureVectorTableDimensions(tx, len(vec)); err != nil {
 		return nil, err
 	}
@@ -248,7 +248,9 @@ func searchTx(tx *sql.Tx, vec []float32, o searchOpts) ([]any, error) {
 		}
 		return nil, &errDimMismatch{stored: len(stored) / 4, query: len(vec)}
 	}
-	rows, err := tx.Query(`
+	hits, cacheOK := searchCachedEmbeddings(db, tx, vec, o.threshold, o.limit)
+	if !cacheOK {
+		rows, err := tx.Query(`
             SELECT
                 memory_id,
                 1 - `+sqlitevec.CosineFunc+`(embedding, ?) as score
@@ -257,21 +259,21 @@ func searchTx(tx *sql.Tx, vec []float32, o searchOpts) ([]any, error) {
             ORDER BY score DESC
             LIMIT ?
         `, sqlitevec.Blob(vec), o.threshold, o.limit)
-	if err != nil {
-		return nil, err
-	}
-	var hits []scored
-	for rows.Next() {
-		var h scored
-		if err := rows.Scan(&h.id, &h.score); err != nil {
-			rows.Close()
+		if err != nil {
 			return nil, err
 		}
-		hits = append(hits, h)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
+		for rows.Next() {
+			var h scored
+			if err := rows.Scan(&h.id, &h.score); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			hits = append(hits, h)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	if len(hits) == 0 {
 		return []any{}, nil
@@ -430,7 +432,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 	var mismatch *errDimMismatch
 	err = writeTx(ctx, db, func(tx *sql.Tx) error {
 		err := store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(tx, vec, opts)
+			results, err = searchTx(db, tx, vec, opts)
 			return err
 		})
 		if errors.As(err, &mismatch) {

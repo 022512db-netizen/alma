@@ -437,7 +437,7 @@ func (r *memoryRun) search(ctx context.Context, vec []float32, limit int64, thre
 	var results []any
 	err := writeTx(ctx, r.db, func(tx *sql.Tx) error {
 		return store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(tx, vec, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked})
+			results, err = searchTx(r.db, tx, vec, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked})
 			return err
 		})
 	})
@@ -474,6 +474,7 @@ func (r *memoryRun) deleteMemory(ctx context.Context, id string) (bool, error) {
 		if _, err := tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id = ?`, id); err != nil {
 			return err
 		}
+		invalidateEmbedCache()
 		res, err := tx.Exec(`DELETE FROM "memories" WHERE "memories"."id" = ?`, id)
 		if err != nil {
 			return err

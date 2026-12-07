@@ -47,6 +47,8 @@ type Options struct {
 	ResponseWindow bool
 	// StrictOrder: offer/accept StrictOrderField.
 	StrictOrder bool
+	// CompressFrames: offer/accept CompressFramesField (raw deflate on binary wmsg text).
+	CompressFrames bool
 	// Retired (responder): answer every hi with a signed PairingReplaced.
 	Retired bool
 }
@@ -80,7 +82,8 @@ type Session struct {
 	windowed bool
 	strict   bool
 	// replays counts frames the replay window dropped (logged at 1, 2, 4…).
-	replays atomic.Uint64
+	replays  atomic.Uint64
+	compress bool
 }
 
 // NewSession makes a session; an initiator then calls Start.
@@ -118,6 +121,9 @@ func (s *Session) Start() error {
 	if s.o.StrictOrder {
 		hi.Set(StrictOrderField, 1.0)
 	}
+	if s.offerBinary() && s.o.CompressFrames {
+		hi.Set(CompressFramesField, 1.0)
+	}
 	s.mu.Unlock()
 	s.o.Send(jsonx.Marshal(hi), true)
 	return nil
@@ -138,6 +144,9 @@ func (s *Session) UsesResponseWindow() bool { s.mu.Lock(); defer s.mu.Unlock(); 
 // UsesStrictOrder: both peers offered StrictOrderField.
 func (s *Session) UsesStrictOrder() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.strict }
 
+// UsesCompression: both peers offered CompressFramesField alongside binary frames.
+func (s *Session) UsesCompression() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.compress }
+
 // SendFrame queues (before the handshake) or seals and sends an inner frame.
 func (s *Session) SendFrame(frame *jsonx.Object) {
 	s.mu.Lock()
@@ -151,7 +160,7 @@ func (s *Session) sendLocked(frame *jsonx.Object) {
 	case s.state != stReady || s.sendS == nil:
 		s.outbox = append(s.outbox, frame)
 	default:
-		s.o.Send(s.sendS.Seal(EncodeInnerFrame(frame, s.bin)), false)
+		s.o.Send(s.sendS.Seal(EncodeInnerFrameWith(frame, s.bin, s.compress)), false)
 	}
 }
 
@@ -264,6 +273,7 @@ func (s *Session) onHandshake(msg *jsonx.Object) {
 		s.streamed = s.o.StreamedBodies && msg.Val(StreamedBodiesField) == 1.0
 		s.windowed = s.o.ResponseWindow && msg.Val(ResponseWindowField) == 1.0
 		s.strict = s.o.StrictOrder && msg.Val(StrictOrderField) == 1.0
+		s.compress = s.bin && s.o.CompressFrames && msg.Val(CompressFramesField) == 1.0
 		s.eph, s.keys, s.state = k, keys, stAwaitOk
 		hi := jsonx.NewObject()
 		hi.Set("t", "hi")
@@ -281,6 +291,9 @@ func (s *Session) onHandshake(msg *jsonx.Object) {
 		}
 		if s.strict {
 			hi.Set(StrictOrderField, 1.0)
+		}
+		if s.compress {
+			hi.Set(CompressFramesField, 1.0)
 		}
 		s.mu.Unlock()
 		s.o.Send(jsonx.Marshal(hi), true)
@@ -318,6 +331,7 @@ func (s *Session) onHandshake(msg *jsonx.Object) {
 		s.streamed = s.o.StreamedBodies && msg.Val(StreamedBodiesField) == 1.0
 		s.windowed = s.o.ResponseWindow && msg.Val(ResponseWindowField) == 1.0
 		s.strict = s.o.StrictOrder && msg.Val(StrictOrderField) == 1.0
+		s.compress = s.bin && s.o.CompressFrames && msg.Val(CompressFramesField) == 1.0
 		s.keys = keys
 		s.mu.Unlock()
 		s.o.Send(jsonx.Marshal(ok), true)

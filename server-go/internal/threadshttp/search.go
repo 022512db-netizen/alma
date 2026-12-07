@@ -247,6 +247,23 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	return nil
 }
 
+func quoteFtsTrigram(q string) string {
+	return `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
+}
+
+func useThreadTitleFts(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, term string) bool {
+	if os.Getenv("ALMA_NO_THREAD_TITLE_FTS") == "1" {
+		return false
+	}
+	if len([]rune(term)) < 3 || strings.ContainsAny(term, "%_") {
+		return false
+	}
+	var ready string
+	return q.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'threads_title_fts_trigram'`).Scan(&ready) == nil && ready == "1"
+}
+
 // SearchOpts are databaseService.searchThreads's options after its clamps
 // (limit 1–50, contextSize 0–10, maxMessagesPerThread
 // max(2*contextSize+1, min(200, n)), hits 0–5); an empty WorkspaceID is no
@@ -348,6 +365,13 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
             SELECT id FROM chat_threads
             WHERE LOWER(title) LIKE ?`
 		args = []any{"%" + lowerQuery + "%"}
+		if useThreadTitleFts(tx, lowerQuery) {
+			titleSQL = `
+            SELECT t.id FROM chat_threads_title_fts f
+            JOIN chat_threads t ON t.rowid = f.rowid
+            WHERE chat_threads_title_fts MATCH ? AND LOWER(t.title) LIKE ?`
+			args = []any{quoteFtsTrigram(lowerQuery), "%" + lowerQuery + "%"}
+		}
 		if scoped {
 			titleSQL += ` AND workspace_id = ?`
 			args = append(args, workspaceID)

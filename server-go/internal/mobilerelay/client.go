@@ -19,6 +19,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -84,7 +85,17 @@ type timing struct {
 	// parkedReconnectMax caps the reconnect backoff while tunnels are
 	// parked, so a link that comes back within parkFor is found in time.
 	parkedReconnectMax time.Duration
+	// fastParkedReconnect is the first redial delay when a previously healthy
+	// relay link (up >= healthySessionMs) drops with parked phone tunnels,
+	// saving ~1 s inside the relay's 30 s RESUME_GRACE_S. Zero keeps reconnectMin.
+	fastParkedReconnect time.Duration
+	// dialHedge starts a second WebSocket dial alongside a slow first dial
+	// after this wait (first open wins, loser closes before registering). Zero
+	// disables hedging (used by deterministic tests).
+	dialHedge time.Duration
 }
+
+const healthySessionMs = 5_000
 
 // The heartbeat and the backoff follow what this Mac's relay log measured
 // over 2026-11-05..26 (440 link drops, 1006 each) and a ping probe to
@@ -107,8 +118,11 @@ var defaultTiming = timing{
 	watchdog:        15 * time.Second,
 	drainPoll:       50 * time.Millisecond,
 	parkFor:         30 * time.Second,
-	// Seven redials fit in the 30 s grace.
-	parkedReconnectMax: 4 * time.Second,
+	// Seven+ redials fit in the 30 s grace; first redial after a healthy
+	// session with parked tunnels fires nearly immediately (75 ms).
+	parkedReconnectMax:  4 * time.Second,
+	fastParkedReconnect: 75 * time.Millisecond,
+	dialHedge:           3500 * time.Millisecond,
 }
 
 // Host is what the tunnels answer from Node's memory: the LAN-direct
@@ -494,9 +508,85 @@ func (c *Client) clearRegisterTimerLocked() {
 	}
 }
 
+// dialRelayHedged dials target, launching a second staggered attempt if the
+// first hasn't completed TCP/TLS/WS upgrade within c.t.dialHedge. The winner
+// is returned before any `register` frame is sent, so two dials can never race
+// into a 4000 takeover collision. Targets the 185 x 20 s stalled-SYN timeouts
+// recorded in production relay logs.
+func (c *Client) dialRelayHedged(ctx context.Context, target string) (*websocket.Conn, error) {
+	opts := &websocket.DialOptions{HTTPClient: c.cfg.RelayHTTP}
+	hedge := c.t.dialHedge
+	if hedge <= 0 || os.Getenv("ALMA_NO_RELAY_DIAL_HEDGE") == "1" {
+		ws, _, err := websocket.Dial(ctx, target, opts)
+		return ws, err
+	}
+	dctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type res struct {
+		ws  *websocket.Conn
+		err error
+	}
+	ch := make(chan res, 2)
+	launch := func() {
+		go func() {
+			ws, _, err := websocket.Dial(dctx, target, opts)
+			if err == nil && ws != nil && dctx.Err() != nil {
+				_ = ws.CloseNow()
+				ch <- res{nil, dctx.Err()}
+				return
+			}
+			ch <- res{ws, err}
+		}()
+	}
+	launch()
+	launched := 1
+	timer := time.NewTimer(hedge)
+	defer timer.Stop()
+	var lastErr error
+	for finished := 0; ; {
+		select {
+		case r := <-ch:
+			finished++
+			if r.err == nil && r.ws != nil {
+				cancel()
+				if launched > finished {
+					go func() {
+						if late := <-ch; late.ws != nil {
+							_ = late.ws.CloseNow()
+						}
+					}()
+				}
+				return r.ws, nil
+			}
+			lastErr = r.err
+			// When every started attempt has already failed (e.g. refused upgrade /
+			// offline), return immediately rather than waiting for the stagger.
+			if finished >= launched {
+				return nil, lastErr
+			}
+		case <-timer.C:
+			if launched == 1 {
+				c.log("log", "Relay dial slow; hedging a second connection alongside")
+				launch()
+				launched = 2
+			}
+		case <-ctx.Done():
+			cancel()
+			go func(rem int) {
+				for range rem {
+					if late := <-ch; late.ws != nil {
+						_ = late.ws.CloseNow()
+					}
+				}
+			}(launched - finished)
+			return nil, ctx.Err()
+		}
+	}
+}
+
 // run dials, registers and reads one relay socket.
 func (c *Client) run(rc *relayConn, target, tokenHash string) {
-	ws, _, err := websocket.Dial(rc.ctx, target, &websocket.DialOptions{HTTPClient: c.cfg.RelayHTTP})
+	ws, err := c.dialRelayHedged(rc.ctx, target)
 	if err != nil {
 		c.onClose(rc, 1006, "")
 		return
@@ -675,6 +765,7 @@ func (c *Client) onReplacedLocked() {
 }
 
 func (c *Client) onDisconnectLocked(errMsg *string) {
+	wasHealthy := c.connectedAt != nil && nowMs()-*c.connectedAt >= healthySessionMs
 	if !c.stopped {
 		c.parkLocked()
 	}
@@ -692,7 +783,9 @@ func (c *Client) onDisconnectLocked(errMsg *string) {
 		c.setStateLocked("connecting")
 	}
 	delay := c.reconnectDelay
-	if len(c.parked) > 0 && c.t.parkedReconnectMax > 0 {
+	if len(c.parked) > 0 && wasHealthy && c.t.fastParkedReconnect > 0 {
+		delay = min(delay, c.t.fastParkedReconnect)
+	} else if len(c.parked) > 0 && c.t.parkedReconnectMax > 0 {
 		delay = min(delay, c.t.parkedReconnectMax)
 	}
 	var tm *time.Timer
@@ -706,7 +799,12 @@ func (c *Client) onDisconnectLocked(errMsg *string) {
 		c.connectLocked()
 	})
 	c.reconnectTimer = tm
-	c.reconnectDelay = min(c.reconnectDelay*2, c.t.reconnectMax)
+	if len(c.parked) > 0 && wasHealthy && c.t.fastParkedReconnect > 0 {
+		// Next retry after the immediate attempt uses half reconnectMin (500ms default) before doubling.
+		c.reconnectDelay = max(c.t.fastParkedReconnect*2, c.t.reconnectMin/2)
+	} else {
+		c.reconnectDelay = min(c.reconnectDelay*2, c.t.reconnectMax)
+	}
 }
 
 func (c *Client) teardownLocked() {
@@ -1007,19 +1105,13 @@ func (c *Client) Push(frame *jsonx.Object) bool {
 
 // waitForDrain waits while more than limit bytes are queued on the socket.
 func (c *Client) waitForDrain(ctx context.Context, limit int) {
-	for {
-		c.mu.Lock()
-		rc := c.conn
-		c.mu.Unlock()
-		if rc == nil || !rc.open.Load() || rc.out.buffered() <= limit {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(c.t.drainPoll):
-		}
+	c.mu.Lock()
+	rc := c.conn
+	c.mu.Unlock()
+	if rc == nil || !rc.open.Load() {
+		return
 	}
+	rc.out.waitDrained(ctx, limit)
 }
 
 // ---- receiving -------------------------------------------------------------------

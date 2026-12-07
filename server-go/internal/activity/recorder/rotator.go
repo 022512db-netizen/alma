@@ -348,8 +348,20 @@ func (r *rotator) runOnce() error {
 		}
 	}
 	var total float64
-	if err := db.QueryRow(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM activity_snapshots`).Scan(&total); err != nil {
-		return err
+	fastHit := false
+	if os.Getenv("ALMA_NO_SNAPSHOT_SIZE_COUNTER") != "1" {
+		var raw string
+		if err := db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'activity_snapshots_total_bytes'`).Scan(&raw); err == nil {
+			if n, perr := strconv.ParseFloat(raw, 64); perr == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 {
+				total = n
+				fastHit = true
+			}
+		}
+	}
+	if !fastHit {
+		if err := db.QueryRow(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM activity_snapshots`).Scan(&total); err != nil {
+			return err
+		}
 	}
 	if total > r.cfg.maxTotalBytes {
 		running := total
@@ -433,6 +445,18 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 	if err != nil {
 		return err
 	}
+	traceStepsPruned, err := r.pruneStaleByISO(db, at, "agent_op_trace_steps", "created_at", "ALMA_NO_TRACE_STEPS_PRUNE", "ALMA_TRACE_STEPS_RETENTION_DAYS", 30)
+	if err != nil {
+		return err
+	}
+	modelCapsPruned, err := r.pruneStaleByISO(db, at, "model_capabilities_cache", "updated_at", "ALMA_NO_MODEL_CAPS_PRUNE", "ALMA_MODEL_CAPS_RETENTION_DAYS", 30)
+	if err != nil {
+		return err
+	}
+	auxUsagePruned, err := r.pruneStaleByISO(db, at, "aux_usage_records", "created_at", "ALMA_NO_AUX_USAGE_PRUNE", "ALMA_AUX_USAGE_RETENTION_DAYS", 90)
+	if err != nil {
+		return err
+	}
 	stats := func() (av, free, size, count int64) {
 		return pragma(db, "auto_vacuum"), pragma(db, "freelist_count"), pragma(db, "page_size"), pragma(db, "page_count")
 	}
@@ -478,10 +502,62 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 			free = nfree
 		}
 	}
-	if pruned != 0 || ocrFramesPruned != 0 || ocrPruned != 0 || turnCtxPruned != 0 || pages != 0 {
-		log.Printf("[ActivityRotator] eventsPruned=%d ocrFramesPruned=%d ocrFtsPruned=%d turnContextsPruned=%d pagesReclaimed=%d", pruned, ocrFramesPruned, ocrPruned, turnCtxPruned, pages)
+	if pruned != 0 || ocrFramesPruned != 0 || ocrPruned != 0 || turnCtxPruned != 0 || traceStepsPruned != 0 || modelCapsPruned != 0 || auxUsagePruned != 0 || pages != 0 {
+		log.Printf("[ActivityRotator] eventsPruned=%d ocrFramesPruned=%d ocrFtsPruned=%d turnContextsPruned=%d traceStepsPruned=%d modelCapsPruned=%d auxUsagePruned=%d pagesReclaimed=%d",
+			pruned, ocrFramesPruned, ocrPruned, turnCtxPruned, traceStepsPruned, modelCapsPruned, auxUsagePruned, pages)
 	}
 	return nil
+}
+
+// pruneStaleByISO removes up to maxOcrFtsPrunePerPass rows from a table whose
+// ISO-8601 UTC timestamp column is older than the configured retention days,
+// in bounded idle slices. Kill switch: disableEnv=1; override: daysEnv (<=0 disables).
+func (r *rotator) pruneStaleByISO(db *sql.DB, at int64, table, col, disableEnv, daysEnv string, defaultDays int) (int, error) {
+	if os.Getenv(disableEnv) == "1" {
+		return 0, nil
+	}
+	days := defaultDays
+	if raw := strings.TrimSpace(os.Getenv(daysEnv)); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			days = parsed
+		}
+	}
+	if days <= 0 {
+		return 0, nil
+	}
+	cutoffISO := time.UnixMilli(at - int64(days)*day).UTC().Format("2006-01-02T15:04:05.000Z")
+	batchSize := r.cfg.ocrFtsPruneBatch
+	if batchSize <= 0 {
+		batchSize = defaultOcrFtsPruneBatch
+	}
+	maxPrune := r.cfg.maxOcrFtsPrunePerPass
+	if maxPrune <= 0 {
+		maxPrune = defaultMaxOcrFtsPrunePerPass
+	}
+	q := fmt.Sprintf(`DELETE FROM %s WHERE rowid IN (
+		SELECT rowid FROM %s
+		 WHERE length(%s) >= 19 AND substr(%s, 5, 1) = '-' AND %s < ?
+		 LIMIT ?)`, table, table, col, col, col)
+	pruned := 0
+	for pruned < maxPrune {
+		if r.isIdle != nil && !r.isIdle() {
+			break
+		}
+		limit := min(batchSize, maxPrune-pruned)
+		res, err := db.Exec(q, cutoffISO, limit)
+		if err != nil {
+			if strings.Contains(err.Error(), "no such table") || strings.Contains(err.Error(), "no such column") {
+				return pruned, nil
+			}
+			return pruned, err
+		}
+		n, _ := res.RowsAffected()
+		pruned += int(n)
+		if int(n) < limit {
+			break
+		}
+	}
+	return pruned, nil
 }
 
 // pruneOrphanOcrFrames removes legacy activity_ocr_frames rows whose backing

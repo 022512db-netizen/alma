@@ -464,6 +464,7 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var windowsPending = false
     @ObservationIgnored private var decoding = false
     @ObservationIgnored private var pendingFrame: String?
+    @ObservationIgnored private var pendingFrameData: Data?
     @ObservationIgnored private var pendingSeq: Int?
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
     @ObservationIgnored private var lastFrameAt: Date?
@@ -1132,7 +1133,8 @@ final class ScreenLiveModel: Identifiable {
     private var socketPath: String {
         // ack=1: each JPEG drawn is acked, so the computer sends only the
         // newest frames (screen-frame-flow.ts), and says it is alive (pulse).
-        var query: [String] = ["ack=1"]
+        // bin=1: raw JPEG frames prefixed with 9-byte binary header (no base64).
+        var query: [String] = ["ack=1", "bin=1"]
         if let id = chosenDisplayId { query.append("display=\(id)") }
         if let id = windowTarget { query.append("window=\(id)") }
         return "/ws/screen?" + query.joined(separator: "&")
@@ -1147,10 +1149,12 @@ final class ScreenLiveModel: Identifiable {
             var attempt = 0
             while !Task.isCancelled {
                 guard let self else { return }
+                var connectedAt: Date?
                 do {
                     let s = try await backend.socket(path: socketPath)
                     socket = s
                     connected = true
+                    connectedAt = Date()
                     phoneFit.sent = nil
                     macChromeAsked = false
                     lastError = nil
@@ -1158,8 +1162,16 @@ final class ScreenLiveModel: Identifiable {
                     freeze.reset(now: Date())
                     watchFreezes()
                     for await m in s.messages {
-                        guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
-                        handle(json)
+                        switch m {
+                        case .text(let text):
+                            if let json = JSONValue.parse(text) { handle(json) }
+                        case .data(let data):
+                            // [0x01][seq u32 BE][width u16 BE][height u16 BE][jpeg]
+                            guard data.count > 9, data[data.startIndex] == 0x01 else { continue }
+                            let p = data.startIndex
+                            let seq = (Int(data[p + 1]) << 24) | (Int(data[p + 2]) << 16) | (Int(data[p + 3]) << 8) | Int(data[p + 4])
+                            enqueue(data: data.subdata(in: (p + 9)..<data.endIndex), seq: seq)
+                        }
                     }
                 } catch {
                     lastError = error.localizedDescription
@@ -1173,6 +1185,11 @@ final class ScreenLiveModel: Identifiable {
                 abandonUnlock()
                 stopRTC(state: "closed")
                 rtcAttempts = 0
+                // Redial immediately after a healthy session (>= 5s) drops.
+                if let connectedAt, Date().timeIntervalSince(connectedAt) >= 5.0 {
+                    attempt = 0
+                    continue
+                }
                 attempt += 1
                 let delay = min(8.0, 1.0 * pow(1.6, Double(attempt - 1)))
                 try? await Task.sleep(for: .seconds(delay))
@@ -2047,7 +2064,7 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func sendQuality(_ fields: [String: JSONValue]) {
-        guard rtc != nil else { return }
+        guard socket != nil else { return }
         var msg = fields
         msg["type"] = "rtc_quality"
         sendOnSocket(.object(msg))
@@ -2172,6 +2189,16 @@ final class ScreenLiveModel: Identifiable {
 
     private func enqueue(_ base64: String, seq: Int? = nil) {
         pendingFrame = base64
+        pendingFrameData = nil
+        pendingSeq = seq
+        guard !decoding else { return }
+        decoding = true
+        Task { await drainFrames() }
+    }
+
+    private func enqueue(data: Data, seq: Int? = nil) {
+        pendingFrameData = data
+        pendingFrame = nil
         pendingSeq = seq
         guard !decoding else { return }
         decoding = true
@@ -2179,11 +2206,15 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func drainFrames() async {
-        while let b64 = pendingFrame {
+        while pendingFrame != nil || pendingFrameData != nil {
+            let rawData = pendingFrameData
+            let b64 = pendingFrame
+            pendingFrameData = nil
             pendingFrame = nil
             let seq = pendingSeq
             let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                guard let data = Data(base64Encoded: b64), let img = UIImage(data: data) else { return nil }
+                guard let data = rawData ?? b64.flatMap({ Data(base64Encoded: $0) }),
+                      let img = UIImage(data: data) else { return nil }
                 return img.preparingForDisplay() ?? img
             }.value
             if let image {

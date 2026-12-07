@@ -159,6 +159,7 @@ export class RelayE2EClient {
         const session = new E2ESession({
             role: 'initiator',
             code: this.code,
+            compressFrames: typeof process === 'undefined' || process.env.ALMA_NO_RELAY_WS_COMPRESS !== '1',
             send: data => {
                 if (typeof data === 'string') ws.send(data);
                 else ws.send(data);

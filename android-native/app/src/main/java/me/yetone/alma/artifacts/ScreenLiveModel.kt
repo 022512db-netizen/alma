@@ -510,7 +510,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     fun noteBackground(background: Boolean) = sendQuality("background" to background)
 
     private fun sendQuality(vararg fields: Pair<String, Any?>) {
-        if (rtc == null) return
+        if (socket == null) return
         sendOnSocket(JsonValue.of("type" to "rtc_quality", *fields))
     }
     /** The Mac encoder's own numbers, every couple of seconds while video streams. */
@@ -774,19 +774,34 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on to ScreenFitPhone.size }.collect { syncPhoneDisplay() } }
             var attempt = 0
             while (isActive) {
+                var connectedAt = 0L
                 try {
                     val s = backend.socket(socketPath())
                     socket = s
                     connected = true
+                    connectedAt = android.os.SystemClock.elapsedRealtime()
                     phoneFit.sent = null
                     lastError = null
                     attempt = 0
-                    freeze.reset(android.os.SystemClock.elapsedRealtime())
+                    freeze.reset(connectedAt)
                     watchFreezes()
                     for (m in s.messages) {
-                        val text = (m as? SocketMessage.Text)?.text ?: continue
-                        val json = JsonValue.parse(text) ?: continue
-                        handle(json)
+                        when (m) {
+                            is SocketMessage.Text -> {
+                                val json = JsonValue.parse(m.text) ?: continue
+                                handle(json)
+                            }
+                            is SocketMessage.Data -> {
+                                // [0x01][seq u32 BE][width u16 BE][height u16 BE][jpeg]
+                                val d = m.data
+                                if (d.size <= 9 || d[0] != 0x01.toByte()) continue
+                                val seq = ((d[1].toInt() and 0xFF) shl 24) or
+                                    ((d[2].toInt() and 0xFF) shl 16) or
+                                    ((d[3].toInt() and 0xFF) shl 8) or
+                                    (d[4].toInt() and 0xFF)
+                                enqueue(d.copyOfRange(9, d.size), seq)
+                            }
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -803,6 +818,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 abandonUnlock()
                 stopRTC("closed")
                 rtcAttempts = 0
+                if (connectedAt > 0L && android.os.SystemClock.elapsedRealtime() - connectedAt >= 5_000L) {
+                    attempt = 0
+                    continue
+                }
                 attempt += 1
                 val wait = minOf(8.0, 1.0 * 1.6.pow((attempt - 1).toDouble()))
                 delay((wait * 1000).toLong())
@@ -814,8 +833,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private fun socketPath(): String {
         // ack=1: each JPEG drawn is acked, so the computer sends only the
         // newest frames (screen-frame-flow.ts), and says it is alive (pulse).
+        // bin=1: raw JPEG frames prefixed with 9-byte binary header (no base64).
         val query = listOfNotNull(
             "ack=1",
+            "bin=1",
             chosenDisplayId?.let { "display=$it" },
             chosenWindowId?.let { "window=$it" },
         )

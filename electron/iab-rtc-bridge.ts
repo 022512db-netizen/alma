@@ -666,6 +666,9 @@ class IabRtcBridgeHost {
         relayOnly?: boolean;
         width?: number;
         height?: number;
+        /** Encoder box ceiling in pixels for screenshot-fed (canvas) sessions. */
+        maxWidth?: number;
+        maxHeight?: number;
         /** Capture a desktop source in the bridge instead of painting frames. */
         source?: RtcDisplaySource;
         /** Send the computer's sound along with a display source. */
@@ -702,6 +705,8 @@ class IabRtcBridgeHost {
             relayOnly: !!opts.relayOnly,
             width: opts.width,
             height: opts.height,
+            ...(opts.maxWidth ? { maxWidth: opts.maxWidth } : {}),
+            ...(opts.maxHeight ? { maxHeight: opts.maxHeight } : {}),
             source: opts.source,
             audio: !!opts.audio,
             maxBitrate: opts.maxBitrate,

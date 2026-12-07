@@ -301,6 +301,7 @@ class RelayBackend(origin: URI, code: String) : Backend {
     override val isEncrypted: Boolean get() = true
 
     @Volatile private var closed = false
+    private val etagCache = RelayETagCache()
 
     private fun enter() {
         if (closed) throw BackendShutDown()
@@ -309,16 +310,47 @@ class RelayBackend(origin: URI, code: String) : Backend {
     override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
         enter()
         val upper = method.uppercase()
-        return deliverAcrossDrops(
+        val hasCallerConditional = headers.keys.any {
+            it.equals("if-none-match", ignoreCase = true) ||
+                it.equals("range", ignoreCase = true) ||
+                it.equals("authorization", ignoreCase = true)
+        }
+        val useETag = upper == "GET" && path != "/__alma_lan__" && !hasCallerConditional
+        val cached = if (useETag) etagCache.get(path) else null
+        val reqHeaders = buildMap {
+            putAll(headers)
+            put(GZIP_HEADER, "1")
+            if (useETag) {
+                put(ETAG_HEADER, "1")
+                if (cached != null) put("If-None-Match", cached.etag)
+            }
+        }
+        val response = deliverAcrossDrops(
             keyed = headers.containsKey(Idempotency.HEADER),
             windowMs = RESEND_WINDOW_MS,
             alive = { !closed },
             safe = upper == "GET" || upper == "HEAD",
             connect = { tunnel.connect() },
         ) {
-            val (head, stream) = tunnel.request(method, path, headers + (GZIP_HEADER to "1"), body)
+            val (head, stream) = tunnel.request(method, path, reqHeaders, body)
             unpacked(HttpResponse(head.status, head.headers, stream.readAll()))
         }
+        if (useETag && response.status == 304 && cached != null) {
+            val merged = cached.headers.toMutableMap()
+            val etKey = response.headers.keys.firstOrNull { it.equals("etag", ignoreCase = true) }
+            val et = etKey?.let { response.headers[it] }
+            if (!et.isNullOrEmpty()) merged["etag"] = et
+            return HttpResponse(200, merged, cached.body)
+        }
+        if (useETag && response.status == 200 && !response.interrupted) {
+            val et = response.headers.entries.firstOrNull { it.key.equals("etag", ignoreCase = true) }?.value
+            val ct = response.headers.entries.firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value?.lowercase().orEmpty()
+            val cc = response.headers.entries.firstOrNull { it.key.equals("cache-control", ignoreCase = true) }?.value?.lowercase().orEmpty()
+            if (!et.isNullOrEmpty() && !ct.contains("text/event-stream") && !cc.contains("no-store")) {
+                etagCache.put(path, et, response.headers, response.body)
+            }
+        }
+        return response
     }
 
     companion object {
@@ -330,6 +362,7 @@ class RelayBackend(origin: URI, code: String) : Backend {
          *  megabyte of JSON that gzip makes a fifth of (Discord: Sloan). An
          *  older Alma ignores it and answers as before. */
         const val GZIP_HEADER = "x-alma-gzip"
+        const val ETAG_HEADER = "x-alma-etag"
 
         /** The answer as the server wrote it: a gzipped body unpacked, its
          *  encoding and length dropped from the headers. */
@@ -363,4 +396,34 @@ private class TunnelBackendSocket(private val s: TunneledSocket) : BackendSocket
     override val messages: ReceiveChannel<SocketMessage> get() = s.messages
     override suspend fun send(text: String) = s.send(text)
     override suspend fun close() = s.close(1000, "")
+}
+
+private class RelayETagCache(
+    private val maxEntries: Int = 64,
+    private val maxBytes: Int = 16 * 1024 * 1024,
+    private val maxEntryBytes: Int = 2 * 1024 * 1024,
+) {
+    class Entry(val etag: String, val headers: Map<String, String>, val body: ByteArray)
+
+    private val lock = Any()
+    private val map = LinkedHashMap<String, Entry>(16, 0.75f, true)
+    private var totalBytes = 0
+
+    fun get(key: String): Entry? = synchronized(lock) { map[key] }
+
+    fun put(key: String, etag: String, headers: Map<String, String>, body: ByteArray) {
+        if (etag.isEmpty() || body.size > maxEntryBytes) return
+        val copy = Entry(etag, HashMap(headers), body)
+        synchronized(lock) {
+            map.remove(key)?.let { totalBytes -= it.body.size }
+            map[key] = copy
+            totalBytes += body.size
+            val it = map.entries.iterator()
+            while ((map.size > maxEntries || totalBytes > maxBytes) && it.hasNext()) {
+                val eldest = it.next()
+                totalBytes -= eldest.value.body.size
+                it.remove()
+            }
+        }
+    }
 }

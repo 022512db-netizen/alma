@@ -94,7 +94,7 @@ final class DirectBackend: Backend, @unchecked Sendable {
     init(base: URL, identity: BackendIdentity? = nil) {
         self.identity = identity
         var comps = URLComponents(url: base, resolvingAgainstBaseURL: false)!
-        comps.path = comps.path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        while comps.path.hasSuffix("/") { comps.path.removeLast() }
         self.base = comps.url ?? base
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 30
@@ -240,10 +240,12 @@ final class RelayBackend: Backend, @unchecked Sendable {
     }
 
     private let shutDown = Flag()
+    private let etagCache = RelayETagCache()
 
     /// How long a request cut off by a dropped link keeps trying for a new
     /// one before it gives up.
     static let resendWindow: Duration = .seconds(30)
+    static let etagHeader = "x-alma-etag"
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         var headers = identity?.headers(headers) ?? headers
@@ -251,6 +253,20 @@ final class RelayBackend: Backend, @unchecked Sendable {
         let tunnel = tunnel
         let shutDown = shutDown
         let upper = method.uppercased()
+        let hasCallerConditional = headers.keys.contains {
+            $0.caseInsensitiveCompare("if-none-match") == .orderedSame ||
+            $0.caseInsensitiveCompare("range") == .orderedSame ||
+            $0.caseInsensitiveCompare("authorization") == .orderedSame
+        }
+        let useETag = upper == "GET" && path != "/__alma_lan__" && !hasCallerConditional
+        let cached: RelayETagCache.Entry?
+        if useETag {
+            headers[Self.etagHeader] = "1"
+            cached = etagCache.get(path)
+            if let cached { headers["If-None-Match"] = cached.etag }
+        } else {
+            cached = nil
+        }
         let response = try await Self.deliver(
             keyed: headers[Idempotency.header] != nil,
             safe: upper == "GET" || upper == "HEAD",
@@ -260,6 +276,24 @@ final class RelayBackend: Backend, @unchecked Sendable {
         ) {
             let (head, stream) = try await tunnel.request(method: method, path: path, headers: headers, body: body)
             return try Self.unpacked(HTTPResponse(status: head.status, headers: head.headers, body: try await Self.readBody(stream)))
+        }
+        if useETag, response.status == 304, let cached {
+            var mergedHeaders = cached.headers
+            if let etKey = response.headers.keys.first(where: { $0.caseInsensitiveCompare("etag") == .orderedSame }),
+               let et = response.headers[etKey], !et.isEmpty {
+                mergedHeaders["etag"] = et
+            }
+            let hit = HTTPResponse(status: 200, headers: mergedHeaders, body: cached.body)
+            identity?.inspect(hit)
+            return hit
+        }
+        if useETag, response.status == 200, !response.interrupted {
+            let et = response.headers.first(where: { $0.key.caseInsensitiveCompare("etag") == .orderedSame })?.value
+            let ct = response.headers.first(where: { $0.key.caseInsensitiveCompare("content-type") == .orderedSame })?.value.lowercased() ?? ""
+            let cc = response.headers.first(where: { $0.key.caseInsensitiveCompare("cache-control") == .orderedSame })?.value.lowercased() ?? ""
+            if let et, !et.isEmpty, !ct.contains("text/event-stream"), !cc.contains("no-store") {
+                etagCache.put(path, etag: et, headers: response.headers, body: response.body)
+            }
         }
         identity?.inspect(response)
         return response
@@ -377,6 +411,49 @@ final class RelayBackend: Backend, @unchecked Sendable {
         private var stored = false
         var value: Bool { lock.lock(); defer { lock.unlock() }; return stored }
         func set() { lock.lock(); stored = true; lock.unlock() }
+    }
+
+    private final class RelayETagCache: @unchecked Sendable {
+        struct Entry {
+            let etag: String
+            let headers: [String: String]
+            let body: Data
+            var seq: UInt64
+        }
+        private let maxEntries = 64
+        private let maxBytes = 16 * 1024 * 1024
+        private let maxEntryBytes = 2 * 1024 * 1024
+        private let lock = NSLock()
+        private var items: [String: Entry] = [:]
+        private var totalBytes = 0
+        private var seq: UInt64 = 0
+
+        func get(_ key: String) -> Entry? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard var entry = items[key] else { return nil }
+            seq &+= 1
+            entry.seq = seq
+            items[key] = entry
+            return entry
+        }
+
+        func put(_ key: String, etag: String, headers: [String: String], body: Data) {
+            guard !etag.isEmpty, body.count <= maxEntryBytes else { return }
+            lock.lock()
+            defer { lock.unlock() }
+            if let old = items.removeValue(forKey: key) {
+                totalBytes -= old.body.count
+            }
+            seq &+= 1
+            items[key] = Entry(etag: etag, headers: headers, body: body, seq: seq)
+            totalBytes += body.count
+            while items.count > maxEntries || totalBytes > maxBytes {
+                guard let victim = items.min(by: { $0.value.seq < $1.value.seq })?.key,
+                      let removed = items.removeValue(forKey: victim) else { break }
+                totalBytes -= removed.body.count
+            }
+        }
     }
 
     /// The whole body, or CancellationError. A stream read by a cancelled

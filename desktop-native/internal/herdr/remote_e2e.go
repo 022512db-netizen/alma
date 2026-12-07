@@ -17,6 +17,7 @@ package herdr
 
 import (
 	"bytes"
+	"compress/flate"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -31,12 +32,71 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 )
+
+const (
+	rmtCompressMinBytes     = 1024
+	rmtCompressMinSavings   = 64
+	rmtMaxDecompressedFrame = 64 << 20
+)
+
+var (
+	rmtJPEGPrefix = []byte(`{"type":"frame",`)
+	rmtFlatePool  = sync.Pool{
+		New: func() any {
+			w, _ := flate.NewWriter(io.Discard, flate.BestSpeed)
+			return w
+		},
+	}
+	rmtFlateBufPool = sync.Pool{
+		New: func() any { return new(bytes.Buffer) },
+	}
+)
+
+func rmtDeflateRaw(src []byte) ([]byte, bool) {
+	if len(src) < rmtCompressMinBytes || bytes.HasPrefix(src, rmtJPEGPrefix) {
+		return nil, false
+	}
+	buf := rmtFlateBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	w := rmtFlatePool.Get().(*flate.Writer)
+	w.Reset(buf)
+	_, err := w.Write(src)
+	cerr := w.Close()
+	rmtFlatePool.Put(w)
+	if err != nil || cerr != nil || buf.Len()+rmtCompressMinSavings >= len(src) {
+		if buf.Cap() <= 4<<20 {
+			rmtFlateBufPool.Put(buf)
+		}
+		return nil, false
+	}
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	if buf.Cap() <= 4<<20 {
+		rmtFlateBufPool.Put(buf)
+	}
+	return out, true
+}
+
+func rmtInflateRaw(src []byte) ([]byte, error) {
+	r := flate.NewReader(bytes.NewReader(src))
+	defer r.Close()
+	out, err := io.ReadAll(io.LimitReader(r, rmtMaxDecompressedFrame+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(out) > rmtMaxDecompressedFrame {
+		return nil, errors.New("E2E compressed frame exceeds size limit")
+	}
+	return out, nil
+}
 
 const rmtProtocol = "alma-relay-e2e/v1"
 
@@ -116,7 +176,11 @@ type rmtFrame = map[string]any
 
 // rmtSession is the established channel: AeadStream each way.
 type rmtSession struct {
-	binary bool
+	binary   bool
+	streamed bool
+	windowed bool
+	strict   bool
+	compress bool
 	// rtt runs from sending our hello to the peer's: one round trip to the host.
 	rtt  time.Duration
 	seal cipher.AEAD
@@ -177,7 +241,7 @@ func (w *rmtReplayWindow) accept(c uint64) {
 }
 
 func (s *rmtSession) sealFrame(f rmtFrame) []byte {
-	pt := rmtEncodeFrame(f, s.binary)
+	pt := rmtEncodeFrameWith(f, s.binary, s.compress)
 	s.mu.Lock()
 	n := s.ctr
 	s.ctr++
@@ -194,6 +258,9 @@ func (s *rmtSession) openFrame(data []byte) (rmtFrame, error) {
 		return nil, errors.New("E2E frame too short")
 	}
 	c := binary.BigEndian.Uint64(data[4:12])
+	if s.strict && c > s.win.next {
+		return nil, fmt.Errorf("E2E frame out of order (expected #%d, got #%d)", s.win.next, c)
+	}
 	if !s.win.fresh(c) {
 		return nil, errRmtReplayed
 	}
@@ -209,22 +276,36 @@ func (s *rmtSession) openFrame(data []byte) (rmtFrame, error) {
 // | payload) for bytes and wmsg text when the peer offered it, else JSON
 // with `b` in base64url.
 func rmtEncodeFrame(f rmtFrame, bin bool) []byte {
+	return rmtEncodeFrameWith(f, bin, false)
+}
+
+func rmtEncodeFrameWith(f rmtFrame, bin, compress bool) []byte {
 	b, hasB := f["b"].([]byte)
 	if bin {
 		field, payload := "", []byte(nil)
+		compressed := false
 		if hasB {
 			field, payload = "b", b
 		} else if s, ok := f["s"].(string); ok && f["t"] == "wmsg" {
 			field, payload = "s", []byte(s)
+			if compress {
+				if packed, ok := rmtDeflateRaw(payload); ok {
+					payload = packed
+					compressed = true
+				}
+			}
 		}
 		if field != "" {
-			head := make(rmtFrame, len(f)+1)
+			head := make(rmtFrame, len(f)+2)
 			for k, v := range f {
 				if k != field {
 					head[k] = v
 				}
 			}
 			head["$"] = field
+			if compressed {
+				head["z"] = 1
+			}
 			hj, _ := json.Marshal(head)
 			out := make([]byte, 5+len(hj)+len(payload))
 			binary.BigEndian.PutUint32(out[1:5], uint32(len(hj)))
@@ -261,7 +342,16 @@ func rmtDecodeFrame(pt []byte) (rmtFrame, error) {
 		}
 		field := f["$"]
 		delete(f, "$")
+		compressed := rmtNum(f["z"]) == 1
+		delete(f, "z")
 		payload := pt[5+n:]
+		if compressed {
+			inflated, err := rmtInflateRaw(payload)
+			if err != nil {
+				return nil, err
+			}
+			payload = inflated
+		}
 		if field == "s" {
 			f["s"] = string(payload)
 		} else {
@@ -296,6 +386,10 @@ type rmtHello struct {
 	CR      string `json:"cr,omitempty"`
 	CI      string `json:"ci,omitempty"`
 	Bin     int    `json:"bin,omitempty"`
+	SB      int    `json:"sb,omitempty"`
+	RW      int    `json:"rw,omitempty"`
+	SO      int    `json:"so,omitempty"`
+	GZ      int    `json:"gz,omitempty"`
 	Message string `json:"message,omitempty"`
 	Proof   string `json:"proof,omitempty"`
 }
@@ -334,7 +428,11 @@ func rmtInitiate(ctx context.Context, c rmtConn, code string) (*rmtSession, erro
 	epk := priv.PublicKey().Bytes()
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
-	if err := rmtWriteJSON(ctx, c, rmtHello{T: "hi", EPK: rmtB64(epk), N: rmtB64(nonce), Bin: 1}); err != nil {
+	offerGZ := 1
+	if os.Getenv("ALMA_NO_RELAY_WS_COMPRESS") == "1" {
+		offerGZ = 0
+	}
+	if err := rmtWriteJSON(ctx, c, rmtHello{T: "hi", EPK: rmtB64(epk), N: rmtB64(nonce), Bin: 1, SB: 1, RW: 1, SO: 1, GZ: offerGZ}); err != nil {
 		return nil, err
 	}
 	helloSent := time.Now()
@@ -364,7 +462,16 @@ func rmtInitiate(ctx context.Context, c rmtConn, code string) (*rmtSession, erro
 				return nil, err
 			}
 			// The initiator sends with c2s and receives with s2c.
-			return &rmtSession{binary: h.Bin == 1, rtt: rtt, seal: rmtGCM(k.c2s), open: rmtGCM(k.s2c)}, nil
+			return &rmtSession{
+				binary:   h.Bin == 1,
+				streamed: h.SB == 1,
+				windowed: h.RW == 1,
+				strict:   h.SO == 1,
+				compress: h.Bin == 1 && offerGZ == 1 && h.GZ == 1,
+				rtt:      rtt,
+				seal:     rmtGCM(k.c2s),
+				open:     rmtGCM(k.s2c),
+			}, nil
 		case "err":
 			if h.Message == RemotePairingReplaced && h.Proof != "" {
 				if p, err := rmtUnB64(h.Proof); err == nil && hmac.Equal(p, rmtReplacedProof(code, nonce)) {
@@ -383,6 +490,10 @@ func rmtInitiate(ctx context.Context, c rmtConn, code string) (*rmtSession, erro
 // rmtRespond is the responder's handshake (the host's side). The app
 // never answers; the tests' fake host does.
 func rmtRespond(ctx context.Context, c rmtConn, code string, retired bool) (*rmtSession, error) {
+	return rmtRespondOpts(ctx, c, code, retired, false)
+}
+
+func rmtRespondOpts(ctx context.Context, c rmtConn, code string, retired, allowStreamed bool) (*rmtSession, error) {
 	hi, err := rmtReadHello(ctx, c)
 	if err != nil {
 		return nil, err
@@ -413,11 +524,23 @@ func rmtRespond(ctx context.Context, c rmtConn, code string, retired bool) (*rmt
 	if err != nil {
 		return nil, err
 	}
-	bin := 0
+	bin, sb, rw, so, gz := 0, 0, 0, 0, 0
 	if hi.Bin == 1 {
 		bin = 1
 	}
-	if err := rmtWriteJSON(ctx, c, rmtHello{T: "hi", EPK: rmtB64(epk), N: rmtB64(nR), CR: rmtB64(k.cr), Bin: bin}); err != nil {
+	if allowStreamed && hi.SB == 1 {
+		sb = 1
+	}
+	if hi.RW == 1 {
+		rw = 1
+	}
+	if hi.SO == 1 {
+		so = 1
+	}
+	if bin == 1 && hi.GZ == 1 && os.Getenv("ALMA_NO_RELAY_WS_COMPRESS") != "1" {
+		gz = 1
+	}
+	if err := rmtWriteJSON(ctx, c, rmtHello{T: "hi", EPK: rmtB64(epk), N: rmtB64(nR), CR: rmtB64(k.cr), Bin: bin, SB: sb, RW: rw, SO: so, GZ: gz}); err != nil {
 		return nil, err
 	}
 	ok, err := rmtReadHello(ctx, c)
@@ -428,5 +551,13 @@ func rmtRespond(ctx context.Context, c rmtConn, code string, retired bool) (*rmt
 	if ok.T != "ok" || !bytes.Equal(ci, k.ci) {
 		return nil, errors.New(rmtAuthFailed)
 	}
-	return &rmtSession{binary: bin == 1, seal: rmtGCM(k.s2c), open: rmtGCM(k.c2s)}, nil
+	return &rmtSession{
+		binary:   bin == 1,
+		streamed: sb == 1,
+		windowed: rw == 1,
+		strict:   so == 1,
+		compress: gz == 1,
+		seal:     rmtGCM(k.s2c),
+		open:     rmtGCM(k.c2s),
+	}, nil
 }

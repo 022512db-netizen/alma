@@ -148,6 +148,9 @@ export interface EventMaintenance {
     ocrFramesPruned: number;
     ocrFtsPruned: number;
     turnContextsPruned: number;
+    traceStepsPruned: number;
+    modelCapsPruned: number;
+    auxUsagePruned: number;
     pagesReclaimed: number;
     /** The database was switched from auto_vacuum = NONE this pass. */
     migratedAutoVacuum: boolean;
@@ -296,6 +299,9 @@ export class ActivityRotator {
             ocrFramesPruned: 0,
             ocrFtsPruned: 0,
             turnContextsPruned: 0,
+            traceStepsPruned: 0,
+            modelCapsPruned: 0,
+            auxUsagePruned: 0,
             pagesReclaimed: 0,
             migratedAutoVacuum: false,
         };
@@ -348,6 +354,37 @@ export class ActivityRotator {
                 }
             }
         }
+        if (typeof this.store.pruneStaleByIso === 'function') {
+            const pruneTable = async (
+                table: 'agent_op_trace_steps' | 'model_capabilities_cache' | 'aux_usage_records',
+                col: 'created_at' | 'updated_at',
+                disableEnv: string,
+                daysEnv: string,
+                defaultDays: number
+            ): Promise<number> => {
+                if (process.env[disableEnv] === '1') return 0;
+                let days = defaultDays;
+                const raw = process.env[daysEnv]?.trim();
+                if (raw) {
+                    const parsed = Number.parseInt(raw, 10);
+                    if (Number.isFinite(parsed)) days = parsed;
+                }
+                if (days <= 0) return 0;
+                const cutoffIso = new Date(at - days * 24 * 60 * 60 * 1000).toISOString();
+                let removed = 0;
+                while (removed < ocrMax && this.isIdle()) {
+                    const limit = Math.min(ocrBatch, ocrMax - removed);
+                    const n = this.store.pruneStaleByIso(table, col, cutoffIso, limit);
+                    removed += n;
+                    if (n < limit) break;
+                    await breathe();
+                }
+                return removed;
+            };
+            out.traceStepsPruned = await pruneTable('agent_op_trace_steps', 'created_at', 'ALMA_NO_TRACE_STEPS_PRUNE', 'ALMA_TRACE_STEPS_RETENTION_DAYS', 30);
+            out.modelCapsPruned = await pruneTable('model_capabilities_cache', 'updated_at', 'ALMA_NO_MODEL_CAPS_PRUNE', 'ALMA_MODEL_CAPS_RETENTION_DAYS', 30);
+            out.auxUsagePruned = await pruneTable('aux_usage_records', 'created_at', 'ALMA_NO_AUX_USAGE_PRUNE', 'ALMA_AUX_USAGE_RETENTION_DAYS', 90);
+        }
 
         let stats = this.store.pageStats();
         if (stats.autoVacuum === 0 && !this.autoVacuumTried && this.isIdle()) {
@@ -379,9 +416,18 @@ export class ActivityRotator {
                 stats = next;
             }
         }
-        if (out.eventsPruned || out.ocrFramesPruned || out.ocrFtsPruned || out.turnContextsPruned || out.pagesReclaimed) {
+        if (
+            out.eventsPruned ||
+            out.ocrFramesPruned ||
+            out.ocrFtsPruned ||
+            out.turnContextsPruned ||
+            out.traceStepsPruned ||
+            out.modelCapsPruned ||
+            out.auxUsagePruned ||
+            out.pagesReclaimed
+        ) {
             console.log(
-                `[ActivityRotator] eventsPruned=${out.eventsPruned} ocrFramesPruned=${out.ocrFramesPruned} ocrFtsPruned=${out.ocrFtsPruned} turnContextsPruned=${out.turnContextsPruned} pagesReclaimed=${out.pagesReclaimed}`
+                `[ActivityRotator] eventsPruned=${out.eventsPruned} ocrFramesPruned=${out.ocrFramesPruned} ocrFtsPruned=${out.ocrFtsPruned} turnContextsPruned=${out.turnContextsPruned} traceStepsPruned=${out.traceStepsPruned} modelCapsPruned=${out.modelCapsPruned} auxUsagePruned=${out.auxUsagePruned} pagesReclaimed=${out.pagesReclaimed}`
             );
         }
         return out;

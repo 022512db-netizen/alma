@@ -5,6 +5,8 @@ package herdr
 // LAN-direct, multiplexing every HTTP request and WebSocket over it.
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -12,6 +14,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +22,16 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+)
+
+const (
+	rmtResponseAckStep     = 64 << 10
+	rmtStreamBodyThreshold = 256 << 10
+	rmtStreamBodyChunk     = 64 << 10
+	rmtStreamBodyWindow    = 1 << 20
+	rmtETagCacheMaxEntries = 64
+	rmtETagCacheMaxBytes   = 16 << 20
+	rmtETagEntryMaxBytes   = 2 << 20
 )
 
 // RemoteHostSilentError: the relay opened the socket but the host never
@@ -76,6 +89,8 @@ type RemoteClient struct {
 	user    bool
 	calls   map[string]*rmtCall
 	socks   map[string]*RemoteSocket
+	unacked int
+	etag    *rmtETagCache
 
 	wsem chan struct{}
 
@@ -90,7 +105,14 @@ func NewRemoteClient(opt RemoteClientOptions) *RemoteClient {
 	if opt.ConnectTimeout <= 0 {
 		opt.ConnectTimeout = 20 * time.Second
 	}
-	return &RemoteClient{opt: opt, state: RemoteClosed, calls: map[string]*rmtCall{}, socks: map[string]*RemoteSocket{}, wsem: make(chan struct{}, 1)}
+	return &RemoteClient{
+		opt:   opt,
+		state: RemoteClosed,
+		calls: map[string]*rmtCall{},
+		socks: map[string]*RemoteSocket{},
+		etag:  newRmtETagCache(),
+		wsem:  make(chan struct{}, 1),
+	}
 }
 
 // URL is the socket the client dials.
@@ -220,6 +242,7 @@ func (c *RemoteClient) dial(epoch int) {
 		return
 	}
 	c.conn, c.sess, c.state, c.lastErr = conn, sess, RemoteReady, ""
+	c.unacked = 0
 	c.rtt = sess.rtt
 	close(c.ready)
 	c.mu.Unlock()
@@ -330,6 +353,7 @@ func (c *RemoteClient) Close() {
 	c.state = RemoteClosed
 	conn := c.conn
 	c.conn, c.sess = nil, nil
+	c.unacked = 0
 	if c.ready != nil {
 		select {
 		case <-c.ready:
@@ -401,17 +425,240 @@ type rmtCall struct {
 	body     *rmtBody
 	mu       sync.Mutex
 	headSent bool
+	credit   int
+	creditCh chan struct{}
+	upDone   chan struct{}
+	upClosed bool
+}
+
+func (k *rmtCall) initUpload(window int) {
+	k.mu.Lock()
+	k.credit = window
+	k.creditCh = make(chan struct{}, 1)
+	k.upDone = make(chan struct{})
+	k.mu.Unlock()
+}
+
+func (k *rmtCall) onHack(n int) {
+	if n <= 0 {
+		return
+	}
+	k.mu.Lock()
+	k.credit += n
+	ch := k.creditCh
+	k.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (k *rmtCall) stopUpload() {
+	k.mu.Lock()
+	if k.upDone != nil && !k.upClosed {
+		k.upClosed = true
+		close(k.upDone)
+	}
+	k.mu.Unlock()
 }
 
 func (k *rmtCall) fail(err error) {
 	k.mu.Lock()
 	sent := k.headSent
 	k.headSent = true
+	if k.upDone != nil && !k.upClosed {
+		k.upClosed = true
+		close(k.upDone)
+	}
 	k.mu.Unlock()
 	if !sent {
 		k.head <- rmtHead{err: err}
 	}
 	k.body.end(err)
+}
+
+type rmtGzipReader struct {
+	src io.ReadCloser
+	gz  *gzip.Reader
+	err error
+}
+
+func (g *rmtGzipReader) Read(p []byte) (int, error) {
+	if g.err != nil {
+		return 0, g.err
+	}
+	if g.gz == nil {
+		r, err := gzip.NewReader(g.src)
+		if err != nil {
+			g.err = err
+			return 0, err
+		}
+		g.gz = r
+	}
+	return g.gz.Read(p)
+}
+
+func (g *rmtGzipReader) Close() error {
+	var err error
+	if g.gz != nil {
+		err = g.gz.Close()
+	}
+	if serr := g.src.Close(); err == nil {
+		err = serr
+	}
+	return err
+}
+
+type rmtETagEntry struct {
+	key    string
+	etag   string
+	header map[string]string
+	body   []byte
+	seq    uint64
+}
+
+type rmtETagCache struct {
+	mu    sync.Mutex
+	items map[string]*rmtETagEntry
+	bytes int
+	seq   uint64
+}
+
+func newRmtETagCache() *rmtETagCache {
+	return &rmtETagCache{items: map[string]*rmtETagEntry{}}
+}
+
+func (ec *rmtETagCache) get(key string) *rmtETagEntry {
+	ec.mu.Lock()
+	defer ec.mu.Unlock()
+	e := ec.items[key]
+	if e != nil {
+		ec.seq++
+		e.seq = ec.seq
+	}
+	return e
+}
+
+func (ec *rmtETagCache) put(key, etag string, header map[string]string, body []byte) {
+	if etag == "" || len(body) > rmtETagEntryMaxBytes {
+		return
+	}
+	hdr := make(map[string]string, len(header))
+	for k, v := range header {
+		hdr[k] = v
+	}
+	cp := make([]byte, len(body))
+	copy(cp, body)
+	ec.mu.Lock()
+	defer ec.mu.Unlock()
+	if old := ec.items[key]; old != nil {
+		ec.bytes -= len(old.body)
+		delete(ec.items, key)
+	}
+	ec.seq++
+	ec.items[key] = &rmtETagEntry{key: key, etag: etag, header: hdr, body: cp, seq: ec.seq}
+	ec.bytes += len(cp)
+	for len(ec.items) > rmtETagCacheMaxEntries || ec.bytes > rmtETagCacheMaxBytes {
+		var victim *rmtETagEntry
+		for _, it := range ec.items {
+			if victim == nil || it.seq < victim.seq {
+				victim = it
+			}
+		}
+		if victim == nil {
+			break
+		}
+		ec.bytes -= len(victim.body)
+		delete(ec.items, victim.key)
+	}
+}
+
+type rmtETagTee struct {
+	src      io.ReadCloser
+	buf      bytes.Buffer
+	overflow bool
+	done     bool
+	onEOF    func([]byte)
+}
+
+func (t *rmtETagTee) Read(p []byte) (int, error) {
+	n, err := t.src.Read(p)
+	if n > 0 && !t.overflow {
+		if t.buf.Len()+n > rmtETagEntryMaxBytes {
+			t.overflow = true
+			t.buf.Reset()
+		} else {
+			t.buf.Write(p[:n])
+		}
+	}
+	if err == io.EOF && !t.done {
+		t.done = true
+		if !t.overflow && t.onEOF != nil {
+			t.onEOF(t.buf.Bytes())
+		}
+	}
+	return n, err
+}
+
+func (t *rmtETagTee) Close() error { return t.src.Close() }
+
+func (c *RemoteClient) ackBytes(n int, flush bool) {
+	c.mu.Lock()
+	windowed := c.sess != nil && c.sess.windowed
+	if !windowed {
+		c.mu.Unlock()
+		return
+	}
+	c.unacked += n
+	send := 0
+	if c.unacked > 0 && (flush || c.unacked >= rmtResponseAckStep) {
+		send = c.unacked
+		c.unacked = 0
+	}
+	c.mu.Unlock()
+	if send > 0 {
+		c.sendLater(rmtFrame{"t": "hrack", "n": send})
+	}
+}
+
+func (c *RemoteClient) streamRequestBody(ctx context.Context, id string, call *rmtCall, body []byte) {
+	offset := 0
+	for offset < len(body) {
+		call.mu.Lock()
+		avail := call.credit
+		ch := call.creditCh
+		done := call.upDone
+		call.mu.Unlock()
+		if avail <= 0 {
+			select {
+			case <-ch:
+				continue
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+		n := min(rmtStreamBodyChunk, min(avail, len(body)-offset))
+		call.mu.Lock()
+		call.credit -= n
+		call.mu.Unlock()
+		chunk := body[offset : offset+n]
+		if err := c.send(ctx, rmtFrame{"t": "hbody", "id": id, "b": chunk}); err != nil {
+			return
+		}
+		offset += n
+	}
+	select {
+	case <-call.upDone:
+		return
+	case <-ctx.Done():
+		return
+	default:
+		_ = c.send(ctx, rmtFrame{"t": "hreqend", "id": id})
+	}
 }
 
 // rmtBody is a response body fed by the read loop without blocking it.
@@ -527,20 +774,44 @@ func (c *RemoteClient) Fetch(ctx context.Context, method, path string, header ma
 	call.body.onClose = func() { cancel(errors.New("body closed")) }
 	c.mu.Lock()
 	c.calls[id] = call
+	streamed := c.sess != nil && c.sess.streamed
 	c.mu.Unlock()
 	h := map[string]string{}
 	for k, v := range header {
 		h[strings.ToLower(k)] = v
 	}
+	if h["accept-encoding"] == "" && h["x-alma-gzip"] == "" {
+		h["x-alma-gzip"] = "1"
+	}
+	useETag := c.etag != nil && method == "GET" && path != "/__alma_lan__" &&
+		h["if-none-match"] == "" && h["range"] == "" && h["authorization"] == "" &&
+		os.Getenv("ALMA_NO_RELAY_ETAG") != "1"
+	var cached *rmtETagEntry
+	if useETag {
+		h["x-alma-etag"] = "1"
+		if cached = c.etag.get(path); cached != nil {
+			h["if-none-match"] = cached.etag
+		}
+	}
 	f := rmtFrame{"t": "hreq", "id": id, "method": method, "path": path, "headers": h}
+	streamBody := false
 	if body != nil && method != "GET" && method != "HEAD" {
-		f["b"] = body
+		if streamed && len(body) > rmtStreamBodyThreshold {
+			f["stream"] = true
+			streamBody = true
+			call.initUpload(rmtStreamBodyWindow)
+		} else {
+			f["b"] = body
+		}
 	}
 	if err := c.send(ctx, f); err != nil {
 		if forget() {
 			call.fail(err)
 		}
 		return nil, err
+	}
+	if streamBody {
+		go c.streamRequestBody(ctx, id, call, body)
 	}
 	stop := context.AfterFunc(ctx, func() { cancel(ctx.Err()) })
 	var hd rmtHead
@@ -554,9 +825,43 @@ func (c *RemoteClient) Fetch(ctx context.Context, method, path string, header ma
 		stop()
 		return nil, hd.err
 	}
+	if useETag && hd.status == 304 && cached != nil {
+		stop()
+		hdr := make(map[string]string, len(cached.header))
+		for k, v := range cached.header {
+			hdr[k] = v
+		}
+		if et := hd.header["etag"]; et != "" {
+			hdr["etag"] = et
+		}
+		return &RemoteResponse{Status: 200, Header: hdr, Body: io.NopCloser(bytes.NewReader(cached.body))}, nil
+	}
 	res := &RemoteResponse{Status: hd.status, Header: hd.header, Body: call.body}
 	if hd.status == 204 || hd.status == 304 {
 		res.Body = io.NopCloser(strings.NewReader(""))
+		return res, nil
+	}
+	if method != "HEAD" && strings.Contains(strings.ToLower(res.Header["content-encoding"]), "gzip") {
+		delete(res.Header, "content-encoding")
+		delete(res.Header, "content-length")
+		res.Body = &rmtGzipReader{src: res.Body}
+	}
+	if useETag && hd.status == 200 {
+		et := res.Header["etag"]
+		ct := strings.ToLower(res.Header["content-type"])
+		cc := strings.ToLower(res.Header["cache-control"])
+		if et != "" && !strings.Contains(ct, "text/event-stream") && !strings.Contains(cc, "no-store") {
+			hdrSnap := make(map[string]string, len(res.Header))
+			for k, v := range res.Header {
+				hdrSnap[k] = v
+			}
+			res.Body = &rmtETagTee{
+				src: res.Body,
+				onEOF: func(data []byte) {
+					c.etag.put(path, et, hdrSnap, data)
+				},
+			}
+		}
 	}
 	return res, nil
 }
@@ -730,6 +1035,12 @@ func (c *RemoteClient) onFrame(f rmtFrame) {
 	sock := c.socks[id]
 	c.mu.Unlock()
 	switch f["t"] {
+	case "sync":
+		c.sendLater(rmtFrame{"t": "synced"})
+	case "hack":
+		if call != nil {
+			call.onHack(rmtNum(f["n"]))
+		}
 	case "hres":
 		if call == nil {
 			return
@@ -752,18 +1063,24 @@ func (c *RemoteClient) onFrame(f rmtFrame) {
 			call.head <- rmtHead{status: status, header: h}
 		}
 	case "hchunk":
-		if b, ok := f["b"].([]byte); ok && call != nil {
-			call.body.push(b)
+		if b, ok := f["b"].([]byte); ok {
+			c.ackBytes(len(b), false)
+			if call != nil {
+				call.body.push(b)
+			}
 		}
 	case "hend":
+		c.ackBytes(0, true)
 		if call == nil {
 			return
 		}
 		c.mu.Lock()
 		delete(c.calls, id)
 		c.mu.Unlock()
+		call.stopUpload()
 		call.body.end(nil)
 	case "herr":
+		c.ackBytes(0, true)
 		if call == nil {
 			return
 		}

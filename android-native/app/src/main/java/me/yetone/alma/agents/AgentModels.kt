@@ -669,11 +669,12 @@ internal fun queryEncode(s: String): String =
  *  and goes as one, and each stop and send after that adds another. */
 object ClaudeInput {
     private class Cell(val char: Char, val dim: Boolean, val inverse: Boolean)
+    private val lineSplit = Regex("\r\n|[\n\r\u000B\u000C\u0085\u2028\u2029]")
 
     /** The typed text, its rows as drawn (a long line wraps), or null when
      *  the box is empty or shows only dim text (a suggestion, a placeholder). */
     fun typedRows(ansi: String): List<String>? {
-        val rows = ansi.split(Regex("\r\n|[\n\r\u000B\u000C\u0085\u2028\u2029]")).map { cells(it) }
+        val rows = ansi.split(lineSplit).map { cells(it) }
         val top = rows.indexOfLast { it.firstOrNull()?.char == '❯' }
         if (top < 0) return null
         // The box closes with a rule under it; no rule, no box.
@@ -761,9 +762,10 @@ object ClaudeInput {
 object ClaudeSuggestion {
     // Herdr Core's repaint writes dim as "ESC[0;2m".
     private val dim = Regex("(?:\u001b\\[0m)?\u001b\\[(?:0;)?2m([^\u001b]+)\u001b\\[0m\\s*")
+    private val lineSplit = Regex("\r\n|\n|\r")
 
     fun parse(ansi: String): String? {
-        val lines = ansi.split(Regex("\r\n|\n|\r")).filter { it.isNotEmpty() }
+        val lines = ansi.split(lineSplit).filter { it.isNotEmpty() }
         for (line in lines.asReversed()) {
             if (!(line.startsWith("❯ ") || line.startsWith("❯ "))) continue
             val rest = line.substring(2)

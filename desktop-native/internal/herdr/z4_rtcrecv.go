@@ -24,7 +24,7 @@ func Z4RTCReceiveWith(offer string, iceServers any, hevc bool, send func(msg any
 		return nil, errors.New("no H.264 decoder")
 	}
 	r := &Z4RTCRecv{frames: newRTCFrames()}
-	p, err := rtcAnswer(offer, rtcIceServers(iceServers), r.frames, send, func() {}, func() {}, func() {}, hevc)
+	p, err := rtcAnswer(offer, rtcIceServers(iceServers), r.frames, send, func() {}, func() {}, func() {}, hevc, false)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (r *Z4RTCRecv) Latest() *image.RGBA {
 }
 
 // Input sends text on the 'input' data channel; false while it is not open.
-func (r *Z4RTCRecv) Input(text string) bool { return r.p.input([]byte(text)) }
+func (r *Z4RTCRecv) Input(text string) bool { return r.p.input([]byte(text), false) }
 
 // Close hangs up.
 func (r *Z4RTCRecv) Close() { r.p.close() }

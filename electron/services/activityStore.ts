@@ -744,6 +744,19 @@ export class ActivityStore {
     }
 
     totalStorageBytes(): number {
+        if (process.env.ALMA_NO_SNAPSHOT_SIZE_COUNTER !== '1') {
+            try {
+                const cached = this.db
+                    .prepare("SELECT value FROM fts_metadata WHERE key = 'activity_snapshots_total_bytes'")
+                    .get() as { value?: string } | undefined;
+                if (cached?.value !== undefined) {
+                    const n = Number(cached.value);
+                    if (Number.isFinite(n) && n >= 0) return n;
+                }
+            } catch {
+                // Fall back to full sum when fts_metadata is absent (e.g. minimal test DB).
+            }
+        }
         const row = this.db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM activity_snapshots').get() as { total: number };
         return row.total ?? 0;
     }
@@ -1067,6 +1080,32 @@ export class ActivityStore {
                          LEFT JOIN chat_threads t ON t.id = tc.thread_id
                          WHERE t.id IS NULL
                             OR (length(t.updated_at) >= 19 AND substr(t.updated_at, 5, 1) = '-' AND t.updated_at < ?)
+                         LIMIT ?)`
+                )
+                .run(cutoffIso, limit);
+            return Number(res.changes) || 0;
+        } catch {
+            return 0;
+        }
+    }
+
+    /**
+     * Removes up to `limit` rows from a whitelisted table whose ISO-8601 UTC
+     * timestamp column is older than `cutoffIso`.
+     */
+    pruneStaleByIso(
+        table: 'agent_op_trace_steps' | 'model_capabilities_cache' | 'aux_usage_records',
+        col: 'created_at' | 'updated_at',
+        cutoffIso: string,
+        limit: number
+    ): number {
+        if (limit <= 0 || !cutoffIso) return 0;
+        try {
+            const res = this.db
+                .prepare(
+                    `DELETE FROM ${table} WHERE rowid IN (
+                        SELECT rowid FROM ${table}
+                         WHERE length(${col}) >= 19 AND substr(${col}, 5, 1) = '-' AND ${col} < ?
                          LIMIT ?)`
                 )
                 .run(cutoffIso, limit);

@@ -8,6 +8,7 @@ package herdr
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"image"
 	"math"
@@ -19,18 +20,32 @@ import (
 	"github.com/coder/websocket"
 )
 
+const (
+	// screenBinFrameMarker matches electron/screen-live.ts SCREEN_BIN_FRAME_MARKER:
+	// [0x01][seq u32 BE][width u16 BE][height u16 BE][raw JPEG bytes].
+	screenBinFrameMarker = 0x01
+	// liveHealthySession: a socket up this long before dropping redials at once (0 ms).
+	liveHealthySession = 5 * time.Second
+	// screenVideoFreezeAfter: restart WebRTC when host's reported frames keep rising
+	// with zero decoded video frames here for this long.
+	screenVideoFreezeAfter = 6 * time.Second
+)
+
 // liveSocket is a socket that reconnects after min(8, 1.6^n) s until
-// closed, and redials at once when kicked (the tunnel came back).
+// closed, and redials at once when kicked (the tunnel came back) or after a
+// previously healthy session drops.
 type liveSocket struct {
-	b       *Backend
-	path    string
-	receive func(msg map[string]any)
+	b         *Backend
+	path      string
+	receive   func(msg map[string]any)
+	receiveBi func(data []byte)
 	// dropped is told the socket closed; it returns false to stay down.
 	dropped func() bool
 
 	mu         sync.Mutex
 	ws         *websocket.Conn
 	reconnects int
+	openedAt   time.Time
 	retry      *time.Timer
 	kickedAt   time.Time
 	closed     bool
@@ -76,16 +91,23 @@ func (s *liveSocket) connect() {
 	}
 	if err != nil {
 		s.mu.Unlock()
-		s.onClose()
+		s.onClose(false)
 		return
 	}
 	s.ws = ws
 	s.reconnects = 0
+	s.openedAt = time.Now()
 	s.mu.Unlock()
 	for {
 		typ, data, err := ws.Read(s.ctx)
 		if err != nil {
 			break
+		}
+		if typ == websocket.MessageBinary {
+			if s.receiveBi != nil {
+				s.receiveBi(data)
+			}
+			continue
 		}
 		if typ != websocket.MessageText {
 			continue
@@ -100,12 +122,14 @@ func (s *liveSocket) connect() {
 	if s.ws == ws {
 		s.ws = nil
 	}
+	healthy := !s.openedAt.IsZero() && time.Since(s.openedAt) >= liveHealthySession
+	s.openedAt = time.Time{}
 	s.mu.Unlock()
 	ws.CloseNow()
-	s.onClose()
+	s.onClose(healthy)
 }
 
-func (s *liveSocket) onClose() {
+func (s *liveSocket) onClose(healthy bool) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -121,7 +145,7 @@ func (s *liveSocket) onClose() {
 		return
 	}
 	var delay time.Duration
-	if time.Since(s.kickedAt) >= redialWindow {
+	if !healthy && time.Since(s.kickedAt) >= redialWindow {
 		delay = time.Duration(math.Min(8, math.Pow(1.6, float64(s.reconnects))) * float64(time.Second))
 		s.reconnects++
 	}
@@ -343,6 +367,10 @@ type ScreenLive struct {
 	rtc         *rtcLink
 	// moused: this connection was told the pointer is drawn here.
 	moused bool
+	// Video freeze tracking via server {type:"pulse"} messages.
+	lastHostFrames  int
+	lastDecodedAt   time.Time
+	videoStallSince time.Time
 }
 
 // NewScreenLive connects to b's /ws/screen.
@@ -361,18 +389,16 @@ func NewScreenLiveWindow(b *Backend, window int, onChange func(), onClipboard fu
 // the main one), its video held to quality (nil: the host's default).
 func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, onChange func(), onClipboard func(string)) *ScreenLive {
 	l := &ScreenLive{st: ScreenLiveState{Phase: ScreenConnecting}, onChange: onChange, onClipboard: onClipboard}
-	var q []string
+	q := []string{"ack=1", "bin=1"}
 	if window > 0 {
 		q = append(q, "window="+strconv.Itoa(window))
 	}
 	if display > 0 {
 		q = append(q, "display="+strconv.Itoa(display))
 	}
-	path := "/ws/screen"
-	if len(q) > 0 {
-		path += "?" + strings.Join(q, "&")
-	}
+	path := "/ws/screen?" + strings.Join(q, "&")
 	l.sock = newIdleSocket(b, path, l.receive, l.dropped)
+	l.sock.receiveBi = l.receiveBinary
 	l.rtc = newRTCLink(l.sock, false, func() bool { return l.State().Phase == ScreenLivePhase }, l.videoChanged, l.frameShown)
 	l.rtc.hevc = true
 	if quality != nil {
@@ -424,6 +450,8 @@ func (l *ScreenLive) dropped() bool {
 	l.rtc.dropped()
 	l.mu.Lock()
 	l.moused = false
+	l.lastHostFrames = 0
+	l.videoStallSince = time.Time{}
 	l.mu.Unlock()
 	l.set(func(st *ScreenLiveState) {
 		st.LocalPointer = false
@@ -494,11 +522,17 @@ func (l *ScreenLive) receive(msg map[string]any) {
 	case "cursor", "scroll_info", "focus":
 		// The mouse mode's cursor shape and scrollbar: the phone's.
 	case "frame":
+		seq := int(num(msg["seq"]))
 		if s, ok := msg["data"].(string); ok && !l.rtc.Video() {
 			if img, err := base64.StdEncoding.DecodeString(s); err == nil {
 				l.set(func(st *ScreenLiveState) { st.Still, st.StillSeq = img, st.StillSeq+1 })
 			}
 		}
+		if seq > 0 && l.sock != nil {
+			l.sock.send(map[string]any{"type": "frame_ack", "frame": seq})
+		}
+	case "pulse":
+		l.onPulse(msg)
 	case "error":
 		if s, ok := msg["message"].(string); ok {
 			l.set(func(st *ScreenLiveState) { st.Error = s })
@@ -562,8 +596,61 @@ func (l *ScreenLive) Close() {
 	l.sock.close()
 }
 
+// receiveBinary decodes raw JPEG frames (`?bin=1`):
+// [0x01][seq u32 BE][width u16 BE][height u16 BE][raw JPEG bytes].
+func (l *ScreenLive) receiveBinary(data []byte) {
+	if len(data) <= 9 || data[0] != screenBinFrameMarker {
+		return
+	}
+	seq := int(binary.BigEndian.Uint32(data[1:5]))
+	if !l.rtc.Video() {
+		img := append([]byte(nil), data[9:]...)
+		l.set(func(st *ScreenLiveState) { st.Still, st.StillSeq = img, st.StillSeq+1 })
+	}
+	if seq > 0 && l.sock != nil {
+		l.sock.send(map[string]any{"type": "frame_ack", "frame": seq})
+	}
+}
+
+func (l *ScreenLive) onPulse(msg map[string]any) {
+	if msg["mode"] != "video" || !l.rtc.Video() {
+		l.mu.Lock()
+		l.videoStallSince = time.Time{}
+		l.mu.Unlock()
+		return
+	}
+	hostFrames := int(num(msg["frames"]))
+	if hostFrames <= 0 {
+		return
+	}
+	now := time.Now()
+	restart := false
+	l.mu.Lock()
+	if hostFrames > l.lastHostFrames {
+		l.lastHostFrames = hostFrames
+		if l.lastDecodedAt.IsZero() || now.Sub(l.lastDecodedAt) >= 2*time.Second {
+			if l.videoStallSince.IsZero() {
+				l.videoStallSince = now
+			} else if now.Sub(l.videoStallSince) >= screenVideoFreezeAfter {
+				l.videoStallSince = time.Time{}
+				restart = true
+			}
+		} else {
+			l.videoStallSince = time.Time{}
+		}
+	}
+	l.mu.Unlock()
+	if restart {
+		l.rtc.restart()
+	}
+}
+
 // frameShown: a new video frame waits to be shown.
 func (l *ScreenLive) frameShown() {
+	l.mu.Lock()
+	l.lastDecodedAt = time.Now()
+	l.videoStallSince = time.Time{}
+	l.mu.Unlock()
 	if l.onChange != nil {
 		l.onChange()
 	}

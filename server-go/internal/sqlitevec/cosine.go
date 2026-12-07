@@ -47,12 +47,17 @@ func Blob(v []float32) []byte {
 
 var errCosineArgs = errors.New(CosineFunc + ": two float32 blobs of the same, non-zero length")
 
-func decodeBlob(b []byte) []float32 {
-	v := make([]float32, len(b)/4)
-	for i := range v {
-		v[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
+func decodeBlobInto(b []byte, dst []float32) []float32 {
+	n := len(b) / 4
+	if cap(dst) < n {
+		dst = make([]float32, n)
+	} else {
+		dst = dst[:n]
 	}
-	return v
+	for i := range n {
+		dst[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
+	}
+	return dst
 }
 
 func cosineSQL(ctx sqlite3.Context, arg ...sqlite3.Value) {
@@ -65,7 +70,8 @@ func cosineSQL(ctx sqlite3.Context, arg ...sqlite3.Value) {
 		ctx.ResultError(errCosineArgs)
 		return
 	}
-	d := Cosine(decodeBlob(a), decodeBlob(b))
+	var sa, sb [1536]float32
+	d := Cosine(decodeBlobInto(a, sa[:0]), decodeBlobInto(b, sb[:0]))
 	if d != d {
 		ctx.ResultNull()
 		return

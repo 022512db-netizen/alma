@@ -104,7 +104,7 @@ import { readScreenLockSetting } from './screenLockSetting';
 import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
-import { handedRtcFrame, parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth, type ScreenVideoQuality, type ScreenVideoView } from './screen-video-limits';
+import { parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth, type ScreenVideoQuality, type ScreenVideoView } from './screen-video-limits';
 
 export interface ScreenLiveOptions {
     /** ICE servers for the WebRTC upgrade (TURN credentials come from the relay). */
@@ -115,6 +115,21 @@ export interface ScreenLiveOptions {
     windowId?: number;
     /** The viewer acks each frame it draws (`?ack=1`, screen-frame-flow.ts). */
     ack?: boolean;
+    /** Send JPEG fallback frames as raw binary WS frames (`?bin=1`), avoiding 33% base64 bloat. */
+    bin?: boolean;
+}
+
+/** Binary JPEG frame marker: `[0x01][seq u32 BE][width u16 BE][height u16 BE][jpeg bytes]`. */
+export const SCREEN_BIN_FRAME_MARKER = 0x01;
+
+export function encodeBinaryScreenFrame(seq: number, width: number, height: number, jpeg: Buffer): Buffer {
+    const out = Buffer.allocUnsafe(9 + jpeg.byteLength);
+    out[0] = SCREEN_BIN_FRAME_MARKER;
+    out.writeUInt32BE(seq >>> 0, 1);
+    out.writeUInt16BE(Math.min(0xffff, Math.max(0, Math.round(width))), 5);
+    out.writeUInt16BE(Math.min(0xffff, Math.max(0, Math.round(height))), 7);
+    jpeg.copy(out, 9);
+    return out;
 }
 
 const FALLBACK_ICE_SERVERS: RtcIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
@@ -128,7 +143,62 @@ const JPEG_QUALITY = 0.55;
 // Once WebRTC carries the picture the socket no longer sees these JPEGs
 // (the bridge paints them onto its canvas and H.264 does the wire), so
 // they can be the display's own size: the second lossy step then costs
-// little sharpness. Their size and quality: handedRtcFrame.
+// little sharpness. Their size and quality: grabCaptureParams (extending handedRtcFrame with JPEG tier-0 lift & rollback).
+const JPEG_RTC_MAX_WIDTH = 1920;
+const JPEG_RTC_QUALITY = 0.88;
+const JPEG_RTC_HD_MAX_WIDTH = 2560;
+const JPEG_RTC_HD_QUALITY = 0.92;
+const JPEG_RTC_NATIVE_MAX_WIDTH = 3840;
+const JPEG_RTC_NATIVE_QUALITY = 0.95;
+
+/**
+ * Capture width/quality for screenshot-fed desktops (Linux Wayland/X11/portal,
+ * Windows fallback, macOS helper JPEG). Honors explicit HD / Native (Original)
+ * viewer presets instead of hard-capping grabbed desktops at 1920@0.80 (RTC)
+ * or 1280@0.55 (JPEG), while letting FrameFlow congestion tiers still step down
+ * immediately whenever delivery slows.
+ */
+export function grabCaptureParams(opts: {
+    rtcConnected: boolean;
+    tier: { maxWidth: number; quality: number };
+    viewerWidth: number;
+    qualityPreset?: ScreenVideoQuality;
+    legacyCaps?: boolean;
+}): { maxWidth: number; quality: number } {
+    const { rtcConnected, tier, viewerWidth, qualityPreset, legacyCaps } = opts;
+    if (legacyCaps) {
+        return {
+            maxWidth: Math.min(rtcConnected ? JPEG_RTC_MAX_WIDTH : Math.min(JPEG_MAX_WIDTH, tier.maxWidth), viewerWidth),
+            quality: rtcConnected ? 0.8 : Math.min(JPEG_QUALITY, tier.quality),
+        };
+    }
+    const maxShort = qualityPreset?.maxShort;
+    if (rtcConnected) {
+        if (maxShort === 0) {
+            return { maxWidth: Math.min(JPEG_RTC_NATIVE_MAX_WIDTH, viewerWidth), quality: JPEG_RTC_NATIVE_QUALITY };
+        }
+        if (maxShort !== undefined && maxShort >= 1440) {
+            return { maxWidth: Math.min(JPEG_RTC_HD_MAX_WIDTH, viewerWidth), quality: JPEG_RTC_HD_QUALITY };
+        }
+        return { maxWidth: Math.min(JPEG_RTC_MAX_WIDTH, viewerWidth), quality: JPEG_RTC_QUALITY };
+    }
+    // JPEG mode over WS: only lift above FLOW_TIERS[0] when the link is healthy (top tier).
+    if (tier.maxWidth >= JPEG_MAX_WIDTH && maxShort !== undefined) {
+        if (maxShort === 0) {
+            return { maxWidth: Math.min(2560, viewerWidth), quality: 0.85 };
+        }
+        if (maxShort >= 1440) {
+            return { maxWidth: Math.min(1920, viewerWidth), quality: 0.78 };
+        }
+        if (maxShort >= 1080) {
+            return { maxWidth: Math.min(1600, viewerWidth), quality: 0.7 };
+        }
+    }
+    return {
+        maxWidth: Math.min(JPEG_MAX_WIDTH, tier.maxWidth, viewerWidth),
+        quality: Math.min(JPEG_QUALITY, tier.quality),
+    };
+}
 // The agent's AX traversals share the helper; right after one of its actions
 // the capture steps aside (see pipFrameSources for the same rule).
 const YIELD_TO_ACTION_MS = 400;
@@ -688,8 +758,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (windowMode() || phoneShown?.id === display.id) return;
         const now = displayInfo(display.id);
         if (now.id !== display.id) return; // gone: the next capture says
-        if (now.width === display.width && now.height === display.height && now.scale === display.scale) return;
-        display = now;
+        // On Wayland/Linux, `displays` holds the compositor's real (fractional)
+        // scale & logical size from hyprctl/swaymsg; don't overwrite it with
+        // GTK3's integer scaleFactor when the underlying display didn't change.
+        const listed = ownGrabs ? displays?.find(d => d.id === display.id) : undefined;
+        const next = listed
+            ? {
+                  id: now.id,
+                  width: now.width === display.width ? display.width : now.width,
+                  height: now.height === display.height ? display.height : now.height,
+                  scale: listed.scale > (now.scale || 1) ? listed.scale : now.scale,
+              }
+            : now;
+        if (next.width === display.width && next.height === display.height && next.scale === display.scale) return;
+        display = next;
         sendStatus();
         refitVideo(true);
     };
@@ -773,15 +855,36 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         send({ type: 'viewport', width: frame.width, height: frame.height });
     };
 
+    let lastSentData = '';
+    let lastSentW = 0;
+    let lastSentH = 0;
+    const dedupFrames = process.env.ALMA_NO_SCREEN_DEDUP !== '1';
     const sendFrame = (frame: IabFrame) => {
         if (closed) return;
         announceViewport(frame);
         if (rtcConnected) return;
+        if (dedupFrames && frame.width === lastSentW && frame.height === lastSentH && frame.data === lastSentData) {
+            return;
+        }
         if (!flow.canSend(ws.bufferedAmount)) {
             flow.noteSkipped();
             return;
         }
         seq += 1;
+        lastSentData = frame.data;
+        lastSentW = frame.width;
+        lastSentH = frame.height;
+        if (options.bin && ws.readyState === 1) {
+            const jpeg = Buffer.from(frame.data, 'base64');
+            const pkt = encodeBinaryScreenFrame(seq, frame.width, frame.height, jpeg);
+            flow.noteSent(seq, pkt.byteLength);
+            try {
+                ws.send(pkt, { binary: true });
+            } catch {
+                // close listener tears down
+            }
+            return;
+        }
         flow.noteSent(seq, frame.data.length);
         send({ type: 'frame', data: frame.data, width: frame.width, height: frame.height, seq });
     };
@@ -896,9 +999,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // switch did nothing).
             const src = videoSourceSize();
             const viewerWidth = viewerFrameWidth(src.w, src.h, videoView, videoQuality);
-            const handed = rtcConnected ? handedRtcFrame(viewerWidth, videoQuality) : null;
-            const maxWidth = handed ? handed.maxWidth : Math.min(JPEG_MAX_WIDTH, tier.maxWidth, viewerWidth);
-            const quality = handed ? handed.quality : Math.min(JPEG_QUALITY, tier.quality);
+            const { maxWidth, quality } = grabCaptureParams({
+                rtcConnected,
+                tier,
+                viewerWidth,
+                qualityPreset: videoQuality,
+                legacyCaps: process.env.ALMA_NO_LINUX_SHARP_CAPTURE === '1',
+            });
             let frame: IabFrame;
             if (windowId !== undefined && !locked && !ownScreen) {
                 const r = await computerUseManager.shotWindow(
@@ -1483,7 +1590,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if ('view' in msg) videoView = parseVideoView(msg.view) ?? videoView;
                 if ('quality' in msg) videoQuality = parseVideoQuality(msg.quality);
                 if (typeof msg.background === 'boolean') videoBackground = msg.background;
+                lastSentData = '';
                 refitVideo(false);
+                if (!rtcConnected) schedule(0);
                 break;
             }
             case 'rtc_answer':
@@ -1513,9 +1622,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         const src = videoSourceSize();
         const l = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
         if (!rtcCaptures) {
-            // Pictures handed to the bridge: the pump sizes them (tick); the
-            // encoder still takes the preset's rate and bits.
-            rtc.update({ fps: l.fps, maxBitrate: l.maxBitrate });
+            // Pictures handed to the bridge: the pump sizes them (tick); pass the
+            // encoder's box too so 4K/HiDPI frames aren't downscaled to 2560x1600.
+            rtc.update({ maxWidth: l.edge, maxHeight: l.edge, fps: l.fps, maxBitrate: l.maxBitrate });
             return;
         }
         rtc.update({
@@ -1672,6 +1781,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         videoHidesCursor = false;
         rtcCursorSent = undefined;
         rtcGeneration += 1;
+        // Force a fresh JPEG fallback frame whenever video stops.
+        lastSentData = '';
         try {
             session?.close();
         } catch {
@@ -1740,6 +1851,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 relayOnly,
                 width: latestFrame?.width,
                 height: latestFrame?.height,
+                maxWidth: limits.edge,
+                maxHeight: limits.edge,
                 source,
                 audio,
                 maxBitrate: limits.maxBitrate,
@@ -1875,7 +1988,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             const chosen = displays ? pickDisplay(displays, options.displayId) : undefined;
             if (chosen) {
                 displayId = chosen.id;
-                display = displayInfo(displayId);
+                // Keep chosen's logical size & scale (e.g. Hyprland's real fractional
+                // scale from hyprctl) instead of clobbering with GTK3's integer scaleFactor.
+                display = { id: chosen.id, width: chosen.width, height: chosen.height, scale: chosen.scale };
             }
             ownScreen = opened;
             helper = true;

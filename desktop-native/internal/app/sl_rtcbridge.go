@@ -87,6 +87,8 @@ type slCreate struct {
 	RelayOnly  bool   `json:"relayOnly"`
 	Width      int    `json:"width"`
 	Height     int    `json:"height"`
+	MaxWidth   int    `json:"maxWidth"`
+	MaxHeight  int    `json:"maxHeight"`
 	Source     *struct {
 		Kind      string `json:"kind"`
 		ID        string `json:"id"`
@@ -490,6 +492,8 @@ func (b *slBridge) create(c slCreate) {
 	if kind == "display" {
 		opts.MaxW, opts.MaxH = max(w, 2), max(h, 2)
 		opts.HEVC444 = full
+	} else if c.MaxWidth > 0 && c.MaxHeight > 0 {
+		opts.MaxW, opts.MaxH = max(c.MaxWidth, 2), max(c.MaxHeight, 2)
 	}
 	ice := c.IceServers
 	if ice == nil {

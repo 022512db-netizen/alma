@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -134,18 +135,45 @@ func markMigrationComplete(ctx context.Context, db *sql.DB, name string, now tim
 
 // backfillReferenceLinks: with no message holding a token Node indexes
 // nothing and records the migration. Messages with tokens: Node's.
+// Walks chat_messages in bounded rowid slices so an unmigrated multi-hundred-MB
+// table doesn't block with one ~511 ms scan. Rollback: ALMA_NO_BATCH_LEGACY_PROBES=1.
 func backfillReferenceLinks(ctx context.Context, db *sql.DB, now time.Time) error {
 	const name = "reference_links_backfill_v1"
 	if hasMigrationRun(ctx, db, name) {
 		return nil
 	}
-	var one int
-	err := db.QueryRowContext(ctx, `SELECT 1 FROM chat_messages WHERE message LIKE '%](alma://%' LIMIT 1`).Scan(&one)
-	if err == nil {
-		return errLeave
+	if os.Getenv("ALMA_NO_BATCH_LEGACY_PROBES") == "1" {
+		var one int
+		err := db.QueryRowContext(ctx, `SELECT 1 FROM chat_messages WHERE message LIKE '%](alma://%' LIMIT 1`).Scan(&one)
+		if err == nil {
+			return errLeave
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		return markMigrationComplete(ctx, db, name, now)
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	const batch = int64(2000)
+	var minID, maxID int64
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MIN(rowid), 0), COALESCE(MAX(rowid), 0) FROM chat_messages`).Scan(&minID, &maxID); err != nil {
 		return err
+	}
+	for lo := minID; maxID > 0 && lo <= maxID; lo += batch {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		hi := min(maxID, lo+batch-1)
+		var one int
+		err := db.QueryRowContext(ctx,
+			`SELECT 1 FROM chat_messages WHERE rowid BETWEEN ? AND ? AND message LIKE '%](alma://%' LIMIT 1`,
+			lo, hi).Scan(&one)
+		if err == nil {
+			return errLeave
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		runtime.Gosched()
 	}
 	return markMigrationComplete(ctx, db, name, now)
 }

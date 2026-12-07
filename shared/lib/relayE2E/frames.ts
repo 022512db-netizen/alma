@@ -14,6 +14,7 @@
 // handshake `hi`, so an older phone or desktop keeps getting JSON. Decoding
 // accepts both forms either way. Callers always see `b` as a Uint8Array.
 
+import { constants as zlibConstants, deflateRawSync, inflateRawSync } from 'node:zlib';
 import { b64uDecode, b64uEncode } from './crypto';
 
 export type InnerFrame = Record<string, unknown>;
@@ -35,7 +36,17 @@ export const STREAMED_BODIES_FIELD = 'sb';
  * relay queued whole bodies ahead of every other answer.
  */
 export const RESPONSE_WINDOW_FIELD = 'rw';
+/**
+ * Handshake `hi` field that offers / accepts raw RFC 1951 deflate on binary
+ * `wmsg` UTF-8 text payloads (`$: "s"`, `z: 1` in header JSON). Only active
+ * when `bin: 1` is also negotiated.
+ */
+export const COMPRESS_FRAMES_FIELD = 'gz';
 const MARKER = 0x00;
+const COMPRESS_MIN_BYTES = 1024;
+const COMPRESS_MIN_SAVINGS = 64;
+const MAX_DECOMPRESSED_FRAME = 64 * 1024 * 1024;
+const JPEG_FRAME_PREFIX = '{"type":"frame",';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -47,21 +58,30 @@ function asBytes(value: unknown): Uint8Array | null {
     return null;
 }
 
-export function encodeInnerFrame(frame: InnerFrame, binary: boolean): Uint8Array {
+export function encodeInnerFrame(frame: InnerFrame, binary: boolean, compress = false): Uint8Array {
     const bytes = asBytes(frame.b);
     if (binary) {
         let field: 'b' | 's' | null = null;
         let payload: Uint8Array | null = null;
+        let compressed = false;
         if (bytes) {
             field = 'b';
             payload = bytes;
         } else if (frame.t === 'wmsg' && typeof frame.s === 'string') {
             field = 's';
             payload = enc.encode(frame.s);
+            if (compress && payload.length >= COMPRESS_MIN_BYTES && !frame.s.startsWith(JPEG_FRAME_PREFIX)) {
+                const packed = deflateRawSync(payload, { level: zlibConstants.Z_BEST_SPEED });
+                if (packed.length + COMPRESS_MIN_SAVINGS < payload.length) {
+                    payload = packed;
+                    compressed = true;
+                }
+            }
         }
         if (field && payload) {
             const header: InnerFrame = { ...frame, $: field };
             delete header[field];
+            if (compressed) header.z = 1;
             const head = enc.encode(JSON.stringify(header));
             const out = new Uint8Array(5 + head.length + payload.length);
             out[0] = MARKER;
@@ -84,7 +104,10 @@ export function decodeInnerFrame(plaintext: Uint8Array): InnerFrame {
         const frame = JSON.parse(dec.decode(plaintext.subarray(5, 5 + headLen))) as InnerFrame;
         const field = frame.$;
         delete frame.$;
-        const payload = plaintext.slice(5 + headLen);
+        const compressed = frame.z === 1;
+        delete frame.z;
+        const raw = plaintext.subarray(5 + headLen);
+        const payload = compressed ? new Uint8Array(inflateRawSync(raw, { maxOutputLength: MAX_DECOMPRESSED_FRAME })) : plaintext.slice(5 + headLen);
         if (field === 's') frame.s = dec.decode(payload);
         else frame.b = payload;
         return frame;

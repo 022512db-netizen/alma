@@ -11,8 +11,9 @@
 // frames on the bridged tunnel socket.
 
 import WebSocket from 'ws';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { gzip } from 'node:zlib';
+import { constants as zlibConstants, gzip } from 'node:zlib';
 import { ResponseWindow } from './relay-response-window';
 import { relayErrorMessage } from './relay-error-chain';
 import { relayLog } from './mobile-relay-log';
@@ -55,10 +56,119 @@ const SMALL_BODY_LIMIT = 64 * 1024;
 const gzipAsync = promisify(gzip);
 /** The request header a phone sends to take a whole answer gzipped. */
 export const GZIP_REQUEST_HEADER = 'x-alma-gzip';
+/** Opts a GET/HEAD response into weak-ETag 304 short-circuiting. */
+export const ETAG_REQUEST_HEADER = 'x-alma-etag';
 /** Below this an answer goes as it is: the saving wouldn't pay for the work. */
-const GZIP_MIN_BYTES = 8 * 1024;
+const GZIP_MIN_BYTES = 2 * 1024;
 /** Above this it goes as it is too: it is read whole before it is packed. */
 const GZIP_MAX_BYTES = 64 * 1024 * 1024;
+const ETAG_MIN_BYTES = 512;
+const ETAG_MAX_BYTES = 8 * 1024 * 1024;
+const DELTA_COALESCE_WINDOW_MS = 32;
+const DELTA_COALESCE_MAX_BYTES = 16 * 1024;
+
+function supportsWeakETag(headers: Record<string, string>): boolean {
+    if (headers['etag'] || headers['content-encoding']) return false;
+    const length = Number(headers['content-length']);
+    if (!Number.isFinite(length) || length < ETAG_MIN_BYTES || length > ETAG_MAX_BYTES) return false;
+    const type = (headers['content-type'] ?? '').toLowerCase();
+    if (type.startsWith('text/event-stream')) return false;
+    return type.startsWith('application/json') || type.startsWith('text/');
+}
+
+function weakETag(raw: Buffer): string {
+    return `W/"${createHash('sha256').update(raw).digest('hex').slice(0, 24)}"`;
+}
+
+function etagMatches(ifNoneMatch: string | undefined, tag: string): boolean {
+    if (!ifNoneMatch) return false;
+    const bare = tag.startsWith('W/') ? tag.slice(2) : tag;
+    for (const part of ifNoneMatch.split(',')) {
+        const p = part.trim();
+        if (p === '*' || p === tag || (p.startsWith('W/') ? p.slice(2) : p) === bare) return true;
+    }
+    return false;
+}
+
+class ThreadDeltaCoalescer {
+    private threadId = '';
+    private messageId = '';
+    private timestamp = '';
+    private deltas: unknown[] = [];
+    private firstRaw: string | null = null;
+    private approxLen = 0;
+    private timer: ReturnType<typeof setTimeout> | null = null;
+    private closed = false;
+
+    constructor(private readonly emit: (text: string) => void) {}
+
+    push(text: string): void {
+        if (this.closed) return;
+        if (!text.startsWith('{"type":"message_delta"')) {
+            this.flush();
+            this.emit(text);
+            return;
+        }
+        let parsed: { type?: string; timestamp?: string; data?: { threadId?: string; messageId?: string; deltas?: unknown[] } };
+        try {
+            parsed = JSON.parse(text);
+        } catch {
+            this.flush();
+            this.emit(text);
+            return;
+        }
+        const tid = parsed.data?.threadId;
+        const mid = parsed.data?.messageId;
+        const ds = parsed.data?.deltas;
+        if (parsed.type !== 'message_delta' || !tid || !mid || !Array.isArray(ds) || ds.length === 0) {
+            this.flush();
+            this.emit(text);
+            return;
+        }
+        if (this.deltas.length > 0 && (this.threadId !== tid || this.messageId !== mid)) {
+            this.flush();
+        }
+        if (this.deltas.length === 0) this.firstRaw = text;
+        else this.firstRaw = null;
+        this.threadId = tid;
+        this.messageId = mid;
+        if (parsed.timestamp) this.timestamp = parsed.timestamp;
+        for (const d of ds) this.deltas.push(d);
+        this.approxLen += text.length;
+        if (this.approxLen >= DELTA_COALESCE_MAX_BYTES) {
+            this.flush();
+        } else if (!this.timer) {
+            this.timer = setTimeout(() => this.flush(), DELTA_COALESCE_WINDOW_MS);
+        }
+    }
+
+    flush(): void {
+        if (this.timer) {
+            clearTimeout(this.timer);
+            this.timer = null;
+        }
+        if (this.deltas.length === 0) return;
+        const out =
+            this.firstRaw ??
+            JSON.stringify({
+                type: 'message_delta',
+                data: { threadId: this.threadId, messageId: this.messageId, deltas: this.deltas },
+                ...(this.timestamp ? { timestamp: this.timestamp } : {}),
+            });
+        this.threadId = '';
+        this.messageId = '';
+        this.timestamp = '';
+        this.deltas = [];
+        this.firstRaw = null;
+        this.approxLen = 0;
+        this.emit(out);
+    }
+
+    close(): void {
+        this.closed = true;
+        this.flush();
+    }
+}
 
 /**
  * Whether an answer is packed for a phone that asked (`x-alma-gzip: 1`):
@@ -158,6 +268,7 @@ export class RelayE2EResponder {
             send: opts.send,
             streamedBodies: true,
             responseWindow: true,
+            compressFrames: process.env.ALMA_NO_RELAY_WS_COMPRESS !== '1',
             retired: opts.retired,
             onReady: () => {},
             onFrame: frame => this.onInnerFrame(frame),
@@ -357,15 +468,23 @@ export class RelayE2EResponder {
         try {
             const headers: Record<string, string> = {};
             let wantsGzip = false;
+            let wantsETagHeader = false;
             for (const [key, value] of Object.entries(req.headers || {})) {
                 const k = key.toLowerCase();
                 if (k === GZIP_REQUEST_HEADER) {
                     wantsGzip = value === '1';
                     continue;
                 }
+                if (k === ETAG_REQUEST_HEADER) {
+                    wantsETagHeader = value === '1';
+                    continue;
+                }
                 if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding' || k === 'x-alma-phone-proof') continue;
                 if (typeof value === 'string') headers[k] = value;
             }
+            const ifNoneMatch = headers['if-none-match'];
+            const wantsETag =
+                process.env.ALMA_NO_RELAY_ETAG !== '1' && (method === 'GET' || method === 'HEAD') && (wantsETagHeader || Boolean(ifNoneMatch));
             headers['accept-encoding'] = 'identity';
             // A conditional GET must reach the server as sent. Node's fetch,
             // like a browser's, turns a request that carries If-None-Match
@@ -407,18 +526,33 @@ export class RelayE2EResponder {
                 if (k === 'connection' || k === 'keep-alive' || k === 'transfer-encoding') return;
                 resHeaders[k] = value;
             });
-            if (response.body && gzipsAnswer(wantsGzip, resHeaders)) {
-                const raw = Buffer.from(await response.arrayBuffer());
+            const doETag = Boolean(response.body) && wantsETag && response.status === 200 && supportsWeakETag(resHeaders);
+            const doGzip = Boolean(response.body) && gzipsAnswer(wantsGzip, resHeaders);
+            if (response.body && (doETag || doGzip)) {
+                let raw: Buffer = Buffer.from(await response.arrayBuffer());
                 if (!this.httpAborts.has(id)) return;
-                const packed = await gzipAsync(raw);
-                if (!this.httpAborts.has(id)) return;
-                const smaller = packed.byteLength < raw.byteLength;
-                if (smaller) {
-                    resHeaders['content-encoding'] = 'gzip';
-                    resHeaders['content-length'] = String(packed.byteLength);
+                if (doETag && raw.byteLength >= ETAG_MIN_BYTES && raw.byteLength <= ETAG_MAX_BYTES) {
+                    const tag = weakETag(raw);
+                    resHeaders['etag'] = tag;
+                    if (etagMatches(ifNoneMatch, tag)) {
+                        delete resHeaders['content-length'];
+                        delete resHeaders['content-encoding'];
+                        this.send({ t: 'hres', id, status: 304, headers: resHeaders });
+                        this.send({ t: 'hend', id });
+                        return;
+                    }
+                }
+                if (doGzip) {
+                    const packed = await gzipAsync(raw, { level: zlibConstants.Z_BEST_SPEED });
+                    if (!this.httpAborts.has(id)) return;
+                    if (packed.byteLength < raw.byteLength) {
+                        resHeaders['content-encoding'] = 'gzip';
+                        resHeaders['content-length'] = String(packed.byteLength);
+                        raw = packed;
+                    }
                 }
                 this.send({ t: 'hres', id, status: response.status, headers: resHeaders });
-                if (!(await this.sendBody(id, smaller ? packed : raw))) return;
+                if (!(await this.sendBody(id, raw))) return;
             } else {
                 this.send({ t: 'hres', id, status: response.status, headers: resHeaders });
                 if (response.body) {
@@ -466,23 +600,32 @@ export class RelayE2EResponder {
         }
         this.localSockets.set(id, socket);
 
+        const coalescer =
+            path === '/ws/threads' && process.env.ALMA_NO_RELAY_DELTA_COALESCE !== '1'
+                ? new ThreadDeltaCoalescer(text => this.send({ t: 'wmsg', id, s: text }))
+                : null;
         socket.on('open', () => this.send({ t: 'wopened', id }));
         socket.on('message', (data, isBinary) => {
             if (isBinary) {
+                coalescer?.flush();
                 const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data);
                 this.send({ t: 'wmsg', id, b: bytes });
+            } else if (coalescer) {
+                coalescer.push(data.toString());
             } else {
                 this.send({ t: 'wmsg', id, s: data.toString() });
             }
             this.hold(socket);
         });
         socket.on('close', (code, reason) => {
+            coalescer?.close();
             if (this.localSockets.has(id)) {
                 this.localSockets.delete(id);
                 this.send({ t: 'wclose', id, code, reason: reason?.toString() });
             }
         });
         socket.on('error', error => {
+            coalescer?.close();
             if (this.localSockets.has(id) && socket.readyState === WebSocket.CONNECTING) {
                 this.localSockets.delete(id);
                 this.send({ t: 'werr', id, message: error instanceof Error ? error.message : String(error) });

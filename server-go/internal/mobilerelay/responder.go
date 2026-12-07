@@ -9,9 +9,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,6 +115,7 @@ func NewResponder(cfg ResponderConfig) *Responder {
 		StreamedBodies: true,
 		ResponseWindow: true,
 		StrictOrder:    true,
+		CompressFrames: os.Getenv("ALMA_NO_RELAY_WS_COMPRESS") != "1",
 		Retired:        cfg.Retired,
 		OnReady: func() {
 			r.mu.Lock()
@@ -365,6 +369,10 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 	headers := requestHeaders(req.Val("headers"))
 	wantsGzip := headers.Get(GzipRequestHeader) == "1"
 	headers.Del(GzipRequestHeader)
+	wantsETag := os.Getenv("ALMA_NO_RELAY_ETAG") != "1" && (method == "GET" || method == "HEAD") &&
+		(headers.Get(ETagRequestHeader) == "1" || headers.Get("If-None-Match") != "")
+	ifNoneMatch := headers.Get("If-None-Match")
+	headers.Del(ETagRequestHeader)
 	inline, _ := req.Val("b").([]byte)
 	return func() {
 		defer func() {
@@ -450,16 +458,31 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 			status, resHeaders, resBody = resp.StatusCode, responseHeaders(resp.Header), resp.Body
 		}
 		defer resBody.Close()
-		if GzipsAnswer(wantsGzip, resHeaders) {
+		doETag := wantsETag && status == http.StatusOK && supportsWeakETag(resHeaders)
+		doGzip := GzipsAnswer(wantsGzip, resHeaders)
+		if doETag || doGzip {
 			raw, err := io.ReadAll(resBody)
 			if err != nil {
 				herr(failure(terminated, err))
 				return
 			}
-			if packed := gzipBytes(raw); len(packed) < len(raw) {
-				resHeaders.Set("content-encoding", "gzip")
-				resHeaders.Set("content-length", strconv.Itoa(len(packed)))
-				raw = packed
+			if doETag && len(raw) >= etagMinBytes && len(raw) <= etagMaxBytes {
+				tag := weakETag(raw)
+				resHeaders.Set("etag", tag)
+				if etagMatches(ifNoneMatch, tag) {
+					resHeaders.Delete("content-length")
+					resHeaders.Delete("content-encoding")
+					r.send(frameOf("t", "hres", "id", rawID, "status", float64(http.StatusNotModified), "headers", resHeaders))
+					r.send(frameOf("t", "hend", "id", rawID))
+					return
+				}
+			}
+			if doGzip {
+				if packed := gzipBytes(raw); len(packed) < len(raw) {
+					resHeaders.Set("content-encoding", "gzip")
+					resHeaders.Set("content-length", strconv.Itoa(len(packed)))
+					raw = packed
+				}
 			}
 			resBody = io.NopCloser(bytes.NewReader(raw))
 		}
@@ -566,9 +589,19 @@ func (r *Responder) openSocket(id, path string) {
 		go s.out.run(s.ctx, ws)
 		r.mu.Unlock()
 		r.send(frameOf("t", "wopened", "id", id))
+		var coalescer *threadDeltaCoalescer
+		if path == "/ws/threads" && os.Getenv("ALMA_NO_RELAY_DELTA_COALESCE") != "1" {
+			coalescer = newThreadDeltaCoalescer(deltaCoalesceWindow, func(merged []byte) {
+				r.send(frameOf("t", "wmsg", "id", id, "s", jsonx.DecodeUTF8(merged)))
+				r.cfg.Traffic.socket(path, merged, true)
+			})
+		}
 		for {
 			typ, data, err := ws.Read(s.ctx)
 			if err != nil {
+				if coalescer != nil {
+					coalescer.close()
+				}
 				code, reason := closeOf(err)
 				r.mu.Lock()
 				mine := r.localSockets[id] == s
@@ -583,6 +616,9 @@ func (r *Responder) openSocket(id, path string) {
 				return
 			}
 			if limit := r.maxMessage(); len(data) > limit {
+				if coalescer != nil {
+					coalescer.close()
+				}
 				// Too big for the relay: close this socket alone, before it
 				// takes the relay link and every phone down with it.
 				r.mu.Lock()
@@ -601,11 +637,19 @@ func (r *Responder) openSocket(id, path string) {
 				return
 			}
 			if typ == websocket.MessageText {
-				r.send(frameOf("t", "wmsg", "id", id, "s", jsonx.DecodeUTF8(data)))
+				if coalescer != nil {
+					coalescer.push(data)
+				} else {
+					r.send(frameOf("t", "wmsg", "id", id, "s", jsonx.DecodeUTF8(data)))
+					r.cfg.Traffic.socket(path, data, true)
+				}
 			} else {
+				if coalescer != nil {
+					coalescer.flush()
+				}
 				r.send(frameOf("t", "wmsg", "id", id, "b", data))
+				r.cfg.Traffic.socket(path, data, false)
 			}
-			r.cfg.Traffic.socket(path, data, typ == websocket.MessageText)
 			if r.cfg.Hold != nil {
 				r.cfg.Hold(s.ctx)
 			}
@@ -626,10 +670,73 @@ func (r *Responder) maxMessage() int {
 // answer gzipped (electron/relay-e2e-responder.ts).
 const GzipRequestHeader = "x-alma-gzip"
 
+// ETagRequestHeader opts a GET/HEAD response into responder-computed weak ETag
+// generation and conditional 304 Not Modified short-circuiting so unchanged
+// reconnect/bootstrap/tab-switch fetches transfer ~80 B instead of 20-200 KB.
+const ETagRequestHeader = "x-alma-etag"
+
 const (
-	gzipMinBytes = 8 * 1024
+	gzipMinBytes = 2 * 1024
 	gzipMaxBytes = 64 * 1024 * 1024
+	etagMinBytes = 512
+	etagMaxBytes = 8 * 1024 * 1024
 )
+
+var (
+	gzipWriterPool = sync.Pool{
+		New: func() any {
+			w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+			return w
+		},
+	}
+	gzipBufPool = sync.Pool{
+		New: func() any { return new(bytes.Buffer) },
+	}
+)
+
+func headerString(h *jsonx.Object, k string) string {
+	if h == nil {
+		return ""
+	}
+	if _, ok := h.Get(k); !ok {
+		return ""
+	}
+	return jsonx.ToString(h.Val(k))
+}
+
+func supportsWeakETag(h *jsonx.Object) bool {
+	if h == nil || headerString(h, "etag") != "" || headerString(h, "content-encoding") != "" {
+		return false
+	}
+	n, err := strconv.Atoi(headerString(h, "content-length"))
+	if err != nil || n < etagMinBytes || n > etagMaxBytes {
+		return false
+	}
+	t := strings.ToLower(headerString(h, "content-type"))
+	if strings.HasPrefix(t, "text/event-stream") {
+		return false
+	}
+	return strings.HasPrefix(t, "application/json") || strings.HasPrefix(t, "text/")
+}
+
+func weakETag(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return `W/"` + hex.EncodeToString(sum[:12]) + `"`
+}
+
+func etagMatches(ifNoneMatch, tag string) bool {
+	if ifNoneMatch == "" {
+		return false
+	}
+	bare := strings.TrimPrefix(tag, "W/")
+	for _, part := range strings.Split(ifNoneMatch, ",") {
+		p := strings.TrimSpace(part)
+		if p == "*" || p == tag || strings.TrimPrefix(p, "W/") == bare {
+			return true
+		}
+	}
+	return false
+}
 
 // GzipsAnswer is whether an answer is packed for a phone that asked: nothing
 // goes through the tunnel compressed, and a Herdr chat page of 60 turns is
@@ -640,20 +747,14 @@ func GzipsAnswer(asked bool, h *jsonx.Object) bool {
 	if !asked || h == nil {
 		return false
 	}
-	get := func(k string) string {
-		if _, ok := h.Get(k); !ok {
-			return ""
-		}
-		return jsonx.ToString(h.Val(k))
-	}
-	if get("content-encoding") != "" {
+	if headerString(h, "content-encoding") != "" {
 		return false
 	}
-	n, err := strconv.Atoi(get("content-length"))
+	n, err := strconv.Atoi(headerString(h, "content-length"))
 	if err != nil || n < gzipMinBytes || n > gzipMaxBytes {
 		return false
 	}
-	t := strings.ToLower(get("content-type"))
+	t := strings.ToLower(headerString(h, "content-type"))
 	if strings.HasPrefix(t, "text/event-stream") {
 		return false
 	}
@@ -661,9 +762,17 @@ func GzipsAnswer(asked bool, h *jsonx.Object) bool {
 }
 
 func gzipBytes(b []byte) []byte {
-	var out bytes.Buffer
-	w := gzip.NewWriter(&out)
+	buf := gzipBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	w := gzipWriterPool.Get().(*gzip.Writer)
+	w.Reset(buf)
 	_, _ = w.Write(b)
 	_ = w.Close()
-	return out.Bytes()
+	gzipWriterPool.Put(w)
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	if buf.Cap() <= 4<<20 {
+		gzipBufPool.Put(buf)
+	}
+	return out
 }

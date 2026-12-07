@@ -492,8 +492,54 @@ export class CronService {
         }
     }
 
+    private runsWriteChain: Promise<void> = Promise.resolve();
+    private runsPendingPayload: string | null = null;
+    private runsWriteScheduled = false;
+
+    private scheduleRunsWrite(payload: string): void {
+        let fsp: typeof fs.promises | undefined;
+        try {
+            fsp = fs.promises;
+        } catch {
+            fsp = undefined;
+        }
+        if (!fsp || typeof fsp.writeFile !== 'function') {
+            this.ensureDir();
+            fs.writeFileSync(RUNS_FILE, payload, 'utf-8');
+            return;
+        }
+        const promises = fsp;
+        this.runsPendingPayload = payload;
+        if (this.runsWriteScheduled) return;
+        this.runsWriteScheduled = true;
+        this.runsWriteChain = this.runsWriteChain
+            .then(async () => {
+                while (this.runsPendingPayload !== null) {
+                    const data = this.runsPendingPayload;
+                    this.runsPendingPayload = null;
+                    const tmp = `${RUNS_FILE}.${process.pid}.tmp`;
+                    try {
+                        await promises.mkdir(CRON_DIR, { recursive: true });
+                        await promises.writeFile(tmp, data, 'utf-8');
+                        await promises.rename(tmp, RUNS_FILE);
+                    } catch {
+                        await promises.writeFile(RUNS_FILE, data, 'utf-8').catch(err => {
+                            console.error('[CronService] Failed to persist runs.json:', err);
+                        });
+                    }
+                }
+            })
+            .finally(() => {
+                this.runsWriteScheduled = false;
+                if (this.runsPendingPayload !== null) {
+                    const pending = this.runsPendingPayload;
+                    this.runsPendingPayload = null;
+                    this.scheduleRunsWrite(pending);
+                }
+            });
+    }
+
     private saveRunsSync(): void {
-        this.ensureDir();
         // Limit to 100 runs per job
         const runsByJob = new Map<string, CronJobRunRecord[]>();
         for (const run of this.runs) {
@@ -508,7 +554,7 @@ export class CronService {
             trimmed.push(...arr.slice(0, 100));
         }
         this.runs = trimmed;
-        fs.writeFileSync(RUNS_FILE, JSON.stringify(this.runs, null, 2), 'utf-8');
+        this.scheduleRunsWrite(JSON.stringify(this.runs, null, 2));
         this.notifyStateChanged();
     }
 

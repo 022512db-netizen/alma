@@ -3527,12 +3527,14 @@ private val optionDigits: Map<Key, String> = mapOf(
 
 
 /** A file change waiting for approval: the file, then what changes in it. */
+private val FOLDER_TAIL_RE = Regex("^.*?/(?=[^/]+/[^/]+$)")
+
 @Composable
 internal fun EditPreview(tool: HerdrToolCall) {
     val path = tool.string("file_path") ?: ""
     val name = path.substringAfterLast('/')
     // The folder's last two levels, the rest an ellipsis.
-    val folder = path.substringBeforeLast('/', "").replace(Regex("^.*?/(?=[^/]+/[^/]+$)"), "…/")
+    val folder = path.substringBeforeLast('/', "").replace(FOLDER_TAIL_RE, "…/")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Sym(if (tool.name == "Write") "doc.badge.plus" else "pencil.line", IosFont.caption, Theme.Text.secondary)

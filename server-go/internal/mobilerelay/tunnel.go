@@ -184,17 +184,42 @@ type outMsg struct {
 // the caller never waits on the network (ws.send in Node only buffers).
 // queued is the bufferedAmount the drain waits read.
 type wsWriter struct {
-	mu     sync.Mutex
-	cond   *sync.Cond
-	queue  []outMsg
-	queued int
-	closed bool
+	mu      sync.Mutex
+	cond    *sync.Cond
+	queue   []outMsg
+	queued  int
+	closed  bool
+	drained chan struct{}
 }
 
 func newWSWriter() *wsWriter {
-	w := &wsWriter{}
+	w := &wsWriter{drained: make(chan struct{})}
 	w.cond = sync.NewCond(&w.mu)
 	return w
+}
+
+func (w *wsWriter) wakeDrainedLocked() {
+	close(w.drained)
+	w.drained = make(chan struct{})
+}
+
+// waitDrained waits until buffered bytes drop to or below limit, the writer
+// closes, or ctx is done (zero-polling event wakeup).
+func (w *wsWriter) waitDrained(ctx context.Context, limit int) {
+	for {
+		w.mu.Lock()
+		if w.closed || w.queued <= limit {
+			w.mu.Unlock()
+			return
+		}
+		ch := w.drained
+		w.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // enqueue queues a message; dropped once the writer closed.
@@ -218,8 +243,11 @@ func (w *wsWriter) buffered() int {
 
 func (w *wsWriter) close() {
 	w.mu.Lock()
-	w.closed = true
-	w.cond.Broadcast()
+	if !w.closed {
+		w.closed = true
+		w.cond.Broadcast()
+		w.wakeDrainedLocked()
+	}
 	w.mu.Unlock()
 }
 
@@ -239,10 +267,14 @@ func (w *wsWriter) run(ctx context.Context, conn *websocket.Conn) {
 		m := w.queue[0]
 		w.queue[0] = outMsg{}
 		w.queue = w.queue[1:]
+		if len(w.queue) == 0 {
+			w.queue = w.queue[:0]
+		}
 		w.mu.Unlock()
 		err := conn.Write(ctx, m.typ, m.data)
 		w.mu.Lock()
 		w.queued -= len(m.data)
+		w.wakeDrainedLocked()
 		w.mu.Unlock()
 		if err != nil {
 			w.close()
@@ -334,8 +366,9 @@ var localHTTP = &http.Client{
 	Transport: &http.Transport{
 		Proxy:               nil,
 		DisableCompression:  true,
-		MaxIdleConnsPerHost: 16,
-		IdleConnTimeout:     4 * time.Second,
+		MaxIdleConns:        128,
+		MaxIdleConnsPerHost: 64,
+		IdleConnTimeout:     60 * time.Second,
 	},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
@@ -459,6 +492,8 @@ const logMaxBytes = 1024 * 1024
 type Logger struct {
 	mu   sync.Mutex
 	file string
+	fh   *os.File
+	size int64
 }
 
 // SetFile sets (or clears) the log file.
@@ -467,6 +502,11 @@ func (l *Logger) SetFile(file string) {
 		return
 	}
 	l.mu.Lock()
+	if l.fh != nil {
+		_ = l.fh.Close()
+		l.fh = nil
+		l.size = 0
+	}
 	l.file = file
 	l.mu.Unlock()
 }
@@ -483,20 +523,39 @@ func (l *Logger) Log(level string, parts ...string) {
 	if l.file == "" {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(l.file), 0o755)
-	if fi, err := os.Stat(l.file); err == nil && fi.Size() > logMaxBytes {
+	if l.fh != nil && l.size > logMaxBytes {
+		_ = l.fh.Close()
+		l.fh = nil
+		l.size = 0
 		_ = os.Rename(l.file, l.file+".1")
+	}
+	if l.fh == nil {
+		_ = os.MkdirAll(filepath.Dir(l.file), 0o755)
+		if fi, err := os.Stat(l.file); err == nil {
+			if fi.Size() > logMaxBytes {
+				_ = os.Rename(l.file, l.file+".1")
+			} else {
+				l.size = fi.Size()
+			}
+		}
+		f, err := os.OpenFile(l.file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return
+		}
+		l.fh = f
 	}
 	prefix := ""
 	if level != "log" {
 		prefix = strings.ToUpper(level) + " "
 	}
-	f, err := os.OpenFile(l.file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	n, err := l.fh.WriteString(time.Now().UTC().Format("2006-01-02T15:04:05.000Z") + " " + prefix + line + "\n")
 	if err != nil {
+		_ = l.fh.Close()
+		l.fh = nil
+		l.size = 0
 		return
 	}
-	_, _ = f.WriteString(time.Now().UTC().Format("2006-01-02T15:04:05.000Z") + " " + prefix + line + "\n")
-	_ = f.Close()
+	l.size += int64(n)
 }
 
 // b64Decode is Buffer.from(s, 'base64'): standard or URL-safe alphabet,

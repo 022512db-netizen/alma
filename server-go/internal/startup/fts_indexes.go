@@ -60,6 +60,21 @@ func RunDeferredFTSIndexes(ctx context.Context, db *sql.DB) {
 		); err != nil && ctx.Err() == nil {
 			log.Printf("[alma-server] deferred activity_ocr_frames index failed: %v", err)
 		}
+		if _, err := db.ExecContext(ctx,
+			`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_session_created ON activity_ocr_frames(session_id, created_at)`,
+		); err != nil && ctx.Err() == nil {
+			log.Printf("[alma-server] deferred activity_ocr_frames session_created index failed: %v", err)
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if seeded, err := EnsureActivitySnapshotStats(ctx, db); err != nil {
+		if ctx.Err() == nil {
+			log.Printf("[alma-server] activity_snapshots size counter setup failed: %v", err)
+		}
+	} else if seeded {
+		log.Printf("[alma-server] activity_snapshots_total_bytes counter & triggers ready")
 	}
 	if ctx.Err() != nil {
 		return
@@ -80,6 +95,16 @@ func RunDeferredFTSIndexes(ctx context.Context, db *sql.DB) {
 		}
 	} else if indexed > 0 {
 		log.Printf("[alma-server] activity_ocr_fts trigram ready (%d frames indexed)", indexed)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if indexed, err := EnsureChatThreadsTitleFts(ctx, db); err != nil {
+		if ctx.Err() == nil {
+			log.Printf("[alma-server] chat_threads_title_fts setup failed: %v", err)
+		}
+	} else if indexed > 0 {
+		log.Printf("[alma-server] chat_threads_title_fts trigram ready (%d threads indexed)", indexed)
 	}
 }
 
@@ -380,6 +405,158 @@ func EnsureActivityOcrFts(ctx context.Context, db *sql.DB) (int, error) {
 		return 0, err
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '1')`); err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return 0, err
+	}
+	committed = true
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// EnsureActivitySnapshotStats installs deferred triggers and seeds
+// fts_metadata['activity_snapshots_total_bytes'] so total snapshot size reads
+// are O(1) instead of scanning every activity_snapshots row.
+// SQLite fires AFTER DELETE triggers on foreign-key ON DELETE CASCADE too.
+func EnsureActivitySnapshotStats(ctx context.Context, db *sql.DB) (bool, error) {
+	if !tableExists(ctx, db, "activity_snapshots") || !tableExists(ctx, db, "fts_metadata") {
+		return false, nil
+	}
+	hasAll := func(q interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}) bool {
+		var v string
+		if q.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'activity_snapshots_total_bytes'`).Scan(&v) != nil {
+			return false
+		}
+		var cnt int
+		return q.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('trg_activity_snapshots_bytes_ai','trg_activity_snapshots_bytes_ad','trg_activity_snapshots_bytes_au')`).Scan(&cnt) == nil && cnt == 3
+	}
+	if hasAll(db) {
+		return false, nil
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return false, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
+	if hasAll(conn) {
+		return false, nil
+	}
+	stmts := []string{
+		`CREATE TRIGGER IF NOT EXISTS trg_activity_snapshots_bytes_ai
+		 AFTER INSERT ON activity_snapshots
+		 BEGIN
+		   UPDATE fts_metadata
+		      SET value = CAST(CAST(value AS INTEGER) + COALESCE(NEW.size_bytes, 0) AS TEXT)
+		    WHERE key = 'activity_snapshots_total_bytes';
+		 END`,
+		`CREATE TRIGGER IF NOT EXISTS trg_activity_snapshots_bytes_ad
+		 AFTER DELETE ON activity_snapshots
+		 BEGIN
+		   UPDATE fts_metadata
+		      SET value = CAST(MAX(0, CAST(value AS INTEGER) - COALESCE(OLD.size_bytes, 0)) AS TEXT)
+		    WHERE key = 'activity_snapshots_total_bytes';
+		 END`,
+		`CREATE TRIGGER IF NOT EXISTS trg_activity_snapshots_bytes_au
+		 AFTER UPDATE OF size_bytes ON activity_snapshots
+		 WHEN COALESCE(OLD.size_bytes, 0) != COALESCE(NEW.size_bytes, 0)
+		 BEGIN
+		   UPDATE fts_metadata
+		      SET value = CAST(MAX(0, CAST(value AS INTEGER) - COALESCE(OLD.size_bytes, 0) + COALESCE(NEW.size_bytes, 0)) AS TEXT)
+		    WHERE key = 'activity_snapshots_total_bytes';
+		 END`,
+		`INSERT OR REPLACE INTO fts_metadata (key, value)
+		 VALUES ('activity_snapshots_total_bytes', CAST((SELECT COALESCE(SUM(size_bytes), 0) FROM activity_snapshots) AS TEXT))`,
+	}
+	for _, s := range stmts {
+		if _, err := conn.ExecContext(ctx, s); err != nil {
+			return false, err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return false, err
+	}
+	committed = true
+	return true, nil
+}
+
+// EnsureChatThreadsTitleFts creates, populates, and trigger-syncs the deferred
+// trigram FTS5 index over chat_threads(title) when
+// fts_metadata['threads_title_fts_trigram'] != '1'.
+func EnsureChatThreadsTitleFts(ctx context.Context, db *sql.DB) (int, error) {
+	if !tableExists(ctx, db, "chat_threads") || !tableExists(ctx, db, "fts_metadata") {
+		return 0, nil
+	}
+	if ftsMetaReady(ctx, db, "threads_title_fts_trigram") {
+		return 0, nil
+	}
+	if _, err := db.ExecContext(ctx, `CREATE VIRTUAL TABLE IF NOT EXISTS chat_threads_title_fts USING fts5(thread_id UNINDEXED, title, tokenize='trigram')`); err != nil {
+		return 0, err
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return 0, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
+	if ftsMetaReady(ctx, conn, "threads_title_fts_trigram") {
+		return 0, nil
+	}
+	triggers := []string{
+		`CREATE TRIGGER IF NOT EXISTS trg_chat_threads_title_fts_ai
+		 AFTER INSERT ON chat_threads
+		 WHEN NEW.title IS NOT NULL AND NEW.title != ''
+		 BEGIN
+		   INSERT OR REPLACE INTO chat_threads_title_fts (rowid, thread_id, title) VALUES (NEW.rowid, NEW.id, NEW.title);
+		 END`,
+		`CREATE TRIGGER IF NOT EXISTS trg_chat_threads_title_fts_ad
+		 AFTER DELETE ON chat_threads
+		 BEGIN
+		   DELETE FROM chat_threads_title_fts WHERE rowid = OLD.rowid;
+		 END`,
+		`CREATE TRIGGER IF NOT EXISTS trg_chat_threads_title_fts_au
+		 AFTER UPDATE OF title ON chat_threads
+		 WHEN COALESCE(OLD.title, '') != COALESCE(NEW.title, '')
+		 BEGIN
+		   DELETE FROM chat_threads_title_fts WHERE rowid = OLD.rowid;
+		   INSERT OR REPLACE INTO chat_threads_title_fts (rowid, thread_id, title)
+		   SELECT NEW.rowid, NEW.id, NEW.title WHERE NEW.title IS NOT NULL AND NEW.title != '';
+		 END`,
+	}
+	for _, s := range triggers {
+		if _, err := conn.ExecContext(ctx, s); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, `DELETE FROM chat_threads_title_fts`); err != nil {
+		return 0, err
+	}
+	res, err := conn.ExecContext(ctx, `INSERT INTO chat_threads_title_fts (rowid, thread_id, title) SELECT rowid, id, title FROM chat_threads WHERE title IS NOT NULL AND title != ''`)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('threads_title_fts_trigram', '1')`); err != nil {
 		return 0, err
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {

@@ -2,8 +2,11 @@ package relaye2e
 
 import (
 	"bytes"
+	"compress/flate"
 	"encoding/binary"
 	"errors"
+	"io"
+	"sync"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -18,9 +21,76 @@ const (
 	// resumed) fails the tunnel instead of going unnoticed. The desktop
 	// resumes only such tunnels, and the phone answers its `sync`.
 	StrictOrderField = "so"
+	// CompressFramesField: raw RFC 1951 deflate on binary `wmsg` text payloads
+	// (`"$": "s"`, `"z": 1` in header JSON) when both peers offer it alongside
+	// `bin: 1`. Shrinks large JSON snapshots (/ws/herdr snapshot, file_tree_sync,
+	// /ws/herdr/chat items, /ws/screen windows) 4x-14x over slow relays.
+	CompressFramesField = "gz"
 )
 
-const marker = 0x00
+const (
+	marker               = 0x00
+	compressMinBytes     = 1024
+	compressMinSavings   = 64
+	maxDecompressedFrame = 64 << 20
+)
+
+var (
+	// ErrFrameTooLarge guards DecodeInnerFrame against decompression bombs.
+	ErrFrameTooLarge = errors.New("E2E compressed frame exceeds size limit")
+
+	jpegFramePrefix = []byte(`{"type":"frame",`)
+
+	flateWriterPool = sync.Pool{
+		New: func() any {
+			w, _ := flate.NewWriter(io.Discard, flate.BestSpeed)
+			return w
+		},
+	}
+	flateBufPool = sync.Pool{
+		New: func() any { return new(bytes.Buffer) },
+	}
+)
+
+// deflateRaw compresses src using pooled BestSpeed RFC 1951 raw deflate.
+// Returns (compressed, true) only when strictly smaller by compressMinSavings.
+func deflateRaw(src []byte) ([]byte, bool) {
+	if len(src) < compressMinBytes || bytes.HasPrefix(src, jpegFramePrefix) {
+		return nil, false
+	}
+	buf := flateBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	w := flateWriterPool.Get().(*flate.Writer)
+	w.Reset(buf)
+	_, err := w.Write(src)
+	cerr := w.Close()
+	flateWriterPool.Put(w)
+	if err != nil || cerr != nil || buf.Len()+compressMinSavings >= len(src) {
+		if buf.Cap() <= 4<<20 {
+			flateBufPool.Put(buf)
+		}
+		return nil, false
+	}
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	if buf.Cap() <= 4<<20 {
+		flateBufPool.Put(buf)
+	}
+	return out, true
+}
+
+func inflateRaw(src []byte) ([]byte, error) {
+	r := flate.NewReader(bytes.NewReader(src))
+	defer r.Close()
+	out, err := io.ReadAll(io.LimitReader(r, maxDecompressedFrame+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(out) > maxDecompressedFrame {
+		return nil, ErrFrameTooLarge
+	}
+	return out, nil
+}
 
 // Frame bytes travel in `b` as []byte; everything else is plain jsonx.
 
@@ -28,19 +98,35 @@ const marker = 0x00
 // when binary was agreed, 0x00 | u32 BE headLen | header JSON | payload
 // with the header naming the payload field in `$`.
 func EncodeInnerFrame(frame *jsonx.Object, bin bool) []byte {
+	return EncodeInnerFrameWith(frame, bin, false)
+}
+
+// EncodeInnerFrameWith is EncodeInnerFrame with optional raw-deflate
+// compression (`"z": 1`) for binary `wmsg` UTF-8 text payloads.
+func EncodeInnerFrameWith(frame *jsonx.Object, bin, compress bool) []byte {
 	bs, hasBytes := frame.Val("b").([]byte)
 	if bin {
 		field := ""
 		var payload []byte
+		compressed := false
 		if hasBytes {
 			field, payload = "b", bs
 		} else if s, ok := frame.Val("s").(string); ok && frame.Val("t") == "wmsg" {
 			field, payload = "s", utf8Bytes(s)
+			if compress {
+				if packed, ok := deflateRaw(payload); ok {
+					payload = packed
+					compressed = true
+				}
+			}
 		}
 		if field != "" {
 			header := frame.Clone()
 			header.Set("$", field)
 			header.Delete(field)
+			if compressed {
+				header.Set("z", 1.0)
+			}
 			head := jsonx.Marshal(header)
 			out := make([]byte, 5, 5+len(head)+len(payload))
 			out[0] = marker
@@ -91,7 +177,18 @@ func DecodeInnerFrame(plain []byte) (*jsonx.Object, error) {
 		}
 		field := frame.Val("$")
 		frame.Delete("$")
-		payload := append([]byte(nil), plain[5+headLen:]...)
+		compressed := frame.Val("z") == 1.0
+		frame.Delete("z")
+		var payload []byte
+		if compressed {
+			inflated, err := inflateRaw(plain[5+headLen:])
+			if err != nil {
+				return nil, err
+			}
+			payload = inflated
+		} else {
+			payload = append([]byte(nil), plain[5+headLen:]...)
+		}
 		if field == "s" {
 			frame.Set("s", textDecode(payload))
 		} else {

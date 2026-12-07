@@ -2,7 +2,7 @@
 // as herdr reports it, never a path the phone names. Links are followed
 // before the check, so one pointing out of the folder leads nowhere.
 
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -109,16 +109,33 @@ export function wslGuestFolder(p: string): { distro: string; posix: string } | n
 }
 
 let distrosSeen: { at: number; names: string[] } | null = null;
+let distrosRefreshing = false;
 
-/** This Windows computer's WSL distros, the default first; asked again after a minute. */
+/** This Windows computer's WSL distros, the default first; refreshes async past a minute. */
 function wslDistros(): string[] {
     const now = Date.now();
-    if (!distrosSeen || now - distrosSeen.at > 60_000) {
+    if (!distrosSeen) {
         let names: string[] = [];
         try {
             names = parseWslList(execFileSync('wsl.exe', ['-l', '-v'], { timeout: 5000, windowsHide: true }));
-        } catch {}
+        } catch {
+            // wsl.exe unavailable
+        }
         distrosSeen = { at: now, names };
+    } else if (now - distrosSeen.at > 60_000 && !distrosRefreshing) {
+        distrosRefreshing = true;
+        execFile('wsl.exe', ['-l', '-v'], { timeout: 5000, windowsHide: true, encoding: 'buffer' }, (err, stdout) => {
+            distrosRefreshing = false;
+            if (!err && stdout) {
+                try {
+                    distrosSeen = { at: Date.now(), names: parseWslList(stdout) };
+                    return;
+                } catch {
+                    // ignore malformed wsl.exe output
+                }
+            }
+            if (distrosSeen) distrosSeen = { at: Date.now(), names: distrosSeen.names };
+        });
     }
     return distrosSeen.names;
 }

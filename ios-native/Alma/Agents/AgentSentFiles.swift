@@ -76,7 +76,14 @@ enum HerdrSent {
 
     /// Absolute on the computer that ran it: `/…`, `~/…`, or `C:\…`.
     static func isAbsolute(_ p: String) -> Bool {
-        p.hasPrefix("/") || p.hasPrefix("~/") || p.range(of: #"^[A-Za-z]:[\\/]"#, options: .regularExpression) != nil
+        if p.hasPrefix("/") || p.hasPrefix("~/") { return true }
+        let u = p.utf8
+        guard u.count >= 3 else { return false }
+        let b0 = u[u.startIndex]
+        let b1 = u[u.index(after: u.startIndex)]
+        let b2 = u[u.index(u.startIndex, offsetBy: 2)]
+        let isAlpha = (b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122)
+        return isAlpha && b1 == 58 && (b2 == 47 || b2 == 92)
     }
 
     /// The file's name, whichever separator the computer uses.

@@ -208,7 +208,7 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	var mismatch *errDimMismatch
 	err = writeTx(ctx, db, func(tx *sql.Tx) error {
 		err := store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(tx, vec, opts)
+			results, err = searchTx(db, tx, vec, opts)
 			return err
 		})
 		if errors.As(err, &mismatch) {

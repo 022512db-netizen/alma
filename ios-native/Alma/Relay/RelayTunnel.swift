@@ -139,7 +139,7 @@ actor RelayTunnel {
     /// alongside it, and the first to finish wins. On cellular (worse
     /// through a proxy app) one stalled flow otherwise held the first
     /// connect for the whole `relayHandshakeTimeout`.
-    static let relayHedgeDelay: Duration = .seconds(4)
+    static let relayHedgeDelay: Duration = .seconds(2)
     static let relayDialAttempts = 2
     /// How far past its own timeout a dial may run before it is settled
     /// without the handshake: a URLSessionWebSocketTask told to cancel
@@ -299,6 +299,8 @@ actor RelayTunnel {
     private var strictOrder = false
     /// Frames the replay window dropped on this tunnel (logged at 1, 2, 4…).
     private var replayedFrames = 0
+    /// The Mac agreed to raw-deflate compressed binary `wmsg` text frames (`gz: 1`).
+    private var compressFrames = false
     private var responseAcks = ResponseAcks()
 
     // Multiplexing
@@ -841,6 +843,7 @@ actor RelayTunnel {
         streamedBodies = false
         responseWindow = false
         strictOrder = false
+        compressFrames = false
         responseAcks = ResponseAcks()
         uploads = [:]
         let uploading = uploadWaiters
@@ -883,6 +886,7 @@ actor RelayTunnel {
         let streamedBodies: Bool
         let responseWindow: Bool
         let strictOrder: Bool
+        let compress: Bool
         /// From sending our hello to the Mac's: one round trip to the Mac.
         let rtt: Duration
         /// Dialled to the Mac's tailnet address.
@@ -985,6 +989,7 @@ actor RelayTunnel {
                     InnerFrame.streamedBodiesField: 1,
                     InnerFrame.responseWindowField: 1,
                     InnerFrame.strictOrderField: 1,
+                    InnerFrame.compressField: 1,
                 ]
                 do {
                     try await task.send(.string(json(hi)))
@@ -1038,8 +1043,9 @@ actor RelayTunnel {
                         let streamed = (obj[InnerFrame.streamedBodiesField] as? Int) == 1
                         let windowed = (obj[InnerFrame.responseWindowField] as? Int) == 1
                         let strict = (obj[InnerFrame.strictOrderField] as? Int) == 1
+                        let compress = binary && (obj[InnerFrame.compressField] as? Int) == 1
                         return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c),
-                                    binary: binary, streamedBodies: streamed, responseWindow: windowed, strictOrder: strict, rtt: rtt)
+                                    binary: binary, streamedBodies: streamed, responseWindow: windowed, strictOrder: strict, compress: compress, rtt: rtt)
                     case "err":
                         if obj["message"] as? String == "pairing-replaced",
                            let proof = (obj["proof"] as? String).flatMap(Base64URL.decode),
@@ -1084,6 +1090,7 @@ actor RelayTunnel {
         responseWindow = link.responseWindow
         strictOrder = link.strictOrder
         replayedFrames = 0
+        compressFrames = link.compress
         responseAcks = ResponseAcks()
         lastProgress = .now
         installedAt = .now
@@ -1734,7 +1741,7 @@ actor RelayTunnel {
     // MARK: Outbound
 
     func sendFrame(_ obj: [String: Any]) async throws {
-        try await sendEncoded(InnerFrame.encode(obj, binary: binaryFrames))
+        try await sendEncoded(InnerFrame.encode(obj, binary: binaryFrames, compress: compressFrames))
     }
 
     func sendEncoded(_ plaintext: Data) async throws {

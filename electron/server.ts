@@ -23322,6 +23322,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     windowId: Number.isSafeInteger(windowId) && windowId > 0 ? windowId : undefined,
                     // The viewer acks the frames it draws (screen-frame-flow.ts).
                     ack: url.searchParams.get('ack') === '1',
+                    // Raw binary JPEG frames ([0x01][seq u32 BE][w u16 BE][h u16 BE][jpeg]): saves 25% vs base64 JSON.
+                    bin: url.searchParams.get('bin') === '1',
                 });
             } else if (path === '/ws/chrome') {
                 // Remote Browser: one tab of this computer's Chrome, through the Chrome Relay extension.
@@ -34570,6 +34572,16 @@ ${memoryList}`;
                             } catch (e) {
                                 console.warn('[DB] activity_ocr_fts setup failed:', e);
                             }
+                            try {
+                                databaseService.ensureActivitySnapshotStats();
+                            } catch (e) {
+                                console.warn('[DB] activity_snapshots size counter setup failed:', e);
+                            }
+                            try {
+                                databaseService.ensureChatThreadsTitleFts();
+                            } catch (e) {
+                                console.warn('[DB] chat_threads_title_fts setup failed:', e);
+                            }
                         },
                     ],
                     [
@@ -36852,7 +36864,23 @@ ${memoryList}`;
     // this computer belongs to (electron/workspaceResolvePath.ts).
     private async resolveWorkspacePath(req: express.Request, res: express.Response) {
         try {
-            const { execFile, execFileSync } = await import('child_process');
+            const { execFile } = await import('child_process');
+            if (process.platform === 'win32') {
+                const now = Date.now();
+                if (!this.wslDistros || now - this.wslDistros.at > 60_000) {
+                    const names = await new Promise<string[]>(resolve => {
+                        execFile('wsl.exe', ['-l', '-v'], { timeout: 5000, windowsHide: true, encoding: 'buffer' }, (err, stdout) => {
+                            if (err || !stdout) return resolve([]);
+                            try {
+                                resolve(parseWslList(stdout));
+                            } catch {
+                                resolve([]);
+                            }
+                        });
+                    });
+                    this.wslDistros = { at: now, names };
+                }
+            }
             const { promisify } = await import('util');
             const run = promisify(execFile);
             const ws = await resolveWorkspaceForPath(req.body?.path, {
@@ -36878,15 +36906,7 @@ ${memoryList}`;
                 remoteRows: () => databaseService.getAllWorkspaces({ includeHiddenTemporary: true, includeWorktrees: true, includeArchived: true }).filter(w => w.remoteHostId),
                 wslDirs: posix => {
                     if (process.platform !== 'win32') return [];
-                    const now = Date.now();
-                    if (!this.wslDistros || now - this.wslDistros.at > 60_000) {
-                        let names: string[] = [];
-                        try {
-                            names = parseWslList(execFileSync('wsl.exe', ['-l', '-v'], { timeout: 5000, windowsHide: true }));
-                        } catch {}
-                        this.wslDistros = { at: now, names };
-                    }
-                    return wslUncDirs(posix, this.wslDistros.names);
+                    return wslUncDirs(posix, this.wslDistros?.names ?? []);
                 },
             });
             res.json(ws);

@@ -28,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -218,19 +219,33 @@ func (s *Service) fullStatus(st State) (*jsonx.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	total, err := queryRows(db, `SELECT COALESCE(SUM(size_bytes), 0) AS total FROM activity_snapshots`)
-	if err != nil || len(total) != 1 {
-		return nil, errDefer
+	var tb float64
+	fastHit := false
+	if os.Getenv("ALMA_NO_SNAPSHOT_SIZE_COUNTER") != "1" {
+		var raw string
+		if err := db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'activity_snapshots_total_bytes'`).Scan(&raw); err == nil {
+			if n, perr := strconv.ParseFloat(raw, 64); perr == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 {
+				tb = n
+				fastHit = true
+			}
+		}
+	}
+	if !fastHit {
+		total, err := queryRows(db, `SELECT COALESCE(SUM(size_bytes), 0) AS total FROM activity_snapshots`)
+		if err != nil || len(total) != 1 {
+			return nil, errDefer
+		}
+		v, err := orDefault(total[0].get("total"), 0.0)
+		if err != nil {
+			return nil, err
+		}
+		tb = v.(float64)
 	}
 	count, err := queryRows(db, `SELECT COUNT(*) AS c FROM activity_sessions`)
 	if err != nil || len(count) != 1 {
 		return nil, errDefer
 	}
 	o := st.Recorder.Clone()
-	tb, err := orDefault(total[0].get("total"), 0.0)
-	if err != nil {
-		return nil, err
-	}
 	o.Set("totalBytes", tb)
 	o.Set("sessionCount", count[0].get("c"))
 	return o, nil

@@ -322,17 +322,50 @@ func (s *Server) legacyImageProbe(ctx context.Context, db *sql.DB, delay time.Du
 
 // legacyImageRows is findMessageIdsWithLegacyBase64ImagesInRange's test
 // over the whole table: 1 rows, 0 none, -1 unreadable.
+// Walks chat_messages in bounded rowid slices so an unmigrated multi-hundred-MB
+// table doesn't stall with one uninterrupted scan (~511 ms). Rollback:
+// ALMA_NO_BATCH_LEGACY_PROBES=1.
 func legacyImageRows(ctx context.Context, db *sql.DB) int {
-	var one int
-	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM chat_messages WHERE message LIKE '%;base64,%' OR message LIKE '%"image_base64"%' LIMIT 1`).Scan(&one); err {
-	case nil:
-		return 1
-	case sql.ErrNoRows:
-		return 0
-	default:
-		log.Printf("[GoLazy] legacy image probe: %v", err)
+	if os.Getenv("ALMA_NO_BATCH_LEGACY_PROBES") == "1" {
+		var one int
+		switch err := db.QueryRowContext(ctx, `SELECT 1 FROM chat_messages WHERE message LIKE '%;base64,%' OR message LIKE '%"image_base64"%' LIMIT 1`).Scan(&one); err {
+		case nil:
+			return 1
+		case sql.ErrNoRows:
+			return 0
+		default:
+			log.Printf("[GoLazy] legacy image probe: %v", err)
+			return -1
+		}
+	}
+	const batch = int64(2000)
+	var minID, maxID int64
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MIN(rowid), 0), COALESCE(MAX(rowid), 0) FROM chat_messages`).Scan(&minID, &maxID); err != nil {
+		log.Printf("[GoLazy] legacy image probe bounds: %v", err)
 		return -1
 	}
+	if maxID == 0 {
+		return 0
+	}
+	for lo := minID; lo <= maxID; lo += batch {
+		if ctx.Err() != nil {
+			return -1
+		}
+		hi := min(maxID, lo+batch-1)
+		var one int
+		err := db.QueryRowContext(ctx,
+			`SELECT 1 FROM chat_messages WHERE rowid BETWEEN ? AND ? AND (message LIKE '%;base64,%' OR message LIKE '%"image_base64"%') LIMIT 1`,
+			lo, hi).Scan(&one)
+		if err == nil {
+			return 1
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("[GoLazy] legacy image probe: %v", err)
+			return -1
+		}
+		runtime.Gosched()
+	}
+	return 0
 }
 
 // registerComputerUse (C5) is registerComputerUseMCPServer for the native

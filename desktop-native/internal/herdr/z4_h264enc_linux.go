@@ -197,6 +197,9 @@ func (e *z4AVEncoder) open(bps int) error {
 	set := func(name, val string) { v.optSet(e.ctx, name, val, 1 /* AV_OPT_SEARCH_CHILDREN */) }
 	set("video_size", strconv.Itoa(w)+"x"+strconv.Itoa(h))
 	set("pixel_format", "yuv420p")
+	// z4ToYUV writes BT.601 video range; tag VUI so >720p decoders don't guess BT.709.
+	set("color_range", "tv")
+	set("colorspace", "smpte170m")
 	// A 30 fps time base; pictures come at most that often.
 	set("time_base", "1/30")
 	set("bf", "0")

@@ -80,7 +80,19 @@ func batchDeleteIDs(ctx context.Context, db *sql.DB, in *jsonx.Object) ([]string
 		}
 	}
 	if p, ok := in.Val("titlePattern").(string); ok && jsonx.TrimJS(p) != "" {
-		rows, err := db.QueryContext(ctx, `SELECT id FROM chat_threads WHERE title LIKE ? ESCAPE '\'`, "%"+likeEscaper.Replace(jsonx.TrimJS(p))+"%")
+		trimmed := jsonx.TrimJS(p)
+		likeArg := "%" + likeEscaper.Replace(trimmed) + "%"
+		var (
+			rows *sql.Rows
+			err  error
+		)
+		if useThreadTitleFts(db, trimmed) {
+			rows, err = db.QueryContext(ctx,
+				`SELECT t.id FROM chat_threads_title_fts f JOIN chat_threads t ON t.rowid = f.rowid WHERE chat_threads_title_fts MATCH ? AND t.title LIKE ? ESCAPE '\'`,
+				quoteFtsTrigram(trimmed), likeArg)
+		} else {
+			rows, err = db.QueryContext(ctx, `SELECT id FROM chat_threads WHERE title LIKE ? ESCAPE '\'`, likeArg)
+		}
 		if err != nil {
 			return nil, false
 		}

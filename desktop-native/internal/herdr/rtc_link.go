@@ -16,10 +16,12 @@ import (
 )
 
 var (
-	rtcAttempts   = 3
-	rtcWatchdog   = 5 * time.Second
-	rtcRetryUnit  = 6 * time.Second
-	rtcSupportedF = RTCVideoSupported
+	rtcAttempts       = 5
+	rtcWatchdog       = 5 * time.Second
+	rtcScreenWatchdog = 10 * time.Second
+	rtcHealthyReset   = 10 * time.Second
+	rtcRetryUnit      = 4 * time.Second
+	rtcSupportedF     = RTCVideoSupported
 )
 
 type rtcLink struct {
@@ -33,14 +35,16 @@ type rtcLink struct {
 	// frame is told of each new frame while video shows.
 	frame func()
 
-	mu       sync.Mutex
-	peer     *rtcPeer
-	frames   *rtcFrames
-	video    bool
-	attempts int
-	watchdog *time.Timer
-	timers   map[*time.Timer]struct{}
-	closed   bool
+	mu         sync.Mutex
+	peer       *rtcPeer
+	frames     *rtcFrames
+	video      bool
+	attempts   int
+	inputSeq   uint64
+	watchdog   *time.Timer
+	healthyTm  *time.Timer
+	timers     map[*time.Timer]struct{}
+	closed     bool
 	// quality is the viewer's preset, sent with each rtc_start (nil: the
 	// host's default).
 	quality map[string]any
@@ -90,16 +94,13 @@ func (k *rtcLink) startMsg() map[string]any {
 	return m
 }
 
-// setQuality keeps q for the next rtc_start and tells a stream already
-// playing (rtc_quality).
+// setQuality keeps q for the next rtc_start and tells the host immediately
+// (even in JPEG fallback mode so Native/HD presets take effect right away).
 func (k *rtcLink) setQuality(q map[string]any) {
 	k.mu.Lock()
 	k.quality = q
-	playing := k.peer != nil
 	k.mu.Unlock()
-	if playing {
-		k.sock.send(map[string]any{"type": "rtc_quality", "quality": q})
-	}
+	k.sock.send(map[string]any{"type": "rtc_quality", "quality": q})
 }
 
 // setBackground tells the host whether anyone looks at the video; an
@@ -144,7 +145,7 @@ func (k *rtcLink) receive(msg map[string]any) bool {
 	switch msg["type"] {
 	case "rtc_offer":
 		if sdp, ok := msg["sdp"].(string); ok {
-			k.answer(sdp, msg["iceServers"])
+			k.answer(sdp, msg["iceServers"], msg["motion"] == true)
 		}
 	case "rtc_ice":
 		k.mu.Lock()
@@ -155,6 +156,11 @@ func (k *rtcLink) receive(msg map[string]any) bool {
 		}
 	case "rtc":
 		if s, _ := msg["state"].(string); s == "failed" || s == "closed" || s == "unavailable" {
+			if msg["retry"] == true {
+				k.mu.Lock()
+				k.attempts = 0
+				k.mu.Unlock()
+			}
 			k.lostAny(s != "unavailable")
 		}
 	default:
@@ -163,7 +169,7 @@ func (k *rtcLink) receive(msg map[string]any) bool {
 	return true
 }
 
-func (k *rtcLink) answer(sdp string, servers any) {
+func (k *rtcLink) answer(sdp string, servers any, motion bool) {
 	k.stop(false)
 	k.mu.Lock()
 	if k.closed {
@@ -187,7 +193,7 @@ func (k *rtcLink) answer(sdp string, servers any) {
 			k.frame()
 		}
 	}
-	p, err := rtcAnswer(sdp, rtcIceServers(servers), frames, k.sock.send, first, lost, shown, k.hevc && rtcHEVC444Supported())
+	p, err := rtcAnswer(sdp, rtcIceServers(servers), frames, k.sock.send, first, lost, shown, k.hevc && rtcHEVC444Supported(), motion)
 	k.mu.Lock()
 	if err != nil {
 		close(ready)
@@ -212,14 +218,20 @@ func (k *rtcLink) answer(sdp string, servers any) {
 	}
 	k.peer, k.frames = p, frames
 	// Video that never arrives is no better than none: keep the stills.
-	k.watchdog = time.AfterFunc(rtcWatchdog, func() {
+	// Real remote screens cross TURN/WAN so they get rtcScreenWatchdog and retry;
+	// simulators keep the short rtcWatchdog without extra retries.
+	wait := rtcWatchdog
+	if !k.sim && rtcScreenWatchdog > wait {
+		wait = rtcScreenWatchdog
+	}
+	k.watchdog = time.AfterFunc(wait, func() {
 		if p.isHEVC() {
 			// H.265 that never played: H.264 from now on, at once.
 			rtcHEVCBroken.Store(true)
 			k.lost(p, true)
 			return
 		}
-		k.lost(p, false)
+		k.lost(p, !k.sim)
 	})
 	k.mu.Unlock()
 	close(ready)
@@ -237,6 +249,18 @@ func (k *rtcLink) playing(p *rtcPeer) {
 		k.watchdog = nil
 	}
 	k.video = true
+	if k.healthyTm != nil {
+		k.healthyTm.Stop()
+	}
+	// Reset retry budget after a stable stretch so long remote sessions recover
+	// from unlimited transient drops across hours of use.
+	k.healthyTm = time.AfterFunc(rtcHealthyReset, func() {
+		k.mu.Lock()
+		if k.peer == p && k.video {
+			k.attempts = 0
+		}
+		k.mu.Unlock()
+	})
 	k.mu.Unlock()
 	k.changed()
 }
@@ -297,6 +321,10 @@ func (k *rtcLink) stop(tell bool) {
 		k.watchdog.Stop()
 		k.watchdog = nil
 	}
+	if k.healthyTm != nil {
+		k.healthyTm.Stop()
+		k.healthyTm = nil
+	}
 	p := k.peer
 	k.peer = nil
 	had := k.video
@@ -323,16 +351,33 @@ func (k *rtcLink) dropped() {
 }
 
 // input sends msg over the data channel when it is open, else the socket.
+// Stamps a rising `seq` so the host discards any late move arriving on the
+// unordered 'motion' channel.
 func (k *rtcLink) input(msg map[string]any) {
 	k.mu.Lock()
 	p := k.peer
+	k.inputSeq++
+	seq := k.inputSeq
 	k.mu.Unlock()
+	msg["seq"] = seq
+	isMove := msg["type"] == "pointer" && msg["action"] == "move"
 	if p != nil {
-		if b, err := json.Marshal(msg); err == nil && p.input(b) {
+		if b, err := json.Marshal(msg); err == nil && p.input(b, isMove) {
 			return
 		}
 	}
 	k.sock.send(msg)
+}
+
+// restart forces a fresh WebRTC session (used by pulse freeze detection).
+func (k *rtcLink) restart() {
+	k.mu.Lock()
+	k.attempts = 0
+	p := k.peer
+	k.mu.Unlock()
+	if p != nil {
+		k.lost(p, true)
+	}
 }
 
 func (k *rtcLink) close() {

@@ -554,7 +554,15 @@ final class AlmaAPI: Sendable {
     /// backend routes (`/api/…`) and remote URLs.
     static func macFilePath(of src: String) -> String? {
         func decoded(_ s: String) -> String { s.removingPercentEncoding ?? s }
-        let drive = #"^[A-Za-z]:[\\/]"#
+        func hasDrivePrefix<S: StringProtocol>(_ s: S) -> Bool {
+            let u = s.utf8
+            guard u.count >= 3 else { return false }
+            let b0 = u[u.startIndex]
+            let b1 = u[u.index(after: u.startIndex)]
+            let b2 = u[u.index(u.startIndex, offsetBy: 2)]
+            let isAlpha = (b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122)
+            return isAlpha && b1 == 58 && (b2 == 47 || b2 == 92)
+        }
         if src.lowercased().hasPrefix("file:") {
             var path: String
             var host = ""
@@ -566,7 +574,7 @@ final class AlmaAPI: Sendable {
             }
             if path.isEmpty { return nil }
             // file:///C:/x → C:/x
-            if path.hasPrefix("/"), path.dropFirst().range(of: drive, options: .regularExpression) != nil { path.removeFirst() }
+            if path.hasPrefix("/"), hasDrivePrefix(path.dropFirst()) { path.removeFirst() }
             if !host.isEmpty, host != "localhost" { return "//\(host)\(path)" }
             return path
         }
@@ -575,7 +583,7 @@ final class AlmaAPI: Sendable {
         if src.hasPrefix("/") { return decoded(src) }
         // `C:\a\x.png` reaches here as `C:%5Ca%5Cx.png`.
         let d = decoded(src)
-        if d.range(of: drive, options: .regularExpression) != nil { return d }
+        if hasDrivePrefix(d) { return d }
         return nil
     }
 

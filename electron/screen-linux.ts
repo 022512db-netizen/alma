@@ -119,6 +119,8 @@ export interface CompositorOutput {
     width: number;
     height: number;
     focused: boolean;
+    /** Real compositor scale (may be fractional on Hyprland/Sway, e.g. 1.5, 1.6, 2). */
+    scale?: number;
     /** Whether the monitor is powered (false while DPMS has it asleep); undefined when the compositor doesn't say. */
     dpms?: boolean;
 }
@@ -144,6 +146,7 @@ export function parseHyprMonitors(json: string): CompositorOutput[] {
                 y: Number(m.y) || 0,
                 width: Math.round(w / scale),
                 height: Math.round(h / scale),
+                scale,
                 focused: m.focused === true,
                 dpms: typeof m.dpmsStatus === 'boolean' ? m.dpmsStatus : undefined,
             };
@@ -158,6 +161,7 @@ export function parseSwayOutputs(json: string): CompositorOutput[] {
         .filter(o => o && typeof o === 'object' && o.active !== false && typeof o.name === 'string' && o.rect)
         .map(o => {
             const description = [o.make, o.model].filter((v: unknown) => typeof v === 'string' && v && v !== 'Unknown').join(' ') || undefined;
+            const scale = Number(o.scale) > 0 ? Number(o.scale) : undefined;
             return {
                 name: o.name,
                 description,
@@ -165,6 +169,7 @@ export function parseSwayOutputs(json: string): CompositorOutput[] {
                 y: Number(o.rect.y) || 0,
                 width: Number(o.rect.width) || 0,
                 height: Number(o.rect.height) || 0,
+                ...(scale !== undefined ? { scale } : {}),
                 focused: o.focused === true,
                 // Sway 1.8+ says `power`; older ones `dpms`.
                 dpms: typeof o.power === 'boolean' ? o.power : typeof o.dpms === 'boolean' ? o.dpms : undefined,
@@ -607,7 +612,12 @@ export async function linuxDisplays(): Promise<ScreenDisplay[]> {
     return all.map((d, i) => {
         const o = matched.get(d.id);
         const name = o ? (o.description ? `${o.name} · ${o.description}` : o.name) : d.label || `Display ${i + 1}`;
-        return { id: d.id, name, width: d.bounds.width, height: d.bounds.height, scale: d.scaleFactor || 1, primary: d.id === primaryId };
+        // GTK3/mygo reports an integer scale factor (truncating fractional scales like
+        // 1.5/1.6 on Hyprland/Omarchy to 1). Prefer the compositor's real scale.
+        const scale = o?.scale && o.scale > 0 ? o.scale : d.scaleFactor || 1;
+        const width = o && o.width > 0 ? o.width : d.bounds.width;
+        const height = o && o.height > 0 ? o.height : d.bounds.height;
+        return { id: d.id, name, width, height, scale, primary: d.id === primaryId };
     });
 }
 
@@ -930,8 +940,67 @@ export function wtypeKey(combo: string): string[] | null {
     return [...mods.flatMap(m => ['-M', m]), '-k', name, ...mods.flatMap(m => ['-m', m])];
 }
 
+/**
+ * Build `grim` argv for a Wayland monitor shot.
+ *
+ * Uses the compositor's real (possibly fractional) scale rather than GTK3's
+ * integer `scaleFactor`, and targets `-o <output>` directly when matched:
+ * omitting `-s` at native integer scale avoids unnecessary pixman resampling,
+ * and passing `-s <nativeScale>` at native fractional scale captures physical
+ * pixels without older grim versions upscaling to ceil(scale).
+ */
+export function waylandGrimArgs(opts: {
+    bounds: Rect;
+    nativeScale: number;
+    maxWidth: number;
+    quality: number;
+    outputName?: string;
+}): { args: string[]; scale: number } {
+    const native = Number.isFinite(opts.nativeScale) && opts.nativeScale > 0 ? opts.nativeScale : 1;
+    const width = Math.max(1, opts.bounds.width);
+    const scale = Math.max(0.05, Math.min(native, opts.maxWidth / width));
+    const q = String(Math.round(Math.max(0.1, Math.min(1, opts.quality)) * 100));
+    const atNative = scale >= native - 0.005;
+    if (opts.outputName) {
+        const args = ['-t', 'jpeg', '-q', q];
+        if (!atNative) {
+            args.push('-s', scale.toFixed(3));
+        } else if (Math.abs(native - Math.round(native)) > 0.001) {
+            args.push('-s', native.toFixed(4));
+        }
+        args.push('-o', opts.outputName, '-');
+        return { args, scale: atNative ? native : scale };
+    }
+    const args = [
+        '-t',
+        'jpeg',
+        '-q',
+        q,
+        '-s',
+        scale.toFixed(3),
+        '-g',
+        `${opts.bounds.x},${opts.bounds.y} ${opts.bounds.width}x${opts.bounds.height}`,
+        '-',
+    ];
+    return { args, scale };
+}
+
 function waylandScreen(first: VirtualPointer): LinuxScreen {
     let pointer: VirtualPointer | null = first;
+    let cachedOutputs: CompositorOutput[] | null = null;
+    let cachedOutputsAt = -Infinity;
+    const readOutputs = async (force = false): Promise<CompositorOutput[] | null> => {
+        const now = Date.now();
+        if (!force && now - cachedOutputsAt < 2_000 && cachedOutputs !== null) {
+            return cachedOutputs;
+        }
+        const next = await compositorOutputs();
+        if (next) {
+            cachedOutputs = next;
+            cachedOutputsAt = now;
+        }
+        return next;
+    };
     const ensure = async () => {
         if (!pointer || pointer.closed) pointer = await connectVirtualPointer();
         return pointer;
@@ -951,7 +1020,7 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
         return p;
     };
     const ensureAwake = createDisplayWaker({
-        outputs: compositorOutputs,
+        outputs: () => readOutputs(true),
         wake: wakeOutputs,
         nudge: async () => {
             // A one-pixel jiggle that ends where the cursor was: activity to the
@@ -968,9 +1037,9 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
         wait: ms => new Promise(r => setTimeout(r, ms)),
         now: Date.now,
     });
-    const grim = (b: Rect, s: number, quality: number) =>
+    const grim = (args: string[]) =>
         // A frame normally takes well under a second; a hung screencopy shouldn't hold the stream for long.
-        run('grim', ['-t', 'jpeg', '-q', String(Math.round(quality * 100)), '-s', s.toFixed(3), '-g', `${b.x},${b.y} ${b.width}x${b.height}`, '-'], {
+        run('grim', args, {
             buffer: true,
             timeoutMs: GRIM_TIMEOUT_MS,
         });
@@ -978,18 +1047,30 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
     return {
         async shot({ maxWidth, quality, displayId }) {
             const { d } = display(displayId);
-            const b = d.bounds;
-            const s = Math.min(d.scaleFactor || 1, maxWidth / b.width);
+            const outputs = await readOutputs();
+            const matched = outputs ? matchOutputs(screen.getAllDisplays(), outputs).get(d.id) : undefined;
+            const b: Rect =
+                matched && matched.width > 0 && matched.height > 0
+                    ? { x: matched.x, y: matched.y, width: matched.width, height: matched.height }
+                    : d.bounds;
+            const nativeScale = matched?.scale && matched.scale > 0 ? matched.scale : d.scaleFactor || 1;
+            const { args, scale } = waylandGrimArgs({
+                bounds: b,
+                nativeScale,
+                maxWidth,
+                quality,
+                outputName: process.env.ALMA_NO_LINUX_SHARP_CAPTURE === '1' ? undefined : matched?.name,
+            });
             await ensureAwake(b);
             let jpeg: Buffer;
             try {
-                jpeg = await grim(b, s, quality);
+                jpeg = await grim(args);
             } catch (e) {
                 // The monitors may have gone to sleep since the last check: wake them and try once more.
                 if (!(await ensureAwake(b, true))) throw e;
-                jpeg = await grim(b, s, quality);
+                jpeg = await grim(args);
             }
-            const size = jpegSize(jpeg) ?? { width: Math.round(b.width * s), height: Math.round(b.height * s) };
+            const size = jpegSize(jpeg) ?? { width: Math.round(b.width * scale), height: Math.round(b.height * scale) };
             return { data: jpeg.toString('base64'), ...size };
         },
         displays: linuxDisplays,

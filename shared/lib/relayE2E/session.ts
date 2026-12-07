@@ -27,7 +27,7 @@ import {
     type EphemeralKeyPair,
     type SessionKeys,
 } from './crypto';
-import { BINARY_FRAMES_FIELD, RESPONSE_WINDOW_FIELD, STREAMED_BODIES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
+import { BINARY_FRAMES_FIELD, COMPRESS_FRAMES_FIELD, RESPONSE_WINDOW_FIELD, STREAMED_BODIES_FIELD, decodeInnerFrame, encodeInnerFrame } from './frames';
 
 export type E2ERole = 'initiator' | 'responder';
 
@@ -49,6 +49,8 @@ export interface E2ESessionOptions {
     streamedBodies?: boolean;
     /** Offer (initiator) or accept (responder) the response window (`rw: 1`). Default false: the caller must speak it. */
     responseWindow?: boolean;
+    /** Offer (initiator) or accept (responder) raw-deflate compression on binary `wmsg` text (`gz: 1`). Default false. */
+    compressFrames?: boolean;
     /** Responder only: this code was replaced, so answer every `hi` with a signed PAIRING_REPLACED. */
     retired?: boolean;
 }
@@ -69,6 +71,9 @@ export class E2ESession {
     private offerWindow: boolean;
     /** Both sides agreed on the response window. */
     private windowed = false;
+    private offerCompress: boolean;
+    /** Both sides agreed on raw-deflate `wmsg` text compression. */
+    private compress = false;
     private retired: boolean;
 
     private eph: EphemeralKeyPair | null = null;
@@ -93,6 +98,7 @@ export class E2ESession {
         this.offerBinary = opts.binaryFrames ?? true;
         this.offerStreamed = opts.streamedBodies ?? false;
         this.offerWindow = opts.responseWindow ?? false;
+        this.offerCompress = opts.compressFrames ?? false;
         this.retired = opts.retired ?? false;
     }
 
@@ -105,6 +111,7 @@ export class E2ESession {
         if (this.offerBinary) hi[BINARY_FRAMES_FIELD] = 1;
         if (this.offerStreamed) hi[STREAMED_BODIES_FIELD] = 1;
         if (this.offerWindow) hi[RESPONSE_WINDOW_FIELD] = 1;
+        if (this.offerBinary && this.offerCompress) hi[COMPRESS_FRAMES_FIELD] = 1;
         this.send(JSON.stringify(hi));
     }
 
@@ -127,6 +134,11 @@ export class E2ESession {
         return this.windowed;
     }
 
+    /** Whether binary `wmsg` text frames are raw-deflate compressed (both peers offered it). */
+    usesCompression(): boolean {
+        return this.compress;
+    }
+
     /** Queue (pre-handshake) or send (post-handshake) an inner protocol frame. */
     async sendFrame(frame: Record<string, unknown>): Promise<void> {
         if (this.state === 'failed') return;
@@ -138,7 +150,7 @@ export class E2ESession {
         // finish out of order, losing HTTP chunks before their end frame.
         const work = this.outgoing.then(async () => {
             if (this.state === 'failed' || !this.sendStream) throw new Error('E2E session failed');
-            const sealed = await this.sendStream.seal(encodeInnerFrame(frame, this.binary));
+            const sealed = await this.sendStream.seal(encodeInnerFrame(frame, this.binary, this.compress));
             this.send(sealed);
         });
         this.outgoing = work.catch(error => this.fail(error instanceof Error ? error.message : String(error)));
@@ -187,6 +199,7 @@ export class E2ESession {
             this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
             this.streamed = this.offerStreamed && msg[STREAMED_BODIES_FIELD] === 1;
             this.windowed = this.offerWindow && msg[RESPONSE_WINDOW_FIELD] === 1;
+            this.compress = this.binary && this.offerCompress && msg[COMPRESS_FRAMES_FIELD] === 1;
             this.eph = await generateEphemeralKeyPair();
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph.privateKey,
@@ -207,6 +220,7 @@ export class E2ESession {
             if (this.binary) hi[BINARY_FRAMES_FIELD] = 1;
             if (this.streamed) hi[STREAMED_BODIES_FIELD] = 1;
             if (this.windowed) hi[RESPONSE_WINDOW_FIELD] = 1;
+            if (this.compress) hi[COMPRESS_FRAMES_FIELD] = 1;
             this.send(JSON.stringify(hi));
             return;
         }
@@ -217,6 +231,7 @@ export class E2ESession {
             this.binary = this.offerBinary && msg[BINARY_FRAMES_FIELD] === 1;
             this.streamed = this.offerStreamed && msg[STREAMED_BODIES_FIELD] === 1;
             this.windowed = this.offerWindow && msg[RESPONSE_WINDOW_FIELD] === 1;
+            this.compress = this.binary && this.offerCompress && msg[COMPRESS_FRAMES_FIELD] === 1;
             this.keys = await deriveSessionKeys({
                 privateKey: this.eph!.privateKey,
                 peerPublicKeyRaw: peerPub,

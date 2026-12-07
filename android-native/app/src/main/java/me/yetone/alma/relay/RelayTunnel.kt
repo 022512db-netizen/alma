@@ -195,6 +195,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** The Mac agreed to binary inner frames (`bin: 1`): payloads go raw after
      *  the 5-byte binary header instead of Base64URL-inside-JSON. */
     private var binaryFrames = false
+    /** The Mac agreed to raw-deflate compressed binary `wmsg` text frames (`gz: 1`). */
+    private var compressFrames = false
     private var responseAcks = ResponseAcks()
     /** Closed for good (its backend was shut down on a computer switch):
      *  work that still holds this tunnel must not dial the old computer again. */
@@ -248,8 +250,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
          *  connection alongside it, and the first to finish wins. On cellular
          *  (worse through a proxy app) one stalled flow otherwise held the
          *  first connect for the whole [RELAY_HANDSHAKE_TIMEOUT]. */
-        const val RELAY_HEDGE_DELAY = 4_000L
+        const val RELAY_HEDGE_DELAY = 2_000L
         const val RELAY_DIAL_ATTEMPTS = 2
+        /** While waiting to switch off a busy relay, if zero frames arrive for
+         *  this long and no upload is draining, treat the relay as stalled and
+         *  switch immediately (mirrors iOS stalledRelaySwitchAfter). */
+        const val STALLED_RELAY_SWITCH_AFTER = 6_000L
         /** How far past its own timeout a dial may run before it is settled
          *  without the handshake (see HedgedDial.kt). */
         const val DIAL_DEADLINE_SLACK = 2_000L
@@ -867,6 +873,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         responseWindow = false
         strictOrder = false
         binaryFrames = false
+        compressFrames = false
         responseAcks = ResponseAcks()
         val waiters = readyWaiters.toList()
         readyWaiters.clear()
@@ -894,7 +901,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     // MARK: Dial
 
     /** `rttMs`: from sending our hello to the Mac's, one round trip to the Mac. */
-    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val strictOrder: Boolean, val binaryFrames: Boolean, val rttMs: Long) {
+    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val strictOrder: Boolean, val binaryFrames: Boolean, val compressFrames: Boolean, val rttMs: Long) {
         /** Dialled to the Mac's tailnet address. */
         var tailnet = false
         /** The network a direct link's socket is bound to. */
@@ -971,6 +978,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                     RESPONSE_WINDOW_FIELD to 1,
                     STRICT_ORDER_FIELD to 1,
                     InnerFrame.BINARY_FIELD to 1,
+                    InnerFrame.COMPRESS_FIELD to 1,
                 )
                 if (!ws.sendText(hi.text)) throw DialError.Unreachable(null, Exception("send failed"))
                 val helloSent = now()
@@ -1008,7 +1016,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             val windowed = obj[RESPONSE_WINDOW_FIELD]?.int == 1
                             val strict = obj[STRICT_ORDER_FIELD]?.int == 1
                             val binary = obj[InnerFrame.BINARY_FIELD]?.int == 1
-                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, strict, binary, rtt).also {
+                            val compress = binary && obj[InnerFrame.COMPRESS_FIELD]?.int == 1
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, strict, binary, compress, rtt).also {
                                 if (route == TunnelRoute.Direct) it.network = net?.network
                             }
                         }
@@ -1067,6 +1076,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         strictOrder = l.strictOrder
         replayedFrames = 0
         binaryFrames = l.binaryFrames
+        compressFrames = l.compressFrames
         responseAcks = ResponseAcks()
         lastProgress = now()
         installedAt = now()
@@ -1236,14 +1246,20 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         }
     }
 
-    /** Waits up to [LAN_SWITCH_WAIT] for [isIdle]; false if the tunnel
-     *  stayed busy or stopped being the relay meanwhile. */
+    /** Waits up to [LAN_SWITCH_WAIT] for [isIdle]; also switches early when
+     *  zero frames arrived for [STALLED_RELAY_SWITCH_AFTER] with no upload draining. */
     private suspend fun waitForSwitchWindow(myEpoch: Int, from: TunnelRoute): Boolean {
-        val deadline = now() + LAN_SWITCH_WAIT
+        val started = now()
+        val deadline = started + LAN_SWITCH_WAIT
         while (true) {
             if (epoch != myEpoch || state != TunnelState.Ready || route != from) return false
             if (isIdle) return true
-            if (now() >= deadline) return false
+            val current = now()
+            if (from == TunnelRoute.Relay && !uploading && lastProgress < started && current - started >= STALLED_RELAY_SWITCH_AFTER) {
+                Log.relay.info("direct check: the relay sent nothing for ${STALLED_RELAY_SWITCH_AFTER}ms with ${httpCalls.size} requests and ${pendingOpens.size} opens waiting; switching anyway")
+                return true
+            }
+            if (current >= deadline) return false
             delay(200)
         }
     }
@@ -1678,7 +1694,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     suspend fun sendFrame(obj: JsonValue) = sendEncoded(obj.encoded())
 
     suspend fun sendWsText(id: String, text: String) = withContext(actor) {
-        val encoded = InnerFrame.encode(listOf("t" to "wmsg", "id" to id), binary = binaryFrames, textPayload = text)
+        val encoded = InnerFrame.encode(listOf("t" to "wmsg", "id" to id), binary = binaryFrames, textPayload = text, compress = compressFrames)
         sendEncodedLocked(encoded)
     }
 

@@ -37,9 +37,11 @@ import java.util.UUID
 /** Whether a message is a slash command the chat can't follow: pi, Codex
  *  and agy keep their commands out of the session, and most open a picker
  *  on the terminal. A message that starts with a path isn't one. */
+private val SLASH_CMD_RE = Regex("""^/[A-Za-z][\w:.\-]*(\s|$)""")
+
 fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
     if (agent != "pi" && agent != "omp" && agent != "codex" && agent != "agy" && agent != "opencode") return false
-    return Regex("""^/[A-Za-z][\w:.\-]*(\s|$)""").containsMatchIn(message.trimStart())
+    return SLASH_CMD_RE.containsMatchIn(message.trimStart())
 }
 
 /** Whether the computer can quit the agent and open its session again (agy

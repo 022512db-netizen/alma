@@ -19,16 +19,18 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// rtcH264 are the H.264 formats answered, packetization-mode 1 first.
+// rtcH264 are the H.264 formats answered: High first for sharper desktop text
+// at the same bitrate, falling back to Main and Baseline (packetization-mode 1
+// before 0).
 var rtcH264 = []struct {
 	pt   webrtc.PayloadType
 	fmtp string
 }{
-	{102, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"},
-	{104, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"},
+	{102, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640c1f"},
+	{104, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f"},
 	{106, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f"},
-	{108, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640c1f"},
-	{110, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f"},
+	{108, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"},
+	{110, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"},
 	{112, "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f"},
 }
 
@@ -46,7 +48,10 @@ type rtcPeer struct {
 
 	mu      sync.Mutex
 	channel *webrtc.DataChannel
-	closed  bool
+	// motion is the negotiated unordered zero-retransmit channel (id 100) for
+	// pointer moves so a single lost packet never stalls the cursor behind SCTP.
+	motion *webrtc.DataChannel
+	closed bool
 	// hevc: the host sends H.265 (HEVC 4:4:4).
 	hevc bool
 }
@@ -86,9 +91,9 @@ func rtcIceServers(v any) []webrtc.ICEServer {
 // rtcAnswer answers offer, sending the answer and the candidates with
 // send. It returns once the answer is sent.
 // hevc also answers H.265 4:4:4 (what this side asked the host for).
-func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, send func(any), first, lost, shown func(), hevc bool) (*rtcPeer, error) {
+func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, send func(any), first, lost, shown func(), hevc, motion bool) (*rtcPeer, error) {
 	me := &webrtc.MediaEngine{}
-	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
+	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "transport-cc"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
 	if hevc && rtcNewHEVCDecoder != nil {
 		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
 			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH265, ClockRate: 90000, SDPFmtpLine: z4HEVC444Fmtp, RTCPFeedback: fb},
@@ -106,15 +111,26 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 		}
 	}
 	ir := &interceptor.Registry{}
+	// Send transport-wide congestion control RTCP feedback so the host's GCC
+	// bandwidth estimator gets real arrival deltas and ramps cleanly.
+	if err := webrtc.ConfigureTWCCSender(me, ir); err != nil {
+		return nil, err
+	}
 	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
 		return nil, err
 	}
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(ir))
-	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: iceServers})
+	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: iceServers, BundlePolicy: webrtc.BundlePolicyMaxBundle})
 	if err != nil {
 		return nil, err
 	}
 	p := &rtcPeer{pc: pc, frames: frames, first: first, lost: lost, shown: shown}
+	if motion {
+		unordered, never, neg, mid := false, uint16(0), true, uint16(Z4MotionChannelID)
+		if mc, merr := pc.CreateDataChannel("motion", &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &never, Negotiated: &neg, ID: &mid}); merr == nil {
+			p.motion = mc
+		}
+	}
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
 		if c == nil || p.isClosed() {
 			return
@@ -253,11 +269,17 @@ func (p *rtcPeer) play(tr *webrtc.TrackRemote, hevc bool) {
 	}
 }
 
-// input sends data on the data channel, false when it isn't open.
-func (p *rtcPeer) input(data []byte) bool {
+// input sends data on the data channel, false when it isn't open. When
+// isMove is true and the negotiated unordered 'motion' channel is open, it
+// uses that instead so a dropped packet never stalls pointer motion.
+func (p *rtcPeer) input(data []byte, isMove bool) bool {
 	p.mu.Lock()
 	dc := p.channel
+	mc := p.motion
 	p.mu.Unlock()
+	if isMove && mc != nil && mc.ReadyState() == webrtc.DataChannelStateOpen {
+		return mc.SendText(string(data)) == nil
+	}
 	if dc == nil || dc.ReadyState() != webrtc.DataChannelStateOpen {
 		return false
 	}

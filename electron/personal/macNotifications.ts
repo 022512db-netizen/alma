@@ -38,15 +38,21 @@ export interface NotificationBatch {
     items: MacNotification[];
 }
 
+let cachedDarwinUserDir: string | null | undefined;
+
 /** Where Notification Center keeps its database: macOS 15+ first, then older releases. */
 export function notificationDbCandidates(): string[] {
     const out = [path.join(os.homedir(), 'Library', 'Group Containers', 'group.com.apple.usernoted', 'db2', 'db')];
-    try {
-        const dir = execFileSync('/usr/bin/getconf', ['DARWIN_USER_DIR'], { encoding: 'utf-8', timeout: 2000 }).trim();
-        if (dir) out.push(path.join(dir, 'com.apple.notificationcenter', 'db2', 'db'));
-    } catch {
-        // Not macOS, or getconf missing: only the first path.
+    if (cachedDarwinUserDir === undefined) {
+        try {
+            const dir = execFileSync('/usr/bin/getconf', ['DARWIN_USER_DIR'], { encoding: 'utf-8', timeout: 2000 }).trim();
+            cachedDarwinUserDir = dir || null;
+        } catch {
+            // Not macOS, or getconf missing: only the first path.
+            cachedDarwinUserDir = null;
+        }
     }
+    if (cachedDarwinUserDir) out.push(path.join(cachedDarwinUserDir, 'com.apple.notificationcenter', 'db2', 'db'));
     return out;
 }
 
