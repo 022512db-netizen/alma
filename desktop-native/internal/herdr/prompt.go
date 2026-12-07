@@ -143,6 +143,24 @@ func IsSameQuestion(a, b *PendingPrompt) bool {
 	return strPtrEq(a.Question, b.Question) && sa == sb && promptOptionKey(a) == promptOptionKey(b)
 }
 
+// IsSameAsk is IsSameQuestion with the boxes' ticks left out: a multiple
+// choice whose ticks changed is still the question that was seen. A second
+// click on a box, before the screen was read again after the first, saw the
+// ticks from before it, and was refused as another question (ftrybe on
+// Discord: the second pick in a multiple choice was skipped).
+func IsSameAsk(a, b *PendingPrompt) bool {
+	strip := func(p *PendingPrompt) *PendingPrompt {
+		q := *p
+		q.Options = make([]PromptOption, len(p.Options))
+		for i, o := range p.Options {
+			o.Checked = nil
+			q.Options[i] = o
+		}
+		return &q
+	}
+	return IsSameQuestion(strip(a), strip(b))
+}
+
 // SamePrompt is samePrompt.
 func SamePrompt(a, b *PendingPrompt) bool {
 	if a == nil || b == nil {

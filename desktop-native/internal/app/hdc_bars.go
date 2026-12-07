@@ -497,11 +497,11 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 	switch {
 	case now == nil:
 	case now.FromCall:
-		same = seen.FromCall && herdr.IsSameQuestion(now, seen) && herdr.PromptShown(now, herdr.PromptStripAnsi(text))
+		same = seen.FromCall && herdr.IsSameAsk(now, seen) && herdr.PromptShown(now, herdr.PromptStripAnsi(text))
 	case seen.FromCall:
 		same = now.Question != nil && seen.Question != nil && *now.Question == *seen.Question
 	default:
-		same = herdr.IsSameQuestion(now, seen)
+		same = herdr.IsSameAsk(now, seen)
 	}
 	a.update(func() {
 		pr := &ps.prompt
