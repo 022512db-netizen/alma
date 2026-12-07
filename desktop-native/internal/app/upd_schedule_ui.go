@@ -31,6 +31,21 @@ func updTimeOpts(cur string) []selOpt {
 	return opts
 }
 
+// updHoursOpts are the gaps Every few hours offers; one set elsewhere
+// (`alma settings`, 5) stays listed.
+func updHoursOpts(cur int) []selOpt {
+	opts := []selOpt{}
+	found := false
+	for _, n := range []int{1, 2, 3, 4, 6, 8, 12, 24} {
+		found = found || n == cur
+		opts = append(opts, selOpt{strconv.Itoa(n), i18n.T("settings.about.everyHours", "{{count}} h", "count", strconv.Itoa(n))})
+	}
+	if !found {
+		opts = append(opts, selOpt{strconv.Itoa(cur), i18n.T("settings.about.everyHours", "{{count}} h", "count", strconv.Itoa(cur))})
+	}
+	return opts
+}
+
 // updMaxOpts are the limits on automatic updates a day; one set elsewhere
 // (`alma settings`, 4) stays listed.
 func updMaxOpts(cur int) []selOpt {
@@ -58,6 +73,7 @@ func (a *App) aboutUpdatePrefs(c *ui.Context, p *theme.Palette) {
 				control: func() {
 					opts := []selOpt{
 						{updSchedAuto, T("settings.about.schedule.auto", "Every 30 minutes")},
+						{updSchedHours, T("settings.about.schedule.hours", "Every few hours")},
 						{updSchedDaily, T("settings.about.schedule.daily", "Daily")},
 						{updSchedManual, T("settings.about.schedule.manual", "Manually")},
 					}
@@ -71,6 +87,14 @@ func (a *App) aboutUpdatePrefs(c *ui.Context, p *theme.Palette) {
 							}
 						})
 					}
+					if pr.schedule == updSchedHours {
+						ui.Column(c.Key("update-hours-col")).MinWidth(84).AlignItems(ui.Stretch).Children(func() {
+							if v, ok := s.sSelect(c, p, "update-hours", strconv.Itoa(pr.everyHours()), updHoursOpts(pr.everyHours())); ok {
+								n, _ := strconv.Atoi(v)
+								s.set("general.updateEveryHours", n)
+							}
+						})
+					}
 				}}))
 			if pr.schedule != updSchedManual {
 				title := T("settings.about.autoRestart", "Restart automatically after updating")
@@ -80,7 +104,7 @@ func (a *App) aboutUpdatePrefs(c *ui.Context, p *theme.Palette) {
 					}
 				}))
 				// Daily restarts once a day at most already.
-				if pr.autoRestart && pr.schedule == updSchedAuto {
+				if pr.autoRestart && pr.schedule != updSchedDaily {
 					a2Mark(c, p, "settings-about-max-per-day", sRowOf(c.Key("max-per-day"), p, sRowSpec{
 						title: T("settings.about.maxPerDay.title", "Automatic updates per day"),
 						control: func() {

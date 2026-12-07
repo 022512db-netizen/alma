@@ -41,8 +41,10 @@ export interface AppSettings {
         // update checks run. Unset = 'auto' (every 30 minutes); 'daily' checks
         // once a day at updateTime ('HH:MM' local, default '04:00'); 'manual'
         // only when asked.
-        updateSchedule?: 'auto' | 'daily' | 'manual';
+        updateSchedule?: 'auto' | 'hours' | 'daily' | 'manual';
         updateTime?: string;
+        // 'hours': the gap between background checks, 1–24. Default: 4.
+        updateEveryHours?: number;
         // Restart into a downloaded update at the scheduled check, once no
         // reply, scheduled task or herdr agent is running. Default: false.
         autoRestartUpdates?: boolean;

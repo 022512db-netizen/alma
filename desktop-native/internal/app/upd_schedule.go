@@ -22,6 +22,8 @@ import (
 //   - general.updateSchedule: "auto" (unset: 15s after launch, then every
 //     30 minutes, as before), "daily" (once a day at general.updateTime,
 //     or at the first launch after a slot Alma was not running for),
+//     "hours" (every general.updateEveryHours hours, 1 to 24, default 4:
+//     15s after launch, then that long after each check; Discord: Alex),
 //     "manual" (no background checks). Check for Updates on the About
 //     page, the command palette, `alma update` and the phone check
 //     whatever the schedule;
@@ -45,8 +47,12 @@ const (
 	updSchedAuto   = "auto"
 	updSchedDaily  = "daily"
 	updSchedManual = "manual"
+	updSchedHours  = "hours"
 
 	updDefaultTime = "04:00"
+	// updDefaultHours is Every few hours' gap with general.updateEveryHours
+	// unset.
+	updDefaultHours = 4
 
 	// updTickEvery is how often the schedule is looked at.
 	updTickEvery = 15 * time.Second
@@ -66,6 +72,15 @@ type updPrefs struct {
 	at          string // HH:MM
 	autoRestart bool
 	maxPerDay   int // automatic restarts a day; 0: no limit
+	hours       int // Every few hours' gap as set; 0: unset (updDefaultHours)
+}
+
+// everyHours is Every few hours' gap in hours.
+func (pr updPrefs) everyHours() int {
+	if pr.hours <= 0 {
+		return updDefaultHours
+	}
+	return pr.hours
 }
 
 // updPrefsOf reads them from the settings' general section; anything
@@ -76,9 +91,16 @@ func updPrefsOf(g map[string]any) updPrefs {
 		return pr
 	}
 	switch s, _ := g["updateSchedule"].(string); s {
-	case updSchedDaily, updSchedManual:
+	case updSchedDaily, updSchedManual, updSchedHours:
 		pr.schedule = s
 	}
+	switch n := g["updateEveryHours"].(type) {
+	case float64:
+		pr.hours = int(n)
+	case int:
+		pr.hours = n
+	}
+	pr.hours = min(max(pr.hours, 0), 24)
 	if s, _ := g["updateTime"].(string); s != "" {
 		h, m := updParseTime(s)
 		pr.at = updFormatTime(h, m)
@@ -151,6 +173,9 @@ func updNextCheck(pr updPrefs, now, started, lastTry, lastDaily time.Time) time.
 	}
 	if lastTry.IsZero() {
 		return started.Add(cvUpdFirstCheck)
+	}
+	if pr.schedule == updSchedHours {
+		return lastTry.Add(time.Duration(pr.everyHours()) * time.Hour)
 	}
 	return lastTry.Add(cvUpdInterval)
 }

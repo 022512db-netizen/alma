@@ -439,3 +439,32 @@ func TestUpdMaxPerDay(t *testing.T) {
 		t.Fatalf("relaunched %d, counted %d", relaunched, updRestartsOn(time.Now()))
 	}
 }
+
+// Every few hours checks 15s after launch, then the chosen gap after each
+// check; unset it is 4 hours, and a gap out of range is held to 1–24
+// (Discord: Alex).
+func TestUpdNextCheckEveryFewHours(t *testing.T) {
+	started := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	pr := updPrefsOf(map[string]any{"updateSchedule": "hours"})
+	if pr.schedule != updSchedHours || pr.everyHours() != 4 {
+		t.Fatalf("unset gap: %+v (%d h)", pr, pr.everyHours())
+	}
+	if got := updNextCheck(pr, started, started, time.Time{}, time.Time{}); !got.Equal(started.Add(15 * time.Second)) {
+		t.Errorf("first check at %v, want 15s after launch", got)
+	}
+	last := started.Add(15 * time.Second)
+	if got := updNextCheck(pr, last.Add(time.Minute), started, last, time.Time{}); !got.Equal(last.Add(4 * time.Hour)) {
+		t.Errorf("next check at %v, want 4 hours after the last", got)
+	}
+	pr = updPrefsOf(map[string]any{"updateSchedule": "hours", "updateEveryHours": float64(12)})
+	if got := updNextCheck(pr, last.Add(time.Minute), started, last, time.Time{}); !got.Equal(last.Add(12 * time.Hour)) {
+		t.Errorf("12h: next check at %v", got)
+	}
+	if pr := updPrefsOf(map[string]any{"updateSchedule": "hours", "updateEveryHours": float64(99)}); pr.everyHours() != 24 {
+		t.Errorf("99h held to %d", pr.everyHours())
+	}
+	opts := updHoursOpts(5)
+	if opts[len(opts)-1].value != "5" {
+		t.Errorf("a gap set elsewhere is not listed: %+v", opts)
+	}
+}

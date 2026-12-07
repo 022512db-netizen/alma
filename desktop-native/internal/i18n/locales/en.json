@@ -1166,9 +1166,11 @@
                 "title": "Automatic updates per day",
                 "unlimited": "No limit"
             },
+            "everyHours": "{{count}} h",
             "schedule": {
                 "title": "Check for updates",
                 "auto": "Every 30 minutes",
+                "hours": "Every few hours",
                 "daily": "Daily",
                 "manual": "Manually"
             },

@@ -1266,9 +1266,11 @@
                 "title": "1 日の自動アップデート回数",
                 "unlimited": "制限なし"
             },
+            "everyHours": "{{count}} 時間",
             "schedule": {
                 "title": "アップデートの確認",
                 "auto": "30 分ごと",
+                "hours": "数時間ごと",
                 "daily": "毎日",
                 "manual": "手動"
             },
