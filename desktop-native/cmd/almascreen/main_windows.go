@@ -7,10 +7,11 @@
 //	alma-screen agent      the service's helper in the console session
 //	alma-screen install    (administrator) install or update the service
 //	alma-screen uninstall  (administrator) remove it
-//	alma-screen probe ...  check it from the console session: state, shot FILE.png, sas
+//	alma-screen probe ...  check it from the console session: state, shot FILE.png, sas, key VK, unlock, lock
 package main
 
 import (
+	"bufio"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/yetone/alma/desktop-native/internal/secdesk"
 )
@@ -108,5 +110,21 @@ func probe(args []string) error {
 		}
 		return c.Input(raw, 2)
 	}
-	return fmt.Errorf("probe: state | shot FILE.png | sas | key VK")
+	if args[0] == "unlock" {
+		// The password on stdin, never in the command line.
+		pw, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && pw == "" {
+			return err
+		}
+		outcome, err := c.Unlock(strings.TrimRight(pw, "\r\n"))
+		if err != nil {
+			return err
+		}
+		fmt.Println(outcome)
+		return nil
+	}
+	if args[0] == "lock" {
+		return secdesk.Lock()
+	}
+	return fmt.Errorf("probe: state | shot FILE.png | sas | key VK | unlock (password on stdin) | lock")
 }

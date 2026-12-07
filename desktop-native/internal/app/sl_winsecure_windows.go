@@ -107,106 +107,11 @@ func slwScreenState() slwScreenStateReply {
 	return slwScreenStateReply{Locked: st.Locked, Secure: st.Secure, Service: true, Installed: true}
 }
 
-// slwUnlock types password into Windows' sign-in screen.
-//
-// The curtain (the time and the date) is lifted with Ctrl+Alt+Del, which
-// the service may send; the box is cleared and the password typed with
-// secure-only input, so not a key of it can reach the user's desktop if the
-// session unlocked or the box went away meanwhile; Enter submits it, and
-// the session is watched until it unlocks.
-func slwUnlock(password string) (string, error) {
-	st, err := slwSecure.State()
-	if err != nil {
-		return "", err
-	}
-	if !st.Locked {
-		return "not_locked", nil
-	}
-	if !st.Secure {
-		_ = slwSecure.SAS()
-		if !slwWaitSecure(2 * time.Second) {
-			// Ctrl+Alt+Del not allowed: any key lifts the curtain too.
-			_ = slwUnlockKeys(false, slwKeyTap(slwVKControl)...)
-			if !slwWaitSecure(2 * time.Second) {
-				return "", errors.New("Windows didn't show its sign-in screen")
-			}
-		}
-		// The box takes the focus a moment after the screen shows.
-		time.Sleep(600 * time.Millisecond)
-	}
-	keys := []slwKeyInput{
-		{VK: slwVKControl}, {VK: 'A'}, {VK: 'A', Flags: slwKeyUp}, {VK: slwVKControl, Flags: slwKeyUp},
-		{VK: slwVKBack}, {VK: slwVKBack, Flags: slwKeyUp},
-	}
-	for _, u := range slwTextUnits(password) {
-		keys = append(keys,
-			slwKeyInput{Scan: uint16(u), Flags: slwKeyUnicode},
-			slwKeyInput{Scan: uint16(u), Flags: slwKeyUnicode | slwKeyUp})
-	}
-	if err := slwUnlockKeys(true, keys...); err != nil {
-		if errors.Is(err, secdesk.ErrNotSecure) {
-			if st, e := slwSecure.State(); e == nil && !st.Locked {
-				return "unlocked", nil // signed in at the computer meanwhile
-			}
-			return "", errors.New("Windows closed its sign-in screen before the password went in; try again")
-		}
-		return "", err
-	}
-	// A PIN may have signed in by itself as its last digit went in: then
-	// Enter would land in an app.
-	time.Sleep(150 * time.Millisecond)
-	if st, err := slwSecure.State(); err == nil && !st.Locked {
-		return "unlocked", nil
-	}
-	if err := slwUnlockKeys(true, slwKeyTap(slwVKReturn)...); err != nil && !errors.Is(err, secdesk.ErrNotSecure) {
-		return "", err
-	}
-	for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); {
-		time.Sleep(250 * time.Millisecond)
-		st, err := slwSecure.State()
-		if err != nil {
-			return "", err
-		}
-		if !st.Locked {
-			return "unlocked", nil
-		}
-	}
-	// "The password is incorrect": OK it, so the next try finds the box.
-	// Secure-only: it can't reach an app.
-	_ = slwUnlockKeys(true, slwKeyTap(slwVKReturn)...)
-	return "still_locked", nil
-}
-
-func slwKeyTap(vk uint16) []slwKeyInput {
-	return []slwKeyInput{{VK: vk}, {VK: vk, Flags: slwKeyUp}}
-}
-
-func slwUnlockKeys(secureOnly bool, keys ...slwKeyInput) error {
-	for i := range keys {
-		keys[i].Type = slwInputKeyboard
-	}
-	return slwSecureSend(unsafe.Pointer(&keys[0]), len(keys), secureOnly)
-}
-
-func slwWaitSecure(d time.Duration) bool {
-	for deadline := time.Now().Add(d); time.Now().Before(deadline); {
-		if st, err := slwSecure.State(); err == nil && (st.Secure || !st.Locked) {
-			return true
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
-	return false
-}
-
-var slwLockWorkStation = slwUser32.NewProc("LockWorkStation")
+// slwUnlock types password into Windows' sign-in screen (secdesk.Client.Unlock).
+func slwUnlock(password string) (string, error) { return slwSecure.Unlock(password) }
 
 // slwLock locks the session (the phone leaving after it unlocked it).
-func slwLock() error {
-	if r, _, err := slwLockWorkStation.Call(); r == 0 {
-		return err
-	}
-	return nil
-}
+func slwLock() error { return secdesk.Lock() }
 
 var slwUnlockMu sync.Mutex
 
