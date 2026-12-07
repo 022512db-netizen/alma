@@ -27,49 +27,59 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.RouteTitle
 import me.yetone.alma.design.*
 import me.yetone.alma.pairing.PairingView
-import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 
 /** The menu's rows: every computer, All Computers (herdr's merged list,
  *  when several computers have herdr), then Add a Device. */
-internal fun computerMenuItems(app: AppModel, add: () -> Unit): List<MenuItem> =
-    app.pairings.map { p ->
-        MenuItem(p.title, "desktopcomputer", checked = p.id == app.pairing?.id) {
-            if (p.id != app.pairing?.id) {
-                Haptics.selection()
-                app.switchTo(p.id)
-            }
+internal fun computerMenuItems(app: AppModel, agents: Boolean = false, add: () -> Unit): List<MenuItem> {
+    // Over herdr's list with several computers in it, the pick is the list's
+    // computer: All Computers, or the one picked (Discord: xsw).
+    val listed = agents && app.agentComputers.size > 1
+    val shown = app.agentsComputerShown
+    return app.pairings.map { p ->
+        MenuItem(p.title, "desktopcomputer", checked = if (listed) shown == p.id else p.id == app.pairing?.id) {
+            Haptics.selection()
+            // Picking one computer narrows herdr's list to it, as its own
+            // menu does: a Mac picked up top that left every Mac's agents
+            // listed read as the filter being broken.
+            if (app.agentComputers.size > 1 && app.agentComputers.any { it.first == p.id }) app.agentsComputer = p.id
+            if (p.id != app.pairing?.id) app.switchTo(p.id)
         }
-    } + allComputersItem(app) + MenuItem.Divider + MenuItem("Add a Device", "plus") { add() }
+    } + allComputersItem(app, listed && shown.isEmpty()) + MenuItem.Divider + MenuItem("Add a Device", "plus") { add() }
+}
 
 /** Chats are each computer's own, but herdr lists every computer's agents
  *  as one: that list is a pick here too, not a detour through one
  *  computer's herdr page (X: @Orz_C). */
-private fun allComputersItem(app: AppModel): List<MenuItem> =
+private fun allComputersItem(app: AppModel, checked: Boolean): List<MenuItem> =
     if (app.agentComputers.size < 2) emptyList()
     else listOf(
-        MenuItem("All Computers", "square.stack") {
+        MenuItem("All Computers", "square.stack", checked = checked) {
             Haptics.selection()
-            Defaults.set("agents.computer", "")
+            app.agentsComputer = ""
             app.requestedThreadId = AgentRoute.HOME
         },
     )
 
 /** The bar's title. With more than one computer it names the one on screen. */
 @Composable
-fun ComputerTitle(app: AppModel, title: String, device: Boolean = false) {
+fun ComputerTitle(app: AppModel, title: String, device: Boolean = false, agents: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     val several = app.pairings.size > 1
+    // Over herdr's list the title names the computers it lists.
+    val listed = if (agents && app.agentComputers.size > 1) app.agentsComputerShown.let { id ->
+        if (id.isEmpty()) "All Computers" else app.agentComputers.firstOrNull { it.first == id }?.second
+    } else null
     Box {
         RouteTitle(
-            app, if (several || device) app.pairing?.title ?: title else title, chevron = app.pairing != null,
+            app, listed ?: if (several || device) app.pairing?.title ?: title else title, chevron = app.pairing != null,
             modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = app.pairing != null) {
                 Haptics.selection()
                 open = true
             },
         )
-        IosMenu(open, { open = false }, computerMenuItems(app) { adding = true }, offset = DpOffset(0.dp, 30.dp), alignment = Alignment.TopCenter)
+        IosMenu(open, { open = false }, computerMenuItems(app, agents) { adding = true }, offset = DpOffset(0.dp, 30.dp), alignment = Alignment.TopCenter)
     }
     if (adding) AddDeviceSheet(app) { adding = false }
 }

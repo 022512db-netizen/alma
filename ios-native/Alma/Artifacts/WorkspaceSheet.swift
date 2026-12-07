@@ -160,17 +160,19 @@ struct FolderView: View {
             if ws.hasNoFolder {
                 ContentUnavailableView("No project", systemImage: "folder.badge.questionmark",
                                        description: Text("This chat isn't in a project, so there are no files to browse."))
-            } else if !ws.filesLoaded {
+            } else if !ws.folderLoaded(folder) {
                 List {
                     ForEach(0..<8, id: \.self) { _ in FileRowSkeleton() }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-            } else if let err = ws.filesError {
+            } else if let err = ws.folderError(folder) {
                 ContentUnavailableView {
                     Label("Couldn't load files", systemImage: "exclamationmark.triangle")
                 } description: { Text(err) } actions: {
-                    Button("Try Again") { Task { await ws.loadFiles() } }
+                    Button("Try Again") {
+                        if let folder, !folder.isEmpty { ws.retryFolder(folder) } else { Task { await ws.loadFiles() } }
+                    }
                 }
             } else if nodes.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder", description: Text("Nothing here yet."))
@@ -210,6 +212,10 @@ struct FolderView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if selecting { selectionBar }
+        }
+        // A folder read as it opens, and again after a fresh read of the top.
+        .task(id: "\(folder ?? "")|\(ws.folderGeneration)|\(ws.folderError(folder) == nil)") {
+            if let folder, !folder.isEmpty, ws.folderError(folder) == nil { await ws.loadFolder(folder) }
         }
         .sheet(item: $shared) { ActivitySheet(urls: $0.urls).presentationDetents([.medium, .large]) }
         .alert("Couldn't get the files", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {

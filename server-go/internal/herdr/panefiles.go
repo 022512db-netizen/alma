@@ -116,6 +116,10 @@ func (s *Service) paneFiles(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		httpx.Error(w, r, http.StatusNotFound, "folder not found")
 		return nil
 	}
+	// One folder at a time (`dir`, Discord: xsw) is Node's for now.
+	if r.URL.Query().Has("dir") {
+		return httpx.ErrDefer
+	}
 	// A remote host's workspace is walked by its daemon.
 	var db *sql.DB
 	if s.DB != nil {

@@ -134,7 +134,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var byWorkspace by remember { mutableStateOf(Defaults.bool("agents.groupByWorkspace")) }
     var workspaceStyle by remember { mutableStateOf(WorkspaceStyle.from(Defaults.string("agents.workspaceStyle"))) }
     /** The one paired computer whose agents are listed, or empty for all. */
-    var computerFilter by remember { mutableStateOf(Defaults.string("agents.computer") ?: "") }
+    val computerFilter = app.agentsComputer
     var needsYouFolded by remember { mutableStateOf(Defaults.bool("agents.needsYouFolded")) }
     var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
     var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
@@ -702,7 +702,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         pull = sidePull,
         back = !asSide,
         // The title switches the space, so one far along the bar is a tap away.
-        titleContent = if (asSide) ({ me.yetone.alma.threads.ComputerTitle(app, "herdr", device = true) }) else ({
+        titleContent = if (asSide) ({ me.yetone.alma.threads.ComputerTitle(app, "herdr", device = true, agents = true) }) else ({
             Box {
                 Row(
                     Modifier.then(if (menuShown) Modifier.pressable { spaceMenu = true } else Modifier),
@@ -724,10 +724,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     buildList {
                         // Several computers: which ones are listed, all by default.
                         if (computers.size > 1) {
-                            val shownComputer = if (computers.any { it.first == computerFilter }) computerFilter else ""
+                            val shownComputer = app.agentsComputerShown
                             fun pick(id: String) {
-                                computerFilter = id
-                                Defaults.set("agents.computer", id)
+                                app.agentsComputer = id
                                 select("")
                             }
                             add(MenuItem("All Computers", "square.stack", checked = shownComputer == "") { pick("") })

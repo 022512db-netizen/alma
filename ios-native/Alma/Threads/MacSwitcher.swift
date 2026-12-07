@@ -14,6 +14,10 @@ struct MacSwitcherItems: View {
         Picker("Device", selection: Binding(
             get: { app.pairing?.id ?? "" },
             set: { id in
+                // Picking one computer narrows herdr's list to it, as its own
+                // menu does: a Mac picked up top that left every Mac's
+                // agents listed read as the filter being broken (Discord: xsw).
+                if app.agentComputers.count > 1, app.agentComputers.contains(where: { $0.id == id }) { agentsComputer = id }
                 guard id != app.pairing?.id else { return }
                 Haptics.selection()
                 app.switchTo(id)

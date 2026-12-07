@@ -553,6 +553,21 @@ class AppModel {
         return me.yetone.alma.agents.AgentFleet(members)
     }
 
+    /** Bumped on each change of [agentsComputer], so a read of it is observed. */
+    private var agentsComputerTick by mutableStateOf(0)
+
+    /** The one paired computer whose agents the list shows, or empty for
+     *  all: one setting for the list's own menu and the bar's computer
+     *  picker, so picking a computer up top narrows the list too (Discord:
+     *  xsw). */
+    var agentsComputer: String
+        get() { agentsComputerTick; return me.yetone.alma.support.Defaults.string("agents.computer") ?: "" }
+        set(value) { me.yetone.alma.support.Defaults.set("agents.computer", value); agentsComputerTick++ }
+
+    /** [agentsComputer] while it names a computer that can be listed, else empty. */
+    val agentsComputerShown: String
+        get() = agentsComputer.takeIf { id -> agentComputers.any { it.first == id } } ?: ""
+
     /** Every computer whose agents the list can show, the one on screen
      *  first: for the list's computer filter. */
     val agentComputers: List<Pair<String, String>>

@@ -62,4 +62,23 @@ describe('buildFileTree', () => {
             fs.rmSync(root, { recursive: true, force: true });
         }
     });
+
+    // A phone opens one folder at a time (Discord: xsw): one level, under
+    // the folder asked for, paths still from the workspace's root.
+    it('reads one level below a folder with maxDepth 1', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filetree-'));
+        try {
+            fs.mkdirSync(path.join(root, 'src', 'lib', 'deep'), { recursive: true });
+            fs.writeFileSync(path.join(root, 'src', 'lib', 'a.ts'), '');
+            fs.writeFileSync(path.join(root, 'src', 'main.ts'), '');
+            const top = await buildFileTree(root, '', { maxDepth: 1 });
+            expect(top.map(n => n.path)).toEqual(['src']);
+            expect(top[0].children).toEqual([]);
+            const src = await buildFileTree(root, 'src', { maxDepth: 1 });
+            expect(src.map(n => n.path)).toEqual(['src/lib', 'src/main.ts']);
+            expect(src[0].children).toEqual([]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
 });

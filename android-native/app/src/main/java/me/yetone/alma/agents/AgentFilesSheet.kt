@@ -111,11 +111,32 @@ class AgentFilesModel(val paneID: String, private val backend: Backend) {
         throw AgentError(r.json?.get("error")?.string ?: "HTTP ${r.status}")
     }
 
+    /** The computer lists one folder at a time, each read as it opens:
+     *  the whole tree in one answer (up to 20,000 entries) froze a phone on
+     *  a big workspace (Discord: xsw). An older Alma sends the whole tree,
+     *  and then [files] holds it all. */
+    var lazy by mutableStateOf(false); private set
+    /** Each opened folder's entries, by path, while [lazy]. */
+    private val folders = androidx.compose.runtime.mutableStateMapOf<String, List<FileNode>>()
+    private val folderErrors = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** Bumped on each fresh read of the top, which drops every folder read. */
+    var generation by mutableStateOf(0); private set
+
+    private suspend fun list(dir: String): Pair<List<FileNode>, Boolean> {
+        val r = checked(backend.get(path("/api/herdr/files", "showHiddenFiles" to showHidden.toString(), "dir" to dir)))
+        val json = r.json
+        val list = json?.get("files")?.array ?: throw AgentError("Bad file list payload (${r.body.size} bytes)")
+        return FileNode.sorted(list.mapNotNull { FileNode.from(it) }) to (json?.get("dir")?.string != null)
+    }
+
     suspend fun loadFiles() {
         try {
-            val r = checked(backend.get(path("/api/herdr/files", "showHiddenFiles" to showHidden.toString())))
-            val list = r.json?.get("files")?.array ?: throw AgentError("Bad file list payload (${r.body.size} bytes)")
-            files = FileNode.sorted(list.mapNotNull { FileNode.from(it) })
+            val (top, oneLevel) = list("")
+            files = top
+            lazy = oneLevel
+            folders.clear()
+            folderErrors.clear()
+            generation++
             filesError = null
         } catch (e: CancellationException) {
             throw e
@@ -125,8 +146,38 @@ class AgentFilesModel(val paneID: String, private val backend: Backend) {
         filesLoaded = true
     }
 
-    fun children(of: String?): List<FileNode> =
-        if (of.isNullOrEmpty()) files else FileNode.find(of, files)?.children ?: emptyList()
+    /** Reads [folder]'s entries unless they're already here. */
+    suspend fun loadFolder(folder: String) {
+        if (!lazy || folder.isEmpty() || folders.containsKey(folder)) return
+        val asOf = generation
+        try {
+            val (nodes, _) = list(folder)
+            if (asOf == generation) {
+                folders[folder] = nodes
+                folderErrors.remove(folder)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (asOf == generation) folderErrors[folder] = me.yetone.alma.support.ErrorText.of(e, e.toString())
+        }
+    }
+
+    /** Whether [folder]'s entries are here to show. */
+    fun folderLoaded(folder: String?): Boolean =
+        filesLoaded && (folder.isNullOrEmpty() || !lazy || folders.containsKey(folder) || folderErrors.containsKey(folder))
+
+    fun folderError(folder: String?): String? =
+        if (folder.isNullOrEmpty()) filesError else folderErrors[folder]
+
+    /** Drops [folder]'s error so it is read again. */
+    fun retryFolder(folder: String) { folderErrors.remove(folder) }
+
+    fun children(of: String?): List<FileNode> = when {
+        of.isNullOrEmpty() -> files
+        lazy -> folders[of] ?: emptyList()
+        else -> FileNode.find(of, files)?.children ?: emptyList()
+    }
 
     suspend fun fileContent(file: String): FileContent {
         val r = checked(backend.get(path("/api/herdr/files/content", "path" to file, "maxBytes" to "400000")))
@@ -192,13 +243,20 @@ internal fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
             onDismiss = { exportError = null },
         )
     }
+    // A folder's entries are read as it opens, and again after a fresh
+    // read of the top (pull to refresh, hidden files shown or not).
+    val error = model.folderError(folder)
+    LaunchedEffect(folder, model.lazy, model.generation, error) {
+        if (folder != null && error == null) model.loadFolder(folder)
+    }
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
-        val error = model.filesError
         when {
-            !model.filesLoaded -> Column(Modifier.fillMaxSize()) { repeat(8) { FileRowSkeleton() } }
+            !model.folderLoaded(folder) -> Column(Modifier.fillMaxSize()) { repeat(8) { FileRowSkeleton() } }
             error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ContentUnavailable("Couldn't load files", "exclamationmark.triangle", error) {
-                    BorderedButton("Try Again") { scope.launch { model.loadFiles() } }
+                    BorderedButton("Try Again") {
+                        if (folder.isNullOrEmpty()) scope.launch { model.loadFiles() } else model.retryFolder(folder)
+                    }
                 }
             }
             nodes.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

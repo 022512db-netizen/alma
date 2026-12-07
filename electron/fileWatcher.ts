@@ -369,6 +369,9 @@ export interface BuildFileTreeOptions {
     showHiddenFiles?: boolean;
     /** Most entries in the whole tree (default FILE_TREE_MAX_ENTRIES). */
     maxEntries?: number;
+    /** Most levels read below the start (default all): 1 lists one folder,
+     *  its subfolders' `children` left empty for a later read. */
+    maxDepth?: number;
 }
 
 // A tree is serialised whole and shipped to the renderer, and every watcher
@@ -433,7 +436,8 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
     const root: FileTreeNode[] = [];
     let left = maxEntries;
     let level: { relativePath: string; nodes: FileTreeNode[] }[] = [{ relativePath, nodes: root }];
-    while (level.length > 0 && left > 0) {
+    let levelsLeft = options.maxDepth ?? Infinity;
+    while (level.length > 0 && left > 0 && levelsLeft-- > 0) {
         const next: typeof level = [];
         for (const dir of level) {
             if (left <= 0) break;

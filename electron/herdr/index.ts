@@ -14,7 +14,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { WebSocket } from 'ws';
-import { buildFileTreeShared, getFileContent } from '../fileWatcher';
+import { buildFileTree, buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
 import { ChatTextIndex, type ChatContentHit } from './content-search';
 import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from './core-client';
@@ -3898,8 +3898,21 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!root) return;
         const real = paneFilePath(root, '');
         if (!real) return res.status(404).json({ error: 'folder not found' });
+        const showHiddenFiles = req.query.showHiddenFiles === 'true';
         try {
-            const files = await buildFileTreeShared(real, { showHiddenFiles: req.query.showHiddenFiles === 'true' });
+            // `dir`: that one folder's entries, read as the phone opens it.
+            // The whole tree (up to 20,000 entries in one answer) froze a
+            // phone browsing a big workspace (Discord: xsw). Its subfolders
+            // come with empty `children`; the answer echoes `dir`, which an
+            // older Alma's doesn't, so a phone knows a whole tree came back.
+            if (typeof req.query.dir === 'string') {
+                const dir = req.query.dir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+                const folder = paneFilePath(root, dir);
+                if (!folder || !fs.statSync(folder).isDirectory()) return res.status(404).json({ error: 'folder not found' });
+                const files = await buildFileTree(real, dir, { showHiddenFiles, maxDepth: 1 });
+                return res.json({ files, root, dir });
+            }
+            const files = await buildFileTreeShared(real, { showHiddenFiles });
             res.json({ files, root });
         } catch (err) {
             res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
