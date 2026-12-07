@@ -85,9 +85,16 @@ extension View {
 /// its edge, as a scroll indicator is grabbed. The strip used to take every
 /// touch that landed on it, so a right thumb scrolling a long conversation
 /// near the edge picked a message and jumped there on lifting (Discord:
-/// Been). The press is a recognizer on the conversation's own scroll view:
-/// a finger that moves before the hold is up scrolls, as anywhere else; a
-/// hold that is up first takes the touch from the scroll.
+/// Been). A finger that moves before the hold is up scrolls, as anywhere
+/// else; a hold that is up first takes the touch from the scroll.
+///
+/// The press is the window's, not the scroll view's: on an iPhone Duo the
+/// system's floating bar stands along the window's right edge, and its
+/// touch area reaches over the rail's ticks, so a finger on them landed in
+/// the bar, never in the conversation, and no hold there did anything
+/// (reported by the user, twice). It takes touches that land in the
+/// conversation or in the bars of the page it is on; never ones in a sheet
+/// or menu laid over it.
 @MainActor
 final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     static let hold: TimeInterval = 0.22
@@ -98,8 +105,7 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     /// only read again when SwiftUI lays the rail out; a page UIKit moved
     /// without resizing it (pushed onto the iPhone Duo's split view, the
     /// sidebar sliding away) kept the frame it had mid-slide, the strip
-    /// sat off the screen, and no hold on the rail did anything (reported
-    /// by the user on an iPhone Duo).
+    /// sat off the screen, and no hold on the rail did anything.
     weak var anchor: UIView?
     /// The rail's size, and the strip a finger takes it by, in its box.
     var size: CGSize = .zero
@@ -109,28 +115,44 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
 
     /// The scroll view the rail is over (a `ScrollViewFinder` in its content).
     func attach(_ s: UIScrollView) {
-        guard s !== scroll else { return }
-        detach()
-        let p = UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
+        scroll = s
+    }
+
+    /// The press goes to the window the rail is in, and leaves it with the rail.
+    func place() {
+        let window = anchor?.window
+        guard press?.view !== window else { return }
+        if let press { press.view?.removeGestureRecognizer(press) }
+        guard let window else { return }
+        let p = press ?? UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
         p.minimumPressDuration = Self.hold
         p.allowableMovement = 10
         p.delegate = self
-        s.addGestureRecognizer(p)
-        scroll = s
+        window.addGestureRecognizer(p)
         press = p
     }
 
-    func detach() {
+    isolated deinit {
         if let press { press.view?.removeGestureRecognizer(press) }
-        press = nil
-        scroll = nil
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let anchor, anchor.window != nil else { return false }
-        let mine = onPress != nil && !strip.isNull && strip.contains(touch.location(in: anchor))
-        if mine { self.touch = touch }
-        return mine
+        guard let anchor, let window = anchor.window, let scroll, onPress != nil, !strip.isNull,
+              strip.contains(touch.location(in: anchor)), let view = touch.view,
+              view.isDescendant(of: scroll) || Self.inBar(view, beside: scroll, in: window)
+        else { return false }
+        self.touch = touch
+        return true
+    }
+
+    /// The view is in a bar of the page the conversation is on: under the
+    /// same top view of the window (a sheet or menu has its own).
+    private static func inBar(_ view: UIView, beside scroll: UIView, in window: UIWindow) -> Bool {
+        func top(_ v: UIView) -> UIView? { sequence(first: v, next: \.superview).first { $0.superview === window } }
+        guard let root = top(view), root === top(scroll) else { return false }
+        return sequence(first: view, next: \.superview).contains {
+            $0 is UINavigationBar || $0 is UIToolbar || String(describing: type(of: $0)).contains("FloatingBar")
+        }
     }
 
     /// A button under the strip — the "Collapse all" at the end of a turn's
@@ -504,6 +526,10 @@ private struct TurnRailAnchor: UIViewRepresentable {
 
     final class Anchor: UIView {
         weak var grip: TurnRailGrip?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if grip?.anchor === self { grip?.place() }
+        }
     }
 
     func makeUIView(context: Context) -> Anchor {
@@ -511,12 +537,14 @@ private struct TurnRailAnchor: UIViewRepresentable {
         v.isUserInteractionEnabled = false
         v.grip = grip
         grip.anchor = v
+        grip.place()
         return v
     }
 
     func updateUIView(_ v: Anchor, context: Context) {
         v.grip = grip
         grip.anchor = v
+        grip.place()
     }
 
     /// Gone with its rail: the grip takes no touch until another rail is
@@ -524,7 +552,7 @@ private struct TurnRailAnchor: UIViewRepresentable {
     /// out has already handed the grip its own anchor, and a clear on the
     /// old one's way out left the new one dead.
     static func dismantleUIView(_ v: Anchor, coordinator: ()) {
-        if let grip = v.grip, grip.anchor === v { grip.anchor = nil }
+        if let grip = v.grip, grip.anchor === v { grip.anchor = nil; grip.place() }
     }
 }
 

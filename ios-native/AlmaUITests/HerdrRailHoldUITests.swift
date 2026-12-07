@@ -33,6 +33,48 @@ final class HerdrRailHoldUITests: XCTestCase {
         holdAlongTheRail(app)
     }
 
+    /// On an iPhone Duo the bar stands beside the rail, and its touch area
+    /// reaches over the ticks: a finger on them, next to the bar's buttons
+    /// (Back above all), landed in the bar and the hold did nothing
+    /// (reported by the user, twice). Each hold here is on the ticks' own
+    /// column, at a bar button's height.
+    func testHoldOnTheTicksBesideTheBar() throws {
+        let app = launch(open: false, split: true)
+        try XCTSkipUnless(app.windows.firstMatch.frame.width > 440, "an iPhone Duo's split view")
+        let agents = app.buttons["Agents"].firstMatch
+        if agents.waitForExistence(timeout: 10) { agents.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Settings redesign'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "no row for p3")
+        sleep(2)
+        for group in ["Needs You", "Working"] {
+            let header = app.buttons[group].firstMatch
+            if header.exists && header.isHittable { header.tap(); sleep(1) }
+        }
+        row.tap()
+        let rail = app.descendants(matching: .any).matching(identifier: "turnRail").firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 30), "no rail")
+        sleep(3)
+        let window = app.windows.firstMatch.frame
+        let bar = app.buttons.allElementsBoundByIndex
+            .filter { $0.frame.minX > rail.frame.maxX && $0.frame.midY > rail.frame.minY && $0.frame.midY < rail.frame.maxY }
+            .map { ($0.label, $0.frame.midY) }
+        print("rail \(rail.frame) window \(window) bar \(bar)")
+        XCTAssertFalse(bar.isEmpty, "no bar beside the rail")
+        XCTAssertTrue(bar.contains { $0.0 == "Back" }, "no Back beside the rail")
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var last = rail.value as? String ?? ""
+        for (label, y) in bar {
+            origin.withOffset(CGVector(dx: rail.frame.maxX - 3, dy: y)).press(forDuration: 0.6)
+            let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", last), object: rail)
+            let took = XCTWaiter().wait(for: [moved], timeout: 4) == .completed
+            let now = rail.value as? String ?? ""
+            print("hold beside \(label) at \(Int(y)): \(last) → \(now)")
+            XCTAssertTrue(took, "a hold on the ticks beside \(label) did nothing (\(last))")
+            last = now
+            sleep(1)
+        }
+    }
+
     private func launch(open: Bool, split: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
