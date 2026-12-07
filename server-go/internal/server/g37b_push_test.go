@@ -30,8 +30,13 @@ CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT, is_active IN
 // sent collects the bodies (kind|title|body|data) that went out.
 func pushServer(t *testing.T) (*Server, *sql.DB, *[]string) {
 	t.Helper()
+	return pushServerWith(t, g37bSchema)
+}
+
+func pushServerWith(t *testing.T, schema string) (*Server, *sql.DB, *[]string) {
+	t.Helper()
 	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir()) // no personal state.json
-	db := routetest.DB(t, g37bSchema)
+	db := routetest.DB(t, schema)
 	if _, err := db.Exec(`INSERT INTO mobile_push_devices (token, created_at, updated_at) VALUES (?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync/atomic"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -37,7 +39,28 @@ type NodeHost struct {
 	// IdleHerdrChats (G22), when set, answers followedHerdrChats() while
 	// the lazy Node child is idle; ok=false asks Node.
 	IdleHerdrChats func(ctx context.Context) (chats []any, ok bool)
+
+	// G38: the agent Go attached itself at a lazy boot, before Node's
+	// start op. Pending reports that state (Service.Pending). Meanwhile,
+	// while Node is Idle, IsGenerating is Busy's answer (Node runs no turn)
+	// and HerdrAvailable false where IdleHerdrChats finds herdr offline;
+	// StateChanged and Broadcast go out on LocalSync (Node's start answers
+	// the snapshot) and OnPendingState sees each snapshot (the server wakes
+	// Node for a setting that needs it). Any other op goes to Node, whose
+	// bridge call wakes it and waits for its start (awaitHandovers).
+	Pending        func() bool
+	Idle           func() bool
+	Busy           func(threadID string) bool
+	LocalSync      func(typ string, data any)
+	OnPendingState func(snapshot *jsonx.Object)
+
+	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
+
+func (h *NodeHost) pending() bool { return h.Pending != nil && h.Pending() }
+
+// idleNow: pending, and Node not asked for.
+func (h *NodeHost) idleNow() bool { return h.pending() && h.Idle != nil && h.Idle() }
 
 // ThreadReadsEnv is the kill switch for the Go thread reads.
 const ThreadReadsEnv = "ALMA_NODE_PERSONAL_THREAD_READS"
@@ -131,6 +154,9 @@ func (h *NodeHost) ThreadMetadata(ctx context.Context, id string) *jsonx.Object 
 }
 
 func (h *NodeHost) IsGenerating(ctx context.Context, id string) bool {
+	if h.idleNow() {
+		return h.Busy != nil && h.Busy(id)
+	}
 	return h.quick(ctx, "isGenerating", "threadId", id) == true
 }
 
@@ -218,10 +244,25 @@ func (h *NodeHost) RecentThreads(ctx context.Context) []TriageCandidate {
 
 // Broadcast and StateChanged are fire-and-forget: never on the lock's path.
 func (h *NodeHost) Broadcast(typ string, data any) {
+	if h.pending() && h.LocalSync != nil {
+		go h.LocalSync(typ, data)
+		return
+	}
 	go h.quick(context.Background(), "broadcast", "type", typ, "data", data)
 }
 
 func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
+	h.last.Store(snapshot)
+	if h.pending() {
+		// Node's copy comes with its start; the clients refetch now.
+		if h.OnPendingState != nil {
+			go h.OnPendingState(snapshot)
+		}
+		if h.LocalSync != nil {
+			go h.LocalSync("personal_state_changed", jsonx.NewObject())
+		}
+		return
+	}
 	go h.quick(context.Background(), "stateChanged", "snapshot", snapshot)
 }
 
@@ -254,6 +295,11 @@ func (h *NodeHost) ConversationFile(ctx context.Context, threadID, name string) 
 }
 
 func (h *NodeHost) HerdrAvailable(ctx context.Context) bool {
+	if h.idleNow() && h.IdleHerdrChats != nil {
+		if _, offline := h.IdleHerdrChats(ctx); offline {
+			return false
+		}
+	}
 	return h.quick(ctx, "herdrAvailable") != false
 }
 
@@ -374,6 +420,66 @@ func (s *Service) start(ctx context.Context, dir string) *Agent {
 	return a
 }
 
+// AttachIdle (G38) attaches the agent in <dir> with Go's host at a lazy
+// boot, Node idle; Node's start op later finds it (bootSnapshot). Nil when
+// an agent is already there.
+func (s *Service) AttachIdle(ctx context.Context, dir string) *Agent {
+	s.mu.Lock()
+	if s.Agent != nil || s.Node == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	a := New(dir, s.Node)
+	s.Agent = a
+	s.goBoot.Store(true)
+	s.mu.Unlock()
+	a.Attach(ctx)
+	s.Node.last.Store(a.Snapshot())
+	return a
+}
+
+// Pending (G38): Go attached the agent and Node's start op has not come.
+func (s *Service) Pending() bool { return s.goBoot.Load() && !s.nodeIn.Load() }
+
+// NodeStarted: Node's start op came (or WaitNode gave up on it).
+func (s *Service) NodeStarted() bool { return s.nodeIn.Load() }
+
+// WaitNode waits, bounded by ctx, for Node's start op after a wake; false
+// when ctx ended first.
+func (s *Service) WaitNode(ctx context.Context) bool {
+	for s.Pending() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return true
+}
+
+// GiveUp stops waiting for a start op that did not come: the host ops go
+// to Node as they are (it answers "not ready" without its agent).
+func (s *Service) GiveUp() { s.nodeIn.Store(true) }
+
+// bootSnapshotWait bounds start's wait for the agent's lock: an op that
+// holds it may be waiting for this very start (Wake), so past it the last
+// snapshot answers (its seq orders it before every later one).
+var bootSnapshotWait = 2 * time.Second
+
+func (s *Service) bootSnapshot(a *Agent) *jsonx.Object {
+	ch := make(chan *jsonx.Object, 1)
+	go func() { ch <- a.Snapshot() }()
+	select {
+	case o := <-ch:
+		return o
+	case <-time.After(bootSnapshotWait):
+		if o := s.Node.last.Load(); o != nil {
+			return o
+		}
+		return <-ch
+	}
+}
+
 // Op runs one personal-node op in process: the Go cron's run hooks
 // (cronBefore, cronStart, cronEnd) without Node in between (G10).
 func (s *Service) Op(ctx context.Context, in *jsonx.Object) (any, error) {
@@ -383,6 +489,10 @@ func (s *Service) Op(ctx context.Context, in *jsonx.Object) (any, error) {
 func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 	op := sv(in, "op")
 	if op == "start" {
+		s.nodeIn.Store(true)
+		if a := s.agent(); a != nil && s.goBoot.Load() {
+			return s.bootSnapshot(a), nil
+		}
 		return s.start(ctx, sv(in, "dir")).Snapshot(), nil
 	}
 	a := s.agent()

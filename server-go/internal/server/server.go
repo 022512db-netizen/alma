@@ -532,6 +532,7 @@ func New(cfg Config) *Server {
 		if s.Heartbeat != nil {
 			s.Heartbeat.Observe(frame) // G36: the end of its Go-run turn
 		}
+		s.personalLocalEvent(frame) // G38a
 	}
 	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
@@ -1583,6 +1584,20 @@ func New(cfg Config) *Server {
 			return genSmallText(ctx, crReads.Gen, s.DB, system, prompt, model, "[Personal] triage model failed")
 		}, IdleHerdrChats: s.personalHerdrChatsIdle} // G22
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
+	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
+	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle
+	personalHost.Busy = func(id string) bool { return s.Threads != nil && s.Threads.Busy(id) }
+	personalHost.OnPendingState = s.personalStateChanged
+	personalHost.LocalSync = func(typ string, data any) {
+		if data == nil {
+			data = jsonx.NewObject()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if s.Threads != nil {
+			_ = s.Threads.Broadcast(ctx, typ, data, nil)
+		}
+	}
 	s.Personal.Register(r)
 	s.Webhooks = &webhooks.Service{Deliver: s.webhookDeliver(personalHost), // Discord: Taichi94
 		LocalURL: func() string { return "http://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) }}
@@ -2039,6 +2054,7 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 	if s.Providers != nil {
 		s.Providers.Channel.AwaitHandover(ctx)
 	}
+	s.awaitPersonal(ctx) // G38a: Node holds the agent Go attached
 }
 
 // Run starts the child and the WebSocket upstreams; it returns when ctx

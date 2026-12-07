@@ -207,11 +207,12 @@ func replyText(ctx context.Context, db *sql.DB, messageID string) (string, error
 }
 
 // replyNotifyGo is fireBackgroundReplyNotification's phone push, built
-// here while Node is idle. errReplyNotifyNode: Node's to send (a personal
-// agent with state, whose repeatOf/ownsNotification only Node knows).
+// here while Node is idle. errReplyNotifyNode: Node's to send (the personal
+// main conversation, whose repeatOf only Node knows).
 func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messageID, overview string) error {
-	if s.personalIdle() == nil {
-		return errReplyNotifyNode
+	// G38a: the agent Go attached answers ownsNotification here.
+	if skip, err := s.personalReplyNotify(ctx, threadID); err != nil || skip {
+		return err
 	}
 	// Channel-driven threads deliver the reply inside that app.
 	var one int

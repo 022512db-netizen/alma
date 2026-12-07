@@ -215,7 +215,8 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	s.taskSeed()           // G32a: Go's copy of the records
 	s.pluginHostBoot(ctx)  // G23
 	s.selfStartSchedulers(ctx, db)
-	s.lazyBootWork(ctx, db) // email runners, computer-use entry, image probe
+	s.personalAttachIdle(ctx) // G38a
+	s.lazyBootWork(ctx, db)   // email runners, computer-use entry, image probe
 	// 6c(b) group 3: Node's startup runs mcpClientManager.initialize()
 	// (goCall initialize); with no Node, Go starts its MCP servers itself,
 	// so a woken Node's initialize finds them up and has no state to be
@@ -283,8 +284,8 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if heartbeat.EnabledIn(st) && !s.heartbeatSelfStarts() {
 		return "heartbeat"
 	}
-	if _, err := os.Stat(filepath.Join(userConfigDir("personal"), "state.json")); err == nil {
-		return "personal agent state"
+	if r := s.personalBootNeed(ctx, db); r != "" { // G38a
+		return r
 	}
 	if activeSwarm(filepath.Join(store.DataDir(), "swarms"), time.Now()) {
 		return "active swarm"

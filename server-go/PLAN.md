@@ -21976,3 +21976,33 @@ relay, and the Remote Access card's live status is answered while Node is
 idle for a running relay too (the Go runtime's state, as Node's link would
 mirror it). Either kill switch (ALMA_NODE_RELAY_SYNC=1,
 ALMA_NODE_MOBILE_PUSH=1) brings the boot reason back.
+
+## G38a: a personal agent's state.json no longer starts Node at boot
+
+Node's initializePersonalAgent posts the start op whatever state.json holds,
+so every launch of someone who had ever opened the personal agent started
+Node. At a lazy boot Go now attaches the agent itself
+(personal.Service.AttachIdle): runs left mid-flight are failed unless a Go
+turn still carries their thread, the stale sweep starts, a queued notice is
+flushed. Node stays down until a host op only Node answers (StartTurn,
+repeatOf, PostNotice, …) wakes it through its bridge call; awaitHandovers
+then waits (≤ 15 s, then gives up) for Node's start op, which finds the
+agent Go attached and answers its snapshot (the last one if an op holds the
+agent for over 2 s).
+
+- Still a boot reason (personalBootNeed): the Mac notification watcher
+  (darwin, routing.notifications, a main conversation that exists), and a
+  check-in routine to sync while Go's scheduler cannot start itself. A
+  settings write while Node is down that turns one on wakes Node
+  (personalStateChanged); one that needs the routine with a scheduler Go can
+  start attaches the agent's cron in Go.
+- While Node is down: IsGenerating is Go's hub, HerdrAvailable is false
+  when herdr is offline, Broadcast and personal_state_changed go to Go's
+  hub; a Go turn's generation_completed/error/stopped reach the agent's
+  ThreadEvent (personalLocalEvent). replyNotify is Go's except for the main
+  conversation (repeatOf, Node's); a background run's thread is skipped
+  (ownsNotification).
+- New mail needs Node to parse it, so Node is up before inbox_item_new and
+  routes it as before.
+- Kill switch: ALMA_NODE_GEN_LAZY_PERSONALBOOT=1.
+- Left: the notification watcher, repeatOf and PostNotice in Go.

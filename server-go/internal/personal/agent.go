@@ -254,6 +254,32 @@ func (a *Agent) MainThreadID(ctx context.Context) string {
 	return a.mainThreadIDLocked(ctx)
 }
 
+// CheckInJobID is the check-in routine's cron job ("" none).
+func (a *Agent) CheckInJobID() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.st.checkInJobID
+}
+
+// CronAttached: attachCron ran (the check-in routine follows the settings).
+func (a *Agent) CronAttached() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.turns.cronAttached
+}
+
+// OwnsNotification is ownsNotification(): a background run's reply reaches
+// the phone as its report in the main conversation, not as its own push.
+func (a *Agent) OwnsNotification(ctx context.Context, threadID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.host == nil {
+		return false
+	}
+	s := a.settingsLocked()
+	return s.ThreadID != "" && s.ReportResults && threadID != s.ThreadID && a.isBackgroundThreadLocked(ctx, threadID) && a.mainThreadIDLocked(ctx) != ""
+}
+
 // settingsChanged is syncCheckIn after a settings write (no lock held).
 func (a *Agent) settingsChanged() {
 	a.SyncCheckIn(context.Background())

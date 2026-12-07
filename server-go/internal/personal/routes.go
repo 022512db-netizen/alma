@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -31,6 +32,9 @@ type Service struct {
 	// Node's start would make (nil: none). The server lets only the
 	// overview, approvals and runs reads through to it (lazyIdleRoute).
 	Idle func() *Agent
+
+	nodeIn atomic.Bool // Node's start op came (G38)
+	goBoot atomic.Bool // G38: Go attached the agent at a lazy boot
 }
 
 // reader is need for a read a lazy, idle server answers itself.
