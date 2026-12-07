@@ -123,6 +123,7 @@ func (a *App) msgDialogs(c *ui.Context, p *theme.Palette) {
 	a.msgRollbackDialog(c, p)
 	a.msgFullDialog(c, p) // msg_huge.go
 	a.ux35Dialog(c, p)    // ux35_actions.go
+	a.ssDialog(c, p)      // ss_scheduled_send.go
 }
 
 // msgTraceDialog is the turn's Execution Trace: a heading with the turn in

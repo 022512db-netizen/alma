@@ -450,6 +450,7 @@ import {
 } from './goal';
 import { computeThreadDiffStats, DIFF_STATS_CACHE_VERSION } from './thread-diff-stats';
 import { DEFAULT_INTERVAL_MS, createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
+import { createScheduledSend, decideScheduledSend, nextCheckDelay, readScheduledSend, type ScheduledSend } from './scheduledSend';
 import { parseModelString, extractModelId } from './model-utils';
 import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
@@ -4343,6 +4344,9 @@ export class APIServer {
     private threadAutoArchiver: ThreadAutoArchiver | null = null;
     /** Threads with a live loop, so a tick never scans the whole table. */
     private loopingThreadIds = new Set<string>();
+    /** Threads with a scheduled send (scheduledSend.ts), and the one timer over them. */
+    private scheduledSendThreadIds = new Set<string>();
+    private scheduledSendTimer: NodeJS.Timeout | null = null;
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
     // The assistant message currently being streamed per thread, so `alma send
     // photo` (running inside a live bash tool call) can target it. Keyed by
@@ -5944,6 +5948,9 @@ export class APIServer {
         this.app.get('/api/threads/:id/loop', this.getLoopApi.bind(this));
         this.app.put('/api/threads/:id/loop', this.setLoopApi.bind(this));
         this.app.delete('/api/threads/:id/loop', this.clearLoopApi.bind(this));
+        this.app.get('/api/threads/:id/scheduled-send', this.getScheduledSendApi.bind(this));
+        this.app.put('/api/threads/:id/scheduled-send', this.setScheduledSendApi.bind(this));
+        this.app.delete('/api/threads/:id/scheduled-send', this.clearScheduledSendApi.bind(this));
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
@@ -24199,6 +24206,140 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
     }
 
+    private getScheduledSend(threadId: string): ScheduledSend | null {
+        return readScheduledSend(databaseService.getThreadById(threadId)?.metadata);
+    }
+
+    /**
+     * The only place a scheduled send is written, so the set the timer walks
+     * can never miss one or keep a cleared one. Cleared with null, not left
+     * out: a metadata patch is spread over what is there, and clients merge
+     * the same way. thread_updated carries the new metadata to every window
+     * and phone, which read the send from it rather than polling a route
+     * (one that would wake a lazily started server).
+     */
+    private setScheduledSend(threadId: string, send: ScheduledSend | null): void {
+        if (send) this.scheduledSendThreadIds.add(threadId);
+        else this.scheduledSendThreadIds.delete(threadId);
+        databaseService.updateThread(threadId, { metadata: { scheduledSend: send } as any }, { skipUpdatedAt: true });
+        this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+        this.armScheduledSendTimer(0);
+    }
+
+    private getScheduledSendApi(req: express.Request, res: express.Response) {
+        res.json({ scheduledSend: this.getScheduledSend(req.params.id) });
+    }
+
+    /** PUT {text, at}: replaces the thread's send; an `at` already past sends now. */
+    private setScheduledSendApi(req: express.Request, res: express.Response) {
+        const threadId = req.params.id;
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) {
+            res.status(404).json({ error: 'thread not found' });
+            return;
+        }
+        const made = createScheduledSend(req.body, Date.now());
+        if ('error' in made) {
+            res.status(400).json({ error: made.error });
+            return;
+        }
+        if (req.body?.model) databaseService.updateThread(threadId, { model: req.body.model });
+        console.log(`[ScheduledSend] thread ${threadId}: set for ${new Date(made.send.at).toISOString()}`);
+        this.setScheduledSend(threadId, made.send);
+        res.json({ scheduledSend: made.send });
+    }
+
+    private clearScheduledSendApi(req: express.Request, res: express.Response) {
+        const send = this.getScheduledSend(req.params.id);
+        if (send) {
+            console.log(`[ScheduledSend] thread ${req.params.id}: cancelled`);
+            this.setScheduledSend(req.params.id, null);
+        }
+        res.json({ cancelled: send?.text ?? null });
+    }
+
+    /** One bounded scan at boot for sends set before the last exit; one that came due meanwhile goes out now. */
+    private restoreScheduledSends(): void {
+        try {
+            for (const thread of databaseService.getThreadListItems()) {
+                if (readScheduledSend(thread.metadata)) this.scheduledSendThreadIds.add(thread.id);
+            }
+            if (this.scheduledSendThreadIds.size > 0) {
+                console.log(`[ScheduledSend] restored ${this.scheduledSendThreadIds.size} scheduled send(s) from disk`);
+                this.armScheduledSendTimer(5_000);
+            }
+        } catch (err) {
+            console.warn('[ScheduledSend] could not restore scheduled sends:', err);
+        }
+    }
+
+    /**
+     * One timer for every thread, set for the soonest send (looked at again at
+     * least every minute, so a clock change or a sleep is caught up on), and no
+     * timer when nothing is scheduled. `delay` overrides the wait once.
+     */
+    private armScheduledSendTimer(delay?: number): void {
+        if (this.scheduledSendTimer) {
+            clearTimeout(this.scheduledSendTimer);
+            this.scheduledSendTimer = null;
+        }
+        if (this.scheduledSendThreadIds.size === 0) return;
+        const wait =
+            delay ??
+            nextCheckDelay(
+                [...this.scheduledSendThreadIds].map(id => this.getScheduledSend(id)).filter((s): s is ScheduledSend => !!s),
+                Date.now(),
+                { holding: false }
+            ) ??
+            60_000;
+        this.scheduledSendTimer = setTimeout(() => {
+            this.scheduledSendTimer = null;
+            this.tickScheduledSends();
+        }, wait);
+        this.scheduledSendTimer.unref?.();
+    }
+
+    private tickScheduledSends(): void {
+        const now = Date.now();
+        const pending: ScheduledSend[] = [];
+        let holding = false;
+        for (const threadId of [...this.scheduledSendThreadIds]) {
+            const thread = databaseService.getThreadById(threadId);
+            const send = thread ? readScheduledSend(thread.metadata) : null;
+            if (!thread || !send) {
+                this.scheduledSendThreadIds.delete(threadId);
+                continue;
+            }
+            const decision = decideScheduledSend(send, now, { busy: this.threadBusy(threadId, 'scheduled send') });
+            if (decision === 'wait') {
+                pending.push(send);
+                continue;
+            }
+            if (decision === 'hold') {
+                holding = true;
+                pending.push(send);
+                continue;
+            }
+            const model = thread.model;
+            // Cleared before the turn starts, so a slow start can never send it twice.
+            this.scheduledSendThreadIds.delete(threadId);
+            databaseService.updateThread(threadId, { metadata: { scheduledSend: null } as any }, { skipUpdatedAt: true });
+            this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+            if (!model) {
+                console.warn(`[ScheduledSend] thread ${threadId} has no model — dropped`);
+                continue;
+            }
+            console.log(`[ScheduledSend] thread ${threadId}: sending (${Math.round((now - send.at) / 1000)}s after its time)`);
+            void this.generateChatResponse(
+                threadId,
+                model,
+                { role: 'user', parts: [{ type: 'text', text: send.text }] },
+                { source: 'scheduled-send', userMessageMetadata: { almaScheduledSend: true } }
+            ).catch(err => console.error('[ScheduledSend] send failed:', err));
+        }
+        if (this.scheduledSendThreadIds.size > 0) this.armScheduledSendTimer(nextCheckDelay(pending, Date.now(), { holding }) ?? 60_000);
+    }
+
     private getGoalApi(req: express.Request, res: express.Response) {
         res.json({ goal: this.getGoal(req.params.id), active: isGoalActive(this.getGoal(req.params.id)) });
     }
@@ -34534,6 +34675,7 @@ ${memoryList}`;
                 // a restart — that persistence is most of why they exist here
                 // rather than dying with a terminal session.
                 this.restoreLoops();
+                this.restoreScheduledSends();
                 this.setupWebSocket();
 
                 // Server is ready to accept requests — resolve immediately.

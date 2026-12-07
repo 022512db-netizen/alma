@@ -279,6 +279,9 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if r := loopsBootNeed(ctx, db); r != "" { // G22: Node's loop timer
 		return r
 	}
+	if r := scheduledSendBootNeed(ctx, db); r != "" { // Node's scheduled-send timer
+		return r
+	}
 	if r := cronJobsNeed(db); r != "" && !s.cronSelfStarts(r) {
 		return r
 	}

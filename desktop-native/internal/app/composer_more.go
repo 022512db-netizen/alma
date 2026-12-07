@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -64,6 +65,13 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, too
 		a.cmpMoreClose()
 		a.cmp.goalP.open = true
 		a.cmp.goalP.gen++
+	}
+	if !home && key != "" {
+		// ss_scheduled_send.go: "继续" at 15:00, when a usage limit resets
+		if cmpMoreItem(c, p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"), "", api.ThreadScheduledSend(a.threadByID(key)) != nil, disabled).Clicked() && !disabled {
+			a.cmpMoreClose()
+			a.ssOpen(key)
+		}
 	}
 	if tools {
 		n := ""
