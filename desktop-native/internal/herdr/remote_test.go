@@ -1022,3 +1022,27 @@ func TestRemoteTunnelLeavesABusyRelay(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// A relay with no computer behind the code refuses the socket with 502; the
+// error says the computer isn't connected to the relay instead of the bare
+// "Failed to open relay tunnel" (X: @shenggxhz).
+func TestRemoteClientRelayRefusesOfflineHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"error":"Desktop is offline or the connect code is invalid"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := NewRemoteClient(RemoteClientOptions{ServerURL: srv.URL, Code: strings.Repeat("a", 43), ConnectTimeout: 3 * time.Second})
+	if err := c.Connect(context.Background()); err == nil || err.Error() != RemoteHostOfflineError {
+		t.Fatalf("offline host: %v", err)
+	}
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(other.Close)
+	c2 := NewRemoteClient(RemoteClientOptions{ServerURL: other.URL, Code: strings.Repeat("a", 43), ConnectTimeout: 3 * time.Second})
+	if err := c2.Connect(context.Background()); err == nil || err.Error() != "Failed to open relay tunnel" {
+		t.Fatalf("other refusal: %v", err)
+	}
+}

@@ -24,6 +24,12 @@ import (
 // noticed it gone.
 const RemoteHostSilentError = "The computer didn't answer through the relay; it may be asleep or offline"
 
+// RemoteHostOfflineError: the relay refused the socket because no computer
+// is connected to it under this code. Starting alma-server alone doesn't
+// connect it: it needs `alma-server pair`, and the desktop app needs Remote
+// Access on (X: @shenggxhz).
+const RemoteHostOfflineError = "The computer isn't connected to the relay. On it, turn on Remote Access in Alma, or run `alma-server status` (pair with `alma-server pair --token …`)"
+
 // The client's states (E2EClientState).
 const (
 	RemoteConnecting = "connecting"
@@ -169,11 +175,14 @@ func (c *RemoteClient) Connect(ctx context.Context) error {
 func (c *RemoteClient) dial(epoch int) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.opt.ConnectTimeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, c.URL(), wsDialOptions(c.opt.HTTPClient))
+	conn, resp, err := websocket.Dial(ctx, c.URL(), wsDialOptions(c.opt.HTTPClient))
 	if err != nil {
 		msg := "Failed to open relay tunnel"
 		if ctx.Err() != nil {
 			msg = "Encrypted relay connection timed out"
+		} else if c.opt.DirectURL == "" && resp != nil && resp.StatusCode == http.StatusBadGateway {
+			// Both relays answer 502 when no agent holds the code.
+			msg = RemoteHostOfflineError
 		}
 		c.fail(epoch, msg)
 		return
