@@ -6781,6 +6781,7 @@
         "agentDefault": "默认",
         "model": "模型",
         "modelPh": "默认 · 例如 opus",
+        "modelTyped": "自定义",
         "name": "名称",
         "namePlaceholder": "0.5 版本",
         "autoRun": "自动运行待办",

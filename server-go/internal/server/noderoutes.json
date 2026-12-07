@@ -259,6 +259,7 @@
 {"method":"PUT","path":"/api/herdr/live-activity"},
 {"method":"GET","path":"/api/herdr/migrate"},
 {"method":"POST","path":"/api/herdr/migrate"},
+{"method":"GET","path":"/api/herdr/models"},
 {"method":"GET","path":"/api/herdr/mutes"},
 {"method":"PUT","path":"/api/herdr/mutes"},
 {"method":"POST","path":"/api/herdr/open-url"},

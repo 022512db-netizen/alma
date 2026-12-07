@@ -114,6 +114,9 @@ type bdState struct {
 	// agentsFor is the place whose installed agents were last asked for
 	// (bdInstalled): the agent chips list only those (Discord: jym).
 	agentsFor string
+	// models: each agent's models on that computer (bdAgentModels); modelPick: the Model lists' popovers
+	models    map[string][]chModelOpt
+	modelPick map[string]*chModelPick
 	loading   bool
 
 	seq, mutSeq int // fetch/mutation order: a fetch older than a move is dropped

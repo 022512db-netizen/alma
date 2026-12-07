@@ -6731,6 +6731,7 @@
         "agentDefault": "デフォルト",
         "model": "モデル",
         "modelPh": "デフォルト · 例: opus",
+        "modelTyped": "カスタム",
         "name": "名前",
         "namePlaceholder": "リリース 0.5",
         "autoRun": "ToDo を自動実行",

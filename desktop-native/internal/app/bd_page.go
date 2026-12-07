@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -575,7 +576,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
 			a.bdPlaceField(c, p, "bd-add-place", f, true)
 			bdAgentChips(c, p, "bd-add-agent", &f.agent, a.bdInstalled(f, true))
-			bdModelField(c, p, "bd-add-model", &f.model)
+			a.bdModelField(c, p, "bd-add-model", f, true)
 		})
 		if f.err != "" {
 			g4Xs(c, f.err, p.Destructive)
@@ -745,13 +746,146 @@ func (a *App) bdPickFolder(v *string) {
 	}()
 }
 
-// bdModelField is the model the agent starts on (its --model), as typed:
-// empty is the agent's own default.
-func bdModelField(c *ui.Context, p *theme.Palette, key string, v *string) {
+// bdModelField is the model the agent starts on (its --model): empty is the
+// agent's own default. Where the agent's computer lists its models
+// (GET /api/herdr/models: Claude Code's aliases, Codex's catalog, pi's
+// providers) it's a searchable list, which also takes a name as typed;
+// elsewhere, and until the list comes, a text field (Discord: Lifesign).
+// card: the agent left empty is the board's.
+func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+	T := i18n.T
+	st := a.bdSt()
+	agent := f.agent
+	if agent == "" && card {
+		if bd := st.board(); bd != nil {
+			agent = bd.Agent
+		}
+	}
+	models := a.bdAgentModels(st, agent)
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
-		bdFieldLabel(c, p, i18n.T("board.model", "Model"))
-		g3Input(c.Key(key+"-in"), p, v, i18n.T("board.modelPh", "Default · e.g. opus"))
+		bdFieldLabel(c, p, T("board.model", "Model"))
+		if len(models) == 0 {
+			g3Input(c.Key(key+"-in"), p, &f.model, T("board.modelPh", "Default · e.g. opus"))
+			return
+		}
+		if st.modelPick == nil {
+			st.modelPick = map[string]*chModelPick{}
+		}
+		pk := st.modelPick[key]
+		if pk == nil {
+			pk = &chModelPick{}
+			st.modelPick[key] = pk
+		}
+		group := T("board.agentDefault", "Default")
+		for _, k := range herdr.AgentKinds {
+			if string(k.Kind) == agent && agent != "" {
+				group = k.Title
+			}
+		}
+		def := T("board.agentDefault", "Default")
+		opts := []chModelOpt{{value: "", label: def, providerName: group}}
+		known := false
+		q := strings.ToLower(strings.TrimSpace(pk.search))
+		shown := 0
+		for _, m := range models {
+			if m.value == f.model {
+				known = true
+			}
+			// pi lists hundreds: the search narrows them, the list shows the first ones.
+			if m.value != f.model && (shown >= bdModelsShown || q != "" && !strings.Contains(strings.ToLower(m.value+" "+m.label), q)) {
+				continue
+			}
+			shown++
+			if m.providerName == "" {
+				m.providerName = group
+			}
+			opts = append(opts, m)
+		}
+		typed := T("board.modelTyped", "Custom")
+		if f.model != "" && !known {
+			opts = append(opts, chModelOpt{value: f.model, label: f.model, providerName: typed})
+		}
+		if s := strings.TrimSpace(pk.search); s != "" && s != f.model && !slices.ContainsFunc(models, func(m chModelOpt) bool { return m.value == s }) {
+			opts = append(opts, chModelOpt{value: s, label: s, providerName: typed})
+		}
+		display := def
+		if f.model != "" {
+			display = f.model
+			for _, m := range models {
+				if m.value == f.model && m.label != "" {
+					display = m.label
+				}
+			}
+		}
+		trig := ui.ButtonBase(c.Key(key+"-trigger")).FillWidth().Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
+			Border(sgRule, p.Input).AlignItems(ui.Center).Label(display)
+		if p.Dark {
+			bg := p.Input.Alpha(0.3)
+			if trig.Hovered() {
+				bg = p.Input.Alpha(0.5)
+			}
+			trig.Background(bg)
+		}
+		fg := p.Foreground
+		if f.model == "" {
+			fg = p.MutedForeground
+		}
+		trig.Children(func() {
+			ui.Text(c, display).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
+			ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.4)
+		})
+		if trig.Clicked() {
+			pk.open = !pk.open
+			if pk.open {
+				pk.search, pk.hi, pk.focused = "", 0, false
+			}
+		}
+		a.chModelPopover(c, p, pk, trig, opts, f.model, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"),
+			func(v string) { f.model = v })
 	})
+}
+
+// bdModelsShown is how many of an agent's models the list shows before a search.
+const bdModelsShown = 150
+
+// bdAgentModels is the models agent ("" = the computer's default agent)
+// starts on, from the board's computer; nil while unknown or when it has
+// no list. Asked once per agent.
+func (a *App) bdAgentModels(st *bdState, agent string) []chModelOpt {
+	if m, ok := st.models[agent]; ok {
+		return m
+	}
+	if st.models == nil {
+		st.models = map[string][]chModelOpt{}
+	}
+	st.models[agent] = nil
+	go func() {
+		var out struct {
+			Models []struct {
+				ID    string `json:"id"`
+				Label string `json:"label"`
+				Group string `json:"group"`
+			} `json:"models"`
+		}
+		if err := a.bdCall(st, "GET", "/api/herdr/models?agent="+url.QueryEscape(agent), nil, &out); err != nil {
+			a.update(func() { delete(st.models, agent) })
+			return
+		}
+		opts := make([]chModelOpt, 0, len(out.Models))
+		for _, m := range out.Models {
+			label := m.Label
+			if label == "" {
+				label = m.ID
+			}
+			o := chModelOpt{value: m.ID, label: label, providerName: m.Group}
+			if label != m.ID {
+				o.modelID = m.ID
+			}
+			opts = append(opts, o)
+		}
+		a.update(func() { st.models[agent] = opts })
+	}()
+	return nil
 }
 
 // bdInstalled is the agents installed where form f's agent would start:

@@ -38,6 +38,7 @@ import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, 
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
+import { agentModels } from './agent-models';
 import { forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
@@ -4030,6 +4031,12 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if (inWsl) return res.json({ installed: inWsl, wsl: distro });
         }
         res.json({ installed: await installedAgentKinds(), ...(svc.agentSetup ? { installable: svc.agentSetup.installable() } : {}) });
+    });
+
+    // The models an agent can start on here (agent-models.ts), for a board's
+    // Model list; empty when the agent has none (Discord: Lifesign).
+    app.get('/api/herdr/models', async (req: Request, res: Response) => {
+        res.json({ models: await agentModels(String(req.query.agent ?? '') || defaultAgentOf(options)) });
     });
 
     // The agent's own slash commands and skills on this computer, for the
