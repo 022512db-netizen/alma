@@ -3626,6 +3626,9 @@ delete process.env.ALMA_GO_GOAL_URL;
 // (server-go/PLAN.md "B86b"); this process answers its host ops.
 const GO_PERSONAL_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_PERSONAL_URL) || '';
 delete process.env.ALMA_GO_PERSONAL_URL;
+// G38b: alma-server (Go) watches Mac notifications for the personal agent.
+const GO_MAC_NOTIFICATIONS = !!GO_PERSONAL_URL && process.env.ALMA_GO_MAC_NOTIFICATIONS === '1';
+delete process.env.ALMA_GO_MAC_NOTIFICATIONS;
 // go-bridge(activity, B87b): the analyzer's processSession runs in Go.
 const GO_ACTIVITY_URL = (GO_BRIDGE_SECRET && process.env.ALMA_GO_ACTIVITY_URL) || '';
 delete process.env.ALMA_GO_ACTIVITY_URL;
@@ -41821,7 +41824,7 @@ ${result.logs}
 
     /** Mac notifications → triage in the main conversation (Settings → Personal agent → Route Mac notifications). */
     private startNotificationWatcher(agent: PersonalAgentApi): void {
-        if (process.platform !== 'darwin' || this.notificationWatcher) return;
+        if (process.platform !== 'darwin' || this.notificationWatcher || GO_MAC_NOTIFICATIONS) return;
         const publish = () => {
             const w = this.notificationWatcher;
             if (w) agent.setNotificationInfo({ status: w.status, apps: w.seenApps() });

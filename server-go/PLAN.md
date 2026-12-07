@@ -22006,3 +22006,24 @@ agent for over 2 s).
   routes it as before.
 - Kill switch: ALMA_NODE_GEN_LAZY_PERSONALBOOT=1.
 - Left: the notification watcher, repeatOf and PostNotice in Go.
+
+## G38b: Go watches Mac notifications
+
+internal/macnotify is electron/personal/macNotifications.ts: the bplist00
+reader, decodeRecord, app names and skips, batchByApp/batchText, and the
+watcher (poll every 30 s, copy db + db-wal, the first read seeds the app
+list, later reads batch what is new; needs_access without Full Disk
+Access), reading the copy through store.Open with Node's SQL.
+
+- On macOS with the personal group in Go, alma-server runs the watcher on
+  whichever agent the service holds (Node's start or the lazy attach) and
+  tells Node ALMA_GO_MAC_NOTIFICATIONS=1, which starts none.
+- {status, apps} go to the agent (SetNotificationInfo) on each change and to
+  a newly started agent at once; a batch goes to Agent.OnNotifications.
+- The pollNotifications and openAccess extras are Go's (NodeHost.GoPoll,
+  GoOpenAccess: `open x-apple.systempreferences:…Privacy_AllFiles`).
+- "personal notifications" is no longer a boot reason, nor a reason to wake
+  Node on a settings write.
+- Kill switch: ALMA_NODE_MAC_NOTIFICATIONS=1.
+- Left: repeatOf and PostNotice in Go (a routed notification still wakes
+  Node to post).

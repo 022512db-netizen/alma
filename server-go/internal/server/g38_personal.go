@@ -70,7 +70,8 @@ func (s *Server) personalBootNeed(ctx context.Context, db *sql.DB) string {
 func (s *Server) personalNeedOf(ctx context.Context, db *sql.DB, st personal.Settings, checkInJob string) string {
 	main := st.ThreadID != "" && threadRowExists(ctx, db, st.ThreadID)
 	// startNotificationWatcher: enabled() is routing.notifications && main.
-	if personalGOOS == "darwin" && st.Routing.Notifications && main {
+	// G38b: Go's own watcher needs no Node.
+	if personalGOOS == "darwin" && st.Routing.Notifications && main && !macNotifyGoOn(s.Registry) {
 		return "personal notifications"
 	}
 	if personalWantsCron(st, main, checkInJob) && !s.cronCanSelfStart(db) {

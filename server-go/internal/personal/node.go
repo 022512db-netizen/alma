@@ -54,6 +54,11 @@ type NodeHost struct {
 	LocalSync      func(typ string, data any)
 	OnPendingState func(snapshot *jsonx.Object)
 
+	// G38b: Go runs the Mac notification watcher; GoPoll and GoOpenAccess,
+	// when set, are the pollNotifications and openAccess extras here.
+	GoPoll       func(ctx context.Context) *jsonx.Object
+	GoOpenAccess func(ctx context.Context) error
+
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
 }
 
@@ -340,11 +345,17 @@ func (h *NodeHost) AttachTask(ctx context.Context, task, threadID, messageID str
 }
 
 func (h *NodeHost) PollNotifications(ctx context.Context) *jsonx.Object {
+	if h.GoPoll != nil {
+		return h.GoPoll(ctx)
+	}
 	o, _ := jsonx.AsObject(h.quick(ctx, "pollNotifications"))
 	return o
 }
 
 func (h *NodeHost) OpenAccess(ctx context.Context) error {
+	if h.GoOpenAccess != nil {
+		return h.GoOpenAccess(ctx)
+	}
 	_, err := h.op(ctx, "openAccess", false)
 	return err
 }

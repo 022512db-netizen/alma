@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,10 +74,13 @@ func TestG38PersonalBootNeed(t *testing.T) {
 		{"linux", `{"settings":{"threadId":"main"}}`, "personal check-in"},
 		{"linux", `{"settings":{"threadId":"main","proactive":false}}`, ""},
 		{"linux", `{"settings":{"threadId":"main","proactive":false,"routing":{"notifications":true}}}`, ""},
-		{"darwin", `{"settings":{"threadId":"main","proactive":false,"routing":{"notifications":true}}}`, "personal notifications"},
+		// G38b: Go watches the notifications; ALMA_NODE_MAC_NOTIFICATIONS=1, Node.
+		{"darwin", `{"settings":{"threadId":"main","proactive":false,"routing":{"notifications":true}}}`, ""},
+		{"darwin node", `{"settings":{"threadId":"main","proactive":false,"routing":{"notifications":true}}}`, "personal notifications"},
 		{"darwin", `{"settings":{"threadId":"main","proactive":false}}`, ""},
 	} {
-		personalGOOS = c.goos
+		personalGOOS = strings.TrimSuffix(c.goos, " node")
+		t.Setenv("ALMA_NODE_MAC_NOTIFICATIONS", map[bool]string{true: "1"}[strings.HasSuffix(c.goos, " node")])
 		writePersonalState(t, c.state)
 		if r := need(); r != c.want {
 			t.Fatalf("%s %s: %q, want %q", c.goos, c.state, r, c.want)
@@ -109,11 +113,21 @@ func TestG38PersonalBootNeed(t *testing.T) {
 		t.Fatalf("Node: idle %v, calls %v", s.nodeIdle(), calls)
 	}
 
-	// A settings write that needs Node wakes it.
+	// Notifications on: Go's watcher, Node stays down.
 	personalGOOS = "darwin"
-	v, _ := jsonx.Parse([]byte(`{"routing":{"notifications":true}}`))
-	patch, _ := jsonx.AsObject(v)
-	a.UpdateSettings(patch)
+	set := func(js string) {
+		v, _ := jsonx.Parse([]byte(js))
+		patch, _ := jsonx.AsObject(v)
+		a.UpdateSettings(patch)
+	}
+	set(`{"routing":{"notifications":true}}`)
+	time.Sleep(200 * time.Millisecond)
+	if !s.nodeIdle() {
+		t.Fatalf("notifications on (Go's watcher): Node woken (%q)", s.Child.WakeReason())
+	}
+	// A settings write that needs Node wakes it (the watcher in Node).
+	t.Setenv("ALMA_NODE_MAC_NOTIFICATIONS", "1")
+	set(`{"routing":{"notifications":true,"mutedApps":["x"]}}`)
 	for end := time.Now().Add(3 * time.Second); s.nodeIdle() && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 	}
 	if s.nodeIdle() || s.Child.WakeReason() != "personal notifications" {

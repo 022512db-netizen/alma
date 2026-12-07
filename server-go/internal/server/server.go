@@ -295,6 +295,8 @@ type Server struct {
 	actRec recorderShadow
 	// recGo (G24) is the recorder Go runs (g24_recorder.go).
 	recGo goRec
+	// macNotify (G38b) is the Mac notification watcher Go runs.
+	macNotify macNotify
 	// plugHost (G23) is the plugin host Go stands in for while Node is idle.
 	plugHost pluginHostShadow
 	// lazyResets counts the generations the startup steps reset, which
@@ -336,6 +338,8 @@ func New(cfg Config) *Server {
 	// G24: the activity recorder is Go's on a lazy native launch.
 	s.recGo.on = recorderInGo(s.Registry, cfg.Child.Env)
 	cfg.Child.Env = recorderChildEnv(cfg.Child.Env, s.recGo.on)
+	// G38b: the Mac notification watcher is Go's on macOS.
+	cfg.Child.Env = macNotifyChildEnv(cfg.Child.Env, macNotifyGoOn(s.Registry))
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort)   // B86b
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, userquestion.Group, "ALMA_GO_QUESTIONS_URL", cfg.PublicPort)
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
@@ -1588,6 +1592,9 @@ func New(cfg Config) *Server {
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle
 	personalHost.Busy = func(id string) bool { return s.Threads != nil && s.Threads.Busy(id) }
 	personalHost.OnPendingState = s.personalStateChanged
+	if macNotifyGoOn(s.Registry) { // G38b: the watcher is Go's
+		personalHost.GoPoll, personalHost.GoOpenAccess = s.macNotifyPoll, openFullDiskAccessPane
+	}
 	personalHost.LocalSync = func(typ string, data any) {
 		if data == nil {
 			data = jsonx.NewObject()
@@ -2073,6 +2080,7 @@ func (s *Server) Run(ctx context.Context) error {
 	threads.Run(ctx, s.Registry, s.Threads)
 	go s.Providers.Run(ctx)
 	go s.runRelaySync(ctx) // G37
+	go s.runMacNotify(ctx) // G38b
 	go func() { // the models.dev (and AIHubMix) catalogs, as Node's startup prewarms them
 		if s.goReady(ctx) == nil {
 			s.Caps.Prewarm(ctx)
