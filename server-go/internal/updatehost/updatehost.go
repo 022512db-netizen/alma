@@ -62,9 +62,9 @@ type Service struct {
 	// Node's dispatcher bypasses proxies for loopback hosts).
 	Client *http.Client
 
-	// Idle (G22) answers GET /api/update/status with no host while the
-	// lazy Node child is idle: what Node's auto-updater fallback would
-	// (HeadlessAppInfo). ok=false (Node not idle, the version unknown)
+	// Idle (G22) answers the routes with no host while the lazy Node
+	// child is idle: the status Node's fallback would (HeadlessAppInfo).
+	// ok=false (Node not idle, the version unknown, a self-updater)
 	// defers as before.
 	Idle func() (*jsonx.Object, bool)
 
@@ -232,60 +232,68 @@ func (s *Service) call(ctx context.Context, h *host, op, source string) (int, an
 	return res.StatusCode, v, nil
 }
 
-// noHost is the routes' fallback with no native host: Node's auto-updater,
-// or while Node is idle, its answer from here — status (G22), and check
-// and download where auto-update is unsupported (G23): Node's
-// checkForUpdatesManually and downloadUpdate return before touching the
-// updater then. A supported updater's check or download, and install (a
-// native dialog), are Node's.
+// noHost is the routes' fallback with no native host. Node's (server.ts,
+// since 0d21bf515) is fixed when no self-updater runs: status the AppInfo
+// below, check 'unavailable', download and install refused. While Node is
+// idle Go answers all four (G22/G23); a launcher-started server's
+// self-updater (Idle's ok=false) is Node's.
 func (s *Service) noHost(w http.ResponseWriter, r *http.Request, op string, nodeOwned bool) error {
-	if nodeOwned || s.Idle == nil || op == "install" {
+	if nodeOwned || s.Idle == nil {
 		return httpx.ErrDefer
 	}
 	v, ok := s.Idle()
-	switch {
-	case !ok:
-	case op == "status":
-		httpx.JSON(w, r, 200, v)
-		return nil
-	case v.Val("autoUpdateSupported") == false:
-		out := jsonx.NewObject()
-		if op == "check" {
-			out.Set("status", "unsupported")
-			out.Set("message", unsupportedMessage)
-		} else {
-			out.Set("success", false)
-			out.Set("error", unsupportedMessage)
-		}
-		if _, seen := idleLogged.LoadOrStore(op, true); !seen {
-			log.Printf("[update-g23] %s with no host answered in Go (Node idle, auto-update unsupported)", op)
-		}
-		httpx.JSON(w, r, 200, out)
-		return nil
+	if !ok {
+		return httpx.ErrDefer
 	}
-	return httpx.ErrDefer
+	out := jsonx.NewObject()
+	switch op {
+	case "status":
+		out = v
+	case "check":
+		out.Set("status", "unavailable")
+		out.Set("message", noHostMessage)
+	case "download":
+		out.Set("success", false)
+		out.Set("error", noHostMessage)
+	case "install":
+		out.Set("status", "declined")
+	default:
+		return httpx.ErrDefer
+	}
+	if _, seen := idleLogged.LoadOrStore(op, true); !seen && op != "status" {
+		log.Printf("[update-g23] %s with no host answered in Go (Node idle)", op)
+	}
+	httpx.JSON(w, r, 200, out)
+	return nil
 }
 
 var idleLogged sync.Map
 
-// unsupportedMessage is auto-updater.ts UNSUPPORTED_MESSAGE.
-const unsupportedMessage = "Auto-update is only available for distribution builds."
+// noHostMessage is server.ts's text for check and download with no host.
+const noHostMessage = "Native updater host not connected"
 
-// HeadlessAppInfo is getAppInfo() in the headless server before any check:
-// {name, version, autoUpdateSupported, autoUpdateStatus} with the initial
-// status ({status:'idle'}, or 'unsupported' with its detail).
-func HeadlessAppInfo(version string, supported bool) *jsonx.Object {
-	st := jsonx.NewObject()
-	if supported {
-		st.Set("status", "idle")
-	} else {
-		st.Set("status", "unsupported")
-		st.Set("detail", unsupportedMessage)
+// HeadlessAppInfo is GET /api/update/status in server.ts with no native
+// host and no self-updater: {name, version, platform, arch, status:'idle',
+// autoDownload:false}; platform and arch as process.platform and
+// process.arch name goos and goarch.
+func HeadlessAppInfo(version, goos, goarch string) *jsonx.Object {
+	platform := goos
+	if goos == "windows" {
+		platform = "win32"
+	}
+	arch := goarch
+	switch goarch {
+	case "amd64":
+		arch = "x64"
+	case "386":
+		arch = "ia32"
 	}
 	out := jsonx.NewObject()
-	out.Set("name", "alma")
+	out.Set("name", "Alma")
 	out.Set("version", version)
-	out.Set("autoUpdateSupported", supported)
-	out.Set("autoUpdateStatus", st)
+	out.Set("platform", platform)
+	out.Set("arch", arch)
+	out.Set("status", "idle")
+	out.Set("autoDownload", false)
 	return out
 }

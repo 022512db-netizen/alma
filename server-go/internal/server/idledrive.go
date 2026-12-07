@@ -35,8 +35,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/turns"
 )
 
-// idleTurnEnabled is ALMA_GO_IDLE_TURN=1.
-func idleTurnEnabled() bool { return os.Getenv("ALMA_GO_IDLE_TURN") == "1" }
+// idleTurnEnabled: on by default since G24; ALMA_GO_IDLE_TURN=0 turns it
+// off (a send while Node is idle then wakes it).
+func idleTurnEnabled() bool { return os.Getenv("ALMA_GO_IDLE_TURN") != "0" }
 
 var idleSeq atomic.Uint64
 

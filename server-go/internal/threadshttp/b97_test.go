@@ -16,7 +16,7 @@ import (
 const b97Providers = `CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, models TEXT, available_models TEXT, api_key TEXT,
  base_url TEXT, api_version TEXT, is_response_api INTEGER, use_max_completion_tokens INTEGER, custom_headers TEXT,
  image_generation_mode TEXT, api_format TEXT, acp_command TEXT, acp_args TEXT, acp_mcp_server_ids TEXT, acp_auth_method_id TEXT,
- acp_api_provider_id TEXT, acp_model_mapping TEXT, copilot_account_id TEXT, icon TEXT, enabled INTEGER, created_at TEXT, updated_at TEXT);`
+ acp_api_provider_id TEXT, acp_model_mapping TEXT, copilot_account_id TEXT, icon TEXT, key_routes TEXT, enabled INTEGER, created_at TEXT, updated_at TEXT);`
 
 // setupB97 is B29's rig (thread t: activePath [u, a]) with the write gate,
 // a data dir and a port.

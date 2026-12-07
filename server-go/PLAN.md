@@ -21202,3 +21202,50 @@ Kill switch: `ALMA_NODE_PREP_STOP=1`.
 Also: Node's pre-send compaction rewrite disowns `turnContexts` too
 (00b38ed9b's truncation notice id is among the compacted history's ids);
 the C5/C7/C9 goldens re-recorded against that Node.
+
+## G24: Go's turns on by default (Node 843b0de34, 0.4.1777)
+
+Lazy Node has been the default since G23, but a plain send still woke it:
+the turn clock (G7 part 6) and the idle driver (G7 (c)/(d)) were opt-in.
+Both are now on by default — `nodebridge.TurnBeginInGo` and
+`server.idleTurnEnabled` read `!= "0"` — so while Node is idle Go's hub serves
+/ws/threads alone and a plain generate_response runs as a Go turn with no
+Node process. Kill switches: `ALMA_GO_TURN_BEGIN=0`, `ALMA_GO_IDLE_TURN=0`
+(and the older `ALMA_NODE_GEN_TURN_BEGIN=1`, `ALMA_NODE_GEN_OWNER=1`,
+`ALMA_NODE_GEN_REGISTRY=1`). The contract tests that asked for `=1` now
+skip only on `=0`; unit tests that pin the envelope without the clocks set
+`=0` themselves.
+
+Results (mac1): unit tests of threads, server, nodebridge, turnprep,
+turns, genreg, threadshttp, updatehost and turntools green; the 30
+lazy-fresh contract tests green, each alone on a fresh server with the
+default flags.
+
+Drift ported with it (Node at 843b0de34):
+- update routes with no native host (Node 0d21bf515): status is the
+  headless app info `{name, version, platform, arch, status:'idle',
+  autoDownload:false}`, check `unavailable` / "Native updater host not
+  connected", download `success:false` with that message, install
+  `declined`. Go answers all four while Node is idle
+  (`updatehost.noHost`, `HeadlessAppInfo`); the dev-app-update.yml probe
+  is gone.
+- the builtin tools catalog (Agent: a running background agent cannot be
+  resumed, `alma subagent send`) and its token counts regenerated.
+- goldens re-recorded against Node twice, identical: c4-apply (a
+  compaction without an AI summary says so, 00b38ed9b), feishu-brain /
+  feishu-g20 (replies go as a post of one md element, d7f895afd; the
+  goldens now show the post's md text), g3c_task_setup and r7b (the
+  alma-guide and lead skills), image-gen (no sent-at line in the image
+  prompt, 7115f945b), r7a, settings_ws_g8 (key routes), turn-overhead-g4c,
+  turn-tools-builtin, turn-contexts (THREAD ID in the turn's context,
+  e54e3d3a3; the test now normalises the thread id).
+- TestCtG21WorkspacesLazy expected the first list of a fresh database to
+  miss the default row; da7971352 made Go create it before the first list,
+  as Node's startup has. The test now expects it in both lists.
+- threadshttp b97 test schema: providers.key_routes (the 12-05 key routes).
+- a branch's prompt cache key (e54e3d3a3): Node's prepare sends its root
+  source thread's id (getBranchRoot) as `promptCacheKey`; Go's provider
+  options request (`server.turnProviderOptsInputs`) left it out, so a turn
+  Go ran on a branch keyed the cache by the branch's own id (and
+  [GoCompose] flagged providerOptionsInGo). `server.branchRoot` mirrors
+  getBranchRoot (32 steps, loop or missing parent stops it).

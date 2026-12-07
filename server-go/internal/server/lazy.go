@@ -163,7 +163,7 @@ func (s *Server) lazyWire() {
 	if s.Threads != nil && s.Threads.Channel != nil {
 		s.Threads.Channel.Wake = wake
 		if s.Registry.Enabled(threads.Group) {
-			// G7 part 6 (threads/localhub.go): with ALMA_GO_TURN_BEGIN=1,
+			// G7 part 6 (threads/localhub.go): unless ALMA_GO_TURN_BEGIN=0,
 			// Go's hub serves /ws/threads alone while the child is idle;
 			// a client frame that needs Node asks for it there.
 			th := s.Threads

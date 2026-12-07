@@ -6,11 +6,11 @@ theme_preview: {"data":{"themeId":"<KEY>"},"type":"theme_preview","z":1,"timesta
 theme_preview: back to the sender: 0
 provider create -> 201, frames by the answer 1/1
 provider create: 1 frames, both clients alike: true
-   {"type":"provider_created","data":{"id":"<PID>","name":"CT G8","type":"custom","models":["mock-g8"],"apiKey":"ct-key","baseURL":"<LLM>/v1","apiVersion":null,"isResponseAPI":false,"useMaxCompletionTokens":false,"customHeaders":null,"imageGenerationMode":"sync","apiFormat":"openai-chat","acpCommand":null,"acpArgs":null,"acpMcpServerIds":null,"acpAuthMethodId":null,"acpApiProviderId":null,"acpModelMapping":null,"copilotAccountId":null,"icon":null,"enabled":true,"createdAt":"<ISO>","updatedAt":"<ISO>"},"timestamp":"<TS>"}
+   {"type":"provider_created","data":{"id":"<PID>","name":"CT G8","type":"custom","models":["mock-g8"],"apiKey":"ct-key","baseURL":"<LLM>/v1","apiVersion":null,"isResponseAPI":false,"useMaxCompletionTokens":false,"customHeaders":null,"imageGenerationMode":"sync","apiFormat":"openai-chat","acpCommand":null,"acpArgs":null,"acpMcpServerIds":null,"acpAuthMethodId":null,"acpApiProviderId":null,"acpModelMapping":null,"copilotAccountId":null,"icon":null,"keyRoutes":null,"enabled":true,"createdAt":"<ISO>","updatedAt":"<ISO>"},"timestamp":"<TS>"}
 provider create: /ws/settings frames: 0
 provider update -> 200, frames by the answer 1/1
 provider update: 1 frames, both clients alike: true
-   {"type":"provider_updated","data":{"id":"<PID>","name":"CT G8 renamed","type":"custom","models":["mock-g8"],"apiKey":"ct-key","baseURL":"<LLM>/v1","apiVersion":null,"isResponseAPI":false,"useMaxCompletionTokens":false,"customHeaders":null,"imageGenerationMode":"sync","apiFormat":"openai-chat","acpCommand":null,"acpArgs":null,"acpMcpServerIds":null,"acpAuthMethodId":null,"acpApiProviderId":null,"acpModelMapping":null,"copilotAccountId":null,"icon":null,"enabled":false,"createdAt":"<ISO>","updatedAt":"<ISO>"},"timestamp":"<TS>"}
+   {"type":"provider_updated","data":{"id":"<PID>","name":"CT G8 renamed","type":"custom","models":["mock-g8"],"apiKey":"ct-key","baseURL":"<LLM>/v1","apiVersion":null,"isResponseAPI":false,"useMaxCompletionTokens":false,"customHeaders":null,"imageGenerationMode":"sync","apiFormat":"openai-chat","acpCommand":null,"acpArgs":null,"acpMcpServerIds":null,"acpAuthMethodId":null,"acpApiProviderId":null,"acpModelMapping":null,"copilotAccountId":null,"icon":null,"keyRoutes":null,"enabled":false,"createdAt":"<ISO>","updatedAt":"<ISO>"},"timestamp":"<TS>"}
 provider update: /ws/settings frames: 0
 provider delete -> 204, frames by the answer 1/1
 provider delete: 1 frames, both clients alike: true

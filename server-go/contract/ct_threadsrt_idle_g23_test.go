@@ -24,7 +24,7 @@ func TestCtThreadsRtIdleG23(t *testing.T) {
 	c := newClient(t)
 	db := ctDB(t)
 	ws := wsDial(t, "/ws/threads")
-	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && os.Getenv("ALMA_GO_TURN_BEGIN") == "1"
+	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && os.Getenv("ALMA_GO_TURN_BEGIN") != "0"
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
 	llm := ctLLM(t)
 	_, model := ctProvider(t, c, llm, "custom")

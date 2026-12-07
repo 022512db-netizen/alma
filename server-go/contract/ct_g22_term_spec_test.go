@@ -86,7 +86,7 @@ func TestCtG22TermSpec(t *testing.T) {
 	tab1, shell1 := tab()
 	gone, _ := tab()
 	closed(gone) // opened and closed while Node is idle
-	if log := os.Getenv("ALMA_CT_SERVER_LOG"); fresh && log != "" && os.Getenv("ALMA_GO_TURN_BEGIN") == "1" {
+	if log := os.Getenv("ALMA_CT_SERVER_LOG"); fresh && log != "" && os.Getenv("ALMA_GO_TURN_BEGIN") != "0" {
 		g21NoNode(t, log, "terminal spec")
 	}
 	ctG22WakeNode(c)

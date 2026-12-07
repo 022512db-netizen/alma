@@ -24,7 +24,7 @@ import (
 func TestCtG7dIdleTurn(t *testing.T) {
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
 	if os.Getenv("ALMA_CT_SERVER") != "go" || os.Getenv("ALMA_GO_LAZY_NODE") != "1" || os.Getenv("ALMA_CT_LAZY_FRESH") != "1" ||
-		os.Getenv("ALMA_GO_TURN_BEGIN") != "1" || os.Getenv("ALMA_GO_IDLE_TURN") != "1" || logPath == "" {
+		os.Getenv("ALMA_GO_TURN_BEGIN") == "0" || os.Getenv("ALMA_GO_IDLE_TURN") == "0" || logPath == "" {
 		t.Skip("idle turn: go mode, fresh lazy server, ALMA_GO_TURN_BEGIN=1 ALMA_GO_IDLE_TURN=1 only")
 	}
 	g21NoNode(t, logPath, "boot")

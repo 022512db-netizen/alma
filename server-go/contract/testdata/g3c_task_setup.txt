@@ -4,7 +4,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15702 sha=b5d42b7cd4b5
+  system len=16765 sha=e895d5a9ec0c
   | You are a general-purpose agent for researching complex questions, searching for code, and executing multi-step tasks.
   | Your goal is to complete the task autonomously and return a clear, concise result.
   | Focus on gathering the information needed and providing a helpful response.
@@ -56,6 +56,7 @@
   | 
   | <available_skills>
   | - "alchemy": 炼丹炉 — fuse the objects the user @-referenced (files, snippets, threads, messages, tools, prompts, hosts…) into a reusable, runnable, traceable object - a managed Agent, a personal Skill, a scheduled task (cron), or a Plan Weave workflow template. Use when the user asks to 合成/提炼/炼丹/提取成可重复任务/turn this into a skill or agent or workflow, or when an extraction prompt lists materials to fuse.
+  | - "alma-guide": How Alma itself looks and works — the desktop app (sidebar, composer, workspace panel, every Settings section, keyboard shortcuts) and the iPhone/Android apps (chat list, herdr, remote screen, settings). MUST USE when the user asks where something is in Alma, how to do something in Alma's interface, what a button/menu/setting does, or how the phone app connects. Read this before answering from alma.now/docs (which can lag behind the app) or searching the app bundle.
   | - "artifact-sidebar": Drive Alma's Artifact Sidebar (the right-hand panel showing the current thread's workspace) as an agent. Use when you need to run/read the sidebar Terminal, bring up the live Preview of a web app you're building, open what you built in the sidebar browser so the user can review it, or inspect/operate that Preview browser. The sidebar mirrors the thread's working directory, so the user watches everything you do live. Commands route to the current thread automatically via $ALMA_THREAD_ID.
   | - "browser": Browser automation for AI agents. Use when the user needs to interact with websites or test/verify a web app — navigating, filling forms, clicking buttons, extracting data, taking screenshots, responsive/mobile testing, or automating any browser task. The In-App Browser (iab) — Alma's sidebar browser the user watches — is the default for every page, public or local; PinchTab and Chrome Relay (the user's real Chrome) are fallbacks for when the sidebar browser cannot do the job.
   | - "computer-use": macOS desktop automation — click, right-click, type, key combos, scroll, drag, and screenshot other apps (Notes, Music, Notion, Slack, 网易云音乐…). Works on apps with rich AX trees AND apps that expose no AX (Qt, custom-drawn, AX-disabled) by falling back to pixel-coordinate CGEvent dispatch. Use when the user asks Alma to interact with a native Mac app. Not for web pages (use the `browser` skill for those).
@@ -64,6 +65,7 @@
   | - "file-manager": Find, organize, and manage files on the user's computer. Search by name, type, size, or date. Move, rename, compress, and clean up files.
   | - "google-drive": Browse, search and read the user's Google Drive — My Drive, Shared with me and shared drives — through the Google account signed in to Alma's browser; no OAuth setup, no rclone. Lists folders, searches file names and the text inside documents/PDFs, downloads files or exports Docs/Sheets/Slides (md, pdf, docx, xlsx, csv, pptx) to a local path, and tracks what changed since last time for incremental sync. Use whenever the user mentions Google Drive, 云端硬盘, a drive.google.com / docs.google.com link, or files they keep in Drive.
   | - "image-gen": Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like 'draw a cat', 'change the background to blue', 'generate a logo'. NOT for selfies — use the selfie skill for 'send a selfie', 'send me a selfie', 'take a selfie'. NOT for SVG or other code-drawn graphics (vector icons, diagrams, charts, ASCII art) — write the SVG or code directly instead.
+  | - "lead": Lead: direct several threads — Alma chats, and coding agents (Claude Code, Codex, pi, agy) in herdr on this computer or another of the user's computers — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when your turn carries <lead-mode> or <lead-report>.
   | - "memory-management": Search and manage Alma's memory and conversation history. Use when the user asks about past conversations, personal facts, preferences, or anything that requires recalling information ("do you know my...", "we talked about before...", "do you remember...", "help me find what we said about..."). Also used to store new memories and search through archived chat threads.
   | - "music-gen": Generate original songs with lyrics and vocals. Use when users ask to sing, create a song, make music, compose, or generate audio. Supports style prompts, custom lyrics, duration control, and instrumental mode.
   | - "music-listener": Listen to and appreciate music files. Analyze audio for genre, mood, tempo, and lyrics. Use when users share audio/music files, ask about songs, or want music analysis.
@@ -120,7 +122,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15702 sha=b5d42b7cd4b5
+  system len=16765 sha=e895d5a9ec0c
   tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -139,7 +141,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15687 sha=9fd4bd5401c0
+  system len=16750 sha=2d2de931890f
   tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -158,7 +160,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=19098 sha=d2d2d90122d6
+  system len=20161 sha=5a808b021990
   tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -177,7 +179,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=19098 sha=d2d2d90122d6
+  system len=20161 sha=5a808b021990
   tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
@@ -197,7 +199,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15702 sha=b5d42b7cd4b5
+  system len=16765 sha=e895d5a9ec0c
   tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687

@@ -28,7 +28,7 @@ func TestCtTrashRoutesG23(t *testing.T) {
 	c := newClient(t)
 	db := ctDB(t)
 	ws := wsDial(t, "/ws/threads")
-	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && os.Getenv("ALMA_GO_TURN_BEGIN") == "1"
+	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && os.Getenv("ALMA_GO_TURN_BEGIN") != "0"
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
 	// A route handed to Node (ALMA_NODE_TRASH_<step>=1) wakes a lazy Node,
 	// and Node's start-up sweep (purgeExpiredThreadTrash, a post-listen

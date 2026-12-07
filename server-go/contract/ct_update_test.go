@@ -55,7 +55,9 @@ func ctDropUpdateHost(t *testing.T, c *ctClient, h *ctUpdateHost) {
 	c.get("/api/update/status")
 }
 
-var appInfoFallbackShape = obj{"name": "string", "version": "string", "autoUpdateSupported": "bool", "autoUpdateStatus": obj{"status": "string"}}
+// appInfoFallbackShape is server.ts's answer with no native host and no
+// self-updater (0d21bf515).
+var appInfoFallbackShape = obj{"name": "Alma", "version": "string", "platform": "string", "arch": "string", "status": "idle", "autoDownload": "bool"}
 
 func TestUpdateNativeHostValidation(t *testing.T) {
 	c := newClient(t)
@@ -76,13 +78,8 @@ func TestUpdateStatusAndCheckFallback(t *testing.T) {
 	info := c.get("/api/update/status").Want(200).Obj()
 	assertShape(t, "fallback status", info, appInfoFallbackShape)
 	// route: POST /api/update/check
-	r := c.post("/api/update/check", nil)
-	if info["autoUpdateSupported"] == false {
-		assertShape(t, "fallback check", r.Want(200).Obj(), obj{"status": "unsupported", "message": "string"})
-	} else {
-		r.Want(200, 500)
-		assertShape(t, "fallback check", r.Obj(), obj{"status": "string"})
-	}
+	_ = info
+	assertShape(t, "fallback check", c.post("/api/update/check", nil).Want(200).Obj(), obj{"status": "unavailable", "message": "Native updater host not connected"})
 }
 
 func TestUpdateForwardedToNativeHost(t *testing.T) {

@@ -1,18 +1,18 @@
-dm1 > /open-apis/im/v1/messages to="oc_g20dm" type=text "First DM answer,\nover two lines."
+dm1 > /open-apis/im/v1/messages to="oc_g20dm" type=post "First DM answer,\nover two lines."
 dm1 reaction DELETE /open-apis/im/v1/messages/om_g20in1/reactions/rx_1
 dm1 reaction POST /open-apis/im/v1/messages/om_g20in1/reactions  --data {"reaction_type":{"emoji_type":"Typing"}}
 dm1 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20dm","workspaceId":"<default>"}
-group > /open-apis/im/v1/messages/om_g20in2/reply to="" type=text "Group answer from the mock."
+group > /open-apis/im/v1/messages/om_g20in2/reply to="" type=post "Group answer from the mock."
 group reaction DELETE /open-apis/im/v1/messages/om_g20in2/reactions/rx_1
 group reaction POST /open-apis/im/v1/messages/om_g20in2/reactions  --data {"reaction_type":{"emoji_type":"Typing"}}
 group thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20dm","workspaceId":"<default>"}
 group thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20grp","workspaceId":"<W>"}
-dm2 > /open-apis/im/v1/messages to="oc_g20dm" type=text "Second DM answer."
+dm2 > /open-apis/im/v1/messages to="oc_g20dm" type=post "Second DM answer."
 dm2 reaction DELETE /open-apis/im/v1/messages/om_g20in3/reactions/rx_1
 dm2 reaction POST /open-apis/im/v1/messages/om_g20in3/reactions  --data {"reaction_type":{"emoji_type":"Typing"}}
 dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20dm","workspaceId":"<W2>"}
 dm2 thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20grp","workspaceId":"<W>"}
-quote > /open-apis/im/v1/messages/om_g20in4/reply to="" type=text "Quoted answer."
+quote > /open-apis/im/v1/messages/om_g20in4/reply to="" type=post "Quoted answer."
 quote reaction DELETE /open-apis/im/v1/messages/om_g20in4/reactions/rx_1
 quote reaction POST /open-apis/im/v1/messages/om_g20in4/reactions  --data {"reaction_type":{"emoji_type":"Typing"}}
 quote thread {"isIncognito":false,"model":"<pid>:mock-custom","parentThreadId":null,"title":"Feishu: oc_g20dm","workspaceId":"<W2>"}

@@ -149,6 +149,7 @@ func TestEntryUserSave(t *testing.T) {
 // reached Node after the send and raced its prepare to the generation's
 // create); it goes to Node's prepare as the entered row's holdMs.
 func TestEntryHoldNotOnReadLoop(t *testing.T) {
+	t.Setenv("ALMA_GO_TURN_BEGIN", "0") // the envelope without the turn clock (TestEntryTurnClock has it)
 	saved := ctRowHold
 	ctRowHold = 3 * time.Second
 	defer func() { ctRowHold = saved }()
@@ -217,8 +218,8 @@ func TestEntryTurnClock(t *testing.T) {
 			}
 		})
 	}
-	t.Setenv("ALMA_GO_TURN_BEGIN", "")
+	t.Setenv("ALMA_GO_TURN_BEGIN", "0")
 	if row, _ := s.entryUserRow(msg, cl); row == nil || row.TurnStartedAtMs != 0 {
-		t.Fatalf("off by default: %+v", row)
+		t.Fatalf("off with ALMA_GO_TURN_BEGIN=0: %+v", row)
 	}
 }

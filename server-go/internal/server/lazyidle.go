@@ -40,7 +40,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -239,21 +238,15 @@ func (s *Server) pipInvalidate(w http.ResponseWriter, r *http.Request, b []byte,
 	return nil
 }
 
-// idleUpdateInfo is the headless getAppInfo() of a Node not started yet:
-// the shim's name and version (the child's ALMA_VERSION, else the version
-// the bundle was built with: server.mjs's first lines carry
-// "// alma-version: X"),
-// and auto-update supported only with dev-app-update.yml two levels above
-// the bundle's folder (app.isPackaged is false there). A bundle without
-// the line leaves it to Node.
+// idleUpdateInfo is server.ts's GET /api/update/status with no native
+// host of a Node not started yet: the shim's version (the child's
+// ALMA_VERSION, else the version the bundle was built with: server.mjs's
+// first lines carry "// alma-version: X"). A bundle without the line
+// leaves it to Node.
 func (s *Server) idleUpdateInfo() (*jsonx.Object, bool) {
 	// A launcher-started server's updater is Node's: its status is asked of
 	// it, even with auto-update off (a check from the phone still works).
 	if s.nodeGetenv("ALMA_SERVER_VERSIONS") != "" || !s.idleFor("UPDATE") {
-		return nil, false
-	}
-	p, ok := s.nodePaths() // Dirname is the bundle's real folder (__dirname)
-	if !ok {
 		return nil, false
 	}
 	v := s.nodeGetenv("ALMA_VERSION")
@@ -263,13 +256,7 @@ func (s *Server) idleUpdateInfo() (*jsonx.Object, bool) {
 	if v == "" {
 		return nil, false
 	}
-	supported := false
-	switch runtime.GOOS {
-	case "darwin", "windows", "linux":
-		_, err := os.Stat(filepath.Join(p.Dirname, "..", "..", "dev-app-update.yml"))
-		supported = err == nil
-	}
-	return updatehost.HeadlessAppInfo(v, supported), true
+	return updatehost.HeadlessAppInfo(v, runtime.GOOS, runtime.GOARCH), true
 }
 
 // bundleVersion reads the "// alma-version: X" line scripts/build-server.ts

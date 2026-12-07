@@ -627,10 +627,7 @@ func TestCtFeishuG20(t *testing.T) {
 			if m := dataRe.FindStringSubmatch(args); m != nil {
 				json.Unmarshal([]byte(m[1]), &d)
 			}
-			var ct struct {
-				Text string `json:"text"`
-			}
-			json.Unmarshal([]byte(d.Content), &ct)
+			ct := struct{ Text string }{larkText(d.Content)}
 			p := ""
 			if m := pathRe.FindStringSubmatch(args); m != nil {
 				p = m[1]

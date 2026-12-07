@@ -170,10 +170,7 @@ func TestCtFeishuBrain(t *testing.T) {
 				if m := dataRe.FindStringSubmatch(args); m != nil {
 					json.Unmarshal([]byte(m[1]), &d)
 				}
-				var ct struct {
-					Text string `json:"text"`
-				}
-				json.Unmarshal([]byte(d.Content), &ct)
+				ct := struct{ Text string }{larkText(d.Content)}
 				lastTexts = append(lastTexts, ct.Text)
 				p := ""
 				if m := pathRe.FindStringSubmatch(args); m != nil {
@@ -255,4 +252,31 @@ func TestCtFeishuBrain(t *testing.T) {
 		}
 	}
 	t.Fatalf("differs from %s; got:\n%s", golden, got)
+}
+
+// larkText is a Feishu/Lark send's words: a text message's text, or the
+// md elements of a post (d7f895afd: replies go as a post of one md element).
+func larkText(content string) string {
+	var ct struct {
+		Text string `json:"text"`
+		ZhCN struct {
+			Content [][]struct {
+				Tag  string `json:"tag"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"zh_cn"`
+	}
+	json.Unmarshal([]byte(content), &ct)
+	if ct.Text != "" {
+		return ct.Text
+	}
+	var parts []string
+	for _, line := range ct.ZhCN.Content {
+		for _, el := range line {
+			if el.Text != "" {
+				parts = append(parts, el.Text)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
 }

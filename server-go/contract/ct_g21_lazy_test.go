@@ -35,7 +35,7 @@ func TestCtG21FeishuLazy(t *testing.T) {
 	}
 	noNode := func(when string) { t.Helper(); g21NoNode(t, logPath, when) }
 	noNode("boot")
-	if os.Getenv("ALMA_GO_TURN_BEGIN") != "1" {
+	if os.Getenv("ALMA_GO_TURN_BEGIN") == "0" {
 		t.Skip("the bot's /ws/threads is Go's while idle only with ALMA_GO_TURN_BEGIN=1")
 	}
 
@@ -139,7 +139,7 @@ func TestCtG21DiscordLazy(t *testing.T) {
 	}
 	noNode := func(when string) { t.Helper(); g21NoNode(t, logPath, when) }
 	noNode("boot")
-	if os.Getenv("ALMA_GO_TURN_BEGIN") != "1" {
+	if os.Getenv("ALMA_GO_TURN_BEGIN") == "0" {
 		t.Skip("the bot's /ws/threads is Go's while idle only with ALMA_GO_TURN_BEGIN=1")
 	}
 
@@ -274,7 +274,7 @@ func g21NoNode(t *testing.T, logPath, when string) {
 
 // TestCtG21WorkspacesLazy: on a fresh lazy server (run alone) GET
 // /api/workspaces creates the default workspace in Go instead of starting
-// Node for it, and the second call lists it as the default.
+// Node for it, and lists it as the default from the first call on.
 func TestCtG21WorkspacesLazy(t *testing.T) {
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
 	if os.Getenv("ALMA_CT_SERVER") != "go" || os.Getenv("ALMA_GO_LAZY_NODE") != "1" || os.Getenv("ALMA_CT_LAZY_FRESH") != "1" || logPath == "" {
@@ -287,22 +287,26 @@ func TestCtG21WorkspacesLazy(t *testing.T) {
 	}
 	g21NoNode(t, logPath, "boot")
 	c := newClient(t)
-	// getAllWorkspaces runs before getOrCreateDefaultWorkspace: the first
-	// list of a fresh database does not hold the row it creates.
-	first := c.get("/api/workspaces").Want(200).Arr()
-	second := c.get("/api/workspaces").Want(200).Arr()
-	defaults := 0
-	for _, v := range second {
-		w, _ := v.(map[string]any)
-		if w["isDefault"] == true {
-			defaults++
-			if w["name"] != "Default" || w["isTemporary"] != false || w["showInList"] != true {
-				t.Errorf("default row: %v", w)
+	// Node's startup initializeDefaultWorkspace has made the row by the time
+	// its route lists; a lazy Node never ran it, so Go makes the row before
+	// the first list (da7971352) and that list already holds it.
+	defaults := func(rows []any) int {
+		n := 0
+		for _, v := range rows {
+			w, _ := v.(map[string]any)
+			if w["isDefault"] == true {
+				n++
+				if w["name"] != "Default" || w["isTemporary"] != false || w["showInList"] != true {
+					t.Errorf("default row: %v", w)
+				}
 			}
 		}
+		return n
 	}
-	if defaults != 1 || len(second) != len(first)+1 {
-		t.Fatalf("first %d rows, second %d with %d default(s)", len(first), len(second), defaults)
+	first := c.get("/api/workspaces").Want(200).Arr()
+	second := c.get("/api/workspaces").Want(200).Arr()
+	if d1, d2 := defaults(first), defaults(second); d1 != 1 || d2 != 1 || len(second) != len(first) {
+		t.Fatalf("first %d rows with %d default(s), second %d with %d", len(first), d1, len(second), d2)
 	}
 	time.Sleep(500 * time.Millisecond)
 	g21NoNode(t, logPath, "GET /api/workspaces")

@@ -112,8 +112,15 @@ func (s *Server) turnProviderOptsInputs(ctx context.Context, db *sql.DB, threadI
 	a.Set("thresholdPercent", threshold)
 	a.Set("contextWindow", window)
 	a.Set("maxOutputTokens", limit)
+	root, err := branchRoot(ctx, db, threadID)
+	if err != nil {
+		return nil, "branch root: " + err.Error()
+	}
 	out := jsonx.NewObject()
 	out.Set("threadId", threadID)
+	if root != threadID {
+		out.Set("promptCacheKey", root) // a branch reuses its root source's prompt cache (e54e3d3a3)
+	}
 	out.Set("providerId", providerID)
 	out.Set("modelId", modelID)
 	out.Set("isPluginProvider", false)
@@ -168,4 +175,38 @@ func imageGenAspectRatio(ctx context.Context, db *sql.DB) any {
 		return ar
 	}
 	return ""
+}
+
+// branchRoot is database-sqlite.ts getBranchRoot: the thread a branch was
+// forked from at the root — parent_thread_id followed up (at most 32 steps,
+// stopping at a loop or a parent that no longer exists); the thread itself
+// when it is no branch.
+func branchRoot(ctx context.Context, db *sql.DB, threadID string) (string, error) {
+	id := threadID
+	seen := map[string]bool{id: true}
+	for i := 0; i < 32; i++ {
+		var parent sql.NullString
+		err := db.QueryRowContext(ctx, `SELECT parent_thread_id FROM chat_threads WHERE id = ?`, id).Scan(&parent)
+		if err == sql.ErrNoRows {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		p := parent.String
+		if p == "" || seen[p] {
+			break
+		}
+		var one int
+		err = db.QueryRowContext(ctx, `SELECT 1 FROM chat_threads WHERE id = ?`, p).Scan(&one)
+		if err == sql.ErrNoRows {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		seen[p] = true
+		id = p
+	}
+	return id, nil
 }

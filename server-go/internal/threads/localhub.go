@@ -2,8 +2,8 @@ package threads
 
 // G7 part 6, increment 2 (PLAN.md "G7"): while the lazy Node child is idle
 // (G19, ALMA_GO_LAZY_NODE=1), Go's /ws/threads serves its clients alone
-// instead of starting Node for the first one. On by ALMA_GO_TURN_BEGIN=1
-// (nodebridge.TurnBeginInGo; kill ALMA_NODE_GEN_TURN_BEGIN=1, also
+// instead of starting Node for the first one. On by default since G24
+// (nodebridge.TurnBeginInGo; kill ALMA_GO_TURN_BEGIN=0 or ALMA_NODE_GEN_TURN_BEGIN=1, also
 // ALMA_NODE_GEN_OWNER=1 / _REGISTRY=1); the server sets LocalHub.
 //
 // What Node would do for such a client, with no Node process:

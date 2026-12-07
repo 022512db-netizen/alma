@@ -106,7 +106,7 @@ func TestCtNoticeIdleG23(t *testing.T) {
 // test's no-wake check would hold vacuously: nil there.
 func g23ThreadsWS(t *testing.T) *ctWS {
 	t.Helper()
-	if os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" && os.Getenv("ALMA_GO_TURN_BEGIN") != "1" {
+	if os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" && os.Getenv("ALMA_GO_TURN_BEGIN") == "0" {
 		return nil
 	}
 	return wsDial(t, "/ws/threads")

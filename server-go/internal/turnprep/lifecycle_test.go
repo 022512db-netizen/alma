@@ -116,6 +116,7 @@ func TestCheckModelWire(t *testing.T) {
 }
 
 func TestLifecyclePart3(t *testing.T) {
+	t.Setenv("ALMA_GO_TURN_BEGIN", "0") // the clocks are TestCheckLifecycleClocks's
 	ws, host := "/w", "h1"
 	saved := "row-1"
 	node := func() *nodebridge.TurnPrepareResponse {
@@ -222,7 +223,7 @@ func TestModelWirePart3(t *testing.T) {
 
 // G7 part 6: the turn clock Go's entry stamped is Go's (no borrow) when
 // Node's prepare adopted it, a mismatch when it did not; the stream clock
-// is Go's under ALMA_GO_TURN_BEGIN=1.
+// is Go's unless ALMA_GO_TURN_BEGIN=0 (on by default since G24).
 func TestCheckLifecycleClocks(t *testing.T) {
 	saved := "row-1"
 	p := lifecycleTurn()
@@ -250,6 +251,7 @@ func TestCheckLifecycleClocks(t *testing.T) {
 		}
 		return false
 	}
+	t.Setenv("ALMA_GO_TURN_BEGIN", "0")
 	if _, bs := GoLifecycle(q, lifecycleNode(p)); !has(bs, "generationRequestedAtMs") {
 		t.Fatalf("off: stream clock not borrowed: %v", bs)
 	}

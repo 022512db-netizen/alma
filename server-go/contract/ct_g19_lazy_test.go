@@ -91,7 +91,7 @@ func TestCtG19LazyNoNode(t *testing.T) {
 	const reply = "Lazy Node woke for this"
 	llm.On(mockllm.MatchUserText("ct-g19-lazy"), mockllm.Reply{Text: reply})
 	ws := wsDial(t, "/ws/threads")
-	hub := os.Getenv("ALMA_GO_TURN_BEGIN") == "1" && os.Getenv("ALMA_NODE_GEN_TURN_BEGIN") != "1"
+	hub := os.Getenv("ALMA_GO_TURN_BEGIN") != "0" && os.Getenv("ALMA_NODE_GEN_TURN_BEGIN") != "1"
 	firstWake := "[GoLazy] wake ws /ws/threads"
 	if hub {
 		firstWake = "[GoLazy] wake ws /ws/threads generate_response"
@@ -122,7 +122,7 @@ func TestCtG19LazyNoNode(t *testing.T) {
 		noNode("thread socket: snapshot, broadcast, stop")
 	}
 	var mark int
-	if hub && os.Getenv("ALMA_GO_IDLE_TURN") == "1" {
+	if hub && os.Getenv("ALMA_GO_IDLE_TURN") != "0" {
 		// The idle driver runs a plain send without Node (G7d step 7):
 		// noTools is one it hands to Node, so the wake is still seen.
 		mark = ws.mark()

@@ -30,7 +30,7 @@ func TestCtIabHostIdleG23(t *testing.T) {
 	// route: GET /api/iab/host
 	// route: POST /api/iab/click
 	c := newClient(t)
-	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && os.Getenv("ALMA_GO_TURN_BEGIN") == "1"
+	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && os.Getenv("ALMA_GO_TURN_BEGIN") != "0"
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
 	iabNoHost(t, c)
 	var lines []string
