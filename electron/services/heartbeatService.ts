@@ -50,6 +50,8 @@ const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
 };
 
 const REFLECTION_RETRY_MS = 25 * 60 * 1000;
+/** A pending heartbeat reply stops blocking the ticks after this long (server-go activeStale). */
+const HEARTBEAT_ACTIVE_STALE_MS = 20 * 60 * 1000;
 
 const DEFAULT_HEARTBEAT_PROMPT =
     'Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\n\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user\'s personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like "I replied to groups" or "HEARTBEAT.md not found" — those are internal and should be HEARTBEAT_OK.';
@@ -191,6 +193,9 @@ export class HeartbeatService {
             this.ws.close();
             this.ws = null;
         }
+        // Turning Heartbeat off and on again starts clean: a reply still
+        // awaited no longer skips every tick after (Discord: lantian_x).
+        this.activeHeartbeatThreadId = null;
         console.log('[Heartbeat] Stopped');
     }
 
@@ -258,6 +263,7 @@ export class HeartbeatService {
 
     // Track the threadId of the current heartbeat generation
     private activeHeartbeatThreadId: string | null = null;
+    private activeHeartbeatAt = 0;
     // Track whether current heartbeat used tool model (for fallback)
     private usedToolModel = false;
     private lastHeartbeatMessage = '';
@@ -342,6 +348,7 @@ export class HeartbeatService {
                 if (mainModel && this.ws?.readyState === WebSocket.OPEN) {
                     this.usedToolModel = false;
                     this.activeHeartbeatThreadId = threadId;
+                    this.activeHeartbeatAt = Date.now();
                     this.ws.send(
                         JSON.stringify({
                             type: 'generate_response',
@@ -400,6 +407,16 @@ export class HeartbeatService {
         // No active hours restriction — heartbeat runs 24/7
 
         // Queue busy check: skip if still waiting for previous heartbeat reply
+        // A reply that never comes (its thread deleted, its turn never
+        // reporting an end) stops blocking: as server-go's activeStale.
+        if (this.activeHeartbeatThreadId && !databaseService.getThreadById(this.activeHeartbeatThreadId)) {
+            console.log(`[Heartbeat] Thread ${this.activeHeartbeatThreadId} of the pending heartbeat is gone; ticking again`);
+            this.activeHeartbeatThreadId = null;
+        }
+        if (this.activeHeartbeatThreadId && Date.now() - this.activeHeartbeatAt >= HEARTBEAT_ACTIVE_STALE_MS) {
+            console.log(`[Heartbeat] The reply of thread ${this.activeHeartbeatThreadId} never came; ticking again`);
+            this.activeHeartbeatThreadId = null;
+        }
         if (this.activeHeartbeatThreadId) {
             console.log('[Heartbeat] Previous heartbeat still pending, skipping');
             return;
@@ -642,6 +659,7 @@ export class HeartbeatService {
         }
 
         this.activeHeartbeatThreadId = threadId;
+        this.activeHeartbeatAt = Date.now();
         this.usedToolModel = !isReflection;
         this.lastHeartbeatMessage = messageText;
 

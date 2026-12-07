@@ -325,11 +325,11 @@ func TestG36Pending(t *testing.T) {
 	if !e.s.goTick() || len(e.frames) != 1 || e.s.g.active != "hb" {
 		t.Fatalf("first: %v %q", e.frames, e.s.g.active)
 	}
-	now = now.Add(30 * time.Minute)
+	now = now.Add(15 * time.Minute)
 	if !e.s.goTick() || len(e.frames) != 1 {
 		t.Fatalf("pending: %v", e.frames)
 	}
-	now = now.Add(31 * time.Minute)
+	now = now.Add(6 * time.Minute)
 	if !e.s.goTick() || len(e.frames) != 2 {
 		t.Fatalf("stale: %v", e.frames)
 	}
@@ -347,6 +347,37 @@ func TestG36Pending(t *testing.T) {
 	now = now.Add(4 * time.Hour)
 	if !e.s.goTick() || e.s.g.active != "" || e.s.g.lastEmotion != float64(now.UnixMilli()) {
 		t.Fatalf("busy: %q %v", e.s.g.active, e.s.g.lastEmotion)
+	}
+}
+
+// TestG36PendingReleased: a heartbeat whose thread was deleted, or one left
+// pending when Heartbeat was turned off, no longer skips every later tick
+// (Discord: lantian_x).
+func TestG36PendingReleased(t *testing.T) {
+	now := g36Now
+	e := newG36(t, `{"general":{"defaultWorkspaceId":"ws1"},"heartbeat":{"threadId":"hb"}}`, now)
+	e.s.Go.Now = func() time.Time { return now }
+	e.thread(t, "hb", "ws1", "")
+	e.file(t, "HEARTBEAT.md", "- ping\n")
+	if !e.s.goTick() || e.s.g.active != "hb" {
+		t.Fatalf("first: %q", e.s.g.active)
+	}
+	e.s.Stop()
+	if e.s.g.active != "" {
+		t.Fatalf("Stop left %q pending", e.s.g.active)
+	}
+	e.s.config = defaultConfig()
+	if !e.s.goTick() || e.s.g.active != "hb" {
+		t.Fatalf("after Stop: %q", e.s.g.active)
+	}
+	if _, err := e.db.Exec(`DELETE FROM chat_threads WHERE id = 'hb'`); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	n := len(e.frames)
+	e.s.goTick()
+	if len(e.frames) == n {
+		t.Fatalf("a deleted thread's heartbeat still pending: %q", e.s.g.active)
 	}
 }
 

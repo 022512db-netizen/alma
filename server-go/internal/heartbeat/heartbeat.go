@@ -319,10 +319,15 @@ func (s *Service) Started() bool {
 // Stop is heartbeatService.stop() + null (the Node child gone).
 func (s *Service) Stop() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.stopTimer()
 	s.started = false
 	s.config = nil
+	s.mu.Unlock()
+	// Turning Heartbeat off and on again starts clean: a reply still
+	// awaited no longer skips every tick after (Discord: lantian_x).
+	s.gmu.Lock()
+	s.g.active = ""
+	s.gmu.Unlock()
 }
 
 // Register adds the 3 routes.

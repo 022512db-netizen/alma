@@ -72,8 +72,9 @@ type goState struct {
 }
 
 // activeStale: a reply Go never saw (its turn never reported an end) stops
-// blocking the ticks after this long.
-var activeStale = time.Hour
+// blocking the ticks after this long. An hour left a heartbeat whose model
+// had failed quiet for two ticks at the default interval (Discord: lantian_x).
+var activeStale = 20 * time.Minute
 
 var errNode = errors.New("heartbeat: Node's")
 
@@ -91,6 +92,18 @@ const defaultHeartbeatMd = `# Heartbeat Checklist
 `
 
 func (g *GoTick) on() bool { return g != nil && (g.On == nil || g.On()) }
+
+// threadExists: true when it cannot tell, so only a thread surely gone
+// releases a pending heartbeat.
+func (g *GoTick) threadExists(id string) bool {
+	db := g.DB()
+	if db == nil {
+		return true
+	}
+	var one int
+	err := db.QueryRow(`SELECT 1 FROM chat_threads WHERE id = ?`, id).Scan(&one)
+	return !errors.Is(err, sql.ErrNoRows)
+}
 
 func (g *GoTick) now() time.Time {
 	if g.Now != nil {
@@ -706,6 +719,11 @@ func (s *Service) goTick() bool {
 	s.gmu.Lock()
 	defer s.gmu.Unlock()
 	st := &s.g
+	if st.active != "" && !g.threadExists(st.active) {
+		// Deleted under it: no reply will come.
+		log.Printf("[Heartbeat] Thread %s of the pending heartbeat is gone; ticking again", st.active)
+		st.active = ""
+	}
 	if st.active != "" {
 		if nowT.Sub(st.activeAt) < activeStale {
 			log.Printf("[Heartbeat] Previous heartbeat still pending, skipping")
