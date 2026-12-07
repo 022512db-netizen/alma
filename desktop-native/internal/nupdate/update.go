@@ -313,6 +313,14 @@ func (u *Updater) download(ctx context.Context, up *Update, dst string, progress
 	} else if up.incremental.Swap(false) {
 		log.Printf("updater: differential download fell back to a full download: %v", err)
 	}
+	if up.File.Size >= pdMinSize && up.File.SHA512 != "" {
+		// fd1_parallel.go
+		err := u.pdDownload(ctx, up, dst, progress)
+		if !errors.Is(err, errPDNoRanges) {
+			return err
+		}
+		log.Printf("updater: %s ignores Range; downloading it in one stream", up.URL)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, up.URL, nil)
 	if err != nil {
 		return err

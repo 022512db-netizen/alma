@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -286,50 +285,55 @@ func (u *Updater) c3Download(ctx context.Context, up *Update, dst string, progre
 		return err
 	}
 	defer f.Close()
-	up.incremental.Store(true)
-	h := sha512.New()
-	w := io.MultiWriter(f, h)
-	var done int64
-	if progress != nil {
-		progress(0, delta)
+	if err := f.Truncate(next.size()); err != nil {
+		return err
 	}
+	up.incremental.Store(true)
+	// Base blocks are copied in place; the rest are ranges, fetched in
+	// parallel (fd1_parallel.go). One request covers a download and any
+	// that follow within c3RangeSlack; the copies in between come from the
+	// response.
+	var jobs []pdJob
+	var gaps, at int64
 	for i := 0; i < len(ops); i++ {
 		op := ops[i]
 		if op.base {
-			if _, err := io.Copy(w, io.NewSectionReader(bf, op.from, op.n)); err != nil {
+			if _, err := io.Copy(io.NewOffsetWriter(f, at), io.NewSectionReader(bf, op.from, op.n)); err != nil {
 				return err
 			}
+			at += op.n
 			continue
 		}
-		// One request for this download and any that follow within
-		// c3RangeSlack; the copies in between come from the response.
 		j := i
 		end := op.from + op.n
-		var gap int64
 		for j+2 < len(ops) && ops[j+1].base && ops[j+1].n <= c3RangeSlack && !ops[j+2].base {
-			gap += ops[j+1].n
+			gaps += ops[j+1].n
 			end = ops[j+2].from + ops[j+2].n
 			j += 2
 		}
-		n, err := u.c3FetchRange(ctx, up.URL, op.from, end, w, func(n int64) {
-			if progress != nil {
-				progress(min(done+n, delta), delta)
-			}
-		})
-		if err != nil {
-			return err
-		}
-		done += n - gap
-		if done > delta {
-			done = delta
-		}
+		jobs = append(jobs, pdJob{from: op.from, end: end, at: at})
+		at += end - op.from
 		i = j
 	}
+	// The bytes that travel include the gaps.
+	total := delta + gaps
+	var done int64
 	if progress != nil {
-		progress(delta, delta)
+		progress(0, total)
 	}
-	if got := base64.StdEncoding.EncodeToString(h.Sum(nil)); got != up.File.SHA512 {
-		return fmt.Errorf("sha512 mismatch after patching: got %s", got)
+	if err := u.pdRun(ctx, up.URL, f, jobs, func(n int64) {
+		done += n
+		if progress != nil {
+			progress(min(done, total), total)
+		}
+	}); err != nil {
+		return err
+	}
+	if progress != nil {
+		progress(total, total)
+	}
+	if err := pdCheckSHA512(f, up.File.SHA512); err != nil {
+		return fmt.Errorf("after patching: %w", err)
 	}
 	return f.Close()
 }
@@ -352,49 +356,6 @@ func (u *Updater) c3FetchBlockmap(ctx context.Context, raw string) (*Blockmap, e
 		return nil, err
 	}
 	return ParseBlockmap(b)
-}
-
-// c3FetchRange copies bytes [from, end) of raw into w.
-func (u *Updater) c3FetchRange(ctx context.Context, raw string, from, end int64, w io.Writer, tick func(n int64)) (int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, end-1))
-	resp, err := u.client().Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent {
-		return 0, fmt.Errorf("range request: %s", resp.Status)
-	}
-	if cr := resp.Header.Get("Content-Range"); !strings.HasPrefix(cr, fmt.Sprintf("bytes %d-%d/", from, end-1)) {
-		return 0, fmt.Errorf("range request: Content-Range %q", cr)
-	}
-	want := end - from
-	var n int64
-	buf := make([]byte, 128<<10)
-	for n < want {
-		k, rerr := resp.Body.Read(buf[:min(int64(len(buf)), want-n)])
-		if k > 0 {
-			if _, err := w.Write(buf[:k]); err != nil {
-				return n, err
-			}
-			n += int64(k)
-			tick(n)
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return n, rerr
-		}
-	}
-	if n != want {
-		return n, fmt.Errorf("range request: %d of %d bytes", n, want)
-	}
-	return n, nil
 }
 
 // c3KeepBase makes an installed zip the base of the next differential
