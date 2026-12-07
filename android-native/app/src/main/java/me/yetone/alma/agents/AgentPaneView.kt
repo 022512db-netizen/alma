@@ -891,7 +891,9 @@ private fun AgentChatView(
     // The chat, from the agent's session file, has the last word: at work on
     // its next step with no call waiting, it asks nothing, whatever the
     // screen or an Alma reading it says (HerdrChatItem.busy, X: @Orz_C).
-    val chatBusy = HerdrChatItem.busy(model.items)
+    // A message sent from here and not in the transcript yet is the newest
+    // word too.
+    val chatBusy = HerdrChatItem.busy(model.items + model.sending)
     val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson || screenAsks) && !chatBusy && answered == null
     val showsTray = !showsRestart && !showsBanner &&
         (showsWorking || subagents.isNotEmpty() || pane.agentStatus == AgentStatus.Blocked && chatBusy)

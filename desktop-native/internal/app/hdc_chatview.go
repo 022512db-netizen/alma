@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -289,7 +290,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	bar := ""
-	busy := herdr.ChatBusy(st.Items, time.Now())
+	// A message sent from here and not in the transcript yet is the newest
+	// word too: the agent is on to it (X: @Orz_C, his sat dimmed under the card).
+	busy := herdr.ChatBusy(append(slices.Clone(st.Items), st.Sending...), time.Now())
 	switch {
 	case restart != nil && restart.Phase != hdcRestartDone:
 		bar = "restart"

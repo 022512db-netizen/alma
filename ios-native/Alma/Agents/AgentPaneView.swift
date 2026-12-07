@@ -1568,9 +1568,10 @@ private struct AgentChatView: View {
     /// The agent waits on a question (the prompt card's). The chat, from the
     /// agent's session file, has the last word: at work on its next step
     /// with no call waiting, it asks nothing, whatever the screen or an Alma
-    /// reading it says (HerdrChatItem.busy, X: @Orz_C).
+    /// reading it says (HerdrChatItem.busy, X: @Orz_C). A message sent from
+    /// here and not in the transcript yet is the newest word too.
     private var asking: Bool {
-        (pane.agentStatus == .blocked || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items)
+        (pane.agentStatus == .blocked || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items + model.sending)
     }
 
     /// Reads the screen for a question the agent doesn't report itself
