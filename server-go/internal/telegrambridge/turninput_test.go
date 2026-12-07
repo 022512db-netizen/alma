@@ -195,13 +195,24 @@ func TestTurnInputLocalG13c(t *testing.T) {
 	if string(out) != want {
 		t.Fatalf("parts\n got %s\nwant %s", out, want)
 	}
-	// Node builds: a group, a link, a voice language.
+	// G43: a voice language: the routing hint, its name or the code.
+	for lang, name := range map[string]string{"zh": "Chinese", "EN": "English", "tlh": "tlh"} {
+		in := b.turnInputLocal(5, 5, "hi", "", nil, true, lang)
+		hint := "\n\nVOICE LANGUAGE ROUTING (CRITICAL): The user sent a voice message. The STT engine detected the spoken language as " + name + " (" + lang + "). You MUST reply in " + name + " regardless"
+		if in == nil || !strings.Contains(str(in.Val("ephemeralContext")), hint) {
+			t.Fatalf("voice %s: %v", lang, in)
+		}
+	}
+	if in := b.turnInputLocal(5, 5, "hi", "", nil, false, "zh"); in == nil || strings.Contains(str(in.Val("ephemeralContext")), "VOICE LANGUAGE") {
+		t.Fatal("not a voice message: a hint")
+	}
+	// Node builds: a group, a link, a language not a string.
 	for _, c := range []struct {
 		chat  int64
 		text  string
 		voice bool
 		lang  any
-	}{{5, "see HTTPS://x.y", false, nil}, {5, "hi", true, "zh"}} {
+	}{{5, "see HTTPS://x.y", false, nil}, {5, "hi", true, float64(3)}} {
 		if b.turnInputLocal(c.chat, 5, c.text, "u", nil, c.voice, c.lang) != nil {
 			t.Errorf("%+v: built in Go", c)
 		}

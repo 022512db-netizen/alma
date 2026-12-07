@@ -191,8 +191,12 @@ func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imageP
 	if l == nil {
 		return nil // Node's TelegramBot keeps the group history
 	}
+	spoken := ""
 	if isVoice && jsonx.Truthy(voiceLang) {
-		return nil // the language name table is Node's
+		var isStr bool
+		if spoken, isStr = voiceLang.(string); !isStr {
+			return nil // getLanguageName's toLowerCase on a non-string
+		}
 	}
 	if !isGroup && text != "" && urlSchemeRe.MatchString(text) {
 		return nil // a link may be fetched (networkFetch, the proxy)
@@ -273,6 +277,10 @@ func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imageP
 	ephemeral := platformHintText(user, groupName, osName, ownerHint, jsonx.ToString(gossip), tail)
 	ephemeral += history + rules
 	ephemeral += senderProfile(home, userID, text, username)
+	if spoken != "" { // G43: the voice language routing hint
+		name := languageName(spoken)
+		ephemeral += "\n\nVOICE LANGUAGE ROUTING (CRITICAL): The user sent a voice message. The STT engine detected the spoken language as " + name + " (" + spoken + "). You MUST reply in " + name + " regardless of what language the transcript text appears to be in. The transcript may have been translated or mis-recognized into a different language — trust the detected spoken language, not the transcript language."
+	}
 
 	userText := text
 	if len(imagePaths) > 0 {

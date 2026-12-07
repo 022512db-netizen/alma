@@ -22170,3 +22170,19 @@ Three more calls the brain made into Node's MessageBridge:
   mapping moved, and the user's text added as `msg-<ms>` on the active
   path (msgtree.Insert with the chronology, FTS, then its time clues
   through Config.TimeClues — refs.IndexMessageTimeClues; nil: Node's).
+
+## G43: a private voice message transcribed in Go
+
+MessageBridge.transcribeVoice (the brain's `transcribe` call) for Go's own
+bot (telegrambridge/transcribe.go). alma-server has no window, so Node's
+local whisper never answers there (transcribeVoiceLocal decodes the OGG in
+a renderer: null, then the cloud); Go goes to the cloud directly:
+getFileUrl, a bare fetch of the file (not ok: null), whisper.enabled ===
+false: null, then whisper-1 (voice.ogg, audio/ogg, verbose_json) through a
+bare fetch with getOpenAIApiKey's key (enabled openai providers, newest
+first, not "dummy": the first with no base URL, else the first). The
+answer: {text, language}, the language normalized (WHISPER_LANGUAGE_MAP,
+a known code kept). Every failure is null; a transport Go does not port,
+a bot Node handed over or the channel kept in Node: Node's call.
+buildTurnInput's voice language routing hint (getLanguageName) is built
+in Go too; a language that is not a string still goes to Node.

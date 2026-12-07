@@ -112,7 +112,7 @@ func (b *Bot) handleMessage(m inboundMessage) {
 			fail(err)
 			return
 		}
-		r, err := b.call("transcribe", obj("fileId", m.voiceFileID))
+		r, err := b.transcribe(m.voiceFileID) // G43
 		if err != nil {
 			fail(err)
 			return
