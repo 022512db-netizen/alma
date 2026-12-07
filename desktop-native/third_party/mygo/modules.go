@@ -692,7 +692,15 @@ func NewTray(opts TrayOptions) (*Tray, error) {
 	t := &Tray{menu: opts.Menu}
 	var err error
 	onMain(func() {
-		t.native, err = backend().NewTray(trayHandler{t})
+		if b, ok := backend().(interface {
+			NewTrayID(platform.TrayHandler, string) (platform.Tray, error)
+		}); ok && opts.ID != "" {
+			// Linux: the ID names the StatusNotifierItem, which panels pin
+			// icons by, so it is given as the indicator is made.
+			t.native, err = b.NewTrayID(trayHandler{t}, opts.ID)
+		} else {
+			t.native, err = backend().NewTray(trayHandler{t})
+		}
 		if err != nil {
 			return
 		}

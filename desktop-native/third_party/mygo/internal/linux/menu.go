@@ -555,12 +555,30 @@ type tray struct {
 }
 
 func (b *Backend) NewTray(h platform.TrayHandler) (platform.Tray, error) {
+	return b.NewTrayID(h, "")
+}
+
+// trayName is the indicator's ID, which becomes the StatusNotifierItem's
+// Id: panels (Waybar, Noctalia) pin an icon by it, so a given ID is kept as
+// it is and only a tray without one is named by the process.
+func trayName(id string, pid, n int) string {
+	if id != "" {
+		if n > 1 {
+			return fmt.Sprintf("%s-%d", id, n)
+		}
+		return id
+	}
+	return fmt.Sprintf("mygo-%d-%d", pid, n)
+}
+
+// NewTrayID makes a tray whose indicator is named id (mygo.NewTray).
+func (b *Backend) NewTrayID(h platform.TrayHandler, id string) (platform.Tray, error) {
 	if appIndicatorNew == nil {
 		return nil, fmt.Errorf("mygo: tray icons need libayatana-appindicator3: %w", platform.ErrUnsupported)
 	}
 	b.nextTray++
 	t := &tray{b: b, h: h, id: b.nextTray}
-	name := fmt.Sprintf("mygo-%d-%d", os.Getpid(), t.id)
+	name := trayName(id, os.Getpid(), t.id)
 	t.ind = appIndicatorNew(cs(name), cs("application-x-executable"), 0) // APPLICATION_STATUS
 	appIndicatorSetStatus(t.ind, 1)                                      // ACTIVE
 	// AppIndicator only shows up once it has a menu.
@@ -592,8 +610,8 @@ func (t *tray) SetImage(png []byte, template bool) error {
 // icon theme draws the icon in its own colors.
 func (t *tray) Dark() bool { return false }
 
-// SetID does nothing: the indicator's ID is given as it is made, and
-// panels place indicators themselves.
+// SetID does nothing: the indicator's ID is given as it is made
+// (NewTrayID), and panels place indicators themselves.
 func (t *tray) SetID(string) {}
 
 func (t *tray) SetTitle(title string) { appIndicatorSetLabel(t.ind, cs(title), cs(title)) }
