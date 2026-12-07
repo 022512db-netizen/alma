@@ -1302,6 +1302,13 @@ func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID s
 		lines[i] = `- id: "` + m.id + `", content: "` + m.content + `" ` + memoryTemporalContext(m)
 	}
 	prompt := "Cluster of related memories:\n" + strings.Join(lines, "\n")
+	if lang := storedMemoriesLanguage(ctx, s.db()); lang != "" {
+		// Most of the user's memories are in this language: a synthesis
+		// is written in it even when the cluster mixes in English ones,
+		// so merging moves the list toward one language (Discord:
+		// Lifesign).
+		prompt += "\n\nLANGUAGE: The user's memories are written in " + lang + ". Write every synthesis in " + lang + ", keeping names, code, file paths and product names as they are."
+	}
 	raw, in, out, ok, err := s.merge(ctx, prompt)
 	if !ok && err == nil {
 		return 0, nil

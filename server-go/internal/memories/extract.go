@@ -282,13 +282,27 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	if hasMapping && strings.HasPrefix(chatID.String, "-") {
 		ownerHint = groupChatHint
 	}
-	var userWords []string
-	for i, m := range recent {
-		if m.Role == "user" {
-			userWords = append(userWords, recentTexts[i])
+	// The language: the user's words in these last turns, else in the whole
+	// conversation, else the one most memories are in, so a turn that was
+	// mostly a pasted path or log doesn't add an English memory to a
+	// Chinese list (Discord: Lifesign).
+	userWords := func(ms []TurnMessage, ts []string) string {
+		var w []string
+		for i, m := range ms {
+			if m.Role == "user" {
+				w = append(w, ts[i])
+			}
 		}
+		return strings.Join(w, "\n")
 	}
-	ownerHint += memoryLanguageHint(strings.Join(userWords, "\n"))
+	lang := memoryLanguage(userWords(recent, recentTexts))
+	if lang == "" {
+		lang = memoryLanguage(userWords(messages, texts))
+	}
+	if lang == "" {
+		lang = storedMemoriesLanguage(ctx, db)
+	}
+	ownerHint += memoryLanguageLine(lang)
 	log.Printf("[ToolModel] Starting memory extraction for thread %s with model: %s", in.ThreadID, model)
 	run.extract(ctx, conversation, ownerHint, recent)
 	return run.created, run.deleted, nil

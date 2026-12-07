@@ -161,7 +161,9 @@ import {
     type EmbeddingProvider,
     formatMemoriesForContext,
     MEMORY_SUMMARIZATION_PROMPT,
-    memoryLanguageHint,
+    memoryLanguage,
+    memoryLanguageLine,
+    memoriesLanguage,
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
@@ -25495,16 +25497,29 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
                 ? `\n\nIMPORTANT — GROUP CHAT CONTEXT: This conversation is from a GROUP CHAT with multiple participants. Messages from different people are prefixed with [From: name]. For the "User" memory field, ONLY extract memories about the bot OWNER (the person who runs Alma). However, you SHOULD extract noteworthy facts about OTHER group members as separate entries with the format "PERSON:<name>: <fact>" (e.g. "PERSON:Boey: works as a designer, prefers minimalist aesthetics"). These will be routed to the people profile system. If you cannot determine who the owner is, use "NO_MEMORY" for the User field but still extract PERSON entries for others.`
                 : '';
 
+            const userWordsOf = (ms: typeof messages) =>
+                ms
+                    .filter(m => m.role === 'user')
+                    .map(m => this.extractTextFromUIMessage(m))
+                    .join('\n');
             const result = await generateText({
                 model: aiModel,
                 instructions:
                     MEMORY_SUMMARIZATION_PROMPT +
                     ownerHint +
-                    memoryLanguageHint(
-                        recentMessages
-                            .filter(m => m.role === 'user')
-                            .map(m => this.extractTextFromUIMessage(m))
-                            .join('\n')
+                    memoryLanguageLine(
+                        // The last turns' words, else the whole conversation's,
+                        // else the language most memories are in (Discord: Lifesign).
+                        memoryLanguage(userWordsOf(recentMessages)) ||
+                            memoryLanguage(userWordsOf(messages)) ||
+                            memoriesLanguage(
+                                (
+                                    (databaseService
+                                        .getSqlite()
+                                        ?.prepare('SELECT content FROM memories ORDER BY created_at DESC LIMIT 40')
+                                        .all() ?? []) as Array<{ content: string }>
+                                ).map(r => r.content)
+                            )
                     ),
                 messages: [{ role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` }],
             });

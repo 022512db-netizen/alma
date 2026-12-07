@@ -1375,12 +1375,19 @@ export function memoryLanguage(text: string): '' | 'Chinese' | 'Japanese' | 'Kor
     let kana = 0;
     let hangul = 0;
     let latin = 0;
-    for (const ch of text) {
-        if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch)) kana++;
-        else if (/\p{Script=Hangul}/u.test(ch)) hangul++;
-        else if (/\p{Script=Han}/u.test(ch)) han++;
-        else if (/[A-Za-z]/.test(ch)) latin++;
-    }
+    // Paths, URLs, identifiers and fenced code are not words the user
+    // writes in: only their CJK characters count (Discord: Lifesign).
+    text.split('```').forEach((part, i) => {
+        for (const tok of part.split(/\s+/)) {
+            const codeish = i % 2 === 1 || /[/\\._`~=$@{}<>[\]|#]/.test(tok);
+            for (const ch of tok) {
+                if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch)) kana++;
+                else if (/\p{Script=Hangul}/u.test(ch)) hangul++;
+                else if (/\p{Script=Han}/u.test(ch)) han++;
+                else if (!codeish && /[A-Za-z]/.test(ch)) latin++;
+            }
+        }
+    });
     // One CJK character carries about a word: a Chinese sentence with a few
     // product names in it is still Chinese.
     const cjk = han + kana + hangul;
@@ -1390,9 +1397,30 @@ export function memoryLanguage(text: string): '' | 'Chinese' | 'Japanese' | 'Kor
     return 'Chinese';
 }
 
+/**
+ * The language most of these memories are in, '' when English (or anything
+ * else) has as many. Mirrors memoriesLanguage in
+ * server-go/internal/memories/language.go.
+ */
+export function memoriesLanguage(contents: string[]): '' | 'Chinese' | 'Japanese' | 'Korean' {
+    const votes = new Map<string, number>();
+    for (const c of contents) {
+        const l = memoryLanguage(c);
+        votes.set(l, (votes.get(l) ?? 0) + 1);
+    }
+    let best: '' | 'Chinese' | 'Japanese' | 'Korean' = '';
+    for (const l of ['Chinese', 'Japanese', 'Korean'] as const) {
+        if ((votes.get(l) ?? 0) > (votes.get(best) ?? 0)) best = l;
+    }
+    return best;
+}
+
 /** The extraction prompt's line naming that language. */
 export function memoryLanguageHint(userText: string): string {
-    const lang = memoryLanguage(userText);
+    return memoryLanguageLine(memoryLanguage(userText));
+}
+
+export function memoryLanguageLine(lang: '' | 'Chinese' | 'Japanese' | 'Korean'): string {
     if (!lang) return '';
     return `\n\nLANGUAGE: The user writes in ${lang}. Write every memory's "content" in ${lang}, not English, keeping names, code, file paths and product names as they are.`;
 }
