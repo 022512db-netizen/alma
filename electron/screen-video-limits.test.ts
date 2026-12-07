@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth } from './screen-video-limits';
+import { handedRtcFrame, parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth } from './screen-video-limits';
 
 describe('videoLimits', () => {
     it('keeps the fixed limits for a viewer that says nothing', () => {
@@ -55,5 +55,24 @@ describe('viewerFrameWidth', () => {
 
     it('narrows it to the view it is shown in', () => {
         expect(viewerFrameWidth(1920, 1080, { w: 1179, h: 2000 })).toBe(1180);
+    });
+});
+
+describe('handedRtcFrame', () => {
+    it('keeps the 1920 box for a viewer that says nothing', () => {
+        expect(handedRtcFrame(Infinity)).toEqual({ maxWidth: 1920, quality: 0.8 });
+        expect(handedRtcFrame(1280)).toEqual({ maxWidth: 1280, quality: 0.8 });
+    });
+
+    it('gives Native the screen its own pixels, sharp (X: @avk458)', () => {
+        // A 4K Omarchy laptop at scale 2: 1920 logical, 3840 pixels.
+        const w = viewerFrameWidth(3840, 2160, undefined, { maxShort: 0 });
+        expect(handedRtcFrame(w, { maxShort: 0 })).toEqual({ maxWidth: 3840, quality: 0.92 });
+        expect(handedRtcFrame(viewerFrameWidth(2880, 1920, undefined, { maxShort: 1440 }), { maxShort: 1440 })).toEqual({ maxWidth: 2160, quality: 0.92 });
+    });
+
+    it('holds the smaller presets to their box', () => {
+        const w = viewerFrameWidth(3840, 2160, undefined, { maxShort: 720 });
+        expect(handedRtcFrame(w, { maxShort: 720 })).toEqual({ maxWidth: 1280, quality: 0.8 });
     });
 });

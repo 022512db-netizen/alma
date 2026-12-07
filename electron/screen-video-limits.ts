@@ -102,3 +102,20 @@ export function viewerFrameWidth(srcW: number, srcH: number, view?: ScreenVideoV
     const { edge } = videoLimits(srcW, srcH, view, quality);
     return Math.max(2, Math.round((edge * srcW) / Math.max(srcW, srcH)));
 }
+
+// Pictures grabbed and handed to the bridge (Linux, Windows), which paints
+// them onto its canvas for H.264. A viewer that says nothing keeps the old
+// 1920 box; one that picked a preset gets the preset's box (viewerFrameWidth,
+// up to 4K), so Native is the screen's own pixels rather than a resampled
+// half of them, and HD and Native take a JPEG that costs the text little
+// before the second lossy step (X: @avk458, Omarchy blurry on Native).
+const HANDED_RTC_MAX_WIDTH = 1920;
+const HANDED_RTC_QUALITY = 0.8;
+const HANDED_RTC_QUALITY_SHARP = 0.92;
+
+/** The width and JPEG quality of a picture handed to the bridge once WebRTC carries it. */
+export function handedRtcFrame(viewerWidth: number, quality?: ScreenVideoQuality): { maxWidth: number; quality: number } {
+    const maxWidth = quality ? viewerWidth : Math.min(HANDED_RTC_MAX_WIDTH, viewerWidth);
+    const sharp = quality !== undefined && (quality.maxShort === 0 || quality.maxShort === undefined || quality.maxShort >= 1440);
+    return { maxWidth: Number.isFinite(maxWidth) ? maxWidth : HANDED_RTC_MAX_WIDTH, quality: sharp ? HANDED_RTC_QUALITY_SHARP : HANDED_RTC_QUALITY };
+}

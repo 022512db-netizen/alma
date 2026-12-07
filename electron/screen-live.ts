@@ -104,7 +104,7 @@ import { readScreenLockSetting } from './screenLockSetting';
 import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
-import { parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth, type ScreenVideoQuality, type ScreenVideoView } from './screen-video-limits';
+import { handedRtcFrame, parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth, type ScreenVideoQuality, type ScreenVideoView } from './screen-video-limits';
 
 export interface ScreenLiveOptions {
     /** ICE servers for the WebRTC upgrade (TURN credentials come from the relay). */
@@ -128,9 +128,7 @@ const JPEG_QUALITY = 0.55;
 // Once WebRTC carries the picture the socket no longer sees these JPEGs
 // (the bridge paints them onto its canvas and H.264 does the wire), so
 // they can be the display's own size: the second lossy step then costs
-// little sharpness.
-const JPEG_RTC_MAX_WIDTH = 1920;
-const JPEG_RTC_QUALITY = 0.8;
+// little sharpness. Their size and quality: handedRtcFrame.
 // The agent's AX traversals share the helper; right after one of its actions
 // the capture steps aside (see pipFrameSources for the same rule).
 const YIELD_TO_ACTION_MS = 400;
@@ -898,8 +896,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // switch did nothing).
             const src = videoSourceSize();
             const viewerWidth = viewerFrameWidth(src.w, src.h, videoView, videoQuality);
-            const maxWidth = Math.min(rtcConnected ? JPEG_RTC_MAX_WIDTH : Math.min(JPEG_MAX_WIDTH, tier.maxWidth), viewerWidth);
-            const quality = rtcConnected ? JPEG_RTC_QUALITY : Math.min(JPEG_QUALITY, tier.quality);
+            const handed = rtcConnected ? handedRtcFrame(viewerWidth, videoQuality) : null;
+            const maxWidth = handed ? handed.maxWidth : Math.min(JPEG_MAX_WIDTH, tier.maxWidth, viewerWidth);
+            const quality = handed ? handed.quality : Math.min(JPEG_QUALITY, tier.quality);
             let frame: IabFrame;
             if (windowId !== undefined && !locked && !ownScreen) {
                 const r = await computerUseManager.shotWindow(
