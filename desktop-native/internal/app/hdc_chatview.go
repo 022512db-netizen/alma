@@ -143,7 +143,6 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	wStart = a.hdcWarm(c, ps, all, wStart, wEnd)
 	items = items[wStart:wEnd]
 	groups := hdcStepGroups(items)
-	isStep := hdcIsStep
 	// A new session is another history: it appears, it does not rise.
 	if st.Generation != ps.gen {
 		ps.gen = st.Generation
@@ -337,7 +336,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			hov := col.Hovered()
 			hdcCiteRow(c, p, ps, id, col) // hdc_cite.go: a cite's jump lands here
 			col.Children(func() {
-				if isStep(g[0]) {
+				if hdcIsStepsGroup(g) {
 					a.hdcStepsGroup(c.Key("steps"), p, ps, g)
 					a.hdcSentCards(c, p, ps, g) // hdc_filecards.go
 				} else {

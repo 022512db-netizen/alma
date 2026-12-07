@@ -546,12 +546,8 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 		}
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		label := i18n.T("herdr.chat.thinking", "Thinking")
-		switch {
-		case live:
-		case secs > 0:
-			label = i18n.T("herdr.chat.thoughtFor", "Thought for {{seconds}}s", "seconds", secs)
-		default:
-			label = i18n.T("herdr.chat.thought", "Thought")
+		if !live {
+			label = hdcThoughtFor(secs)
 		}
 		b.Children(func() {
 			ui.Text(c, label).FontSize(12.5).TextColor(fg)
@@ -563,15 +559,35 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 		hdcReveal(c, "reveal", open, func() {
 			ui.Column(c).Padding(4.875, 0, 0, 0).Children(func() {
 				ui.Column(c).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Padding(0, 0, 0, 8.125).Children(func() {
-					if md != nil {
-						markdown.View(c, it.Text, md)
-					} else {
-						ui.Text(c, it.Text).FontSize(12.5).LineHeight(1.625).TextColor(p.MutedForeground).Selectable()
-					}
+					hdcThoughtBody(c, p, it, md)
 				})
 			})
 		})
 	})
+}
+
+// hdcThoughtFor is a finished thinking's line: "Thought for Ns", or
+// "Thought" when how long isn't known.
+func hdcThoughtFor(secs int) string {
+	if secs > 0 {
+		return i18n.T("herdr.chat.thoughtFor", "Thought for {{seconds}}s", "seconds", secs)
+	}
+	return i18n.T("herdr.chat.thought", "Thought")
+}
+
+// hdcThoughtLabel is hdcThoughtFor for a thinking item in the chat.
+func hdcThoughtLabel(ps *hdcPaneSt, it *herdr.ChatItem) string {
+	_, secs := hdcThinkLive(ps, it)
+	return hdcThoughtFor(secs)
+}
+
+// hdcThoughtBody is a thinking's text; md renders it, nil leaves it plain.
+func hdcThoughtBody(c *ui.Context, p *theme.Palette, it *herdr.ChatItem, md *markdown.Options) {
+	if md != nil {
+		markdown.View(c, it.Text, md)
+	} else {
+		ui.Text(c, it.Text).FontSize(12.5).LineHeight(1.625).TextColor(p.MutedForeground).Selectable()
+	}
 }
 
 func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
@@ -1165,12 +1181,25 @@ func hdcIsStep(it herdr.ChatItem) bool {
 	return it.Kind == herdr.KindTool
 }
 
-// hdcStepGroups folds the tool calls and thinking between two messages
-// into one group, for a line of their own.
+// hdcStepHead is whether the calls after it fold in with it: a step, or
+// the thinking that led to them, so a turn's "Thought for 4s" and "Ran 2
+// commands" are one line, not two (Discord: czr, a long task was a
+// screenful of the pair).
+func hdcStepHead(it herdr.ChatItem) bool {
+	return hdcIsStep(it) || it.Kind == herdr.KindThinking
+}
+
+// hdcIsStepsGroup is whether a group is drawn as a run of steps.
+func hdcIsStepsGroup(g []herdr.ChatItem) bool {
+	return len(g) > 1 || hdcIsStep(g[0])
+}
+
+// hdcStepGroups folds the tool calls between two messages into one group,
+// for a line of their own, led by the thinking just before them if any.
 func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
 	var groups [][]herdr.ChatItem
 	for _, it := range items {
-		if n := len(groups); hdcIsStep(it) && n > 0 && hdcIsStep(groups[n-1][0]) {
+		if n := len(groups); hdcIsStep(it) && n > 0 && hdcStepHead(groups[n-1][0]) {
 			groups[n-1] = append(groups[n-1], it)
 		} else {
 			groups = append(groups, []herdr.ChatItem{it})
@@ -1195,6 +1224,12 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			}
 		})
 		return
+	}
+	// The thinking that led to the calls leads the line; opened, it reads
+	// above them.
+	var thought *herdr.ChatItem
+	if items[0].Kind == herdr.KindThinking {
+		thought = &items[0]
 	}
 	id := "steps:" + items[0].ID
 	// Always opens the run as well, so each tool in it shows.
@@ -1228,6 +1263,9 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 				// One glyph leads the folded run, so the line reads as the
 				// work at a glance, apart from the reply's prose.
 				ui.Icon(c.Key("lead"), hdciWrench).Size(11.375, 11.375).TextColor(fg).Shrink(0).Margin(0, 1.625, 0, 0)
+				if thought != nil {
+					label = hdcThoughtLabel(ps, thought) + " · " + label
+				}
 			}
 			ui.Text(c, label).FontSize(13).LineHeight(1.4).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start) // m2: leading 1.4, as the reference (18.2)
 			if failed && running == nil {
@@ -1247,6 +1285,10 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			ui.Column(c).FillWidth().Padding(6, 0, 3, 5).Children(func() {
 				ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
 					for i := range items {
+						if thought == &items[i] {
+							ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { hdcThoughtBody(c, p, thought, &a.hdcMarkdown(p).think) })
+							continue
+						}
 						ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })
 					}
 				})

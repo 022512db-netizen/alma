@@ -52,7 +52,7 @@ func (a *App) hdcWarm(c *ui.Context, ps *hdcPaneSt, items []herdr.ChatItem, star
 		return start
 	}
 	i := end - ps.warm
-	for i > start && hdcIsStep(items[i]) && hdcIsStep(items[i-1]) {
+	for i > start && hdcIsStep(items[i]) && hdcStepHead(items[i-1]) {
 		i--
 	}
 	c.Invalidate() // the next frame builds more
@@ -218,7 +218,7 @@ func hdcWinCut(items []herdr.ChatItem, i int) int {
 			return j
 		}
 	}
-	for i > 0 && hdcIsStep(items[i]) && hdcIsStep(items[i-1]) {
+	for i > 0 && hdcIsStep(items[i]) && hdcStepHead(items[i-1]) {
 		i--
 	}
 	return i
