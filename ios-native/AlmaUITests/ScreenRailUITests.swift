@@ -71,6 +71,10 @@ final class ScreenRailUITests: XCTestCase {
         sleep(2)
         save("keys")
         XCTAssertTrue(app.otherElements["screen.keysBar"].firstMatch.exists, "the rail's keyboard brought no keys")
+        // The keys bar ends left of the status column (Discord: EC: it ran
+        // under the column and the rail).
+        let bar = app.otherElements["screen.keysBar"].firstMatch.frame
+        XCTAssertLessThanOrEqual(bar.maxX, stage.maxX + 1, "the keys bar \(bar) runs under the column right of \(stage)")
         // The row over the keyboard has the rail's buttons; the rail steps
         // aside rather than stand half under the keyboard.
         if app.keyboards.firstMatch.exists {
@@ -166,6 +170,20 @@ final class ScreenRailUITests: XCTestCase {
         sleep(2)
         XCTAssertFalse(app.otherElements["screen.stage"].firstMatch.exists && app.buttons["screen.more"].firstMatch.isHittable,
                        "Disconnect left the page up")
+        app.terminate()
+    }
+
+    /// Leaving is one tap at the rail's head (Discord: EC).
+    func testTheRailLeavesInOneTap() {
+        let app = launch(side: 76)
+        let close = app.buttons["screen.rail.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "no close at the rail's head")
+        XCTAssertTrue(close.isHittable, "the rail's close is out of reach")
+        let stage = app.otherElements["screen.stage"].firstMatch.frame
+        XCTAssertGreaterThanOrEqual(close.frame.minX, stage.maxX - 0.5, "the close \(close.frame) is not in the column right of \(stage)")
+        save("close")
+        close.tap()
+        XCTAssertTrue(app.staticTexts["screen.left"].firstMatch.waitForExistence(timeout: 5), "the close left the page up")
         app.terminate()
     }
 

@@ -151,6 +151,8 @@ private struct DevComputerSurface: View {
     @State private var live: ScreenLiveModel?
     @State private var paged: ScreenLiveModel?
     @State private var narrowed = false
+    /// The page's close was tapped (unpaged).
+    @State private var closed = false
     /// ALMA_DEV_SCREEN_CHURN=1: the view under the page redraws ten times a
     /// second, as an agent's pane does while its agent writes.
     @State private var churn = 0
@@ -162,8 +164,8 @@ private struct DevComputerSurface: View {
     var body: some View {
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
-            if let live, !DevFlags.screenPaged { ComputerSheet(live: live) {} }
-            if DevFlags.screenPaged, live != nil, paged == nil {
+            if let live, !DevFlags.screenPaged, !closed { ComputerSheet(live: live) { closed = true } }
+            if DevFlags.screenPaged ? (live != nil && paged == nil) : closed {
                 // For UI tests: the computer's close took it away.
                 Text(verbatim: "left").opacity(0.01).accessibilityIdentifier("screen.left")
             }

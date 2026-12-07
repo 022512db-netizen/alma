@@ -24,6 +24,8 @@ struct ScreenRail<More: View>: View {
     /// The keys and the keyboard are up.
     let keysUp: Bool
     let onKeyboard: () -> Void
+    /// Leaves the computer, as the bar's close does.
+    let onClose: () -> Void
     @ViewBuilder let more: () -> More
 
     @State private var appsOpen = false
@@ -33,6 +35,17 @@ struct ScreenRail<More: View>: View {
 
     var body: some View {
         VStack(spacing: ScreenRailMetrics.gap) {
+            // Leaving is one tap at the rail's head. Under More it took the
+            // session sheet and its Disconnect, and with the rail stood
+            // aside for the keyboard, the keys bar first (Discord: EC).
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(ScreenRailStyle())
+            .quickGlass(Circle())
+            .accessibilityLabel("Disconnect")
+            .accessibilityIdentifier("screen.rail.close")
+
             VStack(spacing: 0) {
                 ScreenMicButton(live: live, prominent: true)
                     .frame(width: ScreenRailMetrics.width, height: ScreenRailMetrics.button)

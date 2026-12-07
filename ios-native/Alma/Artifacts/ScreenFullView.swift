@@ -101,6 +101,13 @@ struct ScreenFullView: View {
     private var railed: Bool {
         flat && live.hasPicture && !landscape && housing.right >= ScreenRailMetrics.minColumn
     }
+    /// The system's status column down a folded Duo's right edge, which
+    /// stays there with the phone's keyboard up and the rail stood aside:
+    /// the keys bar ends left of it. Running under it, its right end sat
+    /// under the rail and the status (Discord: EC).
+    private var sideColumn: CGFloat {
+        flat && !landscape && housing.right >= ScreenRailMetrics.minColumn ? housing.right : 0
+    }
 
     /// The window orb is up: on the whole desktop of a Mac that takes its
     /// asks, the picture flat and unlocked.
@@ -259,7 +266,7 @@ struct ScreenFullView: View {
             // The phone's keyboard up, the row over it has the same
             // buttons: the rail would stand half under the keyboard.
             if railed, !live.keyboardShown {
-                ScreenRail(live: live, keysUp: showsKeys, onKeyboard: railKeyboard) { moreMenu(rail: true) }
+                ScreenRail(live: live, keysUp: showsKeys, onKeyboard: railKeyboard, onClose: close) { moreMenu(rail: true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, max(0, (housing.right - ScreenRailMetrics.width) / 2))
                     // Its room: the apps' column scrolls in it, never runs
@@ -1100,7 +1107,8 @@ struct ScreenFullView: View {
                 live.keyboardShown = false
                 withAnimation(Motion.snappy) { keysShown = false }
             }
-                .padding(.horizontal, 8)
+                .padding(.leading, 8)
+                .padding(.trailing, sideColumn > 0 ? sideColumn + 4 : 8)
                 .padding(.bottom, 4)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barTop = $0.minY; barHeight = $0.height }
                 .onDisappear { barTop = nil }
