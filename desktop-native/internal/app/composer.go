@@ -346,22 +346,22 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				}
 			}
 			a.spAction(c, p, key, busy) // SpeechInputAction (speech.go)
-			// c2: QuickChat's one PromptInputSubmit, which steers
-			if streaming && qc {
-				a.cmpSubmitButton(c, p, "streaming", !a.cmpCanSubmit(key, text), i18n.T("chat.sendMessage", "Send message"), func() {
-					if submit(text) {
-						text = ""
-					}
-				})
-			} else if streaming {
+			// QuickChat stops like the main window (its one steer-only button
+			// drew the stop square but was dead with an empty composer —
+			// Discord: foam); typed text still steers (cmpFollowUpSteers).
+			if streaming {
 				if a.ux1Stopping(key) {
 					a.cmpSubmitButton(c, p, "submitted", true, i18n.T("chat.stopping", "Stopping…"), func() {})
 				} else {
-					a.cmpSubmitButton(c, p, "streaming", false, i18n.T("chat.stopGeneration", "Stop generation"), func() { a.ux1Stop(key) }, i18n.T("chat.stopGeneration", "Stop generation")+" (Esc)")
+					tip := i18n.T("chat.stopGeneration", "Stop generation")
+					if !qc { // Quick Chat's Esc closes the window (qw_qc.go)
+						tip += " (Esc)"
+					}
+					a.cmpSubmitButton(c, p, "streaming", false, i18n.T("chat.stopGeneration", "Stop generation"), func() { a.ux1Stop(key) }, tip)
 				}
 				if a.cmpCanSubmit(key, text) {
 					label, tip := i18n.T("chat.queueMessage", "Queue message"), i18n.T("chat.queueMessageHint", "Queue message")
-					if a.followUpSteerDefault() { // chat.followUpBehavior (composer_state.go)
+					if qc || a.followUpSteerDefault() { // chat.followUpBehavior (composer_state.go); QuickChat always steers
 						label, tip = i18n.T("chat.steer", "Steer"), i18n.T("chat.steerGeneration", "Send now — steers the current response")
 					}
 					a.cmpSubmitButton(c, p, "ready", false, label, func() {

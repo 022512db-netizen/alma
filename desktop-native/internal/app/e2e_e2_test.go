@@ -157,11 +157,11 @@ func TestE2EE2QcSteer(t *testing.T) {
 	child.draft[id] = steer
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find(i18n.T("chat.stopGeneration", "Stop generation")); ok {
-		t.Error("Quick Chat shows Stop while streaming; QuickChat.tsx has only the send button")
+	if _, ok := tt.Find(i18n.T("chat.stopGeneration", "Stop generation")); !ok {
+		t.Error("Quick Chat has no Stop while streaming")
 	}
-	if err := tt.Click(i18n.T("chat.sendMessage", "Send message")); err != nil {
-		t.Fatalf("send button: %v; texts %q", err, tt.Texts())
+	if err := tt.Click(i18n.T("chat.steer", "Steer")); err != nil {
+		t.Fatalf("steer button: %v; texts %q", err, tt.Texts())
 	}
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
@@ -226,6 +226,53 @@ func TestE2EE2QcSteer(t *testing.T) {
 		seen = seen || strings.Contains(b, steer)
 	}
 	t.Logf("LLM saw the steer: %v (%d streamed requests)", seen, len(llm.bodies()))
+}
+
+// TestE2EE2QcStop: Quick Chat's Stop ends the running turn with an empty
+// composer (its stop square was a dead steer button — Discord: foam).
+func TestE2EE2QcStop(t *testing.T) {
+	_, url := e2StartSlowLLM(t)
+	base := e2Seed(t, url)
+	p := &pump{ch: make(chan func(), 4096)}
+	main := New()
+	main.post = p.post
+	main.Connect(base)
+	defer main.Close()
+	child := New()
+	child.post = p.post
+	child.qw.quick = true
+	child.qw.parent = main
+	child.sidebarShown = false
+	main.qw.qc = &qwQc{app: child}
+	tt := ui.NewTester(child.qwQcView, 600, 400)
+	tt.SetScale(2)
+	child.Connect(base)
+	defer child.Close()
+	p.until(t, "connect", 20*time.Second, tt, func() bool {
+		return child.connected && main.connected && len(child.models) > 0 && child.defaultModel != ""
+	})
+	child.qwQcNewChat()
+	tt.Advance(300 * time.Millisecond)
+	child.send("Start a long answer")
+	p.until(t, "thread created", 10*time.Second, tt, func() bool { return child.current != "" })
+	id := child.current
+	p.until(t, "streaming", 15*time.Second, tt, func() bool {
+		ts := child.states[id]
+		return child.generating[id] && ts != nil && ts.data != nil && strings.Contains(e2LastAssistant(ts), "word3")
+	})
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find(i18n.T("chat.steer", "Steer")); ok {
+		t.Error("Steer shown with an empty composer")
+	}
+	shot(t, tt, "light-e2-qc-stop")
+	if err := tt.Click(i18n.T("chat.stopGeneration", "Stop generation")); err != nil {
+		t.Fatalf("stop button: %v; texts %q", err, tt.Texts())
+	}
+	p.until(t, "stopped", 10*time.Second, tt, func() bool { return !child.generating[id] })
+	if ts := child.states[id]; strings.Contains(e2LastAssistant(ts), "word59") {
+		t.Errorf("the reply ran on to the end: %q", e2LastAssistant(ts))
+	}
 }
 
 func e2LastAssistant(ts *threadState) string {
