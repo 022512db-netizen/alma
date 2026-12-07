@@ -1146,13 +1146,31 @@ func (p *Painter) drawBitmap(img *Bitmap, box Rect, fit Fit, radius [4]float32, 
 	}
 	// Far smaller than its pixels, a level of it, as smooth.
 	shrink := min(frac.W*iw/(dst.W*p.scale), frac.H*ih/(dst.H*p.scale))
-	shown := img.smaller(shrink)
+	var shown *scene.Image
+	if frac == (Rect{W: 1, H: 1}) && shrink > 1 && p.unscaled() {
+		// Whole and small, exactly its pixels on the screen (alma patch).
+		r := p.snap(dst)
+		shown = img.fitted(int(r.W), int(r.H))
+	}
+	if shown == nil {
+		shown = img.smaller(shrink)
+	}
 	// The bitmap in the pixels of the level shown: all of it, but for the
 	// part of a canvas an effect gets (Canvas.region).
 	sw, sh := iw*float32(shown.W)/float32(img.img.W), ih*float32(shown.H)/float32(img.img.H)
 	src := scene.Rect{X: frac.X * sw, Y: frac.Y * sh, W: frac.W * sw, H: frac.H * sh}
 	p.add(scene.Op{Kind: scene.OpImage, Rect: p.snap(dst), Radii: p.radii(radius), Continuous: continuousCorners, Image: shown, Src: src, Opacity: p.opacity, Grayscale: gray,
 		Pixelated: img.pixelated && shrink <= 1})
+}
+
+// unscaled tells that what the painter draws lands on the screen at its
+// size: no transform, or one that only moves it.
+func (p *Painter) unscaled() bool {
+	if !p.transform.Set {
+		return true
+	}
+	_, _, ok := p.transform.Translation()
+	return ok
 }
 
 // scrollbars draws the thumbs of a scroll container whose content

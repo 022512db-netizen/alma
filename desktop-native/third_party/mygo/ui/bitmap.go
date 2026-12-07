@@ -12,6 +12,8 @@ import (
 	_ "golang.org/x/image/bmp"  // DecodeBitmap
 	_ "golang.org/x/image/webp" // DecodeBitmap
 
+	xdraw "golang.org/x/image/draw"
+
 	"github.com/egoist/mygo/internal/scene"
 )
 
@@ -39,6 +41,11 @@ type Bitmap struct {
 	// uploaded. All of this runs on the main thread, as drawing does.
 	decode   func() (*scene.Image, error)
 	released bool
+	// fit is the bitmap at the size in pixels it last showed whole at,
+	// when that is small (fitted, alma patch); fitFresh tells that it is
+	// of the current picture.
+	fit      *scene.Image
+	fitFresh bool
 }
 
 // Pixelated draws the bitmap's pixels as squares of their colors where it
@@ -119,6 +126,7 @@ func (b *Bitmap) Update(img image.Image) {
 		b.levels = nil
 	}
 	b.fresh = 0
+	b.fitFresh = false
 }
 
 // Size returns the bitmap's size in pixels, which Image shows as DIPs.
@@ -238,6 +246,52 @@ func (b *Bitmap) smaller(shrink float32) *scene.Image {
 		img = b.levels[i]
 	}
 	return img
+}
+
+// fitMax is the largest side, in pixels, fitted makes: icons and
+// avatars, which it remakes as they change size; larger pictures blur
+// less through a level and would cost more to remake.
+const fitMax = 160
+
+// fitted returns the bitmap made exactly pw×ph pixels with a Catmull-Rom
+// filter, as a browser draws a picture smaller (alma patch): a level
+// alone, sampled down again by up to two, blurs a small icon's lines into
+// a fuzzy rim and steps its curves. Made from the smallest level at least
+// twice as large, so that it costs little, and kept for the next frame.
+// Nil where a level does: a canvas's bitmap, one not shown smaller, or a
+// large one.
+func (b *Bitmap) fitted(pw, ph int) *scene.Image {
+	if b.img.Scene != nil || pw <= 0 || ph <= 0 || pw > fitMax || ph > fitMax || pw >= b.img.W || ph >= b.img.H {
+		return nil
+	}
+	if f := b.fit; f != nil && b.fitFresh && f.W == pw && f.H == ph {
+		return f
+	}
+	src := b.img
+	if shrink := min(float32(b.img.W)/float32(pw), float32(b.img.H)/float32(ph)); shrink >= 4 {
+		src = b.smaller(shrink / 2)
+	}
+	pix := src.Pixels()
+	if len(pix) < 4*src.W*src.H {
+		return nil
+	}
+	from := &image.RGBA{Pix: pix, Stride: 4 * src.W, Rect: image.Rect(0, 0, src.W, src.H)}
+	to := image.NewRGBA(image.Rect(0, 0, pw, ph))
+	xdraw.CatmullRom.Scale(to, to.Rect, from, from.Rect, xdraw.Src, nil)
+	// Catmull-Rom overshoots at an edge: a color brighter than its alpha
+	// is no premultiplied color, and would glow.
+	for i := 0; i < len(to.Pix); i += 4 {
+		a := to.Pix[i+3]
+		to.Pix[i], to.Pix[i+1], to.Pix[i+2] = min(to.Pix[i], a), min(to.Pix[i+1], a), min(to.Pix[i+2], a)
+	}
+	if f := b.fit; f != nil && f.W == pw && f.H == ph {
+		f.Pix = to.Pix
+		f.Changed() // the same texture, its pixels again
+	} else {
+		b.fit = scene.NewImageRGBA(pw, ph, to.Pix)
+	}
+	b.fitFresh = true
+	return b.fit
 }
 
 // halve returns img half as large, each pixel the average of the 2×2 it
