@@ -339,7 +339,10 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 				if i+1 < len(shown) {
 					a.hdsWsCard(c, p, sel, shown[i+1], selected, stats)
 				} else {
-					ui.Box(c).Grow(1).Shrink(1).Basis(0).MinWidth(0)
+					// The card's own padding: with a zero basis the row
+					// shares out what padding leaves, so a bare spacer let
+					// the odd card out run wider than the ones above it.
+					ui.Box(c).Grow(1).Shrink(1).Basis(0).MinWidth(0).Padding(hdsWsCardPad...)
 				}
 			})
 		}
@@ -364,6 +367,9 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 	})
 }
 
+// hdsWsCardPad is a card's padding, which an odd row's spacer takes too.
+var hdsWsCardPad = []float32{0, 10, 0, 9}
+
 func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, selected string, stats map[string]hdsWsStat) {
 	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.all", "All")
 	if ws != nil {
@@ -376,8 +382,8 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	// The sidebar's own way of showing the open one: a --pill card until
 	// chosen, then the open page's look (--card and its hairline ring). The
 	// letter's tile swaps the other way: --card on the pill, --pill on the card.
-	b := ui.ButtonBase(c.Key("wscard:"+id)).Grow(1).Shrink(1).Basis(0).MinWidth(0).Height(46).Radius(10).
-		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c.Key("wscard:" + id)).Grow(1).Shrink(1).Basis(0).MinWidth(0).Height(46).Radius(10).
+		Padding(hdsWsCardPad...).Gap(9).AlignItems(ui.Center).Label(label)
 	// Dark raises by lightening, so there the steps run --card, --pill,
 	// --pill-hover: the chosen card is still the one lifted off the rest.
 	hov := b.Hovered()

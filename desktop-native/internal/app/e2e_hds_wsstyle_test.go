@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func hdsWsStyleSnapshot(s string) string {
@@ -23,7 +25,7 @@ func hdsWsStyleSnapshot(s string) string {
 	tabs, _ := snap["tabs"].([]any)
 	panes, _ := snap["panes"].([]any)
 	for i, w := range []struct{ label, status string }{
-		{"herdr", "working"}, {"magpie", "blocked"}, {"mygo", "idle"}, {"website", "working"}, {"relay", "idle"}, {"tokenspeed", "idle"},
+		{"herdr", "working"}, {"magpie", "blocked"}, {"mygo", "idle"}, {"website", "working"}, {"relay", "idle"}, {"tokenspeed", "idle"}, {"atlas", "idle"},
 	} {
 		ws, tab, pane := fmt.Sprintf("w%d", i+2), fmt.Sprintf("t%d", i+10), fmt.Sprintf("p%d", i+10)
 		wss = append(wss, map[string]any{"workspace_id": ws, "label": w.label, "tab_count": 1})
@@ -48,7 +50,7 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	tt := e.tt
 	a := e.a
 	tt.Frame()
-	e.until(t, "the spaces", func() bool { return tt.HasText("tokenspeed") })
+	e.until(t, "the spaces", func() bool { return tt.HasText("atlas") })
 	tt.Move(640, 5)
 	e.idle(600 * time.Millisecond)
 	if a.hds.wsStyle != hdsWsChips {
@@ -80,9 +82,9 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 		}
 	}
 
-	// Cards: All and five spaces, then "2 more".
+	// Cards: All and five spaces, then "3 more".
 	pick("Cards", hdsWsCards)
-	if !tt.HasText("2 more") {
+	if !tt.HasText("3 more") {
 		t.Fatalf("no fold: %q", tt.Texts())
 	}
 	// The workspaces' own logos (hds_wsicons.go) in place of their letters.
@@ -100,12 +102,30 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	tt.Move(640, 5)
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, "hds-ws-cards-"+scheme)
-	if err := tt.Click("2 more"); err != nil {
+	if err := tt.Click("3 more"); err != nil {
 		t.Fatal(err)
 	}
 	e.idle(500 * time.Millisecond)
-	if !tt.HasText("tokenspeed") || !tt.HasText("Show less") {
+	if !tt.HasText("atlas") || !tt.HasText("Show less") {
 		t.Fatalf("unfolded grid: %q", tt.Texts())
+	}
+	// Nine cards (the fixture's own space too): the odd one out, alone on the last row, is as wide as
+	// the cards above it.
+	var cards []ui.Rect
+	for _, l := range []string{"All", "herdr", "magpie", "mygo", "website", "relay", "tokenspeed", "atlas"} {
+		for _, r := range tt.FindAll(l) {
+			if r.H > 44 && r.H < 48 { // the card, not its title or the space's row below
+				cards = append(cards, r)
+			}
+		}
+	}
+	if len(cards) < 8 {
+		t.Fatalf("%d cards, want 8: %+v", len(cards), cards)
+	}
+	for _, r := range cards[1:] {
+		if r.W < cards[0].W-0.5 || r.W > cards[0].W+0.5 {
+			t.Fatalf("cards of different widths: %+v", cards)
+		}
 	}
 	tt.Move(640, 5)
 	e.idle(300 * time.Millisecond)
@@ -119,7 +139,7 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	// Deck: the chosen space on top; a click deals the next one.
 	pick("Deck", hdsWsDeck)
 	r := e.find(t, "magpie")
-	if !tt.HasText("03 / 07") {
+	if !tt.HasText("03 / 08") {
 		t.Fatalf("no index on the deck: %q", tt.Texts())
 	}
 	tt.Move(640, 5)
@@ -127,7 +147,7 @@ func testE2EHdsWsStyle(t *testing.T, dark bool) {
 	shot(t, tt, "hds-ws-deck-"+scheme)
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	e.idle(500 * time.Millisecond)
-	if !tt.HasText("04 / 07") || !tt.HasText("mygo") {
+	if !tt.HasText("04 / 08") || !tt.HasText("mygo") {
 		t.Fatalf("the click dealt no next card: %q", tt.Texts())
 	}
 	tt.Move(640, 5)
