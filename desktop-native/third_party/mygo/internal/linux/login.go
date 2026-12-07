@@ -39,7 +39,7 @@ func (a appController) SetOpenAtLogin(open bool, id, name, arg string) error {
 // writeAutostartEntry writes the entry that starts the running executable
 // with arg.
 func writeAutostartEntry(path, name, arg string) error {
-	exe, err := executable()
+	exe, err := launcher()
 	if err != nil {
 		return err
 	}
@@ -77,8 +77,18 @@ func refreshAutostart(path, name, arg string) error {
 		return err
 	}
 	e := parseAutostart(string(data))
-	if !e.enabled || len(e.exec) != 2 || e.exec[1] != arg || programExists(e.exec[0]) {
+	if !e.enabled || len(e.exec) != 2 || e.exec[1] != arg {
 		return nil
+	}
+	if programExists(e.exec[0]) {
+		// An entry made before launcher named the store path itself: it
+		// moves to the profile's command once there is one.
+		if !inNixStore(e.exec[0]) {
+			return nil
+		}
+		if l, err := launcher(); err != nil || inNixStore(l) {
+			return err
+		}
 	}
 	return writeAutostartEntry(path, name, arg)
 }
@@ -210,6 +220,8 @@ func parseExec(s string) []string {
 
 // programExists reports whether the desktop can run program: an
 // executable file at its path, or, for a bare name, on $PATH.
+func inNixStore(program string) bool { return strings.HasPrefix(program, "/nix/store/") }
+
 func programExists(program string) bool {
 	if program == "" {
 		return false

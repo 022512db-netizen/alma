@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,7 +24,7 @@ func (a appController) RegisterURLScheme(scheme, id, name string) error {
 	if !slices.Contains(schemes, scheme) {
 		schemes = append(schemes, scheme)
 	}
-	exe, err := executable()
+	exe, err := launcher()
 	if err != nil {
 		return err
 	}
@@ -44,7 +45,7 @@ func (a appController) UnregisterURLScheme(scheme, id, name string) error {
 		var err error
 		if len(schemes) == 0 {
 			err = os.Remove(path)
-		} else if exe, e := executable(); e != nil {
+		} else if exe, e := launcher(); e != nil {
 			err = e
 		} else {
 			err = writeFileAtomic(path, []byte(handlerDesktopEntry(name, exe, schemes)))
@@ -100,6 +101,40 @@ func executable() (string, error) {
 		exe = real
 	}
 	return exe, nil
+}
+
+// launcher is the program a desktop entry starts the app by. A command on
+// PATH that leads into the running build's folder (a NixOS profile link
+// into /nix/store, /usr/bin/alma, a wrapper script beside the binary) is
+// named in place of the binary: an update moves the binary to a new store
+// path, and an entry naming the old one keeps starting the old build until
+// the store forgets it (Discord: lantian_x). An AppImage is its own file.
+func launcher() (string, error) {
+	exe, err := executable()
+	if err != nil || os.Getenv("APPIMAGE") != "" {
+		return exe, err
+	}
+	return launcherFor(exe, []string{filepath.Base(os.Args[0]), filepath.Base(exe)}, exec.LookPath, filepath.EvalSymlinks), nil
+}
+
+func launcherFor(exe string, names []string, look, resolve func(string) (string, error)) string {
+	for _, n := range names {
+		if n == "" || n == "." || n == "/" {
+			continue
+		}
+		p, err := look(n)
+		if err != nil || !filepath.IsAbs(p) {
+			continue
+		}
+		r, err := resolve(p)
+		if err != nil || r == p {
+			continue
+		}
+		if filepath.Dir(r) == filepath.Dir(exe) {
+			return p
+		}
+	}
+	return exe
 }
 
 func handlerDesktopEntry(name, exe string, schemes []string) string {

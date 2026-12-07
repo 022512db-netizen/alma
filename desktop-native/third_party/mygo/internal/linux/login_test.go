@@ -219,3 +219,47 @@ func TestRefreshOpenAtLoginLeavesOtherEntriesAlone(t *testing.T) {
 		t.Fatalf("refresh with no entry: stat = %v, want not exist", err)
 	}
 }
+
+// TestLauncherFor: on NixOS the binary is /nix/store/<hash>-alma/bin/alma
+// (or a wrapper's .alma-wrapped beside it), and a desktop entry naming it
+// keeps starting that build after an upgrade; the profile's command on PATH
+// follows the upgrade (Discord: lantian_x).
+func TestLauncherFor(t *testing.T) {
+	const store = "/nix/store/abc-alma-0.4.1/bin"
+	links := map[string]string{
+		"/run/current-system/sw/bin/alma": store + "/alma",
+		"/usr/bin/plain":                  "/usr/bin/plain",
+	}
+	look := func(n string) (string, error) {
+		for p := range links {
+			if filepath.Base(p) == n {
+				return p, nil
+			}
+		}
+		return "", os.ErrNotExist
+	}
+	resolve := func(p string) (string, error) {
+		if r, ok := links[p]; ok {
+			return r, nil
+		}
+		return "", os.ErrNotExist
+	}
+	for _, c := range []struct {
+		exe   string
+		names []string
+		want  string
+	}{
+		{store + "/alma", []string{"alma", "alma"}, "/run/current-system/sw/bin/alma"},
+		// wrapProgram: argv[0] is alma, the binary .alma-wrapped beside it.
+		{store + "/.alma-wrapped", []string{"alma", ".alma-wrapped"}, "/run/current-system/sw/bin/alma"},
+		// A command of that name that leads elsewhere is another program.
+		{"/opt/other/alma", []string{"alma", "alma"}, "/opt/other/alma"},
+		// Not a link: the binary is named as it is.
+		{"/usr/bin/plain", []string{"plain", "plain"}, "/usr/bin/plain"},
+		{"/home/u/alma", []string{"nothere"}, "/home/u/alma"},
+	} {
+		if got := launcherFor(c.exe, c.names, look, resolve); got != c.want {
+			t.Errorf("launcherFor(%q, %v) = %q, want %q", c.exe, c.names, got, c.want)
+		}
+	}
+}
