@@ -48,7 +48,7 @@ var idleSeq atomic.Uint64
 
 // idleNodeFields are the send's fields whose turns stay in Node.
 var idleNodeFields = []string{"noTools", "ephemeralModel",
-	"ephemeralContext", "fromQuickChat", "hummingbirdContext", "goSettle"}
+	"ephemeralContext", "fromQuickChat", "hummingbirdContext"}
 
 // idleFrameWhy is why the send's frame is not one the idle driver takes.
 func idleFrameWhy(frame []byte) string {

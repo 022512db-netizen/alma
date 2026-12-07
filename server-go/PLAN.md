@@ -21414,3 +21414,22 @@ requests send the interactive turn's tools; Node never starts).
 Left in Node: steering-followup (a send with no user message, goSettle),
 the channel sources, heartbeat, background-resume, and the rest of
 idleNodeFields.
+
+## G27 slice 3: the late-steer follow-up of an idle thread without Node (Node 8ae72888e, 0.4.1791)
+
+settleTurnEnd's follow-up turn (a steer left at a turn's end:
+generateChatResponse(threadId, model, null, {source: 'steering-followup'}),
+which turns/settle.go and threads/localsteer.go send under a claim) went to
+Node: a late steer on a Node-less turn woke it. Now the idle driver enters
+it (SendClaimed → idleClaimed, slice 2's path): sendBranch's "followup" (no
+user message, no retry, edit or regenerate: no user row, the turn from the
+thread's history as it is, as Node's prepareTurn reads a null userMessage),
+entered only for the `steering-followup` source; `steering-followup` joins
+idleSources; goSettle leaves idleNodeFields (Node reads it only for the
+busy check the claim made). The turn inherits the last interactive turn's
+settings (slice 2). Contract: TestCtG27IdleFollowUp (lazy fresh: a steer
+sent while the turn's finish is held, the follow-up answers it Node-less
+with the base turn's tools; Node never starts).
+
+Left in Node: the channel sources, heartbeat, background-resume, and the
+rest of idleNodeFields (noTools / ephemeral / QuickChat / hummingbird).

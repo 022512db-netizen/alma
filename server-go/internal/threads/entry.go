@@ -89,7 +89,7 @@ type entryInputs struct {
 // history section's source, the personal context, the native tools' and
 // the finish's), none of a channel's (its legacy context, its section, its
 // effort) nor background-resume's.
-var idleSources = map[string]bool{"cron": true, "goal": true}
+var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -108,8 +108,11 @@ func IdleSource(raw json.RawMessage) string { return idleSource(raw) }
 // no retry or edit), "edit" (a user message replacing replaceMessageId's
 // slot), "retry" (no user message: a new reply in retryOfMessageId's
 // slot), "regenerate" (no user message, regenerate true: a new reply at the
-// end). "" for any other mix (a user message with a retry, a replace
-// without one, a non-string id): Node's.
+// end), "followup" (no user message, no retry, edit or regenerate: a turn
+// from the thread's history as it is, settleTurnEnd's
+// generateChatResponse(threadId, model, null, {source: 'steering-followup'})).
+// "" for any other mix (a user message with a retry, a replace without
+// one, a non-string id): Node's.
 func sendBranch(user, retryOf, replace, regenerate json.RawMessage) string {
 	isStr := func(r json.RawMessage) bool {
 		var s string
@@ -127,6 +130,8 @@ func sendBranch(user, retryOf, replace, regenerate json.RawMessage) string {
 		return "retry"
 	case !truthy(retryOf) && regen:
 		return "regenerate"
+	case !truthy(retryOf) && !regen:
+		return "followup"
 	}
 	return ""
 }
@@ -142,7 +147,8 @@ func entryFallback(msg []byte, in entryInputs) string {
 	if in.branches {
 		branch = sendBranch(d.UserMessage, d.RetryOfMessageID, d.ReplaceMessageID, d.Regenerate)
 	}
-	noUserOK := branch == "retry" || branch == "regenerate"
+	// G27 slice 3: a follow-up only as the steering follow-up Go starts.
+	noUserOK := branch == "retry" || branch == "regenerate" || branch == "followup" && idleSource(d.Source) == "steering-followup"
 	switch {
 	case branch == "" && (truthy(d.RetryOfMessageID) || truthy(d.ReplaceMessageID) || string(d.Regenerate) == "true"):
 		return "retry fold"
@@ -152,7 +158,7 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "decision " + in.decision
 	case !truthy(d.UserMessage) && !noUserOK:
 		return "no user message"
-	case truthy(d.Source) && !(in.branches && branch == "plain" && idleSource(d.Source) != ""):
+	case truthy(d.Source) && !(in.branches && (branch == "plain" || branch == "followup") && idleSource(d.Source) != ""):
 		// G27: the idle driver enters a plain send of an automated source
 		// whose prepare it builds (idleSources).
 		return "source"
@@ -305,7 +311,7 @@ func (s *Service) entryClaimAs(msg []byte, cl claimRef, plugins *bool, idle bool
 	if idle {
 		var f clientFrame
 		if json.Unmarshal(msg, &f) == nil {
-			if b := sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate); b == "retry" || b == "regenerate" {
+			if b := sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate); b == "retry" || b == "regenerate" || b == "followup" {
 				log.Printf("[GoTurn] send %s on thread %s: entry is Go's (a %s: no user row)", cl.ID, cl.ThreadID, b)
 				return &enteredRow{Broadcast: true}
 			}

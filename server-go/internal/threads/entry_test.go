@@ -243,7 +243,8 @@ func TestG26SendBranch(t *testing.T) {
 		{``, `"a1"`, ``, `true`, "retry"},
 		{``, `"a1"`, `"u0"`, ``, ""},
 		{``, ``, ``, `true`, "regenerate"},
-		{``, ``, ``, ``, ""},
+		{``, ``, ``, ``, "followup"}, // G27 slice 3
+		{`null`, `null`, `null`, `false`, "followup"},
 		{``, `7`, ``, ``, ""},
 		{``, ``, `"u0"`, `true`, ""},
 	} {
@@ -260,6 +261,10 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"replaceMessageId":"u0"}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"retryOfMessageId":"a1"}}`, "retry fold"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m"}}`, "no user message"},
+		// G27 slice 3: the steering follow-up Go starts, and no other.
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":null,"source":"steering-followup","goSettle":true}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":null,"source":"cron"}}`, "no user message"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":null,"source":"goal"}}`, "no user message"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"telegram"}}`, "source"},
 		// G27: a cron run's plain send, its ids in the metadata.
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"sentAtTimeZone":"UTC","cronRunId":"r","cronAttemptId":"a"}}}`, ""},
