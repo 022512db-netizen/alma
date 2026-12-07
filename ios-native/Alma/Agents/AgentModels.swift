@@ -208,7 +208,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     var topicTitle: String? {
         guard let title else { return nil }
         let t = String(title.drop { !$0.isLetter && !$0.isNumber && $0 != "π" }).trimmingCharacters(in: .whitespaces)
-        if t.isEmpty || t.range(of: #"^(?i)(claude( code)?|codex|pi|omp|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#, options: .regularExpression) != nil {
+        if t.isEmpty || t.range(of: #"^(?i)(claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#, options: .regularExpression) != nil {
             return nil
         }
         return t

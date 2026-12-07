@@ -215,3 +215,17 @@ func TestConversationTitleSkipsANumberLabelAndTheShellsTitle(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// An Antigravity pane's terminal title is only "agy" (Discord: Lifesign):
+// the turn's name, or the tab's number, says more.
+func TestConversationTitleSkipsAnAgentNameTitle(t *testing.T) {
+	s := ParseSnapshotJSON([]byte(`{"tabs":[{"tab_id":"t1","workspace_id":"w1","number":2,"label":"2"}],
+	"panes":[{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"agy","terminal_title_stripped":"agy","turn_title":"整理发布脚本"},
+	{"pane_id":"p2","workspace_id":"w1","tab_id":"t1","agent":"agy","terminal_title_stripped":"agy"},
+	{"pane_id":"p3","workspace_id":"w1","tab_id":"t1","agent":"opencode","terminal_title_stripped":"OpenCode"}]}`))
+	for i, want := range []string{"整理发布脚本", "Tab 2", "Tab 2"} {
+		if got := ConversationTitle(s, s.Panes[i]); got != want {
+			t.Fatalf("pane %d: %q, want %q", i, got, want)
+		}
+	}
+}
