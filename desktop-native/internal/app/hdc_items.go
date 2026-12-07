@@ -397,7 +397,9 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	case herdr.KindThinking:
 		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think)
 	case herdr.KindTool:
-		if it.Tool != nil {
+		if it.Tool != nil && hdcIsSubagent(it.Tool) {
+			a.hdcSubagentCard(c, p, ps, it.Tool, it.Time)
+		} else if it.Tool != nil {
 			a.hdcToolCard(c, p, ps, it.Tool)
 		}
 	case herdr.KindNotice:
@@ -1050,7 +1052,7 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 
 func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall) {
 	if hdcIsSubagent(t) {
-		a.hdcSubagentCard(c, p, ps, t)
+		a.hdcSubagentCard(c, p, ps, t, time.Time{})
 		return
 	}
 	if hdcIsAsk(t) && a.hdcAskCard(c, p, t) {

@@ -264,10 +264,13 @@ func hdcSubagentActivity(items []herdr.ChatItem) string {
 	return ""
 }
 
-// hdcSubagentCard is a Task/Agent call in the chat: its kind, what it was
-// sent to do, and while it runs, its latest step. It stands on its own
-// line rather than folding into the steps around it.
-func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall) {
+// hdcSubagentCard is a Task/Agent call in the chat: her face, what she
+// was sent to do, her kind and latest step, and how long she has been at
+// it. It stands on its own line rather than folding into the steps around
+// it: a raised card on a hairline, the face bobbing while she works and at
+// rest, with a small mark, once she is done ("Agent card能否渲染的高级、
+// 尊贵、精致、优雅一点"). since is when the call was made; zero when unknown.
+func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *herdr.ToolCall, since time.Time) {
 	kind, _ := hdcStr(t.Input["subagent_type"])
 	if kind == "" {
 		kind = t.Name
@@ -276,38 +279,92 @@ func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t 
 	if title == "" {
 		title = t.Summary
 	}
+	if title == "" {
+		title = i18n.T("herdr.subagent.title", "Subagent")
+	}
+	running := !t.Done
 	act := ""
-	if !t.Done {
+	if running {
 		act = ps.subAct[t.ID]
 	}
-	edge := p.Border.Alpha(.7)
+	clock := running && !since.IsZero() && since.Before(time.Now().Add(time.Minute)) && time.Since(since) < 6*time.Hour
+	if clock {
+		hdcTick(c, since)
+	}
+	b := ui.ButtonBase(c.Key("tool:"+t.ID)).FillWidth().MinWidth(0).Gap(11.375).AlignItems(ui.Center).
+		Padding(9.75, 13, 9.75, 11.375).Radius(14).Background(p.Card).Label(title)
+	szTitleTip(c, p, b, i18n.T("herdr.subagent.openLog", "Open the subagent's log"))
+	edge := p.Border.Alpha(.6)
 	if t.IsError {
 		edge = p.Destructive.Alpha(.35)
+	} else if b.Hovered() {
+		edge = p.Border
 	}
-	ui.Column(c.Key("tool:"+t.ID)).FillWidth().Radius(10).Border(1, edge).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
-		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).
-			Label(title).Transition(colorFade(hoverDuration))
-		szTitleTip(c, p, b, i18n.T("herdr.subagent.openLog", "Open the subagent's log"))
-		if b.Hovered() {
-			b.Background(rowHover(p))
-		}
-		b.Children(func() {
-			ui.Icon(c, hdciUsers).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
-			ui.Column(c.Key("txt")).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Row(c.Key("head")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, kind).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-					ui.Text(c, title).FontSize(12.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
-				})
+	b.Border(1, edge).Transition(colorFade(hoverDuration))
+	if !p.Dark {
+		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .035))
+	}
+	if b.Pressed() {
+		b.Scale(.99, .99)
+	}
+	b.Children(func() {
+		hdcSubagentCardFace(c, p, t, hdcIDPhase(t.ID))
+		ui.Column(c.Key("txt")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c.Key("title"), title).FontSize(13.5).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).
+				SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
+			ui.Row(c.Key("meta")).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+				ui.Text(c.Key("kind"), kind).FontSize(11.5).FontWeight(500).LineHeight(1.4).LetterSpacing(.15).
+					TextColor(p.MutedForeground).SingleLine().Shrink(0)
 				if act != "" {
-					ui.Text(c.Key("act"), act).FontSize(12).TextColor(p.MutedForeground.Alpha(.8)).SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
+					ui.Box(c.Key("dot")).Size(2.5, 2.5).Radius(9999).Background(p.MutedForeground.Alpha(.45)).Shrink(0)
+					hdcShimmer(c, p, "act", act, 11.5).SingleLine().MinWidth(0)
 				}
 			})
-			hdcToolStatus(c, p, t)
 		})
-		if b.Clicked() {
-			a.hdcOpenSubagent(ps, t)
+		if clock {
+			ui.Text(c.Key("clock"), hdcStopwatch(time.Since(since))).FontSize(11.5).LineHeight(1.4).FontFeatures("tnum").
+				TextColor(p.MutedForeground.Alpha(.75)).Shrink(0)
 		}
+		ui.Icon(c, hdciChevronRight).Size(10.5, 10.5).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 	})
+	if b.Clicked() {
+		a.hdcOpenSubagent(ps, t)
+	}
+}
+
+// hdcSubagentCardFace is the card's face: bobbing while she works; done,
+// still and quieter, with a small check (or a red mark, failed) at her
+// shoulder.
+func hdcSubagentCardFace(c *ui.Context, p *theme.Palette, t *herdr.ToolCall, phase float32) {
+	const sz = 30
+	ui.Box(c.Key("face")).Size(sz, sz).Shrink(0).Children(func() {
+		if !t.Done {
+			hdcFace(c, "f", sz, phase)
+			return
+		}
+		ui.Box(c.Key("still")).Absolute().Left(0).Top(0).Size(sz, sz).Opacity(.62).Children(func() {
+			if src := hdcAsset("subagent-face-1.png"); src != nil {
+				ui.Image(c, src).Size(sz, sz).Fit(ui.FillBox)
+			}
+		})
+		icon, fg := hdcs2Check, p.Foreground.Alpha(.6)
+		if t.IsError {
+			icon, fg = hdciCircleAlert, p.Destructive
+		}
+		ui.Box(c.Key("badge")).Absolute().Right(-2).Bottom(-1).Size(13, 13).Radius(9999).Background(p.Card).
+			Border(1, p.Border.Alpha(.8)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon).Size(8, 8).TextColor(fg)
+		})
+	})
+}
+
+// hdcIDPhase spreads cards' bobs apart, so two at work don't nod in step.
+func hdcIDPhase(id string) float32 {
+	var h uint32 = 2166136261
+	for i := 0; i < len(id); i++ {
+		h = (h ^ uint32(id[i])) * 16777619
+	}
+	return float32(h%1000) / 1000 * 3
 }
 
 // ---- SubagentDialog ----
