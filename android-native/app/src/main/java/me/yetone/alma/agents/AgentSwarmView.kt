@@ -112,7 +112,11 @@ class SwarmActions(
 /** The strip and its sheet for a herdr chat, following the pane's swarm
  *  while the chat is on screen. */
 @Composable
-fun AgentSwarmBar(backend: Backend, model: AgentSwarmModel, modifier: Modifier = Modifier) {
+fun AgentSwarmBar(
+    backend: Backend, model: AgentSwarmModel, modifier: Modifier = Modifier,
+    /** Folded away for now (a phone's keyboard is up); the panel stays. */
+    hidden: Boolean = false,
+) {
     val computer = LocalHerdrComputer.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(model, backend) {
@@ -122,7 +126,7 @@ fun AgentSwarmBar(backend: Backend, model: AgentSwarmModel, modifier: Modifier =
     // The last swarm shown, so the strip can leave as it was.
     var last by remember { mutableStateOf(model.snap) }
     model.snap?.let { last = it }
-    androidx.compose.animation.AnimatedVisibility(model.snap != null, enter = floatUpEnter(), exit = floatUpExit()) {
+    androidx.compose.animation.AnimatedVisibility(model.snap != null && !hidden, enter = floatUpEnter(), exit = floatUpExit()) {
         val snap = last ?: return@AnimatedVisibility
         Box(modifier) {
             AgentSwarmStrip(snap) {

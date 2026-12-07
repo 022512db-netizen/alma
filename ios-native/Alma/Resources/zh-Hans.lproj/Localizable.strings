@@ -1775,3 +1775,7 @@
 "Right" = "右";
 "Reload" = "重新载入";
 "All Windows" = "所有窗口";
+
+/* The working bar's games hint: Settings switch and the hint's × (X: @Orz_C) */
+"Games hint" = "小游戏提示";
+"Not now" = "暂不";

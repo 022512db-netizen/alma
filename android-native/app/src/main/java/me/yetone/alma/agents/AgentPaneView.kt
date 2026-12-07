@@ -580,6 +580,7 @@ val AgentStatus.color: Color
  *  at the end, sending, or the arrow resumes it. */
 private const val bottomSlackDp = 60
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AgentChatView(
     app: AppModel, agents: AgentsModel, pane: HerdrPane,
@@ -1000,6 +1001,9 @@ private fun AgentChatView(
             // Finding, the bar stands in the composer's place. The composer
             // stays (folded away), so its draft, its photos on their way up
             // and the banner's state are all there when the bar closes.
+            // A phone's keyboard is up: what floats over the composer folds
+            // away so the transcript keeps some room (X: @Orz_C). As iOS.
+            val keyboardCrowds = WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
             Column(Modifier.foldedAway(find.open, folded), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimatedVisibility(model.queued.isNotEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentQueuedStack(model.queued)
@@ -1060,12 +1064,13 @@ private fun AgentChatView(
                     }
                     // The games' hint stands over the bar, its tail at Alma.
                     AnimatedVisibility(
-                        showsWorking && bubbleTip && !bubblesOpened && !stopping,
+                        showsWorking && bubbleTip && !bubblesOpened && !stopping && !keyboardCrowds &&
+                            GamesHint.shows(GamesHint.off, GamesHint.snoozedUntil),
                         enter = scaleIn(tween(240, easing = Motion.enter), initialScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(tween(240, easing = Motion.enter)),
                         exit = scaleOut(tween(160, easing = Motion.enter), targetScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(tween(160, easing = Motion.enter)),
                         modifier = Modifier.padding(start = (Theme.Spacing.gutter + workingBarX + WORKING_BAR_ALMA_X - TipShape.TAIL_X).coerceAtLeast(0.dp)),
                     ) {
-                        BubbleWrapTip {
+                        BubbleWrapTip(close = { Haptics.selection(); GamesHint.snooze() }) {
                             bubblesOpened = true
                             Haptics.selection()
                             bubbles = turnStart ?: java.time.Instant.now()
@@ -1113,9 +1118,9 @@ private fun AgentChatView(
             }
             // The swarm this chat is in, if any: a strip that opens its panel.
             val swarm = remember(pane.id) { AgentSwarmModel(pane.id) }
-            AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter))
+            AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter), hidden = keyboardCrowds)
             // The threads this chat leads, if any: a strip that opens the lead's panel.
-            me.yetone.alma.lead.LeadBar(lead, agents.backend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
+            me.yetone.alma.lead.LeadBar(lead, agents.backend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter), hidden = keyboardCrowds)
             // The agent's last message, when the turn ended on it: what the
             // reply chips offer to answer.
             val lastReply = model.items.let { items ->

@@ -322,3 +322,6 @@
 
 /* More → Games */
 "Games" = "小游戏";
+
+/* Settings → Games hint (X: @Orz_C) */
+"Games hint" = "小游戏提示";

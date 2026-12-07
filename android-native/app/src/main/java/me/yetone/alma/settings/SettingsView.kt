@@ -297,7 +297,7 @@ private fun SettingsRoot(
 
             IosSection(footer = "herdr opens on the agent you had open last.") {
                 var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
-                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Open at Launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     Box(Modifier.width(SettingsGrid.inlinePickerW)) {
                         SegmentedPicker(
@@ -306,6 +306,11 @@ private fun SettingsRoot(
                             { launch = it; me.yetone.alma.support.Defaults.set(LaunchPage.KEY, it) },
                         )
                     }
+                }
+                // The hint over a working agent offering a game (X: @Orz_C).
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                    T("Games hint", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(!me.yetone.alma.agents.GamesHint.off, { me.yetone.alma.agents.GamesHint.turnOff(!it) })
                 }
             }
 

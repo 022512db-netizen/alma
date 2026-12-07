@@ -302,9 +302,37 @@ private fun GameStrip(agentName: String, status: AgentStatus, working: Boolean, 
     }
 }
 
-/** The working bar's hint: a small glass tip rising off Alma's animation. */
+/**
+ * Whether the working bar offers a game: off for good in Settings, or put
+ * away for a day by the hint's ×. The games stay a tap on Alma away either
+ * way (X: @Orz_C). As iOS's GamesHint.
+ */
+object GamesHint {
+    const val OFF_KEY = "agentGames.hintOff"
+    const val SNOOZED_UNTIL_KEY = "agentGames.hintSnoozedUntil"
+    const val SNOOZE_SECONDS = 24 * 3600.0
+
+    var off by mutableStateOf(runCatching { Defaults.bool(OFF_KEY) }.getOrDefault(false))
+        private set
+    /** Seconds since 1970 the hint is away until. */
+    var snoozedUntil by mutableStateOf(runCatching { Defaults.double(SNOOZED_UNTIL_KEY) }.getOrNull() ?: 0.0)
+        private set
+
+    fun turnOff(v: Boolean) { off = v; Defaults.set(OFF_KEY, v) }
+
+    fun snooze(now: java.time.Instant = java.time.Instant.now()) {
+        snoozedUntil = now.epochSecond + SNOOZE_SECONDS
+        Defaults.set(SNOOZED_UNTIL_KEY, snoozedUntil)
+    }
+
+    fun shows(off: Boolean, snoozedUntil: Double, now: java.time.Instant = java.time.Instant.now()): Boolean =
+        !off && now.epochSecond >= snoozedUntil
+}
+
+/** The working bar's hint: a small glass tip rising off Alma's animation.
+ *  [close], the ×: the hint goes for a day. */
 @Composable
-fun BubbleWrapTip(modifier: Modifier = Modifier, open: () -> Unit) {
+fun BubbleWrapTip(modifier: Modifier = Modifier, close: () -> Unit = {}, open: () -> Unit) {
     val game = AgentGame.current
     // The pictures are decoded once; start while the game is only offered.
     val density = androidx.compose.ui.platform.LocalDensity.current.density
@@ -312,16 +340,22 @@ fun BubbleWrapTip(modifier: Modifier = Modifier, open: () -> Unit) {
     LaunchedEffect(game, dark) {
         if (game == AgentGame.Bubbles) withContext(Dispatchers.Default) { BubbleArt.make(dark, density) }
     }
-    Row(
-        modifier.floatingChrome(TipShape).pressable { open() }
-            .padding(start = 9.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + TipShape.TAIL)
-            .testTag("bubbleWrapTip"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Sym(game.symbol, IosFont.caption, Theme.Text.secondary)
-        T(game.tip, IosFont.caption, Theme.Text.primary, maxLines = 1)
-        Sym("chevron.right", IosFont.caption2.semibold, Theme.Text.tertiary)
+    Row(modifier.floatingChrome(TipShape), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.pressable { open() }
+                .padding(start = 9.dp, end = 4.dp, top = 6.dp, bottom = 6.dp + TipShape.TAIL)
+                .testTag("bubbleWrapTip"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Sym(game.symbol, IosFont.caption, Theme.Text.secondary)
+            T(game.tip, IosFont.caption, Theme.Text.primary, maxLines = 1)
+        }
+        Box(
+            Modifier.pressable { close() }
+                .padding(start = 4.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + TipShape.TAIL)
+                .testTag("bubbleWrapTipClose"),
+        ) { Sym("xmark", IosFont.caption2.semibold, Theme.Text.tertiary) }
     }
 }
 

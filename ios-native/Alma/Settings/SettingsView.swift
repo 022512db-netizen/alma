@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
+    @AppStorage(GamesHint.offKey) private var gamesHintOff = false
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
     @AppStorage(TerminalInput.lineModeKey) private var terminalLineInput = false
@@ -196,6 +197,9 @@ struct SettingsView: View {
                         Text("Alma").tag(LaunchPage.home)
                         Text("herdr").tag(LaunchPage.herdr)
                     }
+                    Toggle("Games hint", isOn: Binding(get: { !gamesHintOff }, set: { gamesHintOff = !$0 }))
+                        .tint(Theme.accent)
+                        .accessibilityIdentifier("settings.gamesHint")
                 } footer: {
                     Text("herdr opens on the agent you had open last.")
                 }

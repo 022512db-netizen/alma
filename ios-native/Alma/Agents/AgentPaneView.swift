@@ -935,6 +935,8 @@ private struct AgentChatView: View {
     @State private var bubbles: Date?
     /// The working bar has been at it long enough to offer them…
     @State private var bubbleTip = false
+    @AppStorage(GamesHint.offKey) private var gamesHintOff = false
+    @AppStorage(GamesHint.snoozedUntilKey) private var gamesHintSnoozedUntil: Double = 0
     /// …and they've been taken up this turn.
     @State private var bubblesOpened = false
     /// The passage the message being written quotes.
@@ -972,6 +974,10 @@ private struct AgentChatView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// A software keyboard stands under the band (KeyboardDocked).
     @State private var keyboardDocked = false
+    /// A phone's keyboard is up: what floats over the composer folds away
+    /// so the transcript keeps some room. Not an iPad's, which has the
+    /// height to spare, and whose hardware keyboard's bar counts as docked.
+    private var keyboardCrowds: Bool { keyboardDocked && sizeClass != .regular }
 
     /// How far the band reaches below where it rests (the composer's own
     /// 8pt under it): beside a sidebar (regular width), down to the
@@ -1112,7 +1118,9 @@ private struct AgentChatView: View {
                     if !model.queued.isEmpty {
                         AgentQueuedStack(queued: model.queued).transition(.floatUp)
                     }
-                    if !finding { strips }
+                    // With the keyboard up the composer has the room: the
+                    // strips wait under it (X: @Orz_C).
+                    if !finding && !keyboardCrowds { strips }
                     if let restart, restart.phase != .done {
                         RestartBar(restart: restart, showScreen: showScreen, dismiss: { agents.dismissRestart(pane.id) }) {
                             agents.dismissRestart(pane.id)
@@ -1156,11 +1164,15 @@ private struct AgentChatView: View {
                         // in the band, not floated over the transcript: the
                         // band's glass bar takes touches only inside itself.
                         VStack(alignment: .bubbleTip, spacing: 6) {
-                            if showsWorking && bubbleTip && !bubblesOpened && !stopping {
+                            if showsWorking && bubbleTip && !bubblesOpened && !stopping && !keyboardCrowds
+                                && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil) {
                                 BubbleWrapTip {
                                     bubblesOpened = true
                                     Haptics.selection()
                                     bubbles = turnStart ?? .now
+                                } close: {
+                                    Haptics.selection()
+                                    gamesHintSnoozedUntil = Date.now.addingTimeInterval(GamesHint.snooze).timeIntervalSince1970
                                 }
                                 .alignmentGuide(.bubbleTip) { $0[.leading] + BubbleWrapTip.tailX }
                                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -1192,7 +1204,7 @@ private struct AgentChatView: View {
                             .frame(height: 44)
                             .padding(.horizontal, Theme.Spacing.gutter)
                         }
-                        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: bubbleTip && !bubblesOpened)
+                        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: bubbleTip && !bubblesOpened && !keyboardCrowds && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil))
                         .transition(.floatUp)
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),

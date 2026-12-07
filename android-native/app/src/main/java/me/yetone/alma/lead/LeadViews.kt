@@ -185,9 +185,11 @@ fun LeadBar(
     modeSwitch: Boolean,
     onOpen: (LeadOpen) -> Unit,
     modifier: Modifier = Modifier,
+    /** The strip folds away for now (a phone's keyboard is up); the panel stays. */
+    hidden: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
-    val shows = Lead.showsStrip(model.links)
+    val shows = Lead.showsStrip(model.links) && !hidden
     // The last links shown, so the strip leaves as it was.
     var last by remember { mutableStateOf(model.links) }
     if (shows) last = model.links

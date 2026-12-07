@@ -325,6 +325,19 @@ struct BubbleWrapSheet: View {
     }
 }
 
+/// Whether the working bar offers a game: off for good in Settings, or put
+/// away for a day by the hint's ×. The games stay a tap on Alma away either
+/// way (X: @Orz_C).
+enum GamesHint {
+    static let offKey = "agentGames.hintOff"
+    static let snoozedUntilKey = "agentGames.hintSnoozedUntil"
+    static let snooze: TimeInterval = 24 * 3600
+
+    static func shows(off: Bool, snoozedUntil: Double, now: Date = .now) -> Bool {
+        !off && now.timeIntervalSince1970 >= snoozedUntil
+    }
+}
+
 /// The working bar's hint: a small glass tip rising off Alma's animation.
 struct BubbleWrapTip: View {
     /// Where its tail is, from its leading edge: past the rounded end, on
@@ -332,31 +345,45 @@ struct BubbleWrapTip: View {
     /// with the working bar's.
     static let tailX: CGFloat = 26
     let open: () -> Void
+    /// The ×: the hint goes for a day.
+    var close: () -> Void = {}
     @AppStorage(AgentGame.storageKey) private var game: AgentGame = .bubbles
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 6) {
-                Image(systemName: game.symbol)
-                    .font(.caption)
-                    .foregroundStyle(Theme.Text.secondary)
-                Text(game.tip)
-                    .font(.caption)
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
+        HStack(spacing: 0) {
+            Button(action: open) {
+                HStack(spacing: 6) {
+                    Image(systemName: game.symbol)
+                        .font(.caption)
+                        .foregroundStyle(Theme.Text.secondary)
+                    Text(game.tip)
+                        .font(.caption)
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                }
+                .padding(.leading, 9)
+                .padding(.trailing, 4)
+                .padding(.top, 6)
+                .padding(.bottom, 6 + TipShape.tail)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            Button(action: close) {
+                Image(systemName: "xmark")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Theme.Text.tertiary)
+                    .padding(.leading, 4)
+                    .padding(.trailing, 10)
+                    .padding(.top, 6)
+                    .padding(.bottom, 6 + TipShape.tail)
+                    .contentShape(Rectangle())
             }
-            .padding(.leading, 9)
-            .padding(.trailing, 10)
-            .padding(.top, 6)
-            .padding(.bottom, 6 + TipShape.tail)
-            .contentShape(TipShape())
+            .buttonStyle(.pressable)
+            .accessibilityLabel(Text("Not now"))
+            .accessibilityIdentifier("bubbleWrapTipClose")
         }
-        .buttonStyle(.pressable)
         .floatingChrome(TipShape(), interactive: false)
         .fixedSize()
         // The art is loaded once; start while the game is only offered.
