@@ -40,11 +40,19 @@ func TestHarnessNotice(t *testing.T) {
 	}
 	// No text part: no notice; a database without the table: none, as Node's catch.
 	s := &Server{}
-	if e, why := s.goEphemeral(ctx, db, "t1", false, ""); e != "" || why != "" {
+	if e, why := s.goEphemeral(ctx, db, "t1", false, "", ""); e != "" || why != "" {
 		t.Fatalf("no text: %q %q", e, why)
 	}
-	if e, _ := s.goEphemeral(ctx, routetest.DB(t, "CREATE TABLE x (a)"), "t1", true, ""); e != "" {
+	if e, _ := s.goEphemeral(ctx, routetest.DB(t, "CREATE TABLE x (a)"), "t1", true, "", ""); e != "" {
 		t.Fatalf("no table: %q", e)
+	}
+	// The send's own context (G27 slice 5) comes first, the notice after it;
+	// with no text part the send's own alone.
+	if e, _ := s.goEphemeral(ctx, db, "t1", true, "thread-send", "from x"); e != "from x\n\n"+got {
+		t.Fatalf("base + notice: %q", e)
+	}
+	if e, _ := s.goEphemeral(ctx, db, "t1", false, "thread-send", "from x"); e != "from x" {
+		t.Fatalf("base alone: %q", e)
 	}
 }
 

@@ -95,6 +95,8 @@ func TestRunStatusIdle(t *testing.T) {
 	for i, c := range []struct{ got, want string }{
 		{status(runActivity{queuedSteers: 1}, &threads.TurnOutcome{Status: "done", At: 1}, okReply, false, true, false),
 			`{"id":"t","title":"T","busy":true,"reasons":["queued"],"activity":{"generating":false,"sending":0,"queuedSteers":1,"pendingResumes":0,"backgroundShells":0,"backgroundTasks":0,"goalRunning":false},"state":"running","endedAt":"1970-01-01T00:00:00.001Z","reply":{"messageId":"a1","text":"ok"}}`},
+		{status(runActivity{generating: true, sending: 1}, nil, nil, false, false, false),
+			`{"id":"t","title":"T","busy":true,"reasons":["generating","sending"],"activity":{"generating":true,"sending":1,"queuedSteers":0,"pendingResumes":0,"backgroundShells":0,"backgroundTasks":0,"goalRunning":false},"state":"running"}`},
 		{status(runActivity{generating: true, backgroundShells: 2, backgroundTasks: 1, goalRunning: true}, nil, nil, false, false, false),
 			`{"id":"t","title":"T","busy":true,"reasons":["generating","background-shell","background-task","goal"],"activity":{"generating":true,"sending":0,"queuedSteers":0,"pendingResumes":0,"backgroundShells":2,"backgroundTasks":1,"goalRunning":true},"state":"running"}`},
 		{status(runActivity{backgroundShells: 2}, nil, nil, false, false, true),
@@ -151,7 +153,8 @@ func TestRunStatusIdle(t *testing.T) {
 		}
 	}
 
-	// tasks.json: a resumed background subagent of the thread counts.
+	// tasks.json: a settled background subagent does not count; an active
+	// one (running, created, resumed) is left to Node's startup cleanup.
 	p := filepath.Join(t.TempDir(), "tasks.json")
 	old := idleTaskFile
 	idleTaskFile = func() (string, error) { return p, nil }
@@ -159,13 +162,15 @@ func TestRunStatusIdle(t *testing.T) {
 	if n, ok := idleBackgroundTasks("t1"); !ok || n != 0 {
 		t.Fatalf("no file: %d %v", n, ok)
 	}
-	os.WriteFile(p, []byte(`[{"id":"a","parentThreadId":"t1","runInBackground":true,"status":"resumed"},{"id":"b","parentThreadId":"t1","runInBackground":false,"status":"resumed"},{"id":"c","parentThreadId":"t1","runInBackground":true,"status":"completed"},{"id":"d","parentThreadId":"t2","runInBackground":true,"status":"resumed"}]`), 0o644)
-	if n, ok := idleBackgroundTasks("t1"); !ok || n != 1 {
-		t.Fatalf("resumed: %d %v", n, ok)
+	os.WriteFile(p, []byte(`[{"id":"c","parentThreadId":"t1","runInBackground":true,"status":"completed"},{"id":"d","parentThreadId":"t2","runInBackground":true,"status":"failed"}]`), 0o644)
+	if n, ok := idleBackgroundTasks("t1"); !ok || n != 0 {
+		t.Fatalf("settled: %d %v", n, ok)
 	}
-	os.WriteFile(p, []byte(`[{"id":"a","parentThreadId":"t1","runInBackground":true,"status":"running"}]`), 0o644)
-	if _, ok := idleBackgroundTasks("t1"); ok {
-		t.Fatal("a running task (Node's startup cleanup) answered in Go")
+	for _, st := range []string{"running", "created", "resumed"} {
+		os.WriteFile(p, []byte(`[{"id":"a","parentThreadId":"t1","runInBackground":true,"status":"`+st+`"}]`), 0o644)
+		if _, ok := idleBackgroundTasks("t1"); ok {
+			t.Fatalf("a %s task (Node's startup cleanup) answered in Go", st)
+		}
 	}
 }
 

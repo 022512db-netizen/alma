@@ -88,8 +88,9 @@ type entryInputs struct {
 // what the turn's source names (the row's origin and participation, the
 // history section's source, the personal context, the native tools' and
 // the finish's), none of a channel's (its legacy context, its section, its
-// effort) nor background-resume's.
-var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true}
+// effort) nor background-resume's. thread-send (G27 slice 5) is alma
+// thread send's turn (server/threadsend.go), its note an ephemeral context.
+var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -165,7 +166,9 @@ func entryFallback(msg []byte, in entryInputs) string {
 	case (truthy(d.FromQuickChat) || truthy(d.HummingbirdContext)) && !in.branches:
 		// G27 slice 4: the idle driver renders the Hummingbird context.
 		return "QuickChat"
-	case truthy(d.NoTools) || truthy(d.EphemeralModel) || truthy(d.EphemeralContext):
+	case truthy(d.NoTools) || truthy(d.EphemeralModel) || truthy(d.EphemeralContext) && !(in.branches && jsonString(d.EphemeralContext)):
+		// G27 slice 5: the idle driver folds a string context in
+		// (goEphemeral).
 		return "ephemeral turn"
 	case truthy(d.UserMessageMetadata) && entryMetadataWhy(d.UserMessageMetadata) != "":
 		return "message metadata: " + entryMetadataWhy(d.UserMessageMetadata)
@@ -372,6 +375,16 @@ func entryMetadataWhy(raw json.RawMessage) string {
 		case "almaGoalTurn", "goalCondition":
 			// G27 slice 2: a goal turn's marks (startGoalTurn /
 			// continueGoal), stored as sent.
+		case "automated":
+			// G27 slice 5: alma thread send's mark, stored as sent
+			// (isUserParticipation reads it).
+			if md.Val(k) != true {
+				return "automated not true"
+			}
+		case "fromThreadId":
+			if _, ok := md.Val(k).(string); !ok {
+				return "fromThreadId not a string"
+			}
 		case "cite", "slashSelectedSkills":
 			// Stored as sent, read by clients: the passage a Quote picked;
 			// the skills a slash command picked (inline badges).
@@ -385,6 +398,12 @@ func entryMetadataWhy(raw json.RawMessage) string {
 // entrySurrogate matches a JSON surrogate escape: Go's decoding replaces a
 // lone one, where Node keeps it.
 var entrySurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+
+// jsonString: raw is a JSON string.
+func jsonString(raw json.RawMessage) bool {
+	var v string
+	return json.Unmarshal(raw, &v) == nil
+}
 
 // utf16Len is a string's JS length.
 func utf16Len(s string) int {

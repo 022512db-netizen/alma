@@ -69,6 +69,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			RetryOf    json.RawMessage `json:"retryOfMessageId"`
 			Replace    json.RawMessage `json:"replaceMessageId"`
 			Regenerate json.RawMessage `json:"regenerate"`
+			Ephemeral  json.RawMessage `json:"ephemeralContext"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -113,9 +114,13 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	// G26: a branch send (only the idle driver enters one).
 	retryOf, _ := raw(f.Data.RetryOf).(string)
 	replace, _ := raw(f.Data.Replace).(string)
+	// G27 slice 5: a thread send's context (a non-string one stays in
+	// Node: idleFrameWhy).
+	eph, _ := raw(f.Data.Ephemeral).(string)
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
 		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
-		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User))}, at: now}
+		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User)),
+		Ephemeral: eph}, at: now}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -305,7 +310,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 func (s *Server) driveBorrowed(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend, bi *turnprep.BodyInputs) string {
 	bi.NowMs = time.Now().UnixMilli()
 	bi.Activity = false
-	eph, why := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source())
+	eph, why := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source(), e.Ephemeral)
 	if why != "" {
 		return "ephemeral context: " + why
 	}

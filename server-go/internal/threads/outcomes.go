@@ -115,3 +115,7 @@ func (g *outcomeLog) forget(threadID string) {
 func (s *Service) TurnOutcome(threadID string) (TurnOutcome, bool) {
 	return s.outcomes.get(threadID)
 }
+
+// ForgetOutcome is turnOutcomes.forget(threadId): a turn the server starts
+// (G27 slice 5, `alma thread send`) clears the last one's outcome.
+func (s *Service) ForgetOutcome(threadID string) { s.outcomes.forget(threadID) }

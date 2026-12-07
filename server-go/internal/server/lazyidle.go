@@ -169,6 +169,7 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/pip/invalidate", pipIdleGroup, true, s.pipInvalidate)
 	r.Handle(http.MethodGet, "/api/loops", g22IdleGroup, false, s.loopsIdle)
 	r.Handle(http.MethodGet, "/api/threads/:threadId/run-status", g22IdleGroup, false, s.runStatusIdle) // runstatus.go
+	r.Handle(http.MethodPost, "/api/threads/:threadId/send", g22IdleGroup, true, s.threadSendIdle)      // threadsend.go
 	r.Handle(http.MethodGet, "/api/threads/:threadId/subagents/live", g22IdleGroup, false, s.subagentsLiveIdle)
 	r.Handle(http.MethodGet, "/api/local-embeddings/progress", g22IdleGroup, false, s.localEmbedProgressIdle)
 	s.registerPluginsIdle(r)

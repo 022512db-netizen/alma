@@ -30,21 +30,27 @@ func borrowedInGo() bool { return os.Getenv("ALMA_NODE_GEN_BORROWED") != "1" }
 const borrowedClockSlack = 5 * time.Second
 
 // goEphemeral is the ephemeral context prepareTurn folds into an entered
-// send (an entered send carries none of its own), as Go reads it:
+// send, as Go reads it:
 //
+//   - the send's own (base: opts.ephemeralContext, G27 slice 5's thread
+//     send; a client's entered send carries none);
 //   - the background-completion drain (drainBgCompletionsForUserTurn) and
-//     the resumable-harness notice, for a send with a text part;
+//     the resumable-harness notice, for a send with a text part, after it;
 //   - personalAgent.contextFor, put first.
 //
 // The drain's queue and isHarnessRunning are Node's: with no Node they are
 // empty and false, and while Node runs Go reads them so too (the check
 // against Node's text tells).
-func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, hasText bool, source string) (string, string) {
-	e := ""
+func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, hasText bool, source, base string) (string, string) {
+	e := base
 	if hasText {
 		// Node's fold-in catches a failed read and goes on without it.
 		if notice, err := harnessNotice(ctx, db, threadID); err == nil && notice != "" {
-			e = notice
+			if e != "" {
+				e = e + "\n\n" + notice
+			} else {
+				e = notice
+			}
 		}
 	}
 	if s.Personal != nil {
@@ -136,7 +142,7 @@ func (s *Server) turnBorrowed(ctx context.Context, db *sql.DB, threadID string, 
 			goAct = st.Store
 		}
 	}
-	goEph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source())
+	goEph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source(), e.Ephemeral)
 	bi.Activity, bi.Ephemeral = goAct, goEph
 	if !hasHistory {
 		return

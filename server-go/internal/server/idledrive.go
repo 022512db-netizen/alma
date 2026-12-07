@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -50,8 +51,9 @@ var idleSeq atomic.Uint64
 
 // idleNodeFields are the send's fields whose turns stay in Node.
 // fromQuickChat and hummingbirdContext left them in G27 slice 4
-// (idleQuickChat).
-var idleNodeFields = []string{"noTools", "ephemeralModel", "ephemeralContext"}
+// (idleQuickChat); a string ephemeralContext in slice 5 (alma thread
+// send's note, folded in by goEphemeral).
+var idleNodeFields = []string{"noTools", "ephemeralModel"}
 
 // idleQuickChat is prepareTurn's QuickChat injection for the send's frame
 // (Node 524cf5276, generateChatResponse): with the
@@ -121,11 +123,36 @@ func idleFrameWhy(frame []byte) string {
 			return k
 		}
 	}
+	if v := d.Val("ephemeralContext"); jsonx.Truthy(v) {
+		if _, ok := v.(string); !ok {
+			return "ephemeralContext"
+		}
+	}
 	// G27: a source the idle driver prepares (threads.IdleSource).
 	if src := d.Val("source"); jsonx.Truthy(src) && threads.IdleSource(jsonx.Marshal(src)) == "" {
 		return "source"
 	}
 	return ""
+}
+
+// leadThread is LeadService.isLeadThread from its store
+// (<userData>/leads/leads.json, leads["alma:"+id].active === true). A
+// missing or unreadable store is no lead, as Node's load.
+func leadThread(threadID string) bool {
+	b, err := os.ReadFile(filepath.Join(userConfigDir("leads"), "leads.json"))
+	if err != nil {
+		return false
+	}
+	var st struct {
+		Leads map[string]struct {
+			Active any `json:"active"`
+		} `json:"leads"`
+	}
+	if json.Unmarshal(b, &st) != nil {
+		return false
+	}
+	l, ok := st.Leads["alma:"+threadID]
+	return ok && l.Active == true
 }
 
 // idleBuild is threads.IdleBuildFunc.
@@ -147,6 +174,11 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	}
 	if why := idleFrameWhy(in.Frame); why != "" {
 		return "", nil, nil, "the send has " + why
+	}
+	if leadThread(in.ThreadID) {
+		// prepareTurn's lead step (leadService.contextFor): the lead's
+		// tools and standing instructions are Node's.
+		return "", nil, nil, "lead thread"
 	}
 	quick, snippet, why := s.idleQuickChat(ctx, in.Frame)
 	if why != "" {

@@ -23,6 +23,13 @@ func (s *Service) SkillsBoundary(ctx context.Context, threadID string) (name str
 	return s.restrictedList(ctx, threadID, "skills")
 }
 
+// ModelsBoundary (G27 slice 5) is checkModelAgainstBoundary's reading of
+// getProjectBoundary(threadId): the workspace label and the non-empty
+// restricted.models list (nil when the project has none).
+func (s *Service) ModelsBoundary(ctx context.Context, threadID string) (name string, models []string, err error) {
+	return s.restrictedList(ctx, threadID, "models")
+}
+
 // restrictedList is getProjectBoundary(threadId)'s label and its
 // restricted[key] list when that list is non-empty.
 func (s *Service) restrictedList(ctx context.Context, threadID, key string) (name string, agents []string, err error) {

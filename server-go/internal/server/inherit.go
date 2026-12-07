@@ -72,28 +72,11 @@ func (s *Server) inheritSettings(ctx context.Context, db *sql.DB, threadID strin
 	fb, ok := s.interactive.get(threadID)
 	if !ok {
 		// interactiveTurnSettingsFor after a restart: the saved selection.
-		var raw sql.NullString
-		if err := db.QueryRowContext(ctx, `SELECT "tools" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&raw); err != nil && err != sql.ErrNoRows {
-			return false, "thread tools: " + err.Error()
+		saved, found, why := savedTurnSettings(ctx, db, threadID)
+		if why != "" || !found {
+			return false, why
 		}
-		if !raw.Valid || raw.String == "" {
-			return false, ""
-		}
-		v, err := jsonx.Parse([]byte(raw.String))
-		if err != nil {
-			return false, "thread tools: bad JSON"
-		}
-		switch t := v.(type) {
-		case string:
-			if t != turnprep.AutoTools {
-				return false, ""
-			}
-			fb.toolKeys = []any{turnprep.AutoTools}
-		case []any:
-			fb.toolKeys = t
-		default:
-			return false, ""
-		}
+		fb = saved
 	}
 	// inheritTurnSettings: only what the turn left undefined.
 	if e.ToolKeys == nil {
@@ -106,4 +89,42 @@ func (s *Server) inheritSettings(ctx context.Context, db *sql.DB, threadID strin
 		e.Effort = fb.effort
 	}
 	return true, ""
+}
+
+// savedTurnSettings is interactiveTurnSettingsFor's after-restart half: the
+// thread's saved tool selection (AUTO or an array) as toolKeys; found =
+// false: null. why != "": the row cannot be read as Node reads it.
+func savedTurnSettings(ctx context.Context, db *sql.DB, threadID string) (t turnSettings, found bool, why string) {
+	var raw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "tools" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&raw); err != nil && err != sql.ErrNoRows {
+		return t, false, "thread tools: " + err.Error()
+	}
+	if !raw.Valid || raw.String == "" {
+		return t, false, ""
+	}
+	v, err := jsonx.Parse([]byte(raw.String))
+	if err != nil {
+		return t, false, "thread tools: bad JSON"
+	}
+	switch k := v.(type) {
+	case string:
+		if k != turnprep.AutoTools {
+			return t, false, ""
+		}
+		t.toolKeys = []any{turnprep.AutoTools}
+	case []any:
+		t.toolKeys = k
+	default:
+		return t, false, ""
+	}
+	return t, true, ""
+}
+
+// interactiveTurnSettingsFor is Node's: the remembered settings, else the
+// saved selection.
+func (s *Server) interactiveTurnSettingsFor(ctx context.Context, db *sql.DB, threadID string) (turnSettings, bool, string) {
+	if t, ok := s.interactive.get(threadID); ok {
+		return t, true, ""
+	}
+	return savedTurnSettings(ctx, db, threadID)
 }

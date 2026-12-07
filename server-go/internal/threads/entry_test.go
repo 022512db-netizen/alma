@@ -271,7 +271,12 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","retryOfMessageId":"a1","source":"cron"}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"heartbeat"}}`, "source"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":["cron"]}}`, "source"},
-		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"automated":true}}}`, "message metadata: automated"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron","userMessageMetadata":{"automated":1}}}`, "message metadata: automated not true"},
+		// G27 slice 5: alma thread send's turn, its note and marks.
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","userMessageMetadata":{"automated":true,"fromThreadId":"f"},"ephemeralContext":"<system-notice>x</system-notice>"}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","userMessageMetadata":{"automated":true,"fromThreadId":7}}}`, "message metadata: fromThreadId not a string"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","ephemeralContext":{"a":1}}}`, "ephemeral turn"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","ephemeralModel":"p:x"}}`, "ephemeral turn"},
 		// G27 slice 4: a QuickChat send (the idle driver renders its context).
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"hummingbirdContext":{"frontApp":{"appName":"A"}}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"noTools":true}}`, "ephemeral turn"},
@@ -287,5 +292,8 @@ func TestG26SendBranch(t *testing.T) {
 	}
 	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"cron"}}`), in); got != "source" {
 		t.Errorf("forwarded cron send: %q", got)
+	}
+	if got := entryFallback([]byte(`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"ephemeralContext":"x"}}`), in); got != "ephemeral turn" {
+		t.Errorf("forwarded ephemeral send: %q", got)
 	}
 }

@@ -21488,3 +21488,52 @@ entry (QuickChat entered for the idle driver only).
 Left in Node: Quick Chat with no pre-warm on macOS (the probe), noTools and
 the ephemeral sends, the channel sources (the legacy-context strip, the
 channel section, channelReasoningEffort), heartbeat, background-resume.
+
+## G27 slice 5: `alma thread send` to an idle thread without Node (Node 524cf5276)
+
+POST /api/threads/:threadId/send (threadSendCore) woke Node. While Node is
+idle Go answers it now (server/threadsend.go, kill switch
+ALMA_NODE_GEN_LAZY_THREADSEND=1):
+
+- parseThreadSend's errors (text required, the 100000 UTF-16 unit cap, a
+  send to the calling thread), 404 for a missing thread;
+- a thread that is busy (Go's registry, or a thread-send turn Go started):
+  the steer goes into its Node-less turn (threads.SteerSend → localSteer,
+  the row {automated, fromThreadId, steering}) and answers 200 steered; no
+  Node-less turn to take it (a claim between turns) is Node's 409;
+- the model: resolveAutomatedTurnModel/pickAutomatedTurnModel
+  (server/automodel.go: the thread's model, chat.defaultModel, the recent
+  threads' models, the first enabled one, each "usable" = enabled and inside
+  the project's model boundary, workspaces.ModelsBoundary; image-only models
+  skipped; the unverified fallback), 400 when none;
+- the settings: the thread's last interactive ones, else its saved
+  selection, else the coordinating thread's, else `alma run`'s file tools
+  (interactiveTurnSettingsFor, server/inherit.go);
+- turnOutcomes.forget, then a generate_response (source thread-send,
+  userMessageMetadata {automated, fromThreadId}, the tools, and
+  threadSendContext's notice as ephemeralContext) through StartTurn: the
+  idle driver runs it Node-less, 202 {ok, threadId, started, model};
+- threadSendsInFlight: run-status's activity.sending and the "sending"
+  reason after "generating", until the turn ends.
+
+What that needed in the idle driver: thread-send is an idle source; the
+entry gate takes userMessageMetadata automated (true only) and fromThreadId
+(a string), and a string ephemeralContext from the idle driver alone
+(EnteredSend.Ephemeral, joined before the borrowed-thread notice as
+generateChatResponse joins them, goEphemeral). A thread that leads a
+swarm (leads.json, active) goes to Node (its lead context is Node's).
+
+Still Node's: a plugin that may register a provider (Node's enabled list
+has its models), a thread or title row Go does not read as drizzle does,
+a steer serveSteerInGo does not serve (the personal main conversation, a
+turn no longer live).
+
+Contract: TestCtG27IdleThreadSend (lazy fresh: the coordinator's
+interactive turn; a send answers 202 and runs Node-less with the
+coordinator's tools and the notice, which no row stores; run-status shows
+generating + sending; a second send during the held finish is steered and
+answered by the follow-up turn; Node never starts). Unit: parseThreadSend,
+threadSendContext, pickAutoModel and its reads, leadThread, run-status's
+sending, entry (thread-send metadata and ephemeral context).
+
+Alongside slice 5: `loadIdleTasks` leaves a `resumed` task to Node too, because Node's startup cleanup settles it as well (de2cfbc6d). That makes idle run-status count no background tasks. Still Node's job, and a later slice: the startup cleanup itself (tasks.json zombies, `syncTaskResultToCrew`, de2cfbc6d's `settleCutOffCrewRuns`). Until Node first starts, a tasks.json still holding a running, created or resumed record makes idle run-status and agents reads wake Node.

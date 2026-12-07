@@ -76,8 +76,8 @@ func loadIdleTasks() ([]idleTask, bool) {
 		if !ok {
 			return nil, false // a number or object key: not a record Go keys
 		}
-		if st, _ := t.Val("status").(string); st == "running" || st == "created" {
-			return nil, false // the startup cleanup runs in Node
+		if st, _ := t.Val("status").(string); st == "running" || st == "created" || st == "resumed" {
+			return nil, false // the startup cleanup (resumed too, de2cfbc6d) runs in Node
 		}
 		rest := t.Clone()
 		rest.Delete("messages")

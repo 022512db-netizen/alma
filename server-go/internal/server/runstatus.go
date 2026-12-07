@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -29,18 +30,25 @@ import (
 // runStatusIdle is the route while Node is idle.
 func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	db := s.DB()
-	if !s.idleFor("RUNSTATUS") || db == nil || s.Threads == nil || s.Threads.Gen() == nil || turns.BashNotifyPending() {
+	if !s.idleFor("RUNSTATUS") || db == nil || s.Threads == nil || s.Threads.Gen() == nil {
 		return httpx.ErrDefer
 	}
 	threadID := router.Param(r, "threadId")
+	toNode := func(why string) error {
+		log.Printf("[run-status] thread %s: answered by Node (%s)", threadID, why)
+		return httpx.ErrDefer
+	}
+	if turns.BashNotifyPending() {
+		return toNode("bash notify pending")
+	}
 	flag := func(k string) bool { v := r.URL.Query().Get(k); return v == "1" || v == "true" }
 	ignoreShells := flag("ignoreShells")
 	if q := r.URL.Query(); len(q["reply"]) > 1 || len(q["ignoreShells"]) > 1 {
-		return httpx.ErrDefer // Express reads a repeated key as an array
+		return toNode("repeated query key") // Express reads a repeated key as an array
 	}
 	thread, ok := readRunStatusThread(r.Context(), db, threadID)
 	if !ok {
-		return httpx.ErrDefer
+		return toNode("thread row")
 	}
 	if thread == nil {
 		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
@@ -48,11 +56,12 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	tasks, ok := idleBackgroundTasks(threadID)
 	if !ok {
-		return httpx.ErrDefer
+		return toNode("tasks")
 	}
 	gen := s.Threads.Gen()
 	act := runActivity{
 		generating:       gen.Busy(threadID),
+		sending:          s.threadSends.get(threadID),
 		queuedSteers:     len(gen.Steers(threadID)),
 		backgroundShells: turns.RunningBackgroundShells(threadID),
 		backgroundTasks:  tasks,
@@ -61,24 +70,24 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 	var outcome *threads.TurnOutcome
 	if o, ok := s.Threads.TurnOutcome(threadID); ok {
 		if o.Unsure {
-			return httpx.ErrDefer
+			return toNode("outcome unsure")
 		}
 		outcome = &o
 	}
 	reply, unanswered, ok := lastReplyOnPath(r.Context(), db, thread.activePath)
 	if !ok {
-		return httpx.ErrDefer
+		return toNode("reply rows")
 	}
 	httpx.JSON(w, r, http.StatusOK, threadRunStatus(threadID, thread.title, act, outcome, reply, unanswered, flag("reply"), ignoreShells))
 	return nil
 }
 
-// runActivity is ThreadActivity; sending and pendingResumes are Node's and
-// 0 while it is idle.
+// runActivity is ThreadActivity; pendingResumes is Node's and 0 while it
+// is idle; sending counts the thread-send turns Go started (threadsend.go).
 type runActivity struct {
-	generating                                      bool
-	queuedSteers, backgroundShells, backgroundTasks int
-	goalRunning                                     bool
+	generating                                               bool
+	sending, queuedSteers, backgroundShells, backgroundTasks int
+	goalRunning                                              bool
 }
 
 // runStatusThread is what threadRunStatusOf reads of the thread row.
@@ -134,8 +143,8 @@ func readRunStatusThread(ctx context.Context, db *sql.DB, id string) (*runStatus
 
 // idleBackgroundTasks counts listTaskRecords() of a Node started now
 // (tasks.json after its startup cleanup) that are the thread's background
-// subagents still running: loadIdleTasks defers on a created or running
-// one, so only 'resumed' remains.
+// subagents still running: loadIdleTasks defers on a created, running or
+// resumed one (the cleanup settles all three), so a Go answer counts none.
 func idleBackgroundTasks(threadID string) (int, bool) {
 	if !lazyIdleOn("AGENTS") {
 		return 0, false
@@ -255,6 +264,9 @@ func threadRunStatus(id, title string, a runActivity, outcome *threads.TurnOutco
 	if a.generating {
 		reasons = append(reasons, "generating")
 	}
+	if a.sending > 0 {
+		reasons = append(reasons, "sending")
+	}
 	if a.queuedSteers > 0 {
 		reasons = append(reasons, "queued")
 	}
@@ -295,7 +307,7 @@ func threadRunStatus(id, title string, a runActivity, outcome *threads.TurnOutco
 	}
 	act := jsonx.NewObject()
 	act.Set("generating", a.generating)
-	act.Set("sending", 0)
+	act.Set("sending", a.sending)
 	act.Set("queuedSteers", a.queuedSteers)
 	act.Set("pendingResumes", 0)
 	act.Set("backgroundShells", a.backgroundShells)

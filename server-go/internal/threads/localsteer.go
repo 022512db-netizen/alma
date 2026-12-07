@@ -130,3 +130,24 @@ func (s *Service) localFollowUp(threadID string) {
 		log.Printf("[Steering] thread %s: follow-up turn not sent from Go", threadID)
 	}
 }
+
+// SteerSend (G27 slice 5) is steerActiveGeneration for a steer Go builds
+// itself (`alma thread send` to a busy thread) while Go's hub serves
+// /ws/threads alone: served = the steer joined the Node-less turn's queue;
+// live = false: the thread holds no Node-less turn to take it (a claim, a
+// turn between its end and its follow-up), Node's 409. served = false and
+// live = true: Go does not serve it (the caller goes to Node).
+func (s *Service) SteerSend(frame []byte) (served, live bool) {
+	if s.ctl == nil || !s.local() {
+		return false, true
+	}
+	kind, f := controlOf(frame, "")
+	if kind != "steer" {
+		return false, true
+	}
+	turnID := s.goTurnOf(f.Data.ThreadID)
+	if turnID == "" || !s.nodeLessTurn(turnID) {
+		return false, false
+	}
+	return s.localSteer(frame), true
+}

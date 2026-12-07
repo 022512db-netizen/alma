@@ -79,6 +79,10 @@ type EnteredSend struct {
 	// nothing rendered).
 	QuickChat    bool
 	QuickSnippet string
+	// G27 slice 5: Ephemeral is opts.ephemeralContext as the send carried it
+	// (alma thread send's note naming the coordinating thread), which
+	// prepareTurn's fold-ins append to and the personal context prepends to.
+	Ephemeral string
 }
 
 // SplitModel is parseModelString for a database provider's model string
