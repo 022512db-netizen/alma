@@ -754,7 +754,15 @@ struct ScreenFullView: View {
 
             Spacer(minLength: 0)
 
-            statusPill
+            // Whole or not at all: upright, the bar's buttons leave it a few
+            // letters, and a glass bead holding only the dot read as a
+            // button squashed to a point (Discord: SayaGoodBye, on Android).
+            // The session sheet keeps the link; zoomed in, the bead keeps
+            // its 1×.
+            ViewThatFits(in: .horizontal) {
+                statusPill(words: true)
+                if zoom.scale > 1 { statusPill(words: false) } else { Color.clear.frame(width: 0, height: 0) }
+            }
 
             Spacer(minLength: 0)
 
@@ -870,14 +878,12 @@ struct ScreenFullView: View {
         .accessibilityLabel("Close")
     }
 
-    private var statusPill: some View {
+    private func statusPill(words: Bool) -> some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
                 .frame(width: 6, height: 6)
-            // Whole or not at all: upright, the bar's buttons leave it
-            // a few letters, and "15…" says nothing the dot doesn't.
-            ViewThatFits(in: .horizontal) {
+            if words {
                 Text(statusText)
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
@@ -892,8 +898,7 @@ struct ScreenFullView: View {
                         withAnimation(Motion.snappy) { linkDetail.toggle() }
                     }
                     .accessibilityAddTraits(live.link != nil ? .isButton : [])
-                Color.clear.frame(width: 0, height: 0)
-                    .accessibilityLabel(statusText)
+                    .fixedSize()
             }
             if zoom.scale > 1 {
                 Button {

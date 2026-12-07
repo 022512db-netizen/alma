@@ -245,27 +245,30 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // long status (an error, the link detail) took the whole row
             // upright and squeezed the buttons on its right out of sight.
             Box(Modifier.weight(1f), contentAlignment = if (lidBar) Alignment.CenterStart else Alignment.Center) {
-                Row(
-                    Modifier.testTag("screen.status").widthIn(max = 520.dp).height(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Theme.accent else Theme.Text.tertiary))
-                    // Whole or not at all, as on iOS: upright, the bar's
-                    // buttons may leave it a few letters, and "Co…" says
-                    // nothing the dot doesn't.
-                    WholeOrNothing(Modifier.weight(1f, fill = false)) {
-                        ScreenStatusText(live, linkDetail, { linkDetail = !linkDetail }, primaryOnNotice = false)
-                    }
-                    if (zoom.scale > 1) {
-                        Box(
-                            Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                                Haptics.selection()
-                                zoom = PageZoom()
-                            },
-                        ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
+                // Whole or not at all, as on iOS: upright, the bar's buttons
+                // leave it a few letters, and a glass bead holding only the
+                // dot read as a button squashed to a point (Discord:
+                // SayaGoodBye, Android 7.07). The session sheet keeps the
+                // link; zoomed in, the bead keeps its 1×.
+                val pill: @Composable (Boolean) -> Unit = { words ->
+                    Row(
+                        Modifier.testTag("screen.status").widthIn(max = 520.dp).height(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Theme.accent else Theme.Text.tertiary))
+                        if (words) ScreenStatusText(live, linkDetail, { linkDetail = !linkDetail }, primaryOnNotice = false)
+                        if (zoom.scale > 1) {
+                            Box(
+                                Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                                    Haptics.selection()
+                                    zoom = PageZoom()
+                                },
+                            ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
+                        }
                     }
                 }
+                FirstThatFits({ pill(true) }, { if (zoom.scale > 1) pill(false) })
             }
 
             if (live.windowsSupported) {
@@ -624,21 +627,21 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     if (live.windowWallOn) ScreenTargetSheet(live, wall = true) { live.closeWindowWall() }
 }
 
-/** [content] at its own width if that fits, else nothing (`ViewThatFits`
- *  between it and an empty view). */
+/** The first of [primary] and [fallback] that fits the width whole, as
+ *  SwiftUI's ViewThatFits: measured loose, so a Text never ellipsizes. */
 @Composable
-private fun WholeOrNothing(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
+private fun FirstThatFits(primary: @Composable () -> Unit, fallback: @Composable () -> Unit) {
+    androidx.compose.ui.layout.SubcomposeLayout { constraints ->
         val loose = constraints.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity)
-        val placeables = measurables.map { it.measure(loose) }
-        val w = placeables.maxOfOrNull { it.width } ?: 0
-        val h = placeables.maxOfOrNull { it.height } ?: 0
-        if (w > constraints.maxWidth) {
-            layout(0, h.coerceIn(constraints.minHeight, constraints.maxHeight)) {}
-        } else {
-            layout(w.coerceAtLeast(constraints.minWidth), h.coerceIn(constraints.minHeight, constraints.maxHeight)) {
-                placeables.forEach { it.place(0, 0) }
-            }
+        var ps = subcompose("primary", primary).map { it.measure(loose) }
+        if ((ps.maxOfOrNull { it.width } ?: 0) > constraints.maxWidth) {
+            ps = subcompose("fallback", fallback).map { it.measure(loose) }
+                .filter { it.width <= constraints.maxWidth }
+        }
+        val w = ps.maxOfOrNull { it.width } ?: 0
+        val h = ps.maxOfOrNull { it.height } ?: 0
+        layout(w.coerceAtLeast(constraints.minWidth), h.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            ps.forEach { it.place(0, 0) }
         }
     }
 }
