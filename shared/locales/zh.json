@@ -6257,6 +6257,7 @@
         },
         "menu": {
             "archive": "归档",
+            "delete": "删除…",
             "renameWorkspace": "重命名工作区…",
             "muteWorkspace": "静音通知",
             "unmuteWorkspace": "取消静音",
@@ -6519,6 +6520,13 @@
             "hint": "在图上圈出你说的地方，再写上每处是怎么回事",
             "add": "加入消息",
             "loadFailed": "图片加载失败。"
+        },
+        "delete": {
+            "title": "删除「{{name}}」？",
+            "description": "智能体会退出，这个对话会从 Alma 里移除，归档和历史会话里也不再保留。",
+            "sessionRecord": "同时删除 {{agent}} 的会话记录",
+            "action": "删除",
+            "failed": "删除失败：{{error}}"
         },
         "restart": {
             "restart": "重启 {{name}}",

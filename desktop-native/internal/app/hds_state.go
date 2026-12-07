@@ -23,7 +23,7 @@ func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
 
 // hdsPending is the rename or close the sidebar asks about.
 type hdsPending struct {
-	kind string // renameTab, renameWorkspace, closeTab, closeWorkspace, mergePR
+	kind string // renameTab, renameWorkspace, closeTab, closeWorkspace, mergePR, deleteChat
 	tab  herdr.Tab
 	ws   herdr.Workspace
 	pr   hdsPR // mergePR: the PR, and the pane whose folder is on it
@@ -47,6 +47,8 @@ type hdsCtxMenu struct {
 	prPane *herdr.Pane
 	// archive is the tab's pane when its chat can be archived (hds_archive.go).
 	archive string
+	// del is the row's pane, which Delete… deletes (hds_delete.go).
+	del *herdr.Pane
 	// split is the tab's pane when it can open beside the chat on screen
 	// (hdc_split.go).
 	split string
@@ -170,6 +172,8 @@ type hdsState struct {
 	pending, pendingShown  *hdsPending
 	renamePres, closePres  presence
 	closeSkip              bool // the close-tab confirm's "Don't ask again" (hds_closeskip.go)
+	deletePres             presence
+	deleteRecord           bool // the delete confirm's "Also delete … session" (hds_delete.go)
 	mergePres              presence
 	renameText, renameErr  string
 	renameBusy             bool

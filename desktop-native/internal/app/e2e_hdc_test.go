@@ -8,11 +8,13 @@ package app
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,6 +238,9 @@ var hdcE2EKeys bool
 // socket says the host has archived chats (hds_archive.go).
 var hdcFakeArchive string
 
+// hdcFakeDeleted holds the body of the last POST /api/herdr/delete.
+var hdcFakeDeleted atomic.Value
+
 // hdcFakeMutes is the fake herdr's answer to GET /api/herdr/mutes.
 var hdcFakeMutes = `{"workspaces":[],"tabs":[]}`
 
@@ -268,6 +273,10 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 				w.Write([]byte(hdcFakePRs))
 			case strings.HasSuffix(r.URL.Path, "/pr/merge"):
 				w.Write([]byte(`{"ok":true}`))
+			case strings.HasSuffix(r.URL.Path, "/delete") && r.Method == http.MethodPost:
+				body, _ := io.ReadAll(r.Body)
+				hdcFakeDeleted.Store(string(body))
+				w.Write([]byte(`{"ok":true,"removed":[]}`))
 			case strings.HasSuffix(r.URL.Path, "/archive") && hdcFakeArchive != "":
 				w.Write([]byte(hdcFakeArchive))
 			default:

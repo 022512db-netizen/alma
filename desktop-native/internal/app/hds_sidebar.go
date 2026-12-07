@@ -1782,6 +1782,10 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			}
 			if sel.State.CanArchive {
 				m.archive = hdsArchivablePane(sel.State.Snapshot, t.ID)
+				if cv.Pane.ID != "" {
+					pn := cv.Pane
+					m.del = &pn
+				}
 			}
 			if anchor := a.hdcSplitAnchor(); anchor != "" && cv.Pane.ID != "" && anchor != hdcSplitID(sel.Host.ID, cv.Pane.ID) {
 				m.split = cv.Pane.ID
@@ -1972,6 +1976,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				if sbMenuItem(c, p, "archive", artGIArchive, p.Foreground, i18n.T("herdr.menu.archive", "Archive"), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
 					a.hdsArchivePane(sel, m.archive)
+				}
+			}
+			if m.del != nil && m.tab != nil && sel.Host != nil {
+				if sbMenuItem(c, p, "delete", luTrash2, p.Destructive, i18n.T("herdr.menu.delete", "Delete…"), p.Destructive, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsAsk(&hdsPending{kind: "deleteChat", tab: *m.tab, pane: *m.del})
 				}
 			}
 			if sbMenuItem(c, p, "close", hdsIX, p.Destructive, closeL, p.Destructive, nil).Margin(0).Clicked() && open {

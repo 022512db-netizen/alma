@@ -6271,6 +6271,7 @@
         },
         "menu": {
             "archive": "Archive",
+            "delete": "Delete…",
             "renameWorkspace": "Rename workspace…",
             "muteWorkspace": "Mute notifications",
             "unmuteWorkspace": "Unmute notifications",
@@ -6534,6 +6535,13 @@
             "hint": "Draw on the image where you mean, then say what each spot is about",
             "add": "Add to message",
             "loadFailed": "Couldn't load the image."
+        },
+        "delete": {
+            "title": "Delete {{name}}?",
+            "description": "The agent quits and the chat leaves Alma, its archive and past sessions included.",
+            "sessionRecord": "Also delete {{agent}}'s session",
+            "action": "Delete",
+            "failed": "Couldn't delete it: {{error}}"
         },
         "restart": {
             "restart": "Restart {{name}}",

@@ -6207,6 +6207,7 @@
         },
         "menu": {
             "archive": "アーカイブ",
+            "delete": "削除…",
             "renameWorkspace": "ワークスペース名を変更…",
             "muteWorkspace": "通知をミュート",
             "unmuteWorkspace": "ミュートを解除",
@@ -6469,6 +6470,13 @@
             "hint": "画像の該当箇所を囲み、それぞれについて書き添えてください",
             "add": "メッセージに追加",
             "loadFailed": "画像を読み込めませんでした。"
+        },
+        "delete": {
+            "title": "「{{name}}」を削除しますか？",
+            "description": "エージェントが終了し、このチャットはアーカイブや過去のセッションを含めて Alma から消えます。",
+            "sessionRecord": "{{agent}} のセッション記録も削除",
+            "action": "削除",
+            "failed": "削除できませんでした：{{error}}"
         },
         "restart": {
             "restart": "{{name}} を再起動",

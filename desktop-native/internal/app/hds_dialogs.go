@@ -19,7 +19,7 @@ import (
 func (a *App) hdsAsk(pd *hdsPending) {
 	s := &a.hds
 	s.pending = pd
-	s.renameErr, s.renameBusy, s.renameSelected, s.closeSkip = "", false, false, false
+	s.renameErr, s.renameBusy, s.renameSelected, s.closeSkip, s.deleteRecord = "", false, false, false, false
 	switch pd.kind {
 	case "renameTab":
 		// origin prefills the raw label: an unnamed tab opens empty.
@@ -68,6 +68,9 @@ func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	if pd != nil && strings.HasPrefix(pd.kind, "close") {
 		a.hdsCloseDialog(c, p, sel, *pd, closing)
+	}
+	if pd != nil && pd.kind == "deleteChat" {
+		a.hdsDeleteDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "deleteChat")
 	}
 	if pd != nil && pd.kind == "mergePR" {
 		a.hdsMergeDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "mergePR")

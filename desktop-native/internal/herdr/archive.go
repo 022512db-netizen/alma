@@ -144,3 +144,35 @@ func (s *Store) ForgetArchived(ctx context.Context, id string) error {
 	}
 	return archiveErr(r)
 }
+
+// HasSessionRecord reports whether deleting a chat may also delete the
+// agent's own record of its session (the server's herdr/delete-chat.ts):
+// Claude Code, Antigravity and pi, never Codex.
+func HasSessionRecord(p Pane) bool {
+	a := p.SessionAgent
+	if a == "" || p.Agent == "omp" {
+		a = p.Agent
+	}
+	switch a {
+	case "claude", "agy", "pi", "omp":
+		return p.SessionID != ""
+	}
+	return false
+}
+
+// DeletePane deletes a chat: its pane closes and Alma forgets it; with
+// record, the agent's own record of the session goes too.
+func (s *Store) DeletePane(ctx context.Context, paneID string, record bool) error {
+	r, err := s.Backend.Post(ctx, "/api/herdr/delete", map[string]any{"pane": paneID, "session_record": record})
+	if err != nil {
+		return err
+	}
+	if r.Status == 404 && r.JSON == nil {
+		return &AgentError{"Update Alma on that computer to delete chats."}
+	}
+	if err := archiveErr(r); err != nil {
+		return err
+	}
+	s.Kick()
+	return nil
+}

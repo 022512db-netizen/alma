@@ -41,6 +41,7 @@ import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { HerdrPins } from './pins';
+import { deleteSessionRecord, hasSessionRecord } from './delete-chat';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
@@ -1963,6 +1964,46 @@ export class HerdrService {
     }
 
     /**
+     * Deletes a chat (Delete… in its menu; Discord: flydreamu2, #898): its
+     * pane closes (the tab with it when it was the tab's only one), and Alma
+     * forgets it: off the sleeping list and the archive, and out of the past
+     * sessions for good. With `sessionRecord`, the agent's own record of the
+     * session goes too (delete-chat.ts), once the agent has quit.
+     */
+    async deletePane(paneId: string, sessionRecord: boolean): Promise<{ removed: string[] }> {
+        const p = this.paneSession(paneId) as (PaneSession & { tab_id: string }) | null;
+        if (!p) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
+        if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer are deleted there');
+        const agent = p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);
+        const session = p.agent_session?.value || this.sleep.get(paneId)?.agent_session.value || '';
+        const snap = this.hub.currentSnapshot() as { panes?: (PaneSession & { tab_id: string })[] } | null;
+        const others = (snap?.panes ?? []).filter(q => q.tab_id === p.tab_id && q.pane_id !== paneId);
+        this.closing.add(paneId);
+        try {
+            await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id });
+        } finally {
+            setTimeout(() => this.closing.delete(paneId), 30_000).unref();
+        }
+        this.sleep.remove(paneId);
+        this.lastUsed.delete(paneId);
+        if (!others.length && this.pins.list().includes(p.tab_id)) this.pins.set(p.tab_id, false);
+        if (agent && session) {
+            for (const c of this.archive.list()) if (c.agent === agent && c.session === session) this.archive.remove(c.id);
+            this.archive.hide(agent, session);
+        }
+        this.hub.kick();
+        this.archiveChanged();
+        let removed: string[] = [];
+        if (sessionRecord && session && hasSessionRecord(agent)) {
+            // The agent writes its session as it quits: wait for it to be gone.
+            await new Promise(r => setTimeout(r, 1_500));
+            removed = deleteSessionRecord(agent, session, { claude: await this.claudeConfigDirs(), agy: agyDataDirs(), home: os.homedir() });
+            console.log(`[herdr] deleted ${agent} session ${session}: ${removed.length} path(s)`);
+        }
+        return { removed };
+    }
+
+    /**
      * Whether this server sweeps (sleep, restore) the herdr it shares with
      * any other (claimSweep): a sandbox on another data folder never puts
      * the person's chats to sleep or reopens them while their Alma runs.
@@ -3213,6 +3254,18 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         try {
             res.json({ chat: await svc.archivePane(pane) });
+        } catch (err) {
+            herdrError(res, err);
+        }
+    });
+
+    // Deletes a chat: {pane, session_record?} (deletePane).
+    app.post('/api/herdr/delete', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane === 'string' ? req.body.pane.trim() : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });
+        if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        try {
+            res.json({ ok: true, ...(await svc.deletePane(pane, req.body?.session_record === true)) });
         } catch (err) {
             herdrError(res, err);
         }
