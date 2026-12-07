@@ -228,6 +228,7 @@ type Server struct {
 	prepReqs   turnprep.Requests       // G7c: Go's builds of the request waiting for their turn_run
 	savedUsers savedUsers              // G7 4.3 step 3 part 3: the user rows Go saved, until their turn_prompt
 	entered    enteredSends            // G7 part 6c(b): the sends Go's entry took, until their turn_prompt
+	interactive interactiveSettings // G27 slice 2: the last interactive turn's settings (inherit.go)
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them

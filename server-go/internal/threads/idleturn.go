@@ -131,13 +131,21 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		st.amu.Unlock()
 		s.attach(st, id, "generate_response")
 	}
+	if s.idleRun(msg, cl, row, toNode) {
+		s.idleDrain(st, id)
+	}
+}
+
+// idleRun builds and starts the Node-less turn of a send Go entered (row)
+// under the claim cl; false = it went to Node (toNode).
+func (s *Service) idleRun(msg []byte, cl claimRef, row *enteredRow, toNode func(why string)) bool {
 	switch {
 	case row == nil:
 		toNode("entry")
-		return
+		return false
 	case !row.Broadcast:
 		toNode("user row not broadcast")
-		return
+		return false
 	}
 	if row.HoldMs > 0 {
 		time.Sleep(time.Duration(row.HoldMs) * time.Millisecond) // contract tests' hold, where Node's prepare sleeps it
@@ -159,8 +167,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		if row.TimeClues {
 			go s.idleTimeClues(cl.ThreadID, row.ID)
 		}
-		s.idleDrain(st, id)
-		return
+		return true
 	}
 	endPrep()
 	if why == "" && (turnID == "" || run == nil) {
@@ -171,7 +178,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 			drop()
 		}
 		toNode(why)
-		return
+		return false
 	}
 	// Node's prepare: activeGenerations.set (the generation Go reserved),
 	// then turn_run hands it to the Go turn, then claim_end.
@@ -182,7 +189,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		}
 		s.ctl.Gen.NodeDelete(cl.ThreadID)
 		toNode("registry")
-		return
+		return false
 	}
 	// Node holds no side of it: a Node woken mid-turn (a tool, another
 	// client) syncs its own generations without wiping this one.
@@ -195,7 +202,7 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 	if row.TimeClues {
 		go s.idleTimeClues(cl.ThreadID, row.ID)
 	}
-	s.idleDrain(st, id)
+	return true
 }
 
 // idleTimeClues is the user row's time-clue reading of a Node-less turn:

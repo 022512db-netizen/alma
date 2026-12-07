@@ -403,11 +403,21 @@ func (s *Service) evaluateGoal(ctx context.Context, db *sql.DB, threadID string)
 		return
 	}
 
-	// runGoalEvaluation: threadBusy(threadId, 'goal check') is Node's view.
-	busy, err := s.threadsRT(ctx, "goal-busy", "threadId", threadID, "site", "goal check")
-	if err != nil {
-		s.goalInNode(ctx, threadID, "busy check: "+err.Error())
-		return
+	// runGoalEvaluation: threadBusy(threadId, 'goal check') is Node's view;
+	// while Node is idle (G27 slice 2) the turns are Go's, and so is the
+	// view: the registry (running or claimed; active = running).
+	var busy *jsonx.Object
+	if s.rtIdle() && s.Busy != nil {
+		busy = jsonx.NewObject()
+		b := s.Busy(threadID)
+		busy.Set("busy", b)
+		busy.Set("active", b)
+	} else {
+		var err error
+		if busy, err = s.threadsRT(ctx, "goal-busy", "threadId", threadID, "site", "goal check"); err != nil {
+			s.goalInNode(ctx, threadID, "busy check: "+err.Error())
+			return
+		}
 	}
 	log.Printf("[Goal] post-turn check on %s: active=true busy=%v turns=%s (Go)", threadID, busy.Val("active") == true, jsonx.MarshalString(turns))
 	if busy.Val("busy") == true {

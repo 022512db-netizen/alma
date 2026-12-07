@@ -89,7 +89,7 @@ type entryInputs struct {
 // history section's source, the personal context, the native tools' and
 // the finish's), none of a channel's (its legacy context, its section, its
 // effort) nor background-resume's.
-var idleSources = map[string]bool{"cron": true}
+var idleSources = map[string]bool{"cron": true, "goal": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -362,6 +362,9 @@ func entryMetadataWhy(raw json.RawMessage) string {
 		case "cronRunId", "cronAttemptId":
 			// G27: a cron run's ids (CronService's generate), stored as
 			// sent; the stop of the run's turn names them.
+		case "almaGoalTurn", "goalCondition":
+			// G27 slice 2: a goal turn's marks (startGoalTurn /
+			// continueGoal), stored as sent.
 		case "cite", "slashSelectedSkills":
 			// Stored as sent, read by clients: the passage a Quote picked;
 			// the skills a slash command picked (inline badges).

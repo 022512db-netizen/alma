@@ -662,6 +662,9 @@ func (s *Service) ClaimIdle(threadID string) (claimID string, ok bool) {
 // ClaimIdle took (StartTurn's send), from clientID; false = not sent, and
 // the claim is released.
 func (s *Service) SendClaimed(threadID, claimID, clientID string, frame []byte) bool {
+	if s.idleClaimed(threadID, claimID, clientID, frame) {
+		return true
+	}
 	if s.ctl.Gen.Writing(threadID) {
 		if waited, done := s.ctl.Gen.WaitWrites(threadID, writeWait); done {
 			log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", claimID, threadID, waited.Round(time.Millisecond))
@@ -674,6 +677,61 @@ func (s *Service) SendClaimed(threadID, claimID, clientID string, frame []byte) 
 		s.ctl.Gen.Release(claimID, "not sent")
 		return false
 	}
+	return true
+}
+
+// idleClaimed (G27 slice 2) is SendClaimed while Node is idle: the idle
+// driver enters the send (a goal's turn) and runs it Node-less, as a
+// client's (idleTurn), with no client; a send the builder gives back goes
+// to Node as SendClaimed's does, with the plugin gate's answer and the row
+// Go wrote (forwardWith's envelope). false = not a send it takes (the
+// caller sends it to Node).
+func (s *Service) idleClaimed(threadID, claimID, clientID string, frame []byte) bool {
+	if s.IdleBuild == nil || s.ctl == nil || !s.local() || !genCreateInGo() || !EntryClaimEnabled() || !entryRowInGo() || s.UserSave == nil || os.Getenv("ALMA_NODE_GO_STARTED_TURN") == "1" {
+		return false
+	}
+	if idleSendThread(frame) != threadID {
+		return false
+	}
+	cl := claimRef{ID: claimID, Decision: genreg.DecisionTurn, ThreadID: threadID, Gid: s.reserveGen(threadID, claimID)}
+	if cl.Gid == 0 {
+		return false
+	}
+	go func() {
+		if s.ctl.Gen.Writing(threadID) {
+			if waited, done := s.ctl.Gen.WaitWrites(threadID, writeWait); done {
+				log.Printf("[genctl] send %s on thread %s: waited %v for a Go write", claimID, threadID, waited.Round(time.Millisecond))
+			}
+		}
+		plugins := s.pluginGate(frame, cl)
+		row := s.entryClaimAs(frame, cl, plugins, true)
+		if s.OnEntry != nil {
+			s.OnEntry(threadID, frame, row != nil)
+		}
+		s.idleRun(frame, cl, row, func(why string) {
+			log.Printf("[GoIdle] send %s on thread %s: Node prepares it (%s)", claimID, threadID, why)
+			fwd := row
+			if fwd != nil && fwd.ID == "" {
+				fwd = nil
+			}
+			if s.OnEntry != nil {
+				s.OnEntry(threadID, frame, fwd != nil)
+			}
+			env := envelope{Type: "__alma_go", Op: "message", ClientID: clientID, Payload: string(frame), ClaimID: claimID, Decision: cl.Decision, Gid: cl.Gid, Plugins: plugins, Entered: fwd}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(env)); err != nil {
+				s.ctl.Gen.Release(claimID, "not sent")
+				if fwd != nil {
+					log.Printf("[GoTurn] WARN send %s on thread %s: user row %s written, the frame did not reach Node", claimID, threadID, fwd.ID)
+				}
+				return
+			}
+			if fwd != nil && fwd.TimeClues {
+				go s.readTimeClues(fwd.ID)
+			}
+		})
+	}()
 	return true
 }
 

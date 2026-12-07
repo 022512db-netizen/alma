@@ -48,7 +48,7 @@ var idleSeq atomic.Uint64
 
 // idleNodeFields are the send's fields whose turns stay in Node.
 var idleNodeFields = []string{"noTools", "ephemeralModel",
-	"ephemeralContext", "fromQuickChat", "hummingbirdContext", "goalContinue", "goalStart", "goSettle"}
+	"ephemeralContext", "fromQuickChat", "hummingbirdContext", "goSettle"}
 
 // idleFrameWhy is why the send's frame is not one the idle driver takes.
 func idleFrameWhy(frame []byte) string {
@@ -140,6 +140,14 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 			return "", nil, nil, why
 		}
 		log.Printf("[GoIdle] thread %s: pickerless send read as %s", in.ThreadID, res)
+	}
+	// generateChatResponse's capture-or-inherit (G27 slice 2: inherit.go);
+	// a retry attempt goes on with the inherited settings, as Node's opts.
+	if inherited, why := s.inheritSettings(ctx, db, in.ThreadID, &e); why != "" {
+		return "", nil, nil, why
+	} else if inherited {
+		log.Printf("[GoIdle] thread %s: %s turn inherits the last interactive turn's settings", in.ThreadID, e.Source())
+		s.entered.retarget(in.ThreadID, e)
 	}
 
 	// generateChatResponse's getThreadWithMessages after the user row: a

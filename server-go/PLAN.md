@@ -21378,3 +21378,39 @@ Left in Node: the other sources (channels: the legacy-context strip, the
 channel section, channelReasoningEffort; heartbeat; background-resume),
 goal and steering-followup sends (Go-internal, through StartTurn and
 SendClaimed), and the rest of idleNodeFields.
+
+## G27 slice 2: a goal's turns of an idle thread without Node (Node 8ae72888e, 0.4.1789)
+
+A goal's opening turn (PUT /goal with a model) and each continuation are
+sends Go starts itself (threadshttp/goal.go: StartTurn → SendClaimed), and
+SendClaimed always handed them to Node's handler: setting a goal, and every
+"not met yet", woke Node. Now, while Go's hub serves /ws/threads alone:
+
+- SendClaimed enters the send as the idle driver enters a client's
+  (threads/genctl.go idleClaimed: the plugin gate, the user row, the idle
+  build, the registry handover; idleturn.go's idleRun, now shared); a send
+  the builder gives back goes to Node as before, with the plugin gate's
+  answer and the row Go wrote on the envelope. `goal` joins idleSources;
+  the user message metadata's almaGoalTurn and goalCondition are stored as
+  sent; goalContinue and goalStart leave idleNodeFields (Node reads them
+  only for its busy check, which Go's claim already made);
+- generateChatResponse's settings inheritance (turnSettingsInheritance.ts):
+  server/inherit.go keeps the last interactive turn's tools, MCP servers and
+  effort per thread for the turns the idle driver runs, and fills a
+  SETTINGS_INHERITING_SOURCES send's unset ones from it, or from the
+  thread's saved selection (interactiveTurnSettingsFor after a restart);
+  a retry attempt goes on with the filled send. fastMode is not kept: a
+  tiered model goes to Node. Go's map lives only while Node never came up
+  (the idle driver's whole life); a Node that starts has none of it, as
+  after a restart;
+- the end-of-turn evaluation's busy check (runGoalEvaluation's threadBusy,
+  threads-rt goal-busy) reads Go's registry while Node is idle (rtIdle).
+
+Kill switch ALMA_NODE_GO_STARTED_TURN=1: SendClaimed sends to Node, as
+before. Contract: TestCtG27IdleGoal (lazy fresh: an interactive turn with a
+tool selection, a goal opened, not met, continued, met; the goal turns'
+requests send the interactive turn's tools; Node never starts).
+
+Left in Node: steering-followup (a send with no user message, goSettle),
+the channel sources, heartbeat, background-resume, and the rest of
+idleNodeFields.

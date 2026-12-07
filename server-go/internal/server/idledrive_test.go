@@ -18,7 +18,8 @@ func TestIdleFrameWhy(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","regenerate":true,"replaceMessageId":"u"}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","source":"cron"}}`, ""}, // G27
 		{`{"type":"generate_response","data":{"threadId":"t","source":"telegram"}}`, "source"},
-		{`{"type":"generate_response","data":{"threadId":"t","source":"cron","goalStart":true}}`, "goalStart"},
+		{`{"type":"generate_response","data":{"threadId":"t","source":"goal","goalStart":true}}`, ""}, // G27 slice 2
+		{`{"type":"generate_response","data":{"threadId":"t","source":"cron","goSettle":true}}`, "goSettle"},
 		{`{"type":"generate_response","data":{"threadId":"t","noTools":true}}`, "noTools"},
 		{`{"type":"generate_response","data":{"threadId":"t","fromQuickChat":true}}`, "fromQuickChat"},
 		{`{"type":"generate_response"}`, "no data"},
