@@ -362,9 +362,14 @@ struct ThreadsView: View {
         let later = later
         // A chat put off is under Later, but a search still finds it.
         let unseen = app.unseenReplies
-        // So is a chat under New Replies, until it's read or runs again.
+        // So is a chat under New Replies, until it's read or runs again; but
+        // only in Recents. Grouped by project or GTD, a chat leaving its
+        // group while a reply waited read as the chat lost, and coming back
+        // once read as a glitch (Discord: Been): there it stays in its
+        // group too, and New Replies is a way to it.
+        let keepsReplies = layout != .recents
         let base = all.filter { t in
-            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (unseen[t.id] == nil || t.isGenerating)))
+            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || unseen[t.id] == nil || t.isGenerating)))
         }
         // Chats Alma started in the background sit one row away (see
         // `sessionsEntry`), unless the reader kept one; a search finds them.
@@ -923,11 +928,20 @@ struct ThreadsView: View {
     }
 
     private var threadList: some View {
-        Group {
-            if usesSplit {
-                List(selection: selection) { rows }
-            } else {
-                List { rows }
+        ScrollViewReader { proxy in
+            Group {
+                if usesSplit {
+                    List(selection: selection) { rows }
+                } else {
+                    List { rows }
+                }
+            }
+            // Back from a chat by its New Replies dots: the list opens at
+            // them, wherever it was left (Discord: Been, "不是回到对话列表的
+            // Replies 位置").
+            .onChange(of: app.revealRepliesTick) {
+                guard !newReplies.isEmpty else { return }
+                withAnimation(Motion.snappy) { proxy.scrollTo(Self.repliesAnchor, anchor: .top) }
             }
         }
         .threadsListStyle(grouped: showsGroups, sidebar: split)
@@ -1499,6 +1513,10 @@ struct ThreadsView: View {
 
     // MARK: New Replies
 
+    /// New Replies' header, which the dots beside a chat's back button
+    /// scroll the list to (AppModel.revealRepliesTick).
+    static let repliesAnchor = "alma.newReplies"
+
     /// Replies that ended while their chat was closed, newest on top.
     private var newReplies: [ChatThread] {
         guard !searching else { return [] }
@@ -1510,6 +1528,7 @@ struct ThreadsView: View {
         if inCards {
             Section {
                 GroupHeader(title: String(localized: "New Replies"), symbol: "bubble.left.and.text.bubble.right.fill", tint: Theme.accent, count: shown.count, collapsed: nil)
+                    .id(Self.repliesAnchor)
                     .pullProbe(!personalOnTop) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
@@ -1520,6 +1539,7 @@ struct ThreadsView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.Text.secondary)
                 .padding(.top, 4)
+                .id(Self.repliesAnchor)
                 .pullProbe(!personalOnTop) { pulled(to: $0) }
                 .listRowInsets(pageChatInsets)
                 .listRowSeparator(.hidden)

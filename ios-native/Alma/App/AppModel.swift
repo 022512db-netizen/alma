@@ -177,6 +177,9 @@ final class AppModel {
     var settingsOpen = false
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
+    /// Bumped when a chat's New Replies dots go back to the list, which
+    /// then scrolls to New Replies (ThreadsView.repliesAnchor).
+    var revealRepliesTick = 0
     /// What a shortcut (Siri, the Action Button) asked for; ThreadsView
     /// opens the page and hands the composer its part (AlmaIntents.swift).
     var pendingIntent: PendingIntent?

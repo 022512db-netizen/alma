@@ -312,12 +312,12 @@ fun ThreadsView(app: AppModel) {
     val orderNow = app.projectOrder
     val favoritesNow = app.pendingFavorites
     val unseenNow = app.newReplies.unseen
-    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId, unseenNow) {
+    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId, unseenNow, layout) {
         val q = query.trim()
         // Beside the list the personal conversation has its own row on top.
         val all = if (personalEntryShown && personalId != null) threadsNow.filter { it.id != personalId } else threadsNow
         // A chat under New Replies is there, until it's read or runs again.
-        val base = all.filter { NewReplies.onMainList(it, unseenNow, q.isNotEmpty()) }
+        val base = all.filter { NewReplies.onMainList(it, unseenNow, q.isNotEmpty(), keepsReplies = layout != ThreadsLayout.Recents) }
         // Chats Alma started in the background sit one row away (the
         // "Background sessions" row), unless the reader kept one; a search
         // finds them.
@@ -594,6 +594,14 @@ fun ThreadsView(app: AppModel) {
                                 placedLayout = layout
                                 val p = if (layout == ThreadsLayout.Projects) projectsPlace else null
                                 listState.scrollToItem(p?.first ?: 0, p?.second ?: 0)
+                            }
+                        }
+                        // Back from a chat by its New Replies dots: the list
+                        // opens at them, on top (Discord: Been).
+                        LaunchedEffect(app.revealReplies) {
+                            if (app.revealReplies) {
+                                app.revealReplies = false
+                                listState.animateScrollToItem(0)
                             }
                         }
                         // Scrolling the list lets go of the search field's keyboard.

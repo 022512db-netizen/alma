@@ -1101,7 +1101,7 @@ fun ChatView(
                         val others = NewReplies.section(app.threads, app.newReplies.unseen, searching = false)
                             .map { it.id }.filter { it != model.threadId }
                         if (others.isNotEmpty()) BackRepliesCount(others.size) {
-                            if (others.size == 1) app.open(others.first()) else nav?.pop()
+                            if (others.size == 1) app.open(others.first()) else { app.revealReplies = true; nav?.pop() }
                         }
                     }
                     SidebarBackButton()

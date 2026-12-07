@@ -112,9 +112,11 @@ class NewReplies(
             return threads.filter { unseen[it.id] != null && !it.isGenerating }.sortedByDescending { unseen[it.id] }
         }
 
-        /** The main list leaves a chat to New Replies until it's read or
-         *  runs again; a search still finds it. */
-        fun onMainList(t: ChatThread, unseen: Map<String, Instant>, searching: Boolean): Boolean =
-            searching || unseen[t.id] == null || t.isGenerating
+        /** Recents leaves a chat to New Replies until it's read or runs
+         *  again; a search still finds it. Grouped by project or GTD it
+         *  stays in its group too: leaving it read as the chat lost
+         *  (Discord: Been, as on iOS). */
+        fun onMainList(t: ChatThread, unseen: Map<String, Instant>, searching: Boolean, keepsReplies: Boolean = false): Boolean =
+            searching || keepsReplies || unseen[t.id] == null || t.isGenerating
     }
 }

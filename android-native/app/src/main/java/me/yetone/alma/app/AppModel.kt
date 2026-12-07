@@ -85,6 +85,9 @@ class AppModel {
     var backend by mutableStateOf<Backend?>(null); private set
     var api by mutableStateOf<AlmaApi?>(null); private set
     var socket by mutableStateOf<ThreadSocket?>(null); private set
+    /** Set when a chat's New Replies dots go back to the list, which
+     *  scrolls to them and clears it. */
+    var revealReplies by mutableStateOf(false)
     private var questionSocket: HandoffSocket? = null
     private var approvalSocket: HandoffSocket? = null
     private var approvalJob: Job? = null

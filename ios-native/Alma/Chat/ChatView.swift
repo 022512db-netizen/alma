@@ -187,6 +187,7 @@ struct ChatView: View {
                     app.markReplySeen(only)
                     app.open(threadId: only)
                 } else {
+                    app.revealRepliesTick &+= 1
                     dismiss()
                 }
             } label: {
