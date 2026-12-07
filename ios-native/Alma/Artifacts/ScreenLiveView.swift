@@ -1230,7 +1230,7 @@ struct ScreenStage: View {
 
     private static func logKeyboard(_ what: String, _ note: Notification, _ live: ScreenLiveModel) {
         let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
-        Log.view.info("screen keyboard \(what): frame \(Int(end.minX)),\(Int(end.minY)) \(Int(end.width))×\(Int(end.height)) shown=\(live.keyboardShown) auto=\(live.keyboardIsAuto)")
+        Log.view.info("screen keyboard \(what): frame \(Int(end.minX)),\(Int(end.minY)) \(Int(end.width))×\(Int(end.height)) shown=\(live.keyboardShown)")
     }
 
     /// What a touch on the stage does to the computer.

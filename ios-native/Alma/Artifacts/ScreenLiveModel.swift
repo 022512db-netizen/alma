@@ -11,7 +11,6 @@
 // anyone holds it (`retain`/`release`) and goes away after the last.
 
 import Foundation
-import GameController
 import Observation
 import QuartzCore
 import SwiftUI
@@ -539,11 +538,8 @@ final class ScreenLiveModel: Identifiable {
             }
         }
     }
-    // The phone's keyboard, raised for the computer the way remote-desktop
-    // apps do it: a click that lands in a text field on the Mac brings it
-    // up, and a click that takes the focus elsewhere puts it away again —
-    // no input box to find and tap first. The keyboard button still opens
-    // and closes it by hand.
+    // The phone's keyboard never comes up or goes away on its own when the
+    // computer's focus moves — it is always opened and closed by hand.
 
     /// The full-screen page's bar is down over the picture (its handle
     /// tapped). Kept here, not in the page: the page is taken down and put
@@ -552,14 +548,7 @@ final class ScreenLiveModel: Identifiable {
     var fullBarShown = DevFlags.screenChrome
 
     /// The phone's keyboard is up, typing on the computer.
-    var keyboardShown = false {
-        didSet { if !keyboardShown { keyboardAuto = false } }
-    }
-    /// It came up on its own (a click into a field), so it goes away on its
-    /// own too. Opened by hand, it stays until closed by hand.
-    @ObservationIgnored private var keyboardAuto = false
-    /// The keyboard came up by itself (the Mac's focus moved to a field).
-    var keyboardIsAuto: Bool { keyboardAuto }
+    var keyboardShown = false
     /// The keyboard over the picture's bottom: which end of the computer's
     /// screen shows above it. Its bottom, where a chat's or a terminal's
     /// field sits, unless the click that brought the keyboard was up top;
@@ -592,27 +581,11 @@ final class ScreenLiveModel: Identifiable {
     /// The keyboard button: open or close it by hand.
     func toggleKeyboard() {
         keyboardShown.toggle()
-        keyboardAuto = false
     }
 
     private func noteFocus(_ json: JSONValue) {
         let editable = json["editable"]?.bool ?? false
         focusSecure = editable && (json["secure"]?.bool ?? false)
-        // Only right after the phone's own click or key: the focus moving
-        // by itself (a window coming up) never throws a keyboard over the
-        // picture uninvited.
-        let fromPhone = json["after"]?.string != nil
-        if editable {
-            guard fromPhone, !keyboardShown, !locked, !dictation.isActive, targetPickerOn == nil,
-                  GCKeyboard.coalesced == nil, // a hardware keyboard types already
-                  Self.roomForKeyboard
-            else { return }
-            keyboardShown = true
-            keyboardAuto = true
-            Log.view.info("screen keyboard: up by itself, the computer's focus is in a field")
-        } else if keyboardShown, keyboardAuto {
-            keyboardShown = false
-        }
     }
 
     /// A screen this short (an iPhone turned sideways) has no room for the

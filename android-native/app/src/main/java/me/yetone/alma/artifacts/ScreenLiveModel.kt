@@ -875,7 +875,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         autoUnlockTried = false
         dictation.cancel()
         keyboardShown = false
-        keyboardAuto = false
         focusSecure = false
         keyboardCovers = false
     }
@@ -1648,11 +1647,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  somewhere new: the typing field drops what it holds then. */
     var caretMoves by mutableStateOf(0)
 
-    // The phone's keyboard, raised for the computer the way remote-desktop
-    // apps do it: a click that lands in a text field on the Mac brings it
-    // up, and a click that takes the focus elsewhere puts it away again —
-    // no input box to find and tap first. The keyboard button still opens
-    // and closes it by hand.
+    // The phone's keyboard never comes up or goes away on its own when the
+    // computer's focus moves — it is always opened and closed by hand.
 
     /** The full-screen page's bar is down over the picture (its handle
      *  tapped). Kept here, not in the page: a page rebuilt (turning, a
@@ -1662,9 +1658,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** The phone's keyboard is up, typing on the computer. */
     var keyboardShown by mutableStateOf(false)
         private set
-    /** It came up on its own (a click into a field), so it goes away on its
-     *  own too. Opened by hand, it stays until closed by hand. */
-    private var keyboardAuto = false
     /** The Mac's keyboard focus is in a password field. */
     var focusSecure by mutableStateOf(false)
         private set
@@ -1696,7 +1689,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     fun setKeyboard(shown: Boolean) {
         keyboardShown = shown
-        keyboardAuto = false
     }
 
     /** The keyboard button: open or close it by hand. */
@@ -1705,25 +1697,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private fun noteFocus(json: JsonValue) {
         val editable = json["editable"]?.bool ?: false
         focusSecure = editable && (json["secure"]?.bool ?: false)
-        // Only right after the phone's own click or key: the focus moving by
-        // itself (a window coming up) never throws a keyboard over the
-        // picture uninvited.
-        val fromPhone = json["after"]?.string != null
-        if (editable) {
-            if (!fromPhone || keyboardShown || locked || dictation.isActive || hardwareKeyboard()) return
-            keyboardShown = true
-            keyboardAuto = true
-        } else if (keyboardShown && keyboardAuto) {
-            keyboardShown = false
-            keyboardAuto = false
-        }
-    }
-
-    /** A hardware keyboard types already: no need to cover the picture. */
-    private fun hardwareKeyboard(): Boolean {
-        val c = Platform.context.resources.configuration
-        return c.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY &&
-            c.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
     }
 
     /** The phone draws the pointer in mouse mode: the Mac hides its own, so

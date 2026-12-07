@@ -1,10 +1,11 @@
 import XCTest
 
 /// The full-screen page's keys as Yosei's (recordings, 2026-12-07): the
-/// Mac's focus going into a field brings the keyboard up with the keys
-/// row on it, though the keys were put away; the row's apps open into all
-/// of them and switch; the small screen at its end shows the other end of
-/// the picture above the keyboard. Shots go to DESIGN_SHOTS_DIR.
+/// Mac's focus going into a field never raises the keyboard on its own;
+/// tapping the corner keyboard button brings the keyboard and the keys
+/// row up together; the row's apps open into all of them and switch; the
+/// small screen at its end shows the other end of the picture above the
+/// keyboard. Shots go to DESIGN_SHOTS_DIR.
 @MainActor
 final class ScreenQuickRowUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
@@ -19,13 +20,13 @@ final class ScreenQuickRowUITests: XCTestCase {
             .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
     }
 
-    private func launch(phoneShaped: Bool) -> XCUIApplication {
+    private func launch(phoneShaped: Bool, fieldFocusAfter: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
             "ALMA_DEV_SCREEN_MOUSE": "touch", "ALMA_DEV_NO_SAFE_MODE": "1",
             "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "desktop",
-            "ALMA_DEV_SCREEN_FIELD_FOCUS": "4",
         ]
+        if let fieldFocusAfter { app.launchEnvironment["ALMA_DEV_SCREEN_FIELD_FOCUS"] = fieldFocusAfter }
         if phoneShaped { app.launchEnvironment["ALMA_DEV_SCREEN_PHONE_DISPLAY"] = "1" }
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.keysShown", "NO",
                                 "-screen.fitPhone", phoneShaped ? "YES" : "NO",
@@ -40,7 +41,10 @@ final class ScreenQuickRowUITests: XCTestCase {
     func testTheEndSwitchOverAPhoneShapedScreen() {
         let app = launch(phoneShaped: true)
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 14), "a field on the Mac brought no keyboard")
+        let open = app.buttons["screen.keyboardButton"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 6), "no floating keyboard button")
+        open.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "keyboard button brought no keyboard")
         let end = app.buttons["screen.keyboardEnd"].firstMatch
         XCTAssertTrue(end.waitForExistence(timeout: 6), "the keyboard covers the picture but there is no end switch")
         sleep(1)
@@ -55,15 +59,22 @@ final class ScreenQuickRowUITests: XCTestCase {
         shot("end-2-bottom")
     }
 
-    func testAFieldBringsTheKeyboardAndTheRow() {
-        let app = launch(phoneShaped: false)
+    func testKeyboardStaysDownOnFocusAndOpensByHand() {
+        let app = launch(phoneShaped: false, fieldFocusAfter: "1")
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
         let apps = app.descendants(matching: .any)["screen.apps"].firstMatch
         XCTAssertFalse(apps.exists, "the keys are put away at the start")
         shot("row-0-rest")
 
-        // The focus comes: the keyboard, and the row on it.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 12), "a field on the Mac brought no keyboard")
+        // A focus event from the Mac never raises the keyboard automatically.
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 4), "a field on the Mac raised the keyboard automatically")
+        XCTAssertFalse(apps.exists, "the keys row appeared without a tap")
+
+        // Opening by hand brings the keyboard and the row on it.
+        let open = app.buttons["screen.keyboardButton"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 3), "no floating keyboard button")
+        open.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "keyboard button brought no keyboard")
         XCTAssertTrue(apps.waitForExistence(timeout: 3), "the keyboard came up without the row")
         sleep(1)
         shot("row-1-keyboard")
@@ -98,7 +109,8 @@ final class ScreenQuickRowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Spotlight"].waitForExistence(timeout: 3), "Notes in front: the everyday keys")
         shot("row-4-notes")
 
-        // The keyboard button puts the keyboard and the row away.
+        // With -screen.keysShown NO pinned by the launch argument, closing
+        // the keyboard puts the row away with it.
         app.buttons["screen.keyboardToggle"].firstMatch.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "the keyboard stayed")
         XCTAssertTrue(apps.waitForNonExistence(timeout: 3), "the row stayed without the keyboard it came with")
