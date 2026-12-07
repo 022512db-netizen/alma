@@ -2,10 +2,11 @@ package app
 
 import "github.com/egoist/mygo/ui"
 
-// In a window too narrow for three columns (the sidebar, the chat and the
-// open dock), the sidebar steps aside instead of squeezing the chat below
-// its minimum: the conversation and the panel keep usable widths, and the
-// window's minimum size stays 800x600.
+// In a window too narrow for its columns (the sidebar, the chat and the
+// open dock, or the sidebar and the chat alone), the sidebar steps aside
+// instead of squeezing the chat below its minimum: the conversation and the
+// panel keep usable widths. That lets the window's minimum width be 500,
+// so it can take a third of the screen in macOS Split View (Discord: xsw).
 
 // sbNarrowState remembers whether the window was too narrow last frame and
 // whether it was this, not the user, that hid the sidebar.
@@ -15,14 +16,17 @@ type sbNarrowState struct {
 }
 
 // sbCramped is whether, with the sidebar shown, the chat column between it
-// and the open dock (at its minimum width) would be narrower than
-// artMinChatColumn.
+// and the window's edge, or the open dock at its minimum width, would be
+// narrower than artMinChatColumn.
 func (a *App) sbCramped(winW float32) bool {
-	s := a.artS()
-	if winW <= 0 || !s.open || a.current == "" || a.bpFocusActive() {
+	if winW <= 0 || a.bpFocusActive() {
 		return false
 	}
-	return winW-(a.sbLaidW()+10)-artMinWidth-a.artPanelW() < artMinChatColumn
+	room := winW - (a.sbLaidW() + 10) - a.artPanelW()
+	if s := a.artS(); s.open && a.current != "" {
+		room -= artMinWidth
+	}
+	return room < artMinChatColumn
 }
 
 // sbNarrowCollapse hides the sidebar when the window becomes cramped (the

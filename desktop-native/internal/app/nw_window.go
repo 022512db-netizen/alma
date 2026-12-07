@@ -146,7 +146,7 @@ func nwOptions(k *App, from *mygo.Window) mygo.WindowOptions {
 		Title:                "Alma",
 		Width:                1200,
 		Height:               800,
-		MinWidth:             800,
+		MinWidth:             500, // as main.go
 		MinHeight:            600,
 		TitleBarStyle:        mygo.TitleBarHidden,
 		TrafficLightPosition: &mygo.Point{X: 19, Y: 21},

@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -249,4 +250,48 @@ func TestNarrowWindowNoDockKeepsSidebar(t *testing.T) {
 	if !a.sidebarShown {
 		t.Error("sidebar hidden in an 820px window without the dock")
 	}
+}
+
+// A window a third of the screen wide (macOS Split View, Discord: xsw): the
+// sidebar steps aside without the dock too, the chat keeps its minimum
+// width, and it comes back once the window widens.
+func TestNarrowWindowSplitViewThird(t *testing.T) {
+	a, tt := narrowApp(t, 520, false)
+	if a.sidebarShown {
+		t.Fatal("sidebar still shown in a 520px window")
+	}
+	send := narrowFind(t, tt, "Send Message")
+	if send.X+send.W > 520 || send.X+send.W < artMinChatColumn {
+		t.Errorf("Send Message at %+v in a 520px window", send)
+	}
+	if r := narrowFind(t, tt, "Model: "+narrowModel); r.W < 20 || r.X+r.W > send.X {
+		t.Errorf("model button at %+v, not whole before Send %+v", r, send)
+	}
+	shotNarrow(t, tt, "narrow-520")
+	tt.SetSize(1000, 900)
+	narrowSettle(tt)
+	if !a.sidebarShown {
+		t.Error("sidebar not restored once the window is wide again")
+	}
+}
+
+// With the dock open in a third of the screen, the dock stays inside it.
+func TestNarrowWindowSplitViewThirdDock(t *testing.T) {
+	_, tt := narrowApp(t, 520, true)
+	if r := narrowFind(t, tt, "Close"); r.X+r.W > 520 {
+		t.Errorf("dock's Close button at %+v, past the window", r)
+	}
+	shotNarrow(t, tt, "narrow-520-dock")
+}
+
+func shotNarrow(t *testing.T, tt *ui.Tester, name string) {
+	dir := os.Getenv("ALMA_NARROW_SHOTS")
+	if dir == "" {
+		return
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(dir+"/"+name+".png", buf.Bytes(), 0o644)
 }

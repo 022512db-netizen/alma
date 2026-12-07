@@ -67,7 +67,7 @@ func main() {
 			Title:                "Alma",
 			Width:                1200,
 			Height:               800,
-			MinWidth:             800, // origin main.ts createWindow
+			MinWidth:             500, // a third of the screen in Split View; the sidebar steps aside (sidebar_narrow.go)
 			MinHeight:            600,
 			StateKey:             "main",
 			TitleBarStyle:        mygo.TitleBarHidden,
