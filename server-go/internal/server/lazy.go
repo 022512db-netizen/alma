@@ -211,10 +211,11 @@ func (s *Server) lazyBoot(ctx context.Context) {
 		return
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
-	s.teamMemberIdle(ctx)  // G47: the member's socket to its host
-	s.taskCleanup(ctx, db) // G29: taskManager's startup cleanup
-	s.taskSeed()           // G32a: Go's copy of the records
-	s.pluginHostBoot(ctx)  // G23
+	s.teamMemberIdle(ctx)    // G47: the member's socket to its host
+	s.scheduledSendIdle(ctx) // G49: the scheduled-send timer
+	s.taskCleanup(ctx, db)   // G29: taskManager's startup cleanup
+	s.taskSeed()             // G32a: Go's copy of the records
+	s.pluginHostBoot(ctx)    // G23
 	s.selfStartSchedulers(ctx, db)
 	s.personalAttachIdle(ctx) // G38a
 	s.lazyBootWork(ctx, db)   // email runners, computer-use entry, image probe
@@ -275,7 +276,8 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if r := loopsBootNeed(ctx, db); r != "" { // G22: Node's loop timer
 		return r
 	}
-	if r := scheduledSendBootNeed(ctx, db); r != "" { // Node's scheduled-send timer
+	// Node's scheduled-send timer, unless Go holds the sends (G49).
+	if r := scheduledSendBootNeed(ctx, db); r != "" && !(r == "scheduled sends" && s.schedSendInGo()) {
 		return r
 	}
 	if r := cronJobsNeed(db); r != "" && !s.cronSelfStarts(r) {

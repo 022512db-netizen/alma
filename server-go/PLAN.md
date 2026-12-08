@@ -22288,3 +22288,47 @@ details until Node next wakes, and a dormant plugin's own timers, which
 only run while Node does. Changed or never-reported code is not dormant.
 
 Kill switch ALMA_NODE_GEN_LAZY_DORMANT=1.
+
+## G47: a team membership no longer starts Node at launch
+
+A member's Alma started Node at every launch (lazyBootNeed "team
+membership") so `TeamClient` could hold its socket to the host. Go now
+holds it while Node is idle (`internal/teammember`, started by
+`teamMemberIdle` after an idle boot): `/ws/team?token=…` on the host, the
+5 s reconnect, close 4001 (revoked) ending it, and the same proxy rule
+(none for a LAN host, the configured one otherwise).
+
+What Go does on its own: the team's name (team_hello,
+team_members_changed), a deleted post's clues (forgetTeamMessageClues and
+the `time_clues_changed {team, id}` frame), and an edited post that no
+longer addresses me. A post that addresses me (`@name`, mentionsName's
+rules) and is not read yet (its index state's hash, as Node writes it)
+wakes Node, whose TeamClient connects and reads it with the model as
+before; so does the connect-time catch-up search finding one. Go never
+reads a post's dates itself.
+
+Node still starts at launch for a member who also hosts a team, whose
+host is reached through the "system" proxy (Chromium resolves it), or
+with ALMA_NODE_GEN_LAZY_TEAMMEMBER=1.
+
+## G49: a scheduled send no longer starts Node
+
+A thread with a scheduled send ("继续" once a usage limit resets) started
+Node at every launch (lazyBootNeed "scheduled sends"), since only Node's
+timer sent it. While Node is idle Go now serves GET/PUT/DELETE
+`/api/threads/:id/scheduled-send` (createScheduledSend's checks and
+errors; an `at` string other than a plain number or RFC 3339 with a zone,
+a text that is an object, or a model that is not a string goes to Node)
+and holds the timer (`internal/server/g49_schedsend.go`): the first look
+5 s after boot, then the soonest send (at most a minute, held sends every
+3 s), and at once after a PUT or DELETE. A due send on an idle thread is
+cleared (updatedAt kept), broadcast, and started through StartTurn with
+source "scheduled-send" and `{almaScheduledSend: true}`, which the idle
+driver now takes (threads.idleSources, entryMetadataWhy). No model drops
+it, as Node's tick. A claim lost to a turn starting meanwhile puts the
+send back and holds it; a send StartTurn could not make puts it back and
+wakes Node, whose restoreScheduledSends sends it. Go's timer stops when
+Node is asked for.
+
+Node keeps the routes with ALMA_NODE_GEN_LAZY_SCHEDULEDSEND=1 and the
+timer (a launch with a send starts Node) with ALMA_NODE_SCHEDULEDSEND=1.

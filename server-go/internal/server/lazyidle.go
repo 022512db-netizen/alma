@@ -179,6 +179,7 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	s.registerPluginsIdle(r)
 	s.registerPluginsIdleG23(r) // g23_plugins.go
 	s.registerPipIdleG23(r)     // g23_pip.go
+	s.registerSchedSendIdle(r)  // g49_schedsend.go
 }
 
 // g22IdleGroup is the router group of the G22 idle answers that have no Go

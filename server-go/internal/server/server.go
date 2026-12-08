@@ -232,6 +232,8 @@ type Server struct {
 	entered    enteredSends            // G7 part 6c(b): the sends Go's entry took, until their turn_prompt
 	interactive interactiveSettings // G27 slice 2: the last interactive turn's settings (inherit.go)
 	threadSends sendsInFlight       // G27 slice 5: threadSendsInFlight (threadsend.go)
+	schedMu     sync.Mutex          // G49: guards sched
+	sched       *schedTimer         // G49: Go's scheduled-send timer while Node is idle (g49_schedsend.go)
 	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
 	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
