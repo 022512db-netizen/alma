@@ -89,6 +89,7 @@ import {
 } from './watch';
 import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { snapshotSender } from './snapshotDelta';
+import { PhoneAlertGate } from './phone-alert-gate';
 import {
     HerdrImageStore,
     HerdrTranscript,
@@ -622,6 +623,7 @@ export class HerdrService {
     );
     private phoneSeenFile: string;
     private phoneSeen: boolean;
+    private readonly phoneAlerts = new PhoneAlertGate();
     private readonly turnTitles: TurnTitles | null;
     /**
      * Each agent pane's latest turn, named, sent as the pane's `turn_title`:
@@ -791,6 +793,10 @@ export class HerdrService {
                 this.announceMigrate();
                 this.noteUse(message.snapshot);
                 this.nameNewPanes(message.snapshot);
+                this.phoneAlerts.seen(
+                    ((message.snapshot as { panes?: { pane_id: string }[] } | null)?.panes ?? []).map(p => p.pane_id),
+                    Date.now()
+                );
                 this.activity.update(message.snapshot);
                 this.nameCodexSessions(message.snapshot);
                 this.nameClaudeSessions(message.snapshot);
@@ -1144,8 +1150,9 @@ export class HerdrService {
         this.namePaneTurn(change.pane_id, change.to === 'working' ? 1_500 : 0);
         this.checkpointAt(change);
         this.followTask(change);
+        const pushable = this.phoneAlerts.allow(change, Date.now()); // phone-alert-gate.ts
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
-        if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
+        if (!pushable) return;
         if (this.mutes.has(change.workspace_id, change.tab_id)) return;
         void this.alert(change, this.options.onAgentNeedsYou);
     }
