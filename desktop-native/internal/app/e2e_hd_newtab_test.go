@@ -33,6 +33,9 @@ type hdNewTabHost struct {
 	params []map[string]any // each RPC's, beside method
 	delay  time.Duration // until the hub's snapshot shows the new tab
 	wide   bool          // the new shell at herdr-core's 200×120, with a right prompt
+	git    bool          // w1 is a git repository (hds_worktree.go)
+	wt     herdr.WorktreeSetting
+	puts   []map[string]any // the worktree settings put
 }
 
 func (h *hdNewTabHost) snapshot() map[string]any {
@@ -45,6 +48,11 @@ func (h *hdNewTabHost) snapshot() map[string]any {
 		s["panes"] = append(s["panes"].([]any), map[string]any{"pane_id": "p9", "tab_id": "t9", "workspace_id": "w1",
 			"cwd": "/Users/me/code/alma", "agent": nil, "agent_status": "unknown", "terminal_title_stripped": "zsh"})
 		s["workspaces"].([]any)[0].(map[string]any)["tab_count"] = 4
+	}
+	if h.git {
+		w := s["workspaces"].([]any)[0].(map[string]any)
+		w["git_repo"] = true
+		w["worktree_setting"] = map[string]any{"on": h.wt.On, "base": h.wt.Base}
 	}
 	return s
 }
@@ -79,6 +87,20 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 			js(w, map[string]any{"workspaces": []any{}, "tabs": []any{}})
 		case strings.HasSuffix(r.URL.Path, "/commands"):
 			js(w, map[string]any{"commands": []any{}})
+		case strings.HasSuffix(r.URL.Path, "/worktree-settings"):
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			h.mu.Lock()
+			h.puts = append(h.puts, body)
+			if v, ok := body["on"].(bool); ok {
+				h.wt.On = v
+			}
+			if v, ok := body["base"].(string); ok {
+				h.wt.Base = v
+			}
+			wt := h.wt
+			h.mu.Unlock()
+			js(w, map[string]any{"workspace": body["workspace"], "on": wt.On, "base": wt.Base})
 		case strings.HasSuffix(r.URL.Path, "/rpc"):
 			var body struct {
 				Method string         `json:"method"`

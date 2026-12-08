@@ -64,6 +64,19 @@ type Workspace struct {
 	// the computer's Alma keeps and hands every agent started in it
 	// (--add-dir; electron/herdr/workspace-dirs.ts).
 	ExtraDirs []string
+	// GitRepo: its folder is in a git repository, so its new chats may
+	// each get a worktree of their own (electron/herdr/worktree.ts).
+	GitRepo bool
+	// Worktree is what the workspace remembers for its new chats.
+	Worktree WorktreeSetting
+}
+
+// WorktreeSetting is whether a workspace's new chats get a worktree, and
+// the branch they start from ("": the remote's default branch, "HEAD":
+// the branch checked out).
+type WorktreeSetting struct {
+	On   bool
+	Base string
 }
 
 // Has: the tab of workspace id shows under w.
@@ -186,7 +199,11 @@ func ParseSnapshot(v any) Snapshot {
 				dirs = append(dirs, d)
 			}
 		}
-		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n, ExtraDirs: dirs})
+		git, _ := w["git_repo"].(bool)
+		wt := jobj(w["worktree_setting"])
+		on, _ := wt["on"].(bool)
+		base, _ := wt["base"].(string)
+		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n, ExtraDirs: dirs, GitRepo: git, Worktree: WorktreeSetting{On: on, Base: base}})
 	}
 	s.Workspaces = foldSpaces(s.Workspaces)
 	for _, t := range jlist(j["tabs"]) {

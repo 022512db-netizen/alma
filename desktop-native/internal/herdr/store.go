@@ -919,10 +919,13 @@ func (s *Store) failRestart(id, msg string) {
 // herdr names it: the snapshot lists it a moment later, a poll later when
 // the hub's read missed it, and waiting for that kept the page the person
 // was on up for seconds (Discord: smithereens).
-func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent AgentKind) (string, error) {
+func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool) (string, error) {
 	params := map[string]any{"workspace_id": ws.ID, "focus": false}
 	if cwd != "" {
 		params["cwd"] = cwd
+	}
+	if worktree {
+		params["worktree"] = true // the computer's Alma makes it (electron/herdr/worktree.ts)
 	}
 	res, err := s.RPC(ctx, "tab.create", params)
 	if err != nil {
@@ -1304,6 +1307,63 @@ func (s *Store) putPins(ctx context.Context, body map[string]any) error {
 		return err
 	}
 	return &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+}
+
+// SetWorktree remembers whether new chats in workspace id get a worktree
+// of their own and, with base non-nil, the branch they start from (PUT
+// /api/herdr/worktree-settings). The workspace shows the change at once,
+// and goes back if the computer refuses it.
+func (s *Store) SetWorktree(ctx context.Context, id string, on *bool, base *string) (WorktreeSetting, error) {
+	set := func(w WorktreeSetting) {
+		s.update(func(st *State) {
+			ws := append([]Workspace(nil), st.Snapshot.Workspaces...) // states handed out keep theirs
+			for i := range ws {
+				if ws[i].Has(id) {
+					ws[i].Worktree = w
+				}
+			}
+			st.Snapshot.Workspaces = ws
+		})
+	}
+	var was WorktreeSetting
+	if w := s.State().Snapshot.FindWorkspace(id); w != nil {
+		was = w.Worktree
+		next := w.Worktree
+		if on != nil {
+			next.On = *on
+		}
+		if base != nil {
+			next.Base = strings.TrimSpace(*base)
+		}
+		set(next)
+	}
+	body := map[string]any{"workspace": id}
+	if on != nil {
+		body["on"] = *on
+	}
+	if base != nil {
+		body["base"] = strings.TrimSpace(*base)
+	}
+	r, err := s.Backend.Put(ctx, "/api/herdr/worktree-settings", body)
+	if err == nil && !r.OK {
+		if msg := jstr(jobj(jobj(r.JSON)["error"]), "message"); msg != "" {
+			err = &AgentError{msg}
+		} else if r.Status == 404 {
+			err = &AgentError{"Update Alma on that computer to give chats a worktree."}
+		} else {
+			err = &AgentError{fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
+		}
+	}
+	if err != nil {
+		set(was)
+		return was, err
+	}
+	j := jobj(r.JSON)
+	got := WorktreeSetting{}
+	got.On, _ = j["on"].(bool)
+	got.Base, _ = j["base"].(string)
+	set(got)
+	return got, nil
 }
 
 // SetWorkspaceDirs sets the folders workspace id spans besides its own;

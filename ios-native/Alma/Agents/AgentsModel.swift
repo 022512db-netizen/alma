@@ -742,6 +742,10 @@ final class AgentsModel {
     func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude) async throws -> String? {
         var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
         if let cwd { params["cwd"] = .string(cwd) }
+        // In a worktree of its own when the workspace says so, as it is now
+        // (its switch may have just moved); the computer makes it.
+        let ws = snapshot.workspaces.first { $0.id == workspace.id } ?? workspace
+        if ws.gitRepo && ws.worktree.on { params["worktree"] = true }
         let res = try await rpc("tab.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
         if let agent { start(agent, in: paneID) }
@@ -784,6 +788,40 @@ final class AgentsModel {
         let out = (r.json?["dirs"]?.array ?? []).compactMap(\.string)
         if let i = snapshot.workspaces.firstIndex(where: { $0.id == workspace.id }) { snapshot.workspaces[i].extraDirs = out }
         return out
+    }
+
+    /// Turns a workspace's worktree on or off and sets the branch its chats
+    /// start from (PUT /api/herdr/worktree-settings); the computer keeps
+    /// both. The switch moves at once and goes back if the computer refuses.
+    @discardableResult
+    func setWorktree(_ workspace: HerdrWorkspace, on: Bool? = nil, base: String? = nil) async throws -> WorktreeSetting {
+        let id = workspace.id
+        let was = snapshot.workspaces.first { $0.id == id }?.worktree
+        func set(_ w: WorktreeSetting) {
+            if let i = snapshot.workspaces.firstIndex(where: { $0.id == id }) { snapshot.workspaces[i].worktree = w }
+        }
+        if var next = was {
+            if let on { next.on = on }
+            if let base { next.base = base.trimmingCharacters(in: .whitespaces) }
+            set(next)
+        }
+        var body: [String: JSONValue] = ["workspace": .string(id)]
+        if let on { body["on"] = .bool(on) }
+        if let base { body["base"] = .string(base.trimmingCharacters(in: .whitespaces)) }
+        do {
+            let r = try await backend.put("/api/herdr/worktree-settings", json: .object(body))
+            guard r.isOK else {
+                if let msg = r.json?["error"]?["message"]?.string ?? r.json?["error"]?.string { throw AgentError(message: msg) }
+                if r.status == 404 { throw AgentError(message: String(localized: "Update Alma on that computer to give chats a worktree.")) }
+                throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+            }
+            let got = r.json.map(WorktreeSetting.init) ?? WorktreeSetting()
+            set(got)
+            return got
+        } catch {
+            if let was { set(was) }
+            throw error
+        }
     }
 
     /// Starts the agent in a fresh pane with herdr's `agent.start`. herdr

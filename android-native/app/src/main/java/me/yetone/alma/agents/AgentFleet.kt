@@ -268,6 +268,8 @@ class AgentFleet(val members: List<Member>) {
     suspend fun setMuted(ws: HerdrWorkspace, on: Boolean) { member(ws.id)?.model?.setMuted(ws.local, on) }
     suspend fun setWorkspaceDirs(ws: HerdrWorkspace, dirs: List<String>): List<String> =
         member(ws.id)?.model?.setWorkspaceDirs(ws.local, dirs) ?: throw AgentError("That computer isn't answering.")
+    suspend fun setWorktree(ws: HerdrWorkspace, on: Boolean? = null, base: String? = null): WorktreeSetting =
+        member(ws.id)?.model?.setWorktree(ws.local, on, base) ?: throw AgentError("That computer isn't answering.")
     suspend fun rename(tab: HerdrTab, label: String) { member(tab.id)?.model?.rename(tab.local, label) }
     suspend fun close(tab: HerdrTab) { member(tab.id)?.model?.close(tab.local) }
     suspend fun move(tab: HerdrTab, offset: Int) { member(tab.id)?.model?.move(tab.local, offset) }

@@ -684,9 +684,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  tab stays a plain terminal) and returns its pane once the snapshot
      *  shows it, so a page can open on it. */
     suspend fun newAgentTab(workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = AgentKind.Claude): String? {
-        val params = mutableMapOf<String, Any?>("workspace_id" to workspace.id, "focus" to false)
-        if (cwd != null) params["cwd"] = cwd
-        val res = rpc("tab.create", params)
+        val res = rpc("tab.create", tabCreateParams(workspace, cwd, snapshot.workspace(workspace.id)?.worktreeOn ?: workspace.worktreeOn))
         val paneID = first("pane_id", res) ?: return null
         if (agent != null) start(agent, paneID)
         for (i in 0 until 40) {
@@ -1035,6 +1033,37 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return out
     }
 
+    /** Turns [workspace]'s worktree on or off, or sets the branch its
+     *  worktrees start from (PUT /api/herdr/worktree-settings); the
+     *  computer's Alma remembers both. The switch moves at once and goes
+     *  back if the computer refuses. */
+    suspend fun setWorktree(workspace: HerdrWorkspace, on: Boolean? = null, base: String? = null): WorktreeSetting {
+        val id = workspace.id
+        fun put(w: WorktreeSetting) {
+            snapshot = snapshot.copy(workspaces = snapshot.workspaces.map { if (it.id == id || id in it.also) it.copy(worktree = w) else it })
+        }
+        val was = snapshot.workspaces.firstOrNull { it.id == id || id in it.also }?.worktree
+        if (was != null) put(WorktreeSetting(on ?: was.on, base?.trim() ?: was.base))
+        val body = mutableListOf<Pair<String, Any?>>("workspace" to id)
+        if (on != null) body += "on" to on
+        if (base != null) body += "base" to base.trim()
+        val r = try {
+            backend.put("/api/herdr/worktree-settings", JsonValue.of(*body.toTypedArray()))
+        } catch (e: Exception) {
+            if (was != null) put(was)
+            throw e
+        }
+        if (!r.isOK) {
+            if (was != null) put(was)
+            r.json?.get("error")?.get("message")?.string?.takeIf { it.isNotEmpty() }?.let { throw AgentError(it) }
+            if (r.status == 404) throw AgentError("Update Alma on that computer to give chats a worktree.")
+            throw AgentError("The computer answered with HTTP ${r.status}.")
+        }
+        val got = WorktreeSetting.from(r.json)
+        put(got)
+        return got
+    }
+
     suspend fun setMuted(tab: HerdrTab, on: Boolean) {
         val r = backend.put("/api/herdr/mutes", JsonValue.of("tab" to tab.id, "muted" to on))
         if (!r.isOK || !takeMutes(r.json) || mutedTabs == null) throw AgentError("The computer answered with HTTP ${r.status}.")
@@ -1302,6 +1331,16 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     companion object {
+        /** `tab.create`'s params: a workspace whose worktree is on asks the
+         *  computer's Alma for one (electron/herdr/worktree.ts), which makes
+         *  it and opens the tab in it. */
+        fun tabCreateParams(workspace: HerdrWorkspace, cwd: String?, worktree: Boolean): Map<String, Any?> {
+            val params = mutableMapOf<String, Any?>("workspace_id" to workspace.id, "focus" to false)
+            if (cwd != null) params["cwd"] = cwd
+            if (worktree) params["worktree"] = true
+            return params
+        }
+
         /** How long a dropped socket may redial before the page says so. */
         const val DROP_GRACE_MS = 5_000L
 

@@ -10,6 +10,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_NEWWS=1|browse|folders: New Workspace opens (walking the
 /// folders, or with More Folders open).
 /// ALMA_DEV_HERDR_FOLDERS=<workspace>: that workspace's Folders sheet opens.
+/// ALMA_DEV_HERDR_WORKTREE=<workspace>: that workspace's Worktree sheet opens.
 /// ALMA_DEV_HERDR_SENT=1: p3's agent has sent files with `alma send`.
 /// ALMA_DEV_HERDR_MERMAID=1: p3's reply holds a mermaid flowchart.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
@@ -213,7 +214,8 @@ enum DevHerdrFixture {
             panes.append(pane("p9", "t9", "w2", "agy", "done", "/Users/me/magpie", "测试一下"))
         }
         var spaces: [JSONValue] = [
-            ["workspace_id": "w1", "label": "alma", "tab_count": 5, "extra_dirs": ["/Users/me/alma-server", "/Users/me/design-tokens"]],
+            ["workspace_id": "w1", "label": "alma", "tab_count": 5, "extra_dirs": ["/Users/me/alma-server", "/Users/me/design-tokens"],
+             "git_repo": true, "worktree_setting": ["on": true, "base": "main"]],
             ["workspace_id": "w2", "label": "magpie", "tab_count": 2],
             ["workspace_id": "w3", "label": "website", "tab_count": 1],
         ]
@@ -1109,6 +1111,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["online": true]
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
+        } else if path.hasPrefix("/api/herdr/worktree-settings") {
+            // As sent, the way the Mac keeps it.
+            let put = body.flatMap { JSONValue.parse($0) }
+            json = ["workspace": put?["workspace"] ?? .null, "on": put?["on"] ?? true, "base": put?["base"] ?? "main"]
         } else if path.hasPrefix("/api/herdr/workspace-dirs") {
             // The folders as sent, `~` spelled out, as the Mac keeps them.
             let put = body.flatMap { JSONValue.parse($0) }

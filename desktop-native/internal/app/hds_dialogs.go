@@ -78,6 +78,7 @@ func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	a.hdsNewWorkspaceDialog(c, p, sel)
 	a.hdsFoldersDialog(c, p, sel)
+	a.hdsWorktreeDialog(c, p, sel)
 	a.hdsArchiveDialog(c, p, sel)
 	a.hdmDialogs(c, p, sel)
 }

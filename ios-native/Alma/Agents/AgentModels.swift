@@ -48,6 +48,12 @@ struct HerdrWorkspace: Identifiable, Hashable, Sendable {
     /// The folders it spans besides its own: every agent started in it gets
     /// them (--add-dir). An older Mac doesn't send them.
     var extraDirs: [String] = []
+    /// Its folder is a git repository: its new chats may each get a
+    /// worktree of their own. An older Mac doesn't say.
+    var gitRepo = false
+    /// Whether they do, and the branch they start from (nil: the default
+    /// one); the computer remembers it per workspace.
+    var worktree = WorktreeSetting()
 
     init?(_ j: JSONValue) {
         guard let id = j["workspace_id"]?.string else { return nil }
@@ -55,6 +61,24 @@ struct HerdrWorkspace: Identifiable, Hashable, Sendable {
         label = j["label"]?.string ?? id
         tabCount = j["tab_count"]?.int ?? 0
         extraDirs = (j["extra_dirs"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty }
+        gitRepo = j["git_repo"]?.bool ?? false
+        if let w = j["worktree_setting"] { worktree = WorktreeSetting(w) }
+    }
+}
+
+/// A workspace's worktree choice (electron/herdr/worktree.ts).
+struct WorktreeSetting: Hashable, Sendable {
+    var on = false
+    var base = ""
+
+    init(on: Bool = false, base: String = "") {
+        self.on = on
+        self.base = base
+    }
+
+    init(_ j: JSONValue) {
+        on = j["on"]?.bool ?? false
+        base = j["base"]?.string ?? ""
     }
 }
 

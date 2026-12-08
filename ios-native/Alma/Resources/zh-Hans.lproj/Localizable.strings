@@ -1848,3 +1848,10 @@
 "legion.option.end" = "到此为止";
 "legion.option.onceMore" = "再来一次";
 "legion.option.withdraw" = "撤下";
+"Worktree" = "Worktree";
+"Worktree…" = "Worktree…";
+"New chats get their own worktree" = "新对话使用独立的 worktree";
+"Base branch" = "基础分支";
+"Default branch" = "默认分支";
+"Update Alma on that computer to give chats a worktree." = "更新那台电脑上的 Alma 后即可让对话使用 worktree。";
+"Couldn't change the worktree setting" = "无法更改 worktree 设置";

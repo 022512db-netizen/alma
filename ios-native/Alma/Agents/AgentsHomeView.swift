@@ -108,11 +108,13 @@ struct AgentsHomeView: View {
     @State private var closing: HerdrTab?
     /// The workspace whose more folders are being edited.
     @State private var foldersOf: HerdrWorkspace?
+    @State private var worktreeOf: HerdrWorkspace?
     @State private var merging: PRTarget?
     /// The workspace a new Claude tab is starting in.
     @State private var starting: String?
     @State private var startError: String?
     @State private var archiveError: String?
+    @State private var worktreeError: String?
     /// Hand off… from a row's menu, as from the chat's More (docs/lead.md).
     /// Kept after the sheet goes: its dismissal opens the new conversation
     /// on this chat's computer.
@@ -359,6 +361,12 @@ struct AgentsHomeView: View {
             try? await Task.sleep(for: .seconds(1.5))
             foldersOf = fleet?.snapshot.workspace(id)
         }
+        // ALMA_DEV_HERDR_WORKTREE=<workspace>: that workspace's Worktree sheet opens.
+        .task {
+            guard let id = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_WORKTREE"] else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            worktreeOf = fleet?.snapshot.workspace(id)
+        }
         .task {
             guard !DevFlags.simulator.isEmpty else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -386,6 +394,12 @@ struct AgentsHomeView: View {
                              api: member.flatMap { $0.scope == nil ? nil : AlmaAPI(backend: $0.model.backend) }) { dirs in
                 guard let fleet else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
                 return try await fleet.setWorkspaceDirs(ws, dirs)
+            }
+        }
+        .sheet(item: $worktreeOf) { ws in
+            WorktreeSheet(title: ws.label, initial: ws.worktree) { on, base in
+                guard let fleet else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+                return try await fleet.setWorktree(ws, on: on, base: base)
             }
         }
         .refreshable { agents?.kick() }
@@ -443,6 +457,11 @@ struct AgentsHomeView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(archiveError ?? "")
+        }
+        .alert("Couldn't change the worktree setting", isPresented: Binding(get: { worktreeError != nil }, set: { if !$0 { worktreeError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(worktreeError ?? "")
         }
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { tab in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
@@ -1349,6 +1368,9 @@ struct AgentsHomeView: View {
         muteButton(ws)
         if fleet?.isLive(ws.id) == true {
             Button("Folders…", systemImage: "folder.badge.gearshape") { foldersOf = ws }
+            if ws.gitRepo {
+                Button("Worktree…", systemImage: "arrow.triangle.branch") { worktreeOf = ws }
+            }
         }
     }
 
@@ -1589,6 +1611,15 @@ struct AgentsHomeView: View {
                 Section {
                     Button("Terminal", systemImage: "terminal") { start(nil, in: ws, snapshot: snapshot) }
                 }
+                // In a git repository: each new chat in a worktree of its
+                // own, remembered for the workspace by its computer.
+                if ws.gitRepo {
+                    Section {
+                        Toggle(isOn: Binding(get: { ws.worktree.on }, set: { setWorktree(ws, on: $0) })) {
+                            Label("Worktree", systemImage: "arrow.triangle.branch")
+                        }
+                    }
+                }
             }
         } else {
             Menu("New Tab", systemImage: glyph) {
@@ -1614,6 +1645,15 @@ struct AgentsHomeView: View {
                 }
             }
             .disabled(snapshot.workspaces.isEmpty)
+        }
+    }
+
+    /// Turns the workspace's worktree on or off; the switch moves at once.
+    private func setWorktree(_ ws: HerdrWorkspace, on: Bool) {
+        guard let fleet else { return }
+        Haptics.selection()
+        Task {
+            do { try await fleet.setWorktree(ws, on: on) } catch { worktreeError = error.localizedDescription }
         }
     }
 

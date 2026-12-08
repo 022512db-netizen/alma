@@ -220,10 +220,15 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 				// The panel holds the keys, not a row: a focused button
 				// would take ↵ before the picker sees it.
 				panel.Focus().FocusRing(false)
+				// Tab turns the workspace's worktree on or off: the panel
+				// takes it before it moves the focus.
+				if panel.Shortcut(0, ui.KeyTab) && ws != nil && ws.GitRepo {
+					a.hdsSetWorktree(sel.Store, ws.ID, !ws.Worktree.On)
+				}
 			}
 			panel.Children(func() {
 				ui.Column(c).Width(pw - 2).Radius(radiusMd).Background(p.Popover).Clip().TextColor(p.PopoverForeground).Children(func() {
-					a.hdncHeader(c, p, ws, snap.Workspaces, open)
+					a.hdncHeader(c, p, sel, ws, snap.Workspaces, open)
 					ui.Box(c).Height(1).Shrink(0).Background(p.Border)
 					ui.Column(c.Key("rows")).Padding(4.875).Children(func() {
 						for i, k := range rows {
@@ -283,15 +288,36 @@ func (a *App) hdncKeys(root ui.Element, sel hdsSel, rows []herdr.AgentKindInfo, 
 	}
 }
 
-// hdncHeader is the title and, on the right, the workspace the chat
+// hdncHeader is the title and, on the right, the workspace's worktree
+// switch when its folder is a git repository (Tab, hds_worktree.go) and
+// the workspace the chat
 // starts in; with more than one, the chevrons (and ←→) go round them.
-func (a *App) hdncHeader(c *ui.Context, p *theme.Palette, ws *herdr.Workspace, wss []herdr.Workspace, open bool) {
+func (a *App) hdncHeader(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, wss []herdr.Workspace, open bool) {
 	s := &a.hds
 	ui.Row(c.Key("head")).Height(42).Padding(0, 8.125, 0, 13).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, i18n.T("herdr.newTab.title", "New chat")).Shrink(0).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
 		ui.Box(c).Grow(1)
 		if ws == nil {
 			return
+		}
+		if ws.GitRepo {
+			on := ws.Worktree.On
+			label := i18n.T("herdr.worktree.toggle", "Worktree")
+			b := ui.Row(c.Key("worktree")).Height(22).Shrink(0).Padding(0, 5).Margin(0, 4, 0, 0).Radius(radiusSm).Gap(5).AlignItems(ui.Center).Label(label)
+			fg := p.MutedForeground
+			if b.Hovered() {
+				b.Background(p.Muted)
+				fg = p.Foreground
+			}
+			b.Transition(colorFade(hoverDuration))
+			b.Children(func() {
+				ui.Icon(c, hdciGitBranch).Size(12, 12).Shrink(0).TextColor(fg)
+				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+				hdsSmallSwitch(c, p, on)
+			})
+			if b.Clicked() && open {
+				a.hdsSetWorktree(sel.Store, ws.ID, !on)
+			}
 		}
 		many := len(wss) > 1
 		chev := func(key string, icon *ui.SVG, dir int) {

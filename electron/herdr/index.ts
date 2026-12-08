@@ -36,6 +36,7 @@ import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './op
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
+import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, WorktreeError } from './worktree';
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
 import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
@@ -526,6 +527,9 @@ export class HerdrService {
     readonly mutes: HerdrMutes;
     /** The more folders each workspace spans (workspace-dirs.ts). */
     readonly workspaceDirs: HerdrWorkspaceDirs;
+    /** Per workspace: whether its new chats get a worktree of their own, and from which branch (worktree.ts). */
+    readonly worktrees: HerdrWorktreeSettings;
+    private readonly gitRepos: GitRepoCache;
     readonly pins: HerdrPins;
     /** Chats the user archived, kept to open again (archive.ts). */
     readonly archive: HerdrArchive;
@@ -679,9 +683,22 @@ export class HerdrService {
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.workspaceDirs = new HerdrWorkspaceDirs(path.join(options.dataDir, 'workspace-dirs.json'));
-        this.hub.setWorkspaceExtras(id => {
+        this.worktrees = new HerdrWorktreeSettings(path.join(options.dataDir, 'worktree-settings.json'));
+        this.gitRepos = new GitRepoCache(
+            () => this.hub.redecorate(),
+            () => this.core?.machineExec ?? null
+        );
+        this.hub.setWorkspaceExtras((id, panes) => {
+            const more: Record<string, unknown> = {};
             const dirs = this.workspaceDirs.get(id);
-            return dirs.length ? { extra_dirs: dirs } : undefined;
+            if (dirs.length) more.extra_dirs = dirs;
+            // In a git repository: the clients offer a worktree for its new chats.
+            const folder = this.workspaceFolder(id, panes);
+            if (folder && this.gitRepos.isRepo(folder.cwd, folder.machine)) {
+                more.git_repo = true;
+                more.worktree_setting = this.worktrees.get(id, folder.cwd) ?? { on: false, base: null };
+            }
+            return Object.keys(more).length ? more : undefined;
         });
         this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
         this.archive = new HerdrArchive(path.join(options.dataDir, 'archived-tabs.json'));
@@ -931,6 +948,14 @@ export class HerdrService {
     /** call() without waking anything: what sleeping and waking use themselves. */
     private callDirect(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
         const { backend, ...p } = (params ?? {}) as Record<string, unknown>;
+        // A chat in a worktree of its own: git makes it here, and the tab or
+        // workspace opens in it (worktree.ts).
+        if ((method === 'tab.create' || method === 'workspace.create') && 'worktree' in p) {
+            const { worktree, ...rest } = p;
+            const again = { ...rest, ...(backend === undefined ? {} : { backend }) };
+            if (worktree === true || (worktree && typeof worktree === 'object')) return this.withWorktree(method, again, worktree, timeoutMs);
+            return this.callDirect(method, again, timeoutMs);
+        }
         // A workspace's more folders: asked for with the workspace, kept
         // here, and handed to each agent started in it (workspace-dirs.ts).
         if (method === 'workspace.create' && 'extra_dirs' in p) {
@@ -967,6 +992,48 @@ export class HerdrService {
             });
         }
         return this.toBackend(method, params, timeoutMs);
+    }
+
+    /** A workspace's folder: its first pane's, and the machine that pane is on (null: this one). */
+    workspaceFolder(workspaceId: string, panes?: readonly Record<string, unknown>[]): { cwd: string; machine: string | null } | null {
+        const list = panes ?? ((this.hub.currentSnapshot() as { panes?: Record<string, unknown>[] } | null)?.panes ?? []);
+        const p = list.find(x => x.workspace_id === workspaceId && typeof x.cwd === 'string' && x.cwd);
+        if (!p) return null;
+        const address = typeof p.pane_id === 'string' ? this.remoteAddress(p.pane_id) : null;
+        return { cwd: p.cwd as string, machine: address ? machineOf(address) : null };
+    }
+
+    /**
+     * tab.create / workspace.create asked for with `worktree`: a worktree is
+     * made from the workspace's base branch (or `worktree.base`), the tab
+     * opens in the same folder of it, and the workspace remembers the choice.
+     * The answer carries `worktree: {path, branch}`.
+     */
+    private async withWorktree(method: string, params: Record<string, unknown>, ask: unknown, timeoutMs: number): Promise<unknown> {
+        const wsId = method === 'tab.create' && typeof params.workspace_id === 'string' ? params.workspace_id : null;
+        const folder = wsId ? this.workspaceFolder(wsId) : null;
+        const cwd = typeof params.cwd === 'string' && params.cwd ? params.cwd : folder?.cwd;
+        if (!cwd) throw new HerdrRpcError('invalid_params', 'A worktree needs the folder of a git repository.');
+        const kept = this.worktrees.get(wsId, folder?.cwd ?? cwd);
+        let base: string | null;
+        let made: Awaited<ReturnType<typeof makeWorktree>>;
+        try {
+            const asked = ask && typeof ask === 'object' && 'base' in ask ? (ask as { base: unknown }).base : undefined;
+            base = asked === undefined ? (kept?.base ?? null) : normalizeBase(asked);
+            made = await makeWorktree({ cwd, base, machine: wsId ? (folder?.machine ?? null) : null, exec: this.core?.machineExec ?? null });
+        } catch (err) {
+            if (err instanceof WorktreeError) throw new HerdrRpcError(err.code === 'invalid_params' ? 'invalid_params' : 'worktree_failed', err.message);
+            throw err;
+        }
+        const label = method === 'workspace.create' && !(typeof params.label === 'string' && params.label.trim()) ? path.basename(cwd.replace(/[\\/]+$/, '')) : null;
+        const r = await this.callDirect(method, { ...params, cwd: made.cwd, ...(label ? { label } : {}) }, timeoutMs);
+        const id = method === 'workspace.create' ? workspaceIdOf(r) : wsId;
+        if (id) {
+            this.worktrees.set(id, { on: true, base }, method === 'workspace.create' ? cwd : (folder?.cwd ?? cwd));
+            this.hub.redecorate();
+        }
+        console.log(`[herdr] ${method} in worktree ${made.path} (${made.branch})`);
+        return r && typeof r === 'object' ? { ...(r as object), worktree: { path: made.path, branch: made.branch } } : r;
     }
 
     /** The workspace a pane is in: from the snapshot, or herdr's answer for a pane too new for it. */
@@ -3598,6 +3665,30 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         list = svc.workspaceDirs.set(workspace, list);
         svc.hub.redecorate();
         res.json({ workspace, dirs: list });
+    });
+
+    // Whether a workspace's new chats get a worktree of their own, and the
+    // branch they start from; the snapshot's workspaces carry it as
+    // worktree_setting (with git_repo).
+    app.get('/api/herdr/worktree-settings', (req: Request, res: Response) => {
+        const workspace = typeof req.query.workspace === 'string' ? req.query.workspace : '';
+        if (!workspace) return res.status(400).json({ error: { code: 'bad_request', message: 'workspace is required' } });
+        const folder = svc.workspaceFolder(workspace);
+        res.json({ workspace, ...(svc.worktrees.get(workspace, folder?.cwd) ?? { on: false, base: null }) });
+    });
+
+    app.put('/api/herdr/worktree-settings', (req: Request, res: Response) => {
+        const { workspace, on, base } = req.body ?? {};
+        if (typeof workspace !== 'string' || !workspace) return res.status(400).json({ error: { code: 'bad_request', message: 'workspace is required' } });
+        let patch: { on?: boolean; base?: string | null };
+        try {
+            patch = { ...(typeof on === 'boolean' ? { on } : {}), ...(base === undefined ? {} : { base: normalizeBase(base) }) };
+        } catch (err) {
+            return res.status(400).json({ error: { code: 'bad_request', message: err instanceof Error ? err.message : String(err) } });
+        }
+        const set = svc.worktrees.set(workspace, patch, svc.workspaceFolder(workspace)?.cwd);
+        svc.hub.redecorate();
+        res.json({ workspace, ...set });
     });
 
     // The chats pinned to the top of the agents list, shared by every

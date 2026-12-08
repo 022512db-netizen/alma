@@ -6342,7 +6342,17 @@
             "closeTab": "Close tab…",
             "muteFailed": "Couldn't change notifications: {{error}}",
             "pinFailed": "Couldn't change pinned chats: {{error}}",
-            "moveFailed": "Couldn't move it: {{error}}"
+            "moveFailed": "Couldn't move it: {{error}}",
+            "worktree": "Worktree…"
+        },
+        "worktree": {
+            "toggle": "Worktree",
+            "title": "Worktree",
+            "on": "New chats get their own worktree",
+            "base": "Base branch",
+            "basePlaceholder": "Default branch",
+            "failed": "Couldn't change the worktree setting: {{error}}",
+            "hint": "worktree"
         },
         "close": {
             "title": "Close {{name}}?",

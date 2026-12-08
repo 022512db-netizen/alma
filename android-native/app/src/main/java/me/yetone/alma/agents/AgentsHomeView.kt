@@ -178,6 +178,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var creatingWorkspace by remember { mutableStateOf(false) }
     /** The workspace whose Folders sheet is open. */
     var foldersOf by remember { mutableStateOf<HerdrWorkspace?>(null) }
+    var worktreeOf by remember { mutableStateOf<HerdrWorkspace?>(null) }
+    var worktreeError by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     val simulators = rememberSimulatorLaunch()
@@ -601,6 +603,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         current(snapshot)?.let { ws ->
             muteItem(agents, ws, scope)?.let { add(it) }
             foldersItem(agents, ws) { foldersOf = it }?.let { add(it) }
+            worktreeItem(agents, ws) { worktreeOf = it }?.let { add(it) }
         }
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
@@ -682,7 +685,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
     fun newTabItems(ws: HerdrWorkspace?): List<MenuItem> = if (ws != null) {
         listOf(MenuItem.Header("New Tab in ${ws.label}" + (agents?.computer(ws.id)?.let { " · $it" } ?: ""))) +
             (agents?.startable(ws.id) ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
-            listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) })
+            listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) }) +
+            // Whether the tab opens in a worktree of its own; the workspace remembers it.
+            listOfNotNull(worktreeToggleItem(agents, snapshot.workspace(ws.id) ?: ws, scope) { worktreeError = it }).let { if (it.isEmpty()) it else listOf(MenuItem.Divider) + it }
     } else {
         listOf(MenuItem.Header("New Tab")) + (agents?.startable ?: AgentKind.entries).map { agent ->
             MenuItem(
@@ -951,7 +956,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             if (workspaceID == null && snapshot.workspaces.size > 1) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()
-                    val menu = { ws: HerdrWorkspace -> listOfNotNull(muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }) }
+                    val menu = { ws: HerdrWorkspace -> listOfNotNull(muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }, worktreeItem(agents, ws) { worktreeOf = it }) }
                     when (workspaceStyle) {
                         WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, menu) { select(it) }
                         WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, agents?.workspaceIcons ?: emptyMap()), selected, menu) { select(it) }
@@ -1264,6 +1269,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
         me.yetone.alma.threads.MoreFoldersSheet(ws.label, ws.extraDirs, onDismiss = { foldersOf = null }) { dirs ->
             agents?.setWorkspaceDirs(ws, dirs) ?: throw AgentError("That computer isn't answering.")
         }
+    }
+    worktreeOf?.let { ws ->
+        val live = snapshot.workspace(ws.id) ?: ws
+        WorktreeSheet(ws.label, live.worktree, onDismiss = { worktreeOf = null }) { on, base ->
+            agents?.setWorktree(ws, on, base) ?: throw AgentError("That computer isn't answering.")
+        }
+    }
+    worktreeError?.let { e ->
+        IosAlert("Couldn't change the worktree setting", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { worktreeError = null })
     }
     PRMergeDialog(agents?.primary?.model, merging) { merging = it }
     handOff?.let { (member, pane) ->

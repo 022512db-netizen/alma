@@ -6278,7 +6278,17 @@
             "closeTab": "タブを閉じる…",
             "muteFailed": "通知を変更できませんでした：{{error}}",
             "pinFailed": "ピン留めを変更できませんでした：{{error}}",
-            "moveFailed": "移動できませんでした：{{error}}"
+            "moveFailed": "移動できませんでした：{{error}}",
+            "worktree": "ワークツリー…"
+        },
+        "worktree": {
+            "toggle": "ワークツリー",
+            "title": "ワークツリー",
+            "on": "新しいチャットごとに専用のワークツリーを使う",
+            "base": "ベースブランチ",
+            "basePlaceholder": "デフォルトブランチ",
+            "failed": "ワークツリーの設定を変更できませんでした: {{error}}",
+            "hint": "ワークツリー"
         },
         "close": {
             "title": "{{name}} を閉じますか？",

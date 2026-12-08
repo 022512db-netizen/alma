@@ -6328,7 +6328,17 @@
             "closeTab": "关闭标签页…",
             "muteFailed": "无法更改通知设置：{{error}}",
             "pinFailed": "无法更改置顶：{{error}}",
-            "moveFailed": "无法移动：{{error}}"
+            "moveFailed": "无法移动：{{error}}",
+            "worktree": "Worktree…"
+        },
+        "worktree": {
+            "toggle": "Worktree",
+            "title": "Worktree",
+            "on": "新对话使用独立的 Worktree",
+            "base": "基准分支",
+            "basePlaceholder": "默认分支",
+            "failed": "无法修改 Worktree 设置：{{error}}",
+            "hint": "worktree"
         },
         "close": {
             "title": "关闭 {{name}}？",

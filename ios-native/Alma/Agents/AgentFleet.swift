@@ -323,6 +323,13 @@ struct AgentFleet {
         return try await m.model.setWorkspaceDirs(ws.local, dirs)
     }
 
+    /// The workspace's worktree choice, set on its computer.
+    @discardableResult
+    func setWorktree(_ ws: HerdrWorkspace, on: Bool? = nil, base: String? = nil) async throws -> WorktreeSetting {
+        guard let m = member(for: ws.id) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        return try await m.model.setWorktree(ws.local, on: on, base: base)
+    }
+
     func kick() { for m in members { m.model.kick() } }
 
     func loadAgents() async {

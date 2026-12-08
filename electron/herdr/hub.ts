@@ -207,7 +207,7 @@ export class HerdrHub {
     private kickedMidRefresh = false;
     private stopped = true;
     private setup: (() => HerdrSetupState | undefined) | null = null;
-    private workspaceExtras: ((workspaceId: string) => Record<string, unknown> | undefined) | null = null;
+    private workspaceExtras: ((workspaceId: string, panes: readonly Record<string, unknown>[]) => Record<string, unknown> | undefined) | null = null;
 
     constructor(
         readonly client: HerdrClient,
@@ -283,9 +283,11 @@ export class HerdrHub {
 
     /**
      * Adds fields of Alma's own to each workspace of the snapshots sent out:
-     * the more folders it spans (workspace-dirs.ts).
+     * the more folders it spans (workspace-dirs.ts), whether it's a git
+     * repository and its worktree choice (worktree.ts). `panes` are the
+     * snapshot's, in order.
      */
-    setWorkspaceExtras(extras: (workspaceId: string) => Record<string, unknown> | undefined): void {
+    setWorkspaceExtras(extras: (workspaceId: string, panes: readonly Record<string, unknown>[]) => Record<string, unknown> | undefined): void {
         this.workspaceExtras = extras;
     }
 
@@ -451,7 +453,7 @@ export class HerdrHub {
         return {
             ...out,
             workspaces: (out.workspaces as { workspace_id: string }[]).map(w => {
-                const more = wsExtras(w.workspace_id);
+                const more = wsExtras(w.workspace_id, panes as unknown as Record<string, unknown>[]);
                 return more ? { ...w, ...more } : w;
             }),
         };

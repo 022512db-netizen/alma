@@ -200,6 +200,7 @@ type hdsState struct {
 	newWsDirIn             string
 	newWsDirsOpen          bool
 	folders                hdsFolders           // hds_folders.go
+	worktree               hdsWorktreeDlg       // hds_worktree.go
 	browse                 hdsBrowse            // hds_folder_browse.go
 	arch                   hdsArchive           // hds_archive.go
 	connSince              map[string]time.Time // per hostID: when connecting placeholder began (graceful degradation)

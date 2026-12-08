@@ -50,7 +50,16 @@ data class HerdrWorkspace(
      *  keeps and hands every agent started in it (--add-dir; `extra_dirs`,
      *  electron/herdr/workspace-dirs.ts). */
     val extraDirs: List<String> = emptyList(),
+    /** Its folder is in a git repository: its new chats can each have a
+     *  worktree of their own (`git_repo`, electron/herdr/worktree.ts). */
+    val gitRepo: Boolean = false,
+    /** Whether they do, and the branch they start from; the computer's
+     *  Alma remembers both per workspace (`worktree_setting`). */
+    val worktree: WorktreeSetting = WorktreeSetting(),
 ) {
+    /** New chats here open in a worktree. */
+    val worktreeOn: Boolean get() = gitRepo && worktree.on
+
     /** Its id and those folded into it. */
     val ids: List<String> get() = listOf(id) + also
 
@@ -58,8 +67,22 @@ data class HerdrWorkspace(
         fun from(j: JsonValue): HerdrWorkspace? {
             val id = j["workspace_id"]?.string ?: return null
             val dirs = j["extra_dirs"]?.array.orEmpty().mapNotNull { it.string?.takeIf { d -> d.isNotEmpty() } }
-            return HerdrWorkspace(id, j["label"]?.string ?: id, j["tab_count"]?.int ?: 0, extraDirs = dirs)
+            val wt = j["worktree_setting"]
+            return HerdrWorkspace(
+                id, j["label"]?.string ?: id, j["tab_count"]?.int ?: 0, extraDirs = dirs,
+                gitRepo = j["git_repo"]?.bool == true,
+                worktree = WorktreeSetting.from(wt),
+            )
         }
+    }
+}
+
+/** A workspace's worktree choice: on or off, and the branch new worktrees
+ *  start from ("" for the repository's default branch). */
+data class WorktreeSetting(val on: Boolean = false, val base: String = "") {
+    companion object {
+        fun from(j: JsonValue?): WorktreeSetting =
+            if (j == null) WorktreeSetting() else WorktreeSetting(j["on"]?.bool == true, j["base"]?.string.orEmpty())
     }
 }
 

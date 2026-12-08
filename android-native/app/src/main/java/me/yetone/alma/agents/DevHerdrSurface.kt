@@ -148,6 +148,11 @@ internal object DevHerdrFixture {
                     val ws = mutableListOf<Pair<String, Any?>>("workspace_id" to id, "label" to label, "tab_count" to chats.count { it.ws == id })
                     // The first space spans more folders (Folders…).
                     if (session == "here" && id == "w1") ws += "extra_dirs" to listOf("~/projects/alma-web", "/Users/me/shared/design-tokens")
+                    // …and is a git repository whose new chats get a worktree (Worktree…).
+                    if (session == "here" && id == "w1") {
+                        ws += "git_repo" to true
+                        ws += "worktree_setting" to JsonValue.of("on" to true, "base" to "main")
+                    }
                     JsonValue.of(*ws.toTypedArray())
                 },
                 "tabs" to tabs,

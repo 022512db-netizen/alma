@@ -703,6 +703,10 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 				s.moreMenu = false
 				a.hdsOpenFolders(ws)
 			}
+			if ws.GitRepo && hdsPopItem(c, p, "worktree", hdciGitBranch, i18n.T("herdr.menu.worktree", "Worktree…"), p.Foreground, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				a.hdsOpenWorktree(ws)
+			}
 			if sel.State.Muted != nil {
 				muted := sel.State.Muted[ws.ID]
 				icon, label := hdsIBellOff, i18n.T("herdr.menu.muteWorkspace", "Mute notifications")
@@ -827,6 +831,9 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 				a.hdsNewTab(sel, ws, k.Kind)
 			}
 		}
+		if ws.GitRepo {
+			a.hdsWorktreeRow(c, p, sel, ws, s.newTabMenu)
+		}
 		if len(snap.Workspaces) > 1 {
 			hdsPopSep(c, p)
 			hdsSection(c, p, i18n.T("herdr.newTab.elsewhere", "In another workspace"), 3.25)
@@ -874,9 +881,19 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 			cwd = panes[0].Cwd
 		}
 	}
+	// The workspace as the store has it now: its worktree switch may have
+	// just moved.
+	if w := snap.FindWorkspace(ws.ID); w != nil {
+		ws = *w
+	}
+	worktree := hdsWorktreeOn(ws)
+	freshCwd := cwd
+	if worktree {
+		freshCwd = "" // the tab opens in the worktree, as the snapshot will show
+	}
 	st, host := sel.Store, sel.Host.ID
 	go func() {
-		id, err := st.NewAgentTab(a.ctx, ws, cwd, agent)
+		id, err := st.NewAgentTab(a.ctx, ws, cwd, agent, worktree)
 		a.update(func() {
 			s.starting = false
 			if err != nil {
@@ -886,7 +903,7 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 			// Open it now, not once the snapshot lists it: herdr has the
 			// pane, and its screen reads by id.
 			if id != "" && st.State().Snapshot.FindPane(id) == nil {
-				s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: ws.ID, Cwd: cwd, Agent: string(agent), Scrollback: -1}, host, time.Now().Add(hdsFreshFor)
+				s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: ws.ID, Cwd: freshCwd, Agent: string(agent), Scrollback: -1}, host, time.Now().Add(hdsFreshFor)
 				time.AfterFunc(hdsFreshFor, func() { a.update(func() {}) }) // to "Pane closed" if it never shows
 			}
 			a.hdsOpenNewPane(host, id)
@@ -1990,6 +2007,10 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				if sbMenuItem(c, p, "folders", cmpFolderOpen, p.Foreground, i18n.T("herdr.menu.folders", "Folders…"), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
 					a.hdsOpenFolders(*m.ws)
+				}
+				if m.ws.GitRepo && sbMenuItem(c, p, "worktree", hdciGitBranch, p.Foreground, i18n.T("herdr.menu.worktree", "Worktree…"), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsOpenWorktree(*m.ws)
 				}
 			}
 			if m.canMu {
