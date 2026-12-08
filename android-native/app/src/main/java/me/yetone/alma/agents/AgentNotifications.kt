@@ -192,6 +192,12 @@ object AgentNotifications {
             val pi = PendingIntent.getBroadcast(context, nid + 3, action(ACTION_REPLY, 3), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             b.addAction(NotificationCompat.Action.Builder(0, "Reply", pi).addRemoteInput(input).setAllowGeneratedReplies(false).build())
         }
+        // With the app open, a pane that finished is already on the agents
+        // list: it goes to the shade without a sound or a banner. A pane that
+        // needs you still rings (Discord: xiangri1124).
+        if (actions == "done" && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            b.setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW)
+        }
         try {
             NotificationManagerCompat.from(context).notify(TAG, nid, b.setOnlyAlertOnce(true).build())
             posted.add(paneId)

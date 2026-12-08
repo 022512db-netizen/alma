@@ -139,6 +139,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     ) {
         let info = PushInfo(notification.request.content.userInfo)
         let delivered = notification.date
+        let finished = notification.request.content.categoryIdentifier == AgentNotificationAction.doneCategory
         DispatchQueue.main.async {
             // Arriving while the app is open: the socket may have missed the
             // turn's end (a tunnel dead and not yet noticed).
@@ -160,7 +161,11 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                 }
                 return app.visibleThread?.threadId == info.threadId
             }
-            completionHandler(onScreen ? [] : [.banner, .list, .sound])
+            // With the app open, a pane that finished is already on the
+            // agents list: Notification Center only, no banner or sound. A
+            // pane that needs you still rings (Discord: xiangri1124).
+            let quiet = finished && MainActor.assumeIsolated { UIApplication.shared.applicationState == .active }
+            completionHandler(onScreen ? [] : quiet ? [.list] : [.banner, .list, .sound])
         }
     }
 
