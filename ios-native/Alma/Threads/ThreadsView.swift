@@ -418,6 +418,14 @@ struct ThreadsView: View {
         UserDefaults.standard.set(Array(collapsed).sorted(), forKey: collapsedKey)
     }
 
+    private func setAllCollapsed(_ ids: [String], _ on: Bool) {
+        Haptics.selection()
+        withAnimation(Motion.snappy) {
+            if on { collapsed.formUnion(ids); revealed.subtract(ids) } else { collapsed.subtract(ids) }
+        }
+        UserDefaults.standard.set(Array(collapsed).sorted(), forKey: collapsedKey)
+    }
+
     /// `noProject`: start it in the "No project" group. A plain nil lets
     /// the Mac file it under its default project, if one is set.
     private func newChat(in workspaceId: String?, noProject: Bool = false) {
@@ -1366,8 +1374,11 @@ struct ThreadsView: View {
                         if app.status.isOnline {
                             Button { newChat(in: g) } label: { Label("New Chat", systemImage: "square.and.pencil") }
                         }
-                        Button { setCollapsed(g.id, !isCollapsed) } label: {
-                            Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
+                        // A tap folds one card already; the menu folds them
+                        // all, as the desktop's (Discord: Been).
+                        let allFolded = grouped.allSatisfy { collapsed.contains($0.id) }
+                        Button { setAllCollapsed(grouped.map(\.id), !allFolded) } label: {
+                            Label(allFolded ? "Expand All Projects" : "Collapse All Projects", systemImage: allFolded ? "chevron.down" : "chevron.up")
                         }
                         if g.isProject {
                             projectFilterMenu(g.id, filter)
@@ -1445,8 +1456,10 @@ struct ThreadsView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
                 .contextMenu {
-                    Button { setCollapsed(key, !isCollapsed) } label: {
-                        Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
+                    let keys = sections.map { "gtd:" + $0.id }
+                    let allFolded = keys.allSatisfy { collapsed.contains($0) }
+                    Button { setAllCollapsed(keys, !allFolded) } label: {
+                        Label(allFolded ? "Expand All" : "Collapse All", systemImage: allFolded ? "chevron.down" : "chevron.up")
                     }
                 }
                 .pullProbe(firstProbe && i == 0) { pulled(to: $0) }

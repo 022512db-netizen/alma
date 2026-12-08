@@ -1450,3 +1450,7 @@
 "Touch" = "触控";
 "Default" = "默认";
 "Not connected" = "未连接";
+"Collapse All Projects" = "折叠所有项目";
+"Expand All Projects" = "展开所有项目";
+"Collapse All" = "全部收起";
+"Expand All" = "全部展开";

@@ -379,6 +379,13 @@ fun ThreadsView(app: AppModel) {
         Defaults.setStringList("threads.collapsedProjects", collapsed.sorted())
     }
 
+    fun setAllCollapsed(ids: List<String>, on: Boolean) {
+        Haptics.selection()
+        collapsed = if (on) collapsed + ids else collapsed - ids.toSet()
+        if (on) revealed = revealed - ids.toSet()
+        Defaults.setStringList("threads.collapsedProjects", collapsed.sorted())
+    }
+
     /** `noProject`: start it in the "No project" group. A plain null lets
      *  the computer's default project take it. */
     fun newChat(workspaceId: String?, noProject: Boolean = false, lead: Boolean = false) {
@@ -704,7 +711,9 @@ fun ThreadsView(app: AppModel) {
                                                 // long name in the item would wrap it onto two lines.
                                                 IosContextMenu(menu, { menu = false }, buildList {
                                                     if (app.status.isOnline) add(MenuItem("New Chat", "square.and.pencil") { if (g.isProject) newChat(g.id) else newChat(null, noProject = true) })
-                                                    add(MenuItem(if (folded) "Expand" else "Collapse", if (folded) "chevron.down" else "chevron.up") { setCollapsed(g.id, !folded) })
+                                                    // A tap folds one card already; the menu folds them all, as the desktop's (Discord: Been).
+                                                    val allFolded = groups.all { collapsed.contains(it.id) }
+                                                    add(MenuItem(if (allFolded) "Expand All Projects" else "Collapse All Projects", if (allFolded) "chevron.down" else "chevron.up") { setAllCollapsed(groups.map { it.id }, !allFolded) })
                                                     if (g.isProject) {
                                                         fun bit(title: String, symbol: String, b: Int) =
                                                             MenuItem(title, symbol, checked = filter and b != 0) { setProjectFilter(g.id, filter xor b) }
