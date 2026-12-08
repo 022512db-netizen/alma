@@ -139,7 +139,12 @@ func (a *App) cvOnboardingGate() {
 // within 1.5s of the one before replays the onboarding.
 func (a *App) cvSpaceShortcut(c *ui.Context) {
 	st := a.cvApp()
-	if st.onb.visible {
+	// Not while the intro shows, nor where Space types: a terminal, the remote screen and the
+	// simulator take text (TextCaret), and asking for the shortcut there
+	// would take each Space's key from them, so seven spaces typed into a
+	// herdr pane played the intro over the window (X: @Orz_C). Electron's
+	// keydown skipped its inputs and textareas, xterm's among them.
+	if st.onb.visible || c.TextFocused() {
 		st.space = cvSpaceCount{}
 		return
 	}
