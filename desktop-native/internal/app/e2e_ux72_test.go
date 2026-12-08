@@ -171,6 +171,47 @@ func TestE2EUx72Spaces(t *testing.T) {
 		t.Fatalf("after the move the menu should close and the list stay: menu=%q open=%v", ux42.menu, ux42.open)
 	}
 	shot(t, tt, "ux73-2-tagged")
+	// The same menu renames the project in place (Discord: jym).
+	rs = tt.FindAll("Pine")
+	r = rs[len(rs)-1]
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	pjSettle(p, t, tt, 400*time.Millisecond)
+	rn := tt.FindAll("Rename")
+	if len(rn) == 0 {
+		t.Fatal("no Rename in the project's menu")
+	}
+	m = rn[0]
+	for _, x := range rn {
+		if x.X > m.X {
+			m = x
+		}
+	}
+	tt.ClickAt(m.X+m.W/2, m.Y+m.H/2)
+	pjSettle(p, t, tt, 300*time.Millisecond)
+	if ux42.editing != "proj:"+idB || !ux42.open {
+		t.Fatalf("not naming Pine: editing=%q open=%v", ux42.editing, ux42.open)
+	}
+	tt.Key(ui.Super, ui.KeyA)
+	tt.Type("Cedar")
+	shot(t, tt, "ux73-3-rename")
+	tt.Key(0, ui.KeyEnter)
+	pjSettle(p, t, tt, 300*time.Millisecond)
+	p.until(t, "renamed", 5*time.Second, tt, func() bool {
+		ws, err := c.WSWorkspaces(ctx, false)
+		if err != nil {
+			return false
+		}
+		for _, w := range ws {
+			if w.ID == idB {
+				return w.Name == "Cedar"
+			}
+		}
+		return false
+	})
+	if _, ok := tt.Find("Cedar"); !ok || !ux42.open {
+		t.Fatalf("the list should stay open with the new name: open=%v", ux42.open)
+	}
+	shot(t, tt, "ux73-4-renamed")
 }
 
 // ux72ClickLast clicks the last element showing s: the popover's item,

@@ -149,3 +149,22 @@ func TestUx42CheckboxPicksSeveral(t *testing.T) {
 		t.Fatalf("row click: open %v scope %v", ux42.open, a.ux39Scopes())
 	}
 }
+
+// A project is renamed in place from its right-click menu (Discord: jym):
+// the new name lands on the workspace, an empty or unchanged one is kept,
+// and the edit row closes either way.
+func TestUx42RenameProject(t *testing.T) {
+	t.Cleanup(func() { ux42 = ux42State{} })
+	a := &App{}
+	a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Proj"}}
+	ux42 = ux42State{editing: "proj:p", edit: "  New name  "}
+	a.ux42Commit()
+	if a.sb.workspaces[0].Name != "New name" || ux42.editing != "" {
+		t.Fatalf("renamed %q editing %q", a.sb.workspaces[0].Name, ux42.editing)
+	}
+	ux42 = ux42State{editing: "proj:p", edit: "   "}
+	a.ux42Commit()
+	if a.sb.workspaces[0].Name != "New name" || ux42.editing != "" {
+		t.Fatalf("empty name %q editing %q", a.sb.workspaces[0].Name, ux42.editing)
+	}
+}

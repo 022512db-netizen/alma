@@ -25,12 +25,13 @@ type ux42State struct {
 	pres          presence
 	q             string
 	hi            int
-	// ux72: the workspace row being named ("+new" for a new one), its
-	// text, and the workspace whose delete waits for a second click.
+	// ux72: the workspace row being named ("+new" for a new one,
+	// "proj:<id>" for a project), its text, and the workspace whose
+	// delete waits for a second click.
 	editing, edit string
 	editFocused   bool
 	armed         string
-	// ux73: the project whose right-click menu of workspaces is open.
+	// ux73: the project whose right-click menu (rename, workspaces) is open.
 	menu string
 }
 
@@ -102,6 +103,12 @@ func (a *App) ux42Commit() {
 	case "+new":
 		a.ux72Create(st.edit)
 	default:
+		if id, ok := strings.CutPrefix(st.editing, "proj:"); ok {
+			if n := strings.TrimSpace(st.edit); n != "" && n != a.ux42Name(id) {
+				a.pjPatchWorkspace(id, map[string]any{"name": n}, func(w *api.Workspace) { w.Name = n })
+			}
+			break
+		}
 		a.ux72Rename(st.editing, st.edit)
 	}
 	st.editing, st.edit = "", ""
@@ -252,7 +259,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 				projects := false
 				for i, id := range ids {
 					spID, isSpace := strings.CutPrefix(id, "space:")
-					if st.editing != "" && (id == "+new" && st.editing == "+new" || isSpace && st.editing == spID) {
+					if st.editing != "" && (id == "+new" && st.editing == "+new" || isSpace && st.editing == spID || st.editing == "proj:"+id) {
 						a.ux42EditRow(c, p)
 						continue
 					}
@@ -317,7 +324,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						}
 						ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
 					})
-					if isProject && it.RightClicked() && len(names) > 0 {
+					if isProject && it.RightClicked() && (id != sbUncat || len(names) > 0) {
 						st.menu = id
 					}
 					if isProject && st.menu == id {
@@ -389,9 +396,10 @@ func (a *App) ux42Check(c *ui.Context, p *theme.Palette, id, name string, on, sh
 	return false
 }
 
-// ux42SpaceMenu is a project's right-click menu in the list (ux73): the
-// workspaces to move it to beside the row, its own checked; a click there
-// takes it out of that workspace.
+// ux42SpaceMenu is a project's right-click menu in the list (ux73):
+// Rename, which names it in place, then the workspaces to move it to
+// beside the row, its own checked; a click there takes it out of that
+// workspace (Discord: jym asked to rename projects here).
 func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, project string) {
 	st := &ux42
 	shown := true
@@ -401,8 +409,19 @@ func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, pro
 		panel.Width(176).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
+			if project != sbUncat && sbMenuItem(c, p, "ux73-rename", luPencil, p.MutedForeground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground, nil).Clicked() && st.menu == project {
+				st.editing, st.edit, st.editFocused, st.armed = "proj:"+project, a.ux42Name(project), false, ""
+				st.menu = ""
+			}
+			spaces := a.ux72Spaces()
+			if len(spaces) == 0 {
+				return
+			}
+			if project != sbUncat {
+				ui.Box(c).Height(1).Background(p.Border).Margin(3.25, -3.25)
+			}
 			ui.Text(c, i18n.T("sidebar.contextMenu.spaceMove", "Workspace")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
-			for _, sp := range a.ux72Spaces() {
+			for _, sp := range spaces {
 				var tr func()
 				if sp.ID == in {
 					tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
@@ -461,6 +480,9 @@ func (a *App) ux42SpaceActions(c *ui.Context, p *theme.Palette, sp ux72Space) bo
 func (a *App) ux42EditRow(c *ui.Context, p *theme.Palette) {
 	st := &ux42
 	ph := i18n.T("sidebar.contextMenu.spaceName", "Workspace name")
+	if strings.HasPrefix(st.editing, "proj:") {
+		ph = i18n.T("sidebar.contextMenu.rename", "Rename")
+	}
 	ui.Row(c.Key("ux42-edit-row")).Padding(1.625, 3.25).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		in := ui.TextInputBase(c.Key("ux42-edit"), &st.edit).Placeholder(ph).Label(ph).
 			PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
