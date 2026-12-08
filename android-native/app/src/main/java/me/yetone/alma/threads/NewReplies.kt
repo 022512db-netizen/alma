@@ -20,6 +20,8 @@ class NewReplies(
     private val now: () -> Instant = Instant::now,
     /** A chat was read: its reply notification comes off the phone. */
     private val onRead: (String) -> Unit = {},
+    /** A reply ended with its chat on screen: read there and then. */
+    private val onEndedInView: (String) -> Unit = {},
 ) {
     /** Chat id → when its reply ended. */
     var unseen by mutableStateOf<Map<String, Instant>>(emptyMap()); private set
@@ -41,7 +43,7 @@ class NewReplies(
 
     /** A reply ended; unless its chat is on screen, it waits under New Replies. */
     fun noteEnded(id: String, visibleId: String?) {
-        if (visibleId == id) return
+        if (visibleId == id) return onEndedInView(id)
         if (unseen.isEmpty()) load()
         unseen = unseen + (id to now())
         save()
@@ -63,6 +65,23 @@ class NewReplies(
         onRead(id)
         if (id !in unseen) return
         unseen = unseen - id
+        save()
+    }
+
+    /** Read on another device (thread_read, Discord: Been): no longer new
+     *  here, without telling the others again. */
+    fun readElsewhere(id: String) {
+        if (unseen.isEmpty()) load()
+        if (id !in unseen) return
+        unseen = unseen - id
+        save()
+    }
+
+    /** After a list load: a reply read anywhere since it ended (`readAt`). */
+    fun applyReadAt(threads: List<ChatThread>) {
+        val read = threads.filter { t -> unseen[t.id]?.let { at -> t.readAt?.let { it.epochSecond >= at.epochSecond } } == true }
+        if (read.isEmpty()) return
+        unseen = unseen - read.map { it.id }.toSet()
         save()
     }
 

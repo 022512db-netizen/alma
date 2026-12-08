@@ -192,6 +192,9 @@ func (a *App) handleEvent(ev api.Event) {
 		// thread not on screen is read when it is drawn (refetchLive).
 		a.refetchLive(t.ID)
 
+	case "thread_read": // rs_readsync.go: read on another device
+		a.rsOnRead(ev.ThreadID())
+
 	case "thread_deleted":
 		a.removeThread(ev.ThreadID())
 		delete(a.unread, ev.ThreadID()) // w8: markRead

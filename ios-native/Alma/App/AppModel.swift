@@ -1834,6 +1834,9 @@ final class AppModel {
             // the header's running-tasks list both refetch.
             personalRuns.changed(api: api)
             personalTick &+= 1
+        case "thread_read":
+            // Read on another device: not a new reply here any more.
+            if let tid = e.threadId { noteReadElsewhere(tid) }
         case "pats_updated":
             // A pat on her face from another device (PersonalPats).
             if let tid = e.threadId, let ms = e.data["pats"]?.array?.compactMap(\.double) { PersonalPats.shared.merge(tid, ms: ms) }
@@ -1865,6 +1868,10 @@ extension AppModel {
         let known = Set(threads.map(\.id))
         let stored = ThreadLater.decode(UserDefaults.standard.string(forKey: unseenKey) ?? "")
         unseenReplies = stored.filter { known.isEmpty || known.contains($0.key) }
+        // Read on another device after the reply ended (metadata.readAt).
+        for t in threads {
+            if let at = unseenReplies[t.id], let read = t.readAt, read >= at { unseenReplies[t.id] = nil }
+        }
         // A chat deleted or archived since its reply ended is gone for good:
         // dropped from the store too, not only hidden until the next launch.
         if unseenReplies.count != stored.count {
@@ -1893,7 +1900,8 @@ extension AppModel {
 
     /// A reply ended; unless its chat is on screen, it waits under New Replies.
     func noteReplyEnded(_ id: String, at: Date = .now) {
-        guard visibleThread?.threadId != id else { return }
+        // Ended in front of the person: read, on the other devices too.
+        guard visibleThread?.threadId != id else { return postRead(id) }
         if unseenReplies.isEmpty { loadUnseenReplies() }
         if let had = unseenReplies[id], had >= at { return }
         unseenReplies[id] = at
@@ -1907,6 +1915,30 @@ extension AppModel {
         if !known.isEmpty { read = read.filter { known.contains($0.key) } }
         UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
         PushCenter.removeReplyNotifications(threadId: id)
+        // Read here, read on the computer and the other phones too
+        // (Discord: Been, "已读的 Replies 电脑和移动端没有同步"): whenever
+        // the chat changed since it was last read anywhere.
+        let t = threads.first { $0.id == id }
+        if unseenReplies[id] != nil || t.map({ ($0.readAt ?? .distantPast) < $0.updatedAt }) == true {
+            postRead(id)
+        }
+        guard unseenReplies[id] != nil else { return }
+        unseenReplies[id] = nil
+        UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
+    }
+
+    private func postRead(_ id: String) {
+        guard !id.hasPrefix("draft-"), let api else { return }
+        Task { try? await api.markRead(id) }
+    }
+
+    /// thread_read: the chat was read on another device.
+    func noteReadElsewhere(_ id: String) {
+        var read = ThreadLater.decode(UserDefaults.standard.string(forKey: readKey) ?? "")
+        read[id] = .now
+        UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
+        PushCenter.removeReplyNotifications(threadId: id)
+        if unseenReplies.isEmpty { loadUnseenReplies() }
         guard unseenReplies[id] != nil else { return }
         unseenReplies[id] = nil
         UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)

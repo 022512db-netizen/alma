@@ -227,6 +227,7 @@ func Register(r *router.Registry, s *Service) {
 	registerB35(r, s)
 	registerB45(r, s)
 	registerPats(r, s)
+	registerReadSync(r, s)
 	registerB46(r, s)
 	registerB47(r, s)
 	registerB49(r, s)

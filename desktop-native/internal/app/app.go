@@ -450,6 +450,7 @@ func (a *App) fetchThreads() {
 			a.threads = live
 			a.threadsReady = true
 			a.ux25SettleLoaded() // ux25_autosettle.go
+			a.rsApplyReadAt(live) // rs_readsync.go
 			if !a.genSnapSeen {
 				for _, t := range ts {
 					if t.IsGenerating {
@@ -609,7 +610,7 @@ func (a *App) openThread(id string) {
 	a.sbLeaveFresh(a.current, id) // sb_fresh.go: an untouched + chat goes
 	a.cv.page = ""
 	a.current = id
-	delete(a.unread, id)
+	a.rsRead(id) // rs_readsync.go: read on every device
 	ux36Held = "" // ux36_mark_unread.go: opening a thread reads it
 	if id == "" {
 		return

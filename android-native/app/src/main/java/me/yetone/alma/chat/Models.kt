@@ -43,6 +43,9 @@ data class ChatThread(
     val favoritePinnedOrder: Double = raw["favoritePinnedOrder"]?.double ?: 0.0
     /** Renamed by the person, not named by Alma (`metadata.titleByUser`). */
     val titleByUser: Boolean = raw["metadata"]?.get("titleByUser")?.bool ?: false
+    /** Last read on any device (`metadata.readAt`): a reply that ended
+     *  before it is not new here either. */
+    val readAt: java.time.Instant? = raw["metadata"]?.get("readAt")?.double?.let { java.time.Instant.ofEpochMilli(it.toLong()) }
 
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 

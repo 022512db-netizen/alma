@@ -51,6 +51,9 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     private(set) var favoritePinnedOrder: Double
     /// Renamed by the person, not named by Alma (`metadata.titleByUser`).
     private(set) var titleByUser: Bool
+    /// Last read on any device (`metadata.readAt`): a reply that ended
+    /// before it is not new here either.
+    private(set) var readAt: Date?
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -76,6 +79,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         isFavoritePinned = json["isFavoritePinned"]?.bool ?? false
         favoritePinnedOrder = json["favoritePinnedOrder"]?.double ?? 0
         titleByUser = json["metadata"]?["titleByUser"]?.bool ?? false
+        readAt = json["metadata"]?["readAt"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
     }
 
     mutating func apply(_ json: JSONValue) {

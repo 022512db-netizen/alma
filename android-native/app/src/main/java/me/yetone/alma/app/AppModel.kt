@@ -4,6 +4,7 @@
 
 package me.yetone.alma.app
 
+import me.yetone.alma.personal.markRead
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -166,8 +167,23 @@ class AppModel {
     /** Replies that ended while their chat was closed (New Replies). */
     val newReplies = me.yetone.alma.threads.NewReplies(
         { pairing?.id }, { threads.mapTo(HashSet()) { it.id } },
-        onRead = { PushCenter.removeReply(it) },
+        onRead = { PushCenter.removeReply(it); postReadIfNew(it) },
+        onEndedInView = { postRead(it) },
     )
+
+    /** Read here, read on the computer and the other phones too (Discord:
+     *  Been, "已读的 Replies 电脑和移动端没有同步"): whenever the chat
+     *  changed since it was last read anywhere. */
+    private fun postReadIfNew(id: String) {
+        val t = threads.firstOrNull { it.id == id }
+        if (id in newReplies.unseen || (t != null && (t.readAt ?: java.time.Instant.EPOCH) < t.updatedAt)) postRead(id)
+    }
+
+    private fun postRead(id: String) {
+        val api = api ?: return
+        if (id.startsWith("draft-")) return
+        scope.launch { runCatching { api.markRead(id) } }
+    }
     /** A hardware-keyboard command for the chat list (KeyCommands.kt). */
     var keyRequest by mutableStateOf<KeyRequest?>(null)
     var requestedThreadId by mutableStateOf<String?>(null)
@@ -800,6 +816,7 @@ class AppModel {
             threadsLoaded = true
             threadCache?.save(this.threads, this.workspaces)
             newReplies.load()
+            newReplies.applyReadAt(this.threads)
             if (selectedModel == null || models.none { it.id == selectedModel }) {
                 updateSelectedModel(settings.defaultModel ?: models.firstOrNull()?.id)
             }
@@ -1168,6 +1185,7 @@ class AppModel {
         if (t != null && threadsFetchSeq == tSeq) {
             threads = t.sortedByDescending { it.updatedAt }
             newReplies.load()
+            newReplies.applyReadAt(threads)
         }
         w.await()?.let { if (this.api === api && workspacesFetchSeq == wSeq) workspaces = it }
         if (t != null && this.api === api && threadsFetchSeq == tSeq) threadCache?.save(threads, workspaces)
@@ -1778,6 +1796,8 @@ class AppModel {
             "personal_state_changed" -> personalRuns.changed(api)
             // A card moved, a chat it follows changed, a board was added: refetch.
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
+            // Read on another device: not a new reply here any more.
+            "thread_read" -> e.threadId?.let { PushCenter.removeReply(it); newReplies.readElsewhere(it) }
             // A pat on her face from another device (PersonalPats).
             "pats_updated" -> {
                 val tid = e.threadId

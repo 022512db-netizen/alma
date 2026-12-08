@@ -40,7 +40,7 @@ func (a *App) ux36SetUnread(ids []string, on bool) {
 				ux36Held = id
 			}
 		} else {
-			delete(a.unread, id)
+			a.rsRead(id) // rs_readsync.go
 			if id == ux36Held {
 				ux36Held = ""
 			}

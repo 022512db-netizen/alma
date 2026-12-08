@@ -124,6 +124,11 @@ extension AlmaAPI {
         _ = try check(await backend.post("/api/threads/\(threadId)/pat", json: .object(["at": .number((at.timeIntervalSince1970 * 1000).rounded())])))
     }
 
+    /// A chat read here, read on the other devices too (thread_read).
+    func markRead(_ threadId: String) async throws {
+        _ = try check(await backend.post("/api/threads/\(threadId)/read", json: .object([:])))
+    }
+
     func runRoutineNow(_ id: String) async throws {
         _ = try check(await backend.post("/api/cron/jobs/\(id)/run", json: .object([:])))
     }

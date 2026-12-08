@@ -62,6 +62,29 @@ class NewRepliesTest {
     /** The count beside a chat's back button names only chats New Replies
      *  can show; one deleted since is dropped from what's kept too
      *  (Discord: Been, "这标记 ·3 … 怎么找都找不回去"). */
+    /** Read on another device (Discord: Been): thread_read clears it at
+     *  once, and readAt clears one read while the app was away. */
+    @Test fun aReplyReadElsewhereIsNotNew() {
+        val inView = mutableListOf<String>()
+        val r = NewReplies({ "mac-a" }, { setOf("a", "b", "c") }, { clock }, onEndedInView = { inView += it })
+        r.noteEnded("a", visibleId = null)
+        r.readElsewhere("a")
+        assertNull(r.unseen["a"])
+        r.noteEnded("a", visibleId = "a")
+        assertEquals("a reply ended on screen is read there", listOf("a"), inView)
+
+        r.noteEnded("b", visibleId = null)
+        r.noteEnded("c", visibleId = null)
+        fun read(id: String, at: Instant) = ChatThread.from(JsonValue.of(
+            "id" to id, "title" to id, "createdAt" to "2027-01-15T08:00:00Z", "updatedAt" to "2027-01-15T08:00:00Z",
+            "metadata" to JsonValue.of("readAt" to at.toEpochMilli().toDouble()),
+        ))!!
+        r.applyReadAt(listOf(read("b", clock.plusSeconds(60)), read("c", clock.minusSeconds(60))))
+        assertNull("read after it ended", r.unseen["b"])
+        assertNotNull("read before it ended", r.unseen["c"])
+        assertTrue(replies(listOf("b", "c")).also { it.load() }.unseen.keys == setOf("c"))
+    }
+
     @Test fun onlyChatsTheListCanShowCount() {
         val r = replies(listOf("a", "b", "gone"))
         r.noteEnded("a", visibleId = null)

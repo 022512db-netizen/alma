@@ -56,11 +56,14 @@ func (a *App) w8Unread(c *ui.Context, st *w8State) {
 				}
 			}
 		}
+		if a.threadsReady {
+			a.rsApplyReadAt(a.threads) // rs_readsync.go
+		}
 		st.unreadSaved = w8UnreadSig(a.unread)
 	}
 	focused := c.WindowFocused()
 	if focused && st.focusSeen && !st.focused && a.current != "" && a.current != ux36Held {
-		delete(a.unread, a.current) // window focus → markRead(active)
+		a.rsRead(a.current) // window focus → markRead(active), on every device
 	}
 	st.focused, st.focusSeen = focused, true
 	if sig := w8UnreadSig(a.unread); sig != st.unreadSaved {
