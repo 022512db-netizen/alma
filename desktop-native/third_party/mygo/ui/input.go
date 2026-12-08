@@ -3,10 +3,25 @@ package ui
 import (
 	"runtime"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/internal/platform"
 )
+
+// lastInput is when any window last had input: a key, typing, the
+// pointer moving, pressing or scrolling.
+var lastInput atomic.Int64
+
+// LastInput is when the user last did anything in any of the app's
+// windows (zero before the first input). Unlike the system's idle time
+// it is known on every platform, and only counts this app.
+func LastInput() time.Time {
+	if n := lastInput.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
 
 // event handles a surface event on the main thread. It reports whether
 // an element takes files dragged over or dropped at the event's position.
@@ -24,6 +39,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 	default:
 		// Input, which the next frame builds even out of sight.
 		rt.input = true
+		lastInput.Store(time.Now().UnixNano())
 	}
 	// The window's DIPs, zoomed, are the content's.
 	rt.fromWindow(&ev)

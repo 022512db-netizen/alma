@@ -109,6 +109,10 @@ func TestUpdCanRestartWaitsForIdle(t *testing.T) {
 		{updBusy{herdrWorking: 2}, false},
 		{updBusy{inputKnown: true, inputIdle: time.Minute}, false},
 		{updBusy{inputKnown: true, inputIdle: 5 * time.Minute}, true},
+		// Typing or clicking in Alma within 30 seconds holds it, the
+		// system's idle time known or not (Discord: Alex).
+		{updBusy{appUsed: true}, false},
+		{updBusy{appUsed: true, inputKnown: true, inputIdle: 5 * time.Minute}, false},
 	} {
 		if got, why := updCanRestart(c.b); got != c.want {
 			t.Errorf("updCanRestart(%+v) = %v (%s), want %v", c.b, got, why, c.want)
@@ -140,8 +144,12 @@ func TestUpdHerdrWorking(t *testing.T) {
 // The scheduled tick restarts into a downloaded update only with the
 // option on, and only once nothing is running.
 func TestUpdTickRestartsWhenIdle(t *testing.T) {
-	prevUpd, prevRelaunch, prevIdle, prevCron := aboutUpd, updRelaunch, updIdleTime, updCronJobs
-	defer func() { aboutUpd, updRelaunch, updIdleTime, updCronJobs = prevUpd, prevRelaunch, prevIdle, prevCron }()
+	prevUpd, prevRelaunch, prevIdle, prevCron, prevApp := aboutUpd, updRelaunch, updIdleTime, updCronJobs, updAppIdle
+	defer func() {
+		aboutUpd, updRelaunch, updIdleTime, updCronJobs, updAppIdle = prevUpd, prevRelaunch, prevIdle, prevCron, prevApp
+	}()
+	// Other tests drive the windows; nobody uses this one.
+	updAppIdle = func() time.Duration { return time.Hour }
 	prevPath := cvLocalPath
 	dir := t.TempDir()
 	cvLocalPath = func() string { return dir + "/ls.json" }
@@ -208,6 +216,18 @@ func TestUpdTickRestartsWhenIdle(t *testing.T) {
 	if relaunched != 0 {
 		t.Fatal("restarted while the computer was in use")
 	}
+	updIdleTime = func() (time.Duration, bool) { return time.Hour, true }
+
+	// Typing in Alma 10 seconds ago, the system's idle time unknown (a
+	// Linux desktop): wait (Discord: Alex).
+	updIdleTime = func() (time.Duration, bool) { return 0, false }
+	updAppIdle = func() time.Duration { return 10 * time.Second }
+	a.updTick(now)
+	drain()
+	if relaunched != 0 {
+		t.Fatal("restarted while Alma was in use")
+	}
+	updAppIdle = func() time.Duration { return time.Hour }
 	updIdleTime = func() (time.Duration, bool) { return time.Hour, true }
 
 	// A scheduled task is due: wait.
@@ -343,8 +363,11 @@ func TestUpdSettingsShots(t *testing.T) {
 // A limit on automatic updates a day: past it a downloaded update waits
 // for tomorrow (Discord: Alex); the count is kept across launches.
 func TestUpdMaxPerDay(t *testing.T) {
-	prevUpd, prevRelaunch, prevIdle, prevCron := aboutUpd, updRelaunch, updIdleTime, updCronJobs
-	defer func() { aboutUpd, updRelaunch, updIdleTime, updCronJobs = prevUpd, prevRelaunch, prevIdle, prevCron }()
+	prevUpd, prevRelaunch, prevIdle, prevCron, prevApp := aboutUpd, updRelaunch, updIdleTime, updCronJobs, updAppIdle
+	defer func() {
+		aboutUpd, updRelaunch, updIdleTime, updCronJobs, updAppIdle = prevUpd, prevRelaunch, prevIdle, prevCron, prevApp
+	}()
+	updAppIdle = func() time.Duration { return time.Hour }
 	prevPath := cvLocalPath
 	dir := t.TempDir()
 	cvLocalPath = func() string { return dir + "/ls.json" }

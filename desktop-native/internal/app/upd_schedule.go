@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
@@ -34,7 +35,11 @@ import (
 //     downloaded update, once nothing would be cut off: no reply running
 //     (a scheduled task runs as one), no scheduled task due within two
 //     minutes, no herdr agent at work on this computer, and nobody at the
-//     keyboard for three minutes. Until then it keeps waiting.
+//     keyboard for three minutes, and nothing done in Alma's own windows
+//     (typing, clicking, scrolling, moving the pointer) for 30 seconds,
+//     which Alma counts itself, so it holds on a Linux desktop that
+//     doesn't tell its idle time (Discord: Alex). Until then it keeps
+//     waiting.
 //   - general.maxUpdatesPerDay: how many automatic restarts a day may make
 //     (0 or unset: no limit), so Every 30 minutes with the automatic
 //     restart installs whenever Alma is idle, without a fixed time, but
@@ -62,6 +67,11 @@ const (
 	// updIdleInput is how long nobody may have touched the computer
 	// before an automatic restart.
 	updIdleInput = 3 * time.Minute
+	// updIdleApp is how long Alma's own windows must have had no input
+	// (a key, typing, the pointer) before an automatic restart: counted
+	// by Alma itself, so it holds where the system's idle time is unknown
+	// (Discord: Alex, Linux).
+	updIdleApp = 30 * time.Second
 	// updCronMargin keeps the restart away from a scheduled task's run.
 	updCronMargin = 2 * time.Minute
 )
@@ -187,6 +197,7 @@ type updBusy struct {
 	herdrWorking int  // herdr agents at work on this computer
 	inputIdle    time.Duration
 	inputKnown   bool
+	appUsed      bool // input in Alma's windows within updIdleApp
 }
 
 // updCanRestart reports whether an automatic restart may go now, and if
@@ -199,6 +210,8 @@ func updCanRestart(b updBusy) (bool, string) {
 		return false, "a scheduled task is due"
 	case b.herdrWorking > 0:
 		return false, "an agent is working"
+	case b.appUsed:
+		return false, "Alma is in use"
 	case b.inputKnown && b.inputIdle < updIdleInput:
 		return false, "the computer is in use"
 	}
@@ -300,6 +313,15 @@ var (
 		}
 		return mygo.Power.IdleTimeKnown()
 	}
+	// updAppIdle is how long since the last input in Alma's windows;
+	// none yet counts as long idle.
+	updAppIdle = func() time.Duration {
+		t := ui.LastInput()
+		if t.IsZero() {
+			return 24 * time.Hour
+		}
+		return time.Since(t)
+	}
 	updCronJobs  = func(ctx context.Context, c *api.Client) ([]api.CronJob, error) { return c.CronJobs(ctx) }
 	updDirectMu  sync.Mutex
 	updDirect    updPrefs
@@ -390,6 +412,7 @@ func (a *App) updBusyNow() updBusy {
 		}
 	}
 	b.inputIdle, b.inputKnown = updIdleTime()
+	b.appUsed = updAppIdle() < updIdleApp
 	return b
 }
 
