@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/png"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -301,7 +302,39 @@ func (c clipboard) AvailableFormats() []string {
 
 type shell struct{}
 
+// shellExecute runs ShellExecuteW on a thread of its own, in its own COM
+// apartment, never on the UI thread (Discord: easonlao, "右键项目「在资源管理器
+// 打开」/ 点右上角「产物」→ 整个 App 卡死"). ShellExecuteW pumps messages while
+// it talks to Explorer (DDE, shell extensions); on the UI thread, inside a
+// WebView2 or window callback, that pumping re-entered the loop already
+// holding its locks and the whole window froze for good. The caller waits
+// for the answer a moment only: an open that takes longer is reported as
+// started, and the UI thread goes back to its messages, which a shell
+// extension on the worker may be sending to it.
 func shellExecute(verb, file, params string) error {
+	done := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if r, _, _ := procCoInitializeEx.Call(0, coinitApartmentThreaded|coinitDisableOLE1DDE); !failed(r) {
+			defer procCoUninitialize.Call()
+		}
+		done <- shellExecuteHere(verb, file, params)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(shellExecuteWait):
+		return nil
+	}
+}
+
+const (
+	shellExecuteWait     = 1500 * time.Millisecond
+	coinitDisableOLE1DDE = 0x4
+)
+
+func shellExecuteHere(verb, file, params string) error {
 	r, _, _ := procShellExecuteW.Call(0, uintptr(unsafe.Pointer(u16Opt(verb))), uintptr(unsafe.Pointer(u16(file))), uintptr(unsafe.Pointer(u16Opt(params))), 0, swShowNormal)
 	if r <= 32 {
 		return fmt.Errorf("mygo: cannot open %s (error %d)", file, r)
