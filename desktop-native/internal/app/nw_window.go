@@ -175,3 +175,63 @@ func (a *App) nwCloseKids() {
 		k.Close()
 	}
 }
+
+// nwWindowFor is the window a notification about thread id opens it in:
+// one already on it, else one keeping to its project, else one listing
+// every project, else a. With project A in the first window and B in a
+// New Window, a notification from A opened in the B window, the one that
+// raised it, and moved that window over to A (Discord: jym).
+func (a *App) nwWindowFor(id string) *App {
+	r := a.nwRoot()
+	wins := []*App{a}
+	if r != a {
+		wins = append(wins, r)
+	}
+	for k := range r.nw.kids {
+		if k != a {
+			wins = append(wins, k)
+		}
+	}
+	for _, w := range wins {
+		if w.current == id {
+			return w
+		}
+	}
+	var all *App
+	for _, w := range wins {
+		t := w.threadByID(id)
+		if t == nil {
+			continue
+		}
+		scope := w.ux39ScopeKey()
+		if scope == "" {
+			if all == nil {
+				all = w
+			}
+			continue
+		}
+		if !w.ux39Out(t, scope) {
+			return w
+		}
+	}
+	if all != nil {
+		return all
+	}
+	return a
+}
+
+// nwOpenThread brings the window for thread id (nwWindowFor) forward on
+// it, for a notification's click.
+func (a *App) nwOpenThread(id string) {
+	w := a.nwWindowFor(id)
+	open := func() {
+		w.menusShowWindow()
+		w.navigate(id)
+		w.ntFollowThread(id) // nt_follow.go
+	}
+	if w == a {
+		open()
+		return
+	}
+	w.update(open)
+}

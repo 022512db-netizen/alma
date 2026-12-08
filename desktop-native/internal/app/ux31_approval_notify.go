@@ -49,9 +49,7 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 			{ID: "deny", Label: i18n.T("chat.toolPermission.deny", "Deny"), Destructive: true},
 		},
 		OnClick: func() {
-			a.menusShowWindow()
-			a.navigate(threadID)
-			a.ntFollowThread(threadID) // nt_follow.go
+			a.nwOpenThread(threadID) // nw_window.go: the window on its project
 		},
 		OnAction: func(act string) {
 			resp := api.ApprovalResponse{Action: "deny"}
@@ -90,9 +88,7 @@ func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
 		Sticky:   true,
 		Route:    threadID,
 		OnClick: func() {
-			a.menusShowWindow()
-			a.navigate(threadID)
-			a.ntFollowThread(threadID) // nt_follow.go
+			a.nwOpenThread(threadID) // nw_window.go: the window on its project
 		},
 		OnDismiss: func() { delete(ux31Cards, rid) },
 	})

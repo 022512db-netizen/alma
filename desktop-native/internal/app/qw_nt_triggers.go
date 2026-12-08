@@ -198,9 +198,7 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 				CTA:     "Open conversation",
 				Route:   threadID,
 				OnClick: func() {
-					a.menusShowWindow()
-					a.navigate(threadID)
-					a.ntFollowThread(threadID) // nt_follow.go
+					a.nwOpenThread(threadID) // nw_window.go: the window on its project
 				},
 			})
 		})
