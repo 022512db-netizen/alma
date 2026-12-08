@@ -22828,3 +22828,44 @@ terminal or the core goes). Where Node would throw from a socket handler
 against a fake herdr-core on a unix socket (frames split, ids and params,
 errors, timeouts, the event stream, the marker across frames, typing,
 holds resized, gone and dropped), under `-race`.
+
+## G73: core-setup.ts and installer.ts in Go (herdr)
+
+`HerdrCoreSetup` in `internal/herdr/coresetup.go` (`CoreSetup`): Herdr
+Core's phase for the agents' sidebar (`missing`, `stopped`, `installing`,
+`starting` for 15 s after a start, `unsupported`), the binary looked up
+again after 5 s, `Install` with the official script (`install.sh`, or
+`install.ps1` on Windows; progress rounded to 1 % and sent only when it
+changes, then a start), `Start` (one run at a time: a second call waits
+for the first), `RepairLostSession` (macOS: `id -un` from Alma, then
+through `hc exec`, a `server restart` when the core sees a bare uid), the
+failed run kept with its code and log until the next try. `CoreEnv` keeps
+Alma's own install off the PATH the core hands its terminals (Windows
+paths compared case-insensitively). `startCoreVerb` gives `StartCore` its
+`restart`. `RunInstaller` in `installer.go` is runInstaller: the script
+fetched (an HTTP error or a web page says so, coded `network`), run with
+no terminal (its own session; `TERM=dumb`, `NONINTERACTIVE=1`, no
+`TERM_PROGRAM`) in a temp folder of its own whose largest new file is
+measured against the release's size, killed with its session at the
+timeout, and a failure read from the script's own words
+(`LastMeaningfulLine`, `ClassifyFailure`). Checks: `TestCoreSetup*`,
+`TestCoreEnv*` port core-setup.test.ts with a fake runner, installer and
+clock; `TestRunInstaller` and friends port installer.test.ts against a
+local HTTP server; the release size against a local TLS server; mirror
+checks against the TS sources.
+
+## G74: agent-setup.ts in Go (herdr)
+
+`HerdrAgentSetup` in `internal/herdr/agentsetup.go` (`AgentSetup`): the
+coding agents Alma installs with their vendors' own installers
+(`AgentRecipes`: Claude Code, Codex, OpenCode, Amp, Antigravity; only
+Claude Code and Codex on Windows, with their PowerShell installers),
+`InstallableKinds`, the jobs in the order asked (`Queue` before Herdr Core
+is up, `Unqueue` when its setup fails, `Dismiss`), `Install` (one run per
+kind: a second call waits for the first; an agent a terminal already finds
+is not installed again; progress in whole percents, sent only when it
+changes; an agent still not found afterwards fails as `failed`; a kind
+Alma can't install here is refused as `unsupported`), and Claude Code's
+download size from its release manifest. Checks: `TestAgentSetup*` port
+agent-setup.test.ts with a fake installer and lookup; `TestClaudeSize`
+against a local server; a mirror check against agent-setup.ts.
