@@ -2214,6 +2214,20 @@ describe('HerdrCoreSource', () => {
         await expect(win.call('tab.create', { workspace_id: 'hc:nope' }, 5_000)).rejects.toThrow(/no workspace hc:nope/);
     });
 
+    it('opens a new tab of a space on another machine there, in its folder there (Discord: GavinSun0921)', async () => {
+        core.machines.push({ name: 'labpc', target: 'gavin@labpc' });
+        core.terminals.set('labpc/t4', term('labpc/t4', { cwd: '/home/grace/via-next', foreground: { pid: 7, name: 'fish', argv: ['fish'], cwd: '/home/grace/via-next' }, labels: { 'herdr.space': 'r1' } }));
+        core.doc = { value: { spaces: [] }, version: 1 };
+
+        const tab = (await source.call('tab.create', { workspace_id: 'hc:r1', cwd: '/home/grace/via-next' }, 5_000)) as { root_pane: { pane_id: string } };
+        expect(tab.root_pane.pane_id).toBe('hc:labpc/t1');
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ on: 'labpc', argv: [], cwd: '/home/grace/via-next', labels: { 'herdr.space': 'r1' } });
+
+        // No folder asked: the one its terminals work in there, never this computer's home.
+        await source.call('tab.create', { workspace_id: 'hc:r1' }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ on: 'labpc', cwd: '/home/grace/via-next' });
+    });
+
     it('closes a tab the window doc never kept: one only its terminals name (Discord: -。-)', async () => {
         core.terminals.set('wsl-ubuntu/t7', term('wsl-ubuntu/t7', { cwd: '/home/u/app', labels: { 'herdr.space': 'q1', 'herdr.tab': 'tb5d81' } }));
         core.terminals.set('wsl-ubuntu/t8', term('wsl-ubuntu/t8', { cwd: '/home/u/app', labels: { 'herdr.space': 'q1', 'herdr.tab': 'tb5d81' } }));

@@ -1814,9 +1814,32 @@ export class HerdrCoreSource {
         return (await this.client.call('terminal.get', { terminal: fromCoreId(id) }, 5_000)) as CoreTerminal;
     }
 
-    /** A shell in a new tab of `spaceId`, put in the window the way Herdr.app would. */
-    private async openShell(spaceId: string, cwd: string): Promise<string> {
+    /**
+     * The other computer a space's terminals run on, reached over ssh, and
+     * their folder there. Herdr.app keeps such a space in that machine's
+     * own layout, so here only its terminals name it; a new tab opened
+     * here took the folder there for one on this computer and failed as
+     * "cannot start '/opt/homebrew/bin/fish'" (Discord: GavinSun0921).
+     * null for this computer's spaces and a WSL distro's, which openShell
+     * reaches by the folder.
+     */
+    private async sshMachine(spaceId: string): Promise<{ name: string; cwd: string | null } | null> {
+        const t = await this.labeledTerminal(spaceId).catch(() => undefined);
+        const name = t ? machineOf(t.address) : null;
+        if (!t || !name) return null;
+        const listed = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
+        if (/^wsl\.exe -d /.test(listed?.machines?.find(m => m.name === name)?.target ?? '')) return null;
+        return { name, cwd: t.foreground?.cwd || t.cwd || null };
+    }
+
+    /** A shell in a new tab of `spaceId`, put in the window the way Herdr.app would; on `machine` when given. */
+    private async openShell(spaceId: string, cwd: string, machine: string | null = null): Promise<string> {
         const labels = { [SPACE_LABEL]: spaceId };
+        if (machine) {
+            // That machine's shell, as its user has it set there.
+            const far = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels, on: machine }, 30_000)) as CoreTerminal;
+            return far.address;
+        }
         const guest = this.shellHidesChildren ? wslGuestFolder(cwd) : null;
         const on = guest ? await this.wslMachine(guest.distro) : null;
         let run: CoreTerminal | null = null;
@@ -2078,7 +2101,11 @@ export class HerdrCoreSource {
 
             case 'tab.create': {
                 const space = await this.findSpace(String(params.workspace_id ?? ''));
-                const address = await this.openShell(space.id, typeof params.cwd === 'string' && params.cwd ? params.cwd : space.folder || this.home);
+                const asked = typeof params.cwd === 'string' && params.cwd ? params.cwd : null;
+                const far = await this.sshMachine(space.id);
+                const address = far
+                    ? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : far.cwd) || '~', far.name)
+                    : await this.openShell(space.id, asked ?? (space.folder || this.home));
                 return { tab: { workspace_id: coreId(space.id) }, root_pane: { pane_id: coreId(address) } };
             }
 
