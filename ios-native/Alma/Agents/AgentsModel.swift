@@ -1549,6 +1549,61 @@ final class AgentChatModel {
         }
     }
 
+    // MARK: Recaps (AgentRecap.swift)
+
+    /// The session's recaps, oldest first, as the Mac last listed them.
+    private(set) var recaps: [HerdrRecap] = []
+    /// The session they are of.
+    @ObservationIgnored private var recapSession: String?
+    @ObservationIgnored private var recapAsking = false
+    /// False once the Mac turned /api/herdr/recap away (an older Alma).
+    @ObservationIgnored private(set) var recapSupported = true
+
+    /// Takes in what the Mac answered about recaps, unless the chat has
+    /// moved on to another session since.
+    private func takeRecaps(_ r: HTTPResponse) {
+        if r.status == 404 { recapSupported = false; return }
+        guard r.isOK, let answer = HerdrRecapAnswer(r.json) else { return }
+        if let session, session != answer.sessionID { return }
+        recapSession = answer.sessionID
+        if answer.recaps != recaps { recaps = answer.recaps }
+    }
+
+    /// The pane moved to another session: its recaps aren't this one's.
+    private func dropRecaps(unless id: String?) {
+        guard recapSession != nil, recapSession != id else { return }
+        recapSession = nil
+        if !recaps.isEmpty { recaps = [] }
+    }
+
+    /// The recaps made so far, shown as soon as the chat opens.
+    func loadRecaps(_ backend: any Backend) async {
+        guard recapSupported else { return }
+        var c = URLComponents()
+        c.path = "/api/herdr/recap"
+        c.queryItems = [URLQueryItem(name: "pane", value: paneID)]
+        guard let r = try? await backend.get(c.string ?? c.path) else { return }
+        takeRecaps(r)
+    }
+
+    /// Asks the Mac to recap the session, which it does only when something
+    /// new happened since the last one. At most once a minute per pane,
+    /// never while an ask is out; it can take half a minute.
+    func makeRecap(_ backend: any Backend, now: Date = .now) async {
+        guard recapSupported, !recapAsking else { return }
+        if let last = AgentRecaps.asked[paneID], now.timeIntervalSince(last) < AgentRecaps.interval { return }
+        AgentRecaps.asked[paneID] = now
+        recapAsking = true
+        defer { recapAsking = false }
+        guard let r = try? await backend.post("/api/herdr/recap", json: ["pane_id": .string(paneID)]) else { return }
+        takeRecaps(r)
+    }
+
+    #if DEBUG
+    func devTakeRecaps(_ r: HTTPResponse) { takeRecaps(r) }
+    func devSetSession(_ id: String?) { session = id }
+    #endif
+
     private let cache: AgentCache?
 
     /// Starts from the page last seen of this pane, if any, until the Mac
@@ -1654,6 +1709,7 @@ final class AgentChatModel {
                 if code != "read_failed" {
                     mustReplace = true
                     session = nil
+                    dropRecaps(unless: nil)
                     // The next session's first message shows on its own,
                     // not under the last session's talk.
                     if !items.isEmpty {
@@ -1686,6 +1742,7 @@ final class AgentChatModel {
             if let id = json?["session_id"]?.string, !id.isEmpty {
                 if let held = session, held != id { mustReplace = true }
                 session = id
+                dropRecaps(unless: id)
             }
             // More arrived while the link was down than one page holds: the
             // page starts past what was followed, and merging it left the

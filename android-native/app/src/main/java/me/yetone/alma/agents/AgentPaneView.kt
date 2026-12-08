@@ -11,6 +11,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -753,6 +754,19 @@ private fun AgentChatView(
         val backend = app.backend(computer) ?: return@LaunchedEffect
         model.run(backend)
     }
+    // A recap of where an idle agent stands, any agent (AgentRecap.kt): asked
+    // for as the chat comes into view (opened, or the app back in front with
+    // it open) once its session is known, and not while the agent works. The
+    // computer writes one only when it is due.
+    val recapLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val agentWorking = pane.agentStatus == AgentStatus.Working
+    LaunchedEffect(app.connectionGeneration, model, model.session, agentWorking) {
+        if (model.session == null || agentWorking) return@LaunchedEffect
+        recapLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            val backend = app.backend(computer) ?: return@repeatOnLifecycle
+            model.loadRecaps(backend)
+        }
+    }
     // Claude Code thinks up its suggestion a moment after a turn ends, so
     // the prompt line is read a few times then, and not while it works.
     LaunchedEffect(pane.agentStatus) {
@@ -1249,6 +1263,13 @@ private fun AgentTranscript(
     val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
+    // Each recap under the group holding the item it follows, inside that
+    // group's row: no row of its own, so the list's rows stay the groups.
+    val recapRows = remember(groups, model.recaps, model.session) {
+        val r = model.recaps
+        if (r == null || !HerdrRecaps.sameSession(model.session, r.session)) emptyMap()
+        else HerdrRecaps.byGroup(groups, r.recaps)
+    }
     val groupsOf = model.items
     // Messages sent while the agent was idle and not yet in the transcript:
     // each starts the next turn (AgentChatGroup.turn).
@@ -1588,6 +1609,7 @@ private fun AgentTranscript(
                         }
                     }
                     ends[group.id]?.let { AgentTurnFooter(it) }
+                    recapRows[group.id]?.let { AgentChatItemView(it.asItem()) }
                     RestartLine(restart, group)
                 }
             }

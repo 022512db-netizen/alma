@@ -72,7 +72,12 @@ internal object DevHerdrFixture {
         override val isEncrypted = false
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
             if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
-                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat()).encoded())
+                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat(), "session_id" to "dev-rail").encoded())
+            }
+            // ALMA_DEV_HERDR_RECAP=1 (with the rail's chat): a recap Alma wrote
+            // of it, after its last answer.
+            if (path.startsWith("/api/herdr/recap") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1" && DevFlags.env("ALMA_DEV_HERDR_RECAP") == "1") {
+                return HttpResponse(200, mapOf("content-type" to "application/json"), recapAnswer().encoded())
             }
             if (path.startsWith("/api/legion/op") && path.contains("p3") && DevFlags.env("ALMA_DEV_LEGION") != null) {
                 return HttpResponse(200, mapOf("content-type" to "application/json"), me.yetone.alma.legion.DevLegion.json.toByteArray())
@@ -84,6 +89,17 @@ internal object DevHerdrFixture {
         override suspend fun socket(path: String): BackendSocket = throw RelayError.NotConnected()
         override suspend fun shutdown() {}
     }
+
+    fun recapAnswer(): JsonValue = JsonValue.of(
+        "session_id" to "dev-rail",
+        "made" to true,
+        "recaps" to JsonValue.Arr(listOf(
+            JsonValue.of(
+                "id" to "rc1", "time" to Instant.now().minusSeconds(60).toString(), "after" to "r11a",
+                "text" to "Cutting the hook's idle CPU from 10–20% toward 5%. The daemon now polls less and caches git status between polls; the flaky watcher test is fixed and pushed. Next: profile the fsevents watcher again, since Activity Monitor still shows spikes.",
+            ),
+        )),
+    )
 
     /** A long chat: twelve messages sent, each answered after a few steps. */
     fun railChat(): JsonValue {

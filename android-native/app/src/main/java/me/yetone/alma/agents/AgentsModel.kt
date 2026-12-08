@@ -1513,6 +1513,42 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  holds only the latest. Null: not known (a Mac too old to list them,
      *  or the session changed since). */
     var turns by mutableStateOf<List<HerdrChatTurn>?>(null); private set
+    /** The recaps Alma wrote of the session (AgentRecap.kt), oldest first;
+     *  shown only while [session] is theirs. Never part of [items]: the
+     *  transcript's paging and the rail don't see them. */
+    var recaps by mutableStateOf<HerdrRecaps?>(null); private set
+
+    /** Asks the computer for the chat's recaps: [make], to write one if one
+     *  is due (it decides: idle long enough, something new since the last,
+     *  no recap of Claude Code's own), or only to read those there are. At
+     *  most once a minute a pane, one ask at a time. A computer too old to
+     *  write them (404) is not asked again this run; anything else that
+     *  isn't an answer leaves what is shown. */
+    suspend fun loadRecaps(backend: Backend, make: Boolean = true) {
+        if (!recapsSupported) return
+        if (!recapThrottle.take(paneID)) return
+        try {
+            val r = try {
+                if (make) backend.post("/api/herdr/recap", JsonValue.of("pane_id" to paneID))
+                else backend.get("/api/herdr/recap?pane=${queryEncode(paneID)}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                return
+            }
+            if (r.status == 404) {
+                recapsSupported = false
+                return
+            }
+            if (!r.isOK) return
+            val got = HerdrRecaps.from(r.json) ?: return
+            // Another session's, read while the pane moved on.
+            if (!HerdrRecaps.sameSession(session, got.session)) return
+            recaps = got
+        } finally {
+            recapThrottle.done(paneID)
+        }
+    }
 
     private var start by mutableStateOf(0L)
     private var end = 0L
@@ -1707,6 +1743,11 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     private companion object {
         /** How long a sent message is shown before the transcript or the queue has it. */
         const val SENT_HOLD_MS = 20_000L
+        /** Across the chat's openings: leaving and coming back within the
+         *  minute doesn't ask again. */
+        val recapThrottle = RecapThrottle()
+        /** False once the computer said it has no recaps route (an older Alma). */
+        @Volatile var recapsSupported = true
         const val CHAT_SILENCE_LIMIT_MS = 30_000L
         const val CHAT_UNTICKED_SILENCE_LIMIT_MS = 90_000L
 

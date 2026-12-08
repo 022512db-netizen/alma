@@ -269,6 +269,8 @@
 {"method":"POST","path":"/api/herdr/pr/merge"},
 {"method":"GET","path":"/api/herdr/prs"},
 {"method":"POST","path":"/api/herdr/put"},
+{"method":"GET","path":"/api/herdr/recap"},
+{"method":"POST","path":"/api/herdr/recap"},
 {"method":"POST","path":"/api/herdr/restart-agent"},
 {"method":"POST","path":"/api/herdr/rpc"},
 {"method":"POST","path":"/api/herdr/rewind"},

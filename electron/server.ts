@@ -138,6 +138,7 @@ import {
     type HerdrAgentAlert,
 } from './herdr';
 import { agentSkillsOn, herdrEnabledOn } from './herdr/send-skill';
+import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
 import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
@@ -9409,6 +9410,20 @@ Reply with a short title (3-8 words, or about 6-15 characters in Chinese/Japanes
 Use words from the turn itself; never invent a topic it does not mention. Plain text, no HTML or markdown.
 Write it in the same language as the user's message. No quotes, no trailing punctuation, no explanation: only the title.`,
                     prompt: turn,
+                });
+                return result.text?.trim() || null;
+            },
+            // A chat's recap when the user comes back to it (herdr/recap.ts), for every agent.
+            writeRecap: async conversation => {
+                const toolModelResult = await getEffectiveToolModel();
+                const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
+                const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId) : null;
+                if (!aiModel) return null;
+                const result = await generateText({
+                    model: aiModel,
+                    abortSignal: AbortSignal.timeout(40_000),
+                    system: HERDR_RECAP_SYSTEM,
+                    prompt: conversation,
                 });
                 return result.text?.trim() || null;
             },

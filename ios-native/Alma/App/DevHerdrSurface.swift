@@ -15,6 +15,9 @@ import SwiftUI
 /// ALMA_DEV_HERDR_MERMAID=1: p3's reply holds a mermaid flowchart.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
 /// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
+/// ALMA_DEV_HERDR_RECAP=1: a chat of the default fixture has a recap after
+/// its first turn, and asking for one makes another after its last reply,
+/// 2s on (as Claude Code's away summary); =none: the Mac is too old (404).
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
 /// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
@@ -427,6 +430,17 @@ enum DevHerdrFixture {
     static let notes = "# Release notes\n\nRun the hard labor skill before shipping a build.\n\nKeep the changelog short.\n\n这一段是中文说明，发布之前请先跑一遍测试。\n"
 
     /// ALMA_DEV_HERDR_LOOP=1: a /loop's first run and a later one follow.
+    /// Recaps of the default chat (ALMA_DEV_HERDR_RECAP): one after the
+    /// first turn, and the one a POST makes, after the last reply.
+    static var recaps: [JSONValue] {
+        [
+            ["id": "r1", "time": iso(700), "after": "c0r",
+             "text": "Raised the iOS deployment target to 17 in `project.yml` and removed the iOS 16 checks it made dead. Next: the CI archive that started failing after the bump."],
+            ["id": "r2", "time": iso(1), "after": "c4",
+             "text": "**Goal:** get the iOS archive building on CI again after the move to iOS 17.\n\nThe vendored SQLite framework only had an iOS 15 slice, so the linker skipped it. The agent is rebuilding it for every slice; once that finishes, run the archive again to confirm."],
+        ]
+    }
+
     static var chat: JSONValue {
         var items: [JSONValue] = [
                 ["id": "c0", "kind": "user", "time": iso(900), "text": "Raise the deployment target to iOS 17."],
@@ -1170,6 +1184,15 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             var map = (ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_GOAL"] ?? "").isEmpty ? [:] : DevHerdrFixture.ongoing.object ?? [:]
             if let pane { map = map.filter { $0.key == pane } }
             json = ["ongoing": .object(map), "now": .number(Date.now.timeIntervalSince1970 * 1000)]
+        } else if path.hasPrefix("/api/herdr/recap") {
+            let recap = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_RECAP"] ?? ""
+            if recap.isEmpty || recap == "none" { return HTTPResponse(status: 404, headers: [:], body: Data()) }
+            let sent = body.flatMap { JSONValue.parse($0) }
+            let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? sent?["pane_id"]?.string ?? "p1"
+            if method == "POST" { try await Task.sleep(for: .seconds(2)) }
+            var recaps = DevHerdrFixture.recaps
+            if method != "POST" { recaps.removeLast() }
+            json = ["session_id": .string("s-" + pane), "recaps": .array(recaps), "made": .bool(method == "POST")]
         } else if path.hasPrefix("/api/herdr/prs") {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {

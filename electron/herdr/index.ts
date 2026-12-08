@@ -53,6 +53,7 @@ import { HerdrPRs } from './prs';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan, type OngoingDetail } from './keep-going';
+import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
@@ -407,6 +408,8 @@ export interface HerdrOptions {
     onLiveActivity?: (push: HerdrActivityPush) => void;
     /** Names a turn for its notification (the tool model); without it the terminal title is used. */
     summarizeTurn?: TurnSummarizer;
+    /** Writes a chat's recap for when the user comes back to it (the tool model; recap.ts); without it there are none. */
+    writeRecap?: RecapWriter;
     /**
      * The conversation that follows the tasks this one hands to herdr until
      * they are really over (the personal agent's main conversation, for its
@@ -558,6 +561,8 @@ export class HerdrService {
     /** Panes the sleep sweep found with a loop or goal of their own still going (keep-going.ts). */
     private goingOn = new Set<string>();
     private readonly ongoing = new OngoingScan();
+    /** Each chat's recaps, for when the user comes back to it (recap.ts). */
+    private readonly recaps: HerdrRecaps;
     /** Chats whose agent was quit to free the computer; the tab stays (sleep.ts). */
     readonly sleep: HerdrSleep;
     /** What the servers on this herdr share (sleeping chats, the sweep claim); null under a test's session. */
@@ -684,6 +689,7 @@ export class HerdrService {
         if (this.setup) this.hub.setSetup(() => this.setupState());
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.checkpoints = new HerdrCheckpoints(path.join(options.dataDir, 'checkpoints'));
+        this.recaps = new HerdrRecaps(options.writeRecap ?? null, path.join(options.dataDir, 'recaps.json'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.workspaceDirs = new HerdrWorkspaceDirs(path.join(options.dataDir, 'workspace-dirs.json'));
@@ -1442,6 +1448,31 @@ export class HerdrService {
             }
         }
         return out;
+    }
+
+    /**
+     * A chat's recaps (recap.ts), and with `write` a new one first when it is
+     * due: its agent quiet a while and something new since the last one.
+     */
+    async recapsFor(
+        paneId: string,
+        write: boolean
+    ): Promise<{ session_id: string; recaps: HerdrRecap[]; made?: boolean; reason?: RecapSkip } | { error: string }> {
+        await this.prepareTranscript(paneId);
+        const found = this.transcriptFor(paneId);
+        if ('error' in found) return { error: found.error };
+        const branch = found.transcript.agyBranch();
+        const session = branch ? `${found.sessionId}~${branch}` : found.sessionId;
+        if (!write) return { session_id: session, recaps: this.recaps.of(session) };
+        let lastActivity = 0;
+        try {
+            lastActivity = fs.statSync(found.transcript.path).mtimeMs;
+        } catch {
+            /* a transcript that isn't one file: its items' times say it */
+        }
+        const items = found.transcript.readBefore(-1, RECAP_TAIL_ITEMS).items;
+        const done = await this.recaps.ensure(session, items, { now: Date.now(), lastActivity, status: this.paneStatus(paneId) });
+        return { session_id: session, recaps: this.recaps.of(session), ...done };
     }
 
     /** Whether the pane's agent has a loop still scheduled or a goal not yet reached (keep-going.ts). */
@@ -4313,6 +4344,23 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });
         }
     });
+
+    // A chat's recaps (recap.ts): GET reads them; POST, sent when a chat
+    // comes into view, writes one first when its agent has been quiet a
+    // while. Each hangs after the chat item named by `after`.
+    const recapRoute = (write: boolean) => async (req: Request, res: Response) => {
+        const pane = String((write ? req.body?.pane_id : req.query.pane) ?? '');
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: write ? 'expected {pane_id}' : 'expected ?pane=' } });
+        try {
+            const out = await svc.recapsFor(pane, write);
+            if ('error' in out) return res.json({ error: { code: out.error, message: 'no chat transcript for this pane' } });
+            res.json(out);
+        } catch (err) {
+            res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
+    };
+    app.get('/api/herdr/recap', recapRoute(false));
+    app.post('/api/herdr/recap', recapRoute(true));
 
     app.post('/api/herdr/pr/merge', async (req: Request, res: Response) => {
         const { pane, number } = (req.body ?? {}) as { pane?: unknown; number?: unknown };

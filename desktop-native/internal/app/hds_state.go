@@ -226,6 +226,14 @@ type hdsState struct {
 	wsIcons map[string]*hdsIconHost
 	// Each chat's goal and loop, per host (hd_ongoing.go).
 	ongoing map[string]*hdOgHost
+	// Each chat's recaps, per host and pane, and the hosts whose Alma has
+	// none; the chat shown, as hdRecapEffect last saw it (hd_recap.go).
+	recaps               map[string]*hdRecapPane
+	recapOff             map[string]bool
+	recapShown           string
+	recapFrame           uint64
+	recapFocused         bool
+	recapWant, recapRead bool
 	// Who works for whom in each host's swarms (hds_swarms.go).
 	swarms map[string]*hdsSwarmHost
 

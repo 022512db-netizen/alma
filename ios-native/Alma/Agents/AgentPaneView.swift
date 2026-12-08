@@ -864,6 +864,7 @@ private struct SessionMissText: View {
 private struct AgentChatView: View {
     @AppEnvironment private var app
     @Environment(\.herdrComputer) private var computer
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     let agents: AgentsModel
     let pane: HerdrPane
@@ -976,6 +977,7 @@ private struct AgentChatView: View {
         private var lastItems: [HerdrChatItem] = []
         private var lastSending: [HerdrChatItem] = []
         private var lastTurns: [TurnRailMark]?
+        private var lastRecaps: [HerdrRecap] = []
         private var lastSplit: Int = -1
         private var lastWorking: Bool = false
         private var lastOpeners: Set<String> = []
@@ -991,6 +993,7 @@ private struct AgentChatView: View {
             items: [HerdrChatItem],
             sending: [HerdrChatItem],
             turns: [TurnRailMark]?,
+            recaps: [HerdrRecap] = [],
             split: Int,
             working: Bool,
             openers: Set<String>,
@@ -1002,6 +1005,7 @@ private struct AgentChatView: View {
                paneID == lastPaneID,
                openers == lastOpeners,
                turns == lastTurns,
+               recaps == lastRecaps,
                items == lastItems,
                sending == lastSending {
                 return cached
@@ -1015,8 +1019,11 @@ private struct AgentChatView: View {
             let held = AgentChatGroup.held(turn, working: working)
             let marks = AgentRail.marks(items, sending: sending, all: turns)
             let firstLoadedUserId = items.first(where: { $0.kind == .user })?.id ?? sending.first?.id
-            let olderGroups = AgentChatGroup.grouping(items[..<split])
-            let liveGroups = AgentChatGroup.grouping(items[split...])
+            // Recaps join only what is drawn (AgentRecap.swift): the turn,
+            // its footers and the rail above read the items alone.
+            let placed = AgentRecaps.placed(recaps, among: items)
+            let olderGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[..<split], placed: placed))
+            let liveGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[split...], placed: placed))
             // Unchanged, the ones handed down before: rows read them from
             // the environment, and a new value drew them all again.
             var runs = CommandRuns(items)
@@ -1037,6 +1044,7 @@ private struct AgentChatView: View {
             lastItems = items
             lastSending = sending
             lastTurns = turns
+            lastRecaps = recaps
             lastSplit = split
             lastWorking = working
             lastOpeners = openers
@@ -1260,6 +1268,16 @@ private struct AgentChatView: View {
             default: break
             }
             #endif
+        }
+        // Recaps (AgentRecap.swift): the ones made so far as the chat opens,
+        // then a new one if the agent is idle. Again on coming back to the
+        // app with the chat on screen; the model keeps it to once a minute.
+        .task(id: "\(app.connectionGeneration)|\(pane.id)|recap|\(scenePhase == .active)|\(model.phase == .ready)") {
+            guard scenePhase == .active, model.phase == .ready, model.recapSupported else { return }
+            let backend = agents.backend
+            await model.loadRecaps(backend)
+            guard !Task.isCancelled, !turnWorking, !HerdrChatItem.busy(model.items) else { return }
+            await model.makeRecap(backend)
         }
         .sheet(item: $goalSheet) { request in
             GoalSheet(agents: agents, pane: pane, draft: request.draft) { command in
@@ -1860,6 +1878,7 @@ private struct AgentChatView: View {
             items: model.items,
             sending: model.sending,
             turns: model.turns,
+            recaps: model.recaps,
             split: split,
             working: working,
             openers: turnOpeners,

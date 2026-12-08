@@ -103,6 +103,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if restart != nil {
 		a.hdcAnchorRestart(sel, lastID)
 	}
+	// The host's recaps, each after the item it sums up to (hd_recap.go).
+	a.hdRecapEffect(c, sel, pane.AgentStatus == "working")
+	items = hdRecapMerge(items, a.hdRecapsFor(sel))
 
 	a.hdcSuggestionEffect(sel, ps)
 	a.hdcStatusEffect(sel, ps)
