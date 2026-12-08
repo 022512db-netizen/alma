@@ -22649,3 +22649,19 @@ the step-driven differential golden `TestPiSessionGolden` against
 finder scenarios, ties and slack edges, omp's home, temp and absolute
 folders, grown, touched, rewritten and over-a-MiB activation files, and
 the edge cases of titles, names, argv, screens and lsof).
+
+## G65: pi-live.ts in Go (herdrtranscript)
+
+pi-live.ts in `internal/herdrtranscript/pilive.go`: the extension Alma
+installs in pi (`PiLiveExtension`, the evaluated text, embedded byte for
+byte) and its sync into `~/.pi/agent/extensions` (written when missing or
+stale, removed when off, never over a file that is not ours), the
+`pi-ext:<pid>` labels (`PiExtLabel`, `PiExtPidOf`), the per-pid session
+files (`ParsePiPidSession`, `ReadPiPidSession` cached by mtime and size,
+its terminal and startedAt rules, `PruneDeadPiSessions`), session ids from
+file names, the live assistant message pi writes as it streams
+(`ReadPiLive`, `PiLiveStamp`, `PiLiveMtime`), and `PiLiveFollow` with
+`NextPiLive` (each move, finished ids, a message left behind, and the
+8 MiB tail read for the needles). Checks: the step-driven differential
+golden `TestPiLiveGolden` against `electron/herdr/pilive.golden.test.ts`
+(11 cases).

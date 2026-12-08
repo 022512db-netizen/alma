@@ -1,0 +1,1528 @@
+{
+ "cases": [
+  {
+   "name": "constants and folders",
+   "steps": [
+    {
+     "consts": true
+    },
+    {
+     "dirs": "@DIR@/h"
+    },
+    {
+     "dirs": "@DIR@/a/../b/"
+    }
+   ]
+  },
+  {
+   "name": "labels",
+   "steps": [
+    {
+     "label": 5
+    },
+    {
+     "label": 12345
+    },
+    {
+     "label": 1
+    },
+    {
+     "label": 0
+    },
+    {
+     "label": 2147483647
+    },
+    {
+     "label": 9007199254740991
+    },
+    {
+     "label": 1.5
+    },
+    {
+     "pidOf": "pi-ext:12345"
+    },
+    {
+     "pidOf": "pi-ext:0"
+    },
+    {
+     "pidOf": "codex-3"
+    },
+    {
+     "pidOf": null
+    },
+    {
+     "pidOf": ""
+    },
+    {
+     "pidOf": "pi-ext:"
+    },
+    {
+     "pidOf": "pi-ext:01"
+    },
+    {
+     "pidOf": "pi-ext:9007199254740991"
+    },
+    {
+     "pidOf": "pi-ext:9007199254740992"
+    },
+    {
+     "pidOf": "pi-ext:99999999999999999999999"
+    },
+    {
+     "pidOf": "pi-ext:9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
+    },
+    {
+     "pidOf": "pi-ext:1e3"
+    },
+    {
+     "pidOf": "pi-ext:12 "
+    },
+    {
+     "pidOf": "pi-ext:１２"
+    },
+    {
+     "pidOf": "PI-EXT:5"
+    },
+    {
+     "pidOf": "pi-ext:-5"
+    },
+    {
+     "pidOf": "pi-ext:5.0"
+    },
+    {
+     "pidOf": " pi-ext:5"
+    },
+    {
+     "pidOf": "pi-ext:7\n"
+    }
+   ]
+  },
+  {
+   "name": "pid session payloads",
+   "steps": [
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 43
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": \"42\", \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"a b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": 5, \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"\", \"cwd\": 5, \"terminalId\": null, \"at\": 1700000000123}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\"}",
+      "pid": 42,
+      "fallbackAt": 99
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": \"1\"}",
+      "pid": 42,
+      "fallbackAt": 7
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"sessionId\":\"s\",\"at\":1e400}",
+      "pid": 42,
+      "fallbackAt": 3
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"sessionId\":\"s\",\"at\":-1e400}",
+      "pid": 42,
+      "fallbackAt": 3
+     }
+    },
+    {
+     "parse": {
+      "raw": "[42]",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "null",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"pid\":43,\"sessionId\":\"s\"}",
+      "pid": 43
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"pid\":43,\"sessionId\":\"s\"}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 0
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": -1, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": -1
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 1.5, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 1.5
+     }
+    },
+    {
+     "parse": {
+      "raw": "﻿{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}  \n",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123} x",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42.0,\"sessionId\":\"S\"}",
+      "pid": 42,
+      "fallbackAt": 1
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":4.2e1,\"sessionId\":\"s\\u0041\"}",
+      "pid": 42,
+      "fallbackAt": 1
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"sessionId\":\"s\\n\"}",
+      "pid": 42,
+      "fallbackAt": 1
+     }
+    },
+    {
+     "parse": {
+      "raw": "\"x\"",
+      "pid": 42
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"sessionId\":\"s\",\"sessionFile\":[\"a\"],\"cwd\":{},\"terminalId\":true,\"at\":null}",
+      "pid": 42,
+      "fallbackAt": 5
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"sessionId\":\"s\",\"at\":-0}",
+      "pid": 42,
+      "fallbackAt": 5
+     }
+    },
+    {
+     "parse": {
+      "raw": "{\"pid\":42,\"sessionId\":\"s\",\"at\":1.5e-7}",
+      "pid": 42,
+      "fallbackAt": 5
+     }
+    }
+   ]
+  },
+  {
+   "name": "pid session files",
+   "steps": [
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/42.json",
+      "text": "{\"pid\": 42, \"sessionId\": \"s-1.a_b\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h",
+      "terminalId": "t1"
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h",
+      "terminalId": "t2"
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h",
+      "terminalId": ""
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h",
+      "startedAt": 1700000063123
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h",
+      "startedAt": 1700000063124
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h",
+      "startedAt": null
+     }
+    },
+    {
+     "read": {
+      "pid": 42.5,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "read": {
+      "pid": 0,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/42.json",
+      "text": "{\"pid\": 42, \"sessionId\": \"s-2\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "mtime": 1700000001000
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/42.json",
+      "text": "{\"pid\": 42, \"sessionId\": \"s-3\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "mtime": 1700000002000
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/42.json",
+      "text": "{\"pid\": 42, \"sessionId\": \"s-4\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"\", \"at\": 1700000000123}",
+      "mtime": 1700000003000
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h",
+      "terminalId": "t9"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/7.json",
+      "text": "{\"pid\":7,\"sessionId\":\"x\"}",
+      "mtime": 1700000004000
+     }
+    },
+    {
+     "read": {
+      "pid": 7,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "read": {
+      "pid": 7,
+      "home": "@DIR@/h",
+      "startedAt": 1700000064000
+     }
+    },
+    {
+     "read": {
+      "pid": 7,
+      "home": "@DIR@/h",
+      "startedAt": 1700000064001
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/8.json",
+      "text": "{\"pid\":9,\"sessionId\":\"x\"}",
+      "mtime": 1700000004000
+     }
+    },
+    {
+     "read": {
+      "pid": 8,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "mkdir": "h/.cache/alma/pi-sessions/43.json"
+    },
+    {
+     "read": {
+      "pid": 43,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "rm": "h/.cache/alma/pi-sessions/42.json"
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/42.json",
+      "text": "{\"pid\": 42, \"sessionId\": \"s-5\", \"sessionFile\": \"/x/y.jsonl\", \"cwd\": \"/w\", \"terminalId\": \"t1\", \"at\": 1700000000123}",
+      "mtime": 1700000003000
+     }
+    },
+    {
+     "read": {
+      "pid": 42,
+      "home": "@DIR@/h"
+     }
+    }
+   ]
+  },
+  {
+   "name": "prune",
+   "steps": [
+    {
+     "prune": {
+      "home": "@DIR@/h",
+      "now": 1800000000000,
+      "alive": []
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/111.json",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/222.json",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/333.json",
+      "text": "{}",
+      "mtime": 1799999940000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/444.json",
+      "text": "{}",
+      "mtime": 1799913600000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/555.json",
+      "text": "{}",
+      "mtime": 1799913601000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/0.json",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/01.json",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/abc.json",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/666.json.bak",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/99999999999999999999.json",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/777.JSON",
+      "text": "{}",
+      "mtime": 1799827200000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/888.json",
+      "text": "{}",
+      "mtime": 1800086400000
+     }
+    },
+    {
+     "mkdir": "h/.cache/alma/pi-sessions/999.json"
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-sessions/999.json/inner",
+      "text": "x"
+     }
+    },
+    {
+     "prune": {
+      "home": "@DIR@/h",
+      "now": 1800000000000,
+      "alive": [
+       222
+      ]
+     }
+    },
+    {
+     "prune": {
+      "home": "@DIR@/h",
+      "now": 1800086400000,
+      "alive": [
+       222
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "extension sync",
+   "steps": [
+    {
+     "extDir": "@DIR@/h"
+    },
+    {
+     "sync": {
+      "on": true,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "sync": {
+      "on": false,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "ls": "h"
+    },
+    {
+     "mkdir": "h/.pi/agent"
+    },
+    {
+     "extDir": "@DIR@/h"
+    },
+    {
+     "sync": {
+      "on": false,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "sync": {
+      "on": true,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "cat": "h/.pi/agent/extensions/alma-live.ts"
+    },
+    {
+     "sync": {
+      "on": true,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "sync": {
+      "on": false,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "cat": "h/.pi/agent/extensions/alma-live.ts"
+    },
+    {
+     "sync": {
+      "on": false,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/extensions/alma-live.ts",
+      "text": "// mine\nexport default () => {}\n"
+     }
+    },
+    {
+     "sync": {
+      "on": true,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "sync": {
+      "on": false,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "cat": "h/.pi/agent/extensions/alma-live.ts"
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/extensions/alma-live.ts",
+      "text": "old\n// alma-managed-extension: Alma keeps this file up to date. Copy it under another name to keep your changes.\nold"
+     }
+    },
+    {
+     "sync": {
+      "on": true,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "cat": "h/.pi/agent/extensions/alma-live.ts"
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/extensions/alma-live.ts",
+      "text": "x// alma-managed-extension: Alma keeps this file up to date. Copy it under another name to keep your changes."
+     }
+    },
+    {
+     "sync": {
+      "on": false,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "ls": "h/.pi"
+    },
+    {
+     "mkdir": "h/.pi/agent/extensions/alma-live.ts"
+    },
+    {
+     "sync": {
+      "on": true,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "sync": {
+      "on": false,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "ls": "h/.pi"
+    },
+    {
+     "rm": "h/.pi"
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent",
+      "text": "a file"
+     }
+    },
+    {
+     "extDir": "@DIR@/h"
+    },
+    {
+     "sync": {
+      "on": true,
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "ls": "h/.pi"
+    }
+   ]
+  },
+  {
+   "name": "session ids from file names",
+   "steps": [
+    {
+     "idOf": "/a/2026-11-01T03-00-05-000Z_abc.jsonl"
+    },
+    {
+     "idOf": "x_s1.jsonl"
+    },
+    {
+     "idOf": "a_b_c.jsonl"
+    },
+    {
+     "idOf": "_.jsonl"
+    },
+    {
+     "idOf": "/dir_x.jsonl/"
+    },
+    {
+     "idOf": "/dir_x.jsonl//"
+    },
+    {
+     "idOf": "a_b.JSONL"
+    },
+    {
+     "idOf": "a_b c.jsonl"
+    },
+    {
+     "idOf": "/p_q/r.jsonl"
+    },
+    {
+     "idOf": "a_ü.jsonl"
+    },
+    {
+     "idOf": ""
+    },
+    {
+     "idOf": "/"
+    },
+    {
+     "idOf": "a_.jsonl.jsonl"
+    },
+    {
+     "idOf": "a_b.jsonl.bak"
+    },
+    {
+     "idOf": "a__b.jsonl"
+    },
+    {
+     "idOf": "a_-.-.jsonl"
+    },
+    {
+     "idOf": "C:\\x\\y_z.jsonl"
+    },
+    {
+     "idOf": "a_b.jsonl\n"
+    },
+    {
+     "idOf": "x_y.jsonl/z"
+    }
+   ]
+  },
+  {
+   "name": "live messages",
+   "steps": [
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "stamp": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1000000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"a\"}}",
+      "mtime": 1000000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "stamp": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}",
+      "mtime": 1001000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"user\",\"timestamp\":5}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"assistant\",\"timestamp\":5.5,\"content\":\"a\"}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"assistant\",\"timestamp\":\"5\",\"content\":\"a\"}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"assistant\",\"timestamp\":9007199254740992,\"content\":\"a\"}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"assistant\",\"timestamp\":-9007199254740991,\"content\":\"a\"}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"assistant\",\"timestamp\":-0.0,\"content\":\"a\"}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":\"x\",\"message\":{\"role\":\"assistant\",\"timestamp\":5.0,\"content\":\"a\"}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":[1]}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":null}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "null",
+      "mtime": 1003000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "\"x\"",
+      "mtime": 1003000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{",
+      "mtime": 1003000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"message\":{\"role\":\"assistant\",\"timestamp\":3,\"x\":\"\\u00e9\"},\"at\":1}",
+      "mtime": 1003000
+     }
+    },
+    {
+     "live": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "stamp": {
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "mkdir": "h/.cache/alma/pi-live/s2.json"
+    },
+    {
+     "live": {
+      "id": "s2",
+      "home": "@DIR@/h"
+     }
+    }
+   ]
+  },
+  {
+   "name": "follow: each move",
+   "steps": [
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "text": ""
+     }
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/x_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1000000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"a\"}}",
+      "mtime": 1000000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1001000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"ab\"}}",
+      "mtime": 1001000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1001000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"ab\"}}",
+      "mtime": 1001000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1001000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"abc\"}}",
+      "mtime": 1001000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "rm": "h/.cache/alma/pi-live/s1.json"
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1001000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"abc\"}}",
+      "mtime": 1001000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"assistant\",\"timestamp\":6}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1003000,\"message\":{\"role\":\"assistant\",\"timestamp\":7,\"content\":null}}",
+      "mtime": 1003000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1004000,\"message\":{\"role\":\"user\",\"timestamp\":8}}",
+      "mtime": 1004000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "next": true
+    }
+   ]
+  },
+  {
+   "name": "follow: finished",
+   "steps": [
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "text": ""
+     }
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/x_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1000000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"a\"}}",
+      "mtime": 1000000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "finished": [
+      "pi:5:1"
+     ]
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1001000,\"message\":{\"role\":\"assistant\",\"timestamp\":5,\"content\":\"ab\"}}",
+      "mtime": 1001000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1002000,\"message\":{\"role\":\"assistant\",\"timestamp\":9,\"content\":\"next\"}}",
+      "mtime": 1002000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "finished": [
+      "pi:9x",
+      "xpi:9",
+      "pi:",
+      "pi:09"
+     ]
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1003000,\"message\":{\"role\":\"assistant\",\"timestamp\":9,\"content\":\"next2\"}}",
+      "mtime": 1003000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "finished": [
+      "pi:9"
+     ]
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1004000,\"message\":{\"role\":\"assistant\",\"timestamp\":9,\"content\":\"next3\"}}",
+      "mtime": 1004000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1005000,\"message\":{\"role\":\"assistant\",\"timestamp\":-3,\"content\":\"neg\"}}",
+      "mtime": 1005000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "text": "{\"message\":{\"timestamp\":-3}}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1006000,\"message\":{\"role\":\"assistant\",\"timestamp\":-3,\"content\":\"neg2\"}}",
+      "mtime": 1006000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1007000,\"message\":{\"role\":\"assistant\",\"timestamp\":11,\"content\":\"eleven\"}}",
+      "mtime": 1007000
+     }
+    },
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "text": "{\"message\":{\"timestamp\":11}}\n"
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1008000,\"message\":{\"role\":\"assistant\",\"timestamp\":11,\"content\":\"again\"}}",
+      "mtime": 1008000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1009000,\"message\":{\"role\":\"assistant\",\"timestamp\":12,\"content\":\"twelve\"}}",
+      "mtime": 1009000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "text": "{\"message\":{\"timestamp\":12,\"x\":1}}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1010000,\"message\":{\"role\":\"assistant\",\"timestamp\":12,\"content\":\"twelve2\"}}",
+      "mtime": 1010000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1011000,\"message\":{\"role\":\"assistant\",\"timestamp\":13,\"content\":\"t13\"}}",
+      "mtime": 1011000
+     }
+    },
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "text": "{\"message\":{\"timestamp\": 13}}\n{\"timestamp\":130}\n"
+     }
+    },
+    {
+     "next": true
+    }
+   ]
+  },
+  {
+   "name": "follow: left behind and big tails",
+   "steps": [
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "text": "{\"type\":\"message\",\"id\":\"a\",\"message\":{\"role\":\"assistant\",\"timestamp\":7,\"content\":[]}}\n"
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1000000,\"message\":{\"role\":\"assistant\",\"timestamp\":7,\"content\":\"stale\"}}",
+      "mtime": 1000000
+     }
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/x_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "parts": [
+       [
+        "{\"type\":\"message\",\"id\":\"a\",\"message\":{\"role\":\"assistant\",\"timestamp\":77,\"content\":[]}}\n",
+        1
+       ],
+       [
+        "{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"content\":[{\"type\":\"text\",\"text\":\"",
+        1
+       ],
+       [
+        "x",
+        2097152
+       ],
+       [
+        "\"}]}}\n",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":1000000,\"message\":{\"role\":\"assistant\",\"timestamp\":77,\"content\":\"stale\"}}",
+      "mtime": 1000000
+     }
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/x_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":2000000,\"message\":{\"role\":\"assistant\",\"timestamp\":88,\"content\":\"a\"}}",
+      "mtime": 2000000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":2000000,\"message\":{\"role\":\"assistant\",\"timestamp\":88,\"content\":\"abcd\"}}",
+      "mtime": 2000000
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "parts": [
+       [
+        "{\"type\":\"message\",\"id\":\"a\",\"message\":{\"role\":\"assistant\",\"timestamp\":77,\"content\":[]}}\n",
+        1
+       ],
+       [
+        "y",
+        8388578
+       ],
+       [
+        "\n",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":3000000,\"message\":{\"role\":\"assistant\",\"timestamp\":77,\"content\":\"cut\"}}",
+      "mtime": 3000000
+     }
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/x_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "write": {
+      "path": "h/x_s1.jsonl",
+      "parts": [
+       [
+        "{\"type\":\"message\",\"id\":\"a\",\"message\":{\"role\":\"assistant\",\"timestamp\":77,\"content\":[]}}\n",
+        1
+       ],
+       [
+        "y",
+        8388577
+       ],
+       [
+        "\n",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "write": {
+      "path": "h/.cache/alma/pi-live/s1.json",
+      "text": "{\"v\":1,\"at\":4000000,\"message\":{\"role\":\"assistant\",\"timestamp\":77,\"content\":\"kept\"}}",
+      "mtime": 4000000
+     }
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/x_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/none_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "next": true
+    },
+    {
+     "mkdir": "h/d_s1.jsonl"
+    },
+    {
+     "follow": {
+      "file": "@DIR@/h/d_s1.jsonl",
+      "id": "s1",
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "next": true
+    }
+   ]
+  }
+ ]
+}
