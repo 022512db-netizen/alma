@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { AcpAgentExitedError, AcpAgentSpawnError, acpErrorMessage, acpStreamError, acpStartupErrorText, acpStartupFailureText, probeAcpAgentStderr, watchAcpAgentExit } from './acp-startup-error';
+import { AcpAgentExitedError, AcpAgentSpawnError, acpErrorMessage, acpStreamError, agyAcpMissingCliHint, acpStartupErrorText, acpStartupFailureText, probeAcpAgentStderr, watchAcpAgentExit } from './acp-startup-error';
 
 // codex-acp 0.16.0 with `model_reasoning_effort = "max"` in ~/.codex/config.toml
 // (reproduced against the real package): it prints this and exits 1 before
@@ -166,5 +166,22 @@ describe('acpStreamError', () => {
         expect(acpStreamError(err)).toBe(err);
         expect(acpStreamError('boom')).toBe('boom');
         expect(acpStreamError(undefined)).toBe(undefined);
+    });
+    // X: @involvements — an agy-acp row on Windows: the adapter's node-pty
+    // (ConPTY) looked up a bare `agy` on Path without `.exe`, found nothing and
+    // said "File not found: " with no file. The turn now says what to do.
+    it('says how to fix an agy-acp turn whose agy CLI was not found', () => {
+        const raw = { code: -32603, message: 'Internal error', data: { details: 'File not found: ' } };
+        const e = acpStreamError(raw, 'agy-acp') as Error;
+        expect(e.message.split('\n')[0]).toBe('Internal error: File not found:');
+        expect(e.message).toContain('could not find the Antigravity CLI (agy.exe)');
+        expect(e.message).toContain('AGY_BIN');
+        const named = acpStreamError({ code: -32603, message: 'Internal error', data: { details: 'File not found: C:\\tools\\agy.exe' } }, 'agy-acp') as Error;
+        expect(named.message).toContain('at "C:\\tools\\agy.exe"');
+        // Only the adapter: `agy acp`'s own "File not found" is about something else.
+        expect((acpStreamError(raw, 'agy') as Error).message).toBe('Internal error: File not found: ');
+        expect((acpStreamError(raw) as Error).message).toBe('Internal error: File not found: ');
+        expect(agyAcpMissingCliHint('agy-acp', 'Internal error: rate limited')).toBeUndefined();
+        expect(agyAcpMissingCliHint('C:\\Users\\me\\AppData\\Roaming\\npm\\agy-acp.cmd', 'File not found: ')).toContain('agy.exe');
     });
 });

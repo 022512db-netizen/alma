@@ -60,8 +60,17 @@ func TestAgyLaunch(t *testing.T) {
 	if got := h.AgyLaunchOverrides(shim+d+"/usr/bin", map[string]string{}); !reflect.DeepEqual(got, map[string]string{h.pathEnvKey(): "/usr/bin"}) {
 		t.Fatal("agy-only shim dir dropped when no CLI is on PATH:", got)
 	}
-	if got := h.AgyLaunchOverrides(real+d+"/usr/bin", map[string]string{}); len(got) != 0 {
-		t.Fatal(got)
+	if got := h.AgyLaunchOverrides(real+d+"/usr/bin", map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(real, "agy")}) {
+		t.Fatal("the CLI agy on PATH is pinned by its full path even with no shim before it:", got)
+	}
+	// X: @involvements — agy-acp spawns AGY_BIN ?? "agy" through node-pty, and
+	// Windows ConPTY never tries "agy.exe" for a bare "agy" ("Internal error:
+	// File not found: "), so an agy.exe found on Path is always handed over.
+	win := Host{GOOS: "windows", Home: t.TempDir(), Getenv: func(string) string { return "" }}
+	winBin := filepath.Join(tmp, "win", "bin")
+	writeExe(t, filepath.Join(winBin, "agy.exe"), []byte("MZ\x90\x00"))
+	if got := win.AgyLaunchOverrides(winBin+";C:\\Windows", map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(winBin, "agy.exe")}) {
+		t.Fatal("agy.exe on a Windows Path is pinned:", got)
 	}
 	if got := h.AgyLaunchOverrides(shim, map[string]string{"AGY_BIN": filepath.Join(real, "agy")}); len(got) != 0 {
 		t.Fatal(got)
@@ -76,8 +85,8 @@ func TestAgyLaunch(t *testing.T) {
 		if AgyWrapperTarget(filepath.Join(brew, "agy")) != filepath.Join(cask, "antigravity") || AgyWrapperTarget(filepath.Join(shim, "agy")) != "" {
 			t.Fatal("wrapper target")
 		}
-		if got := h.AgyLaunchOverrides(brew+d+"/usr/bin", map[string]string{}); len(got) != 0 {
-			t.Fatal("cask wrapper alone: PATH untouched:", got)
+		if got := h.AgyLaunchOverrides(brew+d+"/usr/bin", map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(brew, "agy")}) {
+			t.Fatal("cask wrapper alone: pinned, PATH untouched:", got)
 		}
 		if got := h.AgyLaunchOverrides(strings.Join([]string{shim, brew, "/usr/bin"}, d), map[string]string{}); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": filepath.Join(brew, "agy")}) {
 			t.Fatal("cask wrapper behind the shim is pinned:", got)

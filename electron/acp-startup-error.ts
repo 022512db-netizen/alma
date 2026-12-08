@@ -99,17 +99,43 @@ export function acpErrorMessage(error: unknown): string {
 }
 
 /**
+ * What to do about an agy-acp turn that failed with node-pty's "File not
+ * found: <path>": the adapter runs agy in a PTY, and on Windows ConPTY looks a
+ * bare `agy` up on Path without trying `.exe`, so with no full path to agy.exe
+ * (AGY_BIN) every turn fails with "Internal error: File not found: " and no
+ * file named (X: @involvements). Alma pins AGY_BIN to any agy it can find, so
+ * this is left for an agy that is not installed where Alma looks.
+ */
+export function agyAcpMissingCliHint(acpCommand: string | null | undefined, message: string): string | undefined {
+    const base = (acpCommand ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
+    if (base !== 'agy-acp') return undefined;
+    const m = /\bFile not found:[ \t]*(.*)$/m.exec(message);
+    if (!m) return undefined;
+    const file = m[1].trim();
+    return `The agy-acp adapter could not find the Antigravity CLI${file ? ` at "${file}"` : ' (agy.exe)'}. Install it from https://antigravity.google/cli and run \`agy\` once to sign in, or set AGY_BIN to the full path of agy.exe.`;
+}
+
+/**
  * An ACP stream error as an Error. The SDK hands a failed session/prompt over
  * as the JSON-RPC error object itself, which is not an Error: the turn read it
  * as "Internal error" (or "[object Object]") and lost `data.details`, where
  * the agent says what actually broke (issue #885: a missing node-pty build).
- * Errors and anything else pass through unchanged.
+ * With the provider's `acpCommand`, a cause Alma knows the fix for gets it
+ * appended (agyAcpMissingCliHint). Errors and anything else pass through
+ * unchanged.
  */
-export function acpStreamError(error: unknown): unknown {
-    if (error instanceof Error || !error || typeof error !== 'object') return error;
+export function acpStreamError(error: unknown, acpCommand?: string | null): unknown {
+    if (error instanceof Error) {
+        const hint = agyAcpMissingCliHint(acpCommand, error.message);
+        if (hint) error.message = `${error.message.trimEnd()}\n${hint}`;
+        return error;
+    }
+    if (!error || typeof error !== 'object') return error;
     const e = error as { message?: unknown; code?: unknown; data?: unknown };
     if (typeof e.message !== 'string' || !e.message) return error;
-    return Object.assign(new Error(acpErrorMessage(error)), { code: e.code, data: e.data });
+    const message = acpErrorMessage(error);
+    const hint = agyAcpMissingCliHint(acpCommand, message);
+    return Object.assign(new Error(hint ? `${message.trimEnd()}\n${hint}` : message), { code: e.code, data: e.data });
 }
 
 // eslint-disable-next-line no-control-regex -- ANSI escapes are control characters

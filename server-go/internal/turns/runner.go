@@ -1580,7 +1580,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			// processACPFullStream: text and tool parts in the agent's order.
 			deps := acpHost.StreamDeps(func(err error) {
 				log.Printf("ACP stream error: %v", err)
-				t.setCaptured(err, true)
+				t.setCaptured(acpsession.WithAgyAcpHint(err, p.ACP.AcpCommand), true)
 			})
 			snapshots = func(yield func(ai.UIMessage, error) bool) {
 				_ = acpsession.ProcessFullStream(result.Stream(), deps, func(m ai.UIMessage) bool { return yield(m, nil) })

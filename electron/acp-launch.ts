@@ -310,7 +310,10 @@ function isAgyOnlyDir(dir: string): boolean {
  *  1. a user-set AGY_BIN that exists is left alone;
  *  2. else the official install location, when present, is pinned via AGY_BIN;
  *  3. else the first CLI agy on PATH — a native binary or a wrapper script that execs
- *     one, like Homebrew's cask — is pinned via AGY_BIN when an IDE shim comes before it;
+ *     one, like Homebrew's cask — is pinned via AGY_BIN, always by its full path:
+ *     the adapter runs each turn in node-pty, whose Windows ConPTY spawn looks a bare
+ *     `agy` up on Path without PATHEXT, so it never finds agy.exe and every turn failed
+ *     with "Internal error: File not found: " (X: @involvements);
  *  4. else PATH dirs whose agy is the IDE shim are dropped, but only when they hold
  *     nothing else: /opt/homebrew/bin also holds node and npx, and dropping it left
  *     `npx` unspawnable (ENOENT) for the adapter itself.
@@ -333,7 +336,7 @@ export function agyLaunchOverrides(pathValue: string, env: Record<string, string
         const found = candidates.map(name => path.join(dir, name)).find(file => existsSync(file));
         if (!found) continue;
         if (isAgyCli(found) || !readHead(found, 2)?.equals(Buffer.from('#!'))) {
-            if (shimDirs.size > 0) overrides.AGY_BIN = found;
+            overrides.AGY_BIN = found;
             return overrides;
         }
         shimDirs.add(dir);

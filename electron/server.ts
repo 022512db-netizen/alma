@@ -31302,7 +31302,7 @@ ${memoryList}`;
                       onError: streamError => {
                           console.error('ACP stream error:', streamError);
                           if (!turn.capturedStreamError) {
-                              turn.capturedStreamError = acpStreamError(streamError);
+                              turn.capturedStreamError = acpStreamError(streamError, provider?.acpCommand);
                           }
                       },
                   })

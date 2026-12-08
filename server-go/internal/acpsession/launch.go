@@ -343,8 +343,11 @@ func (h Host) ResolveAgyCliPath(pathValue string, env map[string]string) string 
 
 // AgyLaunchOverrides is agyLaunchOverrides: env so agy-acp finds the CLI
 // agy, never the Antigravity IDE's bash shim of the same name. A CLI agy on
-// PATH (native, or a wrapper that execs it) behind a shim is pinned via
-// AGY_BIN; a shim dir is dropped only when it holds nothing else — dropping
+// PATH (native, or a wrapper that execs it) is always pinned via AGY_BIN by
+// its full path: agy-acp spawns AGY_BIN ?? "agy" through node-pty, whose
+// Windows ConPTY looks a bare "agy" up without trying ".exe" and fails the
+// turn with "Internal error: File not found: " (X: @involvements). A shim
+// dir is dropped only when it holds nothing else — dropping
 // /opt/homebrew/bin took node and npx with it.
 func (h Host) AgyLaunchOverrides(pathValue string, env map[string]string) map[string]string {
 	out := map[string]string{}
@@ -376,9 +379,7 @@ func (h Host) AgyLaunchOverrides(pathValue string, env map[string]string) map[st
 			continue
 		}
 		if !isShebangScript(found) || AgyWrapperTarget(found) != "" {
-			if len(shims) > 0 {
-				out["AGY_BIN"] = found
-			}
+			out["AGY_BIN"] = found
 			return out
 		}
 		shims[dir] = true

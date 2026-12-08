@@ -76,8 +76,8 @@ describe('agy-acp launch env', () => {
 
         expect(agyWrapperTarget(path.join(brewBin, 'agy'))).toBe(path.join(cask, 'antigravity'));
         expect(agyWrapperTarget(path.join(shimDir, 'agy'))).toBeNull();
-        // Alone on PATH: nothing to change.
-        expect(agyLaunchOverrides([brewBin, '/usr/bin'].join(path.delimiter), {})).toEqual({});
+        // Alone on PATH: pinned by its full path, PATH left whole.
+        expect(agyLaunchOverrides([brewBin, '/usr/bin'].join(path.delimiter), {})).toEqual({ AGY_BIN: path.join(brewBin, 'agy') });
         // Behind the IDE shim: the wrapper is pinned (keeping its env), PATH is left whole.
         expect(agyLaunchOverrides([shimDir, brewBin, '/usr/bin'].join(path.delimiter), {})).toEqual({ AGY_BIN: path.join(brewBin, 'agy') });
     });
@@ -101,10 +101,15 @@ describe('agy-acp launch env', () => {
         expect(agyWrapperTarget(path.join(ide, 'agy'))).toBeNull();
     });
 
-    it('leaves PATH untouched when no shim is present', async () => {
+    // X: @involvements — the adapter runs agy in node-pty, and on Windows ConPTY
+    // looks a bare `agy` up on Path without `.exe`: with agy.exe on PATH but not
+    // pinned, every turn failed with "Internal error: File not found: ". A CLI
+    // agy on PATH is now always handed over by its full path, PATH left whole.
+    it('pins the CLI agy on PATH by its full path even with no shim before it', async () => {
         const { agyLaunchOverrides } = await import('./acp-launch');
         const overrides = agyLaunchOverrides([realDir, '/usr/bin'].join(path.delimiter), {});
-        expect(overrides).toEqual({});
+        expect(overrides).toEqual({ AGY_BIN: path.join(realDir, 'agy') });
+        expect(path.isAbsolute(overrides.AGY_BIN)).toBe(true);
     });
 
     it('honours an existing AGY_BIN from the user env', async () => {
