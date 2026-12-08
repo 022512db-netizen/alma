@@ -399,6 +399,12 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	o.OnLink, o.OnLinkClick = s.prose.OnLink, s.prose.OnLinkClick
 	o.Reveal = nil
 	o.Block = nil
+	// w4UserLinkOptions wraps the CodeLink it finds; msgCopyOptions leaves
+	// CodeLink alone, so on a rebuild it found its own wrapper from the last
+	// one and nested another, every theme or density change for the life of
+	// the app, until one code span in a bubble ran 140k calls deep and the
+	// thread list froze for seconds a frame (Discord: cgyy).
+	o.CodeLink = nil
 	// w5_codeblock.go: a fence is the reply's code block, over the bubble.
 	ubg := p.ChatUserBg
 	o.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
