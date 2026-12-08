@@ -3765,6 +3765,8 @@
         "processing": "正在处理语音...",
         "modelNotDownloaded": "语音模型未下载，请前往 设置 > 语音 下载。",
         "noAudioData": "未捕获到音频数据",
+        "noSound": "麦克风只录到了静音，请在声音设置中检查输入设备。",
+        "noSpeech": "没有识别到语音",
         "transcribeTimeout": "转写耗时过长，已停止",
         "microphoneDenied": "麦克风访问被拒绝，请在 系统设置 > 隐私与安全性 > 麦克风 中启用。",
         "microphoneDeniedWindows": "麦克风访问被拒绝，请在 设置 > 隐私和安全性 > 麦克风 中启用。",

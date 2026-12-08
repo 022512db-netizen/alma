@@ -290,6 +290,12 @@ func (a *App) spStop() {
 			a.spFail(gen, i18n.T("speech.noAudioData", "No audio data captured"))
 			return
 		}
+		if spSilent(pcm) {
+			// Nothing but zeros from the microphone: say so here, rather
+			// than send silence and have nothing come back.
+			a.spFail(gen, i18n.T("speech.noSound", "The microphone sent only silence. Check the input device in your sound settings."))
+			return
+		}
 		wav := spWAV(spResample(pcm, spRate, spWhisperRate), spWhisperRate)
 		var text string
 		var err error
@@ -305,14 +311,16 @@ func (a *App) spStop() {
 			a.spFail(gen, err.Error())
 			return
 		}
+		if strings.TrimSpace(text) == "" {
+			a.spFail(gen, i18n.T("speech.noSpeech", "No speech recognized"))
+			return
+		}
 		a.update(func() {
 			if a.sp.gen != gen {
 				return
 			}
 			a.sp.phase = spIdle
-			if text != "" {
-				a.spInsert(key, text)
-			}
+			a.spInsert(key, text)
 		})
 	}()
 }

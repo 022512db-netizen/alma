@@ -6,6 +6,8 @@ import (
 	"math"
 	"os/exec"
 	"runtime"
+	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/audio"
 )
@@ -27,11 +29,132 @@ type spSource interface{ Close() }
 // spOpenSource starts recording mono float32 at spRate; onFrames runs on
 // the source's own goroutine. Tests replace it.
 var spOpenSource = func(onFrames func([]float32)) (spSource, error) {
-	in, err := audio.OpenInput(audio.InputOptions{SampleRate: spRate, VoiceProcessing: true}, onFrames)
+	return spOpenGuarded(spOpenInput, onFrames)
+}
+
+// spOpenInput opens the microphone, through the system's voice processing
+// or as a plain input. Tests replace it.
+var spOpenInput = func(voice bool, onFrames func([]float32)) (spSource, error) {
+	in, err := audio.OpenInput(audio.InputOptions{SampleRate: spRate, VoiceProcessing: voice}, onFrames)
 	if err != nil {
 		return nil, err
 	}
 	return in, nil
+}
+
+// spSilence is the peak below which samples are taken for silence: about
+// -74 dBFS, under any real microphone's noise floor.
+const spSilence = 2e-4
+
+// spSilentProbe is how much of a voice-processed recording may be silence
+// before it is reopened as a plain input: 1.5 s.
+const spSilentProbe = spRate * 3 / 2
+
+// spSilent reports whether every sample is under spSilence.
+func spSilent(samples []float32) bool {
+	for _, v := range samples {
+		if v > spSilence || v < -spSilence {
+			return false
+		}
+	}
+	return true
+}
+
+// spGuarded is a recording through voice processing that turns into a
+// plain one when the processed input gives nothing but silence. On some
+// Macs (an aggregate or Bluetooth input, another app holding the voice
+// unit) VoiceProcessingIO opens fine, lights the mic indicator, and
+// delivers zeros, so dictation sent an empty recording and got no text
+// back (X: @gpt666666).
+type spGuarded struct {
+	mu       sync.Mutex
+	cur      spSource
+	closed   bool
+	switched atomic.Bool
+	done     chan struct{} // closed when a switch finished, nil before one
+	seen     int           // samples of the voice input; its goroutine only
+}
+
+func spOpenGuarded(open func(voice bool, onFrames func([]float32)) (spSource, error), onFrames func([]float32)) (spSource, error) {
+	g := &spGuarded{}
+	src, err := open(true, func(s []float32) {
+		if g.switched.Load() {
+			return // a plain input records from here on
+		}
+		onFrames(s)
+		if g.seen < 0 {
+			return // sound came: this input is fine
+		}
+		if !spSilent(s) {
+			g.seen = -1
+			return
+		}
+		if g.seen += len(s); g.seen >= spSilentProbe {
+			g.seen = -1
+			g.switchPlain(open, onFrames)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	g.cur = src
+	g.mu.Unlock()
+	return g, nil
+}
+
+// switchPlain opens a plain input and closes the voice one, off the
+// voice input's own thread: closing an input waits for its callback.
+func (g *spGuarded) switchPlain(open func(bool, func([]float32)) (spSource, error), onFrames func([]float32)) {
+	g.mu.Lock()
+	if g.closed || g.done != nil {
+		g.mu.Unlock()
+		return
+	}
+	done := make(chan struct{})
+	g.done = done
+	g.mu.Unlock()
+	// The voice input's samples stop counting now, so the two never
+	// interleave in the recording.
+	g.switched.Store(true)
+	go func() {
+		defer close(done)
+		plain, err := open(false, onFrames)
+		if err != nil {
+			g.switched.Store(false) // keep the voice input; the silence is reported at stop
+			return
+		}
+		g.mu.Lock()
+		if g.closed {
+			g.mu.Unlock()
+			plain.Close()
+			return
+		}
+		old := g.cur
+		g.cur = plain
+		g.mu.Unlock()
+		if old != nil {
+			old.Close()
+		}
+	}()
+}
+
+// Close stops whichever input records, and waits for a switch under way.
+func (g *spGuarded) Close() {
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return
+	}
+	g.closed = true
+	cur, done := g.cur, g.done
+	g.mu.Unlock()
+	if cur != nil {
+		cur.Close()
+	}
+	if done != nil {
+		<-done
+	}
 }
 
 // spMicAccess and spRequestMic are request-microphone-permission
