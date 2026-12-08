@@ -393,6 +393,7 @@ func (a *App) hdtRemoteBrowserSurface(c *ui.Context, p *theme.Palette, st *hdtBr
 		}
 	})
 	live := st.live
+	hdtClaimEscape(sf, st.composing, live.Key, "Escape") // the window's Escape shortcut would take it first
 	at := func(x, y float32) (float64, float64) {
 		sx, sy := pw/max(fw, 1), ph/max(fh, 1)
 		return math.Round(float64(hdtClamp(x, 0, fw)*sx)*10) / 10, math.Round(float64(hdtClamp(y, 0, fh)*sy)*10) / 10

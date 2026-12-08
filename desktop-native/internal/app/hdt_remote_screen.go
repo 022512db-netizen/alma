@@ -523,7 +523,22 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 		}
 	})
 	if !st.self {
+		hdtClaimEscape(sf, st.composing, st.live.Key, "escape")
 		sf.HandleInput(hdtRemoteInput(st, st.live, fw, fh))
+	}
+}
+
+// hdtClaimEscape gives a bare Escape to the computer there while the
+// picture has the keys. The window takes a bare Escape as a shortcut
+// (view.go closes the palette, a menu, a mode with it), and a key the
+// window claims goes to that shortcut and never reaches HandleInput, so
+// Esc pressed on the Remote Screen page never got there (X: @Tomyu_2034).
+// The focused surface claims Escape as its own shortcut, as the terminal
+// does (hdtScreen): the innermost element around the focus gets it. key is
+// the wire's name for it; an input method's marked text keeps its Esc.
+func hdtClaimEscape(sf ui.Element, composing bool, send func(string), key string) {
+	if sf.Shortcut(0, ui.KeyEscape) && !composing {
+		send(key)
 	}
 }
 

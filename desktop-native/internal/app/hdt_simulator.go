@@ -420,6 +420,8 @@ func (a *App) hdtSimSurface(c *ui.Context, p *theme.Palette, st *hdtSimState, fw
 			})
 		})
 	}
+	// The window's Escape shortcut would take it first (hdtClaimEscape).
+	hdtClaimEscape(sf, sf.Composing(), func(string) { live.Key(herdr.KeyUsage("Escape"), nil) }, "")
 	sf.HandleInput(func(ev ui.InputEvent) bool {
 		alt := ev.Mods&ui.Alt != 0
 		switch ev.Kind {
