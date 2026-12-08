@@ -1,0 +1,790 @@
+package herdrtranscript
+
+// pi-session.ts in Go: pi (and omp) sessions for panes nothing named,
+// told from the session files pi names for the folder and the moment each
+// began.
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// IsPiAgent is isPiAgent: pi itself or oh-my-pi (omp).
+func IsPiAgent(agent string) bool { return agent == "pi" || agent == "omp" }
+
+// OmpSessionAsPi is ompSessionAsPi: an omp session goes out as pi's; false
+// when it needs no change.
+func OmpSessionAsPi(agent, value string) bool { return agent == "omp" && value != "" }
+
+var reOmpTitle = regexp.MustCompile(`^π(?::` + jsS + `+(` + jsDot + `+)|` + jsS + `+` + jsNS + `(?:` + jsS + `+(` + jsDot + `+))?|:?)$`)
+
+// OmpTitle is ompTitle: an omp pane's terminal title in pi's words; ok
+// false when the title is none of omp's.
+func OmpTitle(title, cwd string) (string, bool) {
+	t := jsonx.TrimJS(title)
+	if t == "omp" {
+		return "π", true
+	}
+	m := reOmpTitle.FindStringSubmatch(t)
+	if m == nil {
+		return "", false
+	}
+	label := m[1]
+	if label == "" {
+		label = m[2]
+	}
+	label = jsonx.TrimJS(label)
+	if label == "" {
+		return "π", true
+	}
+	folder := ""
+	if cwd != "" {
+		folder = nodeBase(strings.TrimRight(cwd, `\/`), runtime.GOOS == "windows")
+	}
+	if label == folder {
+		return "π - " + label, true
+	}
+	return label, true
+}
+
+// nodeBase is path.basename of a path with no trailing separator.
+func nodeBase(p string, win bool) string {
+	if win {
+		if len(p) >= 2 && p[1] == ':' && isDriveLetter(p[0]) {
+			p = p[2:]
+		}
+		return p[strings.LastIndexAny(p, `\/`)+1:]
+	}
+	return p[strings.LastIndex(p, "/")+1:]
+}
+
+func isDriveLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func piSessionDir(home, cwd, agent string) string {
+	if agent == "omp" {
+		return filepath.Join(home, ".omp", "agent", "sessions", OmpSessionDirName(realOr(cwd), realOr(home), realOr(nodeTmpdir()), runtime.GOOS == "windows"))
+	}
+	return filepath.Join(home, ".pi", "agent", "sessions", PiSessionDirName(cwd))
+}
+
+// realOr is real(): the real path, else the path resolved.
+func realOr(p string) string {
+	if r, ok := realpath(p); ok {
+		return r
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return abs
+}
+
+// nodeTmpdir is os.tmpdir().
+func nodeTmpdir() string {
+	if runtime.GOOS == "windows" {
+		return os.TempDir()
+	}
+	t := os.Getenv("TMPDIR")
+	if t == "" {
+		t = os.Getenv("TMP")
+	}
+	if t == "" {
+		t = os.Getenv("TEMP")
+	}
+	if t == "" {
+		t = "/tmp"
+	}
+	if len(t) > 1 && strings.HasSuffix(t, "/") {
+		t = t[:len(t)-1]
+	}
+	return t
+}
+
+var reDirSeps = regexp.MustCompile(`[/\\:]`)
+
+// OmpSessionDirName is ompSessionDirName: the folder omp keeps cwd's
+// sessions in, from real paths: under the temp folder `-tmp-a-b` (looked
+// at first), under home `-a-b` (home itself `-`), elsewhere `--a-b--`. win
+// is path.win32's rules, else path.posix's.
+func OmpSessionDirName(cwd, home, tmp string, win bool) string {
+	named := func(prefix, rel string) string {
+		e := reDirSeps.ReplaceAllString(rel, "-")
+		if e == "" {
+			return prefix
+		}
+		if strings.HasSuffix(prefix, "-") {
+			return prefix + e
+		}
+		return prefix + "-" + e
+	}
+	if rel, ok := underRoot(tmp, cwd, win); ok {
+		return named("-tmp", rel)
+	}
+	if rel, ok := underRoot(home, cwd, win); ok {
+		return named("-", rel)
+	}
+	return PiSessionDirName(cwd)
+}
+
+// underRoot is relative(root, p) when p is root or inside it.
+func underRoot(root, p string, win bool) (string, bool) {
+	var rel string
+	if win {
+		rel = win32Relative(root, p)
+		if rel != "" && (strings.HasPrefix(rel, "..") || win32IsAbs(rel)) {
+			return "", false
+		}
+	} else {
+		rel = posixRelative(root, p)
+		if rel != "" && (strings.HasPrefix(rel, "..") || strings.HasPrefix(rel, "/")) {
+			return "", false
+		}
+	}
+	return rel, true
+}
+
+func posixResolve(p string) string {
+	if !strings.HasPrefix(p, "/") {
+		wd, _ := os.Getwd()
+		p = wd + "/" + p
+	}
+	return path.Clean(p)
+}
+
+// posixRelative is path.posix.relative for the paths here.
+func posixRelative(from, to string) string {
+	from, to = posixResolve(from), posixResolve(to)
+	if from == to {
+		return ""
+	}
+	f, t := strings.Split(strings.Trim(from, "/"), "/"), strings.Split(strings.Trim(to, "/"), "/")
+	if from == "/" {
+		f = nil
+	}
+	if to == "/" {
+		t = nil
+	}
+	i := 0
+	for i < len(f) && i < len(t) && f[i] == t[i] {
+		i++
+	}
+	var parts []string
+	for range f[i:] {
+		parts = append(parts, "..")
+	}
+	parts = append(parts, t[i:]...)
+	return strings.Join(parts, "/")
+}
+
+// win32Clean is path.win32.resolve for an absolute path with a drive.
+func win32Clean(p string) string {
+	p = strings.ReplaceAll(p, "/", `\`)
+	drive := ""
+	if len(p) >= 2 && p[1] == ':' && isDriveLetter(p[0]) {
+		drive, p = p[:2], p[2:]
+	}
+	var parts []string
+	for _, s := range strings.Split(p, `\`) {
+		switch s {
+		case "", ".":
+		case "..":
+			if len(parts) > 0 {
+				parts = parts[:len(parts)-1]
+			}
+		default:
+			parts = append(parts, s)
+		}
+	}
+	return drive + `\` + strings.Join(parts, `\`)
+}
+
+func win32IsAbs(p string) bool {
+	return strings.HasPrefix(p, `\`) || strings.HasPrefix(p, "/") || len(p) >= 3 && p[1] == ':' && isDriveLetter(p[0]) && (p[2] == '\\' || p[2] == '/')
+}
+
+// win32Relative is path.win32.relative for absolute paths with a drive:
+// compared without case, the rest in to's own case.
+func win32Relative(from, to string) string {
+	from, to = win32Clean(from), win32Clean(to)
+	lf, lt := strings.ToLower(from), strings.ToLower(to)
+	if lf == lt {
+		return ""
+	}
+	split := func(s string) []string {
+		parts := strings.Split(strings.TrimRight(s, `\`), `\`)
+		return parts
+	}
+	f, t, tOrig := split(lf), split(lt), split(to)
+	if len(f) == 0 || len(t) == 0 || f[0] != t[0] {
+		return to // another drive
+	}
+	i := 0
+	for i < len(f) && i < len(t) && f[i] == t[i] {
+		i++
+	}
+	var parts []string
+	for range f[i:] {
+		parts = append(parts, "..")
+	}
+	parts = append(parts, tOrig[i:]...)
+	return strings.Join(parts, `\`)
+}
+
+var reLeadSep = regexp.MustCompile(`^[/\\]`)
+
+// PiSessionDirName is piSessionDirName: `--a-b--`.
+func PiSessionDirName(cwd string) string {
+	return "--" + reDirSeps.ReplaceAllString(reLeadSep.ReplaceAllString(cwd, ""), "-") + "--"
+}
+
+// PiSessionFile is a pi session file's ID and when it began (NaN for a
+// date Date.parse refuses), from its name.
+type PiSessionFile struct {
+	ID   string
+	At   float64
+	Name string
+}
+
+var rePiSessionFile = regexp.MustCompile(`^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([0-9A-Za-z_-]+)\.jsonl$`)
+
+// PiSessionFileName is piSessionFileName; nil for any other file.
+func PiSessionFileName(n string) *PiSessionFile {
+	m := rePiSessionFile.FindStringSubmatch(n)
+	if m == nil {
+		return nil
+	}
+	at, ok := parseISODate(m[1] + "T" + m[2] + ":" + m[3] + ":" + m[4] + "." + m[5] + "Z")
+	if !ok {
+		at = math.NaN()
+	}
+	return &PiSessionFile{ID: m[6], At: at, Name: n}
+}
+
+// piSessionFiles is the session files in dir, in Node's readdir order (by
+// name); ok false when dir can't be read.
+func piSessionFiles(dir string) ([]PiSessionFile, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, false
+	}
+	var out []PiSessionFile
+	for _, e := range entries {
+		if f := PiSessionFileName(e.Name()); f != nil {
+			out = append(out, *f)
+		}
+	}
+	return out, true
+}
+
+func findPiFile(files []PiSessionFile, id string) *PiSessionFile {
+	for i := range files {
+		if files[i].ID == id {
+			return &files[i]
+		}
+	}
+	return nil
+}
+
+// PiSessionsIn is piSessionsIn: the sessions in cwd's folder (File.Name
+// left out by callers that need only ID and At).
+func PiSessionsIn(home, cwd, agent string) []PiSessionFile {
+	files, _ := piSessionFiles(piSessionDir(home, cwd, agent))
+	return files
+}
+
+// PiSessionIn is piSessionIn: the one session begun in cwd since `since`
+// that none in claimed is, else (alone) the one written to last, if
+// written to since writtenSince (math.Inf(-1) for any time). "" for none.
+func PiSessionIn(home, cwd string, since float64, claimed map[string]bool, alone bool, writtenSince float64, agent string) string {
+	dir := piSessionDir(home, cwd, agent)
+	files, ok := piSessionFiles(dir)
+	if !ok {
+		return ""
+	}
+	var fits, begun []PiSessionFile
+	for _, f := range files {
+		if !claimed[f.ID] {
+			fits = append(fits, f)
+			if f.At >= since {
+				begun = append(begun, f)
+			}
+		}
+	}
+	if len(begun) == 1 {
+		return begun[0].ID
+	}
+	if !alone {
+		return ""
+	}
+	latest, mtime, have := "", 0.0, false
+	for _, f := range fits {
+		st, err := os.Stat(filepath.Join(dir, f.Name))
+		if err != nil {
+			continue // gone since the listing
+		}
+		if m := mtimeMs(st); !have || m > mtime {
+			latest, mtime, have = f.ID, m, true
+		}
+	}
+	if have && mtime >= writtenSince {
+		return latest
+	}
+	return ""
+}
+
+// PiSessionTouchedSince is piSessionTouchedSince: session id in cwd's
+// folder was begun or written to since `since`.
+func PiSessionTouchedSince(home, cwd, id string, since float64, agent string) bool {
+	dir := piSessionDir(home, cwd, agent)
+	files, _ := piSessionFiles(dir)
+	f := findPiFile(files, id)
+	if f == nil {
+		return false
+	}
+	if f.At >= since {
+		return true
+	}
+	st, err := os.Stat(filepath.Join(dir, f.Name))
+	return err == nil && mtimeMs(st) >= since
+}
+
+// PiSessionBeganAt is piSessionBeganAt; ok false when its file is gone.
+func PiSessionBeganAt(home, cwd, id, agent string) (float64, bool) {
+	files, _ := piSessionFiles(piSessionDir(home, cwd, agent))
+	if f := findPiFile(files, id); f != nil {
+		return f.At, true
+	}
+	return 0, false
+}
+
+// PiSessionWrittenAt is piSessionWrittenAt; ok false when its file is gone.
+func PiSessionWrittenAt(home, cwd, id, agent string) (float64, bool) {
+	dir := piSessionDir(home, cwd, agent)
+	files, _ := piSessionFiles(dir)
+	f := findPiFile(files, id)
+	if f == nil {
+		return 0, false
+	}
+	st, err := os.Stat(filepath.Join(dir, f.Name))
+	if err != nil {
+		return 0, false
+	}
+	return mtimeMs(st), true
+}
+
+type ompActivation struct {
+	size  int64
+	mtime float64
+	at    float64
+	has   bool
+}
+
+var (
+	ompMu          sync.Mutex
+	ompActivations = map[string]ompActivation{}
+)
+
+const (
+	ompActivationMark = `"customType":"session_activation"`
+	ompActivationTail = 1024 * 1024
+)
+
+// OmpActivatedAt is ompActivatedAt: when omp last took up the session in
+// file, from its session_activation entries, read again only from where it
+// was as the file grows. ok false when it says none or is gone.
+func OmpActivatedAt(file string) (float64, bool) {
+	ompMu.Lock()
+	defer ompMu.Unlock()
+	st, err := os.Stat(file)
+	if err != nil {
+		delete(ompActivations, file)
+		return 0, false
+	}
+	size, mt := st.Size(), mtimeMs(st)
+	seen, had := ompActivations[file]
+	if had && seen.size == size && seen.mtime == mt {
+		return seen.at, seen.has
+	}
+	grown := had && size > seen.size
+	var from int64
+	at, has := 0.0, false
+	if grown {
+		// A line cut where the last read ended is read again whole.
+		from = max(0, seen.size-1024)
+		at, has = seen.at, seen.has
+	} else {
+		from = max(0, size-ompActivationTail)
+	}
+	fh, err := os.Open(file)
+	if err != nil {
+		if had {
+			return seen.at, seen.has
+		}
+		return 0, false
+	}
+	buf := make([]byte, size-from)
+	n, _ := fh.ReadAt(buf, from)
+	fh.Close()
+	lines := strings.Split(strings.ToValidUTF8(string(buf[:n]), "�"), "\n")
+	if from > 0 {
+		lines = lines[1:]
+	}
+	for _, line := range lines {
+		if !strings.Contains(line, ompActivationMark) {
+			continue
+		}
+		var v struct {
+			Timestamp json.RawMessage `json:"timestamp"`
+		}
+		if json.Unmarshal([]byte(line), &v) != nil {
+			continue // a line still being written
+		}
+		var ts string
+		if json.Unmarshal(v.Timestamp, &ts) != nil {
+			continue
+		}
+		if t, ok := parseISODate(ts); ok && (!has || t > at) {
+			at, has = t, true
+		}
+	}
+	ompActivations[file] = ompActivation{size: size, mtime: mt, at: at, has: has}
+	return at, has
+}
+
+// OmpActivatedIn is ompActivatedIn: the omp session in cwd's folder taken
+// up last since `since`, of those not in claimed; ok false for none.
+func OmpActivatedIn(home, cwd string, since float64, claimed map[string]bool) (id string, at float64, ok bool) {
+	dir := piSessionDir(home, cwd, "omp")
+	files, _ := piSessionFiles(dir)
+	for _, f := range files {
+		if claimed[f.ID] {
+			continue
+		}
+		file := filepath.Join(dir, f.Name)
+		st, err := os.Stat(file)
+		if err != nil || mtimeMs(st) < since {
+			continue
+		}
+		if t, has := OmpActivatedAt(file); has && t >= since && (!ok || t > at) {
+			id, at, ok = f.ID, t, true
+		}
+	}
+	return id, at, ok
+}
+
+var piResumeFlags = map[string]bool{"-c": true, "--continue": true, "-r": true, "--resume": true, "--session": true, "--session-id": true, "--fork": true}
+
+// PiResumes is piResumes: pi was run to take up an earlier session.
+func PiResumes(argv []string) bool {
+	for _, a := range argv {
+		if piResumeFlags[strings.SplitN(a, "=", 2)[0]] {
+			return true
+		}
+	}
+	return false
+}
+
+// PiArgvSession is piArgvSession: the session a pi was run in by
+// `--session <file>` named the way pi names its own; nil for none.
+func PiArgvSession(argv []string) *PiSessionFile {
+	for i, a := range argv {
+		flag, value, inline := strings.Cut(a, "=")
+		if flag != "--session" {
+			continue
+		}
+		if !inline {
+			if i+1 >= len(argv) {
+				return nil
+			}
+			value = argv[i+1]
+		}
+		if value == "" {
+			return nil
+		}
+		return PiSessionFileName(value[strings.LastIndexAny(value, `/\`)+1:])
+	}
+	return nil
+}
+
+// PiSessionReport is piSessionReport: herdr's pane.report_agent_session
+// for a pi pane's session, taken up ("resume").
+func PiSessionReport(paneID, sessionID string, seq float64, agent string) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("pane_id", paneID)
+	o.Set("source", "herdr:"+agent)
+	o.Set("agent", agent)
+	o.Set("seq", seq)
+	o.Set("agent_session_id", sessionID)
+	o.Set("session_start_source", "resume")
+	return o
+}
+
+// PiReportSeq is piReportSeq: the seq of Alma's report for a pi first seen
+// at seenAt, after Alma's last one for that pane.
+func PiReportSeq(seenAt, last float64) float64 {
+	return math.Max((seenAt-60_000)*1000, last+1)
+}
+
+// piSessionKey is a pane's session as herdr has it, by ID.
+func piSessionKey(value string) string {
+	if f := PiSessionFileName(value[strings.LastIndexAny(value, `/\`)+1:]); f != nil {
+		return f.ID
+	}
+	return value
+}
+
+const piSeenSlackMs = 2_000
+
+// UnnamedPiPane is the pane PiSessionFinder looks at; "" for null.
+type UnnamedPiPane struct {
+	PaneID        string
+	Agent         string
+	Cwd           string
+	ForegroundCwd string
+	Session       string // agent_session.value
+}
+
+func (p UnnamedPiPane) folder() string {
+	if p.ForegroundCwd != "" {
+		return p.ForegroundCwd
+	}
+	return p.Cwd
+}
+
+// PiFound is a pane's session PiSessionFinder found.
+type PiFound struct {
+	PaneID, SessionID, Agent string
+}
+
+// JSON is the found entry as TS has it.
+func (f PiFound) JSON() *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("paneId", f.PaneID)
+	o.Set("sessionId", f.SessionID)
+	o.Set("agent", f.Agent)
+	return o
+}
+
+// PiSessionFinder is PiSessionFinder: names the herdr pi panes that have no
+// session. Not safe for concurrent use.
+type PiSessionFinder struct {
+	home      string
+	firstSeen map[string]float64
+	watchFrom float64
+	watching  bool
+}
+
+// NewPiSessionFinder is new PiSessionFinder(home); "" for the user's home.
+func NewPiSessionFinder(home string) *PiSessionFinder {
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	return &PiSessionFinder{home: home, firstSeen: map[string]float64{}}
+}
+
+// SeenAt is seenAt: when the finder first saw a pane's pi without a session.
+func (f *PiSessionFinder) SeenAt(paneID string) (float64, bool) {
+	t, ok := f.firstSeen[paneID]
+	return t, ok
+}
+
+// Find is find(panes, now).
+func (f *PiSessionFinder) Find(panes []UnnamedPiPane, now float64) []PiFound {
+	var missing []UnnamedPiPane
+	for _, p := range panes {
+		if IsPiAgent(p.Agent) && p.Session == "" && p.folder() != "" {
+			missing = append(missing, p)
+		}
+	}
+	for id := range f.firstSeen {
+		in := false
+		for _, p := range missing {
+			in = in || p.PaneID == id
+		}
+		if !in {
+			delete(f.firstSeen, id)
+		}
+	}
+	if !f.watching {
+		f.watchFrom, f.watching = now, true
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	claimed := map[string]bool{}
+	for _, p := range panes {
+		if p.Session != "" {
+			claimed[piSessionKey(p.Session)] = true
+		}
+	}
+	for _, p := range missing {
+		if _, ok := f.firstSeen[p.PaneID]; !ok {
+			f.firstSeen[p.PaneID] = now
+		}
+	}
+	watchFrom := f.watchFrom
+	ownerOf := func(agent, cwd string, at float64) string {
+		owner, ownerSeen, have, tie := "", 0.0, false, false
+		for _, q := range missing {
+			seen := f.firstSeen[q.PaneID]
+			if q.Agent != agent || q.folder() != cwd || seen <= watchFrom {
+				continue
+			}
+			if at < seen-60_000 || at > seen+piSeenSlackMs {
+				continue
+			}
+			if have && seen == ownerSeen {
+				tie = true
+			} else if !have || seen < ownerSeen {
+				owner, ownerSeen, have, tie = q.PaneID, seen, true, false
+			}
+		}
+		if tie {
+			return ""
+		}
+		return owner
+	}
+	var out []PiFound
+	for _, p := range missing {
+		agent, cwd := p.Agent, p.folder()
+		n := 0
+		for _, q := range missing {
+			if q.Agent == agent && q.folder() == cwd {
+				n++
+			}
+		}
+		alone := n == 1
+		notOwn := make(map[string]bool, len(claimed))
+		for k := range claimed {
+			notOwn[k] = true
+		}
+		if !alone {
+			for _, s := range PiSessionsIn(f.home, cwd, agent) {
+				if owner := ownerOf(agent, cwd, s.At); owner != "" && owner != p.PaneID {
+					notOwn[s.ID] = true
+				}
+			}
+		}
+		seen := f.firstSeen[p.PaneID]
+		writtenSince := math.Inf(-1)
+		if seen > f.watchFrom {
+			writtenSince = seen - 60_000
+		}
+		id := PiSessionIn(f.home, cwd, seen-60_000, notOwn, alone, writtenSince, agent)
+		if id == "" {
+			continue
+		}
+		claimed[id] = true
+		out = append(out, PiFound{PaneID: p.PaneID, SessionID: id, Agent: agent})
+	}
+	return out
+}
+
+var reComposerEdge = regexp.MustCompile(`^[─━═-]{10,}`)
+
+// PiScreenShowsNewSession is piScreenShowsNewSession: pi's screen shows it
+// just began a new session (`/new`) with nothing said in it yet.
+func PiScreenShowsNewSession(text string) bool {
+	lines := strings.Split(text, "\n")
+	at := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.Contains(lines[i], "New session started") {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return false
+	}
+	between := 0
+	for _, l := range lines[at+1:] {
+		line := jsonx.TrimJS(l)
+		if reComposerEdge.MatchString(line) {
+			return between <= 2
+		}
+		if line != "" {
+			between++
+		}
+	}
+	return between <= 6
+}
+
+var reHeldPi = regexp.MustCompile(`_([0-9a-fA-F-]{8,})\.jsonl$`)
+
+// HeldPiSession is heldPiSession: the session a running pi or omp is in,
+// from the files it holds open; ok false for none.
+func HeldPiSession(files []string, home string) (id, file string, ok bool) {
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	sep := string(filepath.Separator)
+	roots := []string{filepath.Join(home, ".pi", "agent", "sessions"), filepath.Join(home, ".omp", "agent", "sessions")}
+	for _, f := range files {
+		if !strings.HasSuffix(f, ".jsonl") {
+			continue
+		}
+		root := ""
+		for _, r := range roots {
+			if strings.HasPrefix(f, r+sep) {
+				root = r
+				break
+			}
+		}
+		if root == "" {
+			continue
+		}
+		rest := strings.Split(f[len(root)+1:], sep)
+		if len(rest) != 2 {
+			continue
+		}
+		if m := reHeldPi.FindStringSubmatch(rest[1]); m != nil {
+			return m[1], f, true
+		}
+	}
+	return "", "", false
+}
+
+// LsofFiles is parseLsofFiles' Map: each process's open files by pid, in
+// the order the pids came.
+type LsofFiles struct {
+	Pids  []float64 // NaN for a pid that is no number
+	files map[float64][]string
+}
+
+// Files is the open files of pid.
+func (l *LsofFiles) Files(pid float64) []string { return l.files[pid] }
+
+// ParseLsofFiles is parseLsofFiles: `lsof -nP -Fpn` output.
+func ParseLsofFiles(out string) *LsofFiles {
+	l := &LsofFiles{files: map[float64][]string{}}
+	nan := false
+	pid := 0.0
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "p") {
+			pid = jsonx.StringToNumber(line[1:])
+			if pid != pid {
+				if !nan {
+					nan = true
+					l.Pids = append(l.Pids, pid)
+				}
+				continue
+			}
+			if _, ok := l.files[pid]; !ok {
+				l.files[pid] = []string{}
+				l.Pids = append(l.Pids, pid)
+			}
+		} else if strings.HasPrefix(line, "n") && pid != 0 && pid == pid {
+			l.files[pid] = append(l.files[pid], line[1:])
+		}
+	}
+	return l
+}

@@ -1,0 +1,2044 @@
+{
+ "cases": [
+  {
+   "name": "dir names",
+   "steps": [
+    {
+     "piDir": "/work/app"
+    },
+    {
+     "piDir": "C:\\Users\\u\\x"
+    },
+    {
+     "piDir": "\\a\\b"
+    },
+    {
+     "piDir": "rel/x"
+    },
+    {
+     "piDir": "/a:b/c"
+    },
+    {
+     "piDir": "//two"
+    },
+    {
+     "piDir": ""
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me/.cache/omp-probe",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me/work/alma",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me/tmp/x",
+      "home": "/Users/me",
+      "tmp": "/Users/me/tmp"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/private/var/T",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/work/app",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/meow/x",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me/..foo",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me/w/",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me/./a/../b",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/Users/me/a:b",
+      "home": "/Users/me",
+      "tmp": "/private/var/T"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/x/y",
+      "home": "/Users/me",
+      "tmp": "/"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "/",
+      "home": "/Users/me",
+      "tmp": "/x"
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:\\Users\\me\\work",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "c:\\users\\ME\\x",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "D:\\proj",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:\\Users\\me\\AppData\\Local\\Temp\\a\\b",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:/Users/me/w",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:\\Users\\me",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:\\Users\\meow",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:\\Users\\me\\x\\",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:\\",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    },
+    {
+     "ompDir": {
+      "cwd": "C:\\Users\\me\\..\\me\\y",
+      "home": "C:\\Users\\me",
+      "tmp": "C:\\Users\\me\\AppData\\Local\\Temp",
+      "win": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "titles",
+   "steps": [
+    {
+     "title": {
+      "title": "omp",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "  omp  ",
+      "cwd": "/work/alma"
+     }
+    },
+    {
+     "title": {
+      "title": "π > alma",
+      "cwd": "/work/alma"
+     }
+    },
+    {
+     "title": {
+      "title": "π ⠋ fix the bug",
+      "cwd": "/work/alma"
+     }
+    },
+    {
+     "title": {
+      "title": "π ! alma",
+      "cwd": "/work/alma/"
+     }
+    },
+    {
+     "title": {
+      "title": "π: topic",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π:",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π >",
+      "cwd": "/work/alma"
+     }
+    },
+    {
+     "title": {
+      "title": "π: alma",
+      "cwd": "/work/alma//"
+     }
+    },
+    {
+     "title": {
+      "title": "π - alma",
+      "cwd": "/work/alma"
+     }
+    },
+    {
+     "title": {
+      "title": "pi",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": null,
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π:  spaced  ",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "πx",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π 🙂 emoji label",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π > a\nb",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": " π > x ",
+      "cwd": "/w/x"
+     }
+    },
+    {
+     "title": {
+      "title": "π  >  two  spaces",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π > alma",
+      "cwd": "C:\\x\\alma"
+     }
+    },
+    {
+     "title": {
+      "title": "π > alma",
+      "cwd": "/"
+     }
+    },
+    {
+     "title": {
+      "title": "π:x",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π\t>\tTabbed",
+      "cwd": null
+     }
+    },
+    {
+     "title": {
+      "title": "π > x",
+      "cwd": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "file names and asPi",
+   "steps": [
+    {
+     "fileName": "2026-11-01T03-00-05-000Z_new-one.jsonl"
+    },
+    {
+     "fileName": "2026-13-01T03-00-05-000Z_bad-month.jsonl"
+    },
+    {
+     "fileName": "2026-02-29T00-00-00-000Z_leap.jsonl"
+    },
+    {
+     "fileName": "2026-02-30T00-00-00-000Z_nope.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T24-00-00-000Z_midnight.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T24-00-01-000Z_late.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T03-00-05-000Z_a b.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T03-00-05-000Z_ä.jsonl"
+    },
+    {
+     "fileName": "x.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T03-00-05-000Z_x.jsonl.bak"
+    },
+    {
+     "fileName": "2026-11-01T03-00-05-000Z_a_b.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T03-00-05-00Z_short.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T03-60-05-000Z_min.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T03-00-05-000Z_01a1dd56-b194-77fb-b7bb-a033d7a19258.jsonl"
+    },
+    {
+     "fileName": "2026-11-01T03-00-05-000Z_.jsonl"
+    },
+    {
+     "asPi": {
+      "agent": "omp",
+      "kind": "path",
+      "source": "herdr:omp",
+      "value": "/h/.omp/agent/sessions/-a/x_1.jsonl"
+     }
+    },
+    {
+     "asPi": {
+      "kind": "id",
+      "agent": "omp",
+      "value": "abc"
+     }
+    },
+    {
+     "asPi": {
+      "agent": "pi",
+      "kind": "path",
+      "value": "x"
+     }
+    },
+    {
+     "asPi": {
+      "agent": "omp",
+      "kind": "path",
+      "value": ""
+     }
+    },
+    {
+     "asPi": null
+    },
+    {
+     "asPi": {
+      "agent": "omp"
+     }
+    }
+   ]
+  },
+  {
+   "name": "argv",
+   "steps": [
+    {
+     "resumes": [
+      "pi"
+     ]
+    },
+    {
+     "resumes": [
+      "node",
+      "/usr/local/bin/pi",
+      "--model",
+      "x"
+     ]
+    },
+    {
+     "resumes": [
+      "pi",
+      "-c"
+     ]
+    },
+    {
+     "resumes": [
+      "pi",
+      "--resume"
+     ]
+    },
+    {
+     "resumes": [
+      "pi",
+      "--session=abc"
+     ]
+    },
+    {
+     "resumes": [
+      "pi",
+      "--fork",
+      "abc"
+     ]
+    },
+    {
+     "resumes": [
+      "pi",
+      "--continue=1"
+     ]
+    },
+    {
+     "resumes": [
+      "pi",
+      "-cx"
+     ]
+    },
+    {
+     "resumes": [
+      "pi",
+      "--session-id",
+      "x"
+     ]
+    },
+    {
+     "resumes": []
+    },
+    {
+     "resumes": [
+      "pi",
+      "-r="
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session",
+      "C:\\Users\\u\\.pi\\agent\\sessions\\--C--x--\\2026-11-19T10-00-00-000Z_abc-1.jsonl"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session=/h/.pi/agent/sessions/--a--/2026-11-19T10-00-00-000Z_abc-2.jsonl"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session",
+      "/tmp/mine.jsonl"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "-c"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session="
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session",
+      ""
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session=a=b/2026-11-19T10-00-00-000Z_eq.jsonl"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session",
+      "2026-11-19T10-00-00-000Z_bare.jsonl",
+      "--session",
+      "x"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--sessions",
+      "2026-11-19T10-00-00-000Z_no.jsonl"
+     ]
+    },
+    {
+     "argvSession": [
+      "--session",
+      "/x/",
+      "y"
+     ]
+    },
+    {
+     "argvSession": [
+      "pi",
+      "--session=x\ny/2026-11-19T10-00-00-000Z_nl.jsonl"
+     ]
+    },
+    {
+     "report": {
+      "pane": "w1:p1",
+      "session": "abc",
+      "seq": 7
+     }
+    },
+    {
+     "report": {
+      "pane": "p1",
+      "session": "omp-one",
+      "seq": 1,
+      "agent": "omp"
+     }
+    },
+    {
+     "seq": {
+      "seenAt": 1793502000000
+     }
+    },
+    {
+     "seq": {
+      "seenAt": 1793502000000,
+      "last": 1793501940000000
+     }
+    },
+    {
+     "seq": {
+      "seenAt": 1793502000000,
+      "last": 1e+18
+     }
+    },
+    {
+     "seq": {
+      "seenAt": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "screens",
+   "steps": [
+    {
+     "screen": " v1.5.0\n\n ✓ New session started\n\n model · ~/app\n────────────────────────────────────────\n> \n────────────────────────────────────────\n"
+    },
+    {
+     "screen": " ✓ New session started\n\n> \n ~/app\n 0.0%\n"
+    },
+    {
+     "screen": " ✓ New session started\n\n hi\n\n Hello! How can I help?\n Ask away.\n────────────────────────────────────────\n> \n────────────────────────────────────────\n"
+    },
+    {
+     "screen": " v1.5.0\n\n model · ~/app\n────────────────────────────────────────\n> \n────────────────────────────────────────\n"
+    },
+    {
+     "screen": " ✓ New session started\n a\n b\n c\n────────────────────────────────────────\n"
+    },
+    {
+     "screen": " ✓ New session started\n1\n2\n3\n4\n5\n6\n7\n"
+    },
+    {
+     "screen": " ✓ New session started\n1\n2\n3\n4\n5\n6\n"
+    },
+    {
+     "screen": " ✓ New session started\n━━━━━━━━━━\n"
+    },
+    {
+     "screen": " ✓ New session started\nx\n----------tail\n"
+    },
+    {
+     "screen": " ✓ New session started\nx\ny\nz\n═════════\n"
+    },
+    {
+     "screen": "New session started\nNew session started\n a\n────────────────────────────────────────"
+    },
+    {
+     "screen": ""
+    },
+    {
+     "screen": "New session started"
+    },
+    {
+     "screen": "　 New session started 　\n　\n────────────────────────────────────────"
+    }
+   ]
+  },
+  {
+   "name": "held and lsof",
+   "steps": [
+    {
+     "held": {
+      "files": [
+       "@DIR@/h/.pi/agent/sessions/--a--/sub/2026-11-19T10-00-00-000Z_01a1dd56-b194.jsonl",
+       "@DIR@/h/.pi/agent/sessions/--a--/2026-11-19T10-00-00-000Z_01a1dd56-b195.jsonl"
+      ],
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "held": {
+      "files": [
+       "@DIR@/h/.omp/agent/sessions/-w/2026-11-19T10-00-00-000Z_ABCDEF12-3.jsonl"
+      ],
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "held": {
+      "files": [
+       "@DIR@/h/.pi/agent/sessions/--a--/2026-11-19T10-00-00-000Z_abc.jsonl",
+       "@DIR@/h/.pi/agent/sessions/--a--/x_zzzzzzzzz.jsonl"
+      ],
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "held": {
+      "files": [
+       "@DIR@/h/.pi/agent/sessions/--a--/2026.log",
+       "/elsewhere/.pi/agent/sessions/--a--/x_12345678.jsonl",
+       "@DIR@/h/.pi/agent/sessionsX/--a--/x_12345678.jsonl"
+      ],
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "held": {
+      "files": [
+       "@DIR@/h/.pi/agent/sessions/x_12345678.jsonl",
+       "@DIR@/h/.pi/agent/sessions/--a--/x_12345678-.jsonl"
+      ],
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "held": {
+      "files": [],
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "held": {
+      "files": [
+       "@HOME@/.pi/agent/sessions/--a--/x_deadbeef.jsonl"
+      ]
+     }
+    },
+    {
+     "lsof": "p12\nn/a\nn/b\np0\nn/c\np12\nn/d\npx\nn/e\np\nn/f\nf3\np0x10\nn/g\np 7 \nn/h\npInfinity\nn/i\np-0\nn/j\np1e2\nn/k\npnan\nn/l\nn\n"
+    },
+    {
+     "lsof": ""
+    },
+    {
+     "lsof": "n/x\nn/y\n"
+    }
+   ]
+  },
+  {
+   "name": "pi sessions in a folder",
+   "steps": [
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T02-00-00-000Z_old-one.jsonl",
+      "text": "{}\n",
+      "mtime": 1793498400000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-05-000Z_new-one.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502005000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_older.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502060000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-13-01T03-00-05-000Z_nan-at.jsonl",
+      "text": "{}\n",
+      "mtime": 1793501999900
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/notes.txt",
+      "text": "x",
+      "mtime": 1793502999999
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app"
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/other"
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "agent": "omp"
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "alone": false
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "claimed": [
+       "new-one"
+      ],
+      "alone": false
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "claimed": [
+       "new-one"
+      ],
+      "alone": true
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "claimed": [
+       "new-one"
+      ],
+      "alone": true,
+      "writtenSince": 1793502060001
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "claimed": [
+       "new-one"
+      ],
+      "alone": true,
+      "writtenSince": 1793502060000
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793492000000,
+      "alone": false
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793492000000,
+      "alone": true
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "claimed": [
+       "new-one",
+       "older",
+       "old-one"
+      ],
+      "alone": true
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "claimed": [
+       "new-one",
+       "older",
+       "old-one",
+       "nan-at"
+      ],
+      "alone": true
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/other",
+      "since": 0,
+      "alone": true
+     }
+    },
+    {
+     "touchedSince": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "older",
+      "since": 1793502000000
+     }
+    },
+    {
+     "touchedSince": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "older",
+      "since": 1793502060001
+     }
+    },
+    {
+     "touchedSince": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "new-one",
+      "since": 1793502005000
+     }
+    },
+    {
+     "touchedSince": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "gone",
+      "since": 0
+     }
+    },
+    {
+     "touchedSince": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "nan-at",
+      "since": 1793501999900
+     }
+    },
+    {
+     "beganAt": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "older"
+     }
+    },
+    {
+     "beganAt": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "nan-at"
+     }
+    },
+    {
+     "beganAt": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "gone"
+     }
+    },
+    {
+     "writtenAt": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "older"
+     }
+    },
+    {
+     "writtenAt": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "gone"
+     }
+    },
+    {
+     "touch": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T02-00-00-000Z_old-one.jsonl",
+      "mtime": 1793502070000
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "claimed": [
+       "new-one"
+      ],
+      "alone": true
+     }
+    },
+    {
+     "writtenAt": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "old-one"
+     }
+    },
+    {
+     "rm": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-05-000Z_new-one.jsonl"
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793501940000,
+      "alone": false
+     }
+    },
+    {
+     "beganAt": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "id": "new-one"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp folders",
+   "steps": [
+    {
+     "tmpdir": "@DIR@/t"
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/-proj/2026-11-01T03-00-00-000Z_in-home.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502000000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/-tmp-x/2026-11-01T03-00-01-000Z_in-tmp.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502001000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-00-02-000Z_abs.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502002000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/-/2026-11-01T03-00-03-000Z_home-itself.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502003000
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "@DIR@/h/proj",
+      "agent": "omp"
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "@DIR@/t/x",
+      "agent": "omp"
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "agent": "omp"
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "@DIR@/h",
+      "agent": "omp"
+     }
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "@DIR@/h/proj"
+     }
+    },
+    {
+     "sessionIn": {
+      "home": "@DIR@/h",
+      "cwd": "@DIR@/h/proj",
+      "since": 1793501999999,
+      "alone": false,
+      "agent": "omp"
+     }
+    },
+    {
+     "tmpdir": "@DIR@/t/"
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "@DIR@/t/x",
+      "agent": "omp"
+     }
+    },
+    {
+     "tmpdir": "@DIR@/h"
+    },
+    {
+     "sessionsIn": {
+      "home": "@DIR@/h",
+      "cwd": "@DIR@/h/proj",
+      "agent": "omp"
+     }
+    }
+   ]
+  },
+  {
+   "name": "omp activations",
+   "steps": [
+    {
+     "tmpdir": "@DIR@/t"
+    },
+    {
+     "activatedAt": "nope.jsonl"
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "text": "{\"type\":\"session\",\"timestamp\":\"2026-11-01T01:00:00.000Z\"}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:10.000Z\"}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:05.000Z\"}\n{\"customType\":\"session_activation\", broken\n{\"customType\":\"session_activation\",\"timestamp\":null}\n\"\\\"customType\\\":\\\"session_activation\\\"\"\n[{\"customType\":\"session_activation\"}]\n{\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01\"}\n{\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:20Z\",\"timestamp\":\"2026-11-01T03:00:11Z\"}\n{\"customType\":\"session_activation\",\"timestamp\":\"2026-02-30T00:00:00Z\"}\n{\"customType\":\"session_activation\",\"timest",
+      "mtime": 1793502020000
+     }
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+    },
+    {
+     "append": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "text": "amp\":\"x\"}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:30.000Z\"}\n",
+      "mtime": 1793502030000
+     }
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+    },
+    {
+     "touch": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "mtime": 1793502031000
+     }
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:01.000Z\"}\n",
+      "mtime": 1793502032000
+     }
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:30.000Z\"}\n",
+      "mtime": 1793502000000
+     }
+    },
+    {
+     "append": {
+      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "head": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n",
+      "times": 1100,
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:40.000Z\"}\n",
+      "mtime": 1793502040000
+     }
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+    },
+    {
+     "append": {
+      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "head": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n",
+      "times": 4,
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:50.000Z\"}\n",
+      "mtime": 1793502050000
+     }
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+    },
+    {
+     "append": {
+      "path": "h/.omp/agent/sessions/--work-app--/big.jsonl",
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:00:45.000Z\"}\ntail",
+      "mtime": 1793502051000
+     }
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+    },
+    {
+     "rm": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+    },
+    {
+     "activatedAt": "h/.omp/agent/sessions/--work-app--/big.jsonl"
+    }
+   ]
+  },
+  {
+   "name": "omp activated in a folder",
+   "steps": [
+    {
+     "tmpdir": "@DIR@/t"
+    },
+    {
+     "activatedIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 0
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "text": "{}\n{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:30.000Z\"}\n",
+      "mtime": 1793502100000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-00-00-000Z_conv-b.jsonl",
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:35.000Z\"}\n",
+      "mtime": 1793502110000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-30-00-000Z_conv-c.jsonl",
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:39.000Z\"}\n",
+      "mtime": 1793502050000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-45-00-000Z_conv-d.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502120000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T02-50-00-000Z_conv-e.jsonl",
+      "text": "{\"type\":\"custom\",\"customType\":\"session_activation\",\"timestamp\":\"2026-11-01T03:01:10.000Z\"}\n",
+      "mtime": 1793502130000
+     }
+    },
+    {
+     "activatedIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793502060000
+     }
+    },
+    {
+     "activatedIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793502060000,
+      "claimed": [
+       "conv-b"
+      ]
+     }
+    },
+    {
+     "activatedIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793502060000,
+      "claimed": [
+       "conv-b",
+       "conv-a"
+      ]
+     }
+    },
+    {
+     "activatedIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793502092000,
+      "claimed": [
+       "conv-b"
+      ]
+     }
+    },
+    {
+     "activatedIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793502105000
+     }
+    },
+    {
+     "activatedIn": {
+      "home": "@DIR@/h",
+      "cwd": "/work/app",
+      "since": 1793502095000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: one begun file names one of two pis",
+   "steps": [
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T02-00-00-000Z_old-one.jsonl",
+      "text": "{}\n",
+      "mtime": 1793498400000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-05-000Z_new-one.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502005000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_older.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502060000
+     }
+    },
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/home",
+        "foreground_cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: alone gets the last written; named and other agents left",
+   "steps": [
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_resumed.jsonl",
+      "text": "{}\n",
+      "mtime": 1793501999000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T02-00-00-000Z_stale.jsonl",
+      "text": "{}\n",
+      "mtime": 1793498400000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-other--/2026-11-01T02-00-00-000Z_claimed.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502000000
+     }
+    },
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app",
+        "agent_session": null
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/other",
+        "agent_session": {
+         "value": "claimed"
+        }
+       },
+       {
+        "pane_id": "p3",
+        "agent": "claude",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p4",
+        "agent": "pi",
+        "cwd": null
+       },
+       {
+        "pane_id": "p5",
+        "agent": "pi",
+        "cwd": "",
+        "foreground_cwd": ""
+       },
+       {
+        "pane_id": "p6",
+        "agent": null,
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: omp under ~/.omp",
+   "steps": [
+    {
+     "tmpdir": "@DIR@/t"
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-05-000Z_pis-own.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502005000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-00-03-000Z_omp-one.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502003000
+     }
+    },
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: a pi that came up later is not given the old session (#568)",
+   "steps": [
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_earlier.jsonl",
+      "text": "{}\n",
+      "mtime": 1793498400000
+     }
+    },
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502120000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-02-10-000Z_its-own.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502130000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502140000
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502150000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502160000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: two pis each get their own (giluoo64514)",
+   "steps": [
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502010000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502020000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-19-000Z_seconds.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502030000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502031000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-09-000Z_firsts.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502040000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app",
+        "agent_session": {
+         "value": "seconds"
+        }
+       }
+      ],
+      "now": 1793502041000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502042000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: a second omp is not given the first one by its path (Orz_C)",
+   "steps": [
+    {
+     "tmpdir": "@DIR@/t"
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502100000
+     }
+    },
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": {
+         "value": "@DIR@/h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502120000
+     }
+    },
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": {
+         "value": "@DIR@/h/.omp/agent/sessions/--work-app--/2026-11-01T01-00-00-000Z_conv-a.jsonl"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502120000
+     }
+    },
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": {
+         "value": "C:\\x\\2026-11-01T01-00-00-000Z_conv-a.jsonl"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502120000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.omp/agent/sessions/--work-app--/2026-11-01T03-01-59-000Z_conv-c.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502125000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "omp",
+        "cwd": "/work/app",
+        "agent_session": {
+         "value": "C:\\x\\2026-11-01T01-00-00-000Z_conv-a.jsonl"
+        }
+       },
+       {
+        "pane_id": "p2",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502130000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: a tie names no owner",
+   "steps": [
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p3",
+        "agent": "pi",
+        "cwd": "/work/other"
+       }
+      ],
+      "now": 1793502010000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-09-000Z_one.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502011000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-other--/2026-11-01T03-00-09-500Z_b-one.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502011000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p3",
+        "agent": "pi",
+        "cwd": "/work/other"
+       }
+      ],
+      "now": 1793502012000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p3",
+        "agent": "pi",
+        "cwd": "/work/other"
+       },
+       {
+        "pane_id": "p4",
+        "agent": "omp",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502013000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: slack edges",
+   "steps": [
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502100000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502103000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-01-42-000Z_at-slack.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502104000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-40-000Z_at-minute.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502104000
+     }
+    },
+    {
+     "write": {
+      "path": "h/.pi/agent/sessions/--work-app--/2026-11-01T03-00-39-999Z_before-minute.jsonl",
+      "text": "{}\n",
+      "mtime": 1793502104000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502105000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p2",
+        "agent": "pi",
+        "cwd": "/work/app"
+       },
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502106000
+     }
+    }
+   ]
+  },
+  {
+   "name": "finder: none without files",
+   "steps": [
+    {
+     "new": {
+      "home": "@DIR@/h"
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/app"
+       }
+      ],
+      "now": 1793502000000
+     }
+    },
+    {
+     "find": {
+      "panes": [
+       {
+        "pane_id": "p1",
+        "agent": "pi",
+        "cwd": "/work/none"
+       }
+      ],
+      "now": 1793502000001
+     }
+    }
+   ]
+  }
+ ]
+}

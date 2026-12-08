@@ -22628,3 +22628,24 @@ Node's does. Checks: the scan with fake commands (darwin) and a fake /proc
 tree (Linux: a name with `) (`, a PID gone mid-read, no pane, no start
 time, no btime), Number() on the stat fields, and the shared list's
 cold, fresh, stale and failed scans under -race.
+
+## G64: pi and omp sessions in Go (herdrtranscript)
+
+pi-session.ts in `internal/herdrtranscript/pisession.go`: the folder pi
+and omp keep a cwd's sessions in (`PiSessionDirName`,
+`OmpSessionDirName` with posix and win32 relative rules, from real paths
+and Node's os.tmpdir()), session file names and their start (Date.parse,
+V8's February 29), the lookups (`PiSessionsIn`, `PiSessionIn` with its
+claimed, alone and writtenSince rules, `PiSessionTouchedSince`,
+`PiSessionBeganAt`, `PiSessionWrittenAt`), omp's `session_activation`
+entries (`OmpActivatedAt`, read from the last MiB, then only from where the
+file was as it grows; `OmpActivatedIn`), the argv rules (`PiResumes`,
+`PiArgvSession`), herdr's report and its seq, `PiSessionFinder` (first-seen
+times, the watch start, owners by when each pi was seen, the slack and the
+tie), `OmpTitle`, `PiScreenShowsNewSession`, `HeldPiSession` and
+`ParseLsofFiles` (Number() pids, Map order and SameValueZero keys). Checks:
+the step-driven differential golden `TestPiSessionGolden` against
+`electron/herdr/pisession.golden.test.ts` (19 cases: pi-session.test.ts's
+finder scenarios, ties and slack edges, omp's home, temp and absolute
+folders, grown, touched, rewritten and over-a-MiB activation files, and
+the edge cases of titles, names, argv, screens and lsof).
