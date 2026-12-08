@@ -2,8 +2,8 @@ import XCTest
 
 /// The full-screen Computer page flat, every shape it comes in (a phone
 /// upright and sideways, an iPad, an open iPhone Duo): a real full screen,
-/// as Yosei's (2026-12-06). The picture has the screen from its top edge
-/// (the camera over it), no band of buttons over it; the bar waits behind a handle at the
+/// as Yosei's (2026-12-06). The picture has the screen from under the
+/// camera's housing (the top edge on a Duo and sideways), no band of buttons over it; the bar waits behind a handle at the
 /// top and comes down over the picture when it is tapped; the keys come up
 /// from a corner button and float over the picture. (Folded, the bar keeps
 /// its band: ScreenFoldFitUITests.) Shots and rects go to DESIGN_SHOTS_DIR.
@@ -99,11 +99,17 @@ final class ScreenTopBandUITests: XCTestCase {
             XCTFail("\(tag): no room around \(picture) among \(ScreenFill.all(app)); stages \(ScreenFill.stages(app))"); return nil
         }
         note("\(tag): \(ScreenFill.describe(picture, in: room))")
-        // Nothing above it, not even black where the camera is: an open
-        // Duo's top inset stays tall with the status bar gone, and the
-        // picture kept below it left a band across the top (photo,
-        // 2026-12-07 04:55; Yosei's reaches the edge).
-        XCTAssertLessThanOrEqual(room.minY - window.minY, fit ? 0.5 : 70, "\(tag): the room \(room) starts below the top of \(window)")
+        // Nothing above it but the camera's housing: an upright iPhone's
+        // Dynamic Island hid a menu opened in the Mac's menu bar (Discord:
+        // Been, 2026-12-08). An open Duo's top inset stays tall with the
+        // status bar gone and no camera there: the picture kept below it
+        // left a band across the top (photo, 2026-12-07 04:55).
+        let duo = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4"
+        let housed = !duo && UIDevice.current.userInterfaceIdiom == .phone && window.width < window.height
+        XCTAssertLessThanOrEqual(room.minY - window.minY, fit && !housed ? 0.5 : 70, "\(tag): the room \(room) starts below the top of \(window)")
+        if fit, housed {
+            XCTAssertGreaterThanOrEqual(room.minY - window.minY, 30, "\(tag): the room \(room) runs under the camera at the top of \(window)")
+        }
         if fit, trackpad(app) == nil {
             // Down to the bottom edge, home indicator and all; the keys bar
             // (and the keyboard) float over it. With the keys up the room's

@@ -1207,13 +1207,14 @@ struct ScreenFullView: View {
                 let rest = Self.restFloor
                 let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
                 let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
-                // Flat, the picture starts at the screen's top edge, as
-                // Yosei's: the camera sits over the Mac's menu bar, whose
-                // middle is empty. Kept below the top inset it left a black
-                // band across an open iPhone Duo's top, whose inset stays
-                // tall with the status bar gone (photo, 2026-12-07 04:55).
-                // The bar floats over it, put away.
-                let top: CGFloat = 0
+                // Flat, the picture starts under the camera's housing: over
+                // the Mac's menu bar the Dynamic Island hid a menu opened
+                // there and its buttons (Magpie's Update; Discord: Been,
+                // photo 2026-12-08 13:57). An iPhone Duo starts at the top
+                // edge: its inset stays tall with the status bar gone and
+                // no camera there, a black band across its top (photo,
+                // 2026-12-07 04:55). Sideways the housing has no top.
+                let top: CGFloat = OrientationLock.isDuo ? 0 : max(0, housing.top - frame.minY)
                 let window = Self.keyWindow
                 let sides = (max(0, housing.left - frame.minX),
                              max(0, frame.maxX - ((window?.bounds.width ?? frame.maxX) - housing.right)))

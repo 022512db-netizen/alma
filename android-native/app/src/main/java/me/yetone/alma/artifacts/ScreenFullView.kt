@@ -361,16 +361,16 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         }
 
         // MARK: Picture
-        // Flat, the whole screen from its top edge, as Yosei's: the camera
-        // sits over the Mac's menu bar, whose middle is empty (kept below
-        // the cutout it left a black band across the top, iOS photo of an
-        // open iPhone Duo, 2026-12-07); sideways the picture still keeps
-        // clear of a cutout at the side. Held half-open, from the top bar's
-        // bottom edge: the picture area (ScreenPictureArea) has what the bar
-        // leaves.
+        // Flat, the whole screen but the camera's cutout: under a cutout at
+        // the top (over the Mac's menu bar the camera hid a menu opened
+        // there and its buttons; Discord: Been, iOS photo 2026-12-08), clear
+        // of one at the side sideways. Only the cutout, not the status bar's
+        // inset: that left a black band across the top. Held half-open,
+        // from the top bar's bottom edge: the picture area
+        // (ScreenPictureArea) has what the bar leaves.
         androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth()
-                .then(if (flat) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)) else Modifier)
+                .then(if (flat) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)) else Modifier)
                 .testTag("screen.pictureArea"),
         ) {
             // Upright in mouse mode: the picture on top and a trackpad
