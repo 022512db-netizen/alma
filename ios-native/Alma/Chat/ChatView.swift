@@ -717,7 +717,7 @@ struct ChatView: View {
     /// outside the lazy stack and so always resolves; failing that, rebuild.
     private func rescueBlankRows(_ proxy: ScrollViewProxy?) {
         guard !model.messages.isEmpty, rowsOffScreen else { return }
-        Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
+        Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) shown=\(scrollMemo.shown.count) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
         rescueProxy = proxy ?? rescueProxy
         rescueProxy?.scrollTo("bottom", anchor: .bottom)
         Task { @MainActor in
@@ -739,10 +739,17 @@ struct ChatView: View {
     }
 
     /// The conversation's frame says no row can be visible: it is too short
-    /// to hold one, ends above the reading area, or starts below it.
+    /// to hold one, ends above the reading area, or starts below it. Or,
+    /// on iOS 18+, no row says it is on screen: a page back from another
+    /// conversation came up blank every time while its frame overlapped
+    /// the reading area (Discord: Been, iOS 27 — "一旦我在另一個對話裡講了話
+    /// 再回這個 thread 看，必然跳空屏"), so the frame alone never asked for
+    /// the rescue.
     private var rowsOffScreen: Bool {
         let height = scrollMemo.maxY - scrollMemo.minY
-        return height < 40 || scrollMemo.maxY < 0 || (viewport > 0 && scrollMemo.minY > viewport)
+        if height < 40 || scrollMemo.maxY < 0 || (viewport > 0 && scrollMemo.minY > viewport) { return true }
+        if #available(iOS 18, *), viewport > 0, scrollMemo.shown.isEmpty { return true }
+        return false
     }
 
     /// Where `bottomBand` puts the composer: in a `safeAreaBar` on iOS
@@ -962,6 +969,8 @@ struct ChatView: View {
                                         .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
                                         .id(r.id)
                                         .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
+                                        .onRowShown { scrollMemo.row(m.id, shown: $0) }
+                                        .onDisappear { scrollMemo.row(m.id, shown: false) }
                                 }
                                 ZStack(alignment: .top) {
                                     // The hold: while the newest exchange is
@@ -994,6 +1003,8 @@ struct ChatView: View {
                                                 // in the newest exchange where they were.
                                                 .onRowVisibility { scrollMemo.anchor.tailRow(m.id, visible: $0, now: Date()) }
                                                 .onDisappear { scrollMemo.anchor.tailRow(m.id, visible: false, now: Date()) }
+                                                .onRowShown { scrollMemo.row(m.id, shown: $0) }
+                                                .onDisappear { scrollMemo.row(m.id, shown: false) }
                                         }
                                         // A pat with no message after it yet.
                                         PersonalPatLines(count: pats.tail.count)
@@ -1595,6 +1606,10 @@ struct ChatView: View {
                 scrollMemo.quietSince = Date().addingTimeInterval(1.0)
                 try? await Task.sleep(for: .milliseconds(400))
                 rescueBlankRows(nil)
+                // And once the fresh fetch has had time to land: it may
+                // bring the same rows (no count change to look again on).
+                try? await Task.sleep(for: .milliseconds(1800))
+                rescueBlankRows(nil)
             }
         }
         .onChange(of: app.connectionGeneration) { _, _ in
@@ -1911,6 +1926,12 @@ final class ScrollMemo {
     /// The rows on screen (iOS 18+), so a page that changes width can put
     /// the same row back at the top.
     var anchor = ResizeAnchor()
+    /// Rows showing any sliver on screen (iOS 18+). Empty with messages in
+    /// the model is a blank page, whatever the content's frame says.
+    var shown: Set<String> = []
+    func row(_ id: String, shown on: Bool) {
+        if on { shown.insert(id) } else { shown.remove(id) }
+    }
     /// Bumped on each width change: only the latest one's settling runs.
     var widthRound = 0
     /// A `pinSoon` waiting for the next main-actor turn, and whether any

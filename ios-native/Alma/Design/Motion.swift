@@ -206,6 +206,17 @@ extension View {
         }
     }
 
+    /// Reports this row showing on screen by any sliver at all, or none of
+    /// it. Nothing before iOS 18.
+    @ViewBuilder
+    func onRowShown(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollVisibilityChange(threshold: 0.001, action)
+        } else {
+            self
+        }
+    }
+
     /// Reports a finger taking hold of the scroll view (true) and the
     /// scroll coming to rest after it (false). Nothing before iOS 18.
     @ViewBuilder
