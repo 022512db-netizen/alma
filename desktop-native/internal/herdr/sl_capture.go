@@ -42,6 +42,12 @@ type SlCaptureOptions struct {
 	PCM func(pcm []float32)
 	// Stopped is told when the system ends the capture.
 	Stopped func(err error)
+
+	// probe reads only this part of the display (x, y, w, h in points
+	// from its top-left) at exactly MaxW×MaxH, in sRGB: the privacy
+	// screen's check that the phone's capture leaves it out
+	// (SlProbeDisplay, macOS).
+	probe [4]float64
 }
 
 // SlCapture is a running capture.

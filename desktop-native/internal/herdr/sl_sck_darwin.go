@@ -438,6 +438,11 @@ func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
 	if o.DisplayID == 0 && o.WindowID == 0 {
 		return nil, errors.New("no display or window to capture")
 	}
+	// Held until the stream runs: a privacy screen put up meanwhile
+	// (SlExcludeWindows) finds it in live with its filter, or this finds
+	// the screen's windows in slExcl.
+	slExcl.mu.Lock()
+	defer slExcl.mu.Unlock()
 	content, err := slShareable()
 	if err != nil {
 		return nil, err
@@ -451,8 +456,7 @@ func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
 		if o.DisplayID != 0 {
 			for _, d := range slArray(content.Send(sel("displays"))) {
 				if objc.Send[uint32](d, sel("displayID")) == o.DisplayID {
-					empty := objc.ID(objc.GetClass("NSArray")).Send(sel("array"))
-					filter = objc.ID(objc.GetClass("SCContentFilter")).Send(slSCK.sAlloc).Send(sel("initWithDisplay:excludingWindows:"), d, empty)
+					filter, _ = slDisplayFilter(content, d, slExcl.ids)
 					break
 				}
 			}
@@ -484,6 +488,9 @@ func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
 		}
 		c.pw, c.ph = pw, ph
 		c.w, c.h = slFit(pw, ph, o.MaxW, o.MaxH)
+		if o.probe[2] > 0 && o.probe[3] > 0 {
+			c.w, c.h = max(o.MaxW, 1), max(o.MaxH, 1)
+		}
 		c.audio = o.Audio
 		cfg := c.config(c.w, c.h, o.FPS)
 		defer cfg.Send(slSCK.sRelease)
@@ -539,6 +546,12 @@ func (c *slSCKCapture) config(w, h, fps int) objc.ID {
 	}
 	if slResponds(cfg, "setPreservesAspectRatio:") {
 		cfg.Send(sel("setPreservesAspectRatio:"), true)
+	}
+	if r := c.o.probe; r[2] > 0 && r[3] > 0 {
+		cfg.Send(sel("setSourceRect:"), slCGRect{r[0], r[1], r[2], r[3]})
+		if slResponds(cfg, "setColorSpaceName:") {
+			cfg.Send(sel("setColorSpaceName:"), slNSString("kCGColorSpaceSRGB"))
+		}
 	}
 	if c.audio && slResponds(cfg, "setCapturesAudio:") {
 		cfg.Send(sel("setCapturesAudio:"), true)
@@ -669,6 +682,9 @@ func (c *slSCKCapture) Stop() {
 
 func (c *slSCKCapture) release() {
 	c.stopped.Store(true)
+	// Not while SlExcludeWindows hands the stream a new filter.
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
 	slPool(func() {
 		if c.stream != 0 {
 			c.stream.Send(slSCK.sRelease)

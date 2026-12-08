@@ -356,8 +356,10 @@ const watchCursorShape = (who: symbol, deliver: ((msg: CursorShapeMsg) => void) 
 };
 let liveSockets = 0;
 // The privacy screen over the computer's monitors while a phone that wants
-// it is connected (screen-privacy.ts): Windows, through the native app.
-const PRIVACY_SCREEN = process.platform === 'win32';
+// it is connected (screen-privacy.ts): Windows and macOS, through the
+// native app (on macOS the helper's shot_display leaves it out too,
+// computer-use Capture.swift).
+const PRIVACY_SCREEN = process.platform === 'win32' || process.platform === 'darwin';
 const privacyScreen = new PrivacyScreen(nativeScreenPrivacy);
 // The menu bar and Dock the phone hid (screen-mac-chrome.ts): put back a
 // moment after the last phone leaves, so one stepping out to the home

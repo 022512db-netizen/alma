@@ -128,6 +128,31 @@ actor ShareableContentCache {
         throw CUError.internalError("No shareable display available")
     }
 
+    /// The display and, from the same list, the windows `exclude` (the
+    /// privacy screen's): a window the list doesn't have yet is looked
+    /// for once in a fresh one; still missing, the capture is refused
+    /// rather than made with the window in it.
+    func display(id: CGDirectDisplayID?, excluding exclude: [CGWindowID]) async throws -> (SCDisplay, [SCWindow]) {
+        if exclude.isEmpty { return (try await display(id: id), []) }
+        func windows(_ c: SCShareableContent) -> [SCWindow]? {
+            let found = c.windows.filter { exclude.contains($0.windowID) }
+            return found.count == Set(exclude).count ? found : nil
+        }
+        var c = try await fresh(maxAge: displayTTL)
+        var found = windows(c)
+        if found == nil {
+            invalidate()
+            c = try await fresh(maxAge: displayTTL)
+            found = windows(c)
+        }
+        guard let found else {
+            throw CUError.internalError("The privacy screen can't be left out of the capture")
+        }
+        if let did = id, let d = c.displays.first(where: { $0.displayID == did }) { return (d, found) }
+        if id == nil, let d = c.displays.first { return (d, found) }
+        return (try await display(id: id), found)
+    }
+
     func window(id: CGWindowID) async throws -> SCWindow? {
         if let w = try await fresh(maxAge: windowTTL).windows.first(where: { $0.windowID == id }) { return w }
         invalidate()
@@ -139,6 +164,25 @@ actor ShareableContentCache {
     func permissionGranted() async -> Bool {
         if Date().timeIntervalSince(lastSuccess) < displayTTL { return true }
         do { _ = try await fresh(maxAge: displayTTL); return true } catch { return false }
+    }
+}
+
+/// Alma's privacy screen (desktop-native sl_privacy_darwin.go): black
+/// panels over every screen while a phone drives the Mac, which the phone
+/// must never see. The display captures leave them out by window id; they
+/// are found by their title on every capture, so one put up (or a screen
+/// added) mid-stream restarts the stream without them.
+enum PrivacyScreen {
+    static let title = "Alma Privacy Screen"
+
+    /// The privacy screen's windows on screen now, sorted.
+    static func windowIDs() -> [CGWindowID] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return list.compactMap { w -> CGWindowID? in
+            guard (w[kCGWindowName as String] as? String) == title,
+                  let n = (w[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { return nil }
+            return CGWindowID(n)
+        }.sorted()
     }
 }
 
@@ -272,7 +316,9 @@ enum Capture {
     static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool = true, oneShot: Bool = false, inline: Bool = false) async throws -> Result {
         // Without Screen Recording the one-shot copy is the wallpaper alone,
         // not an error; ScreenCaptureKit below says what is missing.
-        if oneShot, CGPreflightScreenCaptureAccess(),
+        // Skip the legacy path while the privacy screen is up: CGDisplayCreateImage
+        // captures the black curtain instead of leaving it out.
+        if oneShot, CGPreflightScreenCaptureAccess(), PrivacyScreen.windowIDs().isEmpty,
            let r = try? captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
         {
             return Result(path: r.path, width: r.width, height: r.height, showsCursor: false, jpegData: r.jpegData)
@@ -300,9 +346,10 @@ enum Capture {
     }
 
     private static func captureDisplaySCK(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool, inline: Bool = false) async throws -> Result {
-        let display = try await ShareableContentCache.shared.display(id: displayID)
+        let curtain = PrivacyScreen.windowIDs()
+        let (display, excluded) = try await ShareableContentCache.shared.display(id: displayID, excluding: curtain)
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = SCContentFilter(display: display, excludingWindows: excluded)
         let config = SCStreamConfiguration()
         // SCDisplay.width/height are in points; multiply by backing scale for pixels.
         let scale = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == display.displayID })?.backingScaleFactor
@@ -320,7 +367,7 @@ enum Capture {
         // ALMA_CU_NO_LIVE_STREAM=1.
         if ProcessInfo.processInfo.environment["ALMA_CU_NO_LIVE_STREAM"] != "1" {
             if let liveImg = await LiveDisplayStream.shared.grab(
-                display: display, width: targetW, height: targetH, showsCursor: showsCursor
+                display: display, excluding: excluded, width: targetW, height: targetH, showsCursor: showsCursor
             ) {
                 return try finishJPEG(liveImg, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
             }
@@ -361,12 +408,18 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
         let width: Int
         let height: Int
         let showsCursor: Bool
+        /// The privacy screen's windows left out: a change is a new
+        /// stream, so no picture from before it is handed out.
+        let excluded: [CGWindowID]
     }
 
     private let lock = NSLock()
     private let sampleQueue = DispatchQueue(label: "com.yetone.alma.cu.livedisplay", qos: .userInitiated)
     private var activeKey: Key?
     private var stream: SCStream?
+    /// The stream being started (its first frames come before it is
+    /// `stream`); an older one's late frames are dropped.
+    private var pending: SCStream?
     private var latestImage: CGImage?
     private var lastGrabAt: Date = .distantPast
     private var idleWork: DispatchWorkItem?
@@ -393,6 +446,7 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
             stream = nil
             latestImage = nil
             activeKey = key
+            pending = nil
             starting = true
             return .start(old)
         }
@@ -402,6 +456,7 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
         lock.withLock {
             guard activeKey == key else { return (false, nil) }
             stream = s
+            pending = nil
             starting = false
             return (true, latestImage)
         }
@@ -412,6 +467,7 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
             if activeKey == key {
                 activeKey = nil
                 stream = nil
+                pending = nil
                 starting = false
             }
             let pending = waiters
@@ -420,8 +476,9 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
         }
     }
 
-    func grab(display: SCDisplay, width: Int, height: Int, showsCursor: Bool) async -> CGImage? {
-        let key = Key(displayID: display.displayID, width: width, height: height, showsCursor: showsCursor)
+    func grab(display: SCDisplay, excluding excluded: [SCWindow] = [], width: Int, height: Int, showsCursor: Bool) async -> CGImage? {
+        let key = Key(displayID: display.displayID, width: width, height: height, showsCursor: showsCursor,
+                      excluded: excluded.map(\.windowID).sorted())
         switch beginGrab(key) {
         case .hit(let img):
             return img
@@ -431,7 +488,7 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
             if let old {
                 try? await old.stopCapture()
             }
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let filter = SCContentFilter(display: display, excludingWindows: excluded)
             let cfg = SCStreamConfiguration()
             cfg.width = width
             cfg.height = height
@@ -441,6 +498,12 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
             cfg.queueDepth = 2
             cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
             let s = SCStream(filter: filter, configuration: cfg, delegate: self)
+            let current = lock.withLock { () -> Bool in
+                guard activeKey == key else { return false }
+                pending = s
+                return true
+            }
+            if !current { return nil }
             do {
                 try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
                 try await s.startCapture()
@@ -497,6 +560,7 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
             return
         }
         stream = nil
+        pending = nil
         activeKey = nil
         latestImage = nil
         starting = false
@@ -515,7 +579,7 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         guard let img = Self.cgImage(from: pb) else { return }
         lock.lock()
-        guard self.stream === stream || self.starting else {
+        guard self.stream === stream || (self.starting && self.pending === stream) else {
             lock.unlock()
             return
         }
