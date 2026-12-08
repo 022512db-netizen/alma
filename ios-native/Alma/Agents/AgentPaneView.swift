@@ -1781,15 +1781,12 @@ private struct AgentChatView: View {
         return [tool.name, tool.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// Only history loaded with "Load earlier" goes in a lazy stack. A lazy
-    /// stack sizes rows it hasn't drawn from estimates, so rows moving into
-    /// it as new ones arrived shifted the content under the reader on every
-    /// append. The boundary stays put while the reader is up in the
-    /// history. At the end, it moves on in steps once a long run has piled
-    /// up below it: an agent that worked on for hours left thousands of rows
-    /// in the measured stack, every one laid out again on each new step,
-    /// and the pane stalled for half a second at a time (X: @Orz_C). The
-    /// anchor at the end holds the view across a step.
+    /// All rows live directly inside one flat `LazyVStack` (matching Android's
+    /// single `LazyColumn`). `split` still separates loaded history from the
+    /// live tail for grouping/cache stability: the boundary stays put while the
+    /// reader is up in history, and advances in steps while following at the
+    /// end so `derivedCache` never re-groups thousands of old rows on each
+    /// append (X: @Orz_C).
     private static let bottomSlack: CGFloat = 60
     private static let eagerKeep = 60
     private static let eagerMax = 240
@@ -1828,37 +1825,65 @@ private struct AgentChatView: View {
         let held = derived.held
         let marks = derived.marks
         let firstLoadedUserId = derived.firstLoadedUserId
+        let firstOlderID = derived.olderGroups.first?.id
         let marksKey = TurnRailMarksKey(marks)
         renewActions()
         return ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if model.hasOlder {
-                            Button { loadOlder() } label: {
-                                if model.loadingOlder { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                // One flat root LazyVStack owns loaded history, live rows, and
+                // pending sends (matching Android's single LazyColumn). Putting
+                // an eager VStack beside LazyVStack inside an outer VStack
+                // breaks iOS 27's visible-anchor height-estimation lock:
+                // realizing rows below a tall older reply expands every
+                // unmeasured row above it, snapping downward flicks back in a
+                // sawtooth loop and jumping visible text on live appends.
+                // Wrapping all 60-240 live rows inside one LazyVStack child
+                // also skews average estimated row height into huge content
+                // sizes, so every group stays a direct child.
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if model.hasOlder {
+                        Button { loadOlder() } label: {
+                            if model.loadingOlder { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
                         }
-                        ForEach(derived.olderGroups) { group in
-                            entry(group, held: held, end: ends[group.id], marks: marks, firstLoadedUserId: firstLoadedUserId)
-                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
+                    ForEach(derived.olderGroups) { group in
+                        // A leading step group can merge with trailing steps of
+                        // a newly prepended page and lose its id, so skip it as
+                        // a prepend anchor.
+                        entry(
+                            group,
+                            held: held,
+                            end: ends[group.id],
+                            marks: marks,
+                            firstLoadedUserId: firstLoadedUserId,
+                            holdPlace: !(group.isSteps && group.id == firstOlderID)
+                        )
                     }
                     // Tool calls and thinking between two messages fold into one line.
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(derived.liveGroups) { group in
-                            entry(group, held: held, end: ends[group.id], marks: marks, firstLoadedUserId: firstLoadedUserId)
-                        }
+                    ForEach(derived.liveGroups) { group in
+                        entry(
+                            group,
+                            held: held,
+                            end: ends[group.id],
+                            marks: marks,
+                            firstLoadedUserId: firstLoadedUserId,
+                            holdPlace: true
+                        )
                     }
-                    // Rows from "Load earlier" land above it.
-                    .holdsPlace(prependHold)
                     ForEach(model.sending) { item in
-                        AgentChatItemView(item: item).sendRippleRow().id(item.id)
+                        AgentChatItemView(item: item).sendRippleRow()
                             .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
                             .transition(.offset(y: 10).combined(with: .opacity))
+                            .alignmentGuide(.leading) { _ in 0 }
+                            .id(item.id)
                     }
-                    if let failure { AgentFailureRow(failure: failure).transition(.opacity) }
+                    if let failure {
+                        AgentFailureRow(failure: failure)
+                            .alignmentGuide(.leading) { _ in 0 }
+                            .transition(.opacity)
+                    }
                 }
                 // Only a send moves in. The real message takes the place of
                 // the one shown for it in the same frame: animating that swap
@@ -2173,13 +2198,14 @@ private struct AgentChatView: View {
     /// how many views it makes, so an element of one to three had it walk
     /// the whole history on every pass, and a long chat dropped frames all
     /// the way up.
-    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?) -> some View {
+    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?, holdPlace: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             row(group, held: held)
                 .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
             if let end { AgentTurnFooter(end: end) }
             restartLine(after: group)
         }
+        .holdsPlace(prependHold, primary: false, when: holdPlace)
         // The row's left edge is its own, said outright. Asked of the stack,
         // the stack asked each of its rows, and they theirs, down through
         // every paragraph, list and code block: every pass over the stack

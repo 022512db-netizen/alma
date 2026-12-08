@@ -127,36 +127,59 @@ final class LoadEarlierHoldTests: XCTestCase {
     /// drawn), not as SwiftUI last reported it.
     private final class Anchor {
         var id = ""
-        weak var view: UIView?
+        var tracked: Set<String> = []
+        var views: [String: UIView] = [:]
         var minY: CGFloat? {
-            guard let view, view.window != nil else { return nil }
+            guard let view = views[id], view.window != nil else { return nil }
             return view.convert(CGPoint.zero, to: nil).y
         }
         /// Scrolls the way SwiftUI does, so its scroll state knows.
         var scrollTo: ((String) -> Void)?
     }
 
-    /// The transcript's shape: rows loaded earlier lazy, the latest page
-    /// measured, the hold on the scroll view.
+    /// The transcript's shape: one flat root lazy stack holding earlier and
+    /// live rows (`flat: true`, matching `AgentChatView.transcript`), or an
+    /// unanchored eager outer stack (`flat: false`) used to prove `PrependHold`
+    /// itself actively shifts `contentOffset.y` when the OS doesn't.
     private struct Probe: View {
         let model: AgentChatModel
         let hold: PrependHold
         let anchor: Anchor
+        var flat = true
 
         var body: some View {
             let split = min(model.olderCount, model.items.count)
+            let older = AgentChatGroup.grouping(model.items[..<split])
+            let live = AgentChatGroup.grouping(model.items[split...])
+            let firstOlderID = older.first?.id
             ScrollViewReader { proxy in ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if model.hasOlder {
-                            Text("Load earlier messages").font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Group {
+                    if flat {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            if model.hasOlder {
+                                Text("Load earlier messages").font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            }
+                            ForEach(older) { group in
+                                row(group, holdPlace: !(group.isSteps && group.id == firstOlderID))
+                            }
+                            ForEach(live) { group in
+                                row(group, holdPlace: true)
+                            }
                         }
-                        ForEach(AgentChatGroup.grouping(model.items[..<split])) { row($0) }
+                    } else {
+                        VStack(alignment: .leading, spacing: 14) {
+                            LazyVStack(alignment: .leading, spacing: 14) {
+                                if model.hasOlder {
+                                    Text("Load earlier messages").font(.footnote).frame(maxWidth: .infinity).padding(.vertical, 6)
+                                }
+                                ForEach(older) { row($0) }
+                            }
+                            VStack(alignment: .leading, spacing: 14) {
+                                ForEach(live) { row($0) }
+                            }
+                            .holdsPlace(hold)
+                        }
                     }
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(AgentChatGroup.grouping(model.items[split...])) { row($0) }
-                    }
-                    .holdsPlace(hold)
                 }
                 .environment(\.commandRuns, CommandRuns(model.items))
                 .padding(.horizontal, 16)
@@ -167,22 +190,26 @@ final class LoadEarlierHoldTests: XCTestCase {
             }
         }
 
-        private func row(_ group: AgentChatGroup) -> some View {
-            AgentChatGroupView(group: group).id(group.id)
+        private func row(_ group: AgentChatGroup, holdPlace: Bool = false) -> some View {
+            AgentChatGroupView(group: group)
+                .holdsPlace(hold, primary: false, when: holdPlace)
                 .background(alignment: .top) {
-                    if group.id == anchor.id { Mark(anchor: anchor).frame(height: 1) }
+                    if anchor.tracked.contains(group.id) { Mark(id: group.id, anchor: anchor).frame(height: 1) }
                 }
+                .alignmentGuide(.leading) { _ in 0 }
+                .id(group.id)
         }
     }
 
     private struct Mark: UIViewRepresentable {
+        let id: String
         let anchor: Anchor
         func makeUIView(context: Context) -> UIView {
             let v = UIView()
-            anchor.view = v
+            anchor.views[id] = v
             return v
         }
-        func updateUIView(_ v: UIView, context: Context) { anchor.view = v }
+        func updateUIView(_ v: UIView, context: Context) { anchor.views[id] = v }
     }
 
     private final class Done { var value = false }
@@ -198,22 +225,23 @@ final class LoadEarlierHoldTests: XCTestCase {
 
     /// The chat on screen with row `n` of the latest page in the middle of
     /// the reading area.
-    private func host(readingRow n: Int) async throws -> Hosted {
+    private func host(readingRow n: Int, flat: Bool = true, extraTracked: [String] = []) async throws -> Hosted {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let backend = FakeBackend(total: 300)
         let model = try await start(backend)
         let hold = PrependHold()
         let anchor = Anchor()
         anchor.id = "i\(n)"
+        anchor.tracked = Set(["i\(n)"] + extraTracked)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Probe(model: model, hold: hold, anchor: anchor))
+        window.rootViewController = UIHostingController(rootView: Probe(model: model, hold: hold, anchor: anchor, flat: flat))
         window.makeKeyAndVisible()
         await spin(1.0)
         let scroll = try XCTUnwrap(Self.scrollView(in: window))
-        XCTAssertNotNil(anchor.minY, "the anchor row must be laid out")
-        let maxY = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
         try XCTUnwrap(anchor.scrollTo)(anchor.id)
         await spin(0.5)
+        XCTAssertNotNil(anchor.minY, "the anchor row must be laid out")
+        let maxY = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
         XCTAssertLessThan(scroll.contentOffset.y, maxY - 300, "the reader is back in the conversation, not at its end")
         return Hosted(window: window, scroll: scroll, model: model, backend: backend, hold: hold, anchor: anchor)
     }
@@ -276,18 +304,49 @@ final class LoadEarlierHoldTests: XCTestCase {
         XCTAssertEqual(changes, 0, "the page must come to rest")
     }
 
-    /// Without the hold the same load pushes the row down by the page: the
-    /// test above measures something real.
-    func testWithoutTheHoldTheRowIsPushedDown() async throws {
-        let h = try await host(readingRow: 270)
+    /// Loading another earlier page while scrolled far up inside `olderGroups`
+    /// attaches `PrependHold` to a mounted older row and holds it within 4pt.
+    func testReadingInsideOlderGroupsStaysPutWhile50EarlierLand() async throws {
+        let h = try await host(readingRow: 270, extraTracked: ["i150"])
         defer { h.window.isHidden = true }
-        let moved = try await loadEarlier(h, holding: false)
+
+        _ = try await loadEarlier(h, holding: true)
+        _ = try await loadEarlier(h, holding: true)
+        XCTAssertEqual(h.model.olderCount, 100)
+
+        h.hold.end()
+        h.anchor.id = "i150"
+        try XCTUnwrap(h.anchor.scrollTo)("i150")
+        await spin(0.6)
+        try XCTUnwrap(h.anchor.scrollTo)("i150")
+        await spin(0.6)
+        XCTAssertNotNil(h.anchor.minY, "the older anchor row must be laid out")
+
+        let moved = try await loadEarlier(h, holding: true, streamDuring: 300..<303)
+        XCTAssertEqual(h.model.olderCount, 150)
+        XCTAssertTrue(h.hold.isHolding, "hold must attach to a mounted older row")
+        XCTAssertLessThan(moved, 4, "the older row read must stay within 4pt across a prepend (moved \(moved)pt)")
+    }
+
+    /// On an unanchored container (as on OS releases without lazy-stack
+    /// prepend anchoring), `PrependHold` actively corrects a >200pt push-down
+    /// to <4pt, while without it the row is pushed down.
+    func testWithoutTheHoldTheRowIsPushedDown() async throws {
+        let unheld = try await host(readingRow: 270, flat: false)
+        defer { unheld.window.isHidden = true }
+        let moved = try await loadEarlier(unheld, holding: false)
         XCTAssertGreaterThan(moved, 200)
+
+        let held = try await host(readingRow: 270, flat: false)
+        defer { held.window.isHidden = true }
+        let heldMoved = try await loadEarlier(held, holding: true)
+        XCTAssertLessThan(heldMoved, 4)
+        XCTAssertGreaterThan(held.hold.corrections, 0)
     }
 
     /// Once let go (the reader dragged), the hold stops moving the offset.
     func testLetGoTheHoldNoLongerMoves() async throws {
-        let h = try await host(readingRow: 270)
+        let h = try await host(readingRow: 270, flat: false)
         defer { h.window.isHidden = true }
         h.hold.hold()
         XCTAssertTrue(h.hold.isHolding)

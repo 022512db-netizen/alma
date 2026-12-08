@@ -3,9 +3,10 @@ import UIKit
 
 /// Keeps what the reader is looking at in place while rows land above it.
 ///
-/// The reference is the top of the latest page (`holdsPlace(_:)`): rows
-/// from "Load earlier" only ever land above it. While held, whenever its
-/// place in the content moves (the page landing, then the lazy stack
+/// The reference is a mounted view below where rows from "Load earlier"
+/// land (`holdsPlace(_:)`): the primary view when one is marked, or the
+/// mounted row nearest the top of the reading area inside the lazy stack.
+/// While held, whenever its place in the content moves (the page landing, then the lazy stack
 /// measuring rows above over later passes), the offset moves by the same
 /// amount, so on screen it stays where it was. Scrolling doesn't move it in
 /// the content, and rows streaming in at the end or changing below it
@@ -13,8 +14,10 @@ import UIKit
 /// view where UIKit has put it, and corrected from inside the layout pass
 /// that moved it (or changed the content size), so no frame shows the rows
 /// pushed down. SwiftUI's geometry reports can't do this: they arrive
-/// before or after the new size, sometimes in parts. The hold lasts until
-/// the reader drags or the chat goes back to following its end.
+/// before or after the new size, sometimes in parts. Layer observers attach
+/// only to the chosen reference while a hold is active, keeping ordinary
+/// scrolling free of per-row KVO work. The hold lasts until the reader
+/// drags or the chat goes back to following its end.
 ///
 /// It replaces a SwiftUI hold that measured the part above with
 /// `onGeometryChange` into view state and moved there with
@@ -25,10 +28,12 @@ import UIKit
 @MainActor
 final class PrependHold: NSObject {
     private weak var scrollView: UIScrollView?
-    private weak var marker: UIView?
+    private weak var primaryMarker: HoldMarker.Marker?
+    private let markers = NSHashTable<HoldMarker.Marker>.weakObjects()
+    private weak var activeMarker: HoldMarker.Marker?
     private var sizeWatch: NSKeyValueObservation?
-    /// Where the reference was in the content when last in step with the
-    /// reading area.
+    /// Where the active reference was in the content when last in step with
+    /// the reading area.
     private var held: CGFloat?
 
     var isHolding: Bool { held != nil }
@@ -55,21 +60,66 @@ final class PrependHold: NSObject {
         }
     }
 
-    fileprivate func mark(_ v: UIView) {
-        marker = v
+    fileprivate func mark(_ v: HoldMarker.Marker, primary: Bool) {
+        if primary { primaryMarker = v }
+        if v.window != nil { markers.add(v) }
+    }
+
+    fileprivate func register(_ v: HoldMarker.Marker) {
+        markers.add(v)
+    }
+
+    fileprivate func unregister(_ v: HoldMarker.Marker) {
+        markers.remove(v)
+    }
+
+    fileprivate func isActive(_ v: HoldMarker.Marker) -> Bool {
+        activeMarker === v && held != nil
     }
 
     func hold() {
-        held = place()
+        end()
+        guard let chosen = pickMarker() else { return }
+        activeMarker = chosen.marker
+        held = chosen.y
+        chosen.marker.startWatching()
     }
 
     func end() {
+        activeMarker?.stopWatching()
+        activeMarker = nil
         held = nil
     }
 
-    /// The reference's top in the content, where UIKit has it now.
+    /// Picks a mounted reference that will stay on screen across the prepend:
+    /// first marker in the reading area, else the nearest one just above it
+    /// (the top of the live tail or of a tall reply spanning the viewport),
+    /// else the nearest one below it.
+    private func pickMarker() -> (marker: HoldMarker.Marker, y: CGFloat)? {
+        guard let s = scrollView else { return nil }
+        var seen = Set<ObjectIdentifier>()
+        var candidates: [(marker: HoldMarker.Marker, y: CGFloat)] = []
+        let pool = markers.allObjects + (primaryMarker.map { [$0] } ?? [])
+        for m in pool {
+            guard seen.insert(ObjectIdentifier(m)).inserted,
+                  m.window != nil, m.isDescendant(of: s) else { continue }
+            candidates.append((m, m.convert(CGPoint.zero, to: s).y))
+        }
+        guard !candidates.isEmpty else { return nil }
+        let top = s.contentOffset.y + s.adjustedContentInset.top
+        let bottom = s.contentOffset.y + s.bounds.height - s.adjustedContentInset.bottom
+        if let visible = candidates.filter({ $0.y >= top && $0.y <= bottom }).min(by: { $0.y < $1.y }) {
+            return visible
+        }
+        if let above = candidates.filter({ $0.y < top }).max(by: { $0.y < $1.y }) {
+            return above
+        }
+        return candidates.min(by: { $0.y < $1.y })
+    }
+
+    /// The active reference's top in the content, where UIKit has it now.
     private func place() -> CGFloat? {
-        guard let s = scrollView, let m = marker, m.window != nil, m.isDescendant(of: s) else { return nil }
+        guard let s = scrollView, let m = activeMarker, m.window != nil, m.isDescendant(of: s) else { return nil }
         return m.convert(CGPoint.zero, to: s).y
     }
 
@@ -91,39 +141,59 @@ final class PrependHold: NSObject {
 }
 
 extension View {
-    /// Marks the view `hold` keeps in place: the first thing below where
-    /// rows land.
-    func holdsPlace(_ hold: PrependHold) -> some View {
-        background(alignment: .top) { HoldMarker(hold: hold).frame(height: 1) }
+    /// Marks a view `hold` can keep in place while earlier rows prepend above
+    /// it. Pass `primary: false` on individual older rows so a prepend while
+    /// the live tail is scrolled off screen still has a mounted anchor.
+    func holdsPlace(_ hold: PrependHold, primary: Bool = true, when enabled: Bool = true) -> some View {
+        background(alignment: .top) {
+            if enabled { HoldMarker(hold: hold, primary: primary).frame(height: 1) }
+        }
     }
 }
 
-/// A UIKit view at the reference's top: where UIKit puts it is where it's
+/// A UIKit view at a reference's top: where UIKit puts it is where it's
 /// drawn, whenever SwiftUI gets round to reporting it.
-private struct HoldMarker: UIViewRepresentable {
+fileprivate struct HoldMarker: UIViewRepresentable {
     let hold: PrependHold
+    let primary: Bool
 
     func makeUIView(context: Context) -> Marker {
         let v = Marker()
         v.isUserInteractionEnabled = false
         v.hold = hold
-        hold.mark(v)
+        hold.mark(v, primary: primary)
         return v
     }
 
     func updateUIView(_ v: Marker, context: Context) {
         v.hold = hold
-        hold.mark(v)
+        hold.mark(v, primary: primary)
+    }
+
+    static func dismantleUIView(_ v: Marker, coordinator: ()) {
+        v.stopWatching()
+        v.hold?.unregister(v)
     }
 
     /// SwiftUI moves whichever view holds it, not necessarily the marker:
-    /// every layer from here to the scroll view is watched.
+    /// every layer from here to the scroll view is watched while this marker
+    /// is the active hold reference.
     final class Marker: UIView {
         weak var hold: PrependHold?
         private var watches: [NSKeyValueObservation] = []
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            if window != nil {
+                hold?.register(self)
+                if hold?.isActive(self) == true { startWatching() }
+            } else {
+                stopWatching()
+                hold?.unregister(self)
+            }
+        }
+
+        func startWatching() {
             watches = []
             guard window != nil else { return }
             var v: UIView? = self
@@ -132,6 +202,10 @@ private struct HoldMarker: UIViewRepresentable {
                 watches.append(view.layer.observe(\.bounds) { [weak self] _, _ in self?.moved() })
                 v = view.superview
             }
+        }
+
+        func stopWatching() {
+            watches = []
         }
 
         private func moved() {
