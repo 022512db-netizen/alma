@@ -1,0 +1,251 @@
+/**
+ * Cloud speech providers for speech input (whisper.provider) and read
+ * aloud / voice replies (tts.provider): Deepgram, Soniox, Qwen (DashScope)
+ * and Doubao (Volcengine). Their keys live once in settings.speechProviders,
+ * shared by both directions:
+ *
+ *   whisper.provider: 'local' (default, on-device Whisper) | a provider id
+ *   tts.provider:     a provider id, or anything else for the on-device voice
+ *   speechProviders.<id>: { apiKey, appId? (doubao), region? ('cn' | 'intl', dashscope),
+ *                           sttModel?, ttsModel?, ttsVoice?, ttsResource? (doubao) }
+ *
+ * A provider is used only when picked and its key is set; otherwise every
+ * caller keeps the path it had (transcribeCloud / synthesizeCloudWav answer
+ * null).
+ */
+
+import { dominantSpeechLang } from '../tts/sherpa/text-clean';
+import { dashscopeSynthesize, dashscopeTranscribe, DASHSCOPE_TTS_MAX_CHARS } from './dashscope';
+import { deepgramSynthesize, deepgramTranscribe, DEEPGRAM_TTS_MAX_CHARS } from './deepgram';
+import { doubaoSynthesize, doubaoTranscribe, DOUBAO_TTS_MAX_CHARS } from './doubao';
+import { sonioxSynthesize, sonioxTranscribe, SONIOX_TTS_MAX_CHARS } from './soniox';
+import { primaryLanguage, type FetchFn, type SttResult } from './types';
+import { concatWavs } from './wav';
+
+export type { SttResult } from './types';
+
+export const SPEECH_PROVIDER_IDS = ['deepgram', 'soniox', 'dashscope', 'doubao'] as const;
+export type SpeechProviderId = (typeof SPEECH_PROVIDER_IDS)[number];
+
+export function isSpeechProviderId(v: unknown): v is SpeechProviderId {
+    return typeof v === 'string' && (SPEECH_PROVIDER_IDS as readonly string[]).includes(v);
+}
+
+export interface SpeechProviderSettings {
+    apiKey?: string;
+    appId?: string;
+    region?: string;
+    sttModel?: string;
+    ttsModel?: string;
+    ttsVoice?: string;
+    ttsResource?: string;
+}
+
+export interface ResolvedProvider {
+    id: SpeechProviderId;
+    config: SpeechProviderSettings & { apiKey: string };
+}
+
+type SettingsLike = {
+    whisper?: { provider?: unknown; language?: unknown };
+    tts?: { provider?: unknown };
+    speechProviders?: Record<string, SpeechProviderSettings | undefined>;
+} | null;
+
+function resolve(settings: SettingsLike, provider: unknown): ResolvedProvider | null {
+    if (!isSpeechProviderId(provider)) return null;
+    const raw = settings?.speechProviders?.[provider];
+    const apiKey = typeof raw?.apiKey === 'string' ? raw.apiKey.trim() : '';
+    if (!apiKey) return null;
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+    return {
+        id: provider,
+        config: {
+            apiKey,
+            appId: str(raw?.appId),
+            region: str(raw?.region),
+            sttModel: str(raw?.sttModel),
+            ttsModel: str(raw?.ttsModel),
+            ttsVoice: str(raw?.ttsVoice),
+            ttsResource: str(raw?.ttsResource),
+        },
+    };
+}
+
+/** The speech-input provider picked and keyed, or null for on-device Whisper. */
+export function sttProviderFrom(settings: SettingsLike): ResolvedProvider | null {
+    return resolve(settings, settings?.whisper?.provider);
+}
+
+/** The read-aloud provider picked and keyed, or null for the on-device voice. */
+export function ttsProviderFrom(settings: SettingsLike): ResolvedProvider | null {
+    return resolve(settings, settings?.tts?.provider);
+}
+
+export interface SpeechDeps {
+    settings?: () => SettingsLike | Promise<SettingsLike>;
+    fetch?: FetchFn;
+    /** Soniox's status poll gap (tests). */
+    pollMs?: number;
+}
+
+async function loadSettings(): Promise<SettingsLike> {
+    const { databaseService } = await import('../database-sqlite');
+    const row = databaseService.getSettings();
+    if (!row) return null;
+    try {
+        return JSON.parse(row.settingsData) as SettingsLike;
+    } catch {
+        return null;
+    }
+}
+
+async function appFetch(): Promise<FetchFn> {
+    const { networkFetch } = await import('../network');
+    return networkFetch as FetchFn;
+}
+
+/** The settings, or null when they cannot be read (no database here: nothing is picked). */
+async function settingsOf(deps: SpeechDeps): Promise<SettingsLike> {
+    try {
+        return await (deps.settings ?? loadSettings)();
+    } catch {
+        return null;
+    }
+}
+
+async function fetchOf(deps: SpeechDeps): Promise<FetchFn> {
+    return deps.fetch ?? (await appFetch());
+}
+
+export interface TranscribeOptions {
+    mimeType: string;
+    fileName: string;
+    /** A language code; undefined uses whisper.language ('auto' = detect). */
+    language?: string | null;
+}
+
+/**
+ * Transcribe with the speech-input provider. null when none is picked and
+ * keyed (the caller goes on as before); a provider failure throws.
+ */
+export async function transcribeCloud(audio: Buffer, opts: TranscribeOptions, deps: SpeechDeps = {}): Promise<SttResult | null> {
+    const settings = await settingsOf(deps);
+    const p = sttProviderFrom(settings);
+    if (!p) return null;
+    const fetch = await fetchOf(deps);
+    let language = opts.language === undefined ? settings?.whisper?.language : opts.language;
+    if (typeof language !== 'string' || language === '' || language === 'auto') language = undefined;
+    const req = { audio, mimeType: opts.mimeType, fileName: opts.fileName, language: primaryLanguage(language) ?? undefined };
+    const cfg = p.config;
+    let out: SttResult;
+    switch (p.id) {
+        case 'deepgram':
+            out = await deepgramTranscribe(cfg, req, fetch);
+            break;
+        case 'soniox':
+            out = await sonioxTranscribe(cfg, req, fetch, { pollMs: deps.pollMs });
+            break;
+        case 'dashscope':
+            out = await dashscopeTranscribe(cfg, req, fetch);
+            break;
+        case 'doubao':
+            out = await doubaoTranscribe(cfg, req, fetch);
+            break;
+    }
+    return { text: out.text, language: primaryLanguage(out.language) };
+}
+
+/** The audio type of a voice file by its extension (chat voice notes are mostly ogg/opus). */
+export function audioMimeType(fileName: string): string {
+    const ext = fileName.toLowerCase().split('.').pop() ?? '';
+    switch (ext) {
+        case 'wav':
+            return 'audio/wav';
+        case 'mp3':
+            return 'audio/mpeg';
+        case 'm4a':
+        case 'mp4':
+        case 'aac':
+            return 'audio/mp4';
+        case 'webm':
+            return 'audio/webm';
+        case 'flac':
+            return 'audio/flac';
+        case 'amr':
+            return 'audio/amr';
+        default:
+            return 'audio/ogg';
+    }
+}
+
+/** transcribeCloud of a file on disk. */
+export async function transcribeCloudFile(filePath: string, deps: SpeechDeps = {}): Promise<SttResult | null> {
+    const fs = await import('fs');
+    const path = await import('path');
+    const name = path.basename(filePath);
+    return transcribeCloud(await fs.promises.readFile(filePath), { mimeType: audioMimeType(name), fileName: name }, deps);
+}
+
+/** True when read aloud goes to a cloud provider. */
+export async function cloudTtsReady(deps: SpeechDeps = {}): Promise<boolean> {
+    return ttsProviderFrom(await settingsOf(deps)) !== null;
+}
+
+/** text cut at sentence ends (or anywhere, for a sentence too long) into pieces of at most max characters. */
+export function splitForProvider(text: string, max: number): string[] {
+    const chars = Array.from(text.trim());
+    if (chars.length <= max) return chars.length ? [chars.join('')] : [];
+    const out: string[] = [];
+    let cur: string[] = [];
+    let lastBreak = -1;
+    for (const ch of chars) {
+        cur.push(ch);
+        if (/[.!?。！？；;\n]/.test(ch)) lastBreak = cur.length;
+        if (cur.length >= max) {
+            const cut = lastBreak > 0 ? lastBreak : cur.length;
+            out.push(cur.slice(0, cut).join('').trim());
+            cur = cur.slice(cut);
+            lastBreak = -1;
+        }
+    }
+    if (cur.join('').trim()) out.push(cur.join('').trim());
+    return out.filter(s => s !== '');
+}
+
+const MAX_CHARS: Record<SpeechProviderId, number> = {
+    deepgram: DEEPGRAM_TTS_MAX_CHARS,
+    soniox: SONIOX_TTS_MAX_CHARS,
+    dashscope: DASHSCOPE_TTS_MAX_CHARS,
+    doubao: DOUBAO_TTS_MAX_CHARS,
+};
+
+/**
+ * Speak text (already cleaned of markdown) with the read-aloud provider, as
+ * one WAV. null when none is picked and keyed; a provider failure throws.
+ */
+export async function synthesizeCloudWav(text: string, deps: SpeechDeps = {}): Promise<Buffer | null> {
+    const p = ttsProviderFrom(await settingsOf(deps));
+    if (!p) return null;
+    const fetch = await fetchOf(deps);
+    const parts = splitForProvider(text, MAX_CHARS[p.id]);
+    if (parts.length === 0) throw new Error('no speakable text');
+    const wavs: Buffer[] = [];
+    for (const part of parts) {
+        switch (p.id) {
+            case 'deepgram':
+                wavs.push(await deepgramSynthesize(p.config, part, fetch));
+                break;
+            case 'soniox':
+                wavs.push(await sonioxSynthesize(p.config, part, dominantSpeechLang(part), fetch));
+                break;
+            case 'dashscope':
+                wavs.push(await dashscopeSynthesize(p.config, part, fetch));
+                break;
+            case 'doubao':
+                wavs.push(await doubaoSynthesize(p.config, part, fetch));
+                break;
+        }
+    }
+    return concatWavs(wavs);
+}

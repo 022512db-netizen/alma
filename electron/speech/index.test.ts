@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { audioMimeType, cloudTtsReady, splitForProvider, sttProviderFrom, synthesizeCloudWav, transcribeCloud, ttsProviderFrom } from './index';
+import { concatWavs, parseWav, pcm16ToWav } from './wav';
+import { bodyJson, jsonReply, mockFetch, wavFixture } from './testutil';
+
+const audio = Buffer.from('OggS');
+
+describe('provider settings', () => {
+    it('picks a provider only when chosen and keyed', () => {
+        expect(sttProviderFrom(null)).toBeNull();
+        expect(sttProviderFrom({ whisper: { provider: 'local' } })).toBeNull();
+        expect(sttProviderFrom({ whisper: { provider: 'deepgram' } })).toBeNull();
+        expect(sttProviderFrom({ whisper: { provider: 'deepgram' }, speechProviders: { deepgram: { apiKey: '  ' } } })).toBeNull();
+        expect(sttProviderFrom({ whisper: { provider: 'deepgram' }, speechProviders: { deepgram: { apiKey: ' k ', sttModel: '' } } })).toEqual({
+            id: 'deepgram',
+            config: { apiKey: 'k', appId: undefined, region: undefined, sttModel: undefined, ttsModel: undefined, ttsVoice: undefined, ttsResource: undefined },
+        });
+        // The legacy tts.provider values stay on-device.
+        for (const provider of ['elevenlabs', 'openai', 'local', 'qwen', undefined]) {
+            expect(ttsProviderFrom({ tts: { provider }, speechProviders: { deepgram: { apiKey: 'k' } } })).toBeNull();
+        }
+        expect(ttsProviderFrom({ tts: { provider: 'doubao' }, speechProviders: { doubao: { apiKey: 't', appId: '1' } } })?.config.appId).toBe('1');
+    });
+});
+
+describe('transcribeCloud', () => {
+    it('answers null when no provider is picked, without fetching', async () => {
+        const f = mockFetch([]);
+        expect(await transcribeCloud(audio, { mimeType: 'audio/ogg', fileName: 'v.ogg' }, { settings: () => ({ whisper: { provider: 'local' } }), fetch: f })).toBeNull();
+        expect(f.calls).toHaveLength(0);
+    });
+
+    it('uses whisper.language unless told one, and normalizes the answer', async () => {
+        const settings = () => ({ whisper: { provider: 'deepgram', language: 'ja' }, speechProviders: { deepgram: { apiKey: 'k' } } });
+        const f = mockFetch([
+            jsonReply({ results: { channels: [{ detected_language: 'ja', alternatives: [{ transcript: 'こんにちは' }] }] } }),
+            jsonReply({ results: { channels: [{ detected_language: 'zh-TW', alternatives: [{ transcript: '你好' }] }] } }),
+        ]);
+        expect(await transcribeCloud(audio, { mimeType: 'audio/ogg', fileName: 'v.ogg' }, { settings, fetch: f })).toEqual({ text: 'こんにちは', language: 'ja' });
+        expect(new URL(f.calls[0].url).searchParams.get('language')).toBe('ja');
+        expect(await transcribeCloud(audio, { mimeType: 'audio/ogg', fileName: 'v.ogg', language: 'auto' }, { settings, fetch: f })).toEqual({ text: '你好', language: 'zh' });
+        expect(new URL(f.calls[1].url).searchParams.get('detect_language')).toBe('true');
+    });
+
+    it('routes to each provider', async () => {
+        const cases: Array<[string, object, string]> = [
+            ['soniox', {}, 'https://api.soniox.com/v1/files'],
+            ['dashscope', { region: 'intl' }, 'https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'],
+            ['doubao', {}, 'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash'],
+        ];
+        for (const [id, extra, url] of cases) {
+            const f = mockFetch([new Response('{}', { status: 500 })]);
+            const settings = () => ({ whisper: { provider: id }, speechProviders: { [id]: { apiKey: 'k', ...extra } } });
+            await expect(transcribeCloud(audio, { mimeType: 'audio/ogg', fileName: 'v.ogg' }, { settings, fetch: f })).rejects.toThrow();
+            expect(f.calls[0].url).toBe(url);
+        }
+    });
+});
+
+describe('synthesizeCloudWav', () => {
+    it('answers null for the on-device voice', async () => {
+        expect(await synthesizeCloudWav('hi', { settings: () => ({ tts: { provider: 'elevenlabs' } }), fetch: mockFetch([]) })).toBeNull();
+    });
+
+    it('splits text over the provider limit and joins the audio', async () => {
+        const settings = () => ({ tts: { provider: 'soniox' }, speechProviders: { soniox: { apiKey: 'k', ttsVoice: 'Maya' } } });
+        const long = '这是第一句话。'.repeat(800) + ' And an English tail.';
+        const f = mockFetch([new Response(new Uint8Array(wavFixture(3))), new Response(new Uint8Array(wavFixture(5)))]);
+        const out = await synthesizeCloudWav(long, { settings, fetch: f });
+        expect(f.calls).toHaveLength(2);
+        const bodies = f.calls.map(bodyJson);
+        expect(bodies[0].language).toBe('zh');
+        expect(bodies[0].voice).toBe('Maya');
+        expect(Array.from(bodies[0].text as string).length).toBeLessThanOrEqual(5000);
+        expect(bodies.map(b => b.text).join('')).toBe(long);
+        expect(parseWav(out!).data.length).toBe(16);
+    });
+
+    it('reports readiness from the settings', async () => {
+        expect(await cloudTtsReady({ settings: () => ({ tts: { provider: 'dashscope' }, speechProviders: { dashscope: { apiKey: 'k' } } }) })).toBe(true);
+        expect(await cloudTtsReady({ settings: () => ({ tts: { provider: 'dashscope' } }) })).toBe(false);
+        expect(
+            await cloudTtsReady({
+                settings: () => {
+                    throw new Error('db closed');
+                },
+            })
+        ).toBe(false);
+    });
+});
+
+describe('helpers', () => {
+    it('splits at sentence ends', () => {
+        expect(splitForProvider('One. Two. Three.', 100)).toEqual(['One. Two. Three.']);
+        expect(splitForProvider('Aaaa. Bbbb. Cccc.', 8)).toEqual(['Aaaa.', 'Bbbb.', 'Cccc.']);
+        expect(splitForProvider('abcdefghij', 4)).toEqual(['abcd', 'efgh', 'ij']);
+        expect(splitForProvider('  ', 4)).toEqual([]);
+    });
+
+    it('guesses voice note types', () => {
+        expect(audioMimeType('voice.ogg')).toBe('audio/ogg');
+        expect(audioMimeType('a.OPUS')).toBe('audio/ogg');
+        expect(audioMimeType('a.mp3')).toBe('audio/mpeg');
+        expect(audioMimeType('a.wav')).toBe('audio/wav');
+        expect(audioMimeType('a.m4a')).toBe('audio/mp4');
+    });
+
+    it('joins WAVs of one format and refuses mixed ones', () => {
+        const a = pcm16ToWav(Buffer.from([1, 0]), 24000);
+        const b = pcm16ToWav(Buffer.from([2, 0, 3, 0]), 24000);
+        expect(parseWav(concatWavs([a, b])).data).toEqual(Buffer.from([1, 0, 2, 0, 3, 0]));
+        expect(() => concatWavs([a, pcm16ToWav(Buffer.from([1, 0]), 16000)])).toThrow(/differ/);
+    });
+});

@@ -159,6 +159,7 @@ import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, Reasonin
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
 import * as sherpaTts from './tts/sherpa/engine';
+import { transcribeCloud } from './speech';
 import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, engineOverride, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
 import { cancelInstall, installEngine, installState, removeEngine } from './tts/mlx/install';
 import { configuredEngine, installEnv } from './tts/mlx/runtime';
@@ -9279,6 +9280,9 @@ export class APIServer {
         this.app.get('/api/whisper/models', this.getWhisperModels.bind(this));
         this.app.post('/api/whisper/models/:modelId/download', this.downloadWhisperModel.bind(this));
         this.app.delete('/api/whisper/models/:modelId', this.deleteWhisperModel.bind(this));
+        // Speech input through the cloud provider picked in Settings → Speech Input
+        // (electron/speech): the recording as the body, ?language= (default whisper.language).
+        this.app.post('/api/speech/transcribe', express.raw({ type: () => true, limit: '25mb' }), this.transcribeSpeech.bind(this));
 
         // Bun sandbox routes
         this.app.get('/api/bun/status', this.getBunStatus.bind(this));
@@ -42838,6 +42842,31 @@ Return a JSON array of 4-5 suggestion strings.`;
         }
         if (signal.aborted) throw new Error('Download aborted');
         throw lastError instanceof Error ? lastError : new Error(String(lastError));
+    }
+
+    /** POST /api/speech/transcribe: a recording to text with the cloud speech-input provider. */
+    private async transcribeSpeech(req: express.Request, res: express.Response) {
+        const audio = Buffer.isBuffer(req.body) ? req.body : null;
+        if (!audio || audio.length === 0) {
+            res.status(400).json({ error: 'No audio' });
+            return;
+        }
+        const header = req.get('x-alma-audio-type');
+        const contentType = (req.get('content-type') ?? '').split(';')[0].trim();
+        const mimeType = header || (contentType && contentType !== 'application/octet-stream' ? contentType : 'audio/wav');
+        const language = typeof req.query.language === 'string' ? req.query.language : undefined;
+        try {
+            const out = await transcribeCloud(audio, { mimeType, fileName: 'speech.wav', language });
+            if (!out) {
+                res.status(400).json({ error: 'No speech provider is set up' });
+                return;
+            }
+            res.json(out);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.warn('[speech] cloud transcription failed:', message);
+            res.status(502).json({ error: message });
+        }
     }
 
     private async getWhisperModels(_req: express.Request, res: express.Response) {

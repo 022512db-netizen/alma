@@ -63,6 +63,7 @@ import { channelMappingService, getWorkspaceIdForChannel } from './channel-mappi
 import { databaseService } from '../database-sqlite';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceSmart as decideVoiceReply } from './tts-utils';
+import { transcribeCloud } from '../speech';
 import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, isBridgeRecord, toBridgeMessageDelta, type BridgeMessageDelta } from './bridgeEvents';
 
 /** Structured result from voice transcription, preserving spoken language metadata. */
@@ -2953,6 +2954,14 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 ? (JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean; model?: string; language?: string } })
                 : {};
             if (settings?.whisper?.enabled === false) return null;
+
+            // The cloud speech provider picked in Settings → Speech Input comes first.
+            try {
+                const cloud = await transcribeCloud(audioBytes, { mimeType: 'audio/ogg', fileName: 'voice.ogg' });
+                if (cloud?.text) return { text: cloud.text, language: cloud.language };
+            } catch (err) {
+                debugLog('[MessageBridge] Speech provider failed, falling back:', err instanceof Error ? err.message : err);
+            }
 
             // Prefer local Whisper when a model is downloaded (same priority as group-chat)
             const modelId = settings?.whisper?.model || 'base';

@@ -32,6 +32,7 @@ import { sherpaWorker } from './worker-client';
 import { createSpeechRuntime, type SpeechRuntime } from '../mlx/runtime';
 import { speechStatus, type SpeechStatus } from '../speech-router';
 import type { SynthResult } from '../mlx/worker-client';
+import { cloudTtsReady, synthesizeCloudWav } from '../../speech';
 
 /** Build the sherpa OfflineTts config for a language (sent to the worker). */
 function configForLang(lang: SpeechLang): unknown {
@@ -171,6 +172,15 @@ export async function synthesizeSpeechWav(text: string): Promise<Buffer> {
     if (clean === '') {
         throw new Error('no speakable text');
     }
+    // A cloud voice picked in Settings → Read Aloud (electron/speech) reads
+    // first; when it fails, the on-device voice takes over if there is one.
+    try {
+        const wav = await synthesizeCloudWav(clean);
+        if (wav) return wav;
+    } catch (err) {
+        console.warn('[tts] cloud voice failed:', err instanceof Error ? err.message : err);
+        if (!(await canSynthesizeOnDevice())) throw err;
+    }
     const rt = speechRuntime();
     rt.autoInstall();
     const { sampleRate, samples } = rt.activeEngine() ? await rt.synthesize(clean) : await sherpaSamples(clean);
@@ -186,8 +196,14 @@ export async function synthesizeSpeech(text: string): Promise<string> {
     return (await synthesizeSpeechWav(text)).toString('base64');
 }
 
-/** True when on-device speech can run and at least one voice model is on disk. */
+/** True when a cloud voice is set up, or on-device speech can run with a voice model on disk. */
 export async function canSynthesizeNow(): Promise<boolean> {
+    if (await cloudTtsReady()) return true;
+    return canSynthesizeOnDevice();
+}
+
+/** True when on-device speech can run and at least one voice model is on disk. */
+async function canSynthesizeOnDevice(): Promise<boolean> {
     if (speechRuntime().activeEngine()) return true;
     return (await isSherpaAvailable()) && anyModelPresent();
 }

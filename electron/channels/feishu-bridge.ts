@@ -20,6 +20,7 @@ import {
     type FeishuBlocked,
     feishuMappingUserId,
     feishuNewTopicMappingUserId,
+    transcribeFeishuAudioCloud,
     transcribeFeishuAudioLocal,
     type FeishuSendOutcome,
     type FeishuSettings,
@@ -302,7 +303,10 @@ export class FeishuBridge {
                 await this.sendFilesFromToolResults(chatId, threadId, new Set(Array.isArray(a.alreadySent) ? (a.alreadySent as string[]) : []), str(a.replyTo));
                 return null;
             case 'transcribe-local': {
-                // G21a: the Go FeishuBot's local whisper step (whisper.cpp lives here).
+                // G21a: the Go FeishuBot's local whisper step (whisper.cpp lives here),
+                // after the cloud speech provider when one is picked.
+                const cloud = await transcribeFeishuAudioCloud(str(a.path) ?? '');
+                if (cloud) return { text: cloud };
                 const settingsRow = databaseService.getSettings();
                 const settings = settingsRow ? (JSON.parse(settingsRow.settingsData) as { whisper?: { model?: string; language?: string } }) : {};
                 const text = await transcribeFeishuAudioLocal(str(a.path) ?? '', settings?.whisper?.model || 'base', settings?.whisper?.language || 'auto');

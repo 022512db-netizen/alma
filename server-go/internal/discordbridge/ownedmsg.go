@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/speechcfg"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -822,6 +823,17 @@ func (b *Bot) openAIKey() string {
 // transcribe is handleMessage's whisper step: OpenAI's whisper-1, else
 // the local whisper CLI ("" when both fail).
 func (b *Bot) transcribe(path string) string {
+	// The cloud speech provider picked in Settings → Speech Input runs in Node.
+	if speechcfg.CloudSTT(b.settings()) != "" {
+		out, err := b.call("transcribe-cloud", obj("path", path))
+		if err != nil {
+			b.s.cfg.Logf("[DiscordBot] Speech provider failed for %s: %v", path, err)
+		} else if o, ok := out.(*jsonx.Object); ok {
+			if t, _ := o.Val("text").(string); jsonx.TrimJS(t) != "" {
+				return jsonx.TrimJS(t)
+			}
+		}
+	}
 	if key := b.openAIKey(); key != "" {
 		if data, err := os.ReadFile(path); err == nil {
 			var buf bytes.Buffer

@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/speechcfg"
 )
 
 // G39c: TelegramBot.transcribeGroupVoice for Go's own bot. Node's local
@@ -49,6 +50,10 @@ func (b *Bot) groupVoice(chatID int64, audioPath, senderName string, messageID i
 	}
 	whisper := get(st, "whisper")
 	if get(whisper, "enabled") == false {
+		return
+	}
+	if speechcfg.CloudSTT(st) != "" {
+		node() // the cloud speech provider picked in Settings → Speech Input runs in Node
 		return
 	}
 	model := "base"

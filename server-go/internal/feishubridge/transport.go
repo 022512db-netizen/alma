@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/speechcfg"
 )
 
 // G21a: FeishuBot (electron/channels/feishu-bot.ts) here — the lark-cli
@@ -1112,15 +1113,18 @@ func (t *transport) transcribe(audioPath string) string {
 }
 
 // transcribeLocal asks Node's whisper when the settings' model is
-// downloaded (whisper.cpp lives in Node's process).
+// downloaded (whisper.cpp lives in Node's process), or when a cloud speech
+// provider is picked, which Node's transcribe-local runs first.
 func (t *transport) transcribeLocal(audioPath string) string {
 	model := "base"
-	if st := t.b.settings(); st != nil {
+	st := t.b.settings()
+	if st != nil {
 		if m := get(st, "whisper", "model"); jsonx.Truthy(m) {
 			model = jsonx.ToString(m)
 		}
 	}
-	if t.b.s.cfg.DataDir == "" || !exists(filepath.Join(t.b.s.cfg.DataDir, "whisper_models", "ggml-"+model+".bin")) {
+	cloud := speechcfg.CloudSTT(st) != ""
+	if !cloud && (t.b.s.cfg.DataDir == "" || !exists(filepath.Join(t.b.s.cfg.DataDir, "whisper_models", "ggml-"+model+".bin"))) {
 		return ""
 	}
 	v, err := t.b.call("transcribe-local", obj("path", audioPath))

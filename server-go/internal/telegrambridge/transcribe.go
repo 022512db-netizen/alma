@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/speechcfg"
 )
 
 // G43: MessageBridge.transcribeVoice (the brain's `transcribe` call) for
@@ -29,6 +30,10 @@ func (b *Bot) transcribe(fileID string) (any, error) {
 	if b.own == nil || nodeChannel() || b.s.cfg.Settings == nil {
 		return b.call("transcribe", obj("fileId", fileID))
 	}
+	if b.cloudSTT() {
+		// The cloud speech provider picked in Settings → Speech Input runs in Node.
+		return b.call("transcribe", obj("fileId", fileID))
+	}
 	r, err := b.goTranscribe(fileID)
 	if errors.Is(err, providers.ErrUnportedFetch) {
 		return b.call("transcribe", obj("fileId", fileID))
@@ -41,6 +46,15 @@ func (b *Bot) transcribe(fileID string) (any, error) {
 		return nil, nil
 	}
 	return r, nil
+}
+
+// cloudSTT reports whether the settings pick a keyed cloud speech provider
+// (speechcfg.CloudSTT), which only Node's transcribeVoice speaks to.
+func (b *Bot) cloudSTT() bool {
+	ctx, cancel := b.opCtx()
+	defer cancel()
+	st, err := b.s.cfg.Settings(ctx)
+	return err == nil && speechcfg.CloudSTT(st) != ""
 }
 
 // goTranscribe is transcribeVoice: nil (no error) where Node answers null.

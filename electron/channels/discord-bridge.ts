@@ -328,6 +328,13 @@ export class DiscordBridge {
                     str(a.avatarUrl)
                 );
             }
+            case 'transcribe-cloud': {
+                // The Go bot's voice notes when a cloud speech provider is picked
+                // (server-go/internal/discordbridge/ownedmsg.go transcribe).
+                const { transcribeCloudFile } = await import('../speech');
+                const out = await transcribeCloudFile(str(a.path) ?? '');
+                return { text: out?.text.trim() ?? '' };
+            }
             case 'commitment':
                 return this.detectCommitment(typeof a.text === 'string' ? a.text : '');
             case 'component': {

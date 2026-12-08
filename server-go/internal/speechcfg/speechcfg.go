@@ -1,0 +1,49 @@
+// Package speechcfg reads which cloud speech provider the settings pick
+// (electron/speech/index.ts sttProviderFrom): whisper.provider names one of
+// deepgram, soniox, dashscope or doubao and speechProviders.<id>.apiKey is
+// set. The providers themselves run in Node; a Go bot that would transcribe
+// a voice note on its own hands the note to Node instead.
+package speechcfg
+
+import (
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// Providers are the cloud speech provider ids.
+var Providers = []string{"deepgram", "soniox", "dashscope", "doubao"}
+
+// CloudSTT is the speech-input provider picked and keyed in settings, or "".
+func CloudSTT(settings *jsonx.Object) string {
+	if settings == nil {
+		return ""
+	}
+	whisper, _ := settings.Val("whisper").(*jsonx.Object)
+	if whisper == nil {
+		return ""
+	}
+	id, _ := whisper.Val("provider").(string)
+	known := false
+	for _, p := range Providers {
+		if p == id {
+			known = true
+			break
+		}
+	}
+	if !known {
+		return ""
+	}
+	all, _ := settings.Val("speechProviders").(*jsonx.Object)
+	if all == nil {
+		return ""
+	}
+	cfg, _ := all.Val(id).(*jsonx.Object)
+	if cfg == nil {
+		return ""
+	}
+	if key, _ := cfg.Val("apiKey").(string); strings.TrimSpace(key) == "" {
+		return ""
+	}
+	return id
+}

@@ -2609,6 +2609,18 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             // Respect global whisper toggle (same as UI)
             if (settings?.whisper?.enabled === false) return;
 
+            // The cloud speech provider picked in Settings → Speech Input comes first.
+            try {
+                const { transcribeCloudFile } = await import('../speech');
+                const cloud = (await transcribeCloudFile(audioPath))?.text.trim();
+                if (cloud) {
+                    this.updateGroupVoiceTranscription(chatId, senderName, cloud, messageId);
+                    return;
+                }
+            } catch (err) {
+                console.log('[TelegramBot] Speech provider failed, falling back:', err instanceof Error ? err.message : err);
+            }
+
             // Prefer local whisper when available (follows downloaded models + settings)
             try {
                 const { whisperService } = await import('../whisper-service');

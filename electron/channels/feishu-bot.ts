@@ -679,6 +679,9 @@ export class FeishuBot {
             // way to be understood; without inline transcription the agent falls
             // into a slow transcode-it-myself tool spiral.
 
+            const cloud = await transcribeFeishuAudioCloud(audioPath, this.log);
+            if (cloud) return cloud;
+
             // Local whisper
             try {
                 const transcribed = await transcribeFeishuAudioLocal(audioPath, settings?.whisper?.model || 'base', settings?.whisper?.language || 'auto');
@@ -1285,6 +1288,23 @@ export class FeishuBot {
             logFile,
             blocked: this.blocked,
         };
+    }
+}
+
+/**
+ * transcribeAudio's first step: the cloud speech provider picked in Settings →
+ * Speech Input (null when none is picked and keyed, or when it fails, so the
+ * caller goes on to local Whisper). Also the Go FeishuBot's 'transcribe-local'
+ * call, which runs it first.
+ */
+export async function transcribeFeishuAudioCloud(audioPath: string, log: (msg: string, ...args: unknown[]) => void = () => {}): Promise<string | null> {
+    try {
+        const { transcribeCloudFile } = await import('../speech');
+        const out = await transcribeCloudFile(audioPath);
+        return out?.text.trim() || null;
+    } catch (err) {
+        log('[Feishu] Speech provider failed, falling back:', err instanceof Error ? err.message : err);
+        return null;
     }
 }
 

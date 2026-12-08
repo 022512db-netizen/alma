@@ -645,6 +645,7 @@
 {"method":"GET","path":"/api/skills/:id"},
 {"method":"PUT","path":"/api/skills/:id"},
 {"method":"POST","path":"/api/skills/refresh"},
+{"method":"POST","path":"/api/speech/transcribe"},
 {"method":"GET","path":"/api/support/exports/:kind"},
 {"method":"POST","path":"/api/support/session"},
 {"method":"DELETE","path":"/api/support/session/:id"},

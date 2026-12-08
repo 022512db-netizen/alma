@@ -437,7 +437,18 @@ export class DiscordBot {
         const transcriptions: string[] = [];
         for (const audioPath of audioPaths) {
             try {
-                // Try OpenAI Whisper API first
+                // The cloud speech provider picked in Settings → Speech Input comes first.
+                try {
+                    const { transcribeCloudFile } = await import('../speech');
+                    const cloud = (await transcribeCloudFile(audioPath))?.text.trim();
+                    if (cloud) {
+                        transcriptions.push(cloud);
+                        continue;
+                    }
+                } catch (err) {
+                    botDebugLog(`[DiscordBot] Speech provider failed for ${audioPath}: ${err}`);
+                }
+                // Then OpenAI Whisper API
                 const openaiKey = getOpenAIApiKey();
                 if (openaiKey) {
                     const bytes = await fs.promises.readFile(audioPath);
