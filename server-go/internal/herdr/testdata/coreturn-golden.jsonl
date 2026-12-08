@@ -1,0 +1,592 @@
+{"name":"claude empty","out":null}
+{"name":"claude garbage","out":null}
+{"name":"claude turn_duration","out":{"state":"done","toolPending":false,"at":1796810405000}}
+{"name":"claude stop_hook","out":{"state":"done","toolPending":false}}
+{"name":"claude compact no local","out":{"state":"working","toolPending":false}}
+{"name":"claude compact after local","out":{"state":"done","toolPending":false}}
+{"name":"claude prompt","out":{"state":"working","toolPending":false,"at":1796810400123}}
+{"name":"claude interrupted","out":{"state":"done","toolPending":false}}
+{"name":"claude meta skipped","out":{"state":"done","toolPending":false,"at":1796810400123}}
+{"name":"claude compact summary skipped","out":{"state":"working","toolPending":false}}
+{"name":"claude local cmd then turn","out":{"state":"done","toolPending":false,"at":1796810400123}}
+{"name":"claude bash local","out":{"state":"working","toolPending":false}}
+{"name":"claude tool use","out":{"state":"working","toolPending":true,"at":1796781600000}}
+{"name":"claude ask user","out":{"state":"working","toolPending":true,"asks":true,"at":1796810400123}}
+{"name":"claude thinking only","out":{"state":"working","toolPending":false}}
+{"name":"claude sidechain skipped","out":{"state":"done","toolPending":false}}
+{"name":"claude text non-string","out":{"state":"working","toolPending":false}}
+{"name":"claude message string","out":{"state":"working","toolPending":false}}
+{"name":"claude timestamp number","out":{"state":"working","toolPending":false}}
+{"name":"claude timestamp date-time no ms","out":{"state":"working","toolPending":false,"at":1767323045000}}
+{"name":"codex empty","out":null}
+{"name":"codex complete","out":{"state":"done","toolPending":false}}
+{"name":"codex aborted","out":{"state":"done","toolPending":false}}
+{"name":"codex started tool","out":{"state":"working","toolPending":true}}
+{"name":"codex started output","out":{"state":"working","toolPending":false}}
+{"name":"codex custom call","out":{"state":"working","toolPending":true}}
+{"name":"codex no payload","out":{"state":"working","toolPending":true}}
+{"name":"codex none","out":null}
+{"name":"pi tool","out":{"state":"working","toolPending":true}}
+{"name":"pi stop","out":{"state":"done","toolPending":false}}
+{"name":"pi aborted","out":{"state":"done","toolPending":false}}
+{"name":"pi length","out":{"state":"done","toolPending":false}}
+{"name":"pi streaming","out":{"state":"working","toolPending":false}}
+{"name":"pi user","out":{"state":"working","toolPending":false}}
+{"name":"pi toolResult","out":{"state":"working","toolPending":false}}
+{"name":"pi other role","out":{"state":"done","toolPending":false}}
+{"name":"pi empty","out":null}
+{"name":"piTurnRuns [null, 0, 0]","out":false}
+{"name":"transcriptBusy [null, 0, 0]","out":false}
+{"name":"piTurnRuns [{\"state\": \"working\", \"toolPending\": false}, 0, 179999]","out":true}
+{"name":"transcriptBusy [{\"state\": \"working\", \"toolPending\": false}, 0, 179999]","out":true}
+{"name":"piTurnRuns [{\"state\": \"working\", \"toolPending\": false}, 0, 180000]","out":false}
+{"name":"transcriptBusy [{\"state\": \"working\", \"toolPending\": false}, 0, 180000]","out":true}
+{"name":"piTurnRuns [{\"state\": \"working\", \"toolPending\": true}, 0, 1799999]","out":true}
+{"name":"transcriptBusy [{\"state\": \"working\", \"toolPending\": true}, 0, 1799999]","out":false}
+{"name":"piTurnRuns [{\"state\": \"working\", \"toolPending\": true}, 0, 1800000]","out":false}
+{"name":"transcriptBusy [{\"state\": \"working\", \"toolPending\": true}, 0, 1800000]","out":false}
+{"name":"piTurnRuns [{\"state\": \"done\", \"toolPending\": false}, 0, 1]","out":false}
+{"name":"transcriptBusy [{\"state\": \"done\", \"toolPending\": false}, 0, 1]","out":false}
+{"name":"transcriptBusy 10min","out":false}
+{"name":"transcriptBusy under 10min","out":true}
+{"name":"agy empty","out":null}
+{"name":"agyAsks empty","out":false}
+{"name":"agy user input","out":{"state":"working","toolPending":false}}
+{"name":"agyAsks user input","out":false}
+{"name":"agy no calls","out":{"state":"done","toolPending":false}}
+{"name":"agyAsks no calls","out":false}
+{"name":"agy call waits","out":{"state":"working","toolPending":true}}
+{"name":"agyAsks call waits","out":false}
+{"name":"agy call answered","out":{"state":"working","toolPending":false}}
+{"name":"agyAsks call answered","out":false}
+{"name":"agy ask waits","out":{"state":"working","toolPending":true,"asks":true}}
+{"name":"agyAsks ask waits","out":true}
+{"name":"agy ask answered","out":{"state":"working","toolPending":true}}
+{"name":"agyAsks ask answered","out":false}
+{"name":"agy error","out":{"state":"done","toolPending":false}}
+{"name":"agyAsks error","out":false}
+{"name":"agy checkpoint","out":{"state":"working","toolPending":false}}
+{"name":"agyAsks checkpoint","out":false}
+{"name":"agy rewind","out":{"state":"working","toolPending":true,"asks":true}}
+{"name":"agyAsks rewind","out":true}
+{"name":"agy no step","out":null}
+{"name":"agyAsks no step","out":false}
+{"name":"agy calls not list","out":{"state":"done","toolPending":false}}
+{"name":"agyAsks calls not list","out":false}
+{"name":"agy null call","out":{"state":"working","toolPending":true,"asks":true}}
+{"name":"agyAsks null call","out":true}
+{"name":"agy float step","out":null}
+{"name":"agyAsks float step","out":false}
+{"name":"tail small","out":["a","b","c"]}
+{"name":"tail cut","out":["third"]}
+{"name":"tail exact","out":["abc","def"]}
+{"name":"tail unicode","out":["七八九"]}
+{"name":"tail missing","out":[]}
+{"name":"tail crlf","out":["x\r","y\r"]}
+{"name":"pickerOpen picker","out":true}
+{"name":"waitsOnPerson picker","out":false}
+{"name":"showsChoice picker","out":false}
+{"name":"claudeComposer picker","out":null}
+{"name":"composerHoldsPaste picker","out":false}
+{"name":"pickerOpen picker esc","out":false}
+{"name":"waitsOnPerson picker esc","out":false}
+{"name":"showsChoice picker esc","out":false}
+{"name":"claudeComposer picker esc","out":null}
+{"name":"composerHoldsPaste picker esc","out":false}
+{"name":"pickerOpen picker cancel","out":false}
+{"name":"waitsOnPerson picker cancel","out":false}
+{"name":"showsChoice picker cancel","out":false}
+{"name":"claudeComposer picker cancel","out":null}
+{"name":"composerHoldsPaste picker cancel","out":false}
+{"name":"pickerOpen picker old","out":false}
+{"name":"waitsOnPerson picker old","out":false}
+{"name":"showsChoice picker old","out":false}
+{"name":"claudeComposer picker old","out":null}
+{"name":"composerHoldsPaste picker old","out":false}
+{"name":"pickerOpen claude approve","out":false}
+{"name":"waitsOnPerson claude approve","out":true}
+{"name":"showsChoice claude approve","out":false}
+{"name":"claudeComposer claude approve","out":null}
+{"name":"composerHoldsPaste claude approve","out":false}
+{"name":"pickerOpen codex approve","out":false}
+{"name":"waitsOnPerson codex approve","out":true}
+{"name":"showsChoice codex approve","out":true}
+{"name":"claudeComposer codex approve","out":null}
+{"name":"composerHoldsPaste codex approve","out":false}
+{"name":"pickerOpen boxed approve","out":false}
+{"name":"waitsOnPerson boxed approve","out":true}
+{"name":"showsChoice boxed approve","out":false}
+{"name":"claudeComposer boxed approve","out":null}
+{"name":"composerHoldsPaste boxed approve","out":false}
+{"name":"pickerOpen approve above input","out":false}
+{"name":"waitsOnPerson approve above input","out":false}
+{"name":"showsChoice approve above input","out":false}
+{"name":"claudeComposer approve above input","out":null}
+{"name":"composerHoldsPaste approve above input","out":false}
+{"name":"pickerOpen only yes","out":false}
+{"name":"waitsOnPerson only yes","out":false}
+{"name":"showsChoice only yes","out":false}
+{"name":"claudeComposer only yes","out":null}
+{"name":"composerHoldsPaste only yes","out":false}
+{"name":"pickerOpen no before yes","out":false}
+{"name":"waitsOnPerson no before yes","out":false}
+{"name":"showsChoice no before yes","out":false}
+{"name":"claudeComposer no before yes","out":null}
+{"name":"composerHoldsPaste no before yes","out":false}
+{"name":"pickerOpen hc note","out":false}
+{"name":"waitsOnPerson hc note","out":false}
+{"name":"showsChoice hc note","out":false}
+{"name":"claudeComposer hc note","out":null}
+{"name":"composerHoldsPaste hc note","out":false}
+{"name":"pickerOpen hc note one line","out":false}
+{"name":"waitsOnPerson hc note one line","out":true}
+{"name":"showsChoice hc note one line","out":false}
+{"name":"claudeComposer hc note one line","out":null}
+{"name":"composerHoldsPaste hc note one line","out":false}
+{"name":"pickerOpen hc note cut by rule","out":false}
+{"name":"waitsOnPerson hc note cut by rule","out":false}
+{"name":"showsChoice hc note cut by rule","out":false}
+{"name":"claudeComposer hc note cut by rule","out":null}
+{"name":"composerHoldsPaste hc note cut by rule","out":false}
+{"name":"pickerOpen pi select","out":false}
+{"name":"waitsOnPerson pi select","out":true}
+{"name":"showsChoice pi select","out":true}
+{"name":"claudeComposer pi select","out":null}
+{"name":"composerHoldsPaste pi select","out":false}
+{"name":"pickerOpen pi model mark","out":false}
+{"name":"waitsOnPerson pi model mark","out":true}
+{"name":"showsChoice pi model mark","out":true}
+{"name":"claudeComposer pi model mark","out":null}
+{"name":"composerHoldsPaste pi model mark","out":false}
+{"name":"pickerOpen pi model mark other","out":false}
+{"name":"waitsOnPerson pi model mark other","out":true}
+{"name":"showsChoice pi model mark other","out":true}
+{"name":"claudeComposer pi model mark other","out":null}
+{"name":"composerHoldsPaste pi model mark other","out":false}
+{"name":"pickerOpen claude dialog","out":false}
+{"name":"waitsOnPerson claude dialog","out":true}
+{"name":"showsChoice claude dialog","out":true}
+{"name":"claudeComposer claude dialog","out":null}
+{"name":"composerHoldsPaste claude dialog","out":false}
+{"name":"pickerOpen idle composer","out":false}
+{"name":"waitsOnPerson idle composer","out":false}
+{"name":"showsChoice idle composer","out":false}
+{"name":"claudeComposer idle composer","out":""}
+{"name":"composerHoldsPaste idle composer","out":false}
+{"name":"pickerOpen agy working","out":false}
+{"name":"waitsOnPerson agy working","out":false}
+{"name":"showsChoice agy working","out":false}
+{"name":"claudeComposer agy working","out":null}
+{"name":"composerHoldsPaste agy working","out":false}
+{"name":"pickerOpen agy tasks","out":false}
+{"name":"waitsOnPerson agy tasks","out":false}
+{"name":"showsChoice agy tasks","out":false}
+{"name":"claudeComposer agy tasks","out":null}
+{"name":"composerHoldsPaste agy tasks","out":false}
+{"name":"pickerOpen wrapped row","out":false}
+{"name":"waitsOnPerson wrapped row","out":true}
+{"name":"showsChoice wrapped row","out":true}
+{"name":"claudeComposer wrapped row","out":null}
+{"name":"composerHoldsPaste wrapped row","out":false}
+{"name":"pickerOpen lone cursor","out":false}
+{"name":"waitsOnPerson lone cursor","out":false}
+{"name":"showsChoice lone cursor","out":false}
+{"name":"claudeComposer lone cursor","out":null}
+{"name":"composerHoldsPaste lone cursor","out":false}
+{"name":"pickerOpen cursor sibling above","out":false}
+{"name":"waitsOnPerson cursor sibling above","out":true}
+{"name":"showsChoice cursor sibling above","out":true}
+{"name":"claudeComposer cursor sibling above","out":null}
+{"name":"composerHoldsPaste cursor sibling above","out":false}
+{"name":"pickerOpen hint too high","out":false}
+{"name":"waitsOnPerson hint too high","out":false}
+{"name":"showsChoice hint too high","out":false}
+{"name":"claudeComposer hint too high","out":null}
+{"name":"composerHoldsPaste hint too high","out":false}
+{"name":"pickerOpen emoji label","out":false}
+{"name":"waitsOnPerson emoji label","out":true}
+{"name":"showsChoice emoji label","out":true}
+{"name":"claudeComposer emoji label","out":null}
+{"name":"composerHoldsPaste emoji label","out":false}
+{"name":"pickerOpen crlf","out":false}
+{"name":"waitsOnPerson crlf","out":true}
+{"name":"showsChoice crlf","out":false}
+{"name":"claudeComposer crlf","out":null}
+{"name":"composerHoldsPaste crlf","out":false}
+{"name":"pickerOpen tab indent","out":false}
+{"name":"waitsOnPerson tab indent","out":true}
+{"name":"showsChoice tab indent","out":true}
+{"name":"claudeComposer tab indent","out":null}
+{"name":"composerHoldsPaste tab indent","out":false}
+{"name":"pickerOpen nbsp","out":false}
+{"name":"waitsOnPerson nbsp","out":true}
+{"name":"showsChoice nbsp","out":true}
+{"name":"claudeComposer nbsp","out":null}
+{"name":"composerHoldsPaste nbsp","out":false}
+{"name":"pickerOpen empty","out":false}
+{"name":"waitsOnPerson empty","out":false}
+{"name":"showsChoice empty","out":false}
+{"name":"claudeComposer empty","out":null}
+{"name":"composerHoldsPaste empty","out":false}
+{"name":"pickerOpen composer","out":false}
+{"name":"waitsOnPerson composer","out":false}
+{"name":"showsChoice composer","out":false}
+{"name":"claudeComposer composer","out":"new text here\nsecond line"}
+{"name":"composerHoldsPaste composer","out":false}
+{"name":"pickerOpen composer empty","out":false}
+{"name":"waitsOnPerson composer empty","out":false}
+{"name":"showsChoice composer empty","out":false}
+{"name":"claudeComposer composer empty","out":""}
+{"name":"composerHoldsPaste composer empty","out":false}
+{"name":"pickerOpen composer paste","out":false}
+{"name":"waitsOnPerson composer paste","out":false}
+{"name":"showsChoice composer paste","out":false}
+{"name":"claudeComposer composer paste","out":"[Image #1] look"}
+{"name":"composerHoldsPaste composer paste","out":true}
+{"name":"pickerOpen composer pasted text","out":false}
+{"name":"waitsOnPerson composer pasted text","out":false}
+{"name":"showsChoice composer pasted text","out":false}
+{"name":"claudeComposer composer pasted text","out":"[Pasted text #2 +40 lines]"}
+{"name":"composerHoldsPaste composer pasted text","out":true}
+{"name":"pickerOpen composer none","out":false}
+{"name":"waitsOnPerson composer none","out":false}
+{"name":"showsChoice composer none","out":false}
+{"name":"claudeComposer composer none","out":null}
+{"name":"composerHoldsPaste composer none","out":false}
+{"name":"pickerOpen composer earlier box","out":false}
+{"name":"waitsOnPerson composer earlier box","out":false}
+{"name":"showsChoice composer earlier box","out":false}
+{"name":"claudeComposer composer earlier box","out":"draft"}
+{"name":"composerHoldsPaste composer earlier box","out":false}
+{"name":"pickerOpen composer one rule","out":false}
+{"name":"waitsOnPerson composer one rule","out":false}
+{"name":"showsChoice composer one rule","out":false}
+{"name":"claudeComposer composer one rule","out":null}
+{"name":"composerHoldsPaste composer one rule","out":false}
+{"name":"pickerOpen composer no space","out":false}
+{"name":"waitsOnPerson composer no space","out":false}
+{"name":"showsChoice composer no space","out":false}
+{"name":"claudeComposer composer no space","out":"abc"}
+{"name":"composerHoldsPaste composer no space","out":false}
+{"name":"blankHcNotes picker","out":["","  model list","  > gpt","","  ↑↓ navigate  ⎋ close",""]}
+{"name":"underInputBox picker 0","out":false}
+{"name":"underInputBox picker 1","out":false}
+{"name":"underInputBox picker 2","out":false}
+{"name":"underInputBox picker 3","out":false}
+{"name":"underInputBox picker 4","out":false}
+{"name":"underInputBox picker 5","out":false}
+{"name":"inputBoxBelow picker -1","out":false}
+{"name":"inputBoxBelow picker 0","out":false}
+{"name":"inputBoxBelow picker 3","out":false}
+{"name":"blankHcNotes picker esc","out":["foo","Esc close","bar","baz","qux"]}
+{"name":"underInputBox picker esc 0","out":false}
+{"name":"underInputBox picker esc 1","out":false}
+{"name":"underInputBox picker esc 2","out":false}
+{"name":"underInputBox picker esc 3","out":false}
+{"name":"underInputBox picker esc 4","out":false}
+{"name":"inputBoxBelow picker esc -1","out":false}
+{"name":"inputBoxBelow picker esc 0","out":false}
+{"name":"inputBoxBelow picker esc 2","out":false}
+{"name":"blankHcNotes picker cancel","out":["x","⎋ cancel",""]}
+{"name":"underInputBox picker cancel 0","out":false}
+{"name":"underInputBox picker cancel 1","out":false}
+{"name":"underInputBox picker cancel 2","out":false}
+{"name":"inputBoxBelow picker cancel -1","out":false}
+{"name":"inputBoxBelow picker cancel 0","out":false}
+{"name":"inputBoxBelow picker cancel 1","out":false}
+{"name":"blankHcNotes picker old","out":["⎋ close","a","b","c",""]}
+{"name":"underInputBox picker old 0","out":false}
+{"name":"underInputBox picker old 1","out":false}
+{"name":"underInputBox picker old 2","out":false}
+{"name":"underInputBox picker old 3","out":false}
+{"name":"underInputBox picker old 4","out":false}
+{"name":"inputBoxBelow picker old -1","out":false}
+{"name":"inputBoxBelow picker old 0","out":false}
+{"name":"inputBoxBelow picker old 2","out":false}
+{"name":"blankHcNotes claude approve","out":["Bash command","  rm -rf build","Do you want to proceed?","❯ 1. Yes","  2. Yes, and don't ask again","  3. No, and tell Claude what to do differently (esc)",""]}
+{"name":"underInputBox claude approve 0","out":false}
+{"name":"underInputBox claude approve 1","out":false}
+{"name":"underInputBox claude approve 2","out":false}
+{"name":"underInputBox claude approve 3","out":false}
+{"name":"underInputBox claude approve 4","out":false}
+{"name":"underInputBox claude approve 5","out":false}
+{"name":"underInputBox claude approve 6","out":false}
+{"name":"inputBoxBelow claude approve -1","out":false}
+{"name":"inputBoxBelow claude approve 0","out":false}
+{"name":"inputBoxBelow claude approve 3","out":false}
+{"name":"blankHcNotes codex approve","out":["Would you like to run the following command?","› 1. Yes, proceed","  2. No, and tell Codex what to do differently","","  Press enter to confirm or esc to cancel"]}
+{"name":"underInputBox codex approve 0","out":false}
+{"name":"underInputBox codex approve 1","out":false}
+{"name":"underInputBox codex approve 2","out":false}
+{"name":"underInputBox codex approve 3","out":false}
+{"name":"underInputBox codex approve 4","out":false}
+{"name":"inputBoxBelow codex approve -1","out":false}
+{"name":"inputBoxBelow codex approve 0","out":false}
+{"name":"inputBoxBelow codex approve 2","out":false}
+{"name":"blankHcNotes boxed approve","out":["╭────────────╮","│ Allow edit? │","│ ❯ 1. Allow  │","│   2. Deny   │","╰────────────╯",""]}
+{"name":"underInputBox boxed approve 0","out":false}
+{"name":"underInputBox boxed approve 1","out":false}
+{"name":"underInputBox boxed approve 2","out":false}
+{"name":"underInputBox boxed approve 3","out":false}
+{"name":"underInputBox boxed approve 4","out":false}
+{"name":"underInputBox boxed approve 5","out":false}
+{"name":"inputBoxBelow boxed approve -1","out":false}
+{"name":"inputBoxBelow boxed approve 0","out":false}
+{"name":"inputBoxBelow boxed approve 3","out":false}
+{"name":"blankHcNotes approve above input","out":["  1. Yes, do it","  2. No thanks","","────────────────","> ","────────────────","  ? for shortcuts"]}
+{"name":"underInputBox approve above input 0","out":false}
+{"name":"underInputBox approve above input 1","out":false}
+{"name":"underInputBox approve above input 2","out":false}
+{"name":"underInputBox approve above input 3","out":false}
+{"name":"underInputBox approve above input 4","out":false}
+{"name":"underInputBox approve above input 5","out":true}
+{"name":"underInputBox approve above input 6","out":true}
+{"name":"inputBoxBelow approve above input -1","out":true}
+{"name":"inputBoxBelow approve above input 0","out":true}
+{"name":"inputBoxBelow approve above input 3","out":false}
+{"name":"blankHcNotes only yes","out":["❯ 1. Yes","  2. Maybe",""]}
+{"name":"underInputBox only yes 0","out":false}
+{"name":"underInputBox only yes 1","out":false}
+{"name":"underInputBox only yes 2","out":false}
+{"name":"inputBoxBelow only yes -1","out":false}
+{"name":"inputBoxBelow only yes 0","out":false}
+{"name":"inputBoxBelow only yes 1","out":false}
+{"name":"blankHcNotes no before yes","out":["  2. No","❯ 1. Yes",""]}
+{"name":"underInputBox no before yes 0","out":false}
+{"name":"underInputBox no before yes 1","out":false}
+{"name":"underInputBox no before yes 2","out":false}
+{"name":"inputBoxBelow no before yes -1","out":false}
+{"name":"inputBoxBelow no before yes 0","out":false}
+{"name":"inputBoxBelow no before yes 1","out":false}
+{"name":"blankHcNotes hc note","out":["","","","","────","> ","────"]}
+{"name":"underInputBox hc note 0","out":false}
+{"name":"underInputBox hc note 1","out":false}
+{"name":"underInputBox hc note 2","out":false}
+{"name":"underInputBox hc note 3","out":false}
+{"name":"underInputBox hc note 4","out":false}
+{"name":"underInputBox hc note 5","out":false}
+{"name":"underInputBox hc note 6","out":true}
+{"name":"inputBoxBelow hc note -1","out":true}
+{"name":"inputBoxBelow hc note 0","out":true}
+{"name":"inputBoxBelow hc note 3","out":true}
+{"name":"blankHcNotes hc note one line","out":["","❯ 1. Yes","  2. No",""]}
+{"name":"underInputBox hc note one line 0","out":false}
+{"name":"underInputBox hc note one line 1","out":false}
+{"name":"underInputBox hc note one line 2","out":false}
+{"name":"underInputBox hc note one line 3","out":false}
+{"name":"inputBoxBelow hc note one line -1","out":false}
+{"name":"inputBoxBelow hc note one line 0","out":false}
+{"name":"inputBoxBelow hc note one line 2","out":false}
+{"name":"blankHcNotes hc note cut by rule","out":["","","","─────","> typing","─────"]}
+{"name":"underInputBox hc note cut by rule 0","out":false}
+{"name":"underInputBox hc note cut by rule 1","out":false}
+{"name":"underInputBox hc note cut by rule 2","out":false}
+{"name":"underInputBox hc note cut by rule 3","out":false}
+{"name":"underInputBox hc note cut by rule 4","out":false}
+{"name":"underInputBox hc note cut by rule 5","out":true}
+{"name":"inputBoxBelow hc note cut by rule -1","out":true}
+{"name":"inputBoxBelow hc note cut by rule 0","out":true}
+{"name":"inputBoxBelow hc note cut by rule 3","out":false}
+{"name":"blankHcNotes pi select","out":["  Allow write to /tmp/x?","  → Yes","    No","","  ↑↓ navigate  enter select  escape cancel"]}
+{"name":"underInputBox pi select 0","out":false}
+{"name":"underInputBox pi select 1","out":false}
+{"name":"underInputBox pi select 2","out":false}
+{"name":"underInputBox pi select 3","out":false}
+{"name":"underInputBox pi select 4","out":false}
+{"name":"inputBoxBelow pi select -1","out":false}
+{"name":"inputBoxBelow pi select 0","out":false}
+{"name":"inputBoxBelow pi select 2","out":false}
+{"name":"blankHcNotes pi model mark","out":["  Select model","  → ✓ claude-opus","      gpt-5","      gemini","","  enter to select · esc to cancel"]}
+{"name":"underInputBox pi model mark 0","out":false}
+{"name":"underInputBox pi model mark 1","out":false}
+{"name":"underInputBox pi model mark 2","out":false}
+{"name":"underInputBox pi model mark 3","out":false}
+{"name":"underInputBox pi model mark 4","out":false}
+{"name":"underInputBox pi model mark 5","out":false}
+{"name":"inputBoxBelow pi model mark -1","out":false}
+{"name":"inputBoxBelow pi model mark 0","out":false}
+{"name":"inputBoxBelow pi model mark 3","out":false}
+{"name":"blankHcNotes pi model mark other","out":["  Select model","  → gpt-5","    ✓ claude-opus","","  enter to select · esc to cancel"]}
+{"name":"underInputBox pi model mark other 0","out":false}
+{"name":"underInputBox pi model mark other 1","out":false}
+{"name":"underInputBox pi model mark other 2","out":false}
+{"name":"underInputBox pi model mark other 3","out":false}
+{"name":"underInputBox pi model mark other 4","out":false}
+{"name":"inputBoxBelow pi model mark other -1","out":false}
+{"name":"inputBoxBelow pi model mark other 0","out":false}
+{"name":"inputBoxBelow pi model mark other 2","out":false}
+{"name":"blankHcNotes claude dialog","out":["╭──────────────────╮","│ Select theme     │","│ ❯ Dark           │","│   Light          │","╰──────────────────╯","  Enter to continue · Esc to cancel"]}
+{"name":"underInputBox claude dialog 0","out":false}
+{"name":"underInputBox claude dialog 1","out":false}
+{"name":"underInputBox claude dialog 2","out":false}
+{"name":"underInputBox claude dialog 3","out":false}
+{"name":"underInputBox claude dialog 4","out":false}
+{"name":"underInputBox claude dialog 5","out":false}
+{"name":"inputBoxBelow claude dialog -1","out":false}
+{"name":"inputBoxBelow claude dialog 0","out":false}
+{"name":"inputBoxBelow claude dialog 3","out":false}
+{"name":"blankHcNotes idle composer","out":["────────────────","❯ ","────────────────","  esc to cancel"]}
+{"name":"underInputBox idle composer 0","out":false}
+{"name":"underInputBox idle composer 1","out":false}
+{"name":"underInputBox idle composer 2","out":true}
+{"name":"underInputBox idle composer 3","out":true}
+{"name":"inputBoxBelow idle composer -1","out":true}
+{"name":"inputBoxBelow idle composer 0","out":false}
+{"name":"inputBoxBelow idle composer 2","out":false}
+{"name":"blankHcNotes agy working","out":["> 测试一下","────────────────","> ","────────────────","  esc to cancel"]}
+{"name":"underInputBox agy working 0","out":false}
+{"name":"underInputBox agy working 1","out":false}
+{"name":"underInputBox agy working 2","out":false}
+{"name":"underInputBox agy working 3","out":true}
+{"name":"underInputBox agy working 4","out":true}
+{"name":"inputBoxBelow agy working -1","out":true}
+{"name":"inputBoxBelow agy working 0","out":true}
+{"name":"inputBoxBelow agy working 2","out":false}
+{"name":"blankHcNotes agy tasks","out":["────────","> hi","────────","● [22:47:17] sleep 40 running","────────","  esc to cancel"]}
+{"name":"underInputBox agy tasks 0","out":false}
+{"name":"underInputBox agy tasks 1","out":false}
+{"name":"underInputBox agy tasks 2","out":true}
+{"name":"underInputBox agy tasks 3","out":true}
+{"name":"underInputBox agy tasks 4","out":true}
+{"name":"underInputBox agy tasks 5","out":true}
+{"name":"inputBoxBelow agy tasks -1","out":true}
+{"name":"inputBoxBelow agy tasks 0","out":false}
+{"name":"inputBoxBelow agy tasks 3","out":false}
+{"name":"blankHcNotes wrapped row","out":["  Pick one","  ❯ a very long option that wraps","to the next line","    second","","  enter to select"]}
+{"name":"underInputBox wrapped row 0","out":false}
+{"name":"underInputBox wrapped row 1","out":false}
+{"name":"underInputBox wrapped row 2","out":false}
+{"name":"underInputBox wrapped row 3","out":false}
+{"name":"underInputBox wrapped row 4","out":false}
+{"name":"underInputBox wrapped row 5","out":false}
+{"name":"inputBoxBelow wrapped row -1","out":false}
+{"name":"inputBoxBelow wrapped row 0","out":false}
+{"name":"inputBoxBelow wrapped row 3","out":false}
+{"name":"blankHcNotes lone cursor","out":["  ❯ only","","  enter to select"]}
+{"name":"underInputBox lone cursor 0","out":false}
+{"name":"underInputBox lone cursor 1","out":false}
+{"name":"underInputBox lone cursor 2","out":false}
+{"name":"inputBoxBelow lone cursor -1","out":false}
+{"name":"inputBoxBelow lone cursor 0","out":false}
+{"name":"inputBoxBelow lone cursor 1","out":false}
+{"name":"blankHcNotes cursor sibling above","out":["    first","  ❯ second","","  enter to select"]}
+{"name":"underInputBox cursor sibling above 0","out":false}
+{"name":"underInputBox cursor sibling above 1","out":false}
+{"name":"underInputBox cursor sibling above 2","out":false}
+{"name":"underInputBox cursor sibling above 3","out":false}
+{"name":"inputBoxBelow cursor sibling above -1","out":false}
+{"name":"inputBoxBelow cursor sibling above 0","out":false}
+{"name":"inputBoxBelow cursor sibling above 2","out":false}
+{"name":"blankHcNotes hint too high","out":["❯ a","  b","enter to select","1","2","3","4","5","6","7"]}
+{"name":"underInputBox hint too high 0","out":false}
+{"name":"underInputBox hint too high 1","out":false}
+{"name":"underInputBox hint too high 2","out":false}
+{"name":"underInputBox hint too high 3","out":false}
+{"name":"underInputBox hint too high 4","out":false}
+{"name":"underInputBox hint too high 5","out":false}
+{"name":"underInputBox hint too high 6","out":false}
+{"name":"underInputBox hint too high 7","out":false}
+{"name":"underInputBox hint too high 8","out":false}
+{"name":"underInputBox hint too high 9","out":false}
+{"name":"inputBoxBelow hint too high -1","out":false}
+{"name":"inputBoxBelow hint too high 0","out":false}
+{"name":"inputBoxBelow hint too high 5","out":false}
+{"name":"blankHcNotes emoji label","out":["  ❯ 🎉 party","    🎈 balloon","","  enter to select"]}
+{"name":"underInputBox emoji label 0","out":false}
+{"name":"underInputBox emoji label 1","out":false}
+{"name":"underInputBox emoji label 2","out":false}
+{"name":"underInputBox emoji label 3","out":false}
+{"name":"inputBoxBelow emoji label -1","out":false}
+{"name":"inputBoxBelow emoji label 0","out":false}
+{"name":"inputBoxBelow emoji label 2","out":false}
+{"name":"blankHcNotes crlf","out":["Do it?\r","❯ 1. Yes\r","  2. No\r",""]}
+{"name":"underInputBox crlf 0","out":false}
+{"name":"underInputBox crlf 1","out":false}
+{"name":"underInputBox crlf 2","out":false}
+{"name":"underInputBox crlf 3","out":false}
+{"name":"inputBoxBelow crlf -1","out":false}
+{"name":"inputBoxBelow crlf 0","out":false}
+{"name":"inputBoxBelow crlf 2","out":false}
+{"name":"blankHcNotes tab indent","out":["\t❯ one","\t  two","","enter to select"]}
+{"name":"underInputBox tab indent 0","out":false}
+{"name":"underInputBox tab indent 1","out":false}
+{"name":"underInputBox tab indent 2","out":false}
+{"name":"underInputBox tab indent 3","out":false}
+{"name":"inputBoxBelow tab indent -1","out":false}
+{"name":"inputBoxBelow tab indent 0","out":false}
+{"name":"inputBoxBelow tab indent 2","out":false}
+{"name":"blankHcNotes nbsp","out":[" ❯ one","   two","","Enter to confirm"]}
+{"name":"underInputBox nbsp 0","out":false}
+{"name":"underInputBox nbsp 1","out":false}
+{"name":"underInputBox nbsp 2","out":false}
+{"name":"underInputBox nbsp 3","out":false}
+{"name":"inputBoxBelow nbsp -1","out":false}
+{"name":"inputBoxBelow nbsp 0","out":false}
+{"name":"inputBoxBelow nbsp 2","out":false}
+{"name":"blankHcNotes empty","out":[""]}
+{"name":"underInputBox empty 0","out":false}
+{"name":"inputBoxBelow empty -1","out":false}
+{"name":"inputBoxBelow empty 0","out":false}
+{"name":"inputBoxBelow empty 0","out":false}
+{"name":"blankHcNotes composer","out":["history","❯ old message","──────────","❯ new text here","  second line   ","──────────","  ? for shortcuts"]}
+{"name":"underInputBox composer 0","out":false}
+{"name":"underInputBox composer 1","out":false}
+{"name":"underInputBox composer 2","out":false}
+{"name":"underInputBox composer 3","out":false}
+{"name":"underInputBox composer 4","out":false}
+{"name":"underInputBox composer 5","out":true}
+{"name":"underInputBox composer 6","out":true}
+{"name":"inputBoxBelow composer -1","out":true}
+{"name":"inputBoxBelow composer 0","out":true}
+{"name":"inputBoxBelow composer 3","out":false}
+{"name":"blankHcNotes composer empty","out":["──────────","❯","──────────"]}
+{"name":"underInputBox composer empty 0","out":false}
+{"name":"underInputBox composer empty 1","out":false}
+{"name":"underInputBox composer empty 2","out":true}
+{"name":"inputBoxBelow composer empty -1","out":true}
+{"name":"inputBoxBelow composer empty 0","out":false}
+{"name":"inputBoxBelow composer empty 1","out":false}
+{"name":"blankHcNotes composer paste","out":["──────────","❯ [Image #1] look","──────────"]}
+{"name":"underInputBox composer paste 0","out":false}
+{"name":"underInputBox composer paste 1","out":false}
+{"name":"underInputBox composer paste 2","out":true}
+{"name":"inputBoxBelow composer paste -1","out":true}
+{"name":"inputBoxBelow composer paste 0","out":false}
+{"name":"inputBoxBelow composer paste 1","out":false}
+{"name":"blankHcNotes composer pasted text","out":["──────────","❯ [Pasted text #2 +40 lines]","──────────",""]}
+{"name":"underInputBox composer pasted text 0","out":false}
+{"name":"underInputBox composer pasted text 1","out":false}
+{"name":"underInputBox composer pasted text 2","out":true}
+{"name":"underInputBox composer pasted text 3","out":true}
+{"name":"inputBoxBelow composer pasted text -1","out":true}
+{"name":"inputBoxBelow composer pasted text 0","out":false}
+{"name":"inputBoxBelow composer pasted text 2","out":false}
+{"name":"blankHcNotes composer none","out":["no rules here","❯ x"]}
+{"name":"underInputBox composer none 0","out":false}
+{"name":"underInputBox composer none 1","out":false}
+{"name":"inputBoxBelow composer none -1","out":false}
+{"name":"inputBoxBelow composer none 0","out":false}
+{"name":"inputBoxBelow composer none 1","out":false}
+{"name":"blankHcNotes composer earlier box","out":["──────","❯ draft","──────","notes","──────"]}
+{"name":"underInputBox composer earlier box 0","out":false}
+{"name":"underInputBox composer earlier box 1","out":false}
+{"name":"underInputBox composer earlier box 2","out":true}
+{"name":"underInputBox composer earlier box 3","out":true}
+{"name":"underInputBox composer earlier box 4","out":false}
+{"name":"inputBoxBelow composer earlier box -1","out":true}
+{"name":"inputBoxBelow composer earlier box 0","out":false}
+{"name":"inputBoxBelow composer earlier box 2","out":false}
+{"name":"blankHcNotes composer one rule","out":["text","──────","❯ hi"]}
+{"name":"underInputBox composer one rule 0","out":false}
+{"name":"underInputBox composer one rule 1","out":false}
+{"name":"underInputBox composer one rule 2","out":false}
+{"name":"inputBoxBelow composer one rule -1","out":false}
+{"name":"inputBoxBelow composer one rule 0","out":false}
+{"name":"inputBoxBelow composer one rule 1","out":false}
+{"name":"blankHcNotes composer no space","out":["──────","❯abc","──────"]}
+{"name":"underInputBox composer no space 0","out":false}
+{"name":"underInputBox composer no space 1","out":false}
+{"name":"underInputBox composer no space 2","out":true}
+{"name":"inputBoxBelow composer no space -1","out":false}
+{"name":"inputBoxBelow composer no space 0","out":false}
+{"name":"inputBoxBelow composer no space 1","out":false}

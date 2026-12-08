@@ -22443,3 +22443,16 @@ electron/herdr/coreproc.golden.test.ts writes testdata/coreproc-golden.jsonl
 from the TypeScript code; TestCoreProcGolden compares Go's to it byte for
 byte. CoreSnapshot also follows origin/main's newest rule: a workspace all
 on one other machine says which (`machine`).
+
+## G55: herdr-core's turn and screen status rules in Go
+
+`internal/herdr/coreturn.go` holds core-status.ts's readers: the last turn
+of a Claude Code, Codex, pi or agy transcript (ClaudeTurn, CodexTurn,
+PiTurn, AgyTurn, AgyAsks, PiTurnRuns, TranscriptBusy) read from its tail
+(TailLines), and what an agent's screen shows: a picker open, a question
+waiting on the person (WaitsOnPerson, ShowsChoice), Claude Code's composer
+and a paste held in it (ClaudeComposer, ComposerHoldsPaste).
+`screenbox.go` adds prompt.ts' blankHcNotes and exports B88's input-box
+checks. electron/herdr/coreturn.golden.test.ts writes
+testdata/coreturn-golden.jsonl (592 cases) from the TypeScript code;
+TestCoreTurnGolden compares Go's to it byte for byte.

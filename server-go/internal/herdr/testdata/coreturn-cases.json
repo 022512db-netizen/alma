@@ -1,0 +1,5436 @@
+[
+ {
+  "name": "claude empty",
+  "op": "claudeTurn",
+  "lines": []
+ },
+ {
+  "name": "claude garbage",
+  "op": "claudeTurn",
+  "lines": [
+   "not json",
+   "[1,2]",
+   "null",
+   "42"
+  ]
+ },
+ {
+  "name": "claude turn_duration",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": \"hi\"}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}",
+   "{\"type\": \"system\", \"subtype\": \"turn_duration\", \"timestamp\": \"2026-12-09T10:00:05Z\"}"
+  ]
+ },
+ {
+  "name": "claude stop_hook",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"system\", \"subtype\": \"stop_hook_summary\"}"
+  ]
+ },
+ {
+  "name": "claude compact no local",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": \"go\"}}",
+   "{\"type\": \"system\", \"subtype\": \"compact_boundary\"}"
+  ]
+ },
+ {
+  "name": "claude compact after local",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": \"<command-name>/compact</command-name>\"}}",
+   "{\"type\": \"system\", \"subtype\": \"compact_boundary\"}",
+   "{\"type\": \"user\", \"message\": {\"content\": \"<local-command-stdout>done</local-command-stdout>\"}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+  ]
+ },
+ {
+  "name": "claude prompt",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": [{\"type\": \"text\", \"text\": \"  fix it \"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+  ]
+ },
+ {
+  "name": "claude interrupted",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": [{\"type\": \"text\", \"text\": \"[Request interrupted by user for tool use]\"}]}, \"timestamp\": \"bad\"}"
+  ]
+ },
+ {
+  "name": "claude meta skipped",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"assistant\", \"message\": {\"stop_reason\": \"end_turn\", \"content\": [{\"type\": \"text\", \"text\": \"ok\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}",
+   "{\"type\": \"user\", \"isMeta\": true, \"message\": {\"content\": \"caveat\"}}"
+  ]
+ },
+ {
+  "name": "claude compact summary skipped",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": \"x\"}}",
+   "{\"type\": \"user\", \"isCompactSummary\": true, \"message\": {\"content\": \"summary\"}}"
+  ]
+ },
+ {
+  "name": "claude local cmd then turn",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"assistant\", \"message\": {\"stop_reason\": \"end_turn\", \"content\": [{\"type\": \"thinking\"}, {\"type\": \"text\", \"text\": \"done\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}",
+   "{\"type\": \"user\", \"message\": {\"content\": \"<command-name>/model</command-name>\"}}",
+   "{\"type\": \"user\", \"message\": {\"content\": \"<local-command-stdout>Set model</local-command-stdout>\"}}"
+  ]
+ },
+ {
+  "name": "claude bash local",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": \"go\"}}",
+   "{\"type\": \"user\", \"message\": {\"content\": \"<bash-input>ls</bash-input>\"}}",
+   "{\"type\": \"user\", \"message\": {\"content\": \"<bash-stdout>a</bash-stdout>\"}}"
+  ]
+ },
+ {
+  "name": "claude tool use",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"text\", \"text\": \"let me\"}, {\"type\": \"tool_use\", \"name\": \"Bash\"}]}, \"timestamp\": \"2026-12-09T10:00:00+08:00\"}"
+  ]
+ },
+ {
+  "name": "claude ask user",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"name\": \"AskUserQuestion\"}]}, \"timestamp\": \"2026-12-09T10:00:00.123Z\"}"
+  ]
+ },
+ {
+  "name": "claude thinking only",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"assistant\", \"message\": {\"stop_reason\": \"end_turn\", \"content\": [{\"type\": \"thinking\"}]}}"
+  ]
+ },
+ {
+  "name": "claude sidechain skipped",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"assistant\", \"message\": {\"stop_reason\": \"end_turn\", \"content\": [{\"type\": \"text\", \"text\": \"x\"}]}}",
+   "{\"type\": \"user\", \"isSidechain\": true, \"message\": {\"content\": \"sub\"}}"
+  ]
+ },
+ {
+  "name": "claude text non-string",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": [{\"type\": \"text\", \"text\": 5}, {\"text\": null}, {\"type\": \"image\"}]}}"
+  ]
+ },
+ {
+  "name": "claude message string",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": \"oops\"}"
+  ]
+ },
+ {
+  "name": "claude timestamp number",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": \"x\"}, \"timestamp\": 5}"
+  ]
+ },
+ {
+  "name": "claude timestamp date-time no ms",
+  "op": "claudeTurn",
+  "lines": [
+   "{\"type\": \"user\", \"message\": {\"content\": \"x\"}, \"timestamp\": \"2026-01-02T03:04:05Z\"}"
+  ]
+ },
+ {
+  "name": "codex empty",
+  "op": "codexTurn",
+  "lines": []
+ },
+ {
+  "name": "codex complete",
+  "op": "codexTurn",
+  "lines": [
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"task_started\"}}",
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"task_complete\"}}"
+  ]
+ },
+ {
+  "name": "codex aborted",
+  "op": "codexTurn",
+  "lines": [
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"turn_aborted\"}}"
+  ]
+ },
+ {
+  "name": "codex started tool",
+  "op": "codexTurn",
+  "lines": [
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"task_started\"}}",
+   "{\"type\": \"response_item\", \"payload\": {\"type\": \"message\"}}",
+   "{\"type\": \"response_item\", \"payload\": {\"type\": \"function_call\"}}"
+  ]
+ },
+ {
+  "name": "codex started output",
+  "op": "codexTurn",
+  "lines": [
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"task_started\"}}",
+   "{\"type\": \"response_item\", \"payload\": {\"type\": \"function_call\"}}",
+   "{\"type\": \"response_item\", \"payload\": {\"type\": \"function_call_output\"}}",
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"token_count\"}}"
+  ]
+ },
+ {
+  "name": "codex custom call",
+  "op": "codexTurn",
+  "lines": [
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"task_started\"}}",
+   "{\"type\": \"response_item\", \"payload\": {\"type\": \"custom_tool_call\"}}"
+  ]
+ },
+ {
+  "name": "codex no payload",
+  "op": "codexTurn",
+  "lines": [
+   "{\"type\": \"event_msg\", \"payload\": {\"type\": \"task_started\"}}",
+   "{\"type\": \"response_item\"}",
+   "{\"type\": \"response_item\", \"payload\": {\"type\": \"x_call\"}}"
+  ]
+ },
+ {
+  "name": "codex none",
+  "op": "codexTurn",
+  "lines": [
+   "{\"type\": \"response_item\", \"payload\": {\"type\": \"message\"}}"
+  ]
+ },
+ {
+  "name": "pi tool",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"toolUse\"}}"
+  ]
+ },
+ {
+  "name": "pi stop",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"stop\"}}"
+  ]
+ },
+ {
+  "name": "pi aborted",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"aborted\"}}"
+  ]
+ },
+ {
+  "name": "pi length",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"length\"}}"
+  ]
+ },
+ {
+  "name": "pi streaming",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"assistant\"}}"
+  ]
+ },
+ {
+  "name": "pi user",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"user\"}}",
+   "{\"type\": \"session\"}"
+  ]
+ },
+ {
+  "name": "pi toolResult",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"toolResult\"}}"
+  ]
+ },
+ {
+  "name": "pi other role",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"message\", \"message\": {\"role\": \"assistant\", \"stopReason\": \"stop\"}}",
+   "{\"type\": \"message\", \"message\": {\"role\": \"custom\"}}"
+  ]
+ },
+ {
+  "name": "pi empty",
+  "op": "piTurn",
+  "lines": [
+   "{\"type\": \"model_change\"}"
+  ]
+ },
+ {
+  "name": "piTurnRuns [null, 0, 0]",
+  "op": "piTurnRuns",
+  "turn": null,
+  "writtenAt": 0,
+  "now": 0
+ },
+ {
+  "name": "transcriptBusy [null, 0, 0]",
+  "op": "transcriptBusy",
+  "turn": null,
+  "writtenAt": 0,
+  "now": 0
+ },
+ {
+  "name": "piTurnRuns [{\"state\": \"working\", \"toolPending\": false}, 0, 179999]",
+  "op": "piTurnRuns",
+  "turn": {
+   "state": "working",
+   "toolPending": false
+  },
+  "writtenAt": 0,
+  "now": 179999
+ },
+ {
+  "name": "transcriptBusy [{\"state\": \"working\", \"toolPending\": false}, 0, 179999]",
+  "op": "transcriptBusy",
+  "turn": {
+   "state": "working",
+   "toolPending": false
+  },
+  "writtenAt": 0,
+  "now": 179999
+ },
+ {
+  "name": "piTurnRuns [{\"state\": \"working\", \"toolPending\": false}, 0, 180000]",
+  "op": "piTurnRuns",
+  "turn": {
+   "state": "working",
+   "toolPending": false
+  },
+  "writtenAt": 0,
+  "now": 180000
+ },
+ {
+  "name": "transcriptBusy [{\"state\": \"working\", \"toolPending\": false}, 0, 180000]",
+  "op": "transcriptBusy",
+  "turn": {
+   "state": "working",
+   "toolPending": false
+  },
+  "writtenAt": 0,
+  "now": 180000
+ },
+ {
+  "name": "piTurnRuns [{\"state\": \"working\", \"toolPending\": true}, 0, 1799999]",
+  "op": "piTurnRuns",
+  "turn": {
+   "state": "working",
+   "toolPending": true
+  },
+  "writtenAt": 0,
+  "now": 1799999
+ },
+ {
+  "name": "transcriptBusy [{\"state\": \"working\", \"toolPending\": true}, 0, 1799999]",
+  "op": "transcriptBusy",
+  "turn": {
+   "state": "working",
+   "toolPending": true
+  },
+  "writtenAt": 0,
+  "now": 1799999
+ },
+ {
+  "name": "piTurnRuns [{\"state\": \"working\", \"toolPending\": true}, 0, 1800000]",
+  "op": "piTurnRuns",
+  "turn": {
+   "state": "working",
+   "toolPending": true
+  },
+  "writtenAt": 0,
+  "now": 1800000
+ },
+ {
+  "name": "transcriptBusy [{\"state\": \"working\", \"toolPending\": true}, 0, 1800000]",
+  "op": "transcriptBusy",
+  "turn": {
+   "state": "working",
+   "toolPending": true
+  },
+  "writtenAt": 0,
+  "now": 1800000
+ },
+ {
+  "name": "piTurnRuns [{\"state\": \"done\", \"toolPending\": false}, 0, 1]",
+  "op": "piTurnRuns",
+  "turn": {
+   "state": "done",
+   "toolPending": false
+  },
+  "writtenAt": 0,
+  "now": 1
+ },
+ {
+  "name": "transcriptBusy [{\"state\": \"done\", \"toolPending\": false}, 0, 1]",
+  "op": "transcriptBusy",
+  "turn": {
+   "state": "done",
+   "toolPending": false
+  },
+  "writtenAt": 0,
+  "now": 1
+ },
+ {
+  "name": "transcriptBusy 10min",
+  "op": "transcriptBusy",
+  "turn": {
+   "state": "working",
+   "toolPending": false
+  },
+  "writtenAt": 0,
+  "now": 600000
+ },
+ {
+  "name": "transcriptBusy under 10min",
+  "op": "transcriptBusy",
+  "turn": {
+   "state": "working",
+   "toolPending": false
+  },
+  "writtenAt": 1,
+  "now": 600000
+ },
+ {
+  "name": "agy empty",
+  "op": "agyTurn",
+  "lines": []
+ },
+ {
+  "name": "agyAsks empty",
+  "op": "agyAsks",
+  "lines": []
+ },
+ {
+  "name": "agy user input",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}"
+  ]
+ },
+ {
+  "name": "agyAsks user input",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}"
+  ]
+ },
+ {
+  "name": "agy no calls",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": []}"
+  ]
+ },
+ {
+  "name": "agyAsks no calls",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": []}"
+  ]
+ },
+ {
+  "name": "agy call waits",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"run_command\"}]}"
+  ]
+ },
+ {
+  "name": "agyAsks call waits",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"run_command\"}]}"
+  ]
+ },
+ {
+  "name": "agy call answered",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"run_command\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "agyAsks call answered",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"run_command\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "agy ask waits",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "agyAsks ask waits",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"view\"}, {\"name\": \"ask_question\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "agy ask answered",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}, {\"name\": \"view\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "agyAsks ask answered",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}, {\"name\": \"view\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "agy error",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 3, \"type\": \"ERROR_MESSAGE\"}"
+  ]
+ },
+ {
+  "name": "agyAsks error",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 3, \"type\": \"ERROR_MESSAGE\"}"
+  ]
+ },
+ {
+  "name": "agy checkpoint",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 3, \"type\": \"CHECKPOINT\"}"
+  ]
+ },
+ {
+  "name": "agyAsks checkpoint",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 3, \"type\": \"CHECKPOINT\"}"
+  ]
+ },
+ {
+  "name": "agy rewind",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}",
+   "{\"step_index\": 3, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": []}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}]}"
+  ]
+ },
+ {
+  "name": "agyAsks rewind",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 0, \"type\": \"USER_INPUT\"}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}]}",
+   "{\"step_index\": 2, \"type\": \"GENERIC\"}",
+   "{\"step_index\": 3, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": []}",
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}]}"
+  ]
+ },
+ {
+  "name": "agy no step",
+  "op": "agyTurn",
+  "lines": [
+   "{\"type\": \"USER_INPUT\"}",
+   "{\"step_index\": \"1\", \"type\": \"ERROR_MESSAGE\"}",
+   "{\"step_index\": -1, \"type\": \"ERROR_MESSAGE\"}"
+  ]
+ },
+ {
+  "name": "agyAsks no step",
+  "op": "agyAsks",
+  "lines": [
+   "{\"type\": \"USER_INPUT\"}",
+   "{\"step_index\": \"1\", \"type\": \"ERROR_MESSAGE\"}",
+   "{\"step_index\": -1, \"type\": \"ERROR_MESSAGE\"}"
+  ]
+ },
+ {
+  "name": "agy calls not list",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": {\"name\": \"x\"}}"
+  ]
+ },
+ {
+  "name": "agyAsks calls not list",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": {\"name\": \"x\"}}"
+  ]
+ },
+ {
+  "name": "agy null call",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [null, {\"name\": \"ask_question\"}]}"
+  ]
+ },
+ {
+  "name": "agyAsks null call",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 1, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [null, {\"name\": \"ask_question\"}]}"
+  ]
+ },
+ {
+  "name": "agy float step",
+  "op": "agyTurn",
+  "lines": [
+   "{\"step_index\": 1.5, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}]}",
+   "{\"step_index\": 1.5, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "agyAsks float step",
+  "op": "agyAsks",
+  "lines": [
+   "{\"step_index\": 1.5, \"type\": \"PLANNER_RESPONSE\", \"tool_calls\": [{\"name\": \"ask_question\"}]}",
+   "{\"step_index\": 1.5, \"type\": \"GENERIC\"}"
+  ]
+ },
+ {
+  "name": "tail small",
+  "op": "tailLines",
+  "content": "a\n\n  \nb\nc\n",
+  "bytes": 1024
+ },
+ {
+  "name": "tail cut",
+  "op": "tailLines",
+  "content": "first line\nsecond\nthird\n",
+  "bytes": 12
+ },
+ {
+  "name": "tail exact",
+  "op": "tailLines",
+  "content": "abc\ndef",
+  "bytes": 7
+ },
+ {
+  "name": "tail unicode",
+  "op": "tailLines",
+  "content": "一二三\n四五六\n七八九\n",
+  "bytes": 11
+ },
+ {
+  "name": "tail missing",
+  "op": "tailLines",
+  "content": null,
+  "bytes": 10
+ },
+ {
+  "name": "tail crlf",
+  "op": "tailLines",
+  "content": "x\r\ny\r\n",
+  "bytes": 100
+ },
+ {
+  "name": "pickerOpen picker",
+  "op": "pickerOpen",
+  "screen": "\n  model list\n  > gpt\n\n  ↑↓ navigate  ⎋ close\n"
+ },
+ {
+  "name": "waitsOnPerson picker",
+  "op": "waitsOnPerson",
+  "screen": "\n  model list\n  > gpt\n\n  ↑↓ navigate  ⎋ close\n"
+ },
+ {
+  "name": "showsChoice picker",
+  "op": "showsChoice",
+  "screen": "\n  model list\n  > gpt\n\n  ↑↓ navigate  ⎋ close\n"
+ },
+ {
+  "name": "claudeComposer picker",
+  "op": "claudeComposer",
+  "screen": "\n  model list\n  > gpt\n\n  ↑↓ navigate  ⎋ close\n"
+ },
+ {
+  "name": "composerHoldsPaste picker",
+  "op": "composerHoldsPaste",
+  "screen": "\n  model list\n  > gpt\n\n  ↑↓ navigate  ⎋ close\n"
+ },
+ {
+  "name": "pickerOpen picker esc",
+  "op": "pickerOpen",
+  "screen": "foo\nEsc close\nbar\nbaz\nqux"
+ },
+ {
+  "name": "waitsOnPerson picker esc",
+  "op": "waitsOnPerson",
+  "screen": "foo\nEsc close\nbar\nbaz\nqux"
+ },
+ {
+  "name": "showsChoice picker esc",
+  "op": "showsChoice",
+  "screen": "foo\nEsc close\nbar\nbaz\nqux"
+ },
+ {
+  "name": "claudeComposer picker esc",
+  "op": "claudeComposer",
+  "screen": "foo\nEsc close\nbar\nbaz\nqux"
+ },
+ {
+  "name": "composerHoldsPaste picker esc",
+  "op": "composerHoldsPaste",
+  "screen": "foo\nEsc close\nbar\nbaz\nqux"
+ },
+ {
+  "name": "pickerOpen picker cancel",
+  "op": "pickerOpen",
+  "screen": "x\n⎋ cancel\n"
+ },
+ {
+  "name": "waitsOnPerson picker cancel",
+  "op": "waitsOnPerson",
+  "screen": "x\n⎋ cancel\n"
+ },
+ {
+  "name": "showsChoice picker cancel",
+  "op": "showsChoice",
+  "screen": "x\n⎋ cancel\n"
+ },
+ {
+  "name": "claudeComposer picker cancel",
+  "op": "claudeComposer",
+  "screen": "x\n⎋ cancel\n"
+ },
+ {
+  "name": "composerHoldsPaste picker cancel",
+  "op": "composerHoldsPaste",
+  "screen": "x\n⎋ cancel\n"
+ },
+ {
+  "name": "pickerOpen picker old",
+  "op": "pickerOpen",
+  "screen": "⎋ close\na\nb\nc\n"
+ },
+ {
+  "name": "waitsOnPerson picker old",
+  "op": "waitsOnPerson",
+  "screen": "⎋ close\na\nb\nc\n"
+ },
+ {
+  "name": "showsChoice picker old",
+  "op": "showsChoice",
+  "screen": "⎋ close\na\nb\nc\n"
+ },
+ {
+  "name": "claudeComposer picker old",
+  "op": "claudeComposer",
+  "screen": "⎋ close\na\nb\nc\n"
+ },
+ {
+  "name": "composerHoldsPaste picker old",
+  "op": "composerHoldsPaste",
+  "screen": "⎋ close\na\nb\nc\n"
+ },
+ {
+  "name": "pickerOpen claude approve",
+  "op": "pickerOpen",
+  "screen": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+ },
+ {
+  "name": "waitsOnPerson claude approve",
+  "op": "waitsOnPerson",
+  "screen": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+ },
+ {
+  "name": "showsChoice claude approve",
+  "op": "showsChoice",
+  "screen": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+ },
+ {
+  "name": "claudeComposer claude approve",
+  "op": "claudeComposer",
+  "screen": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+ },
+ {
+  "name": "composerHoldsPaste claude approve",
+  "op": "composerHoldsPaste",
+  "screen": "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n"
+ },
+ {
+  "name": "pickerOpen codex approve",
+  "op": "pickerOpen",
+  "screen": "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No, and tell Codex what to do differently\n\n  Press enter to confirm or esc to cancel"
+ },
+ {
+  "name": "waitsOnPerson codex approve",
+  "op": "waitsOnPerson",
+  "screen": "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No, and tell Codex what to do differently\n\n  Press enter to confirm or esc to cancel"
+ },
+ {
+  "name": "showsChoice codex approve",
+  "op": "showsChoice",
+  "screen": "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No, and tell Codex what to do differently\n\n  Press enter to confirm or esc to cancel"
+ },
+ {
+  "name": "claudeComposer codex approve",
+  "op": "claudeComposer",
+  "screen": "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No, and tell Codex what to do differently\n\n  Press enter to confirm or esc to cancel"
+ },
+ {
+  "name": "composerHoldsPaste codex approve",
+  "op": "composerHoldsPaste",
+  "screen": "Would you like to run the following command?\n› 1. Yes, proceed\n  2. No, and tell Codex what to do differently\n\n  Press enter to confirm or esc to cancel"
+ },
+ {
+  "name": "pickerOpen boxed approve",
+  "op": "pickerOpen",
+  "screen": "╭────────────╮\n│ Allow edit? │\n│ ❯ 1. Allow  │\n│   2. Deny   │\n╰────────────╯\n"
+ },
+ {
+  "name": "waitsOnPerson boxed approve",
+  "op": "waitsOnPerson",
+  "screen": "╭────────────╮\n│ Allow edit? │\n│ ❯ 1. Allow  │\n│   2. Deny   │\n╰────────────╯\n"
+ },
+ {
+  "name": "showsChoice boxed approve",
+  "op": "showsChoice",
+  "screen": "╭────────────╮\n│ Allow edit? │\n│ ❯ 1. Allow  │\n│   2. Deny   │\n╰────────────╯\n"
+ },
+ {
+  "name": "claudeComposer boxed approve",
+  "op": "claudeComposer",
+  "screen": "╭────────────╮\n│ Allow edit? │\n│ ❯ 1. Allow  │\n│   2. Deny   │\n╰────────────╯\n"
+ },
+ {
+  "name": "composerHoldsPaste boxed approve",
+  "op": "composerHoldsPaste",
+  "screen": "╭────────────╮\n│ Allow edit? │\n│ ❯ 1. Allow  │\n│   2. Deny   │\n╰────────────╯\n"
+ },
+ {
+  "name": "pickerOpen approve above input",
+  "op": "pickerOpen",
+  "screen": "  1. Yes, do it\n  2. No thanks\n\n────────────────\n> \n────────────────\n  ? for shortcuts"
+ },
+ {
+  "name": "waitsOnPerson approve above input",
+  "op": "waitsOnPerson",
+  "screen": "  1. Yes, do it\n  2. No thanks\n\n────────────────\n> \n────────────────\n  ? for shortcuts"
+ },
+ {
+  "name": "showsChoice approve above input",
+  "op": "showsChoice",
+  "screen": "  1. Yes, do it\n  2. No thanks\n\n────────────────\n> \n────────────────\n  ? for shortcuts"
+ },
+ {
+  "name": "claudeComposer approve above input",
+  "op": "claudeComposer",
+  "screen": "  1. Yes, do it\n  2. No thanks\n\n────────────────\n> \n────────────────\n  ? for shortcuts"
+ },
+ {
+  "name": "composerHoldsPaste approve above input",
+  "op": "composerHoldsPaste",
+  "screen": "  1. Yes, do it\n  2. No thanks\n\n────────────────\n> \n────────────────\n  ? for shortcuts"
+ },
+ {
+  "name": "pickerOpen only yes",
+  "op": "pickerOpen",
+  "screen": "❯ 1. Yes\n  2. Maybe\n"
+ },
+ {
+  "name": "waitsOnPerson only yes",
+  "op": "waitsOnPerson",
+  "screen": "❯ 1. Yes\n  2. Maybe\n"
+ },
+ {
+  "name": "showsChoice only yes",
+  "op": "showsChoice",
+  "screen": "❯ 1. Yes\n  2. Maybe\n"
+ },
+ {
+  "name": "claudeComposer only yes",
+  "op": "claudeComposer",
+  "screen": "❯ 1. Yes\n  2. Maybe\n"
+ },
+ {
+  "name": "composerHoldsPaste only yes",
+  "op": "composerHoldsPaste",
+  "screen": "❯ 1. Yes\n  2. Maybe\n"
+ },
+ {
+  "name": "pickerOpen no before yes",
+  "op": "pickerOpen",
+  "screen": "  2. No\n❯ 1. Yes\n"
+ },
+ {
+  "name": "waitsOnPerson no before yes",
+  "op": "waitsOnPerson",
+  "screen": "  2. No\n❯ 1. Yes\n"
+ },
+ {
+  "name": "showsChoice no before yes",
+  "op": "showsChoice",
+  "screen": "  2. No\n❯ 1. Yes\n"
+ },
+ {
+  "name": "claudeComposer no before yes",
+  "op": "claudeComposer",
+  "screen": "  2. No\n❯ 1. Yes\n"
+ },
+ {
+  "name": "composerHoldsPaste no before yes",
+  "op": "composerHoldsPaste",
+  "screen": "  2. No\n❯ 1. Yes\n"
+ },
+ {
+  "name": "pickerOpen hc note",
+  "op": "pickerOpen",
+  "screen": "<hc from=\"t6\">t7 says:\n❯ 1. Yes\n  2. No\n</hc>\n────\n> \n────"
+ },
+ {
+  "name": "waitsOnPerson hc note",
+  "op": "waitsOnPerson",
+  "screen": "<hc from=\"t6\">t7 says:\n❯ 1. Yes\n  2. No\n</hc>\n────\n> \n────"
+ },
+ {
+  "name": "showsChoice hc note",
+  "op": "showsChoice",
+  "screen": "<hc from=\"t6\">t7 says:\n❯ 1. Yes\n  2. No\n</hc>\n────\n> \n────"
+ },
+ {
+  "name": "claudeComposer hc note",
+  "op": "claudeComposer",
+  "screen": "<hc from=\"t6\">t7 says:\n❯ 1. Yes\n  2. No\n</hc>\n────\n> \n────"
+ },
+ {
+  "name": "composerHoldsPaste hc note",
+  "op": "composerHoldsPaste",
+  "screen": "<hc from=\"t6\">t7 says:\n❯ 1. Yes\n  2. No\n</hc>\n────\n> \n────"
+ },
+ {
+  "name": "pickerOpen hc note one line",
+  "op": "pickerOpen",
+  "screen": "<hc>❯ 1. Yes 2. No</hc>\n❯ 1. Yes\n  2. No\n"
+ },
+ {
+  "name": "waitsOnPerson hc note one line",
+  "op": "waitsOnPerson",
+  "screen": "<hc>❯ 1. Yes 2. No</hc>\n❯ 1. Yes\n  2. No\n"
+ },
+ {
+  "name": "showsChoice hc note one line",
+  "op": "showsChoice",
+  "screen": "<hc>❯ 1. Yes 2. No</hc>\n❯ 1. Yes\n  2. No\n"
+ },
+ {
+  "name": "claudeComposer hc note one line",
+  "op": "claudeComposer",
+  "screen": "<hc>❯ 1. Yes 2. No</hc>\n❯ 1. Yes\n  2. No\n"
+ },
+ {
+  "name": "composerHoldsPaste hc note one line",
+  "op": "composerHoldsPaste",
+  "screen": "<hc>❯ 1. Yes 2. No</hc>\n❯ 1. Yes\n  2. No\n"
+ },
+ {
+  "name": "pickerOpen hc note cut by rule",
+  "op": "pickerOpen",
+  "screen": "<hc>quote\n❯ 1. Yes\n  2. No\n─────\n> typing\n─────"
+ },
+ {
+  "name": "waitsOnPerson hc note cut by rule",
+  "op": "waitsOnPerson",
+  "screen": "<hc>quote\n❯ 1. Yes\n  2. No\n─────\n> typing\n─────"
+ },
+ {
+  "name": "showsChoice hc note cut by rule",
+  "op": "showsChoice",
+  "screen": "<hc>quote\n❯ 1. Yes\n  2. No\n─────\n> typing\n─────"
+ },
+ {
+  "name": "claudeComposer hc note cut by rule",
+  "op": "claudeComposer",
+  "screen": "<hc>quote\n❯ 1. Yes\n  2. No\n─────\n> typing\n─────"
+ },
+ {
+  "name": "composerHoldsPaste hc note cut by rule",
+  "op": "composerHoldsPaste",
+  "screen": "<hc>quote\n❯ 1. Yes\n  2. No\n─────\n> typing\n─────"
+ },
+ {
+  "name": "pickerOpen pi select",
+  "op": "pickerOpen",
+  "screen": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel"
+ },
+ {
+  "name": "waitsOnPerson pi select",
+  "op": "waitsOnPerson",
+  "screen": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel"
+ },
+ {
+  "name": "showsChoice pi select",
+  "op": "showsChoice",
+  "screen": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel"
+ },
+ {
+  "name": "claudeComposer pi select",
+  "op": "claudeComposer",
+  "screen": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel"
+ },
+ {
+  "name": "composerHoldsPaste pi select",
+  "op": "composerHoldsPaste",
+  "screen": "  Allow write to /tmp/x?\n  → Yes\n    No\n\n  ↑↓ navigate  enter select  escape cancel"
+ },
+ {
+  "name": "pickerOpen pi model mark",
+  "op": "pickerOpen",
+  "screen": "  Select model\n  → ✓ claude-opus\n      gpt-5\n      gemini\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "waitsOnPerson pi model mark",
+  "op": "waitsOnPerson",
+  "screen": "  Select model\n  → ✓ claude-opus\n      gpt-5\n      gemini\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "showsChoice pi model mark",
+  "op": "showsChoice",
+  "screen": "  Select model\n  → ✓ claude-opus\n      gpt-5\n      gemini\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "claudeComposer pi model mark",
+  "op": "claudeComposer",
+  "screen": "  Select model\n  → ✓ claude-opus\n      gpt-5\n      gemini\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "composerHoldsPaste pi model mark",
+  "op": "composerHoldsPaste",
+  "screen": "  Select model\n  → ✓ claude-opus\n      gpt-5\n      gemini\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "pickerOpen pi model mark other",
+  "op": "pickerOpen",
+  "screen": "  Select model\n  → gpt-5\n    ✓ claude-opus\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "waitsOnPerson pi model mark other",
+  "op": "waitsOnPerson",
+  "screen": "  Select model\n  → gpt-5\n    ✓ claude-opus\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "showsChoice pi model mark other",
+  "op": "showsChoice",
+  "screen": "  Select model\n  → gpt-5\n    ✓ claude-opus\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "claudeComposer pi model mark other",
+  "op": "claudeComposer",
+  "screen": "  Select model\n  → gpt-5\n    ✓ claude-opus\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "composerHoldsPaste pi model mark other",
+  "op": "composerHoldsPaste",
+  "screen": "  Select model\n  → gpt-5\n    ✓ claude-opus\n\n  enter to select · esc to cancel"
+ },
+ {
+  "name": "pickerOpen claude dialog",
+  "op": "pickerOpen",
+  "screen": "╭──────────────────╮\n│ Select theme     │\n│ ❯ Dark           │\n│   Light          │\n╰──────────────────╯\n  Enter to continue · Esc to cancel"
+ },
+ {
+  "name": "waitsOnPerson claude dialog",
+  "op": "waitsOnPerson",
+  "screen": "╭──────────────────╮\n│ Select theme     │\n│ ❯ Dark           │\n│   Light          │\n╰──────────────────╯\n  Enter to continue · Esc to cancel"
+ },
+ {
+  "name": "showsChoice claude dialog",
+  "op": "showsChoice",
+  "screen": "╭──────────────────╮\n│ Select theme     │\n│ ❯ Dark           │\n│   Light          │\n╰──────────────────╯\n  Enter to continue · Esc to cancel"
+ },
+ {
+  "name": "claudeComposer claude dialog",
+  "op": "claudeComposer",
+  "screen": "╭──────────────────╮\n│ Select theme     │\n│ ❯ Dark           │\n│   Light          │\n╰──────────────────╯\n  Enter to continue · Esc to cancel"
+ },
+ {
+  "name": "composerHoldsPaste claude dialog",
+  "op": "composerHoldsPaste",
+  "screen": "╭──────────────────╮\n│ Select theme     │\n│ ❯ Dark           │\n│   Light          │\n╰──────────────────╯\n  Enter to continue · Esc to cancel"
+ },
+ {
+  "name": "pickerOpen idle composer",
+  "op": "pickerOpen",
+  "screen": "────────────────\n❯ \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "waitsOnPerson idle composer",
+  "op": "waitsOnPerson",
+  "screen": "────────────────\n❯ \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "showsChoice idle composer",
+  "op": "showsChoice",
+  "screen": "────────────────\n❯ \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "claudeComposer idle composer",
+  "op": "claudeComposer",
+  "screen": "────────────────\n❯ \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "composerHoldsPaste idle composer",
+  "op": "composerHoldsPaste",
+  "screen": "────────────────\n❯ \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "pickerOpen agy working",
+  "op": "pickerOpen",
+  "screen": "> 测试一下\n────────────────\n> \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "waitsOnPerson agy working",
+  "op": "waitsOnPerson",
+  "screen": "> 测试一下\n────────────────\n> \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "showsChoice agy working",
+  "op": "showsChoice",
+  "screen": "> 测试一下\n────────────────\n> \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "claudeComposer agy working",
+  "op": "claudeComposer",
+  "screen": "> 测试一下\n────────────────\n> \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "composerHoldsPaste agy working",
+  "op": "composerHoldsPaste",
+  "screen": "> 测试一下\n────────────────\n> \n────────────────\n  esc to cancel"
+ },
+ {
+  "name": "pickerOpen agy tasks",
+  "op": "pickerOpen",
+  "screen": "────────\n> hi\n────────\n● [22:47:17] sleep 40 running\n────────\n  esc to cancel"
+ },
+ {
+  "name": "waitsOnPerson agy tasks",
+  "op": "waitsOnPerson",
+  "screen": "────────\n> hi\n────────\n● [22:47:17] sleep 40 running\n────────\n  esc to cancel"
+ },
+ {
+  "name": "showsChoice agy tasks",
+  "op": "showsChoice",
+  "screen": "────────\n> hi\n────────\n● [22:47:17] sleep 40 running\n────────\n  esc to cancel"
+ },
+ {
+  "name": "claudeComposer agy tasks",
+  "op": "claudeComposer",
+  "screen": "────────\n> hi\n────────\n● [22:47:17] sleep 40 running\n────────\n  esc to cancel"
+ },
+ {
+  "name": "composerHoldsPaste agy tasks",
+  "op": "composerHoldsPaste",
+  "screen": "────────\n> hi\n────────\n● [22:47:17] sleep 40 running\n────────\n  esc to cancel"
+ },
+ {
+  "name": "pickerOpen wrapped row",
+  "op": "pickerOpen",
+  "screen": "  Pick one\n  ❯ a very long option that wraps\nto the next line\n    second\n\n  enter to select"
+ },
+ {
+  "name": "waitsOnPerson wrapped row",
+  "op": "waitsOnPerson",
+  "screen": "  Pick one\n  ❯ a very long option that wraps\nto the next line\n    second\n\n  enter to select"
+ },
+ {
+  "name": "showsChoice wrapped row",
+  "op": "showsChoice",
+  "screen": "  Pick one\n  ❯ a very long option that wraps\nto the next line\n    second\n\n  enter to select"
+ },
+ {
+  "name": "claudeComposer wrapped row",
+  "op": "claudeComposer",
+  "screen": "  Pick one\n  ❯ a very long option that wraps\nto the next line\n    second\n\n  enter to select"
+ },
+ {
+  "name": "composerHoldsPaste wrapped row",
+  "op": "composerHoldsPaste",
+  "screen": "  Pick one\n  ❯ a very long option that wraps\nto the next line\n    second\n\n  enter to select"
+ },
+ {
+  "name": "pickerOpen lone cursor",
+  "op": "pickerOpen",
+  "screen": "  ❯ only\n\n  enter to select"
+ },
+ {
+  "name": "waitsOnPerson lone cursor",
+  "op": "waitsOnPerson",
+  "screen": "  ❯ only\n\n  enter to select"
+ },
+ {
+  "name": "showsChoice lone cursor",
+  "op": "showsChoice",
+  "screen": "  ❯ only\n\n  enter to select"
+ },
+ {
+  "name": "claudeComposer lone cursor",
+  "op": "claudeComposer",
+  "screen": "  ❯ only\n\n  enter to select"
+ },
+ {
+  "name": "composerHoldsPaste lone cursor",
+  "op": "composerHoldsPaste",
+  "screen": "  ❯ only\n\n  enter to select"
+ },
+ {
+  "name": "pickerOpen cursor sibling above",
+  "op": "pickerOpen",
+  "screen": "    first\n  ❯ second\n\n  enter to select"
+ },
+ {
+  "name": "waitsOnPerson cursor sibling above",
+  "op": "waitsOnPerson",
+  "screen": "    first\n  ❯ second\n\n  enter to select"
+ },
+ {
+  "name": "showsChoice cursor sibling above",
+  "op": "showsChoice",
+  "screen": "    first\n  ❯ second\n\n  enter to select"
+ },
+ {
+  "name": "claudeComposer cursor sibling above",
+  "op": "claudeComposer",
+  "screen": "    first\n  ❯ second\n\n  enter to select"
+ },
+ {
+  "name": "composerHoldsPaste cursor sibling above",
+  "op": "composerHoldsPaste",
+  "screen": "    first\n  ❯ second\n\n  enter to select"
+ },
+ {
+  "name": "pickerOpen hint too high",
+  "op": "pickerOpen",
+  "screen": "❯ a\n  b\nenter to select\n1\n2\n3\n4\n5\n6\n7"
+ },
+ {
+  "name": "waitsOnPerson hint too high",
+  "op": "waitsOnPerson",
+  "screen": "❯ a\n  b\nenter to select\n1\n2\n3\n4\n5\n6\n7"
+ },
+ {
+  "name": "showsChoice hint too high",
+  "op": "showsChoice",
+  "screen": "❯ a\n  b\nenter to select\n1\n2\n3\n4\n5\n6\n7"
+ },
+ {
+  "name": "claudeComposer hint too high",
+  "op": "claudeComposer",
+  "screen": "❯ a\n  b\nenter to select\n1\n2\n3\n4\n5\n6\n7"
+ },
+ {
+  "name": "composerHoldsPaste hint too high",
+  "op": "composerHoldsPaste",
+  "screen": "❯ a\n  b\nenter to select\n1\n2\n3\n4\n5\n6\n7"
+ },
+ {
+  "name": "pickerOpen emoji label",
+  "op": "pickerOpen",
+  "screen": "  ❯ 🎉 party\n    🎈 balloon\n\n  enter to select"
+ },
+ {
+  "name": "waitsOnPerson emoji label",
+  "op": "waitsOnPerson",
+  "screen": "  ❯ 🎉 party\n    🎈 balloon\n\n  enter to select"
+ },
+ {
+  "name": "showsChoice emoji label",
+  "op": "showsChoice",
+  "screen": "  ❯ 🎉 party\n    🎈 balloon\n\n  enter to select"
+ },
+ {
+  "name": "claudeComposer emoji label",
+  "op": "claudeComposer",
+  "screen": "  ❯ 🎉 party\n    🎈 balloon\n\n  enter to select"
+ },
+ {
+  "name": "composerHoldsPaste emoji label",
+  "op": "composerHoldsPaste",
+  "screen": "  ❯ 🎉 party\n    🎈 balloon\n\n  enter to select"
+ },
+ {
+  "name": "pickerOpen crlf",
+  "op": "pickerOpen",
+  "screen": "Do it?\r\n❯ 1. Yes\r\n  2. No\r\n"
+ },
+ {
+  "name": "waitsOnPerson crlf",
+  "op": "waitsOnPerson",
+  "screen": "Do it?\r\n❯ 1. Yes\r\n  2. No\r\n"
+ },
+ {
+  "name": "showsChoice crlf",
+  "op": "showsChoice",
+  "screen": "Do it?\r\n❯ 1. Yes\r\n  2. No\r\n"
+ },
+ {
+  "name": "claudeComposer crlf",
+  "op": "claudeComposer",
+  "screen": "Do it?\r\n❯ 1. Yes\r\n  2. No\r\n"
+ },
+ {
+  "name": "composerHoldsPaste crlf",
+  "op": "composerHoldsPaste",
+  "screen": "Do it?\r\n❯ 1. Yes\r\n  2. No\r\n"
+ },
+ {
+  "name": "pickerOpen tab indent",
+  "op": "pickerOpen",
+  "screen": "\t❯ one\n\t  two\n\nenter to select"
+ },
+ {
+  "name": "waitsOnPerson tab indent",
+  "op": "waitsOnPerson",
+  "screen": "\t❯ one\n\t  two\n\nenter to select"
+ },
+ {
+  "name": "showsChoice tab indent",
+  "op": "showsChoice",
+  "screen": "\t❯ one\n\t  two\n\nenter to select"
+ },
+ {
+  "name": "claudeComposer tab indent",
+  "op": "claudeComposer",
+  "screen": "\t❯ one\n\t  two\n\nenter to select"
+ },
+ {
+  "name": "composerHoldsPaste tab indent",
+  "op": "composerHoldsPaste",
+  "screen": "\t❯ one\n\t  two\n\nenter to select"
+ },
+ {
+  "name": "pickerOpen nbsp",
+  "op": "pickerOpen",
+  "screen": " ❯ one\n   two\n\nEnter to confirm"
+ },
+ {
+  "name": "waitsOnPerson nbsp",
+  "op": "waitsOnPerson",
+  "screen": " ❯ one\n   two\n\nEnter to confirm"
+ },
+ {
+  "name": "showsChoice nbsp",
+  "op": "showsChoice",
+  "screen": " ❯ one\n   two\n\nEnter to confirm"
+ },
+ {
+  "name": "claudeComposer nbsp",
+  "op": "claudeComposer",
+  "screen": " ❯ one\n   two\n\nEnter to confirm"
+ },
+ {
+  "name": "composerHoldsPaste nbsp",
+  "op": "composerHoldsPaste",
+  "screen": " ❯ one\n   two\n\nEnter to confirm"
+ },
+ {
+  "name": "pickerOpen empty",
+  "op": "pickerOpen",
+  "screen": ""
+ },
+ {
+  "name": "waitsOnPerson empty",
+  "op": "waitsOnPerson",
+  "screen": ""
+ },
+ {
+  "name": "showsChoice empty",
+  "op": "showsChoice",
+  "screen": ""
+ },
+ {
+  "name": "claudeComposer empty",
+  "op": "claudeComposer",
+  "screen": ""
+ },
+ {
+  "name": "composerHoldsPaste empty",
+  "op": "composerHoldsPaste",
+  "screen": ""
+ },
+ {
+  "name": "pickerOpen composer",
+  "op": "pickerOpen",
+  "screen": "history\n❯ old message\n──────────\n❯ new text here\n  second line   \n──────────\n  ? for shortcuts"
+ },
+ {
+  "name": "waitsOnPerson composer",
+  "op": "waitsOnPerson",
+  "screen": "history\n❯ old message\n──────────\n❯ new text here\n  second line   \n──────────\n  ? for shortcuts"
+ },
+ {
+  "name": "showsChoice composer",
+  "op": "showsChoice",
+  "screen": "history\n❯ old message\n──────────\n❯ new text here\n  second line   \n──────────\n  ? for shortcuts"
+ },
+ {
+  "name": "claudeComposer composer",
+  "op": "claudeComposer",
+  "screen": "history\n❯ old message\n──────────\n❯ new text here\n  second line   \n──────────\n  ? for shortcuts"
+ },
+ {
+  "name": "composerHoldsPaste composer",
+  "op": "composerHoldsPaste",
+  "screen": "history\n❯ old message\n──────────\n❯ new text here\n  second line   \n──────────\n  ? for shortcuts"
+ },
+ {
+  "name": "pickerOpen composer empty",
+  "op": "pickerOpen",
+  "screen": "──────────\n❯\n──────────"
+ },
+ {
+  "name": "waitsOnPerson composer empty",
+  "op": "waitsOnPerson",
+  "screen": "──────────\n❯\n──────────"
+ },
+ {
+  "name": "showsChoice composer empty",
+  "op": "showsChoice",
+  "screen": "──────────\n❯\n──────────"
+ },
+ {
+  "name": "claudeComposer composer empty",
+  "op": "claudeComposer",
+  "screen": "──────────\n❯\n──────────"
+ },
+ {
+  "name": "composerHoldsPaste composer empty",
+  "op": "composerHoldsPaste",
+  "screen": "──────────\n❯\n──────────"
+ },
+ {
+  "name": "pickerOpen composer paste",
+  "op": "pickerOpen",
+  "screen": "──────────\n❯ [Image #1] look\n──────────"
+ },
+ {
+  "name": "waitsOnPerson composer paste",
+  "op": "waitsOnPerson",
+  "screen": "──────────\n❯ [Image #1] look\n──────────"
+ },
+ {
+  "name": "showsChoice composer paste",
+  "op": "showsChoice",
+  "screen": "──────────\n❯ [Image #1] look\n──────────"
+ },
+ {
+  "name": "claudeComposer composer paste",
+  "op": "claudeComposer",
+  "screen": "──────────\n❯ [Image #1] look\n──────────"
+ },
+ {
+  "name": "composerHoldsPaste composer paste",
+  "op": "composerHoldsPaste",
+  "screen": "──────────\n❯ [Image #1] look\n──────────"
+ },
+ {
+  "name": "pickerOpen composer pasted text",
+  "op": "pickerOpen",
+  "screen": "──────────\n❯ [Pasted text #2 +40 lines]\n──────────\n"
+ },
+ {
+  "name": "waitsOnPerson composer pasted text",
+  "op": "waitsOnPerson",
+  "screen": "──────────\n❯ [Pasted text #2 +40 lines]\n──────────\n"
+ },
+ {
+  "name": "showsChoice composer pasted text",
+  "op": "showsChoice",
+  "screen": "──────────\n❯ [Pasted text #2 +40 lines]\n──────────\n"
+ },
+ {
+  "name": "claudeComposer composer pasted text",
+  "op": "claudeComposer",
+  "screen": "──────────\n❯ [Pasted text #2 +40 lines]\n──────────\n"
+ },
+ {
+  "name": "composerHoldsPaste composer pasted text",
+  "op": "composerHoldsPaste",
+  "screen": "──────────\n❯ [Pasted text #2 +40 lines]\n──────────\n"
+ },
+ {
+  "name": "pickerOpen composer none",
+  "op": "pickerOpen",
+  "screen": "no rules here\n❯ x"
+ },
+ {
+  "name": "waitsOnPerson composer none",
+  "op": "waitsOnPerson",
+  "screen": "no rules here\n❯ x"
+ },
+ {
+  "name": "showsChoice composer none",
+  "op": "showsChoice",
+  "screen": "no rules here\n❯ x"
+ },
+ {
+  "name": "claudeComposer composer none",
+  "op": "claudeComposer",
+  "screen": "no rules here\n❯ x"
+ },
+ {
+  "name": "composerHoldsPaste composer none",
+  "op": "composerHoldsPaste",
+  "screen": "no rules here\n❯ x"
+ },
+ {
+  "name": "pickerOpen composer earlier box",
+  "op": "pickerOpen",
+  "screen": "──────\n❯ draft\n──────\nnotes\n──────"
+ },
+ {
+  "name": "waitsOnPerson composer earlier box",
+  "op": "waitsOnPerson",
+  "screen": "──────\n❯ draft\n──────\nnotes\n──────"
+ },
+ {
+  "name": "showsChoice composer earlier box",
+  "op": "showsChoice",
+  "screen": "──────\n❯ draft\n──────\nnotes\n──────"
+ },
+ {
+  "name": "claudeComposer composer earlier box",
+  "op": "claudeComposer",
+  "screen": "──────\n❯ draft\n──────\nnotes\n──────"
+ },
+ {
+  "name": "composerHoldsPaste composer earlier box",
+  "op": "composerHoldsPaste",
+  "screen": "──────\n❯ draft\n──────\nnotes\n──────"
+ },
+ {
+  "name": "pickerOpen composer one rule",
+  "op": "pickerOpen",
+  "screen": "text\n──────\n❯ hi"
+ },
+ {
+  "name": "waitsOnPerson composer one rule",
+  "op": "waitsOnPerson",
+  "screen": "text\n──────\n❯ hi"
+ },
+ {
+  "name": "showsChoice composer one rule",
+  "op": "showsChoice",
+  "screen": "text\n──────\n❯ hi"
+ },
+ {
+  "name": "claudeComposer composer one rule",
+  "op": "claudeComposer",
+  "screen": "text\n──────\n❯ hi"
+ },
+ {
+  "name": "composerHoldsPaste composer one rule",
+  "op": "composerHoldsPaste",
+  "screen": "text\n──────\n❯ hi"
+ },
+ {
+  "name": "pickerOpen composer no space",
+  "op": "pickerOpen",
+  "screen": "──────\n❯abc\n──────"
+ },
+ {
+  "name": "waitsOnPerson composer no space",
+  "op": "waitsOnPerson",
+  "screen": "──────\n❯abc\n──────"
+ },
+ {
+  "name": "showsChoice composer no space",
+  "op": "showsChoice",
+  "screen": "──────\n❯abc\n──────"
+ },
+ {
+  "name": "claudeComposer composer no space",
+  "op": "claudeComposer",
+  "screen": "──────\n❯abc\n──────"
+ },
+ {
+  "name": "composerHoldsPaste composer no space",
+  "op": "composerHoldsPaste",
+  "screen": "──────\n❯abc\n──────"
+ },
+ {
+  "name": "blankHcNotes picker",
+  "op": "blankHcNotes",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox picker 0",
+  "op": "underInputBox",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox picker 1",
+  "op": "underInputBox",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox picker 2",
+  "op": "underInputBox",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox picker 3",
+  "op": "underInputBox",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox picker 4",
+  "op": "underInputBox",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox picker 5",
+  "op": "underInputBox",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "h": 5
+ },
+ {
+  "name": "inputBoxBelow picker -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow picker 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow picker 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "",
+   "  model list",
+   "  > gpt",
+   "",
+   "  ↑↓ navigate  ⎋ close",
+   ""
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes picker esc",
+  "op": "blankHcNotes",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ]
+ },
+ {
+  "name": "underInputBox picker esc 0",
+  "op": "underInputBox",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox picker esc 1",
+  "op": "underInputBox",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox picker esc 2",
+  "op": "underInputBox",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox picker esc 3",
+  "op": "underInputBox",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox picker esc 4",
+  "op": "underInputBox",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "h": 4
+ },
+ {
+  "name": "inputBoxBelow picker esc -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow picker esc 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow picker esc 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "foo",
+   "Esc close",
+   "bar",
+   "baz",
+   "qux"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes picker cancel",
+  "op": "blankHcNotes",
+  "lines": [
+   "x",
+   "⎋ cancel",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox picker cancel 0",
+  "op": "underInputBox",
+  "lines": [
+   "x",
+   "⎋ cancel",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox picker cancel 1",
+  "op": "underInputBox",
+  "lines": [
+   "x",
+   "⎋ cancel",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox picker cancel 2",
+  "op": "underInputBox",
+  "lines": [
+   "x",
+   "⎋ cancel",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow picker cancel -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "x",
+   "⎋ cancel",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow picker cancel 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "x",
+   "⎋ cancel",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow picker cancel 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "x",
+   "⎋ cancel",
+   ""
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes picker old",
+  "op": "blankHcNotes",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox picker old 0",
+  "op": "underInputBox",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox picker old 1",
+  "op": "underInputBox",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox picker old 2",
+  "op": "underInputBox",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox picker old 3",
+  "op": "underInputBox",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox picker old 4",
+  "op": "underInputBox",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "h": 4
+ },
+ {
+  "name": "inputBoxBelow picker old -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow picker old 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow picker old 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "⎋ close",
+   "a",
+   "b",
+   "c",
+   ""
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes claude approve",
+  "op": "blankHcNotes",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox claude approve 0",
+  "op": "underInputBox",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox claude approve 1",
+  "op": "underInputBox",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox claude approve 2",
+  "op": "underInputBox",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox claude approve 3",
+  "op": "underInputBox",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox claude approve 4",
+  "op": "underInputBox",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox claude approve 5",
+  "op": "underInputBox",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "h": 5
+ },
+ {
+  "name": "underInputBox claude approve 6",
+  "op": "underInputBox",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "h": 6
+ },
+ {
+  "name": "inputBoxBelow claude approve -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow claude approve 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow claude approve 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Bash command",
+   "  rm -rf build",
+   "Do you want to proceed?",
+   "❯ 1. Yes",
+   "  2. Yes, and don't ask again",
+   "  3. No, and tell Claude what to do differently (esc)",
+   ""
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes codex approve",
+  "op": "blankHcNotes",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ]
+ },
+ {
+  "name": "underInputBox codex approve 0",
+  "op": "underInputBox",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox codex approve 1",
+  "op": "underInputBox",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox codex approve 2",
+  "op": "underInputBox",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox codex approve 3",
+  "op": "underInputBox",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox codex approve 4",
+  "op": "underInputBox",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "h": 4
+ },
+ {
+  "name": "inputBoxBelow codex approve -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow codex approve 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow codex approve 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Would you like to run the following command?",
+   "› 1. Yes, proceed",
+   "  2. No, and tell Codex what to do differently",
+   "",
+   "  Press enter to confirm or esc to cancel"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes boxed approve",
+  "op": "blankHcNotes",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox boxed approve 0",
+  "op": "underInputBox",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox boxed approve 1",
+  "op": "underInputBox",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox boxed approve 2",
+  "op": "underInputBox",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox boxed approve 3",
+  "op": "underInputBox",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox boxed approve 4",
+  "op": "underInputBox",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox boxed approve 5",
+  "op": "underInputBox",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "h": 5
+ },
+ {
+  "name": "inputBoxBelow boxed approve -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow boxed approve 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow boxed approve 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "╭────────────╮",
+   "│ Allow edit? │",
+   "│ ❯ 1. Allow  │",
+   "│   2. Deny   │",
+   "╰────────────╯",
+   ""
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes approve above input",
+  "op": "blankHcNotes",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ]
+ },
+ {
+  "name": "underInputBox approve above input 0",
+  "op": "underInputBox",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox approve above input 1",
+  "op": "underInputBox",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox approve above input 2",
+  "op": "underInputBox",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox approve above input 3",
+  "op": "underInputBox",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox approve above input 4",
+  "op": "underInputBox",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox approve above input 5",
+  "op": "underInputBox",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "h": 5
+ },
+ {
+  "name": "underInputBox approve above input 6",
+  "op": "underInputBox",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "h": 6
+ },
+ {
+  "name": "inputBoxBelow approve above input -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow approve above input 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow approve above input 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  1. Yes, do it",
+   "  2. No thanks",
+   "",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  ? for shortcuts"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes only yes",
+  "op": "blankHcNotes",
+  "lines": [
+   "❯ 1. Yes",
+   "  2. Maybe",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox only yes 0",
+  "op": "underInputBox",
+  "lines": [
+   "❯ 1. Yes",
+   "  2. Maybe",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox only yes 1",
+  "op": "underInputBox",
+  "lines": [
+   "❯ 1. Yes",
+   "  2. Maybe",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox only yes 2",
+  "op": "underInputBox",
+  "lines": [
+   "❯ 1. Yes",
+   "  2. Maybe",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow only yes -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "❯ 1. Yes",
+   "  2. Maybe",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow only yes 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "❯ 1. Yes",
+   "  2. Maybe",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow only yes 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "❯ 1. Yes",
+   "  2. Maybe",
+   ""
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes no before yes",
+  "op": "blankHcNotes",
+  "lines": [
+   "  2. No",
+   "❯ 1. Yes",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox no before yes 0",
+  "op": "underInputBox",
+  "lines": [
+   "  2. No",
+   "❯ 1. Yes",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox no before yes 1",
+  "op": "underInputBox",
+  "lines": [
+   "  2. No",
+   "❯ 1. Yes",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox no before yes 2",
+  "op": "underInputBox",
+  "lines": [
+   "  2. No",
+   "❯ 1. Yes",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow no before yes -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  2. No",
+   "❯ 1. Yes",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow no before yes 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  2. No",
+   "❯ 1. Yes",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow no before yes 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  2. No",
+   "❯ 1. Yes",
+   ""
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes hc note",
+  "op": "blankHcNotes",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ]
+ },
+ {
+  "name": "underInputBox hc note 0",
+  "op": "underInputBox",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox hc note 1",
+  "op": "underInputBox",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox hc note 2",
+  "op": "underInputBox",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox hc note 3",
+  "op": "underInputBox",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox hc note 4",
+  "op": "underInputBox",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox hc note 5",
+  "op": "underInputBox",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "h": 5
+ },
+ {
+  "name": "underInputBox hc note 6",
+  "op": "underInputBox",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "h": 6
+ },
+ {
+  "name": "inputBoxBelow hc note -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow hc note 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow hc note 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc from=\"t6\">t7 says:",
+   "❯ 1. Yes",
+   "  2. No",
+   "</hc>",
+   "────",
+   "> ",
+   "────"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes hc note one line",
+  "op": "blankHcNotes",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox hc note one line 0",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox hc note one line 1",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox hc note one line 2",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox hc note one line 3",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow hc note one line -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow hc note one line 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow hc note one line 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc>❯ 1. Yes 2. No</hc>",
+   "❯ 1. Yes",
+   "  2. No",
+   ""
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes hc note cut by rule",
+  "op": "blankHcNotes",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ]
+ },
+ {
+  "name": "underInputBox hc note cut by rule 0",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox hc note cut by rule 1",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox hc note cut by rule 2",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox hc note cut by rule 3",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox hc note cut by rule 4",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox hc note cut by rule 5",
+  "op": "underInputBox",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "h": 5
+ },
+ {
+  "name": "inputBoxBelow hc note cut by rule -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow hc note cut by rule 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow hc note cut by rule 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "<hc>quote",
+   "❯ 1. Yes",
+   "  2. No",
+   "─────",
+   "> typing",
+   "─────"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes pi select",
+  "op": "blankHcNotes",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ]
+ },
+ {
+  "name": "underInputBox pi select 0",
+  "op": "underInputBox",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox pi select 1",
+  "op": "underInputBox",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox pi select 2",
+  "op": "underInputBox",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox pi select 3",
+  "op": "underInputBox",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox pi select 4",
+  "op": "underInputBox",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "h": 4
+ },
+ {
+  "name": "inputBoxBelow pi select -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow pi select 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow pi select 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Allow write to /tmp/x?",
+   "  → Yes",
+   "    No",
+   "",
+   "  ↑↓ navigate  enter select  escape cancel"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes pi model mark",
+  "op": "blankHcNotes",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ]
+ },
+ {
+  "name": "underInputBox pi model mark 0",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox pi model mark 1",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox pi model mark 2",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox pi model mark 3",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox pi model mark 4",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox pi model mark 5",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 5
+ },
+ {
+  "name": "inputBoxBelow pi model mark -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow pi model mark 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow pi model mark 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Select model",
+   "  → ✓ claude-opus",
+   "      gpt-5",
+   "      gemini",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes pi model mark other",
+  "op": "blankHcNotes",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ]
+ },
+ {
+  "name": "underInputBox pi model mark other 0",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox pi model mark other 1",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox pi model mark other 2",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox pi model mark other 3",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox pi model mark other 4",
+  "op": "underInputBox",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "h": 4
+ },
+ {
+  "name": "inputBoxBelow pi model mark other -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow pi model mark other 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow pi model mark other 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Select model",
+   "  → gpt-5",
+   "    ✓ claude-opus",
+   "",
+   "  enter to select · esc to cancel"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes claude dialog",
+  "op": "blankHcNotes",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ]
+ },
+ {
+  "name": "underInputBox claude dialog 0",
+  "op": "underInputBox",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox claude dialog 1",
+  "op": "underInputBox",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox claude dialog 2",
+  "op": "underInputBox",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox claude dialog 3",
+  "op": "underInputBox",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox claude dialog 4",
+  "op": "underInputBox",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox claude dialog 5",
+  "op": "underInputBox",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "h": 5
+ },
+ {
+  "name": "inputBoxBelow claude dialog -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow claude dialog 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow claude dialog 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "╭──────────────────╮",
+   "│ Select theme     │",
+   "│ ❯ Dark           │",
+   "│   Light          │",
+   "╰──────────────────╯",
+   "  Enter to continue · Esc to cancel"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes idle composer",
+  "op": "blankHcNotes",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ]
+ },
+ {
+  "name": "underInputBox idle composer 0",
+  "op": "underInputBox",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox idle composer 1",
+  "op": "underInputBox",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox idle composer 2",
+  "op": "underInputBox",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox idle composer 3",
+  "op": "underInputBox",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow idle composer -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow idle composer 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow idle composer 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "────────────────",
+   "❯ ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes agy working",
+  "op": "blankHcNotes",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ]
+ },
+ {
+  "name": "underInputBox agy working 0",
+  "op": "underInputBox",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox agy working 1",
+  "op": "underInputBox",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox agy working 2",
+  "op": "underInputBox",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox agy working 3",
+  "op": "underInputBox",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox agy working 4",
+  "op": "underInputBox",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "h": 4
+ },
+ {
+  "name": "inputBoxBelow agy working -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow agy working 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow agy working 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "> 测试一下",
+   "────────────────",
+   "> ",
+   "────────────────",
+   "  esc to cancel"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes agy tasks",
+  "op": "blankHcNotes",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ]
+ },
+ {
+  "name": "underInputBox agy tasks 0",
+  "op": "underInputBox",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox agy tasks 1",
+  "op": "underInputBox",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox agy tasks 2",
+  "op": "underInputBox",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox agy tasks 3",
+  "op": "underInputBox",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox agy tasks 4",
+  "op": "underInputBox",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox agy tasks 5",
+  "op": "underInputBox",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "h": 5
+ },
+ {
+  "name": "inputBoxBelow agy tasks -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow agy tasks 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow agy tasks 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "────────",
+   "> hi",
+   "────────",
+   "● [22:47:17] sleep 40 running",
+   "────────",
+   "  esc to cancel"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes wrapped row",
+  "op": "blankHcNotes",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ]
+ },
+ {
+  "name": "underInputBox wrapped row 0",
+  "op": "underInputBox",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox wrapped row 1",
+  "op": "underInputBox",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox wrapped row 2",
+  "op": "underInputBox",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox wrapped row 3",
+  "op": "underInputBox",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox wrapped row 4",
+  "op": "underInputBox",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox wrapped row 5",
+  "op": "underInputBox",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "h": 5
+ },
+ {
+  "name": "inputBoxBelow wrapped row -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow wrapped row 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow wrapped row 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  Pick one",
+   "  ❯ a very long option that wraps",
+   "to the next line",
+   "    second",
+   "",
+   "  enter to select"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes lone cursor",
+  "op": "blankHcNotes",
+  "lines": [
+   "  ❯ only",
+   "",
+   "  enter to select"
+  ]
+ },
+ {
+  "name": "underInputBox lone cursor 0",
+  "op": "underInputBox",
+  "lines": [
+   "  ❯ only",
+   "",
+   "  enter to select"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox lone cursor 1",
+  "op": "underInputBox",
+  "lines": [
+   "  ❯ only",
+   "",
+   "  enter to select"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox lone cursor 2",
+  "op": "underInputBox",
+  "lines": [
+   "  ❯ only",
+   "",
+   "  enter to select"
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow lone cursor -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  ❯ only",
+   "",
+   "  enter to select"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow lone cursor 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  ❯ only",
+   "",
+   "  enter to select"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow lone cursor 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  ❯ only",
+   "",
+   "  enter to select"
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes cursor sibling above",
+  "op": "blankHcNotes",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ]
+ },
+ {
+  "name": "underInputBox cursor sibling above 0",
+  "op": "underInputBox",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox cursor sibling above 1",
+  "op": "underInputBox",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox cursor sibling above 2",
+  "op": "underInputBox",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox cursor sibling above 3",
+  "op": "underInputBox",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow cursor sibling above -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow cursor sibling above 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow cursor sibling above 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "    first",
+   "  ❯ second",
+   "",
+   "  enter to select"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes hint too high",
+  "op": "blankHcNotes",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ]
+ },
+ {
+  "name": "underInputBox hint too high 0",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox hint too high 1",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox hint too high 2",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox hint too high 3",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox hint too high 4",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox hint too high 5",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 5
+ },
+ {
+  "name": "underInputBox hint too high 6",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 6
+ },
+ {
+  "name": "underInputBox hint too high 7",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 7
+ },
+ {
+  "name": "underInputBox hint too high 8",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 8
+ },
+ {
+  "name": "underInputBox hint too high 9",
+  "op": "underInputBox",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "h": 9
+ },
+ {
+  "name": "inputBoxBelow hint too high -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow hint too high 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow hint too high 5",
+  "op": "inputBoxBelow",
+  "lines": [
+   "❯ a",
+   "  b",
+   "enter to select",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7"
+  ],
+  "end": 5
+ },
+ {
+  "name": "blankHcNotes emoji label",
+  "op": "blankHcNotes",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ]
+ },
+ {
+  "name": "underInputBox emoji label 0",
+  "op": "underInputBox",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox emoji label 1",
+  "op": "underInputBox",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox emoji label 2",
+  "op": "underInputBox",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox emoji label 3",
+  "op": "underInputBox",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow emoji label -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow emoji label 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow emoji label 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "  ❯ 🎉 party",
+   "    🎈 balloon",
+   "",
+   "  enter to select"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes crlf",
+  "op": "blankHcNotes",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox crlf 0",
+  "op": "underInputBox",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox crlf 1",
+  "op": "underInputBox",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox crlf 2",
+  "op": "underInputBox",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox crlf 3",
+  "op": "underInputBox",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow crlf -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow crlf 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow crlf 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "Do it?\r",
+   "❯ 1. Yes\r",
+   "  2. No\r",
+   ""
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes tab indent",
+  "op": "blankHcNotes",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ]
+ },
+ {
+  "name": "underInputBox tab indent 0",
+  "op": "underInputBox",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox tab indent 1",
+  "op": "underInputBox",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox tab indent 2",
+  "op": "underInputBox",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox tab indent 3",
+  "op": "underInputBox",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow tab indent -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow tab indent 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow tab indent 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "\t❯ one",
+   "\t  two",
+   "",
+   "enter to select"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes nbsp",
+  "op": "blankHcNotes",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ]
+ },
+ {
+  "name": "underInputBox nbsp 0",
+  "op": "underInputBox",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox nbsp 1",
+  "op": "underInputBox",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox nbsp 2",
+  "op": "underInputBox",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox nbsp 3",
+  "op": "underInputBox",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow nbsp -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow nbsp 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow nbsp 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   " ❯ one",
+   "   two",
+   "",
+   "Enter to confirm"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes empty",
+  "op": "blankHcNotes",
+  "lines": [
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox empty 0",
+  "op": "underInputBox",
+  "lines": [
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "inputBoxBelow empty -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow empty 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow empty 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "blankHcNotes composer",
+  "op": "blankHcNotes",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ]
+ },
+ {
+  "name": "underInputBox composer 0",
+  "op": "underInputBox",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer 1",
+  "op": "underInputBox",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox composer 2",
+  "op": "underInputBox",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox composer 3",
+  "op": "underInputBox",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox composer 4",
+  "op": "underInputBox",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "h": 4
+ },
+ {
+  "name": "underInputBox composer 5",
+  "op": "underInputBox",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "h": 5
+ },
+ {
+  "name": "underInputBox composer 6",
+  "op": "underInputBox",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "h": 6
+ },
+ {
+  "name": "inputBoxBelow composer -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer 3",
+  "op": "inputBoxBelow",
+  "lines": [
+   "history",
+   "❯ old message",
+   "──────────",
+   "❯ new text here",
+   "  second line   ",
+   "──────────",
+   "  ? for shortcuts"
+  ],
+  "end": 3
+ },
+ {
+  "name": "blankHcNotes composer empty",
+  "op": "blankHcNotes",
+  "lines": [
+   "──────────",
+   "❯",
+   "──────────"
+  ]
+ },
+ {
+  "name": "underInputBox composer empty 0",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯",
+   "──────────"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer empty 1",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯",
+   "──────────"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox composer empty 2",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯",
+   "──────────"
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow composer empty -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯",
+   "──────────"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer empty 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯",
+   "──────────"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer empty 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯",
+   "──────────"
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes composer paste",
+  "op": "blankHcNotes",
+  "lines": [
+   "──────────",
+   "❯ [Image #1] look",
+   "──────────"
+  ]
+ },
+ {
+  "name": "underInputBox composer paste 0",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯ [Image #1] look",
+   "──────────"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer paste 1",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯ [Image #1] look",
+   "──────────"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox composer paste 2",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯ [Image #1] look",
+   "──────────"
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow composer paste -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯ [Image #1] look",
+   "──────────"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer paste 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯ [Image #1] look",
+   "──────────"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer paste 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯ [Image #1] look",
+   "──────────"
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes composer pasted text",
+  "op": "blankHcNotes",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ]
+ },
+ {
+  "name": "underInputBox composer pasted text 0",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer pasted text 1",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox composer pasted text 2",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox composer pasted text 3",
+  "op": "underInputBox",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ],
+  "h": 3
+ },
+ {
+  "name": "inputBoxBelow composer pasted text -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer pasted text 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer pasted text 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────────",
+   "❯ [Pasted text #2 +40 lines]",
+   "──────────",
+   ""
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes composer none",
+  "op": "blankHcNotes",
+  "lines": [
+   "no rules here",
+   "❯ x"
+  ]
+ },
+ {
+  "name": "underInputBox composer none 0",
+  "op": "underInputBox",
+  "lines": [
+   "no rules here",
+   "❯ x"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer none 1",
+  "op": "underInputBox",
+  "lines": [
+   "no rules here",
+   "❯ x"
+  ],
+  "h": 1
+ },
+ {
+  "name": "inputBoxBelow composer none -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "no rules here",
+   "❯ x"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer none 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "no rules here",
+   "❯ x"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer none 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "no rules here",
+   "❯ x"
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes composer earlier box",
+  "op": "blankHcNotes",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ]
+ },
+ {
+  "name": "underInputBox composer earlier box 0",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer earlier box 1",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox composer earlier box 2",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "h": 2
+ },
+ {
+  "name": "underInputBox composer earlier box 3",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "h": 3
+ },
+ {
+  "name": "underInputBox composer earlier box 4",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "h": 4
+ },
+ {
+  "name": "inputBoxBelow composer earlier box -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer earlier box 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer earlier box 2",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────",
+   "❯ draft",
+   "──────",
+   "notes",
+   "──────"
+  ],
+  "end": 2
+ },
+ {
+  "name": "blankHcNotes composer one rule",
+  "op": "blankHcNotes",
+  "lines": [
+   "text",
+   "──────",
+   "❯ hi"
+  ]
+ },
+ {
+  "name": "underInputBox composer one rule 0",
+  "op": "underInputBox",
+  "lines": [
+   "text",
+   "──────",
+   "❯ hi"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer one rule 1",
+  "op": "underInputBox",
+  "lines": [
+   "text",
+   "──────",
+   "❯ hi"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox composer one rule 2",
+  "op": "underInputBox",
+  "lines": [
+   "text",
+   "──────",
+   "❯ hi"
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow composer one rule -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "text",
+   "──────",
+   "❯ hi"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer one rule 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "text",
+   "──────",
+   "❯ hi"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer one rule 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "text",
+   "──────",
+   "❯ hi"
+  ],
+  "end": 1
+ },
+ {
+  "name": "blankHcNotes composer no space",
+  "op": "blankHcNotes",
+  "lines": [
+   "──────",
+   "❯abc",
+   "──────"
+  ]
+ },
+ {
+  "name": "underInputBox composer no space 0",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯abc",
+   "──────"
+  ],
+  "h": 0
+ },
+ {
+  "name": "underInputBox composer no space 1",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯abc",
+   "──────"
+  ],
+  "h": 1
+ },
+ {
+  "name": "underInputBox composer no space 2",
+  "op": "underInputBox",
+  "lines": [
+   "──────",
+   "❯abc",
+   "──────"
+  ],
+  "h": 2
+ },
+ {
+  "name": "inputBoxBelow composer no space -1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────",
+   "❯abc",
+   "──────"
+  ],
+  "end": -1
+ },
+ {
+  "name": "inputBoxBelow composer no space 0",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────",
+   "❯abc",
+   "──────"
+  ],
+  "end": 0
+ },
+ {
+  "name": "inputBoxBelow composer no space 1",
+  "op": "inputBoxBelow",
+  "lines": [
+   "──────",
+   "❯abc",
+   "──────"
+  ],
+  "end": 1
+ }
+]

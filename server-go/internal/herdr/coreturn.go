@@ -1,0 +1,571 @@
+package herdr
+
+// G55 (PLAN.md): core-status.ts in Go, an agent's turn as its transcript
+// tells it (ClaudeTurn, CodexTurn, PiTurn, AgyTurn, PiTurnRuns,
+// TranscriptBusy, TailLines) and what its screen says (PickerOpen,
+// WaitsOnPerson, ShowsChoice, ClaudeComposer, ComposerHoldsPaste), for
+// terminals herdr-core reports no status for. testdata/coreturn-
+// golden.jsonl, written by electron/herdr/coreturn.golden.test.ts from the
+// TypeScript code, holds them to Node's answers.
+
+import (
+	"io"
+	"os"
+	"regexp"
+	"strings"
+
+	"github.com/yetone/alma/server-go/internal/cron"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// Turn is core-status.ts Turn.
+type Turn struct {
+	// State is working, done or idle.
+	State string
+	// ToolPending: a tool call has been made and its result hasn't come.
+	ToolPending bool
+	// Asks: the pending call is a question for the person.
+	Asks bool
+	// At is when the line that settled it was written (ms); HasAt false
+	// where the transcript doesn't say.
+	At    float64
+	HasAt bool
+}
+
+// JSON is the turn as Node's object.
+func (t *Turn) JSON() any {
+	if t == nil {
+		return nil
+	}
+	o := jsonx.NewRecord(4)
+	o.Set("state", t.State)
+	o.Set("toolPending", t.ToolPending)
+	if t.Asks {
+		o.Set("asks", true)
+	}
+	if t.HasAt {
+		o.Set("at", t.At)
+	}
+	return o
+}
+
+// parseLine is core-status.ts parse: a line's JSON when it is an object
+// (an array is one to JS, and has none of the fields asked for).
+func parseLine(line string) *jsonx.Object {
+	v, err := jsonx.Parse([]byte(line))
+	if err != nil {
+		return nil
+	}
+	if o, ok := v.(*jsonx.Object); ok {
+		return o
+	}
+	if _, ok := v.([]any); ok {
+		return jsonx.NewObject()
+	}
+	return nil
+}
+
+// objOrEmpty is `x ?? {}` read for fields: anything not an object has none.
+func objOrEmpty(v any) *jsonx.Object {
+	if o, ok := v.(*jsonx.Object); ok {
+		return o
+	}
+	return jsonx.NewObject()
+}
+
+// blockList is core-status.ts blocks: the content's blocks, objects only
+// (a null block makes Node throw; none is written).
+func blockList(content any) []*jsonx.Object {
+	l, _ := content.([]any)
+	out := make([]*jsonx.Object, 0, len(l))
+	for _, b := range l {
+		out = append(out, objOrEmpty(b))
+	}
+	return out
+}
+
+// orBlank is JS `v ?? ""` as a string.
+func orBlank(v any) string {
+	if v == nil {
+		return ""
+	}
+	return jsonx.ToString(v)
+}
+
+var (
+	localOutput   = regexp.MustCompile(`^<(?:local-command-stdout|local-command-stderr|bash-stdout|bash-stderr)>`)
+	localCommand  = regexp.MustCompile(`^<(?:command-name|bash-input)>`)
+	interruptedRe = regexp.MustCompile(`^\[Request interrupted by user`)
+	callEnd       = regexp.MustCompile(`_call$`)
+)
+
+// ClaudeTurn is core-status.ts claudeTurn: Claude Code's turn from its
+// transcript's lines, nil when they say nothing of one.
+func ClaudeTurn(lines []string) *Turn {
+	local, ranLocal := false, false
+	for i := len(lines) - 1; i >= 0; i-- {
+		j := parseLine(lines[i])
+		if j == nil || j.Val("isSidechain") == true {
+			continue
+		}
+		turn := func(state string, pending bool) *Turn {
+			t := &Turn{State: state, ToolPending: pending}
+			if s, ok := j.Val("timestamp").(string); ok {
+				t.At, t.HasAt = cron.DateParseISO(s)
+			}
+			return t
+		}
+		switch j.Val("type") {
+		case "system":
+			sub := j.Val("subtype")
+			if sub == "turn_duration" || sub == "stop_hook_summary" || (sub == "compact_boundary" && ranLocal) {
+				return turn("done", false)
+			}
+			continue
+		case "user":
+			message := objOrEmpty(j.Val("message"))
+			var text string
+			if s, ok := message.Val("content").(string); ok {
+				text = s
+			} else {
+				var b strings.Builder
+				for _, blk := range blockList(message.Val("content")) {
+					b.WriteString(orBlank(blk.Val("text")))
+				}
+				text = b.String()
+			}
+			text = jsonx.TrimJS(text)
+			if interruptedRe.MatchString(text) {
+				return turn("done", false)
+			}
+			if j.Val("isMeta") == true || j.Val("isCompactSummary") == true {
+				continue
+			}
+			if localOutput.MatchString(text) {
+				local, ranLocal = true, true
+				continue
+			}
+			if local && localCommand.MatchString(text) {
+				local = false
+				continue
+			}
+			return turn("working", false)
+		case "assistant":
+			message := objOrEmpty(j.Val("message"))
+			blocks := blockList(message.Val("content"))
+			toolUse, asks, text := false, false, false
+			for _, b := range blocks {
+				switch b.Val("type") {
+				case "tool_use":
+					toolUse = true
+					if b.Val("name") == "AskUserQuestion" {
+						asks = true
+					}
+				case "text":
+					text = true
+				}
+			}
+			if toolUse {
+				t := turn("working", true)
+				t.Asks = asks
+				return t
+			}
+			if message.Val("stop_reason") == "end_turn" && text {
+				return turn("done", false)
+			}
+			return turn("working", false)
+		}
+	}
+	return nil
+}
+
+// CodexTurn is core-status.ts codexTurn: task_started and task_complete /
+// turn_aborted bracket each turn; a call with no output after it is a tool
+// at work.
+func CodexTurn(lines []string) *Turn {
+	var newest *string
+	for i := len(lines) - 1; i >= 0; i-- {
+		j := parseLine(lines[i])
+		if j == nil {
+			continue
+		}
+		typ := orBlank(objOrEmpty(j.Val("payload")).Val("type"))
+		switch j.Val("type") {
+		case "event_msg":
+			if typ == "task_complete" || typ == "turn_aborted" {
+				return &Turn{State: "done"}
+			}
+			if typ == "task_started" {
+				return &Turn{State: "working", ToolPending: newest != nil && callEnd.MatchString(*newest)}
+			}
+		case "response_item":
+			if newest == nil {
+				newest = &typ
+			}
+		}
+	}
+	return nil
+}
+
+// PiTurn is core-status.ts piTurn: an assistant message that stopped (not
+// for a tool) ends the turn.
+func PiTurn(lines []string) *Turn {
+	for i := len(lines) - 1; i >= 0; i-- {
+		j := parseLine(lines[i])
+		if j == nil || j.Val("type") != "message" {
+			continue
+		}
+		m := objOrEmpty(j.Val("message"))
+		switch m.Val("role") {
+		case "assistant":
+			switch m.Val("stopReason") {
+			case "toolUse":
+				return &Turn{State: "working", ToolPending: true}
+			case "stop", "aborted", "error", "length":
+				return &Turn{State: "done"}
+			}
+			return &Turn{State: "working"}
+		case "user", "toolResult":
+			return &Turn{State: "working"}
+		}
+	}
+	return nil
+}
+
+// PiTurnRuns is core-status.ts piTurnRuns: whether a pi or omp turn the
+// transcript leaves open still runs, while it is written to (or longer
+// while a tool it called hasn't answered).
+func PiTurnRuns(turn *Turn, writtenAt, now float64) bool {
+	if turn == nil || turn.State != "working" {
+		return false
+	}
+	limit := 3 * 60_000.0
+	if turn.ToolPending {
+		limit = 30 * 60_000.0
+	}
+	return now-writtenAt < limit
+}
+
+// AgyAsks is core-status.ts agyAsks.
+func AgyAsks(lines []string) bool {
+	t := AgyTurn(lines)
+	return t != nil && t.Asks
+}
+
+// AgyTurn is core-status.ts agyTurn: agy's turn from its steps, a call
+// waiting while the latest response has more calls than results after it.
+func AgyTurn(lines []string) *Turn {
+	results := 0
+	floor, hasFloor := 0.0, false
+	for i := len(lines) - 1; i >= 0; i-- {
+		e := parseLine(lines[i])
+		if e == nil {
+			continue
+		}
+		step, ok := e.Val("step_index").(float64)
+		if !ok || step < 0 || (hasFloor && step >= floor) {
+			continue
+		}
+		floor, hasFloor = step, true
+		switch e.Val("type") {
+		case "GENERIC":
+			results++
+		case "USER_INPUT", "CHECKPOINT":
+			return &Turn{State: "working"}
+		case "ERROR_MESSAGE":
+			return &Turn{State: "done"}
+		case "PLANNER_RESPONSE":
+			calls, _ := e.Val("tool_calls").([]any)
+			if len(calls) == 0 {
+				return &Turn{State: "done"}
+			}
+			if results >= len(calls) {
+				return &Turn{State: "working"}
+			}
+			at := -1
+			for k, c := range calls {
+				if o, ok := c.(*jsonx.Object); ok && o.Val("name") == "ask_question" {
+					at = k
+					break
+				}
+			}
+			return &Turn{State: "working", ToolPending: true, Asks: at >= 0 && results <= at}
+		}
+	}
+	return nil
+}
+
+// TranscriptBusy is core-status.ts transcriptBusy: a transcript written to
+// in the last ten minutes says its agent works on its next step, with no
+// call of its waiting.
+func TranscriptBusy(turn *Turn, writtenAt, now float64) bool {
+	return turn != nil && turn.State == "working" && !turn.ToolPending && now-writtenAt < 10*60_000
+}
+
+// TurnReaders is core-status.ts TURN_READERS.
+var TurnReaders = map[string]func([]string) *Turn{"claude": ClaudeTurn, "codex": CodexTurn, "pi": PiTurn, "omp": PiTurn}
+
+// TailLines is core-status.ts tailLines: the last whole lines of a file
+// that aren't blank, from its final bytes (256 KiB for bytes <= 0).
+func TailLines(file string, bytes int64) []string {
+	if bytes <= 0 {
+		bytes = 256 * 1024
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return []string{}
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return []string{}
+	}
+	start := max(0, st.Size()-bytes)
+	buf := make([]byte, st.Size()-start)
+	if _, err := f.ReadAt(buf, start); err != nil && err != io.EOF {
+		return []string{}
+	}
+	lines := strings.Split(strings.ToValidUTF8(string(buf), "�"), "\n")
+	if start > 0 {
+		lines = lines[1:]
+	}
+	out := []string{}
+	for _, l := range lines {
+		if jsonx.TrimJS(l) != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+var (
+	crlf       = regexp.MustCompile(`\r?\n`)
+	pickerHint = regexp.MustCompile(`(?i)(?:⎋|\besc)[` + jsSpace + `]+close\b`)
+)
+
+func trimEndJS(s string) string { return strings.TrimRightFunc(s, jsonx.IsJSSpace) }
+
+// PickerOpen is core-status.ts pickerOpen: whether oh-my-pi has a picker
+// open over its composer ("⎋ close" in its last rows).
+func PickerOpen(screen string) bool {
+	var rows []string
+	for _, l := range crlf.Split(screen, -1) {
+		if jsonx.TrimJS(l) != "" {
+			rows = append(rows, l)
+		}
+	}
+	for _, r := range rows[max(0, len(rows)-3):] {
+		if pickerHint.MatchString(r) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	optionRow = regexp.MustCompile(`^[` + jsSpace + `]*(?:[│|][` + jsSpace + `]*)?(?:[❯›>][` + jsSpace + `]*)?(\d+)\.[` + jsSpace + `]+([^\n\r\x{2028}\x{2029}]*?)[` + jsSpace + `]*(?:│[^\n\r\x{2028}\x{2029}]*)?$`)
+	yesWord   = regexp.MustCompile(`(?i)^(Yes|Allow|Approve|Proceed)\b`)
+	noWord    = regexp.MustCompile(`(?i)^(No|Deny|Reject|Cancel)\b`)
+)
+
+// WaitsOnPerson is core-status.ts waitsOnPerson: whether the bottom of a
+// screen asks the person to allow something, numbered or not.
+func WaitsOnPerson(screen string) bool {
+	own := strings.Join(BlankHcNotes(crlf.Split(screen, -1)), "\n")
+	return numberedApproval(own) || ShowsChoice(own)
+}
+
+func numberedApproval(screen string) bool {
+	var rows []string
+	for _, l := range crlf.Split(screen, -1) {
+		l = trimEndJS(l)
+		if jsonx.TrimJS(l) != "" {
+			rows = append(rows, l)
+		}
+	}
+	bottom := rows[max(0, len(rows)-30):]
+	yes := -1
+	for i, r := range bottom {
+		if m := optionRow.FindStringSubmatch(r); m != nil && m[1] == "1" && yesWord.MatchString(m[2]) {
+			yes = i
+			break
+		}
+	}
+	if yes < 0 {
+		return false
+	}
+	no := -1
+	for i := yes + 1; i < len(bottom); i++ {
+		if m := optionRow.FindStringSubmatch(bottom[i]); m != nil && noWord.MatchString(m[2]) {
+			no = i
+			break
+		}
+	}
+	return no > yes && !InputBoxBelow(bottom, no)
+}
+
+var (
+	choiceHint   = regexp.MustCompile(`(?i)(\b(enter|return)\b|⏎|↵)[` + jsSpace + `]*(to[` + jsSpace + `]+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b[` + jsSpace + `]*(to[` + jsSpace + `]+)?(cancel|go back|back|close|dismiss|exit|skip)\b`)
+	choiceCursor = regexp.MustCompile(`^([` + jsSpace + `]*)(?:[❯›→▶]|>)[` + jsSpace + `]+[^` + jsSpace + `]`)
+	choiceMark   = regexp.MustCompile(`^[✓✔][` + jsSpace + `]+`)
+	leadSpace    = regexp.MustCompile(`^[` + jsSpace + `]*`)
+)
+
+// stripFrameLeft is core-status.ts stripFrameLeft: a row without its
+// box's left side.
+func stripFrameLeft(s string) string {
+	t := strings.TrimLeft(s, " ")
+	for _, e := range []string{"│", "┃", "║"} {
+		if strings.HasPrefix(t, e) {
+			return t[len(e):]
+		}
+	}
+	return s
+}
+
+// runeLen is a length in UTF-16 units, as JS counts it.
+func runeLen(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// ShowsChoice is core-status.ts showsChoice: whether the bottom of a
+// screen is a choice drawn without numbers, waiting for a key.
+func ShowsChoice(screen string) bool {
+	raw := crlf.Split(screen, -1)
+	hint := -1
+	for i, seen := len(raw)-1, 0; i >= 0 && seen < 6; i-- {
+		t := strings.TrimFunc(raw[i], isFrame)
+		if t == "" {
+			continue
+		}
+		seen++
+		if choiceHint.MatchString(t) {
+			hint = i
+			break
+		}
+	}
+	if hint < 0 || UnderInputBox(raw, hint) || InputBoxBelow(raw, hint) {
+		return false
+	}
+	for i := hint - 1; i >= 0 && hint-i <= 24; i-- {
+		line := stripFrameLeft(raw[i])
+		m := choiceCursor.FindString(line)
+		if m == "" {
+			continue
+		}
+		// m ends in the label's first character: the label begins there.
+		_, last := lastRune(m)
+		prefix := m[:len(m)-last]
+		col := runeLen(prefix)
+		if k := choiceMark.FindString(line[len(prefix):]); k != "" {
+			col += runeLen(k)
+		}
+		lead := func(j int) int { return runeLen(leadSpace.FindString(stripFrameLeft(raw[j]))) }
+		levelWith := func(j int) bool {
+			l := strings.TrimRightFunc(stripFrameLeft(raw[j]), isFrame)
+			if jsonx.TrimJS(l) == "" {
+				return false
+			}
+			n := lead(j)
+			if n == col {
+				return true
+			}
+			rest := l[len(leadSpace.FindString(l)):]
+			k := choiceMark.FindString(rest)
+			return k != "" && n+runeLen(k) == col
+		}
+		wrapped := func(j int) bool { return col >= 2 && lead(j) == 0 && !levelWith(j) }
+		for j := i + 1; j < hint; j++ {
+			if strings.TrimFunc(raw[j], isFrame) == "" {
+				continue
+			}
+			if levelWith(j) {
+				return true
+			}
+			if wrapped(j) && strings.TrimFunc(raw[j-1], isFrame) != "" {
+				continue
+			}
+			break
+		}
+		for j := i - 1; j >= 0; j-- {
+			if strings.TrimFunc(raw[j], isFrame) == "" {
+				continue
+			}
+			if levelWith(j) {
+				return true
+			}
+			break
+		}
+		return false
+	}
+	return false
+}
+
+func lastRune(s string) (rune, int) {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] < 0x80 || s[i] >= 0xC0 {
+			r := []rune(s[i:])
+			return r[0], len(s) - i
+		}
+	}
+	return 0, 0
+}
+
+var (
+	ruleRow     = regexp.MustCompile(`^[` + jsSpace + `]*─{3,}`)
+	composerRow = regexp.MustCompile(`^[` + jsSpace + `]*❯[` + jsSpace + `]?([^\n\r\x{2028}\x{2029}]*)$`)
+	pastedRe    = regexp.MustCompile(`\[(?:Image|Pasted text) #\d+`)
+)
+
+// ClaudeComposer is core-status.ts claudeComposer: what waits in Claude's
+// composer, the ❯ box between the last two rules at the bottom of its
+// screen; ok false when the screen shows no such box.
+func ClaudeComposer(screen string) (string, bool) {
+	split := crlf.Split(screen, -1)
+	rows := make([]string, len(split))
+	for i, l := range split {
+		rows[i] = trimEndJS(l)
+	}
+	for end := len(rows) - 1; end > 0; end-- {
+		if !ruleRow.MatchString(rows[end]) {
+			continue
+		}
+		start := end - 1
+		for start >= 0 && !ruleRow.MatchString(rows[start]) {
+			start--
+		}
+		if start < 0 {
+			return "", false
+		}
+		box := rows[start+1 : end]
+		var first []string
+		if len(box) > 0 {
+			first = composerRow.FindStringSubmatch(box[0])
+		}
+		if first == nil {
+			end = start + 1 // the rule above may close an earlier box
+			continue
+		}
+		parts := []string{first[1]}
+		for _, l := range box[1:] {
+			parts = append(parts, jsonx.TrimJS(l))
+		}
+		return jsonx.TrimJS(strings.Join(parts, "\n")), true
+	}
+	return "", false
+}
+
+// ComposerHoldsPaste is core-status.ts composerHoldsPaste: Claude's
+// composer holds a paste it turned into [Image #1] or [Pasted text #1].
+func ComposerHoldsPaste(screen string) bool {
+	c, _ := ClaudeComposer(screen)
+	return pastedRe.MatchString(c)
+}
