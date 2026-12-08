@@ -798,7 +798,7 @@ import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
 import { AGY_SUBAGENT_TASK_PREFIX } from './acp-agy-subagents';
-import { AcpAgentStartError, acpSessionManager, agentLaunch, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
+import { AcpAgentStartError, acpSessionManager, agentLaunch, convertMcpServersToACPFormat, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { SubagentTranscriptReader } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
@@ -11534,7 +11534,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // go-bridge(turns) B102: the Go server owns the thread's agents.
             const goAcp = acpSessionManager.goSessions();
             if (goAcp) {
-                const goRes = await goAcp({ op: 'commands', threadId, providerId, config: commandsConfig() });
+                const cfg = commandsConfig();
+                // Go hands mcpServers to session/new as they are: ACP's shape (GitHub #308).
+                const mcp = convertMcpServersToACPFormat(cfg.mcpServers, { local: !remoteHostService.resolveHostIdForPath(cfg.cwd) });
+                const goRes = await goAcp({ op: 'commands', threadId, providerId, config: { ...cfg, mcpServers: mcp } });
                 if (goRes && typeof goRes.error === 'string') throw new Error(goRes.error);
                 return res.json({ commands: Array.isArray(goRes?.value) ? goRes.value : [], threadId, providerId });
             }
@@ -29133,7 +29136,14 @@ ${memoryList}`;
             // The agent as it starts: an SSH project's runs on its host (Discord: tovelo).
             const launch = agentLaunch(config);
             acp = {
-                config: { ...config, command: launch.command, args: launch.args, spawnCwd: launch.spawnCwd } as unknown as Record<string, unknown>,
+                // mcpServers in ACP's shape: Go hands them to session/new as they are (GitHub #308).
+                config: {
+                    ...config,
+                    command: launch.command,
+                    args: launch.args,
+                    spawnCwd: launch.spawnCwd,
+                    mcpServers: convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote }),
+                } as unknown as Record<string, unknown>,
                 acpCommand: provider.acpCommand ?? undefined,
                 source: turn.opts?.source,
                 reasoningEffort: acpReasoningEffort,

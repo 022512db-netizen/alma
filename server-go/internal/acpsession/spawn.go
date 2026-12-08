@@ -2,7 +2,9 @@ package acpsession
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"sort"
 
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -34,7 +36,12 @@ func ConvertMCPServers(servers []MCPServer) []any {
 			if env == nil {
 				env = map[string]any{}
 			}
-			out = append(out, jsjson.Obj("type", "stdio", "name", s.Name, "command", s.Config["command"], "args", args, "env", fromPlainMap(env)))
+			// ACP's McpServerStdio: no type, env a list of {name, value}.
+			vars := []any{}
+			for _, k := range sortedKeys(env) {
+				vars = append(vars, jsjson.Obj("name", k, "value", fmt.Sprint(env[k])))
+			}
+			out = append(out, jsjson.Obj("name", s.Name, "command", s.Config["command"], "args", args, "env", vars))
 			continue
 		}
 		out = append(out, jsjson.Obj("type", "sse", "name", s.Name, "url", s.Config["url"], "headers", []any{}))
@@ -42,11 +49,13 @@ func ConvertMCPServers(servers []MCPServer) []any {
 	return out
 }
 
-func fromPlainMap(m map[string]any) *jsjson.Object {
-	if o := fromPlain(m); o != nil {
-		return o
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	return jsjson.NewObject()
+	sort.Strings(keys)
+	return keys
 }
 
 // ModelAgent is a session's acp.Provider as the manager's Agent.

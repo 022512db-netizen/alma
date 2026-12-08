@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
@@ -301,50 +302,85 @@ export function acpIdleLimitsFromSettings(settings: unknown): { ttlMs: number; m
 }
 
 /**
- * MCP server configuration types for ACP provider
+ * MCP server configuration in ACP's session/new shape (McpServerStdio has no
+ * `type`, and its env is a list of { name, value }).
  */
 type ACPMcpStdioServer = {
-    type: 'stdio';
     name: string;
     command: string;
     args: string[];
-    env?: Record<string, string>;
+    env: Array<{ name: string; value: string }>;
 };
 
 type ACPMcpSseServer = {
     type: 'sse';
     name: string;
     url: string;
-    headers?: Array<{ name: string; value: string }>;
+    headers: Array<{ name: string; value: string }>;
 };
 
-type ACPMcpServer = ACPMcpStdioServer | ACPMcpSseServer;
+export type ACPMcpServer = ACPMcpStdioServer | ACPMcpSseServer;
 
 /**
- * Convert MCP server database records to the format expected by ACP provider
+ * A bare command name as this server's PATH finds it, the way Alma's own MCP
+ * client spawns it; a path, or a name not found, stays as it is.
  */
-function convertMcpServersToACPFormat(mcpServers: MCPServer[]): ACPMcpServer[] {
+export function resolveMcpCommand(command: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+    if (!command || /[\\/]/.test(command)) return command;
+    const exts = platform === 'win32' && !path.extname(command)
+        ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+        : [''];
+    const pathKey = platform === 'win32' ? Object.keys(env).find(k => k.toUpperCase() === 'PATH') ?? 'PATH' : 'PATH';
+    for (const dir of (env[pathKey] || '').split(platform === 'win32' ? ';' : ':')) {
+        if (!dir) continue;
+        for (const ext of exts) {
+            const candidate = path.join(dir, command + ext);
+            try {
+                const st = fs.statSync(candidate);
+                if (!st.isFile()) continue;
+                if (platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK);
+                return candidate;
+            } catch {
+                // not here
+            }
+        }
+    }
+    return command;
+}
+
+/**
+ * Convert MCP server database records to ACP's session/new mcpServers.
+ * For an agent on this computer a stdio server's command is resolved to an
+ * absolute path and it gets this server's PATH (unless its own env sets one),
+ * so an agent that starts MCP servers with a narrower environment (a Finder
+ * launch, a node only under nvm) still finds them (GitHub #308). An agent on
+ * an SSH host gets the records as they are.
+ */
+export function convertMcpServersToACPFormat(mcpServers: MCPServer[], opts: { local?: boolean } = {}): ACPMcpServer[] {
+    const local = opts.local ?? true;
     return mcpServers
         .filter(server => server.enabled)
-        .map(server => {
+        .map((server): ACPMcpServer => {
             if (isMCPStdioConfig(server.config)) {
                 const stdioConfig = server.config as { command: string; args?: string[]; env?: Record<string, string> };
+                const env: Record<string, string> = { ...(stdioConfig.env || {}) };
+                if (local && process.env.PATH && !Object.keys(env).some(k => k.toUpperCase() === 'PATH')) {
+                    env.PATH = process.env.PATH;
+                }
                 return {
-                    type: 'stdio' as const,
                     name: server.name,
-                    command: stdioConfig.command,
+                    command: local ? resolveMcpCommand(stdioConfig.command) : stdioConfig.command,
                     args: stdioConfig.args || [],
-                    env: stdioConfig.env || {},
-                };
-            } else {
-                const remoteConfig = server.config as { url: string };
-                return {
-                    type: 'sse' as const,
-                    name: server.name,
-                    url: remoteConfig.url,
-                    headers: [],
+                    env: Object.entries(env).map(([name, value]) => ({ name, value: String(value) })),
                 };
             }
+            const remoteConfig = server.config as { url: string };
+            return {
+                type: 'sse' as const,
+                name: server.name,
+                url: remoteConfig.url,
+                headers: [],
+            };
         });
 }
 
@@ -1051,8 +1087,8 @@ class ACPSessionManager {
         console.log(`[ACP] Auth Method ID: ${config.authMethodId || 'none'}`);
         console.log(`[ACP] API Provider Env: ${config.apiProviderEnv ? 'configured' : 'none'}`);
 
-        const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers);
         const launch = agentLaunch(config);
+        const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote });
 
         const providerOptions: Parameters<typeof createACPProvider>[0] = {
             command: launch.command,

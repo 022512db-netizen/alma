@@ -111,7 +111,7 @@ func TestModelSpawnWiredSession(t *testing.T) {
 		t.Fatalf("initialize %s", got)
 	}
 	got := jsjson.MarshalString(a.got(acp.MethodSessionNew))
-	for _, want := range []string{`"cwd":"/work"`, `{"type":"stdio","name":"fs","command":"mcp-fs","args":["-v"],"env":{}}`, `{"type":"sse","name":"web","url":"http://127.0.0.1:1/sse","headers":[]}`} {
+	for _, want := range []string{`"cwd":"/work"`, `{"name":"fs","command":"mcp-fs","args":["-v"],"env":[]}`, `{"type":"sse","name":"web","url":"http://127.0.0.1:1/sse","headers":[]}`} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("session/new %s lacks %s", got, want)
 		}
@@ -156,4 +156,16 @@ func TestModelSpawnWiredSession(t *testing.T) {
 		t.Fatal("stop did not end the prompt")
 	}
 	rig.m.CleanupAll()
+}
+
+// session/new's stdio servers are ACP's McpServerStdio: no type, env a list
+// of {name, value} (GitHub #308).
+func TestConvertMCPServersEnvList(t *testing.T) {
+	got := jsjson.MarshalString(ConvertMCPServers([]MCPServer{
+		{Name: "fs", Enabled: true, Config: map[string]any{"command": "/bin/mcp", "env": map[string]any{"B": "2", "A": "1"}}},
+	}))
+	want := `[{"name":"fs","command":"/bin/mcp","args":[],"env":[{"name":"A","value":"1"},{"name":"B","value":"2"}]}]`
+	if got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
+	}
 }

@@ -154,7 +154,7 @@ func TestToolProxy(t *testing.T) {
 	defer host.Stop()
 	port := host.Port()
 	env, _ := mustGet(cfg, "env").([]any)
-	if cfg.GetString("name") != "acp-tool-proxy" || cfg.GetString("command") != "node" ||
+	if cfg.GetString("name") != "acp-tool-proxy" || cfg.GetString("command") != NodeBinary() ||
 		jsjson.MarshalString(env) != `[{"name":"ACP_TOOL_PROXY_PORT","value":"`+jsjson.MarshalString(port)+`"}]` {
 		t.Fatalf("config %s", jsjson.MarshalString(cfg))
 	}
@@ -291,5 +291,27 @@ func TestLookPath(t *testing.T) {
 	}
 	if got, _ := LookPath("./rel/x", nil); got != "./rel/x" {
 		t.Fatalf("path with separator %q", got)
+	}
+}
+
+// The tool proxy runs on the app's node (ALMA_NODE_BIN), not a bare "node"
+// the agent may not find (GitHub #308).
+func TestNodeBinaryPrefersBundledNode(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "node")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALMA_NODE_BIN", bin)
+	if got := NodeBinary(); got != bin {
+		t.Fatalf("NodeBinary() = %q, want %q", got, bin)
+	}
+	if got := NodeToolProxyServer("p", 1).GetString("command"); got != bin {
+		t.Fatalf("tool proxy command %q, want %q", got, bin)
+	}
+	t.Setenv("ALMA_NODE_BIN", filepath.Join(dir, "missing"))
+	t.Setenv("PATH", dir)
+	if got := NodeBinary(); got != bin {
+		t.Fatalf("NodeBinary() from PATH = %q, want %q", got, bin)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,14 +24,32 @@ import (
 type ToolProxyServerConfig func(name string, port int) *jsjson.Object
 
 // NodeToolProxyServer is the library's getServerConfig: `node -e
-// RuntimeCode` with ACP_TOOL_PROXY_PORT.
+// RuntimeCode` with ACP_TOOL_PROXY_PORT. node is the one the app ships
+// (NodeBinary), not a bare "node" the agent may not find on its PATH: a
+// Finder launch with node only under nvm failed session/new with ENOENT
+// (GitHub #308).
 func NodeToolProxyServer(name string, port int) *jsjson.Object {
 	return jsjson.Obj(
 		"name", name,
-		"command", "node",
+		"command", NodeBinary(),
 		"args", []any{"-e", RuntimeCode},
 		"env", []any{jsjson.Obj("name", "ACP_TOOL_PROXY_PORT", "value", strconv.Itoa(port))},
 	)
+}
+
+// NodeBinary is the node the tool proxy runs on: ALMA_NODE_BIN (the app's
+// bundled node, set by the desktop launcher), else node as this server's PATH
+// finds it, else "node".
+func NodeBinary() string {
+	if p := os.Getenv("ALMA_NODE_BIN"); p != "" && filepath.IsAbs(p) {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	if p, err := LookPath("node", os.Environ()); err == nil && filepath.IsAbs(p) {
+		return p
+	}
+	return "node"
 }
 
 // ToolProxyHost is the tool proxy's host side: a TCP server on 127.0.0.1
