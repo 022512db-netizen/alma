@@ -22604,10 +22604,27 @@ rollouts and the hook names herdr gives the daemon's pane (unhook/foreign),
 resumed panes by their writes or the registry, stale leftovers, side
 threads, rivals and the idle-tab rules, the 5s process/registry and 30s
 written caches, and the Map insertion order of every table (`omap`).
-Codex's process scan (`codexProcessesNow`: ps + lsof) is still Node's; with
-no Processes given the Go finder sees none. Checks: the step-driven
+Codex's process scan (`codexProcessesNow`: ps + lsof) came in G63; until then,
+with no Processes given the Go finder saw none. Checks: the step-driven
 differential golden `TestCodexFinderGolden` against
 `electron/herdr/codexfinder.golden.test.ts` (48 cases, most of
 codex-session.test.ts's finder scenarios plus told edge cases, another
 Codex home, pending remote metas, a zone ahead of UTC, throwing scans and
 the cache TTLs).
+
+## G63: Codex's process scan in Go (herdrtranscript)
+
+codex-session.ts's `codexProcessesAsync` and `codexProcessesNow` in
+`internal/herdrtranscript/codexprocs.go`: `ScanCodexProcesses` runs
+`pgrep codex`, then on macOS lsof and ps side by side (`ps -ww -E` with
+lstart in the local zone, the newest non-side rollout each PID has open),
+and on Linux reads /proc (btime, each PID's fd links, environ, cmdline and
+the start tick from the stat fields after the last `)`); the homes are
+noted, as in Node. `CodexProcs` is the shared list: the last scan at once,
+none before the first ends, a new one in the background once 5s old, one
+at a time, a failed scan keeping the list. `NewCodexSessionFinder` now
+defaults to it, so the Go finder sees this computer's Codex processes as
+Node's does. Checks: the scan with fake commands (darwin) and a fake /proc
+tree (Linux: a name with `) (`, a PID gone mid-read, no pane, no start
+time, no btime), Number() on the stat fields, and the shared list's
+cold, fresh, stale and failed scans under -race.

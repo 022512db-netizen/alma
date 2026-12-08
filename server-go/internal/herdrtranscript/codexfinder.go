@@ -269,7 +269,7 @@ func NewCodexSessionFinder(d CodexSessionFinderDeps) *CodexSessionFinder {
 		d.Now = func() float64 { return float64(time.Now().UnixMilli()) }
 	}
 	if d.Processes == nil {
-		d.Processes = func() ([]CodexProcess, error) { return nil, nil }
+		d.Processes = func() ([]CodexProcess, error) { return CodexProcessesNow(), nil }
 	}
 	if d.Files == nil {
 		d.Files = LocalRolloutFiles
