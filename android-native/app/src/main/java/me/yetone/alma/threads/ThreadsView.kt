@@ -918,9 +918,18 @@ fun ThreadsView(app: AppModel) {
     }
 
     if (wide) SplitHome(app, path, listColumn, page, putAway = listPutAway, onPutAway = ::putAwayList) else NavStack(path, root = if (personalHome) ({
+        // Leaving her chat lets go of its keyboard: left up, it covered the
+        // list's foot, Settings with it (Discord: ian).
+        val homeFocus = androidx.compose.ui.platform.LocalFocusManager.current
+        val homeKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val leaveHome = { route: String ->
+            homeFocus.clearFocus(force = true)
+            homeKeyboard?.hide()
+            path.push(route)
+        }
         me.yetone.alma.personal.PersonalHomeView(app,
-            onSearch = { path.push(me.yetone.alma.personal.PersonalRoute.THREADS) },
-            onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
+            onSearch = { leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS) },
+            onMemory = { leaveHome(me.yetone.alma.personal.PersonalRoute.MEMORY) })
     }) else listColumn, page = page)
 
     // Settings is shown by RootView, above this view's per-computer key:
