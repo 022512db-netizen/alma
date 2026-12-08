@@ -18,22 +18,10 @@ import (
 // os.NewFile puts it on the runtime's poller and the deadline holds.
 func ipcCall(pipe, line string, timeout time.Duration) (string, error) {
 	deadline := time.Now().Add(timeout)
-	name, err := windows.UTF16PtrFromString(pipe)
+	f, err := openPipe(pipe, deadline)
 	if err != nil {
 		return "", err
 	}
-	var h windows.Handle
-	for {
-		h, err = windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, windows.ERROR_PIPE_BUSY) || time.Now().After(deadline) {
-			return "", err
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	f := os.NewFile(uintptr(h), pipe)
 	defer f.Close()
 	_ = f.SetDeadline(deadline)
 	if len(line) == 0 || line[len(line)-1] != '\n' {
@@ -50,6 +38,30 @@ func ipcCall(pipe, line string, timeout time.Duration) (string, error) {
 		return "", errors.New("herdr closed the connection")
 	}
 	return s[:len(s)-1], nil
+}
+
+// openPipe opens a named pipe for overlapped I/O, waiting until deadline
+// for an instance while all are busy.
+func openPipe(pipe string, deadline time.Time) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(pipe)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
+		if err == nil {
+			return os.NewFile(uintptr(h), pipe), nil
+		}
+		if !errors.Is(err, windows.ERROR_PIPE_BUSY) || time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// ipcDial opens a connection that stays open (an event stream).
+func ipcDial(pipe string, timeout time.Duration) (io.ReadWriteCloser, error) {
+	return openPipe(pipe, time.Now().Add(timeout))
 }
 
 // windowsPipes is core-client.ts windowsPipes: the pipes open here.

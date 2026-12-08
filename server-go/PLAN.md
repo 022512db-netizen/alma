@@ -22456,3 +22456,19 @@ and a paste held in it (ClaudeComposer, ComposerHoldsPaste).
 checks. electron/herdr/coreturn.golden.test.ts writes
 testdata/coreturn-golden.jsonl (592 cases) from the TypeScript code;
 TestCoreTurnGolden compares Go's to it byte for byte.
+
+## G56: the herdr hub's reads and timers in Go
+
+`internal/herdr/hub.go` is hub.ts HerdrHub over G53's HubState: Start,
+Stop, Kick, Join, Check, Redecorate, SetSetup, Announce, Notify and the
+read loop (every 2 s, every 10 s while neither herdr has a socket, 80 ms
+after an event, a spinner-only title at most once a second, 15 s of grace
+for an online hub whose reads fail while the socket is still there, a
+backend's panes held through a failed read while the other answers, and
+the next socket tried when one has no server). Event streams reopen after
+a backoff of 1 s doubling to 15 s. OldClient is client.ts HerdrClient
+(session.snapshot and the topology event stream, ipcDial on unix sockets
+and Windows pipes). hub_test.go ports hub.test.ts with a fake clock and
+runs OldClient against a socket that speaks herdr's JSON lines. Nothing
+starts the Go hub yet; the next slice serves /ws/herdr from it while Node
+is idle.
