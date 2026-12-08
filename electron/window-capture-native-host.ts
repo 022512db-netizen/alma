@@ -6,7 +6,7 @@
  * server headless as a sidecar, with no BrowserWindow, so it registers a
  * loopback endpoint here and the route forwards to it while it answers:
  *
- *   POST /api/window-capture/native-host {url, token}   (loopback callers only)
+ *   POST /api/window-capture/native-host {url, token, session?}   (loopback callers only)
  *   POST <url>/capture {redact?, background?, padding?, shadow?}
  *        -> 200 image/png (the composed capture) | {error}
  *
@@ -15,11 +15,14 @@
  * bridge, which answers "Alma main window is not available" headless.
  */
 
+import { sessionEnvFrom } from './screen-linux-session';
 import type { HeadlessCaptureOptions } from './services/windowCaptureService';
 
 interface CaptureNativeHost {
     url: string;
     token: string;
+    /** On Linux, the app's DISPLAY, WAYLAND_DISPLAY, XAUTHORITY… (screen-linux-session.ts). */
+    session: Record<string, string> | null;
 }
 
 let host: CaptureNativeHost | null = null;
@@ -27,8 +30,12 @@ let host: CaptureNativeHost | null = null;
 // The renderer bridge's own timeout (HEADLESS_CAPTURE_TIMEOUT_MS) plus slack.
 const TIMEOUT_MS = 25_000;
 
-/** Registers the native app's endpoint; returns an error message or null. */
-export function registerCaptureNativeHost(url: unknown, token: unknown): string | null {
+/**
+ * Registers the native app's endpoint; returns an error message or null.
+ * `session` is the graphical session the app runs in (Linux), which the
+ * remote screen uses when this server was started outside it.
+ */
+export function registerCaptureNativeHost(url: unknown, token: unknown, session?: unknown): string | null {
     if (typeof url !== 'string' || typeof token !== 'string' || token.length < 16) {
         return 'url and token (16+ characters) are required';
     }
@@ -41,7 +48,7 @@ export function registerCaptureNativeHost(url: unknown, token: unknown): string 
     if (parsed.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(parsed.hostname)) {
         return 'the capture host must be an http loopback URL';
     }
-    const next = { url: url.replace(/\/+$/, ''), token };
+    const next = { url: url.replace(/\/+$/, ''), token, session: sessionEnvFrom(session) };
     const changed = !host || host.url !== next.url || host.token !== next.token;
     host = next;
     // A new host (the app or this server started again) gets this server's blockers,
@@ -141,6 +148,11 @@ export async function listNativeCaptureSources(types: string[]): Promise<NativeC
 }
 
 /** The native app has the phone's view of the screen (Windows: sl_winscreen.go). */
+/** The graphical session the native app reported it runs in, if it did. */
+export function nativeHostSession(): Record<string, string> | null {
+    return host?.session ?? null;
+}
+
 export function hasNativeHost(): boolean {
     return host !== null;
 }

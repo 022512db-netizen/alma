@@ -13,6 +13,8 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,7 +78,7 @@ func (a *App) fa6CaptureHostStart(client *api.Client) {
 		warned := false
 		for {
 			rctx, rcancel := context.WithTimeout(ctx, 10*time.Second)
-			err := client.Fa6RegisterCaptureHost(rctx, h.url, h.token)
+			err := client.Fa6RegisterCaptureHost(rctx, h.url, h.token, fa6SessionEnv(runtime.GOOS, os.Getenv))
 			rcancel()
 			var ae *api.Error
 			switch {
@@ -97,6 +99,33 @@ func (a *App) fa6CaptureHostStart(client *api.Client) {
 			}
 		}
 	}()
+}
+
+// fa6SessionKeys make up a Linux graphical session's environment
+// (SESSION_ENV_KEYS in electron/screen-linux-session.ts).
+var fa6SessionKeys = []string{
+	"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+	"XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "NIRI_SOCKET",
+}
+
+// fa6SessionEnv is the session this app runs in, sent with the capture
+// host: a server started outside it (a service, ssh, the alma-server
+// deploy) has no DISPLAY of its own, and the phone's remote screen said
+// there was no X11 or Wayland display (X: @shenggxhz). Nil off Linux.
+func fa6SessionEnv(goos string, getenv func(string) string) map[string]string {
+	if goos != "linux" {
+		return nil
+	}
+	out := map[string]string{}
+	for _, k := range fa6SessionKeys {
+		if v := getenv(k); v != "" {
+			out[k] = v
+		}
+	}
+	if out["DISPLAY"] == "" && out["WAYLAND_DISPLAY"] == "" {
+		return nil
+	}
+	return out
 }
 
 func (a *App) fa6CapServe(h *fa6CapHost) error {

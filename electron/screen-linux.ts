@@ -19,7 +19,8 @@ import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
 import { openPortalScreen, type PortalOptions, type PortalScreen } from './screen-portal';
-import { nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
+import { adoptLinuxSession, noSessionMessage, type SessionProbe } from './screen-linux-session';
+import { nativeHostSession, nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
 import { connectVirtualPointer, waylandGlobals, type VirtualPointer } from './wayland-pointer';
 
 /** Wheel pixels per xdotool wheel click. */
@@ -702,8 +703,13 @@ export async function linuxDisplays(): Promise<ScreenDisplay[]> {
     });
 }
 
-/** This session's screen and input, or why there are none. */
-export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxScreen | { problem: string }> {
+/**
+ * This session's screen and input, or why there are none. A server started
+ * outside the desktop (a service, ssh, tmux) first takes the user's
+ * graphical session as its own (screen-linux-session.ts).
+ */
+export async function openLinuxScreen(opts: PortalOptions & { sessionProbe?: SessionProbe } = {}): Promise<LinuxScreen | { problem: string }> {
+    await adoptLinuxSession(nativeHostSession(), opts.sessionProbe);
     if (process.env.WAYLAND_DISPLAY) {
         let pointer: VirtualPointer | null = null;
         try {
@@ -718,7 +724,7 @@ export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxSc
             return { problem: e instanceof Error ? e.message : String(e) };
         }
     }
-    if (!process.env.DISPLAY) return { problem: 'Screen streaming on Linux needs an X11 or Wayland display' };
+    if (!process.env.DISPLAY) return { problem: noSessionMessage() };
     const input = createLinuxInput();
     if (process.env.ALMA_HEADLESS === '1') {
         // The native app's sidecar: the shim's desktopCapturer makes no

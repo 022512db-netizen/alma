@@ -58,7 +58,7 @@ beforeEach(() => {
 afterEach(() => {
     dropCaptureNativeHost(url, TOKEN);
     vi.useRealTimers();
-    for (const k of ['DISPLAY', 'WAYLAND_DISPLAY', 'ALMA_HEADLESS'] as const) {
+    for (const k of ['DISPLAY', 'WAYLAND_DISPLAY', 'ALMA_HEADLESS', 'XAUTHORITY'] as const) {
         if (env[k] === undefined) delete process.env[k];
         else process.env[k] = env[k];
     }
@@ -110,6 +110,27 @@ describe('Linux X11 screen, headless', () => {
         await vi.advanceTimersByTimeAsync(5_100);
         await expect(opening).resolves.toEqual({ problem: 'Open the Alma app on this computer to stream and control its screen' });
         expect(await waitForNativeHost(0)).toBe(false);
+    });
+
+    // A server started outside the desktop (a service, ssh, tmux) has no
+    // DISPLAY of its own (X: @shenggxhz); the app reports the session it is in.
+    const nothingHere = { uid: 1000, home: '/home/u', run: async () => null, exists: () => false, readdir: () => [], ownerUid: () => null, environs: () => [] };
+
+    it('takes the session the native app reports when the server has no display', async () => {
+        delete process.env.DISPLAY;
+        expect(registerCaptureNativeHost(url, TOKEN, { DISPLAY: ':10', XAUTHORITY: '/home/u/.Xauthority' })).toBeNull();
+        const s = await openLinuxScreen({ sessionProbe: nothingHere });
+        expect('problem' in s).toBe(false);
+        expect(process.env.DISPLAY).toBe(':10');
+        expect(process.env.XAUTHORITY).toBe('/home/u/.Xauthority');
+    });
+
+    it('says to log in to the desktop when this user has no session at all', async () => {
+        delete process.env.DISPLAY;
+        const s = await openLinuxScreen({ sessionProbe: nothingHere });
+        expect(s).toEqual({ problem: expect.stringMatching(/^No graphical session for .*Log in to the desktop on this computer \(a virtual desktop such as xrdp or VNC works too\) and open the Alma app there$/) });
+        expect(process.env.DISPLAY).toBeUndefined();
+        expect(process.env.XAUTHORITY).toBe(env.XAUTHORITY);
     });
 
     it("keeps Electron's own grab in the Electron app", async () => {

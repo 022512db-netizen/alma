@@ -6189,7 +6189,7 @@ export class APIServer {
         // it is registered.
         this.app.post('/api/window-capture/native-host', (req, res) => {
             if (!isLoopbackAddress(req.socket.remoteAddress)) return res.status(403).json({ error: 'loopback only' });
-            const error = registerCaptureNativeHost(req.body?.url, req.body?.token);
+            const error = registerCaptureNativeHost(req.body?.url, req.body?.token, req.body?.session);
             if (error) return res.status(400).json({ error });
             res.json({ success: true });
         });

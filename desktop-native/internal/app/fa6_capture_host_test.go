@@ -41,3 +41,18 @@ func TestFa6CapOptions(t *testing.T) {
 		t.Errorf("wallpaper: %+v", o)
 	}
 }
+
+func TestFa6SessionEnv(t *testing.T) {
+	env := map[string]string{"DISPLAY": ":1", "XAUTHORITY": "/run/user/1000/gdm/Xauthority", "HOME": "/home/u"}
+	get := func(k string) string { return env[k] }
+	if got := fa6SessionEnv("darwin", get); got != nil {
+		t.Errorf("darwin: %v, want nil", got)
+	}
+	got := fa6SessionEnv("linux", get)
+	if len(got) != 2 || got["DISPLAY"] != ":1" || got["XAUTHORITY"] != "/run/user/1000/gdm/Xauthority" {
+		t.Errorf("linux: %v", got)
+	}
+	if got := fa6SessionEnv("linux", func(k string) string { return map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}[k] }); got != nil {
+		t.Errorf("no display: %v, want nil", got)
+	}
+}
