@@ -226,6 +226,10 @@ func (a *App) msgRow(c *ui.Context, p *theme.Palette, ts *threadState, msgs []ap
 		a.msgUser(c, p, ts, msgs, i, hovered)
 		return
 	}
+	if end := ryChainEnd(msgs, i); end > i { // ry_retrychain.go: the attempts a retry resumed, as one reply
+		a.msgAssistant(c, p, ts, ryMerged(msgs, i, end), cpInlineFor(msgs, i), streaming, hovered)
+		return
+	}
 	a.msgAssistant(c, p, ts, m, cpInlineFor(msgs, i), streaming, hovered)
 }
 

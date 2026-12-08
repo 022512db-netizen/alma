@@ -188,10 +188,15 @@ func (a *App) userTurnFold(ts *threadState, msgs []api.Message, i int) (fs []tur
 	tail := n1LiveTailIndex(msgs, gen)
 	for j := i + 1; j < len(msgs) && msgs[j].Role() != "user"; j++ {
 		m := &msgs[j]
-		if m.Role() != "assistant" {
+		if m.Role() != "assistant" || ryJoined(msgs, j) {
 			continue
 		}
-		streaming := gen && j == tail // as chatList hands it to msgRow
+		// ry_retrychain.go: a reply a retry resumed is one, as msgRow draws it
+		end := ryChainEnd(msgs, j)
+		if end > j {
+			m = ryMerged(msgs, j, end)
+		}
+		streaming := gen && j <= tail && tail <= end // as chatList hands it to msgRow
 		live = live || streaming
 		f := turnFoldFor(m, a.msgDerive(m, streaming))
 		if f.units > 0 {

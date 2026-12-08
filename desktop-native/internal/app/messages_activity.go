@@ -198,7 +198,12 @@ func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
 			Streaming float64 `json:"streamingDurationMs"`
 		}
 		msgMeta(m, "usage", &usage)
-		if ms := usage.TTFT + usage.Streaming; ms >= 1000 {
+		ms := usage.TTFT + usage.Streaming
+		var wall float64 // ry_retrychain.go: a reply a retry resumed, all its attempts
+		if msgMeta(m, ryWallKey, &wall) && wall > ms {
+			ms = wall
+		}
+		if ms >= 1000 {
 			d.workedFor = fmtElapsed(int64(math.Round(ms / 1000)))
 		}
 	}

@@ -224,7 +224,17 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	atEnd := ts.list.AtEnd() && jumpRow < 0 // msg_toolcull.go: rows above stay above
 	list = ui.List(c, &ts.list, len(msgs), func(i int) {
 		defer a.msgCullAtEnd(atEnd)()
-		last := i == tail
+		if ryJoined(msgs, i) { // ry_retrychain.go: drawn inside the reply it resumed
+			if row := ui.Column(c); i == jumpRow {
+				a.czJumpSeen(ts, list, row)
+			}
+			if i == len(msgs)-1 {
+				a.w6ListFooter(c, p, ts, msgs, generating)
+			}
+			return
+		}
+		end := ryChainEnd(msgs, i)
+		last := i <= tail && tail <= end
 		row := ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
 		a.sbHoldRow(row, split)                                     // sidebar_layer.go: no re-wrap while the sidebar moves
 		if i == jumpRow {
