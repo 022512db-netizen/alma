@@ -142,8 +142,9 @@ type App struct {
 	modelsGen     int // bumped on every models load (cmpLoadModels refetches capabilities)
 	defaultModel  string
 	favoriteModel []string
-	themeSetting  string // light | dark | system
-	draftModel    string // model picked before a thread exists
+	collapsedProv []string // the model picker's folded providers (composer_model.go)
+	themeSetting  string   // light | dark | system
+	draftModel    string   // model picked before a thread exists
 
 	// view state
 	sidebarShown bool
@@ -499,7 +500,8 @@ func (a *App) loadSettings(c *api.Client) {
 	var uiS struct {
 		SidebarMode string `json:"sidebarMode"`
 	}
-	var fav []string
+	var fav, folded []string
+	_ = json.Unmarshal(s["collapsedModelProviders"], &folded)
 	_ = json.Unmarshal(s["chat"], &chat)
 	_ = json.Unmarshal(s["general"], &general)
 	_ = json.Unmarshal(s["favoriteModels"], &fav)
@@ -536,6 +538,7 @@ func (a *App) loadSettings(c *api.Client) {
 		}
 		a.defaultModel = chat.DefaultModel
 		a.favoriteModel = fav
+		a.collapsedProv = folded
 		if general.Theme != "" {
 			a.themeSetting = general.Theme
 		}

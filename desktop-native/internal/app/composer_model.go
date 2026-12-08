@@ -21,6 +21,50 @@ type cmpModelItem struct {
 	picon   string
 	m       *api.CmpModel
 	starred bool
+	// pid is a provider header's key in collapsedModelProviders, and
+	// collapsed says its models are folded away (Discord: lxcontract).
+	pid       string
+	collapsed bool
+}
+
+// cmpProviderKey is the provider's id, which a rename does not change.
+func cmpProviderKey(m *api.CmpModel) string {
+	if m.ProviderID != "" {
+		return m.ProviderID
+	}
+	return cmpProviderName(m)
+}
+
+// cmpToggleProvider folds or unfolds a provider's models in the picker,
+// kept in settings as collapsedModelProviders so it lasts.
+func (a *App) cmpToggleProvider(pid string) {
+	out := []string{}
+	found := false
+	for _, v := range a.collapsedProv {
+		if v == pid {
+			found = true
+			continue
+		}
+		out = append(out, v)
+	}
+	if !found {
+		out = append(out, pid)
+	}
+	a.collapsedProv = out
+	if a.client == nil {
+		return
+	}
+	client := a.client
+	go func() { _ = client.UpdateSettings(a.ctx, map[string]any{"collapsedModelProviders": out}) }()
+}
+
+func (a *App) cmpProviderCollapsed(pid string) bool {
+	for _, v := range a.collapsedProv {
+		if v == pid {
+			return true
+		}
+	}
+	return false
 }
 
 type cmpStarKey struct{}
@@ -127,7 +171,13 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 	}
 	for _, g := range order {
 		ms := groups[g]
-		items = append(items, cmpModelItem{header: g, ptype: ms[0].ProviderType, picon: cmpIcon(ms[0])})
+		pid := cmpProviderKey(ms[0])
+		// A search shows every match; folding only tidies the full list.
+		folded := q == "" && a.cmpProviderCollapsed(pid)
+		items = append(items, cmpModelItem{header: g, ptype: ms[0].ProviderType, picon: cmpIcon(ms[0]), pid: pid, collapsed: folded})
+		if folded {
+			continue
+		}
 		for _, m := range ms {
 			items = append(items, cmpModelItem{m: m, starred: fav[m.Key()]})
 		}
@@ -294,8 +344,22 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 }
 
 func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
-	ui.Row(c).Padding(4.875, 6.5).Children(func() {
-		ui.Row(c).Height(16.5).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 0, -1.625).Children(func() {
+	var hdr ui.Element
+	if it.pid != "" && strings.TrimSpace(a.cmp.modelQ) == "" {
+		// A provider's header folds its models (Discord: lxcontract).
+		b := ui.ButtonBase(c).Padding(4.875, 6.5).Radius(radiusSm).Justify(ui.Start).AlignItems(ui.Center).Label(it.header)
+		if b.Clicked() {
+			a.cmpToggleProvider(it.pid)
+		}
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(0.5))
+		}
+		hdr = b
+	} else {
+		hdr = ui.Row(c).Padding(4.875, 6.5)
+	}
+	hdr.Children(func() {
+		ui.Row(c).Height(16.5).Gap(4.875).Grow(1).AlignItems(ui.Center).Margin(0, 0, 0, -1.625).Children(func() {
 			if it.fav {
 				ui.Box(c).Size(13, 13).Padding(1.625).Shrink(0).Children(func() {
 					ui.Icon(c, luStar).Size(9.75, 9.75).TextColor(p.MutedForeground)
@@ -303,7 +367,14 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 			} else {
 				provLogo(c, p, it.ptype, it.picon, 13, p.MutedForeground)
 			}
-			ui.Text(c, it.header).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+			ui.Text(c, it.header).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Grow(1)
+			if it.pid != "" && strings.TrimSpace(a.cmp.modelQ) == "" {
+				ic := luChevronDown
+				if it.collapsed {
+					ic = luChevronRight
+				}
+				ui.Icon(c, ic).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+			}
 		})
 	})
 }
@@ -434,9 +505,12 @@ func cmpModelSectionStep(items []cmpModelItem, sel []int, hi, d int) int {
 	if last := group[len(sel)-1]; want > last {
 		want = last
 	}
-	for j, gj := range group {
-		if gj == want {
-			return j
+	// A folded provider's section has no rows: step on past it.
+	for ; want >= group[0] && want <= group[len(sel)-1]; want += d {
+		for j, gj := range group {
+			if gj == want {
+				return j
+			}
 		}
 	}
 	return hi
