@@ -1,12 +1,19 @@
 package app
 
 // VirtualizedMessageList's scrollToMessage: Virtuoso's scrollToIndex with
-// behavior 'smooth', align 'start'. The virtualized ListState only jumps,
-// so the glide runs on a ScrollState the list tracks while it is on its
-// way (ui.ScrollState.ScrollTo), retargeted as the row's real place shows
-// up, then the list is anchored at the row with ListState.ScrollTo. While
-// it runs, the timeline shows the target as its current turn (Chat.tsx's
-// setVisibleMessageId right after the scroll starts).
+// behavior 'smooth', align 'start'. The glide steps the list with
+// ListState.ScrollBy, toward the row as far as ListState.RowOffset puts it
+// from the list's place, retargeted each frame as the rows on the way are
+// measured, then anchors the list at the row with ListState.ScrollTo.
+// While it runs, the timeline shows the target as its current turn
+// (Chat.tsx's setVisibleMessageId right after the scroll starts).
+//
+// It used to track a ScrollState heading for the row's offset from the
+// top. Those offsets come from the heights known, and the estimate for the
+// rows not measured yet changes as more are: a list following its end sat
+// hundreds of DIPs from where the offset said, so the first frame of a
+// glide jumped, a row already on screen slid down the list, and the end
+// snapped it to the top (Discord: Wakkana).
 
 import (
 	"math"
@@ -20,23 +27,21 @@ import (
 type czGlide struct {
 	ts       *threadState
 	row      int
-	sc       ui.ScrollState
 	started  bool
-	target   float32
+	start    time.Time
+	dur      time.Duration
+	total    float64 // the distance the glide covers, retargeted
+	moved    float64 // how far it has stepped the list
 	deadline time.Time
-	// prevOff is the list's offset as the last frame laid it out, read
-	// before this frame's list is built; rowAt is the row's top in the
-	// list's content (that frame's coordinates), when it was built.
-	prevOff float64
-	rowAt   float32
-	rowSeen bool
-	pad     float32
 }
 
 var (
 	czGlidesMu sync.Mutex
 	czGlides   = map[*App]*czGlide{}
 )
+
+// czEase is the glide's curve: moving on screen, a strong ease-in-out.
+var czEase = ui.CubicBezier(.77, 0, .175, 1)
 
 func (a *App) czGlideOf(ts *threadState) *czGlide {
 	czGlidesMu.Lock()
@@ -45,6 +50,13 @@ func (a *App) czGlideOf(ts *threadState) *czGlide {
 		return g
 	}
 	return nil
+}
+
+// czGliding tells whether a glide is on its way in a's window.
+func (a *App) czGliding() bool {
+	czGlidesMu.Lock()
+	defer czGlidesMu.Unlock()
+	return czGlides[a] != nil
 }
 
 func (a *App) czGlideEnd() {
@@ -61,16 +73,13 @@ func (a *App) czScrollToRow(ts *threadState, row int) {
 	a.update(func() {})
 }
 
-// czJumpRow is the row a glide of ts heads for, or -1; it reads the
-// list's offset for czJumpSeen. chatList calls it before building the list.
+// czJumpRow is the row a glide of ts heads for, or -1. chatList calls it
+// before building the list.
 func (a *App) czJumpRow(ts *threadState) int {
-	g := a.czGlideOf(ts)
-	if g == nil {
-		return -1
+	if g := a.czGlideOf(ts); g != nil {
+		return g.row
 	}
-	g.prevOff, _, _ = ts.list.Metrics()
-	g.rowSeen = false
-	return g.row
+	return -1
 }
 
 // czJumpPinned is the row the timeline shows as current while a glide is
@@ -82,30 +91,13 @@ func (a *App) czJumpPinned(ts *threadState) int {
 	return -1
 }
 
-// czJumpSeen records where the glide's row was in the last frame: chatList
-// calls it as it builds that row.
-func (a *App) czJumpSeen(ts *threadState, list, row ui.Element) {
+// czJumpList runs the glide for ts's list, built this frame: it starts,
+// retargets and ends it, stepping the list toward the row.
+func (a *App) czJumpList(c *ui.Context, ts *threadState) {
 	g := a.czGlideOf(ts)
 	if g == nil {
 		return
 	}
-	rb, lb := row.Bounds(), list.Bounds()
-	if rb.H <= 0 || lb.H <= 0 {
-		return
-	}
-	g.rowAt = rb.Y - lb.Y - g.pad + float32(g.prevOff)
-	g.rowSeen = true
-}
-
-// czJumpList runs the glide for ts's list, built this frame with top
-// padding pad: it starts, retargets and ends it, and has the list track
-// its ScrollState while it moves.
-func (a *App) czJumpList(c *ui.Context, ts *threadState, list ui.Element, pad float32) {
-	g := a.czGlideOf(ts)
-	if g == nil {
-		return
-	}
-	g.pad = pad
 	n := 0
 	if ts.data != nil {
 		n = len(ts.data.Messages)
@@ -117,49 +109,35 @@ func (a *App) czJumpList(c *ui.Context, ts *threadState, list ui.Element, pad fl
 		a.czGlideEnd()
 		return
 	}
-	_, content, view := ts.list.Metrics()
-	maxY := float32(max(0, content-view))
-	if g.started && g.sc.MaxY > 0 {
-		maxY = g.sc.MaxY
+	// What is left from the list's place, as far as the content lets it
+	// go: a row near the end stops where the end comes up.
+	off, content, view := ts.list.Metrics()
+	left := max(-off, min(ts.list.RowOffset(g.row), max(0, content-view)-off))
+	now := c.Now()
+	if !g.started {
+		g.started, g.start = true, now
+		g.total, g.moved = left, 0
+		g.dur = czGlideDuration(left)
+	} else {
+		g.total = g.moved + left
 	}
-	want := g.rowAt
-	if !g.rowSeen {
-		// Not built yet: where the heights known so far put it.
-		want = float32(content * float64(g.row) / float64(max(n, 1)))
-	}
-	want = max(0, min(want, maxY))
-	switch {
-	case !g.started:
-		g.sc.X, g.sc.Y, g.sc.MaxY = 0, float32(g.prevOff), maxY
-		g.started = true
-		g.retarget(want)
-	case g.sc.Scrolling():
-		if g.rowSeen && czAbs(want-g.target) > 1 {
-			g.retarget(want)
-		}
-	case czAbs(g.sc.Y-g.target) > 1:
-		// The user scrolled: the glide stops there.
-		a.czGlideEnd()
-		return
-	case g.rowSeen && czAbs(want-g.target) > 1:
-		g.retarget(want)
-	default:
+	t := float32(now.Sub(g.start)) / float32(max(g.dur, time.Millisecond))
+	if t >= 1 || math.Abs(left) < .5 {
 		// There: anchor the list at the row, as ScrollTo leaves it.
 		ts.list.ScrollTo(g.row, ui.Start)
 		a.czGlideEnd()
 		return
 	}
-	list.TrackScroll(&g.sc)
-	c.After(16 * time.Millisecond)
+	want := g.total * float64(czEase(t))
+	ts.list.ScrollBy(want - g.moved)
+	g.moved = want
+	c.AnimationFrame()
 }
 
-// retarget heads the glide for y, as Chromium's programmatic smooth scroll
-// does: ease-in-out, longer for longer distances.
-func (g *czGlide) retarget(y float32) {
-	d := float64(czAbs(y - g.sc.Y))
-	dur := time.Duration(min(700, max(150, 12*math.Sqrt(d)))) * time.Millisecond
-	g.target = y
-	g.sc.ScrollTo(0, y, ui.Animation{Duration: dur, Ease: ui.EaseInOut})
+// czGlideDuration is how long a glide over d DIPs takes, as Chromium's
+// programmatic smooth scroll does: longer for longer distances.
+func czGlideDuration(d float64) time.Duration {
+	return time.Duration(min(700, max(150, 12*math.Sqrt(math.Abs(d))))) * time.Millisecond
 }
 
 func czAbs(v float32) float32 {

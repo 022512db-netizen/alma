@@ -1351,7 +1351,11 @@ private struct ReplyQuote: View {
             HStack(spacing: 8) {
                 Capsule().fill(Theme.accent).frame(width: 3)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(reply.role == .user ? "You" : "Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    // Your own words need no name over them: the bar marks
+                    // the quote (Discord: Wakkana).
+                    if reply.role != .user {
+                        Text("Alma").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    }
                     Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt)
                         .font(.caption)
                         .foregroundStyle(.secondary)

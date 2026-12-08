@@ -330,7 +330,11 @@ func (a *App) n3aReplyQuote(c *ui.Context, p *theme.Palette, ts *threadState, ms
 		frame.Children(func() {
 			n3aAccentBar(c, p)
 			ui.Column(c).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, label).FontSize(11).LineHeight(1.5).FontWeight(500).TextColor(p.Primary).MaxLines(1).TextAlign(ui.Start)
+				// Your own words need no name over them: the bar marks the
+				// quote, and a lone 「你」 above it read oddly (Discord: Wakkana).
+				if rt.Role != "user" {
+					ui.Text(c, label).FontSize(11).LineHeight(1.5).FontWeight(500).TextColor(p.Primary).MaxLines(1).TextAlign(ui.Start)
+				}
 				ui.Text(c, body).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(2).TextAlign(ui.Start)
 			})
 		})

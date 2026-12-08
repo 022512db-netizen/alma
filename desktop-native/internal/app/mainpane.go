@@ -225,9 +225,7 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	list = ui.List(c, &ts.list, len(msgs), func(i int) {
 		defer a.msgCullAtEnd(atEnd)()
 		if ryJoined(msgs, i) { // ry_retrychain.go: drawn inside the reply it resumed
-			if row := ui.Column(c); i == jumpRow {
-				a.czJumpSeen(ts, list, row)
-			}
+			ui.Column(c)
 			if i == len(msgs)-1 {
 				a.w6ListFooter(c, p, ts, msgs, generating)
 			}
@@ -237,9 +235,6 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 		last := i <= tail && tail <= end
 		row := ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
 		a.sbHoldRow(row, split)                                     // sidebar_layer.go: no re-wrap while the sidebar moves
-		if i == jumpRow {
-			a.czJumpSeen(ts, list, row)
-		}
 		hovered := row.Hovered()
 		a.mpRowSmoke(c, row, msgs[i].ID) // mp_messages.go
 		a.x1TxRow(row, msgs[i].ID)       // x1_translate.go: data-message-id
@@ -267,7 +262,7 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	}
 	// t2_listpad.go: the open dock drops the rail's clearance
 	lr = a.t2ListPadR(list, ts, lr)
-	a.czJumpList(c, ts, list, lt)          // cz_jump.go
+	a.czJumpList(c, ts)                    // cz_jump.go
 	a.msgSelNoteList(ts.id, list.Bounds()) // messages_chrome_select.go: the selection pill stays inside it
 	a.z5ActWheel(list)                     // z5_actwheel.go: any wheel ends a segment's anchor
 	// w6_cardjump.go: a crew jump lands on its Task card

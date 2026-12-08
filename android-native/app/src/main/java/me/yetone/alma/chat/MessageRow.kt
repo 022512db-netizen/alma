@@ -1422,7 +1422,8 @@ private fun ReplyQuote(reply: ReplyTo) {
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(Theme.accent))
         Column(Modifier.padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            T(if (reply.role == MessageRole.User) "You" else "Alma", IosFont.caption.semibold, Theme.accent, maxLines = 1)
+            // Your own words need no name over them: the bar marks the quote (Discord: Wakkana).
+            if (reply.role != MessageRole.User) T("Alma", IosFont.caption.semibold, Theme.accent, maxLines = 1)
             T(reply.excerpt.ifEmpty { "Attachment" }, IosFont.caption, Sys.secondaryLabel, maxLines = 2)
         }
     }

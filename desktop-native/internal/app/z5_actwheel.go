@@ -9,15 +9,17 @@ package app
 import "github.com/egoist/mygo/ui"
 
 // z5ActWheel has a wheel over el end the activity segment's anchor while
-// one is held. The handler is set only then: one above text makes it a
-// control's, unselectable.
+// one is held, and a glide to a message (cz_jump.go) while one is on its
+// way. The handler is set only then: one above text makes it a control's,
+// unselectable.
 func (a *App) z5ActWheel(el ui.Element) ui.Element {
-	if a.w5().act.anchor.key == "" {
+	if a.w5().act.anchor.key == "" && !a.czGliding() {
 		return el
 	}
 	el.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputScroll {
 			a.z5ActAnchorStop()
+			a.czGlideEnd() // cz_jump.go: the reader takes over from a glide
 		}
 		return false
 	})
