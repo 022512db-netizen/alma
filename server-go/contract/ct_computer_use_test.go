@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
@@ -85,7 +86,7 @@ func TestComputerUseHelperMissing(t *testing.T) {
 		// Off macOS the platform check answers before the helper lookup.
 		if runtime.GOOS != "darwin" {
 			r.Want(400)
-			if o := r.Obj(); o["code"] != "unsupported_platform" || o["error"] != "computer-use is macOS only (v1)." {
+			if o := r.Obj(); o["code"] != "unsupported_platform" || !strings.HasPrefix(fmt.Sprint(o["error"]), "computer-use is macOS only (v1).") {
 				t.Errorf("%s %s = %v, want unsupported_platform", q.method, q.path, o)
 			}
 			continue

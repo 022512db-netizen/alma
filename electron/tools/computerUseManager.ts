@@ -710,7 +710,11 @@ class ComputerUseManager {
         if (process.platform !== 'darwin') {
             throw new ComputerUseError({
                 code: 'unsupported_platform',
-                message: 'computer-use is macOS only (v1).',
+                // A web page here (a cloud desktop or video stream drawn in a
+                // canvas too) takes the built-in browser's trusted mouse and
+                // keys instead (Discord: Hileb).
+                message:
+                    'computer-use is macOS only (v1). For a web page, including a remote desktop or video stream shown in one, open it in the built-in browser and use its mouse and keys: `alma iab screenshot`, then `alma iab cua click <x> <y>`, `alma iab cua type <text>`, `alma iab cua keypress <key[+key]>` (see the browser skill).',
             });
         }
         await this.ensureConnected();

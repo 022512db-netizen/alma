@@ -260,11 +260,16 @@ func (d *Driver) handler(rt route) router.Handler {
 	}
 }
 
+// UnsupportedPlatformMessage is the error off macOS, pointing a web page
+// (a cloud desktop or video stream too) at the built-in browser's trusted
+// mouse and keys (Discord: Hileb).
+const UnsupportedPlatformMessage = "computer-use is macOS only (v1). For a web page, including a remote desktop or video stream shown in one, open it in the built-in browser and use its mouse and keys: `alma iab screenshot`, then `alma iab cua click <x> <y>`, `alma iab cua type <text>`, `alma iab cua keypress <key[+key]>` (see the browser skill)."
+
 // call is computerUseManager.call: deferred=true (nothing was sent) when the
 // bridge to Node fails.
 func (d *Driver) call(ctx context.Context, cmd string, args any, timeout time.Duration) (result, bool) {
 	if d.goos() != "darwin" {
-		return result{err: newCUError("unsupported_platform", "computer-use is macOS only (v1).")}, false
+		return result{err: newCUError("unsupported_platform", UnsupportedPlatformMessage)}, false
 	}
 	c, res, deferred := d.connect(ctx)
 	if c == nil {

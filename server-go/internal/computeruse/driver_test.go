@@ -193,7 +193,7 @@ func TestB69Activity(t *testing.T) {
 	}
 	// Unsupported platform: the middleware still runs.
 	h.d.GOOS = "linux"
-	if code, got := h.do(t, "POST", "/api/computer-use/raise", `{}`); code != 400 || got != `{"error":"computer-use is macOS only (v1).","code":"unsupported_platform"}` {
+	if code, got := h.do(t, "POST", "/api/computer-use/raise", `{}`); code != 400 || !strings.HasPrefix(got, `{"error":"computer-use is macOS only (v1). For a web page`) {
 		t.Fatal(code, got)
 	}
 	if len(h.notes) != 4 {
