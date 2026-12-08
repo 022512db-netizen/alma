@@ -89,7 +89,7 @@ func TestSettingsRestoreDefaults(t *testing.T) {
 	}
 	acts := []any{map[string]any{"label": "Explain", "prompt": "Explain this"}}
 	s.set("chat.selectionActions", acts)
-	s.set("chat.temperature", 1.5)
+	s.set("chat.maxTurnMinutes", 30.0)
 	s.set("chat.streamResponse", false)
 	chatSetIn(s, "chat.autoCompact", chatCompactFields, "threshold", 50.0)
 	sh.frames(5)
@@ -111,8 +111,8 @@ func TestSettingsRestoreDefaults(t *testing.T) {
 	if s.tab != "chat" {
 		t.Fatalf("the ↺ switched the page to %q", s.tab)
 	}
-	if asked != 1 || s.num("chat.temperature") != 1.5 {
-		t.Fatalf("a declined restore changed the page (asked %d, temperature %v)", asked, s.num("chat.temperature"))
+	if asked != 1 || s.num("chat.maxTurnMinutes") != 30 {
+		t.Fatalf("a declined restore changed the page (asked %d, turn minutes %v)", asked, s.num("chat.maxTurnMinutes"))
 	}
 	answer = true
 	sh.click(t, "Restore defaults")
@@ -120,8 +120,8 @@ func TestSettingsRestoreDefaults(t *testing.T) {
 	if asked != 2 {
 		t.Fatalf("asked %d times", asked)
 	}
-	if s.num("chat.temperature") != 0.7 || !s.on("chat.streamResponse") || chatNum(s, "chat.autoCompact.threshold", 0) != 80 {
-		t.Fatalf("not restored: temperature %v stream %v threshold %v", s.num("chat.temperature"), s.on("chat.streamResponse"),
+	if s.num("chat.maxTurnMinutes") != 0 || !s.on("chat.streamResponse") || chatNum(s, "chat.autoCompact.threshold", 0) != 80 {
+		t.Fatalf("not restored: turn minutes %v stream %v threshold %v", s.num("chat.maxTurnMinutes"), s.on("chat.streamResponse"),
 			chatNum(s, "chat.autoCompact.threshold", 0))
 	}
 	if !sh.a.pageAtDefaults("chat") {
@@ -249,8 +249,6 @@ var movedSearchCases = []searchCase{
 	{"keep recent", "chat", "settings-chat-compact-keep", ""},
 	{"compaction model", "chat", "settings-chat-compact-model", ""},
 	{"inactive", "chat", "settings-chat-auto-settle", ""},
-	{"temperature", "chat", "settings-chat-temperature", ""},
-	{"max tokens", "chat", "settings-chat-max-tokens", ""},
 	{"turn time limit", "chat", "settings-chat-max-turn-minutes", ""},
 	{"turn cost limit", "chat", "settings-chat-max-turn-cost", ""},
 	{"single dollar", "chat", "settings-chat-single-dollar", ""},

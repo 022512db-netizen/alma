@@ -18,8 +18,6 @@ func init() {
 	settingsPages["chat"] = (*App).settingsChat
 	// settingsApiService.ts's defaults for what a fresh profile lacks.
 	for k, v := range map[string]any{
-		"chat.temperature":                    0.7,
-		"chat.maxTokens":                      2048.0,
 		"chat.maxTurnMinutes":                 0.0,
 		"chat.maxTurnCostUsd":                 0.0,
 		"chat.acpIdleTimeoutMinutes":          10.0,
@@ -104,8 +102,6 @@ var (
 
 // chatAdvancedAnchors are the rows inside Chat's Advanced fold.
 var chatAdvancedAnchors = map[string]bool{
-	"settings-chat-temperature":      true,
-	"settings-chat-max-tokens":       true,
 	"settings-chat-max-turn-minutes": true,
 	"settings-chat-max-turn-cost":    true,
 	"settings-chat-acp-idle-timeout": true,
@@ -234,19 +230,9 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
 	a.chatLiveTranslateAdvanced(c, p) // lt_settings.go
-	temp := chatNum(s, "chat.temperature", 0.7)
-	chatSliderRow(c, p, "settings-chat-temperature", T("settings.chat.temperature", "Temperature"),
-		T("settings.chatShort.temperature", "Lower is steadier, higher is more creative"), g2Num(temp), temp, 0, 2, 0.1,
-		s.resetFor("chat.temperature"), func(v float64) { s.set("chat.temperature", v) })
-	a2Mark(c, p, "settings-chat-max-tokens", sRowOf(c.Key("max-tokens"), p, sRowSpec{
-		title: T("settings.chat.maxTokens", "Max Tokens"), desc: T("settings.chat.maxTokensDesc", ""), reset: s.resetFor("chat.maxTokens"),
-		control: func() {
-			ui.Box(c).Width(104).Children(func() {
-				if v, ok := g2NumberField(s, c, p, "maxTokens", int(chatNum(s, "chat.maxTokens", 2048)), 1, 8192); ok {
-					s.set("chat.maxTokens", float64(v))
-				}
-			})
-		}}))
+	// No Temperature or Max Tokens rows: no turn ever read chat.temperature
+	// or chat.maxTokens (the output cap is worked out per model), so the
+	// two rows changed nothing (Discord: Ian).
 	// Run limits (server-go turns/runlimits.go, Discord: Lifesign): 0 = none.
 	a2Mark(c, p, "settings-chat-max-turn-minutes", sRowOf(c.Key("max-turn-minutes"), p, sRowSpec{
 		title: T("settings.chat.maxTurnMinutes", "Turn time limit (minutes)"), desc: T("settings.chat.runLimitDesc", "0 = no limit"), reset: s.resetFor("chat.maxTurnMinutes"),

@@ -142,7 +142,7 @@ func TestSettingsAutosave(t *testing.T) {
 	}
 
 	// A change made in code (no text field focused) goes the next frame.
-	sh.a.sw.set("chat.temperature", 0.5)
+	sh.a.sw.set("chat.maxTurnMinutes", 5.0)
 	sh.waitPut(t, 2)
 	sh.mu.Lock()
 	last := sh.puts[len(sh.puts)-1]

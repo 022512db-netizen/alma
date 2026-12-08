@@ -274,8 +274,6 @@ var settingsExtra = []struct {
 // settingsDeepAnchors moves the command palette's deep links (paletteDeep,
 // generated) from the old cards to the rows that now hold each setting.
 var settingsDeepAnchors = map[string]string{
-	"deep:chat.temperature":       "settings-chat-temperature",
-	"deep:chat.maxTokens":         "settings-chat-max-tokens",
 	"deep:chat.streaming":         "settings-chat-streaming",
 	"deep:chat.tokenUsage":        "settings-chat-token-usage",
 	"deep:chat.markdown":          "settings-chat-markdown",
