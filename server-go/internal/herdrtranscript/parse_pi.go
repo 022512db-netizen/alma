@@ -76,7 +76,7 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 		case "user":
 			var images []Image
 			text := join(texts(func(img *Image) { images = append(images, *img) }), "\n")
-			if item := userItem(uuid(), time(), text, images); item != nil {
+			for _, item := range userItems(uuid(), time(), text, images) {
 				p.push(item)
 			}
 		case "assistant":

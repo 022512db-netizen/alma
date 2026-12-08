@@ -653,8 +653,7 @@ export class HerdrTranscript {
                             if (img) images.push(img);
                         }
                     }
-                    const item = userItem(uuid, time, texts.join('\n'), images);
-                    if (item) out.push(item);
+                    out.push(...userItems(uuid, time, texts.join('\n'), images));
                     break;
                 }
                 case 'assistant': {
@@ -1753,6 +1752,8 @@ const RE_TASK_SUMMARY = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summar
 // eslint-disable-next-line no-control-regex
 const RE_ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]/g;
 const RE_ANY_TAG = /^\s*<([a-z][a-z0-9-]*)>/;
+// pi's `/skill:<name> [args]`: the whole SKILL.md in front of what the user typed.
+const RE_PI_SKILL = /^<skill name="([^"]+)" location="[^"]*">\r?\n[\s\S]*?\r?\n<\/skill>(?:\r?\n\r?\n([\s\S]+))?$/;
 
 // Agent teams: a teammate's message to the lead, injected as a user record.
 const RE_TEAMMATE_START = /^(?:Another Claude session sent a message:\s*)?<teammate-message[\s>]/;
@@ -1802,6 +1803,14 @@ export function userItems(id: string, time: string | undefined, raw: string, ima
     if (teammates.length) return teammates;
     const commands = commandItems(id, time, text);
     if (commands) return commands;
+    const skill = RE_PI_SKILL.exec(text);
+    if (skill) {
+        // The skill's text is pi's, not the user's: one line names it, what they typed follows.
+        const out: HerdrChatItem[] = [{ id: `${id}:skill`, kind: 'notice', time, text: `/skill:${skill[1]}`, command: 'input' }];
+        const typed = singleUserItem(id, time, (skill[2] ?? '').trim(), images);
+        if (typed) out.push(typed);
+        return out;
+    }
     const item = singleUserItem(id, time, text, images);
     return item ? [item] : [];
 }

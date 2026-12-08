@@ -32,6 +32,14 @@ func userItems(id, time, raw string, images []Image) []*Item {
 	if c, ok := commandItems(id, time, text); ok {
 		return c
 	}
+	if m := rePiSkill.FindStringSubmatch(text); m != nil {
+		// The skill's text is pi's, not the user's: one line names it, what they typed follows.
+		out := []*Item{{ID: id + ":skill", Kind: "notice", Time: time, Text: "/skill:" + m[1], Command: "input"}}
+		if it := singleUserItem(id, time, trim(m[2]), images); it != nil {
+			out = append(out, it)
+		}
+		return out
+	}
 	if it := singleUserItem(id, time, text, images); it != nil {
 		return []*Item{it}
 	}

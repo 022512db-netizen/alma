@@ -61,6 +61,20 @@ describe('pi sessions', () => {
         expect(t.pendingQueue()).toEqual([]);
     });
 
+    it("shows a /skill: message as the skill's name and what the user typed, not the whole SKILL.md (Discord: czr)", () => {
+        const skill = '<skill name="czr-mode" location="C:\\Users\\c\\.pi\\agent\\skills\\czr-mode\\SKILL.md">\nReferences are relative to C:\\x.\n\n# czr mode\n\nA long body.\n</skill>';
+        const t = writeSession(
+            msg('u1', { role: 'user', content: [{ type: 'text', text: skill + '\n\nfix the build' }] }),
+            msg('u2', { role: 'user', content: [{ type: 'text', text: skill }] })
+        );
+        const items = t.readBefore(-1, 100).items;
+        expect(items.map(i => [i.id, i.kind, i.text, i.command])).toEqual([
+            ['u1:skill', 'notice', '/skill:czr-mode', 'input'],
+            ['u1', 'user', 'fix the build', undefined],
+            ['u2:skill', 'notice', '/skill:czr-mode', 'input'],
+        ]);
+    });
+
     it('attaches a result that arrives in a later read', () => {
         const t = writeSession(msg('a1', { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'read', arguments: { path: '/a.ts' } }] }));
         const tools = new Map<string, HerdrChatItem>();
