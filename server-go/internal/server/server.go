@@ -307,6 +307,8 @@ type Server struct {
 	// lazyResets counts the generations the startup steps reset, which
 	// Node's resume pass picks up (G19: a reason to start Node at boot).
 	lazyResets int
+	bootResets []startup.Reset // G51: those threads, for Go's recovery pass
+	recov      recoveryState   // G51
 }
 
 // NewSecret returns a random per-launch bridge secret.
@@ -485,7 +487,11 @@ func New(cfg Config) *Server {
 	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
 	cfg.Child.MoreEnv = s.nodeMoreEnv // herdr P1c, G32a
 	// G29: a start waits for Go's cleanup of tasks.json.
-	cfg.Child.BeforeStart = s.taskSweepWait
+	// G51: and whatever startup recovery Go has not taken is Node's.
+	cfg.Child.BeforeStart = func() {
+		s.recoveryHandBack()
+		s.taskSweepWait()
+	}
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
@@ -2088,6 +2094,7 @@ func (s *Server) runStartupSteps(ctx context.Context) {
 	}
 	res := startup.Run(ctx, db, time.Now())
 	s.lazyResets = len(res.Resets) // G19: Node's resume pass runs them
+	s.bootResets = res.Resets      // G51: or Go's, while Node is idle
 	s.markStartupDone(len(res.Left) == 0) // G18d
 	if err := startup.WriteResets(filepath.Join(s.cfg.DataDir, startup.ResetFile), res.Resets); err != nil {
 		log.Printf("[alma-server] startup handoff: %v", err)

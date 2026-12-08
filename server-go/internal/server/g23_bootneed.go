@@ -66,7 +66,9 @@ func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) st
 	if r := s.herdrSkillsNeed(ctx, db); r != "" {
 		return r
 	}
-	if r := interruptedToolNeed(ctx, db, now); r != "" {
+	if s.recoveryInGo() {
+		// G51: Go resumes them (recoveryIdle).
+	} else if r := interruptedToolNeed(ctx, db, now); r != "" {
 		return r
 	}
 	if r := plainSecretsNeed(ctx, db, s.nodeGetenv("ALMA_SAFE_STORAGE_KEY")); r != "" {

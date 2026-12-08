@@ -10,7 +10,9 @@ import (
 )
 
 // TestCtG23Boot: lazy boot's audit (G23), one seeded condition per launch.
-// resume, secrets and hooks wake Node at boot with their reason; image
+// secrets and hooks wake Node at boot with their reason; resume (an
+// interrupted tool call, no model to resume it with) is Go's recovery
+// pass's since G51, which finds no model and leaves Node down; image
 // wakes it 30 s after boot (the legacy base64 image sweep); herdr (on the
 // machine, not running) is watched by Go and email starts its runners in
 // Go, both with Node left down. core (an installed Herdr Core, started by
@@ -48,14 +50,22 @@ func TestCtG23Boot(t *testing.T) {
 		return strings.TrimSpace(l)
 	}
 	bootWake := map[string]string{
-		"resume":  "boot: interrupted tool calls to resume",
 		"secrets": "boot: secrets to seal",
 		"hooks":   "boot: hooks.json app.ready",
 	}
 	switch class {
 	case "core":
 		t.Skip("TestCtHerdrCoreStart")
-	case "resume", "secrets", "hooks":
+	case "resume":
+		eventually(t, 20*time.Second, "lazy boot", func() bool { return strings.Contains(serverLog(), "[GoLazy] Node not started") })
+		eventually(t, 30*time.Second, "Go's recovery pass", func() bool {
+			return strings.Contains(serverLog(), `[StartupRecovery] Not resuming thread ct-g23b-resume ("ct g23b"): no-model`)
+		})
+		if w := firstWake(); w != "" {
+			t.Fatalf("woken: %q", w)
+		}
+		g21NoNode(t, logPath, "recovery")
+	case "secrets", "hooks":
 		var got string
 		eventually(t, 20*time.Second, "a boot wake", func() bool { got = firstWake(); return got != "" })
 		if got != bootWake[class] {

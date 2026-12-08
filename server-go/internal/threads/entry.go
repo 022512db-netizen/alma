@@ -94,7 +94,7 @@ type entryInputs struct {
 // the heartbeat tick's (heartbeat/g36_tick.go); scheduled-send (G49) is
 // tickScheduledSends' (server/g49_schedsend.go); loop (G50) is tickLoops'
 // (server/g50_loops.go).
-var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true}
+var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true, "recovery": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -380,9 +380,16 @@ func entryMetadataWhy(raw json.RawMessage) string {
 			// G27 slice 2: a goal turn's marks (startGoalTurn /
 			// continueGoal), stored as sent.
 		case "source":
-			// G28b: flushBgResume's mark, stored as sent.
-			if md.Val(k) != "background-resume" {
-				return "source not background-resume"
+			// G28b: flushBgResume's mark; G51: startup recovery's. Stored
+			// as sent.
+			if v := md.Val(k); v != "background-resume" && v != "recovery" {
+				return "source not background-resume or recovery"
+			}
+		case "isRecoveryInjected":
+			// G51: startup recovery's mark, stored as sent (clients draw
+			// a chip for the turn, never its text).
+			if md.Val(k) != true {
+				return "isRecoveryInjected not true"
 			}
 		case "automated":
 			// G27 slice 5: alma thread send's mark, stored as sent

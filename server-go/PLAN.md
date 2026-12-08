@@ -22354,3 +22354,31 @@ listLoopsApi does. An active loop whose numbers are not numbers goes to
 Node. Go's timer stops when Node is asked for.
 
 ALMA_NODE_LOOPS=1 keeps Node's timer (a launch with a loop starts Node).
+
+## G51: a cut-off turn is resumed without Node
+
+A launch after a quit or crash mid-turn started Node at boot ("generations
+to resume", "interrupted tool calls to resume"): only Node's resume pass
+(resetStuckGenerations, resumeInterruptedTask) started recovery turns.
+While Node is idle Go now runs the pass (`internal/server/g51_recovery.go`).
+At an idle launch it picks the threads as Node does: the threads Go's
+startup steps reset (2 h window, on their updatedAt from before the reset)
+and the listed threads whose last message is an assistant's with an
+interrupted tool call (30 min); shouldResumeAfterRestart decides. 10 s
+later (resumeInterruptedTasks' delay) each gets startRecoveryTurn: busy
+and no-model are logged and skipped as Node does; otherwise the recovery
+message (taskContext from the last assistant message) goes through
+StartTurn with source "recovery" and `{source: "recovery", automated:
+true, isRecoveryInjected: true}`, which the idle driver now takes.
+
+The startup steps' handoff file stays Node's until Go's timer takes it: a
+Node start before then (BeforeStart) leaves every thread to Node's pass. A
+thread Go does not resume as Node would goes back in the file and wakes
+Node: interrupted subagents (resumed from their transcripts first), an
+unreadable tasks.json, a model pick Go leaves to Node, a message cut
+inside a surrogate pair or not shaped as Go reads it, or a turn StartTurn
+could not make. contract.sh's CT_G51_RECOVERY seed (with contract/g51llm,
+a mock LLM on a fixed port) checks both servers write the same rows.
+
+ALMA_NODE_RECOVERY=1 keeps Node's pass (a launch with a cut-off turn
+starts Node).

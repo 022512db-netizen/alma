@@ -186,15 +186,24 @@ type Server struct {
 
 // New starts a mock on 127.0.0.1 with a random port.
 func New() *Server {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	s, err := NewAt("127.0.0.1:0")
 	if err != nil {
 		panic(fmt.Sprintf("mockllm: listen: %v", err))
+	}
+	return s
+}
+
+// NewAt starts a mock listening on addr.
+func NewAt(addr string) (*Server, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
 	}
 	s := &Server{URL: "http://" + ln.Addr().String(), ln: ln, models: []string{"mock-1"}, dims: 8}
 	s.cond = sync.NewCond(&s.mu)
 	s.srv = &http.Server{Handler: http.HandlerFunc(s.serve), ReadHeaderTimeout: 10 * time.Second}
 	go s.srv.Serve(ln)
-	return s
+	return s, nil
 }
 
 // Close stops the server, cutting open streams.

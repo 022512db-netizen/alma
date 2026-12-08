@@ -214,6 +214,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	s.teamMemberIdle(ctx)    // G47: the member's socket to its host
 	s.scheduledSendIdle(ctx) // G49: the scheduled-send timer
 	s.loopTimerIdle(ctx)     // G50: the loop timer
+	s.recoveryIdle(ctx, db)  // G51: startup recovery
 	s.taskCleanup(ctx, db)   // G29: taskManager's startup cleanup
 	s.taskSeed()             // G32a: Go's copy of the records
 	s.pluginHostBoot(ctx)    // G23
@@ -231,7 +232,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 
 // lazyBootNeed names what this launch needs Node for at once ("" none).
 func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
-	if s.lazyResets > 0 {
+	if s.lazyResets > 0 && !s.recoveryInGo() { // G51: Go resumes them
 		return "generations to resume"
 	}
 	if plugins.SetKill() {

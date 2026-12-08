@@ -279,7 +279,7 @@ func TestG26SendBranch(t *testing.T) {
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","userMessageMetadata":{"automated":true,"fromThreadId":7}}}`, "message metadata: fromThreadId not a string"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","ephemeralContext":{"a":1}}}`, "ephemeral turn"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"background-resume","userMessageMetadata":{"source":"background-resume","automated":true}}}`, ""},
-		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"background-resume","userMessageMetadata":{"source":"cron"}}}`, "message metadata: source not background-resume"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"background-resume","userMessageMetadata":{"source":"cron"}}}`, "message metadata: source not background-resume or recovery"},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"thread-send","ephemeralModel":"p:x"}}`, "ephemeral turn"},
 		// G49: a scheduled send's turn.
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"继续"}]},"source":"scheduled-send","userMessageMetadata":{"almaScheduledSend":true}}}`, ""},
@@ -287,6 +287,10 @@ func TestG26SendBranch(t *testing.T) {
 		// G50: a loop's turn.
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"check"}]},"source":"loop","userMessageMetadata":{"almaLoopTurn":true}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"loop","userMessageMetadata":{"almaLoopTurn":1}}}`, "message metadata: almaLoopTurn not true"},
+		// G51: startup recovery's turn.
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"role":"user","parts":[{"type":"text","text":"[System: x]"}]},"source":"recovery","userMessageMetadata":{"source":"recovery","automated":true,"isRecoveryInjected":true}}}`, ""},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"recovery","userMessageMetadata":{"isRecoveryInjected":"yes"}}}`, "message metadata: isRecoveryInjected not true"},
+		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"source":"recovery","userMessageMetadata":{"source":"cron"}}}`, "message metadata: source not background-resume or recovery"},
 		// G27 slice 4: a QuickChat send (the idle driver renders its context).
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"hummingbirdContext":{"frontApp":{"appName":"A"}}}}`, ""},
 		{`{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":{"id":"u"},"fromQuickChat":true,"noTools":true}}`, "ephemeral turn"},

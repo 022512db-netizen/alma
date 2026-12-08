@@ -81,6 +81,7 @@ cleanup() {
 		pkill -P "$pid" 2>/dev/null || true
 		wait "$pid" 2>/dev/null || true
 	fi
+	[ -n "${g51pid:-}" ] && kill "$g51pid" 2>/dev/null
 	[ -n "$sandbox" ] && rm -rf "$sandbox"
 	rm -rf "$cache/lock"
 }
@@ -317,6 +318,11 @@ g23bpre() {
 		fi
 		sleep 0.2
 	done
+	${g23bhook:-true} "$pp" || {
+		echo "pre-boot hook failed"
+		kill $ppid
+		exit 1
+	}
 	kill $ppid
 	wait $ppid 2>/dev/null
 }
@@ -375,6 +381,33 @@ email)
 	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS email_accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL DEFAULT 993, imap_secure INTEGER NOT NULL DEFAULT 1, smtp_host TEXT NOT NULL, smtp_port INTEGER NOT NULL DEFAULT 465, smtp_secure INTEGER NOT NULL DEFAULT 1, username TEXT NOT NULL, password TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, notify INTEGER NOT NULL DEFAULT 1, last_uid INTEGER NOT NULL DEFAULT 0, uid_validity TEXT, last_checked_at TEXT, status TEXT NOT NULL DEFAULT 'unknown', status_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); INSERT INTO email_accounts (id, name, email, imap_host, imap_port, imap_secure, smtp_host, smtp_port, smtp_secure, username, password, created_at, updated_at) VALUES ('ct-g23b-mail', 'ct', 'ct@example.invalid', '127.0.0.1', 9, 0, '127.0.0.1', 9, 0, 'ct', 'ct', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
 	;;
 esac
+# G51: CT_G51_RECOVERY=1 (go mode) seeds two threads a quit cut off, for
+# TestCtG51Recovery: ct-g51-gen was generating (its last message the
+# user's), ct-g51-tool has an interrupted tool call. Their provider, made
+# through the pre-boot's API, reaches a mock (contract/g51llm) on a fixed
+# port, which is up before the server boots.
+g51seed() {
+	curl -fsS -X POST -H 'Content-Type: application/json' "http://127.0.0.1:$1/api/providers" \
+		-d "{\"id\":\"ct-g51\",\"name\":\"CT g51\",\"type\":\"custom\",\"apiKey\":\"ct-key\",\"baseURL\":\"http://127.0.0.1:$g51port/v1\",\"enabled\":true,\"models\":[\"mock-custom\"],\"apiFormat\":\"openai-chat\"}" >/dev/null
+}
+if [ "${CT_G51_RECOVERY:-}" = 1 ]; then
+	[ "$mode" = node ] && { echo "CT_G51_RECOVERY: go mode only"; exit 1; }
+	g51port=$((${CT_PORT:-23671} + 6))
+	(cd "$root/server-go" && go build -o "$sandbox/g51llm" ./contract/g51llm) || exit 1
+	"$sandbox/g51llm" "127.0.0.1:$g51port" >"$sandbox/g51llm.log" 2>&1 &
+	g51pid=$!
+	mkdir -p "$sandbox/data"
+	g23bhook=g51seed g23bpre
+	ts="strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes')"
+	ts2="strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minutes')"
+	sqlite3 "$sandbox/data/chat_threads.db" "INSERT INTO chat_threads (id, title, model, is_generating, metadata, created_at, updated_at) VALUES
+ ('ct-g51-gen', 'ct g51 gen', 'ct-g51:mock-custom', 1, '{\"activePath\":[\"ct-g51-g1\"]}', $ts, $ts2),
+ ('ct-g51-tool', 'ct g51 tool', 'ct-g51:mock-custom', 0, '{\"activePath\":[\"ct-g51-t1\",\"ct-g51-t2\"]}', $ts, $ts2);
+INSERT INTO chat_messages (id, thread_id, parent_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES
+ ('ct-g51-g1', 'ct-g51-gen', NULL, 0, '{\"id\":\"ct-g51-g1\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-g51 start the task\"}]}', $ts, '{}', $ts, $ts),
+ ('ct-g51-t1', 'ct-g51-tool', NULL, 0, '{\"id\":\"ct-g51-t1\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-g51 list files\"}]}', $ts, '{}', $ts, $ts),
+ ('ct-g51-t2', 'ct-g51-tool', 'ct-g51-t1', 1, '{\"id\":\"ct-g51-t2\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"ct-g51 working\"},{\"type\":\"tool-bash\",\"toolCallId\":\"c1\",\"state\":\"input-available\",\"input\":{\"command\":\"ls\"}}]}', $ts2, '{}', $ts2, $ts2);" || exit 1
+fi
 approval=${CT_TOOL_APPROVAL:-auto}
 case $mode in
 node)
