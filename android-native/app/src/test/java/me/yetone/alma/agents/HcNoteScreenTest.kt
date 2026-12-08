@@ -29,7 +29,16 @@ class HcNoteScreenTest {
     fun hcNoteIsNoDialog() {
         assertFalse(PendingPrompt.screenDialog(screen))
         assertNull(PendingPrompt.parse(screen))
-        val bare = screen.replace("<hc>", "").replace("</hc>", "")
+        val unmarked = screen.replace("<hc>", "").replace("</hc>", "")
+        // Over the input box it is the transcript's, marks or not: a dialog
+        // takes the input box's place (X: @Orz_C, agy's answer ending in a list).
+        assertFalse("a list above the input box is no dialog", PendingPrompt.screenAsks(unmarked))
+        // In the input box's place, without the marks, it is a dialog: the
+        // test reads what it means to.
+        val rule = "─".repeat(40)
+        val box = "$rule\n❯ \n$rule\n"
+        assertTrue(unmarked.endsWith(box))
+        val bare = unmarked.removeSuffix(box)
         assertTrue("without the marks it is a dialog", PendingPrompt.screenAsks(bare))
     }
 

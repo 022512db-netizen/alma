@@ -1008,3 +1008,58 @@ final class PermissionScreenTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(PendingPrompt.parse("Pick one\n❯ 1. Red\n  2. Blue")).context)
     }
 }
+
+/// Real agy panes in desktop-native/internal/herdr/testdata/agy-screens (see
+/// its README), read as desktop reads them (prompt_agyscreens_test.go).
+final class AgyScreenTests: XCTestCase {
+    private func fixture(_ name: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("desktop-native/internal/herdr/testdata/agy-screens/\(name)")
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// X: @Orz_C, 2026-12-08: idle agy's answer ended in "1. … 2. …" and
+    /// the phone showed the two items as choices to pick.
+    func testIdleAgyNumberedListIsNoQuestion() throws {
+        for name in ["report-2026-12-08-idle-list.txt", "idle-list.txt"] {
+            let s = try fixture(name)
+            XCTAssertNil(PendingPrompt.parse(s), name)
+            XCTAssertTrue(PendingPrompt.inputBoxShows(s), name)
+            XCTAssertFalse(PendingPrompt.screenDialog(s), name)
+            XCTAssertFalse(PendingPrompt.screenAsks(s), name)
+        }
+    }
+
+    func testAgyApprovalAndQuestionStillRead() throws {
+        let approval = try fixture("approval.txt")
+        let a = try XCTUnwrap(PendingPrompt.parse(approval))
+        XCTAssertEqual(a.question, "Run this command?")
+        XCTAssertEqual(a.options.map(\.label), [
+            "Yes, run command",
+            "Yes, and always allow in this conversation for commands that start with 'date +%s > stamp.txt'",
+            "Yes, and always allow for commands that start with 'date +%s > stamp.txt' (Persist to settings.json)",
+            "No, cancel",
+        ])
+        XCTAssertEqual(a.cursor, 0)
+        let question = try fixture("question.txt")
+        let q = try XCTUnwrap(PendingPrompt.parse(question))
+        XCTAssertEqual(q.question, "Question 1/1: Do you prefer red or blue?")
+        XCTAssertEqual(q.options.map(\.label), ["Red", "Blue", "Write-in..."])
+        XCTAssertEqual(q.cursor, 0)
+        XCTAssertFalse(PendingPrompt.inputBoxShows(approval))
+        XCTAssertFalse(PendingPrompt.inputBoxShows(question))
+    }
+
+    func testListAboveInputBoxIsTranscript() {
+        let rule = String(repeating: "─", count: 40)
+        // A message sent as a list sits under a rule with a ">" before it, like a cursor.
+        XCTAssertNil(PendingPrompt.parse(["> 1. fix the build", "  2. ship it", "", "● Done.", "", rule, "> ", rule, "? for shortcuts"].joined(separator: "\n")))
+    }
+
+    func testListWithTextUnderItWantsAMenusMarks() {
+        XCTAssertNil(PendingPrompt.parse(["Steps:", "1. Build", "2. Test", "", "Both pass on CI.", "› Write tests for @filename", "  ⏎ send"].joined(separator: "\n")))
+        XCTAssertEqual(PendingPrompt.parse(["Pick one:", "1. Build", "2. Test"].joined(separator: "\n"))?.options.count, 2)
+        XCTAssertEqual(PendingPrompt.parse(["Pick one:", "1. Build", "2. Test", "", "Note.", "Enter to select · Esc to cancel"].joined(separator: "\n"))?.options.count, 2)
+    }
+}

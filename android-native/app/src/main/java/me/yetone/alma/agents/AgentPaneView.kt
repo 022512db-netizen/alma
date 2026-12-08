@@ -776,7 +776,22 @@ private fun AgentChatView(
      *  pane idle or working, so the banner never came up. As the desktop's
      *  hdcScreenAskEffect. */
     var screenAsks by remember(pane.id) { mutableStateOf(false) }
+    /** agy, blocked, shows its input box: herdr's own screen rules call idle
+     *  agy blocked when its answer ends in a numbered list, and nothing
+     *  waits (X: @Orz_C). As the desktop's hdcPaneSt.boxShows. */
+    var boxShows by remember(pane.id) { mutableStateOf(false) }
     LaunchedEffect(pane.id, pane.agent, pane.agentStatus) {
+        if (pane.agent == "agy" && pane.agentStatus == AgentStatus.Blocked) {
+            // Blocked while its input box is up: an Alma on the computer
+            // from before the agy fix judged it (PendingPrompt.inputBoxShows).
+            screenAsks = false
+            while (true) {
+                val screen = try { agents.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                if (screen != null) boxShows = PendingPrompt.inputBoxShows(screen)
+                delay(1500)
+            }
+        }
+        boxShows = false
         if (pane.agent.isNullOrEmpty() || pane.agentStatus == AgentStatus.Blocked) {
             screenAsks = false
             return@LaunchedEffect
@@ -898,7 +913,7 @@ private fun AgentChatView(
     // A message sent from here and not in the transcript yet is the newest
     // word too.
     val chatBusy = HerdrChatItem.busy(model.items + model.sending)
-    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked || asksPerson || screenAsks) && !chatBusy && answered == null
+    val showsBanner = !showsRestart && (pane.agentStatus == AgentStatus.Blocked && !boxShows || asksPerson || screenAsks) && !chatBusy && answered == null
     val showsTray = !showsRestart && !showsBanner &&
         (showsWorking || subagents.isNotEmpty() || pane.agentStatus == AgentStatus.Blocked && chatBusy)
     val showsStop = showsTray && showsWorking

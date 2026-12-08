@@ -879,6 +879,10 @@ private struct AgentChatView: View {
     /// dialogs ("Teach auto mode about your environment?"). They leave the
     /// pane idle or working, so the card never came up.
     @State private var screenAsks = false
+    /// agy, blocked, shows its input box: herdr's own screen rules call idle
+    /// agy blocked when its answer ends in a numbered list, and nothing waits
+    /// (X: @Orz_C). desktop-native's hdcPaneSt.boxShows.
+    @State private var boxShows = false
     /// Where the header ends, on screen: a prompt card grows up to it.
     @State private var headerBottom: CGFloat?
     @State private var viewport: CGFloat = 0
@@ -1297,7 +1301,7 @@ private struct AgentChatView: View {
                         // view, the band's safe area, was resized and laid
                         // out again on every frame.
                         .transition(promptEntrance)
-                    } else if showsWorking || !subagents.isEmpty || pane.agentStatus == .blocked && !asking {
+                    } else if showsWorking || !subagents.isEmpty || pane.agentStatus == .blocked && !asking && !(boxShows && !HerdrChatItem.busy(model.items + model.sending)) {
                         if planShown, let plan {
                             AgentPlanCard(plan: plan)
                                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -1718,12 +1722,27 @@ private struct AgentChatView: View {
     /// reading it says (HerdrChatItem.busy, X: @Orz_C). A message sent from
     /// here and not in the transcript yet is the newest word too.
     private var asking: Bool {
-        (pane.agentStatus == .blocked || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items + model.sending)
+        (pane.agentStatus == .blocked && !boxShows || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items + model.sending)
     }
 
     /// Reads the screen for a question the agent doesn't report itself
     /// blocked on, as the desktop's hdcScreenAskEffect.
     private func watchScreenAsk() async {
+        if pane.agent == "agy", pane.agentStatus == .blocked {
+            // Blocked while its input box is up: an Alma on the computer
+            // from before the agy fix judged it (PendingPrompt.inputBoxShows).
+            screenAsks = false
+            while !Task.isCancelled {
+                if let screen = try? await agents.screen(pane, ansi: false) {
+                    guard !Task.isCancelled else { return }
+                    let next = PendingPrompt.inputBoxShows(screen)
+                    if next != boxShows { boxShows = next }
+                }
+                try? await Task.sleep(for: .milliseconds(1500))
+            }
+            return
+        }
+        boxShows = false
         guard pane.agent?.isEmpty == false, pane.agentStatus != .blocked else {
             screenAsks = false
             return

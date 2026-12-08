@@ -707,6 +707,7 @@ data class PendingPrompt(
             val question = lines.subList(0, bst.first).asReversed().firstOrNull { line ->
                 line.isNotEmpty() && !line.all { it in "─━═╭╮╰╯" }
             }
+            if (!isMenu(raw, lines, bst.first, bestEnd, bst.second, bst.third != null, question)) return parseBare(raw)
             var prompt = PendingPrompt(question, bst.second)
             val q = lines.subList(0, bst.first).indexOfLast { it == question }
             if (q >= 0) prompt = prompt.copy(context = context(whole, off + q))
@@ -726,6 +727,75 @@ data class PendingPrompt(
                 if (i >= 0) prompt = prompt.copy(cursor = prompt.row(i))
             }
             return prompt
+        }
+
+        private val questionHeader = Regex("""^Question \d+/\d+\b""")
+        private val promptRow = Regex("""^[>❯›](\s.*)?$""")
+        private val agyFooter = Regex("""^(\? for shortcuts|Press up to edit queued messages)\b""")
+
+        /** Whether the numbered list on rows `start..end` is a menu waiting on
+         *  a key, not a list the agent wrote. A list above the agent's own
+         *  input box is the transcript's, whatever else it shows: a dialog
+         *  takes the input box's place, and agy's answer that ended in
+         *  "1. … 2. …" over its idle input box showed as a question to pick
+         *  from (X: @Orz_C). Else it needs what only a menu has: a cursor on
+         *  a row, boxes to tick or a Submit row, the keys it takes under it,
+         *  a question header ("Question 1/1: …"), or nothing under it at all
+         *  (it holds the bottom of the screen, where the input box was).
+         *  Port of desktop-native's herdr.isMenu. */
+        private fun isMenu(raw: List<String>, lines: List<String>, start: Int, end: Int, options: List<Option>, submit: Boolean, question: String?): Boolean {
+            if (inputBoxBelow(lines, end)) return false
+            if (submit || options.any { it.selected || it.checked != null }) return true
+            val h = hintRow(raw)
+            if (h > start && !underInputBox(raw, h)) return true
+            if (question != null && questionHeader.containsMatchIn(question)) return true
+            return lines.subList(end + 1, lines.size).all { it.isEmpty() || isRule(it) }
+        }
+
+        /** A box's top or bottom edge: a rule, or a rounded one. */
+        private fun isBoxEdge(t: String): Boolean {
+            if (isRule(t)) return true
+            if (codePointLen(t) < 3) return false
+            return t.first() in "╭╰" && t.last() in "╮╯" && allIn(t.substring(1, t.length - 1), "─━")
+        }
+
+        /** The agent's input box shows below row `end`: a prompt row (`>`,
+         *  `❯`, `›`, empty or holding a placeholder or a draft) between two
+         *  edges, the bottom one within ten rows. A message sent earlier sits
+         *  under a rule too ("────\n> 帮我…"), but its text runs on with no
+         *  rule closing it before the next turn's, so only a prompt row with
+         *  no numbered option on it counts. Port of desktop-native's
+         *  herdr.InputBoxBelow. */
+        internal fun inputBoxBelow(lines: List<String>, end: Int): Boolean {
+            val t = lines.map { trimFrame(it) }
+            for (i in end + 1 until t.size) {
+                if (!isBoxEdge(t[i])) continue
+                var j = i + 1
+                while (j < t.size && t[j].isEmpty()) j++
+                if (j >= t.size || !promptRow.matches(t[j]) || pattern.matches(t[j])) continue
+                var k = j + 1
+                while (k < t.size && k - i <= 10) {
+                    if (isBoxEdge(t[k])) return true
+                    k++
+                }
+            }
+            return false
+        }
+
+        /** The screen ends in the agent's input box, its footer under it
+         *  ("esc to cancel" while agy works, "? for shortcuts" when it is
+         *  idle): no dialog is up then, since one takes the input box's
+         *  place. herdr calls idle agy blocked when its last answer ends in a
+         *  numbered list (X: @Orz_C). Port of desktop-native's
+         *  herdr.InputBoxShows. */
+        fun inputBoxShows(screen: String): Boolean {
+            val lines = blankHcNotes(screen.split("\n"))
+            var h = hintRow(lines)
+            if (h < 0) {
+                val last = lines.indexOfLast { trimFrame(it).isNotEmpty() }
+                if (last >= 0 && agyFooter.containsMatchIn(trimFrame(lines[last]))) h = last
+            }
+            return h >= 0 && underInputBox(lines, h)
         }
 
         private val bareCursor = Regex("""^(\s*)([❯›→▶]|>)\s+(\S.*)$""")
@@ -772,7 +842,7 @@ data class PendingPrompt(
             // Keys under the agent's own input box are no dialog's: agy's
             // "esc to cancel" all through a turn, the message sent last
             // ("> 测试…") over the box like a cursor on a list (X: @Orz_C).
-            if (h < 0 || underInputBox(raw, h)) return null
+            if (h < 0 || underInputBox(raw, h) || inputBoxBelow(raw, h)) return null
             // The row the cursor is on, the nearest one above the hints.
             var cur = -1
             var col = 0
@@ -911,7 +981,8 @@ data class PendingPrompt(
         fun screenDialog(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
             val h = hintRow(lines)
-            return h >= 0 && !underInputBox(lines, h)
+            // Keys above the input box are the transcript's: a dialog takes its place.
+            return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h)
         }
 
         /** The screen ends in a choice the banner can answer, one the agent

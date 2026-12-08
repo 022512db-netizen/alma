@@ -717,6 +717,7 @@ struct PendingPrompt: Equatable, Sendable {
         let question = lines[..<best.start].reversed().first { line in
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
+        guard isMenu(raw, lines, best.start, best.end, best.options, submit: best.submit != nil, question: question) else { return parseBare(raw) }
         var prompt = PendingPrompt(question: question, options: best.options)
         if let q = lines[..<best.start].lastIndex(where: { $0 == question }) {
             prompt.context = context(whole, above: off + q)
@@ -735,6 +736,71 @@ struct PendingPrompt: Equatable, Sendable {
             prompt.cursor = prompt.row(ofOption: i)
         }
         return prompt
+    }
+
+    /// Whether the numbered list on rows `start...end` is a menu waiting on
+    /// a key, not a list the agent wrote. A list above the agent's own input
+    /// box is the transcript's, whatever else it shows: a dialog takes the
+    /// input box's place, and agy's answer that ended in "1. … 2. …" over
+    /// its idle input box showed as a question to pick from (X: @Orz_C).
+    /// Else it needs what only a menu has: a cursor on a row, boxes to tick
+    /// or a Submit row, the keys it takes under it, a question header
+    /// ("Question 1/1: …"), or nothing under it at all (it holds the bottom
+    /// of the screen, where the input box was). desktop-native's
+    /// herdr.isMenu.
+    private static func isMenu(_ raw: [String], _ lines: [String], _ start: Int, _ end: Int, _ options: [Option], submit: Bool, question: String?) -> Bool {
+        if inputBoxBelow(lines, end) { return false }
+        if submit || options.contains(where: { $0.selected || $0.checked != nil }) { return true }
+        if let h = hintRow(raw), h > start, !underInputBox(raw, h) { return true }
+        if let question, question.prefixMatch(of: /Question \d+\/\d+\b/) != nil { return true }
+        return lines[(end + 1)...].allSatisfy { $0.isEmpty || isRule($0) }
+    }
+
+    /// A box's top or bottom edge: a rule, or a rounded one.
+    private static func isBoxEdge(_ t: String) -> Bool {
+        if isRule(t) { return true }
+        guard t.count >= 3, let f = t.first, let l = t.last else { return false }
+        return "╭╰".contains(f) && "╮╯".contains(l) && t.dropFirst().dropLast().allSatisfy { "─━".contains($0) }
+    }
+
+    /// The agent's input box shows below row `end`: a prompt row (`>`, `❯`,
+    /// `›`, empty or holding a placeholder or a draft) between two edges,
+    /// the bottom one within ten rows. A message sent earlier sits under a
+    /// rule too ("────\n> 帮我…"), but its text runs on with no rule closing
+    /// it before the next turn's, so only a prompt row with no numbered
+    /// option on it counts. desktop-native's herdr.InputBoxBelow.
+    static func inputBoxBelow(_ lines: [String], _ end: Int) -> Bool {
+        let t = lines.map { $0.trimmingCharacters(in: frame) }
+        var i = end + 1
+        while i < t.count {
+            defer { i += 1 }
+            guard isBoxEdge(t[i]) else { continue }
+            var j = i + 1
+            while j < t.count, t[j].isEmpty { j += 1 }
+            guard j < t.count, t[j].wholeMatch(of: /[>❯›](\s.*)?/) != nil, t[j].wholeMatch(of: /([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)/) == nil else { continue }
+            var k = j + 1
+            while k < t.count, k - i <= 10 {
+                if isBoxEdge(t[k]) { return true }
+                k += 1
+            }
+        }
+        return false
+    }
+
+    /// The screen ends in the agent's input box, its footer under it ("esc
+    /// to cancel" while agy works, "? for shortcuts" when it is idle): no
+    /// dialog is up then, since one takes the input box's place. herdr calls
+    /// idle agy blocked when its last answer ends in a numbered list
+    /// (X: @Orz_C). desktop-native's herdr.InputBoxShows.
+    static func inputBoxShows(_ screen: String) -> Bool {
+        let lines = blankHcNotes(screen.components(separatedBy: "\n"))
+        var h = hintRow(lines)
+        if h == nil, let last = lines.lastIndex(where: { !$0.trimmingCharacters(in: frame).isEmpty }),
+           lines[last].trimmingCharacters(in: frame).prefixMatch(of: /(\? for shortcuts|Press up to edit queued messages)\b/) != nil {
+            h = last
+        }
+        guard let h else { return false }
+        return underInputBox(lines, h)
     }
 
     private static let parenRe = try! NSRegularExpression(pattern: #"\([^()]*\)"#)
@@ -766,7 +832,8 @@ struct PendingPrompt: Equatable, Sendable {
     static func screenDialog(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
         guard let h = hintRow(lines) else { return false }
-        return !underInputBox(lines, h)
+        // Keys above the input box are the transcript's: a dialog takes its place.
+        return !underInputBox(lines, h) && !inputBoxBelow(lines, h)
     }
 
     /// The screen ends in a choice the banner can answer, one the agent
@@ -887,7 +954,7 @@ struct PendingPrompt: Equatable, Sendable {
         // Keys under the agent's own input box are no dialog's: agy's "esc
         // to cancel" all through a turn, the message sent last ("> 测试…")
         // over the box like a cursor on a list (X: @Orz_C).
-        guard let h = hintRow(raw), !underInputBox(raw, h) else { return nil }
+        guard let h = hintRow(raw), !underInputBox(raw, h), !inputBoxBelow(raw, h) else { return nil }
         let bareCursor = /^(\s*)([❯›→▶]|>)\s+(\S.*)$/
         let mark = /^[✓✔]\s+/
         var cur = -1, col = 0

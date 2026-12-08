@@ -23,7 +23,16 @@ final class HcNoteScreenTests: XCTestCase {
     func testHcNoteIsNoDialog() {
         XCTAssertFalse(PendingPrompt.screenAsks(screen))
         XCTAssertNil(PendingPrompt.parse(screen))
-        let bare = screen.replacingOccurrences(of: "<hc>", with: "").replacingOccurrences(of: "</hc>", with: "")
+        let unmarked = screen.replacingOccurrences(of: "<hc>", with: "").replacingOccurrences(of: "</hc>", with: "")
+        // Over the input box it is the transcript's, marks or not: a dialog
+        // takes the input box's place (X: @Orz_C, agy's answer ending in a list).
+        XCTAssertFalse(PendingPrompt.screenAsks(unmarked), "a list above the input box is no dialog")
+        // In the input box's place, without the marks, it is a dialog: the
+        // test reads what it means to.
+        let rule = String(repeating: "─", count: 40)
+        let box = "\(rule)\n❯ \n\(rule)\n"
+        XCTAssertTrue(unmarked.hasSuffix(box))
+        let bare = String(unmarked.dropLast(box.count))
         XCTAssertTrue(PendingPrompt.screenAsks(bare), "without the marks it is a dialog")
     }
 
