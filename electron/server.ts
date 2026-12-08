@@ -8428,7 +8428,7 @@ export class APIServer {
                     res.status(400).json({ error: 'text is required' });
                     return;
                 }
-                const audioBuffer = await textToSpeech(text);
+                const audioBuffer = await textToSpeech(text, { throwErrors: true });
                 if (!audioBuffer) {
                     res.status(500).json({ error: 'TTS generation failed' });
                     return;
@@ -19755,7 +19755,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             running: id => sherpaTts.speechRuntime().running(id),
             installState: id => installState(id),
             synthesize: text => sherpaTts.synthesizeSpeech(text),
-            textToSpeech: text => textToSpeech(text),
+            textToSpeech: text => textToSpeech(text, { throwErrors: true }),
             prewarm: text => sherpaTts.prewarm(text),
             ensureModel: lang => sherpaTts.ensureModel(lang),
             install: id => installEngine(id, installEnv(), sherpaTts.ttsEvents),

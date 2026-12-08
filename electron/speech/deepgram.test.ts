@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deepgramSynthesize, deepgramTranscribe } from './deepgram';
+import { deepgramSpeakPath, deepgramSynthesize, deepgramTranscribe } from './deepgram';
 import { parseWav } from './wav';
 import { bodyJson, jsonReply, mockFetch, wavFixture } from './testutil';
 
@@ -60,5 +60,44 @@ describe('deepgram', () => {
         const f = mockFetch([new Response(new Uint8Array(wavFixture()))]);
         await deepgramSynthesize({ apiKey: 'k' }, 'Hi', f);
         expect(new URL(f.calls[0].url).searchParams.get('model')).toBe('aura-2-thalia-en');
+    });
+
+    // X: @gpt666666 — flux-chiaying-zh said nothing: Flux TTS voices are served
+    // only on /v2/speak, and /v1/speak refused them.
+    it('speaks a Flux voice with /v2/speak, same body and audio query', async () => {
+        const f = mockFetch([new Response(new Uint8Array(wavFixture(6)), { headers: { 'Content-Type': 'audio/wav' } })]);
+        const out = await deepgramSynthesize({ apiKey: 'dg-key', ttsVoice: ' flux-chiaying-zh ' }, '你好。', f);
+        const [c] = f.calls;
+        const u = new URL(c.url);
+        expect(u.origin + u.pathname).toBe('https://api.deepgram.com/v2/speak');
+        expect(Object.fromEntries(u.searchParams)).toEqual({ model: 'flux-chiaying-zh', encoding: 'linear16', container: 'wav', sample_rate: '24000' });
+        expect(c.method).toBe('POST');
+        expect(c.headers.authorization).toBe('Token dg-key');
+        expect(bodyJson(c)).toEqual({ text: '你好。' });
+        expect(parseWav(out).data.length).toBe(12);
+    });
+
+    it('routes by model: aura on v1, flux on v2', () => {
+        expect(deepgramSpeakPath('aura-2-thalia-en')).toBe('/v1/speak');
+        expect(deepgramSpeakPath('aura-asteria-en')).toBe('/v1/speak');
+        expect(deepgramSpeakPath('flux-haley-en')).toBe('/v2/speak');
+        expect(deepgramSpeakPath('FLUX-bo-zh')).toBe('/v2/speak');
+    });
+
+    it("says Deepgram's own error, legacy and modern shapes", async () => {
+        const legacy = mockFetch([new Response('{"err_code":"INVALID_MODEL","err_msg":"Flux models are not available on /v1/speak","request_id":"r"}', { status: 400 })]);
+        await expect(deepgramSynthesize({ apiKey: 'k' }, 'hi', legacy)).rejects.toThrow('Deepgram: HTTP 400 INVALID_MODEL: Flux models are not available on /v1/speak');
+        const modern = mockFetch([new Response('{"category":"INVALID_QUERY_PARAMETER","message":"Must be a flux-* model","details":"x","request_id":"r"}', { status: 400 })]);
+        await expect(deepgramSynthesize({ apiKey: 'k', ttsVoice: 'flux-x-en' }, 'hi', modern)).rejects.toThrow('Deepgram: HTTP 400 INVALID_QUERY_PARAMETER: Must be a flux-* model');
+        const text = mockFetch([new Response('Bad gateway', { status: 502 })]);
+        await expect(deepgramSynthesize({ apiKey: 'k' }, 'hi', text)).rejects.toThrow('Deepgram: HTTP 502 Bad gateway');
+    });
+
+    it('refuses a Flux STT model for a recording, without a request', async () => {
+        const f = mockFetch([]);
+        await expect(deepgramTranscribe({ apiKey: 'k', sttModel: 'flux-general-multi' }, { audio, mimeType: 'audio/wav', fileName: 'a.wav' }, f)).rejects.toThrow(
+            /flux-general-multi is a Flux model.*live stream.*nova-3/
+        );
+        expect(f.calls).toHaveLength(0);
     });
 });

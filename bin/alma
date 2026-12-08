@@ -9780,16 +9780,25 @@ Examples:
                 });
                 if (resp.ok) {
                     const audioBuffer = Buffer.from(await resp.arrayBuffer());
-                    // Server returns OGG/Opus, adjust output extension
-                    if (output.endsWith('.wav')) {
-                        output = output.replace(/\.wav$/, '.ogg');
-                    }
+                    // The server answers with a WAV (/api/tts/generate): keep or
+                    // give the file a .wav name.
+                    if (!/\.wav$/i.test(output)) output = output.replace(/\.[^./\\]*$/, '') + '.wav';
                     fs.writeFileSync(output, audioBuffer);
                     console.log(output);
                     return;
                 }
+                let reason = '';
+                try {
+                    reason = (await resp.json())?.error || '';
+                } catch {}
+                // A cloud voice picked in Settings → Read Aloud (Deepgram,
+                // Soniox, Qwen, Doubao) failed: say what the provider said.
+                if (['deepgram', 'soniox', 'dashscope', 'doubao'].includes(provider)) {
+                    console.error(`TTS failed (${resp.status})${reason ? `: ${reason}` : ''}`);
+                    process.exit(1);
+                }
                 // Fall through to local TTS if server call fails
-                console.error(`Server TTS failed (${resp.status}), falling back to local TTS...`);
+                console.error(`Server TTS failed (${resp.status}${reason ? `: ${reason}` : ''}), falling back to local TTS...`);
             }
         } catch {
             // Server not available, fall through to local TTS

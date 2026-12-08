@@ -527,6 +527,9 @@ func TestGenerate(t *testing.T) {
 	wantDefer(t, e, "POST", "/api/tts/generate", `{"text":5}`)
 	e.node.answers = map[string]string{"generate": `{"audio":null}`}
 	eq(t, get(t, e, "POST", "/api/tts/generate", `{"text":"hi"}`, 500), `{"error":"TTS generation failed"}`)
+	// A cloud voice's own error reaches `alma tts` (X: @gpt666666).
+	e.node.answers["generate"] = `{"error":"Deepgram: HTTP 400 INVALID_MODEL: no such model"}`
+	eq(t, get(t, e, "POST", "/api/tts/generate", `{"text":"hi"}`, 500), `{"error":"Deepgram: HTTP 400 INVALID_MODEL: no such model"}`)
 	e.node.answers["generate"] = `{"audio":"UklGRg=="}`
 	w, err := routetest.Do(t, e.r, "POST", "/api/tts/generate", `{"text":"hi"}`)
 	if err != nil || w.Code != 200 || w.Header().Get("Content-Type") != "audio/wav" || w.Body.String() != "RIFF" || w.Header().Get("ETag") == "" {

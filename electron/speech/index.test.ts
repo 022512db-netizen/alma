@@ -76,6 +76,16 @@ describe('synthesizeCloudWav', () => {
         expect(parseWav(out!).data.length).toBe(16);
     });
 
+    // X: @gpt666666 — the Read Aloud voice flux-chiaying-zh, as Settings saves it.
+    it('reads with a Deepgram Flux voice through /v2/speak', async () => {
+        const settings = () => ({ tts: { provider: 'deepgram' }, speechProviders: { deepgram: { apiKey: 'k', ttsVoice: 'flux-chiaying-zh' } } });
+        const f = mockFetch([new Response(new Uint8Array(wavFixture(4)))]);
+        const out = await synthesizeCloudWav('你好，世界。', { settings, fetch: f });
+        expect(new URL(f.calls[0].url).pathname).toBe('/v2/speak');
+        expect(new URL(f.calls[0].url).searchParams.get('model')).toBe('flux-chiaying-zh');
+        expect(parseWav(out!).data.length).toBe(8);
+    });
+
     it('reports readiness from the settings', async () => {
         expect(await cloudTtsReady({ settings: () => ({ tts: { provider: 'dashscope' }, speechProviders: { dashscope: { apiKey: 'k' } } }) })).toBe(true);
         expect(await cloudTtsReady({ settings: () => ({ tts: { provider: 'dashscope' } }) })).toBe(false);

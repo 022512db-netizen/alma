@@ -213,10 +213,13 @@ export async function convertToOpus(inputBuffer: Buffer): Promise<Buffer> {
 // switched to sherpa.
 
 /**
- * Convert text to speech using the on-device sherpa-onnx engine.
- * Returns a WAV audio buffer, or null.
+ * Convert text to speech with the read-aloud voice (a cloud provider picked
+ * in Settings, else the on-device engine). Returns a WAV audio buffer, or
+ * null when there is no voice. A failure is null too, for the bots' voice
+ * replies; `throwErrors` lets it through instead, so /api/tts/generate (and
+ * `alma tts`) can say what the provider answered rather than a bare 500.
  */
-export async function textToSpeech(text: string): Promise<Buffer | null> {
+export async function textToSpeech(text: string, opts: { throwErrors?: boolean } = {}): Promise<Buffer | null> {
     try {
         const maxChars = 4000;
         const inputText = text.length > maxChars ? text.substring(0, maxChars) + '...' : text;
@@ -239,6 +242,7 @@ export async function textToSpeech(text: string): Promise<Buffer | null> {
         return await synthesizeSpeechWav(inputText);
     } catch (err) {
         debugLog('[TTS] textToSpeech error:', err instanceof Error ? err.message : err);
+        if (opts.throwErrors) throw err;
         return null;
     }
 }

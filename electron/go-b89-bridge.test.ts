@@ -21,7 +21,10 @@ describe('tts speech runtime ops in go mode (B89)', () => {
             if (text === 'boom') throw new Error('worker died');
             return `b64:${text}`;
         },
-        textToSpeech: async text => (text === 'none' ? null : Buffer.from(`wav:${text}`)),
+        textToSpeech: async text => {
+            if (text === 'cloud') throw new Error('Deepgram: HTTP 400 INVALID_MODEL: no such model');
+            return text === 'none' ? null : Buffer.from(`wav:${text}`);
+        },
         prewarm: text => {
             if (text === 'bad') throw new Error('x');
             calls.push(`prewarm ${text}`);
@@ -85,6 +88,7 @@ describe('tts speech runtime ops in go mode (B89)', () => {
         expect(await json({ op: 'synthesize', text: 'boom' })).toEqual({ error: 'worker died' });
         expect(await json({ op: 'generate', text: 'hi' })).toEqual({ audio: Buffer.from('wav:hi').toString('base64') });
         expect(await json({ op: 'generate', text: 'none' })).toEqual({ audio: null });
+        expect(await json({ op: 'generate', text: 'cloud' })).toEqual({ error: 'Deepgram: HTTP 400 INVALID_MODEL: no such model' });
         expect(await json({ op: 'prewarm', text: 'hi' })).toEqual({ ok: true });
         expect(await json({ op: 'prewarm', text: 'bad' })).toEqual({ ok: false });
     });
