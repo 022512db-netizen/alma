@@ -199,7 +199,7 @@ func Assemble(f *Facts) Prompt {
 			f.RemoteHost.Name +
 			"\" (ssh " +
 			f.RemoteHost.SSHTarget +
-			"), not on the user's local machine. Bash commands and file tools (Read/Write/Edit/Glob/Grep) all execute on that remote host transparently — use them normally with the paths above. Limitations: local-only helpers (the `alma` CLI, browser/screenshot skills, CLI subagents) are NOT available on the remote host; git works (it runs remotely); prefer relative paths inside the workspace."
+			"), not on the user's local machine. Bash commands and file tools (Read/Write/Edit/Glob/Grep) all execute on that remote host transparently — use them normally with the paths above. Limitations: local-only helpers (the `alma` CLI, browser/screenshot skills, CLI subagents) are NOT available on the remote host, nor are the programs called by skills installed on the user's local computer (every skill but this workspace's own): if a skill's command is not found on the remote host, do not install it or retry — drop the skill and carry on with the user's task; git works (it runs remotely); prefer relative paths inside the workspace."
 	}
 	workspaceInfo := ""
 	if f.WorkspacePath != "" {

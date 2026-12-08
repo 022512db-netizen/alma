@@ -3775,7 +3775,9 @@ useGoSubagentNativeTools(ctx => {
         ...(local && GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_BASH_GATE !== '1'
             ? { bashGate: typeof ctx.source === 'string' ? { source: ctx.source } : {} }
             : {}),
-        ...goNativeSkillsConfig(ctx.threadId),
+        // A remote workspace's Skill stays here (skill.ts): its project skills are on the host,
+        // and a skill installed on this computer is loaded with a note that its programs may not be.
+        ...(getWorkspaceHostId() === null ? goNativeSkillsConfig(ctx.threadId) : {}),
         ...toolTimeoutSettings(),
         overflow: OVERFLOW_ENABLED,
         ...web,

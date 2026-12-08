@@ -4,6 +4,27 @@ import { skillsManager } from '../skills/skillsManager';
 import { checkSkillAgainstBoundary } from '../projectCard';
 import { tagNativeTool } from './nativeTool';
 import { toolHooksContext } from './toolHooks';
+import { getWorkspaceHostId } from './utils';
+
+/**
+ * A remote workspace runs Bash and the file tools on its host, while every
+ * skill but the workspace's own (scanned on the host) is installed on this
+ * computer. A skill that is a thin shim over a local program (rex's
+ * `rex __internal skill …`) then ran on a host without it: "command not
+ * found: rex", and the user's task derailed into it (X: @shenggxhz).
+ */
+async function remoteSkillNote(skill: { path: string; source?: string }): Promise<string> {
+    const hostId = getWorkspaceHostId();
+    if (!hostId || skill.source === 'project') return '';
+    let host = 'the remote host';
+    try {
+        const { getRemoteHost } = await import('../remote/remoteHostService');
+        host = `the remote host "${getRemoteHost(hostId).name}"`;
+    } catch {
+        // A host that is gone still gets the note, unnamed.
+    }
+    return `> **Installed on this computer, not on the remote host:** this skill lives on the user's local computer (\`${skill.path}\`), but Bash and the file tools in this conversation run on ${host}. The programs this skill calls and the files in its directory may exist only on the local computer. If one is not found on the remote host, do not install it or retry: drop this skill and carry on with the user's task.\n\n`;
+}
 
 const skillInputSchema = z.object({
     skill: z.string().min(1).describe('The skill name (no arguments). E.g., "test-skill" or "code-review"'),
@@ -75,7 +96,7 @@ Important:
         // This allows the LLM to access files in the skill directory using absolute paths
         return `# Skill: ${skillData.name}
 
-**Skill Directory:** \`${skillData.path}\`
+${await remoteSkillNote(skillData)}**Skill Directory:** \`${skillData.path}\`
 
 > **IMPORTANT:** When this skill references any files (templates, scripts, resources, etc.), you MUST use absolute paths based on the skill directory above. For example, if the skill mentions "templates/viewer.html", read it as "${skillData.path}/templates/viewer.html".
 

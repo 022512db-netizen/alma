@@ -105,6 +105,16 @@ describe('assembleBasePrompt golden', () => {
         expect(withoutEvolution('\n\nSOUL: me\n\nPERSONALITY EVOLUTION — x')).toBe('\n\nSOUL: me');
     });
 
+    it("tells a remote workspace that local skills' programs may not be on the host (X: @shenggxhz)", () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const remote = cases.find(c => c.facts.remoteHost && c.facts.workspacePath)!.facts;
+        const p = assembleBasePrompt(remote).systemPrompt;
+        expect(p).toContain('REMOTE WORKSPACE');
+        expect(p).toContain("nor are the programs called by skills installed on the user's local computer (every skill but this workspace's own)");
+        expect(p).toContain("drop the skill and carry on with the user's task");
+        expect(assembleBasePrompt({ ...remote, remoteHost: null }).systemPrompt).not.toContain('skills installed on the user');
+    });
+
     it('reads the clock as Date does', () => {
         const c = promptClock(new Date(2026, 11, 24, 18, 30, 5));
         expect([c.year, c.month, c.date, c.day, c.hours, c.minutes, c.time.slice(0, 8)]).toEqual([2026, 11, 24, 4, 18, 30, '18:30:05']);

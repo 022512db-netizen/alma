@@ -1,9 +1,11 @@
 package turns
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -80,5 +82,27 @@ func TestSkillRun(t *testing.T) {
 	a.Allow = &[]string{"aaaa"}
 	if out, _ := run(&a, "PDF"); !strings.HasPrefix(out.(string), "# Skill: PDF") {
 		t.Errorf("in the turn: %q", out)
+	}
+}
+
+// A remote workspace's Skill goes to Node (skill.ts), which notes that a
+// skill installed on this computer may call programs the host lacks
+// (X: @shenggxhz).
+func TestSkillRemoteWorkspaceGoesToNode(t *testing.T) {
+	sk := &nodebridge.TurnNativeSkills{Available: []string{}}
+	exec := func(nt *nodebridge.TurnNativeTools) (any, bool) {
+		tr := &turn{r: &Runner{}, p: &nodebridge.TurnPrepareResponse{ThreadID: "th", NativeTools: nt}, ctx: context.Background()}
+		in := jsjson.NewObject()
+		in.Set("skill", "nope")
+		out, handled, _ := tr.execNative(nodebridge.TurnTool{Name: "Skill", Native: &nodebridge.TurnNativeTool{Kind: "Skill"}}, in, ai.ToolExecutionOptions{ToolCallID: "c", Ctx: context.Background()})
+		return out, handled
+	}
+	local := &nodebridge.TurnNativeTools{Root: "/w", Skills: sk}
+	local.TimeoutMs, local.LongTimeoutMs, local.MaxTimeoutMs = 60000, 60000, 60000
+	if out, handled := exec(local); !handled || out != `Skill "nope" not found. Available skills: none` {
+		t.Fatalf("local: %v %v", out, handled)
+	}
+	if out, handled := exec(&nodebridge.TurnNativeTools{Skills: sk, Remote: &nodebridge.TurnNativeRemote{Root: "/srv/app", HostID: "h1", Kinds: []string{"Read"}}}); handled {
+		t.Fatalf("remote: Go ran Skill: %v", out)
 	}
 }

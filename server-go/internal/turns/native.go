@@ -83,7 +83,10 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		return nil, false, nil
 	}
 	webKind := kind == "WebFetch" || kind == "WebSearch"
-	if webKind && nt.Web == nil || kind == "Skill" && nt.Skills == nil ||
+	// A remote workspace's Skill is Node's (skill.ts): its project skills
+	// are on the host, and a skill installed here gets the note that its
+	// programs may not be there (X: @shenggxhz).
+	if webKind && nt.Web == nil || kind == "Skill" && (nt.Skills == nil || nt.Remote != nil) ||
 		kind == "SlashCommand" && nt.Slash == nil ||
 		kind == "AskUserQuestion" && (nt.AskUser == nil || t.r.Questions == nil || t.p.ThreadID == "") ||
 		kind == "TaskOutput" && (nt.TaskOutput == nil || !t.r.Tasks.Ready()) ||

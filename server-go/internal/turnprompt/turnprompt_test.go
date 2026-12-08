@@ -75,7 +75,7 @@ func TestPieces(t *testing.T) {
 		RemoteHost: &Host{"box", "me@box"}, SessionScaffold: true, CrewCatalog: "CREW"}
 	f.Persona.UserMdMissing = true
 	p := Assemble(f)
-	for _, s := range []string{"You are Alma", `REMOTE host "box" (ssh me@box)`, "OUTPUTS CONVENTION", "CHRISTMAS EASTER EGG", "CREW", "SETUP NEEDED", "2026-12-24", "UTC+5:30"} {
+	for _, s := range []string{"You are Alma", `REMOTE host "box" (ssh me@box)`, "nor are the programs called by skills installed on the user's local computer (every skill but this workspace's own)", "OUTPUTS CONVENTION", "CHRISTMAS EASTER EGG", "CREW", "SETUP NEEDED", "2026-12-24", "UTC+5:30"} {
 		if !strings.Contains(p.SystemPrompt, s) && !strings.Contains(p.DynamicContext, s) {
 			t.Errorf("missing %q", s)
 		}
