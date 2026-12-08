@@ -22543,3 +22543,27 @@ golden `TestClaudeSessionGolden` against
 cases.json: torn session files, symlinked and foreground folders, jobs,
 cut and wrapped border names, every finder across steps, transcript
 finders over temp trees with links and mtimes).
+
+## G60: HerdrCoreSource's Claude sessions in Go (herdr)
+
+The next piece of herdr-core's snapshot in Go: which Claude Code session
+each terminal is in (`internal/herdr/coreclaude.go`, no caller switched
+yet). core-source.ts's `claudeSession` (`<config>/sessions/<pid>.json`,
+cached by mtime), `claudeShown` (a parked talk's job, its name read off
+the composer border at most every 2 s), `liveClaudes`, `agentOf` with
+Windows' agent under the shell, `claudesUnder`/`depthUnder`,
+`findClaudeSessions` (`--session-id`, recent transcripts preferring
+`--resume`, by folder only where no other Claude could have it, the
+last one found while its foreground runs, and the `alma.session` /
+`alma.session.fg` labels Alma leaves and restores from), `followWritten`
+(the session a Claude went on in when the one it names has no
+transcript), `refreshProcesses`' pacing and `sessionOf`'s Claude and
+label branches. Node's background answers (ps, terminal.read, the
+process config folders) are asked through Deps and answered with
+SetProcesses / ScreenRead / SetProcessDirs. Checks: the differential
+golden `TestCoreClaudeGolden` against
+`electron/herdr/coreclaude.golden.test.ts`, which drives HerdrCoreSource
+itself step by step with a fake hc, process list, clock and
+process.kill (direct, parked, wrapper, launcher args, by folder through a
+symlink, label restore with JS Number quirks, Windows shells, other
+machines, dead and odd session files).

@@ -1,0 +1,1955 @@
+{
+ "cases": [
+  {
+   "name": "direct",
+   "files": {
+    ".claude/sessions/100.json": "{\"pid\": 1, \"sessionId\": \"aaaa1111-0000-0000\", \"cwd\": \"/work/a\", \"status\": \"busy\", \"statusUpdatedAt\": 5}",
+    ".claude/projects/-work-a/aaaa1111-0000-0000.jsonl": "{}\n"
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "remove": [
+      ".claude/projects/-work-a/aaaa1111-0000-0000.jsonl"
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000009000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 100,
+       "foreground": {
+        "argv": [
+         "claude"
+        ]
+       },
+       "cwd": "/work/a"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "follow written",
+   "files": {
+    ".claude/sessions/100.json": "{\"pid\": 1, \"sessionId\": \"bbbb2222-0000-0000\", \"cwd\": \"/work/a\"}",
+    ".claude/sessions/200.json": "{\"pid\": 1, \"sessionId\": \"ffff6666-0000-0000\", \"cwd\": \"/work/a\"}",
+    ".claude/projects/-work-a/cccc3333-0000-0000.jsonl": "{}\n",
+    ".claude/projects/-work-a/eeee5555-0000-0000.jsonl": "{}\n",
+    ".claude/projects/-work-a/ffff6666-0000-0000.jsonl": "{}\n",
+    ".claude/projects/-work-a/notanid.txt": "x"
+   },
+   "mtimes": {
+    ".claude/sessions/100.json": 1000000001,
+    ".claude/projects/-work-a/cccc3333-0000-0000.jsonl": 1000000005,
+    ".claude/projects/-work-a/eeee5555-0000-0000.jsonl": 999999990,
+    ".claude/projects/-work-a/ffff6666-0000-0000.jsonl": 1000000007
+   },
+   "steps": [
+    {
+     "now": 1000000010000,
+     "ps": [
+      [
+       100,
+       10,
+       1000000000000,
+       "claude"
+      ],
+      [
+       10,
+       1,
+       999999995000,
+       "-zsh"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000014000,
+     "ps": [
+      [
+       100,
+       10,
+       1000000000000,
+       "claude"
+      ],
+      [
+       10,
+       1,
+       999999995000,
+       "-zsh"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000015000,
+     "files": {
+      ".claude/projects/-work-a/dddd4444-0000-0000.jsonl": "{}\n"
+     },
+     "mtimes": {
+      ".claude/projects/-work-a/dddd4444-0000-0000.jsonl": 1000000006
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000021000,
+     "dead": [
+      200
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/a"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000022000,
+     "files": {
+      ".claude/projects/-work-a/bbbb2222-0000-0000.jsonl": "{}\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 10,
+       "foreground": {
+        "pid": 100,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/a"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wrapper",
+   "files": {
+    ".claude/sessions/301.json": "{\"pid\": 1, \"sessionId\": \"abcd7777-0000-0000\", \"cwd\": \"/work/b\"}",
+    ".claude/sessions/999.json": "{\"pid\": 1, \"sessionId\": \"aaaa1111-0000-0000\", \"cwd\": \"/work/b\"}",
+    ".claude/sessions/0301.json": "{\"pid\": 1, \"sessionId\": \"dddd4444-0000-0000\", \"cwd\": \"/work/b\"}",
+    ".claude/sessions/abc.json": "{\"pid\": 1, \"sessionId\": \"eeee5555-0000-0000\", \"cwd\": \"/work/b\"}"
+   },
+   "steps": [
+    {
+     "now": 1000000001000,
+     "ps": [
+      [
+       300,
+       30,
+       1000000000000,
+       "mywrap --x"
+      ],
+      [
+       301,
+       300,
+       1000000000100,
+       "node /opt/lib/node_modules/@anthropic-ai/claude-code/cli.js"
+      ],
+      [
+       30,
+       1,
+       999999999900,
+       "zsh"
+      ],
+      [
+       999,
+       1,
+       1000000000000,
+       "claude"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 30,
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "mywrap",
+         "--x"
+        ],
+        "cwd": "/work/b"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000002000,
+     "ps": [
+      [
+       300,
+       30,
+       1000000000000,
+       "mywrap --x"
+      ],
+      [
+       301,
+       300,
+       1000000000100,
+       "node /opt/lib/node_modules/@anthropic-ai/claude-code/cli.js"
+      ],
+      [
+       30,
+       1,
+       999999999900,
+       "zsh"
+      ],
+      [
+       999,
+       1,
+       1000000000000,
+       "claude"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 30,
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "mywrap",
+         "--x"
+        ],
+        "cwd": "/work/b"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 30,
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "mywrap",
+         "--x"
+        ],
+        "cwd": "/work/b"
+       },
+       "labels": {
+        "x": "1",
+        "alma.session": "claude:id:abcd7777-0000-0000",
+        "alma.session.fg": "300"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000007000,
+     "remove": [
+      ".claude/sessions/301.json"
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 30,
+       "foreground": {
+        "pid": 300,
+        "argv": [
+         "mywrap",
+         "--x"
+        ],
+        "cwd": "/work/b"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000008000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 30,
+       "foreground": {
+        "pid": 305,
+        "argv": [
+         "mywrap",
+         "--x"
+        ],
+        "cwd": "/work/b"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "under no file",
+   "files": {
+    ".claude/projects/-work-c/9999aaaa-0000-0000-0000-000000000000.jsonl": "{}\n",
+    ".claude/projects/-work-c/8888bbbb-0000-0000-0000-000000000000.jsonl": "{}\n",
+    ".claude/projects/-work-c/aaaa1111-0000-0000.jsonl": "{}\n",
+    ".claude/projects/-work-d/8888bbbb-0000-0000-0000-000000000000.jsonl": "{}\n",
+    ".claude/projects/-work-d/eeee5555-0000-0000.jsonl": "{}\n",
+    ".claude/projects/-work-d/short.jsonl": "{}\n",
+    ".claude/sessions/77.json": "{\"pid\": 1, \"sessionId\": \"eeee5555-0000-0000\", \"cwd\": \"/elsewhere\"}"
+   },
+   "mtimes": {
+    ".claude/projects/-work-c/9999aaaa-0000-0000-0000-000000000000.jsonl": 1000000004,
+    ".claude/projects/-work-c/8888bbbb-0000-0000-0000-000000000000.jsonl": 1000000006,
+    ".claude/projects/-work-c/aaaa1111-0000-0000.jsonl": 1000000001,
+    ".claude/projects/-work-d/8888bbbb-0000-0000-0000-000000000000.jsonl": 1000000008,
+    ".claude/projects/-work-d/eeee5555-0000-0000.jsonl": 1000000009
+   },
+   "steps": [
+    {
+     "now": 1000000020000,
+     "ps": [
+      [
+       400,
+       40,
+       1000000000000,
+       "wrapx"
+      ],
+      [
+       401,
+       400,
+       1000000000000,
+       "claude --session-id 0123abcd-4567-89ab-cdef-0123456789ab"
+      ],
+      [
+       410,
+       41,
+       1000000000000,
+       "wrapx"
+      ],
+      [
+       411,
+       410,
+       1000000005000,
+       "claude --resume 9999aaaa-0000-0000-0000-000000000000 --verbose"
+      ],
+      [
+       420,
+       42,
+       1000000000000,
+       "wrapx"
+      ],
+      [
+       421,
+       420,
+       1000000005000,
+       "claude"
+      ],
+      [
+       430,
+       43,
+       1000000000000,
+       "wrapx"
+      ],
+      [
+       431,
+       430,
+       0,
+       "claude"
+      ],
+      [
+       440,
+       44,
+       1000000000000,
+       "wrapx"
+      ],
+      [
+       441,
+       440,
+       1000000000000,
+       "claude --session-id=0123abcd-4567-89ab-cdef-0123456789ab"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 40,
+       "foreground": {
+        "pid": 400,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/c"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 41,
+       "foreground": {
+        "pid": 410,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/c"
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 42,
+       "foreground": {
+        "pid": 420,
+        "argv": [
+         "wrapx"
+        ]
+       },
+       "cwd": "/work/d"
+      },
+      {
+       "address": "t4",
+       "pid": 43,
+       "foreground": {
+        "pid": 430,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/d"
+       }
+      },
+      {
+       "address": "t5",
+       "pid": 44,
+       "foreground": {
+        "pid": 440,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/d"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000021000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 40,
+       "foreground": {
+        "pid": 400,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/c"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 41,
+       "foreground": {
+        "pid": 410,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/c"
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 42,
+       "foreground": {
+        "pid": 420,
+        "argv": [
+         "wrapx"
+        ]
+       },
+       "cwd": "/work/d"
+      },
+      {
+       "address": "t4",
+       "pid": 43,
+       "foreground": {
+        "pid": 430,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/d"
+       }
+      },
+      {
+       "address": "t5",
+       "pid": 44,
+       "foreground": {
+        "pid": 440,
+        "argv": [
+         "wrapx"
+        ],
+        "cwd": "/work/d"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "by folder",
+   "mkdirs": [
+    "real/e"
+   ],
+   "links": {
+    "lnk": "real"
+   },
+   "files": {
+    ".claude/sessions/600.json": "{\"pid\": 1, \"sessionId\": \"aaaa1111-0000-0000\", \"cwd\": \"@DIR@/real/e/\"}",
+    ".claude/sessions/610.json": "{\"pid\": 1, \"sessionId\": \"bbbb2222-0000-0000\", \"cwd\": \"/work/f\"}",
+    ".claude/sessions/620.json": "{\"pid\": 1, \"sessionId\": \"cccc3333-0000-0000\", \"cwd\": \"/work/g\"}",
+    ".claude/sessions/0.json": "{\"pid\": 1, \"sessionId\": \"dddd4444-0000-0000\", \"cwd\": \"/work/g\"}"
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       500,
+       50,
+       1000000000000,
+       "wrapy"
+      ],
+      [
+       501,
+       500,
+       0,
+       "claude"
+      ],
+      [
+       510,
+       51,
+       1000000000000,
+       "wrapy"
+      ],
+      [
+       511,
+       510,
+       0,
+       "claude"
+      ],
+      [
+       520,
+       52,
+       1000000000000,
+       "wrapy"
+      ],
+      [
+       521,
+       520,
+       0,
+       "claude"
+      ],
+      [
+       600,
+       1,
+       1000000000000,
+       "claude"
+      ],
+      [
+       610,
+       1,
+       1000000000000,
+       "claude"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "foreground": {
+        "pid": 500,
+        "argv": [
+         "wrapy"
+        ],
+        "cwd": "@DIR@/lnk/e"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "dead": [
+      620
+     ],
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "foreground": {
+        "pid": 500,
+        "argv": [
+         "wrapy"
+        ],
+        "cwd": "@DIR@/lnk/e"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 51,
+       "foreground": {
+        "pid": 510,
+        "argv": [
+         "wrapy"
+        ],
+        "cwd": ""
+       },
+       "cwd": "/work/f"
+      },
+      {
+       "address": "t3",
+       "pid": 52,
+       "foreground": {
+        "pid": 520,
+        "argv": [
+         "wrapy"
+        ],
+        "cwd": "/work/f"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000002000,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 50,
+       "foreground": {
+        "pid": 500,
+        "argv": [
+         "wrapy"
+        ],
+        "cwd": "@DIR@/lnk/e"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 51,
+       "foreground": {
+        "pid": 510,
+        "argv": [
+         "wrapy"
+        ],
+        "cwd": ""
+       },
+       "cwd": "/work/f"
+      },
+      {
+       "address": "t9",
+       "pid": 52,
+       "foreground": {
+        "pid": 520,
+        "argv": [
+         "wrapy"
+        ],
+        "cwd": "/work/g"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "labels",
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       700,
+       100,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       701,
+       700,
+       0,
+       "claude"
+      ],
+      [
+       710,
+       110,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       711,
+       710,
+       0,
+       "claude"
+      ],
+      [
+       720,
+       120,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       721,
+       720,
+       0,
+       "claude"
+      ],
+      [
+       730,
+       130,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       731,
+       730,
+       0,
+       "claude"
+      ],
+      [
+       740,
+       140,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       741,
+       740,
+       0,
+       "claude"
+      ],
+      [
+       750,
+       150,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       751,
+       750,
+       0,
+       "claude"
+      ],
+      [
+       760,
+       160,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       761,
+       760,
+       0,
+       "claude"
+      ],
+      [
+       770,
+       170,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       771,
+       770,
+       0,
+       "claude"
+      ],
+      [
+       780,
+       180,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       781,
+       780,
+       0,
+       "claude"
+      ],
+      [
+       790,
+       190,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       791,
+       790,
+       0,
+       "claude"
+      ],
+      [
+       800,
+       200,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       801,
+       800,
+       0,
+       "claude"
+      ],
+      [
+       810,
+       210,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       811,
+       810,
+       0,
+       "claude"
+      ],
+      [
+       820,
+       220,
+       1000000000000,
+       "wrapz"
+      ],
+      [
+       821,
+       820,
+       0,
+       "claude"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "t0",
+       "pid": 100,
+       "foreground": {
+        "pid": 700,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab01234-0000",
+        "alma.session.fg": " 700 "
+       }
+      },
+      {
+       "address": "t1",
+       "pid": 110,
+       "foreground": {
+        "pid": 710,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab11234-0000",
+        "alma.session.fg": "0x2c6"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 120,
+       "foreground": {
+        "pid": 720,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab21234-0000",
+        "alma.session.fg": "720.0"
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 130,
+       "foreground": {
+        "pid": 730,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab31234-0000",
+        "alma.session.fg": "7.3e2"
+       }
+      },
+      {
+       "address": "t4",
+       "pid": 140,
+       "foreground": {
+        "pid": 740,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab41234-0000",
+        "alma.session.fg": "740.5"
+       }
+      },
+      {
+       "address": "t5",
+       "pid": 150,
+       "foreground": {
+        "pid": 750,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab51234-0000",
+        "alma.session.fg": ""
+       }
+      },
+      {
+       "address": "t6",
+       "pid": 160,
+       "foreground": {
+        "pid": 760,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab01234-0000",
+        "alma.session.fg": "760"
+       }
+      },
+      {
+       "address": "t7",
+       "pid": 170,
+       "foreground": {
+        "pid": 770,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab71234-0000",
+        "alma.session.fg": "+770"
+       }
+      },
+      {
+       "address": "t8",
+       "pid": 180,
+       "foreground": {
+        "pid": 780,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab81234-0000",
+        "alma.session.fg": "0b1100001100"
+       }
+      },
+      {
+       "address": "t9",
+       "pid": 190,
+       "foreground": {
+        "pid": 790,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab91234-0000",
+        "alma.session.fg": "Infinity"
+       }
+      },
+      {
+       "address": "u1",
+       "pid": 200,
+       "foreground": {
+        "pid": 800,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:x\ny",
+        "alma.session.fg": "800"
+       }
+      },
+      {
+       "address": "u2",
+       "pid": 210,
+       "foreground": {
+        "pid": 810,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:zzzz",
+        "alma.session.fg": 810
+       }
+      },
+      {
+       "address": "u3",
+       "pid": 220,
+       "foreground": {
+        "pid": 820,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session.fg": "820"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000000500,
+     "terminals": [
+      {
+       "address": "t0",
+       "pid": 100,
+       "foreground": {
+        "pid": 700,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab01234-0000",
+        "alma.session.fg": " 700 "
+       }
+      },
+      {
+       "address": "t1",
+       "pid": 110,
+       "foreground": {
+        "pid": 710,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab11234-0000",
+        "alma.session.fg": "0x2c6"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 120,
+       "foreground": {
+        "pid": 720,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab21234-0000",
+        "alma.session.fg": "720.0"
+       }
+      },
+      {
+       "address": "t3",
+       "pid": 130,
+       "foreground": {
+        "pid": 730,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab31234-0000",
+        "alma.session.fg": "7.3e2"
+       }
+      },
+      {
+       "address": "t4",
+       "pid": 140,
+       "foreground": {
+        "pid": 740,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab41234-0000",
+        "alma.session.fg": "740.5"
+       }
+      },
+      {
+       "address": "t5",
+       "pid": 150,
+       "foreground": {
+        "pid": 750,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab51234-0000",
+        "alma.session.fg": ""
+       }
+      },
+      {
+       "address": "t6",
+       "pid": 160,
+       "foreground": {
+        "pid": 760,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab01234-0000",
+        "alma.session.fg": "760"
+       }
+      },
+      {
+       "address": "t7",
+       "pid": 170,
+       "foreground": {
+        "pid": 770,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab71234-0000",
+        "alma.session.fg": "+770"
+       }
+      },
+      {
+       "address": "t8",
+       "pid": 180,
+       "foreground": {
+        "pid": 780,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab81234-0000",
+        "alma.session.fg": "0b1100001100"
+       }
+      },
+      {
+       "address": "t9",
+       "pid": 190,
+       "foreground": {
+        "pid": 790,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:lab91234-0000",
+        "alma.session.fg": "Infinity"
+       }
+      },
+      {
+       "address": "u1",
+       "pid": 200,
+       "foreground": {
+        "pid": 800,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:x\ny",
+        "alma.session.fg": "800"
+       }
+      },
+      {
+       "address": "u2",
+       "pid": 210,
+       "foreground": {
+        "pid": 810,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session": "claude:id:zzzz",
+        "alma.session.fg": 810
+       }
+      },
+      {
+       "address": "u3",
+       "pid": 220,
+       "foreground": {
+        "pid": 820,
+        "argv": [
+         "wrapz"
+        ]
+       },
+       "labels": {
+        "alma.session.fg": "820"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "windows",
+   "windows": true,
+   "files": {
+    ".claude/sessions/801.json": "{\"pid\": 1, \"sessionId\": \"abcd7777-0000-0000\", \"cwd\": \"C:\\\\w\"}"
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       800,
+       80,
+       1000000000000,
+       "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+       [
+        "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+       ]
+      ],
+      [
+       801,
+       800,
+       1000000000010,
+       "\"C:\\x\\claude.exe\" --verbose",
+       [
+        "C:\\x\\claude.exe",
+        "--verbose"
+       ]
+      ],
+      [
+       810,
+       81,
+       1000000000000,
+       "cmd.exe",
+       [
+        "cmd.exe"
+       ]
+      ],
+      [
+       811,
+       810,
+       1000000000000,
+       "node C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js",
+       [
+        "node",
+        "C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js"
+       ]
+      ],
+      [
+       820,
+       82,
+       1000000000000,
+       "pwsh",
+       [
+        "pwsh"
+       ]
+      ],
+      [
+       821,
+       820,
+       1000000000000,
+       "git status",
+       [
+        "git",
+        "status"
+       ]
+      ],
+      [
+       830,
+       83,
+       1000000000000,
+       "bash"
+      ],
+      [
+       831,
+       830,
+       1000000000000,
+       "foo"
+      ],
+      [
+       832,
+       831,
+       1000000000000,
+       "claude"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "w1",
+       "pid": 80,
+       "foreground": {
+        "pid": 800,
+        "argv": [
+         "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "w2",
+       "pid": 81,
+       "foreground": {
+        "pid": 810,
+        "argv": [
+         "cmd.exe"
+        ],
+        "name": "cmd.exe"
+       }
+      },
+      {
+       "address": "w3",
+       "pid": 82,
+       "foreground": {
+        "pid": 820,
+        "argv": [
+         "pwsh"
+        ]
+       }
+      },
+      {
+       "address": "w4",
+       "pid": 83,
+       "foreground": {
+        "pid": 830,
+        "argv": [
+         "bash"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "terminals": [
+      {
+       "address": "w1",
+       "pid": 80,
+       "foreground": {
+        "pid": 800,
+        "argv": [
+         "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "w2",
+       "pid": 81,
+       "foreground": {
+        "pid": 810,
+        "argv": [
+         "cmd.exe"
+        ],
+        "name": "cmd.exe"
+       }
+      },
+      {
+       "address": "w3",
+       "pid": 82,
+       "foreground": {
+        "pid": 820,
+        "argv": [
+         "pwsh"
+        ]
+       }
+      },
+      {
+       "address": "w4",
+       "pid": 83,
+       "foreground": {
+        "pid": 830,
+        "argv": [
+         "bash"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000006000,
+     "terminals": [
+      {
+       "address": "w1",
+       "pid": 80,
+       "foreground": {
+        "pid": 800,
+        "argv": [
+         "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "w2",
+       "pid": 81,
+       "foreground": {
+        "pid": 810,
+        "argv": [
+         "cmd.exe"
+        ],
+        "name": "cmd.exe"
+       }
+      },
+      {
+       "address": "w3",
+       "pid": 82,
+       "foreground": {
+        "pid": 820,
+        "argv": [
+         "pwsh"
+        ]
+       }
+      },
+      {
+       "address": "w4",
+       "pid": 83,
+       "foreground": {
+        "pid": 830,
+        "argv": [
+         "bash"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "not windows",
+   "files": {
+    ".claude/sessions/801.json": "{\"pid\": 1, \"sessionId\": \"abcd7777-0000-0000\", \"cwd\": \"C:\\\\w\"}"
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "ps": [
+      [
+       800,
+       80,
+       1000000000000,
+       "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+       [
+        "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+       ]
+      ],
+      [
+       801,
+       800,
+       1000000000010,
+       "\"C:\\x\\claude.exe\" --verbose",
+       [
+        "C:\\x\\claude.exe",
+        "--verbose"
+       ]
+      ],
+      [
+       810,
+       81,
+       1000000000000,
+       "cmd.exe",
+       [
+        "cmd.exe"
+       ]
+      ],
+      [
+       811,
+       810,
+       1000000000000,
+       "node C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js",
+       [
+        "node",
+        "C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js"
+       ]
+      ],
+      [
+       820,
+       82,
+       1000000000000,
+       "pwsh",
+       [
+        "pwsh"
+       ]
+      ],
+      [
+       821,
+       820,
+       1000000000000,
+       "git status",
+       [
+        "git",
+        "status"
+       ]
+      ],
+      [
+       830,
+       83,
+       1000000000000,
+       "bash"
+      ],
+      [
+       831,
+       830,
+       1000000000000,
+       "foo"
+      ],
+      [
+       832,
+       831,
+       1000000000000,
+       "claude"
+      ]
+     ],
+     "terminals": [
+      {
+       "address": "w1",
+       "pid": 80,
+       "foreground": {
+        "pid": 800,
+        "argv": [
+         "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "w2",
+       "pid": 81,
+       "foreground": {
+        "pid": 810,
+        "argv": [
+         "cmd.exe"
+        ],
+        "name": "cmd.exe"
+       }
+      },
+      {
+       "address": "w3",
+       "pid": 82,
+       "foreground": {
+        "pid": 820,
+        "argv": [
+         "pwsh"
+        ]
+       }
+      },
+      {
+       "address": "w4",
+       "pid": 83,
+       "foreground": {
+        "pid": 830,
+        "argv": [
+         "bash"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003000,
+     "terminals": [
+      {
+       "address": "w1",
+       "pid": 80,
+       "foreground": {
+        "pid": 800,
+        "argv": [
+         "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+        ],
+        "cwd": "C:\\w"
+       }
+      },
+      {
+       "address": "w2",
+       "pid": 81,
+       "foreground": {
+        "pid": 810,
+        "argv": [
+         "cmd.exe"
+        ],
+        "name": "cmd.exe"
+       }
+      },
+      {
+       "address": "w3",
+       "pid": 82,
+       "foreground": {
+        "pid": 820,
+        "argv": [
+         "pwsh"
+        ]
+       }
+      },
+      {
+       "address": "w4",
+       "pid": 83,
+       "foreground": {
+        "pid": 830,
+        "argv": [
+         "bash"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "parked",
+   "files": {
+    ".claude/sessions/900.json": "{\"pid\": 1, \"sessionId\": \"orig1234-0000\", \"cwd\": \"/work/p\", \"parkedJobId\": \"park1234\"}",
+    ".claude/sessions/910.json": "{\"pid\": 1, \"sessionId\": \"orig5678-0000\", \"cwd\": \"/work/p\", \"parkedJobId\": \"p!\"}",
+    ".claude/jobs/park1234/state.json": "{\"sessionId\": \"park1234-0000\", \"name\": \"Greeting\", \"cwd\": \"/work/p\", \"updatedAt\": \"2026-11-06T18:29:00.000Z\"}",
+    ".claude/jobs/fork1234/state.json": "{\"sessionId\": \"fork1234-0000\", \"name\": \"Greeting \\u2442\", \"cwd\": \"/work/p\", \"updatedAt\": \"2026-11-06T18:30:00.000Z\"}",
+    ".claude/projects/-work-p/park1234-0000.jsonl": "{}\n",
+    ".claude/projects/-work-p/fork1234-0000.jsonl": "{}\n",
+    ".claude/projects/-work-p/orig5678-0000.jsonl": "{}\n",
+    ".claude/sessions/901.json": "{\"pid\": 1, \"sessionId\": \"orig9999-0000\", \"cwd\": \"/work/p\", \"parkedJobId\": \"park1234\"}"
+   },
+   "steps": [
+    {
+     "now": 1000000000000,
+     "screens": {
+      "p1": "\u23fa done\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Greeting \u2442 \u2500\n\u276f \n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n",
+      "p2": "throw"
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "foreground": {
+        "pid": 900,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/p"
+       }
+      },
+      {
+       "address": "p2",
+       "foreground": {
+        "pid": 901,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/p"
+       }
+      },
+      {
+       "address": "p3",
+       "foreground": {
+        "pid": 910,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/p"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000001000,
+     "terminals": [
+      {
+       "address": "p1",
+       "foreground": {
+        "pid": 900,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/p"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000003500,
+     "screens": {
+      "p1": "nothing here\n"
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "foreground": {
+        "pid": 900,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/p"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000004000,
+     "files": {
+      ".claude/sessions/900.json": "{\"pid\": 1, \"sessionId\": \"orig1234-0000\", \"cwd\": \"/work/p\"}"
+     },
+     "mtimes": {
+      ".claude/sessions/900.json": 1000000050
+     },
+     "terminals": [
+      {
+       "address": "p1",
+       "foreground": {
+        "pid": 900,
+        "argv": [
+         "claude"
+        ],
+        "cwd": "/work/p"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "misc",
+   "files": {
+    ".claude/sessions/950.json": "{\"sessionId\": \"short\"}",
+    ".claude/sessions/951.json": "not json",
+    ".claude/sessions/952.json": "{\"pid\": 1, \"sessionId\": \"good1234-0000\", \"status\": 7, \"statusUpdatedAt\": \"x\", \"parkedJobId\": 12}",
+    ".claude/sessions/953.json/x": "dir",
+    "cfg2/sessions/960.json": "{\"pid\": 1, \"sessionId\": \"cfg21234-0000\", \"cwd\": \"/work/z\"}"
+   },
+   "extraDirs": [
+    "cfg2",
+    ""
+   ],
+   "steps": [
+    {
+     "now": 1000000000000,
+     "terminals": [
+      {
+       "address": "mac2/t1",
+       "foreground": {
+        "pid": 5,
+        "argv": [
+         "claude"
+        ]
+       }
+      },
+      {
+       "address": "mac2/t2",
+       "foreground": {
+        "pid": 6,
+        "argv": [
+         "wrapq"
+        ]
+       },
+       "labels": {
+        "alma.session": "codex:id:xyz"
+       }
+      },
+      {
+       "address": "t3",
+       "foreground": {
+        "pid": 950,
+        "argv": [
+         "claude"
+        ]
+       },
+       "state": "dead"
+      },
+      {
+       "address": "t4",
+       "foreground": {
+        "pid": 951,
+        "argv": [
+         "claude"
+        ]
+       },
+       "state": null
+      },
+      {
+       "address": "t5",
+       "foreground": {
+        "pid": 952,
+        "argv": [
+         "claude"
+        ]
+       },
+       "state": "live"
+      },
+      {
+       "address": "t6",
+       "foreground": {
+        "pid": 953,
+        "argv": [
+         "claude"
+        ]
+       }
+      },
+      {
+       "address": "t7",
+       "pid": 952,
+       "foreground": {
+        "pid": 0,
+        "argv": [
+         "claude"
+        ]
+       }
+      },
+      {
+       "address": "t8",
+       "foreground": {
+        "argv": [
+         "claude"
+        ]
+       }
+      },
+      {
+       "address": "t9",
+       "foreground": {
+        "pid": 954,
+        "argv": [
+         "-zsh"
+        ]
+       }
+      },
+      {
+       "address": "t10",
+       "foreground": {
+        "pid": 960,
+        "argv": [
+         "claude"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "labelChecks": [
+    [
+     {
+      "alma.session": "codex:id:abc"
+     },
+     "codex"
+    ],
+    [
+     {
+      "alma.session": "omp:path:/s/x.jsonl"
+     },
+     "omp"
+    ],
+    [
+     {
+      "alma.session": "claude:id:abc"
+     },
+     "codex"
+    ],
+    [
+     {
+      "alma.session": "codex:id:a\nb"
+     },
+     "codex"
+    ],
+    [
+     {
+      "alma.session": "codex:name:abc"
+     },
+     "codex"
+    ],
+    [
+     {
+      "alma.session": "Codex:id:abc"
+     },
+     "Codex"
+    ],
+    [
+     {
+      "alma.session": "my-agent:path:/a:b"
+     },
+     "my-agent"
+    ],
+    [
+     null,
+     "codex"
+    ],
+    [
+     {},
+     "codex"
+    ],
+    [
+     {
+      "alma.session": "codex:id:"
+     },
+     "codex"
+    ],
+    [
+     {
+      "alma.session": "codex:id:a\u2028"
+     },
+     "codex"
+    ]
+   ]
+  }
+ ]
+}
