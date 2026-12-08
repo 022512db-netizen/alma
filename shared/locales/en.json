@@ -3076,6 +3076,25 @@
             "referenceReset": "Use the default voice",
             "referenceTextPlaceholder": "What the clip says (optional, sounds closer)"
         },
+        "speechProviders": {
+            "provider": "Provider",
+            "whisperLocal": "On-device Whisper",
+            "onDevice": "On-device",
+            "dashscope": "Qwen (DashScope)",
+            "doubao": "Doubao (Volcengine)",
+            "apiKey": "API Key",
+            "appId": "App ID",
+            "optional": "Optional",
+            "model": "Model",
+            "voice": "Voice",
+            "region": "Region",
+            "regionCn": "China (Beijing)",
+            "regionIntl": "International (Singapore)",
+            "resource": "Resource ID",
+            "auto": "Auto",
+            "readAloud": "Read Aloud",
+            "tryVoice": "Try the Voice"
+        },
         "chatUi": {
             "enableStreamingSoundEffects": "Enable streaming sound effects",
             "streamingSoundEffectsDesc": "Play synthesized sounds during AI response streaming",

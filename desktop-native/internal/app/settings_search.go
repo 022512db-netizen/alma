@@ -290,7 +290,7 @@ var settingsDeepAnchors = map[string]string{
 	"deep:ui.persistTerminals":    "settings-ui-persist-terminal",
 	"deep:ui.terminalCursorBlink": "settings-ui-cursor-blink",
 	"deep:whisper.model":          "settings-whisper-model",
-	"deep:tts.provider":           "settings-tts-voices",
+	"deep:tts.provider":           "settings-tts-provider",
 }
 
 // deepAnchor is it's anchor on the page as drawn now.

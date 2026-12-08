@@ -269,7 +269,7 @@ var movedSearchCases = []searchCase{
 	{"recognition language", "whisper", "settings-whisper-language", ""},
 	{"auto-read", "tts", "settings-tts-auto-read", ""},
 	{"notifications aloud", "tts", "settings-tts-read-notifications", ""},
-	{"tts voice", "tts", "settings-tts-voices", ""},
+	{"tts voice", "tts", "settings-tts-provider", ""},
 }
 
 // Every row moved onto User Interface, Chat, Speech and Text-to-Speech is

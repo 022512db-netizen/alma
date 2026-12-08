@@ -84,21 +84,43 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 	if strings.HasPrefix(s.str("general.language"), "zh") {
 		lang = "zh"
 	}
-	available := st.status == nil || st.status.Available
+	// settings_speechprov.go: a cloud provider (with its key) reads aloud
+	// on the server instead of the on-device voice.
+	cloud := s.ttsCloudProvider()
+	sp, _ := speechProviderByID(cloud)
+	available := cloud != "" || st.status == nil || st.status.Available
+	title := T("settings.readAloud.title", "Read Aloud (on-device)")
+	if cloud != "" {
+		title = T("settings.speechProviders.readAloud", "Read Aloud")
+	}
 
 	sgStack(c, func() {
-		sGroup(c.Key("tts-card"), p, T("settings.readAloud.title", "Read Aloud (on-device)"), func() {
-			if !available {
-				sBlock(c.Key("na"), p, func() {
-					ui.Text(c, T("settings.readAloud.notAvailable", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
-				})
-			}
-			// gc1_tts_engines.go: the voice engine and reference voice, in
-			// a block of their own once the server says it has engines.
-			if e := a.gc1Tts().engines; e != nil && e.Supported {
-				a2Mark(c, p, "settings-tts-engine", sBlock(c.Key("engine"), p, func() { a.gc1TtsEngines(c, p) }))
+		sGroup(c.Key("tts-card"), p, title, func() {
+			a2Mark(c, p, "settings-tts-provider", sRowOf(c.Key("provider"), p, sRowSpec{
+				title: T("settings.speechProviders.provider", "Provider"),
+				control: func() {
+					if v, ok := s.rowSelect(c, p, "tts-provider", cloud, speechProviderOpts(selOpt{"", T("settings.speechProviders.onDevice", "On-device")})); ok {
+						ttsPickProvider(s, v)
+					}
+				}}))
+			if cloud != "" {
+				s.speechKeyRows(c, p, sp, "settings-tts-key")
+				if s.speechKeyReady(cloud) {
+					a.ttsCloudTestRow(c, p, lang)
+				}
 			} else {
-				a.gc1TtsEngines(c, p) // loads the engines; draws nothing yet
+				if !available {
+					sBlock(c.Key("na"), p, func() {
+						ui.Text(c, T("settings.readAloud.notAvailable", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
+					})
+				}
+				// gc1_tts_engines.go: the voice engine and reference voice, in
+				// a block of their own once the server says it has engines.
+				if e := a.gc1Tts().engines; e != nil && e.Supported {
+					a2Mark(c, p, "settings-tts-engine", sBlock(c.Key("engine"), p, func() { a.gc1TtsEngines(c, p) }))
+				} else {
+					a.gc1TtsEngines(c, p) // loads the engines; draws nothing yet
+				}
 			}
 			for _, k := range []string{"autoReadReplies", "readNotifications"} {
 				title := T("settings.readAloud."+k, "")
@@ -118,7 +140,7 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 							on := s.on("tts." + k)
 							if sSwitch(c, p, title, on) {
 								a2TTSSet(s, k, !on) // a2_settings.go: the whole tts object
-								if !on {
+								if !on && cloud == "" {
 									a.ttsEnsure(st, lang, false)
 								}
 							}
@@ -126,6 +148,10 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 					}}))
 			}
 		})
+		if cloud != "" {
+			s.speechAdvanced(c, p, "tts", sp, true)
+			return
+		}
 		a2Mark(c, p, "settings-tts-voices", sGroup(c.Key("voices"), p, T("settings.readAloud.voices", "Voices"), func() {
 			for _, v := range ttsVoices {
 				installed := st.status != nil && ((v.lang == "zh" && st.status.Zh) || (v.lang == "en" && st.status.En))
@@ -133,6 +159,39 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 			}
 		}))
 	})
+}
+
+// ttsCloudTestRow speaks a sample with the cloud provider, through the
+// same split + synthesize as a message's Read aloud.
+func (a *App) ttsCloudTestRow(c *ui.Context, p *theme.Palette, lang string) {
+	T := i18n.T
+	sample := ttsVoices[1].sample
+	if lang == "zh" {
+		sample = ttsVoices[0].sample
+	}
+	pl := a.ttsPlayer()
+	pl.mu.Lock()
+	status := ""
+	if pl.playID == "tts-test-cloud" {
+		status = pl.playStat
+	}
+	pl.mu.Unlock()
+	sRowOf(c.Key("cloud-test"), p, sRowSpec{title: T("settings.speechProviders.tryVoice", "Try the Voice"), control: func() {
+		icon, spin := siTtsPlay, false
+		label := T("settings.readAloud.test", "Test")
+		switch status {
+		case "loading":
+			icon, spin = siTtsLoaderCircle, true
+		case "playing":
+			icon = siTtsSquare
+		}
+		if status != "" {
+			label = T("common.stop", "Stop")
+		}
+		if g5Button(c.Key("test"), p, g5Btn{v: g5Outline, sm: true, icon: icon, spin: spin, iconSize: 9.75, iconGap: 3.25}, label).Clicked() {
+			a.ttsToggleSpeak(pl, "tts-test-cloud", sample)
+		}
+	}})
 }
 
 func (a *App) ttsVoiceRow(c *ui.Context, p *theme.Palette, st *ttsState, v ttsVoice, installed, available bool) {

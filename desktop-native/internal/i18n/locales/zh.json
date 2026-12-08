@@ -3075,6 +3075,25 @@
             "referenceReset": "恢复默认音色",
             "referenceTextPlaceholder": "音频里说的话（可选，填了更像）"
         },
+        "speechProviders": {
+            "provider": "服务",
+            "whisperLocal": "本地 Whisper",
+            "onDevice": "本地",
+            "dashscope": "千问（百炼）",
+            "doubao": "豆包（火山引擎）",
+            "apiKey": "API Key",
+            "appId": "App ID",
+            "optional": "可选",
+            "model": "模型",
+            "voice": "音色",
+            "region": "地域",
+            "regionCn": "中国（北京）",
+            "regionIntl": "国际（新加坡）",
+            "resource": "资源 ID",
+            "auto": "自动",
+            "readAloud": "朗读",
+            "tryVoice": "试听"
+        },
         "chatUi": {
             "enableStreamingSoundEffects": "启用流式音效",
             "streamingSoundEffectsDesc": "AI 回复流式输出时播放合成音效",

@@ -3028,6 +3028,25 @@
             "referenceReset": "デフォルトの音声に戻す",
             "referenceTextPlaceholder": "音声の内容（任意、より似た声に）"
         },
+        "speechProviders": {
+            "provider": "プロバイダー",
+            "whisperLocal": "ローカル Whisper",
+            "onDevice": "ローカル",
+            "dashscope": "Qwen（DashScope）",
+            "doubao": "Doubao（Volcengine）",
+            "apiKey": "API キー",
+            "appId": "App ID",
+            "optional": "任意",
+            "model": "モデル",
+            "voice": "音声",
+            "region": "リージョン",
+            "regionCn": "中国（北京）",
+            "regionIntl": "国際（シンガポール）",
+            "resource": "リソース ID",
+            "auto": "自動",
+            "readAloud": "読み上げ",
+            "tryVoice": "試聴"
+        },
         "chatUi": {
             "enableStreamingSoundEffects": "ストリーミング効果音を有効化",
             "streamingSoundEffectsDesc": "AI 応答のストリーミング中に合成音を再生",

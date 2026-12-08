@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -41,6 +42,7 @@ type spState struct {
 	src     spSource
 	stopCtx func() bool
 	tr      spTranscriber
+	cloud   bool // this recording goes to the cloud speech provider (spCloud)
 
 	tip     cvTip // the Radix tooltip over the mic
 	tipShut bool  // closed by a press, until the pointer leaves (Radix)
@@ -66,6 +68,18 @@ func (a *App) spSettings() (model, lang string) {
 		lang = "auto"
 	}
 	return model, lang
+}
+
+// spCloud reports whether Settings → Speech Input picks a cloud provider with
+// its key set (whisper.provider, speechProviders.<id>.apiKey): the server
+// transcribes then (POST /api/speech/transcribe), with no model to load.
+func (a *App) spCloud() bool {
+	id, _ := a.settingAt("whisper.provider").(string)
+	if !speechCloudProvider(id) {
+		return false
+	}
+	key, _ := a.settingAt("speechProviders." + id + ".apiKey").(string)
+	return strings.TrimSpace(key) != ""
 }
 
 // spBusy is the action's disabled prop: isStreaming || isSubmitting.
@@ -170,7 +184,9 @@ func (a *App) spStart(key string) {
 	gen := st.gen
 	client := a.client
 	model, _ := a.spSettings()
-	if st.tr == nil {
+	cloud := a.spCloud()
+	st.cloud = cloud
+	if st.tr == nil && !cloud {
 		st.tr = spNewTranscriber(a.ctx)
 	}
 	tr := st.tr
@@ -196,18 +212,20 @@ func (a *App) spStart(key string) {
 				a.sp.phase = spInitializing
 			}
 		})
-		status, err := client.SpeechStatus(a.ctx)
-		if err != nil {
-			a.spFail(gen, err.Error())
-			return
-		}
-		if !slices.Contains(status.DownloadedModels, model) {
-			a.spFail(gen, i18n.T("speech.modelNotDownloaded", "Speech model not downloaded. Go to Settings > Speech to download."))
-			return
-		}
-		if err := tr.Init(spModelPath(status.ModelsDir, model)); err != nil {
-			a.spFail(gen, err.Error())
-			return
+		if !cloud {
+			status, err := client.SpeechStatus(a.ctx)
+			if err != nil {
+				a.spFail(gen, err.Error())
+				return
+			}
+			if !slices.Contains(status.DownloadedModels, model) {
+				a.spFail(gen, i18n.T("speech.modelNotDownloaded", "Speech model not downloaded. Go to Settings > Speech to download."))
+				return
+			}
+			if err := tr.Init(spModelPath(status.ModelsDir, model)); err != nil {
+				a.spFail(gen, err.Error())
+				return
+			}
 		}
 		// getUserMedia + MediaRecorder.
 		st.mu.Lock()
@@ -265,7 +283,7 @@ func (a *App) spStop() {
 	}
 	pcm := a.spRelease()
 	st.phase = spProcessing
-	gen, key, tr := st.gen, st.key, st.tr
+	gen, key, tr, cloud, client := st.gen, st.key, st.tr, st.cloud, a.client
 	_, lang := a.spSettings()
 	go func() {
 		if len(pcm) == 0 {
@@ -273,7 +291,16 @@ func (a *App) spStop() {
 			return
 		}
 		wav := spWAV(spResample(pcm, spRate, spWhisperRate), spWhisperRate)
-		text, err := tr.Transcribe(wav, lang)
+		var text string
+		var err error
+		if cloud {
+			var out *api.SpeechTranscript
+			if out, err = client.SpeechTranscribe(a.ctx, wav, lang); err == nil {
+				text = strings.TrimSpace(out.Text)
+			}
+		} else {
+			text, err = tr.Transcribe(wav, lang)
+		}
 		if err != nil {
 			a.spFail(gen, err.Error())
 			return

@@ -112,37 +112,23 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 			if !s.on("whisper.enabled") {
 				return
 			}
-			var opts []selOpt
-			cur := ""
-			for _, w := range downloaded {
-				label := w.name + " (" + w.size + ")"
-				if w.recommended {
-					label += " · Recommended"
-				}
-				opts = append(opts, selOpt{w.id, label})
-				if w.id == model {
-					cur = model
-				}
+			// settings_speechprov.go: on-device Whisper or a cloud provider.
+			provider := s.str("whisper.provider")
+			if !speechCloudProvider(provider) {
+				provider = "local"
 			}
-			desc := ""
-			if len(downloaded) == 0 {
-				desc = T("settings.whisper.downloadModelFirst", "")
-			}
-			a2Mark(c, p, "settings-whisper-model", sRowOf(c.Key("model"), p, sRowSpec{
-				title: T("settings.whisper.selectedModel", "Active Model"), desc: desc, reset: s.resetFor("whisper.model"),
+			a2Mark(c, p, "settings-whisper-provider", sRowOf(c.Key("provider"), p, sRowSpec{
+				title: T("settings.speechProviders.provider", "Provider"),
 				control: func() {
-					// disabled={downloadedModels.length === 0}: opacity-50,
-					// and the trigger cannot open.
-					box := ui.Column(c).MinWidth(200)
-					if len(downloaded) == 0 {
-						box.Opacity(0.5).IgnoreInput(true)
+					if v, ok := s.rowSelect(c, p, "whisper-provider", provider, speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")})); ok {
+						s.set("whisper.provider", v)
 					}
-					box.Children(func() {
-						if v, ok := s.sSelect(c, p, "whisper-model", cur, opts); ok {
-							s.set("whisper.model", v)
-						}
-					})
 				}}))
+			if sp, ok := speechProviderByID(provider); ok {
+				s.speechKeyRows(c, p, sp, "settings-whisper-key")
+			} else {
+				s.whisperModelRow(c, p, downloaded, model)
+			}
 			lang := s.str("whisper.language")
 			if lang == "" {
 				lang = "auto"
@@ -158,6 +144,12 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 		if !s.on("whisper.enabled") {
 			return
 		}
+		if sp, ok := speechProviderByID(s.str("whisper.provider")); ok {
+			if sp.sttModel != "" || sp.id == "dashscope" {
+				s.speechAdvanced(c, p, "whisper", sp, false)
+			}
+			return
+		}
 		sGroup(c.Key("whisper-models"), p, T("settings.whisper.availableModels", "Available Models"), func() {
 			if !st.poll.done {
 				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
@@ -170,6 +162,43 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
+}
+
+// whisperModelRow is the Active Model row: the downloaded models to pick
+// from (disabled until one is downloaded).
+func (s *settingsWindow) whisperModelRow(c *ui.Context, p *theme.Palette, downloaded []whisperModel, model string) {
+	T := i18n.T
+	var opts []selOpt
+	cur := ""
+	for _, w := range downloaded {
+		label := w.name + " (" + w.size + ")"
+		if w.recommended {
+			label += " · Recommended"
+		}
+		opts = append(opts, selOpt{w.id, label})
+		if w.id == model {
+			cur = model
+		}
+	}
+	desc := ""
+	if len(downloaded) == 0 {
+		desc = T("settings.whisper.downloadModelFirst", "")
+	}
+	a2Mark(c, p, "settings-whisper-model", sRowOf(c.Key("model"), p, sRowSpec{
+		title: T("settings.whisper.selectedModel", "Active Model"), desc: desc, reset: s.resetFor("whisper.model"),
+		control: func() {
+			// disabled={downloadedModels.length === 0}: opacity-50,
+			// and the trigger cannot open.
+			box := ui.Column(c).MinWidth(200)
+			if len(downloaded) == 0 {
+				box.Opacity(0.5).IgnoreInput(true)
+			}
+			box.Children(func() {
+				if v, ok := s.sSelect(c, p, "whisper-model", cur, opts); ok {
+					s.set("whisper.model", v)
+				}
+			})
+		}}))
 }
 
 // whisperRow is one model's row: its name, size and badges, the line
