@@ -11,6 +11,8 @@ import SwiftUI
 /// ALMA_DEV_DESIGN_LAND=1: idle, and the last reply is unread: a line,
 /// nineteen folded tool calls and thinking, then a long answer, which the
 /// page opens at (ChatView.landOnAnswer; Been's blank page).
+/// ALMA_DEV_DESIGN_PERSONAL=1: drawn as Alma's own conversation, whose
+/// composer is the pill (+, the field, send) rather than the tools card.
 struct DevDesignSurface: View {
     @AppEnvironment private var app
     @State private var model: ThreadModel?
@@ -19,6 +21,7 @@ struct DevDesignSurface: View {
         NavigationStack {
             if let model {
                 ChatView(model: model)
+                    .environment(\.personalChat, ProcessInfo.processInfo.environment["ALMA_DEV_DESIGN_PERSONAL"] != nil)
             }
         }
         .onAppear {

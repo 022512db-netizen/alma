@@ -37,13 +37,8 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -217,8 +212,6 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val softKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     var text by remember { mutableStateOf("") }
-    /** The bar's width as last laid out, in dp: wide enough to measure against. */
-    var barWidth by remember { mutableFloatStateOf(0f) }
     // What the field shows, with its caret; text set from outside (history,
     // a restored draft) puts the caret at its end.
     var field by remember { mutableStateOf(TextFieldValue("")) }
@@ -1177,18 +1170,16 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             if (holdNote != null) last = holdNote
             last?.let { HoldToTalkNote(it) }
         }
-        // One glass capsule: the field, then + and send inside it. Text
-        // that wraps turns it into a card: the field across the whole
-        // width, + and send on a row under it. Measured at the pill's field
-        // width either way, so the wider card can't flip it back and forth.
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
+        // One glass capsule: the field, then + and send inside it. A
+        // conversation's is a card, the tools row under the field; Alma's
+        // own stays a pill at every length, + and send beside the field
+        // that only grows taller. Words that wrapped used to make it a
+        // card, + and send jumping from the sides to below and back as the
+        // draft crossed a line (X: @Alex540545947).
         // A hold keeps the bar's shape: a conversation's card turning into
         // the pill under the holding finger took the press away, and the
         // hold ended as it began (Discord: tangcuyu).
-        val card = !tapDictating && (tools || ComposerBarLayout.wraps(text, barWidth) { s, w ->
-            measurer.measure(s, IosFont.message, constraints = Constraints(maxWidth = with(density) { w.dp.roundToPx() })).lineCount
-        })
+        val card = !tapDictating && tools
         val barRadius by animateDpAsState(
             if (card) ComposerBarLayout.cardRadius else ComposerBarLayout.pillRadius,
             ComposerBarLayout.spec(LocalReduceMotion.current), label = "bar-radius",
@@ -1201,7 +1192,6 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 .padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp,
                     top = if (attachments.isEmpty() && model.editing == null && model.replying == null) 6.dp else 0.dp)
                 .heightIn(min = 52.dp)
-                .onSizeChanged { barWidth = with(density) { it.width.toDp().value } }
                 .personalGlass(capsule)
                 .border(1.5.dp, Theme.accent.copy(alpha = strokeAlpha), capsule)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {

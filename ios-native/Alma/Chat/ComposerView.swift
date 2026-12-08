@@ -228,19 +228,19 @@ struct ComposerView: View {
     /// Where this thread's unsent text is kept; a new chat has none until its row exists.
     private var draftKey: String? { model.draftId == nil || model.thread != nil ? model.threadId : nil }
 
-    /// Wide enough to measure against: the bar's width as last laid out.
-    @State private var barWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Visual effects off: the field's glass stays still under the finger.
     @PlainEffects private var plainEffects
 
-    /// The words no longer fit one line of the pill (or hold a line
-    /// break): a card. Measured at the pill's field width either way, so
-    /// the wider card can't flip it back and forth.
+    /// A conversation's bar is a card, the tools row under the field.
+    /// Alma's own stays a pill at every length: + on the left and send on
+    /// the right, and longer words only make the field taller. Words that
+    /// wrapped used to turn it into a card with + and send on a row under
+    /// the field, so they jumped from the sides to below and back as the
+    /// draft crossed a line (X: @Alex540545947).
     private var card: Bool {
         guard hold == nil, !tapDictating else { return false }
-        if tools { return true }
-        return ComposerBarLayout.wraps(text, barWidth: barWidth, pieces: ComposerGlass.available)
+        return tools
     }
 
     private var barRadius: CGFloat { card ? 22 : 26 }
@@ -449,7 +449,8 @@ struct ComposerView: View {
                              onEnded: endHold,
                              onCancelled: interruptHold)
         }
-        .composerGlassPiece(Capsule(), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen, on: pieces)
+        // A capsule on one line; taller, its ends keep the same round.
+        .composerGlassPiece(RoundedRectangle(cornerRadius: Self.pieceSize / 2, style: .continuous), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen, on: pieces)
         #if DEBUG
         .overlay { if attachMenuOpen { Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityIdentifier("attachMenuOpen") } }
         #endif
@@ -560,7 +561,6 @@ struct ComposerView: View {
         .composerGlassContainer(spacing: Self.blend)
         .padding(pieces ? 0 : 8)
         .frame(minHeight: pieces ? Self.pieceSize : 52)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .overlay(alignment: .top) {
             ZStack(alignment: .bottom) {
                 if let hold {

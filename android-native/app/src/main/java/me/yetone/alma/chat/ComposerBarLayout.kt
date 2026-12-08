@@ -1,9 +1,10 @@
-// The composer's bar (iOS ComposerBarLayout.swift). As a pill: the leading
-// button (+) on the left, then the field, then the other buttons on the
-// right, bottoms aligned (Discord: Alex). As a card: the field
-// across the whole width, and under it the leading button (+) on the left,
-// the rest on the right. The same views either way, so the field keeps its
-// focus and the change animates as a move.
+// The composer's bar (iOS ComposerBarLayout.swift). As a pill (Alma's own
+// chat, at every length of the draft): the leading button (+) on the left,
+// then the field, then the other buttons on the right, bottoms aligned
+// (Discord: Alex), so a longer draft only makes the field taller. As a card
+// (a conversation, always): the field across the whole width, and under it
+// the leading buttons on the left, the rest on the right. The same views
+// either way, so the field keeps its focus and the change animates as a move.
 
 package me.yetone.alma.chat
 
@@ -29,18 +30,6 @@ object ComposerBarLayout {
     /** The pill's corner and the card's. */
     val pillRadius = 26.dp
     val cardRadius = 22.dp
-
-    /** Whether [text] needs more than one line of the pill whose bar is
-     *  [barWidth] dp wide (or holds a line break): then the bar is a card.
-     *  [lines] counts the lines [text] takes at a width in dp. */
-    fun wraps(text: String, barWidth: Float, lines: (String, Float) -> Int): Boolean {
-        if (text.isEmpty() || barWidth <= 0f) return false
-        if ('\n' in text) return true
-        // The pill's field: the bar less its padding, + and send, and the field's own inset.
-        val width = barWidth - 16 - 36 - 36 - 4 - 4
-        if (width <= 40f) return false
-        return lines(text, width) > 1
-    }
 
     /** iOS: `.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)`, or a
      *  0.15s ease-out with Reduce Motion. Out, not in-out: a send collapses

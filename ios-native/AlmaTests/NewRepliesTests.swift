@@ -149,26 +149,4 @@ final class NewRepliesTests: XCTestCase {
     func testTheSameKeyTwiceIsHeardTwice() {
         XCTAssertNotEqual(KeyRequest(command: .palette), KeyRequest(command: .palette))
     }
-
-    // MARK: The composer as a card
-
-    func testShortWordsStayAPill() {
-        XCTAssertFalse(ComposerBarLayout.wraps("", barWidth: 370))
-        XCTAssertFalse(ComposerBarLayout.wraps("Also check the widget", barWidth: 370))
-    }
-
-    func testWordsThatWrapMakeACard() {
-        let long = "Also check the widget extension too. It fails to archive on CI since Friday; bump the build number"
-        XCTAssertTrue(ComposerBarLayout.wraps(long, barWidth: 370))
-        XCTAssertTrue(ComposerBarLayout.wraps("one\ntwo", barWidth: 370), "a line break is a second line")
-    }
-
-    func testMeasuredAtThePillsWidthOnly() {
-        // The same words in a wider bar fit one line: the card's own
-        // width never feeds back into the choice.
-        let words = "Also check the widget extension too"
-        XCTAssertTrue(ComposerBarLayout.wraps(words, barWidth: 300))
-        XCTAssertFalse(ComposerBarLayout.wraps(words, barWidth: 900))
-        XCTAssertFalse(ComposerBarLayout.wraps(words, barWidth: 0), "before the bar is laid out")
-    }
 }

@@ -1,11 +1,13 @@
 import SwiftUI
-import UIKit
 
-/// The composer's bar. As a pill: the leading button (+) on the left, the
-/// field, then the other buttons on the right, bottoms aligned (Discord: Alex). As a card: the field across the whole width,
-/// and under it the leading buttons (+, a conversation's tools) on the
-/// left, the rest on the right. The same views either way, so the field keeps its focus and
-/// the change animates as a move.
+/// The composer's bar. As a pill (Alma's own chat, at every length of the
+/// draft): the leading button (+) on the left, the field, then the other
+/// buttons on the right, bottoms aligned (Discord: Alex), so a longer
+/// draft only makes the field taller. As a card (a conversation, always):
+/// the field across the whole width, and under it the leading buttons
+/// (+, the conversation's tools) on the left, the rest on the right. The
+/// same views either way, so the field keeps its focus through a hold,
+/// which turns the card into the pill, and the change animates as a move.
 struct ComposerBarLayout: Layout {
     var card: Bool
     var spacing: CGFloat = 2
@@ -15,23 +17,6 @@ struct ComposerBarLayout: Layout {
     /// Marks the button that sits on the left of the card's lower row.
     struct Leading: LayoutValueKey {
         static let defaultValue = false
-    }
-
-    /// Whether `text` needs more than one line of the pill whose bar is
-    /// `barWidth` wide (or holds a line break): then the bar is a card.
-    /// With `pieces` (ComposerView's glass pieces) + and send are 48pt
-    /// circles 6pt off the field, whose capsule insets the words 14 and 10.
-    static func wraps(_ text: String, barWidth: CGFloat, pieces: Bool = false,
-                      font: UIFont = .almaBody) -> Bool {
-        guard !text.isEmpty, barWidth > 0 else { return false }
-        if text.contains("\n") { return true }
-        // The pill's field: the bar less its padding, + and send, and the field's own inset.
-        let width = pieces ? barWidth - 48 - 48 - 6 - 6 - 14 - 10 : barWidth - 16 - 36 - 36 - 4 - 4
-        guard width > 40 else { return false }
-        let h = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                attributes: [.font: font], context: nil).height
-        return h > font.lineHeight * 1.5
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

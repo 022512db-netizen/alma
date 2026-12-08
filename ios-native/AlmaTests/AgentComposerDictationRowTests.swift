@@ -16,7 +16,7 @@ final class AgentComposerDictationRowTests: XCTestCase {
         let words = String(repeating: "帮我把这个页面的标题改成深色模式下也能看清，然后再检查一遍 ", count: 6)
 
         var body: some View {
-            ComposerRowLayout(expanded: false) {
+            ComposerRowLayout {
                 Color.gray.frame(width: 44, height: 44)
                 pill
                     .layoutValue(key: ComposerFieldKey.self, value: asField)
