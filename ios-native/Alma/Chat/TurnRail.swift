@@ -3,6 +3,7 @@
 // under the finger, the ticks nearest it swelling; letting go lands the
 // conversation on that message. Alma's chats and herdr agents both have it.
 
+import os
 import SwiftUI
 import UIKit
 
@@ -151,13 +152,13 @@ extension View {
 /// Been). A finger that moves before the hold is up scrolls, as anywhere
 /// else; a hold that is up first takes the touch from the scroll.
 ///
-/// The press is the window's, not the scroll view's: on an iPhone Duo the
+/// The press is the windows', not the scroll view's: on an iPhone Duo the
 /// system's floating bar stands along the window's right edge, and its
 /// touch area reaches over the rail's ticks, so a finger on them landed in
 /// the bar, never in the conversation, and no hold there did anything
-/// (reported by the user, twice). It takes touches that land in the
-/// conversation or in the bars of the page it is on; never ones in a sheet
-/// or menu laid over it.
+/// (reported by the user, three times). It takes touches on the strip that
+/// land in the conversation or in the chrome beside it, in any window of
+/// the scene; never ones in a sheet or menu laid over it.
 @MainActor
 final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     static let hold: TimeInterval = 0.22
@@ -173,7 +174,14 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     /// just past `anchor.maxX`. Clamped before any visible bar button.
     static let trailingGutterReach: CGFloat = 12
     private weak var scroll: UIScrollView?
-    private var press: UILongPressGestureRecognizer?
+    /// One press on every window of the rail's scene, not only the rail's
+    /// own: where a finger on the ticks lands is the system's to decide, and
+    /// on an iPhone Duo the side bar beside them can take it in a window of
+    /// its own. A press only sees touches hit-tested into its window, so one
+    /// on the conversation's window alone saw none of those, and the hold
+    /// did nothing on the real phone though it worked in the simulator.
+    private var presses: [ObjectIdentifier: TurnRailPress] = [:]
+    private var watching: [NSObjectProtocol] = []
     private var pausedPan = false
     /// A view laid over the rail's box (`TurnRailAnchor`): touches are
     /// read in it. The box used to be SwiftUI's `.global` frame, which is
@@ -197,24 +205,50 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         scroll = s
     }
 
-    /// The press goes to the window the rail is in, and leaves it with the rail.
+    /// The presses go to the windows of the rail's scene, and leave them
+    /// with the rail. A window that shows up later (a bar's own) gets one
+    /// as it does.
     func place() {
-        let window = anchor?.window
-        guard press?.view !== window else { return }
-        restorePan()
-        if let press { press.view?.removeGestureRecognizer(press) }
-        guard let window else { return }
-        let p = press ?? UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
-        p.minimumPressDuration = Self.hold
-        p.allowableMovement = Self.movementSlop
-        p.delegate = self
-        window.addGestureRecognizer(p)
-        press = p
+        let scene = anchor?.window?.windowScene
+        let windows = scene.map { $0.windows.filter(Self.takesPress) } ?? []
+        let wanted = Set(windows.map(ObjectIdentifier.init))
+        for (key, p) in presses where !wanted.contains(key) || p.view == nil {
+            p.view?.removeGestureRecognizer(p)
+            presses[key] = nil
+        }
+        if presses.isEmpty { restorePan() }
+        for window in windows where presses[ObjectIdentifier(window)] == nil {
+            let p = TurnRailPress(target: self, action: #selector(pressed(_:)))
+            p.minimumPressDuration = Self.hold
+            p.allowableMovement = Self.movementSlop
+            p.delegate = self
+            window.addGestureRecognizer(p)
+            presses[ObjectIdentifier(window)] = p
+        }
+        if windows.isEmpty {
+            for o in watching { NotificationCenter.default.removeObserver(o) }
+            watching = []
+        } else if watching.isEmpty {
+            let center = NotificationCenter.default
+            for name in [UIWindow.didBecomeVisibleNotification, UIWindow.didBecomeHiddenNotification] {
+                watching.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.place() }
+                })
+            }
+        }
+    }
+
+    /// Windows a finger on the rail could land in: not the keyboard's.
+    private static func takesPress(_ window: UIWindow) -> Bool {
+        guard !window.isHidden else { return false }
+        let name = baseTypeName(window)
+        return !name.contains("Keyboard") && !name.contains("TextEffects")
     }
 
     isolated deinit {
         restorePan()
-        if let press { press.view?.removeGestureRecognizer(press) }
+        for p in presses.values { p.view?.removeGestureRecognizer(p) }
+        for o in watching { NotificationCenter.default.removeObserver(o) }
     }
 
     private func restorePan() {
@@ -248,11 +282,21 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
             let cap = Self.trailingAllowance(anchorMaxX: anchorInWindow.maxX, atWindowY: windowPt.y, in: window)
             guard loc.x <= base.maxX + cap else { return false }
         }
-        guard let view = touch.view,
-              Self.acceptsTouch(view, at: windowPt, anchor: anchor, scroll: scroll, in: window)
-        else { return false }
+        guard let view = touch.view else { return false }
+        guard Self.acceptsTouch(view, at: windowPt, anchor: anchor, scroll: scroll, in: window) else {
+            Self.log.notice("rail: refused a touch at \(Int(loc.x)),\(Int(loc.y)) in \(Self.chain(view), privacy: .public)")
+            return false
+        }
+        Self.log.info("rail: took a touch at \(Int(loc.x)),\(Int(loc.y)) in \(Self.chain(view), privacy: .public)")
         self.touch = touch
         return true
+    }
+
+    private static let log = Logger(subsystem: "me.yetone.alma", category: "turnRail")
+
+    /// The touched view and the ones it sits in, by type, for the log.
+    private static func chain(_ view: UIView) -> String {
+        sequence(first: view, next: \.superview).prefix(6).map { String(baseTypeName($0)) }.joined(separator: " < ")
     }
 
     private func resolvedScroll(for anchor: UIView, in window: UIWindow) -> UIScrollView? {
@@ -282,13 +326,17 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         return nil
     }
 
+    /// Shown, and on its window: a page left in the window off to the side
+    /// (a split view's column slid away) keeps its rail, which must not
+    /// take a finger meant for the one in view.
     private static func isVisible(_ view: UIView) -> Bool {
         var v: UIView? = view
         while let cur = v {
             if cur.isHidden || cur.alpha < 0.01 { return false }
             v = cur.superview
         }
-        return true
+        guard let window = view.window else { return false }
+        return view.convert(view.bounds, to: window).intersects(window.bounds)
     }
 
     /// How far past `anchorMaxX` the hit strip may extend into a side-rail
@@ -307,7 +355,11 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
             }
             for sub in v.subviews { scan(sub) }
         }
-        for sub in window.subviews { scan(sub) }
+        // The bar may stand in a window of its own.
+        let windows = window.windowScene?.windows.filter { !$0.isHidden } ?? [window]
+        for w in windows.contains(window) ? windows : windows + [window] {
+            for sub in w.subviews { scan(sub) }
+        }
         return max(0, min(trailingGutterReach, nearest - 2 - anchorMaxX))
     }
 
@@ -320,14 +372,6 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         if view is UIControl { return true }
         let name = baseTypeName(view)
         return name.contains("ButtonBarButton") || name.contains("BarItemHost")
-    }
-
-    private static func isBarView(_ view: UIView) -> Bool {
-        sequence(first: view, next: \.superview).contains {
-            if $0 is UINavigationBar || $0 is UIToolbar { return true }
-            let name = baseTypeName($0)
-            return name.contains("FloatingBar") || name.contains("ButtonBar") || name.contains("BarItemHost") || name.contains("NavigationBar")
-        }
     }
 
     /// True only when `view` sits inside a modal/menu/dimming container above
@@ -376,35 +420,42 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     }
 
     /// True when a touch on the strip belongs to this conversation's page:
-    /// directly in its scroll view, spilled onto its navigation/floating bar
-    /// by system hit-test expansion, or geometrically over the scroll view on
-    /// exact hit-testing — never in a sheet, popover, menu, lightbox, or the
-    /// scroll-to-end button.
+    /// in the conversation, or on the chrome standing beside the rail — on
+    /// an iPhone Duo the bar along the window's right edge, whose touch area
+    /// reaches over the ticks, in this window or in one of its own. The bar
+    /// is told by where it stands (to the right of the ticks), not by its
+    /// private class names: a system that named it otherwise left every hold
+    /// beside it dead. Never a sheet, menu, popover or lightbox laid over the
+    /// page, nor a control laid over the conversation (the scroll-to-end
+    /// arrow, the rail's own card) unless the finger is exactly on the
+    /// conversation.
     private static func acceptsTouch(_ view: UIView, at windowPt: CGPoint, anchor: UIView, scroll: UIScrollView, in window: UIWindow) -> Bool {
         if view.isDescendant(of: scroll) { return true }
-        guard !isModalContainer(view, above: scroll), !hasPresentationOver(anchor, in: window), isInTopNavigationPage(anchor) else { return false }
-        func top(_ v: UIView) -> UIView? { sequence(first: v, next: \.superview).first { $0.superview === window } }
-        guard let scrollTop = top(scroll), let viewTop = top(view) else { return false }
-        if viewTop === scrollTop {
-            if isBarView(view) { return true }
-            if let exact = window.hitTest(windowPt, with: nil), exact.isDescendant(of: scroll) { return true }
-            return false
-        }
-        // If iOS hosts the vertical floating bar in a sibling direct subview of
-        // UIWindow, still accept it when no non-bar modal overlay sits above
-        // the conversation.
-        guard isBarView(view),
-              let si = window.subviews.firstIndex(of: scrollTop),
-              let vi = window.subviews.firstIndex(of: viewTop)
+        guard !isModalContainer(view, above: scroll), !isModal(view),
+              !hasPresentationOver(anchor, in: window), isInTopNavigationPage(anchor)
         else { return false }
-        for idx in (si + 1)..<window.subviews.count where idx != vi {
-            let sibling = window.subviews[idx]
-            if !sibling.isHidden, sibling.alpha >= 0.01, !isBarView(sibling),
-               sibling.hitTest(window.convert(windowPt, to: sibling), with: nil) != nil {
-                return false
-            }
+        if let exact = window.hitTest(windowPt, with: nil), exact.isDescendant(of: scroll) { return true }
+        return standsBesideRail(view, anchor: anchor, scroll: scroll)
+    }
+
+    /// The touched view, or one it sits in short of the page the
+    /// conversation is in, stands to the right of the ticks: the side bar,
+    /// not something laid over the conversation.
+    private static func standsBesideRail(_ view: UIView, anchor: UIView, scroll: UIScrollView) -> Bool {
+        let ticksMinX = anchor.convert(anchor.bounds, to: nil).maxX - 14
+        let page = Set(sequence(first: scroll as UIView, next: \.superview).map(ObjectIdentifier.init))
+        for v in sequence(first: view, next: \.superview) {
+            if page.contains(ObjectIdentifier(v)) { break }
+            guard !v.isHidden, v.alpha >= 0.01, v.bounds.width > 0 else { continue }
+            if v.convert(v.bounds, to: nil).minX >= ticksMinX { return true }
         }
-        return true
+        return false
+    }
+
+    /// Inside a view that keeps VoiceOver to itself: a sheet, an alert, a
+    /// menu card (`GlassMenu`'s window), never the page under them.
+    private static func isModal(_ view: UIView) -> Bool {
+        sequence(first: view, next: \.superview).contains { $0.accessibilityViewIsModal }
     }
 
     /// A button under the strip — the "Collapse all" at the end of a turn's
@@ -416,7 +467,9 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     /// scroll still goes first: a finger that moves before the hold is up
     /// scrolls.
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        for other in touch?.gestureRecognizers ?? [] where other !== g && other.isEnabled && other !== scroll?.panGestureRecognizer && other !== scroll?.pinchGestureRecognizer {
+        // Never another rail's press: two rails in one window (a split
+        // view's pages) each have one on it, and resetting it here undid it.
+        for other in touch?.gestureRecognizers ?? [] where other !== g && other.isEnabled && !(other is TurnRailPress) && other !== scroll?.panGestureRecognizer && other !== scroll?.pinchGestureRecognizer {
             other.isEnabled = false
             other.isEnabled = true
         }
@@ -454,6 +507,9 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         onPress?(g.state, g.location(in: anchor))
     }
 }
+
+/// The rail's press, told apart from every other recognizer on a touch.
+final class TurnRailPress: UILongPressGestureRecognizer {}
 
 struct TurnRail: View {
     let marks: [TurnRailMark]
